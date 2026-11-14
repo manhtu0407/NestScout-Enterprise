@@ -208,7 +208,7 @@ fn sensitive_search_patterns() -> &'static [Regex; 7] {
         Regex::new(r"(?iu)\b(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+").expect("credential assignment pattern"),
         Regex::new(r"(?iu)\b(?:eyj[a-z0-9_-]{5,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{5,}|(?:sk-(?:ant|proj)-|pplx-|sb_secret_)[a-z0-9_-]{8,})\b").expect("credential token pattern"),
         Regex::new(r"(?iu)\bPII_CANARY_NEVER_EXPORT_[A-Z0-9_-]+\b").expect("private canary pattern"),
-        Regex::new(r"(?iu)\b[0-9]{1,4}\s+(?:[\p{L}\p{N}.-]+\s+){0,4}(?:đường|duong|phố|pho|street|st\.?|road|rd\.?)\b").expect("street address pattern"),
+        Regex::new(r"(?iu)\b[0-9]{1,4}\s+(?:[\p{L}\p{N}.-]+\s+){1,4}(?:đường|duong|phố|pho|street|st\.?|road|rd\.?)\b").expect("street address pattern"),
         Regex::new(r"(?iu)\b[0-9]{1,4}\s+[\p{L}][\p{L}'’ -]{1,40},\s*(?:quận|phường|district|ward)\b").expect("district address pattern"),
     ])
 }
@@ -723,6 +723,8 @@ mod tests {
         for query in [
             "current utility regulations in Vietnam",
             "Canary deployment safety practices",
+            "2026 road safety regulations in Vietnam",
+            "top 10 street food options in Ho Chi Minh City",
         ] {
             let mut sent = None;
             let result = with_public_search_query(query, |query| {

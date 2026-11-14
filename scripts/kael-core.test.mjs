@@ -644,7 +644,12 @@ test('Perplexity blocks contact and access data before egress while public queri
     assert.deepEqual(await searchWeb(config, query, new AbortController().signal, fetcher), { status: 'failed', reason: 'sensitive_query' });
   }
   assert.equal(calls.length, 0);
-  const publicQueries = ['current utility regulations in Vietnam', 'Canary deployment safety practices'];
+  const publicQueries = [
+    'current utility regulations in Vietnam',
+    'Canary deployment safety practices',
+    '2026 road safety regulations in Vietnam',
+    'top 10 street food options in Ho Chi Minh City',
+  ];
   for (const publicQuery of publicQueries) {
     assert.deepEqual(await searchWeb(config, publicQuery, new AbortController().signal, fetcher), { status: 'ok', results: [] });
   }
