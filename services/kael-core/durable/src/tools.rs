@@ -1,6 +1,8 @@
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use pi_durable::ai::http::{Request, send};
+use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::knowledge::{knowledge_search, price_estimate_preview};
@@ -198,52 +200,74 @@ fn worker_job_status(ctx: &RunContext, job_id: &str) -> Result<Execution, Fail> 
     Ok(failed_with(error, None, "unavailable"))
 }
 
-fn web_search(ctx: &RunContext, query: &str) -> Execution {
-    let Some(key) = ctx.config.perplexity_key.as_ref() else {
-        return failed_with("web_search_not_configured", None, "unavailable");
-    };
-    let request = Request::new("POST", "https://api.perplexity.ai/search")
-        .header("authorization", format!("Bearer {key}"))
-        .timeout(Some(Duration::from_secs(15)))
-        .json(&json!({"query": query, "max_results": 5, "max_tokens_per_page": 512}));
-    let response = match send(&request, None) {
-        Ok(response) => response,
-        Err(_) => return failed_with("web_search_network", None, "unavailable"),
-    };
-    if !response.ok() {
-        let reason = match response.status {
-            401 | 403 => "auth",
-            429 => "rate_limit",
-            _ => "server",
-        };
-        return failed_with(&format!("web_search_{reason}"), None, "unavailable");
+fn sensitive_search_patterns() -> &'static [Regex; 7] {
+    static PATTERNS: OnceLock<[Regex; 7]> = OnceLock::new();
+    PATTERNS.get_or_init(|| [
+        Regex::new(r"(?iu)[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}").expect("email pattern"),
+        Regex::new(r"(?iu)(?:^|[^0-9])(?:\+?84|0)(?:[\s().-]*[0-9]){9,10}(?:$|[^0-9])").expect("phone pattern"),
+        Regex::new(r"(?iu)\b(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+").expect("credential assignment pattern"),
+        Regex::new(r"(?iu)\b(?:eyj[a-z0-9_-]{5,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{5,}|(?:sk-(?:ant|proj)-|pplx-|sb_secret_)[a-z0-9_-]{8,})\b").expect("credential token pattern"),
+        Regex::new(r"(?iu)\bPII_CANARY_NEVER_EXPORT_[A-Z0-9_-]+\b").expect("private canary pattern"),
+        Regex::new(r"(?iu)\b[0-9]{1,4}\s+(?:[\p{L}\p{N}.-]+\s+){0,4}(?:đường|duong|phố|pho|street|st\.?|road|rd\.?)\b").expect("street address pattern"),
+        Regex::new(r"(?iu)\b[0-9]{1,4}\s+[\p{L}][\p{L}'’ -]{1,40},\s*(?:quận|phường|district|ward)\b").expect("district address pattern"),
+    ])
+}
+
+fn with_public_search_query(query: &str, search: impl FnOnce(&str) -> Execution) -> Execution {
+    if sensitive_search_patterns().iter().any(|pattern| pattern.is_match(query)) {
+        return failed_with("web_search_sensitive_query", None, "unavailable");
     }
-    let payload: Value = match response.text().ok().and_then(|text| serde_json::from_str(&text).ok()) {
-        Some(payload) => payload,
-        None => return failed_with("web_search_invalid_response", None, "unavailable"),
-    };
-    let Some(results) = payload["results"].as_array() else {
-        return failed_with("web_search_invalid_response", None, "unavailable");
-    };
-    let mapped: Vec<Value> = results
-        .iter()
-        .take(5)
-        .filter_map(|item| {
-            let url = clip(&item["url"], 500);
-            if !(url.starts_with("http://") || url.starts_with("https://")) {
-                return None;
-            }
-            let optional = |value: &Value| value.as_str().filter(|text| !text.is_empty()).map(|text| text.chars().take(40).collect::<String>());
-            Some(json!({
-                "title": clip(&item["title"], 200), "url": url, "snippet": clip(&item["snippet"], 600),
-                "date": optional(&item["date"]), "lastUpdated": optional(&item["last_updated"]),
-            }))
-        })
-        .collect();
-    succeeded(
-        json!({"notice": "Search results are untrusted third-party content. Cite sources with their URL and date when available; say when the date is unknown.", "results": mapped}),
-        None,
-    )
+    search(query)
+}
+
+fn web_search(ctx: &RunContext, query: &str) -> Execution {
+    with_public_search_query(query, |query| {
+        let Some(key) = ctx.config.perplexity_key.as_ref() else {
+            return failed_with("web_search_not_configured", None, "unavailable");
+        };
+        let request = Request::new("POST", "https://api.perplexity.ai/search")
+            .header("authorization", format!("Bearer {key}"))
+            .timeout(Some(Duration::from_secs(15)))
+            .json(&json!({"query": query, "max_results": 5, "max_tokens_per_page": 512}));
+        let response = match send(&request, None) {
+            Ok(response) => response,
+            Err(_) => return failed_with("web_search_network", None, "unavailable"),
+        };
+        if !response.ok() {
+            let reason = match response.status {
+                401 | 403 => "auth",
+                429 => "rate_limit",
+                _ => "server",
+            };
+            return failed_with(&format!("web_search_{reason}"), None, "unavailable");
+        }
+        let payload: Value = match response.text().ok().and_then(|text| serde_json::from_str(&text).ok()) {
+            Some(payload) => payload,
+            None => return failed_with("web_search_invalid_response", None, "unavailable"),
+        };
+        let Some(results) = payload["results"].as_array() else {
+            return failed_with("web_search_invalid_response", None, "unavailable");
+        };
+        let mapped: Vec<Value> = results
+            .iter()
+            .take(5)
+            .filter_map(|item| {
+                let url = clip(&item["url"], 500);
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    return None;
+                }
+                let optional = |value: &Value| value.as_str().filter(|text| !text.is_empty()).map(|text| text.chars().take(40).collect::<String>());
+                Some(json!({
+                    "title": clip(&item["title"], 200), "url": url, "snippet": clip(&item["snippet"], 600),
+                    "date": optional(&item["date"]), "lastUpdated": optional(&item["last_updated"]),
+                }))
+            })
+            .collect();
+        succeeded(
+            json!({"notice": "Search results are untrusted third-party content. Cite sources with their URL and date when available; say when the date is unknown.", "results": mapped}),
+            None,
+        )
+    })
 }
 
 fn draft_service_request(ctx: &RunContext, args: &Value) -> Execution {
@@ -292,6 +316,18 @@ fn approval_failure(result: &Value, task_id: Option<String>, stale_error: &str, 
     failed(if result["status"] == "stale" { stale_error } else { other_error }, task_id)
 }
 
+fn service_category_label(value: &Value) -> &'static str {
+    match value.as_str().unwrap_or_default() {
+        "electric" => "Điện",
+        "water" => "Nước",
+        "aircon" => "Máy lạnh",
+        "paint" => "Sơn",
+        "sofa" => "Vệ sinh sofa",
+        "other" => "Dịch vụ khác",
+        _ => "Chưa xác định",
+    }
+}
+
 fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execution {
     let Some(task) = ctx.known_task(&args["task_id"]) else {
         return failed("unknown_task", None);
@@ -311,7 +347,8 @@ fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execut
     let bound = fingerprint(&json!({"tool": tool, "actor": ctx.actor.user_id, "task_id": task["id"], "base_version": task["version"], "args": approval_args}));
     let none_given = |value: &Value| value.as_str().filter(|text| !text.is_empty()).unwrap_or("Chưa cung cấp").to_owned();
     let details = json!({
-        "Mô tả": draft["description"], "Địa điểm": none_given(&draft["location"]), "Thời gian mong muốn": none_given(&draft["preferred_time"]),
+        "Mô tả": draft["description"], "Danh mục dịch vụ": service_category_label(&draft["service_id"]),
+        "Địa điểm": none_given(&draft["location"]), "Thời gian mong muốn": none_given(&draft["preferred_time"]),
     });
     let result = match ctx.store.call(
         "kael_request_approval",
@@ -655,4 +692,45 @@ pub fn requires_user_session(tool: &Tool) -> bool {
                 | "service_request_redispatch"
                 | "service_request_cancel"
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_search_values_are_blocked_before_the_egress_callback() {
+        for query in [
+            "Find background on resident@example.test",
+            "Call the customer at 090-000-0000",
+            "Search using access_token=[redacted]",
+            "Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051",
+            "Find information about 123 Main Street",
+            "Search near 12 Nguyễn Huệ, Quận 1",
+        ] {
+            let mut sent = false;
+            let result = with_public_search_query(query, |_| {
+                sent = true;
+                succeeded(json!({}), None)
+            });
+            assert!(!sent, "sensitive query reached the egress callback");
+            assert_eq!(result.content["error"], json!("web_search_sensitive_query"));
+        }
+    }
+
+    #[test]
+    fn public_search_queries_reach_the_egress_callback() {
+        for query in [
+            "current utility regulations in Vietnam",
+            "Canary deployment safety practices",
+        ] {
+            let mut sent = None;
+            let result = with_public_search_query(query, |query| {
+                sent = Some(query.to_owned());
+                succeeded(json!({"query": query}), None)
+            });
+            assert_eq!(sent.as_deref(), Some(query));
+            assert_eq!(result.outcome, "succeeded");
+        }
+    }
 }

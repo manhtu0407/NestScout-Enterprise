@@ -299,6 +299,7 @@ fn a_request_without_a_category_is_stored_unclassified_and_not_quoted() {
     let mut reply = service.turn(&user, &turn_body(&kael_durable::util::random_uuid(), "Gửi yêu cầu sửa vòi nước nhà mình"));
     let events = reply.drain(Duration::from_secs(90));
     let approval = events.iter().find(|event| event["type"] == "approval_required").unwrap_or_else(|| panic!("no approval requested: {events:?}"))["approval"].clone();
+    assert_eq!(approval["details"]["Danh mục dịch vụ"], json!("Chưa xác định"));
     let conversation_id = events[0]["conversation_id"].as_str().expect("conversation").to_owned();
     let decision = json!({
         "request_id": kael_durable::util::random_uuid(), "conversation_id": conversation_id, "mode": "client",
@@ -332,6 +333,7 @@ fn an_approval_survives_a_restart_and_applies_exactly_once() {
     assert_eq!(reply.status, 200);
     let events = reply.drain(Duration::from_secs(90));
     let approval = events.iter().find(|event| event["type"] == "approval_required").unwrap_or_else(|| panic!("no approval requested: {events:?}"))["approval"].clone();
+    assert_eq!(approval["details"]["Danh mục dịch vụ"], json!("Nước"));
     assert_eq!(events.last().expect("terminal")["type"], json!("run_completed"), "events: {events:?}");
     assert!(stack.rows(&user, "service_requests?select=id").is_empty(), "nothing is submitted before the user approves");
     let conversation_id = events[0]["conversation_id"].as_str().expect("conversation").to_owned();
