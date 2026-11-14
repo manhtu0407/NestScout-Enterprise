@@ -325,7 +325,26 @@ test('a refused retry shows the classified message instead of pretending to succ
   jest.mocked(useCustomerData).mockReturnValue(dispatchController({ retryDispatch }));
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
+  expect(await screen.findByText('Bước này không còn khả dụng. Hãy làm mới danh sách để xem thông tin mới.')).toBeTruthy();
+});
+
+test('an uncertain retry stays uncertain and is not labeled as refused', async () => {
+  const retryDispatch = jest.fn().mockRejectedValue(new WorkflowError('unknown'));
+  jest.mocked(useCustomerData).mockReturnValue(dispatchController({ retryDispatch }));
+  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
   expect(await screen.findByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy();
+  expect(retryDispatch).toHaveBeenCalledTimes(1);
+});
+
+test('an expired quote keeps its classified message at the quote screen', async () => {
+  const decideQuote = jest.fn().mockRejectedValue(new WorkflowError('expired'));
+  const pendingQuote = { ...acceptedQuote, accepted_at: null };
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [pendingQuote] }, decideQuote }));
+  await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByLabelText('Từ chối báo giá phiên bản 1'));
+  expect(await screen.findByText('Báo giá này đã hết hạn. Hãy chờ báo giá mới.')).toBeTruthy();
+  expect(decideQuote).toHaveBeenCalledWith({ id: 'q1', version: 1 }, 'rejected');
 });
 
 test('cancelling needs a deliberate slide and then goes through the owner command', async () => {

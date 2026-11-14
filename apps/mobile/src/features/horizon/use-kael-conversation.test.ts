@@ -399,6 +399,16 @@ test('a refused approval is explained without marking its message as an incomple
   expect(result.current.notice).toBe('Xác nhận đã hết hiệu lực. Chưa có thay đổi nào được thực hiện.');
 });
 
+test('a failed save after a confirmed effect keeps the result uncertain and the partial receipt visible', async () => {
+  const { streamer } = scriptedStreamer([
+    { events: [started, { type: 'tool_completed', call_id: `approval:${approvalId}`, tool: 'service_request_submit', outcome: 'succeeded', label: 'Đã gửi yêu cầu dịch vụ' }, { type: 'message_delta', text: 'Yêu cầu đã được ghi nhận.' }, { type: 'run_failed', code: 'internal', message: 'Kael gặp trục trặc nên chưa xác nhận được kết quả.', retryable: true }] },
+  ]);
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
+  await act(async () => { result.current.decide(approval, true); });
+  expect(result.current.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Yêu cầu đã được ghi nhận.', incomplete: true }));
+  expect(result.current.notice).toBe('Kael gặp trục trặc nên chưa xác nhận được kết quả. Hãy kiểm tra yêu cầu, báo giá hoặc công việc liên quan trước khi thử lại.');
+});
+
 test('while an approval executes only the transient task marker is set, and task state is never rewritten by the client', async () => {
   let release: () => void = () => undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });

@@ -13,7 +13,7 @@ const vi: Record<KaelFailureCode, string> = {
   approval_invalid: 'Xác nhận đã hết hiệu lực. Chưa có thay đổi nào được thực hiện.',
   consent_required: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với AI” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý gửi nội dung này đến dịch vụ AI bên ngoài.',
   cancelled: 'Yêu cầu đã được dừng.',
-  internal: 'Kael gặp sự cố. Chưa có thao tác nào được xác nhận. Hãy thử lại sau.',
+  internal: 'Kael gặp trục trặc nên chưa xác nhận được kết quả. Hãy kiểm tra yêu cầu, báo giá hoặc công việc liên quan trước khi thử lại.',
 };
 
 const en: Record<KaelFailureCode, string> = {
@@ -28,7 +28,7 @@ const en: Record<KaelFailureCode, string> = {
   approval_invalid: 'This confirmation has expired. No changes were made.',
   consent_required: 'Your message was not sent. Turn on “Share data with AI” in Settings › Privacy if you agree to send it and related details to an external AI service.',
   cancelled: 'Your request was stopped.',
-  internal: 'Kael ran into a problem. No action was confirmed. Please try again later.',
+  internal: 'Kael ran into a problem and could not confirm the result. Check the related request, quote, or job before trying again.',
 };
 
 export function kaelFailureMessage(code: KaelFailureCode, language: Language): string {

@@ -20,7 +20,6 @@ import { SupportEmpty, SupportShell, supportStyles } from './support-shell';
 import { useCustomerData } from './use-customer-data';
 import { quotePrompt, requestPrompt, savedWorkerPrompt } from './kael-handoff';
 import { retryMessage } from './dispatch-copy';
-import { workflowMessage } from './workflow-messages';
 
 export const customerSectionIds = ['requests', 'quotes', 'saved', 'notifications', 'help', 'settings'] as const;
 
@@ -120,60 +119,22 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
       onViewQuotes={() => onNavigate('quotes')}
       onAskKael={onAskKael ? request => onAskKael(requestPrompt(request)) : undefined}
       onSetPreferredVisit={async (request, at) => {
-        try {
-          await setPreferredVisit(userId, request.id, at, new AbortController().signal);
-        } catch (error) {
-          throw new Error(workflowMessage(error));
-        }
+        await setPreferredVisit(userId, request.id, at, new AbortController().signal);
         customer.refresh();
       }}
       onDecideSubmission={async (request, decision, reason) => {
         const pending = request.pendingSubmission;
         if (!pending) return;
-        try {
-          await decideSubmission(userId, pending.id, pending.jobVersion, decision, reason, new AbortController().signal);
-        } catch (error) {
-          throw new Error(workflowMessage(error));
-        }
+        await decideSubmission(userId, pending.id, pending.jobVersion, decision, reason, new AbortController().signal);
         customer.refresh();
       }}
       onToggleSaveWorker={worker => customer.setWorkerSaved(worker.profileId, !worker.saved)}
       onReviewWorker={(worker, review) => customer.reviewJob(worker.jobId, review)}
-      onRetryDispatch={async request => {
-        try {
-          return retryMessage(await customer.retryDispatch(request.id));
-        } catch (error) {
-          throw new Error(workflowMessage(error));
-        }
-      }}
-      onSetRequestService={async (request, serviceId) => {
-        try {
-          await customer.classifyRequest(request.id, serviceId);
-        } catch (error) {
-          throw new Error(workflowMessage(error));
-        }
-      }}
-      onReassign={async request => {
-        try {
-          await customer.reassignRequest(request.id);
-        } catch (error) {
-          throw new Error(workflowMessage(error));
-        }
-      }}
-      onEscalate={async request => {
-        try {
-          await customer.escalateRequest(request.id);
-        } catch (error) {
-          throw new Error(workflowMessage(error));
-        }
-      }}
-      onCancelRequest={async request => {
-        try {
-          await customer.cancelServiceRequest(request.id);
-        } catch (error) {
-          throw new Error(workflowMessage(error));
-        }
-      }}
+      onRetryDispatch={async request => retryMessage(await customer.retryDispatch(request.id))}
+      onSetRequestService={(request, serviceId) => customer.classifyRequest(request.id, serviceId)}
+      onReassign={request => customer.reassignRequest(request.id)}
+      onEscalate={request => customer.escalateRequest(request.id)}
+      onCancelRequest={request => customer.cancelServiceRequest(request.id)}
     />;
   }
 
@@ -182,13 +143,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
       items={toQuoteItems(data.requests, data.quotes, now)}
       onBack={onBack}
       onAskKael={onAskKael ? quote => onAskKael(quotePrompt(quote)) : undefined}
-      onDecide={async (quote, decision) => {
-        try {
-          await customer.decideQuote({ id: quote.id, version: quote.version }, decision);
-        } catch (error) {
-          throw new Error(workflowMessage(error));
-        }
-      }}
+      onDecide={(quote, decision) => customer.decideQuote({ id: quote.id, version: quote.version }, decision)}
     />;
   }
 

@@ -181,6 +181,11 @@ test('Kael consent copy explains the data, recipient, choice, and consequence', 
   expect(en.consentNeeded).toMatch(/Your message was not sent/i);
 });
 
+test('Kael internal errors ask people to check the result before trying again', () => {
+  expect(kaelFailureMessage('internal', 'vi')).toMatch(/chưa xác nhận được kết quả.*kiểm tra yêu cầu, báo giá hoặc công việc.*trước khi thử lại/i);
+  expect(kaelFailureMessage('internal', 'en')).toMatch(/could not confirm the result.*check the related request, quote, or job before trying again/i);
+});
+
 test('the Privacy Policy retains the AI service disclosure and publication gap', () => {
   const section = privacyVi.sections.find(item => item.heading.startsWith('6.'));
   expect(section).toBeDefined();
