@@ -200,7 +200,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
         </View>
         </>}
       </Animated.View>
-      <Pressable style={styles.scrim} onPress={closeSidebar} accessibilityLabel="Đóng sidebar" importantForAccessibility={pickerVisible || accountOpen ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || accountOpen} pointerEvents={pickerVisible || accountOpen ? 'none' : 'auto'}/>
+      <Pressable style={styles.scrim} onPress={closeSidebar} accessibilityLabel="Đóng menu" importantForAccessibility={pickerVisible || accountOpen ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || accountOpen} pointerEvents={pickerVisible || accountOpen ? 'none' : 'auto'}/>
       {visible && accountOpen && <AccountSheet closeRequest={accountCloseRequest} reduceMotion={reduceMotion} profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} modeLabel={modeLabel} onClose={closeAccount}/>}
       {visible && menuSession && sessionHandlers && <SessionActions key={menuSession.id} title={menuSession.title} pinned={menuSession.pinned} archived={archivedView} onClose={() => setMenuSessionId(null)} onRename={title => sessionHandlers.rename(menuSession.id, title)} onPin={() => sessionHandlers.setPinned(menuSession.id, !menuSession.pinned)} onArchive={() => sessionHandlers.setArchived(menuSession.id, !archivedView)} onDelete={() => sessionHandlers.remove(menuSession.id)}/>}
       {pickerVisible && <ModePicker mode={mode} pending={requestedWorker && !modeNotice} notice={modeNotice} onSelect={selectMode} onClose={closePicker}/>}

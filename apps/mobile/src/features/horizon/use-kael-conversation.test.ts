@@ -74,13 +74,14 @@ test('failures and interruptions are shown honestly and mark partial replies inc
   ]);
   const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
   await act(async () => { result.current.send('Vì sao?'); });
-  expect(result.current.notice).toBe('Phản hồi bị gián đoạn.');
+  expect(result.current.notice).toBe('Câu trả lời bị ngắt giữa chừng và có thể chưa đầy đủ. Bạn có thể thử lại.');
   expect(result.current.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Nguyên nhân là', incomplete: true }));
   await act(async () => { result.current.send('Tiếp'); });
   expect(result.current.notice).toMatch(/gián đoạn/);
   expect(result.current.messages.at(-1)?.incomplete).toBe(true);
   await act(async () => { result.current.send('Nữa'); });
-  expect(result.current.notice).toBe('Mô hình AI chưa được cấu hình.');
+  expect(result.current.notice).toBe('Kael chưa thể trả lời lúc này. Hãy thử lại sau.');
+  expect(result.current.notice).not.toContain('mô hình');
   expect(result.current.messages.filter(message => message.role === 'assistant')).toHaveLength(2);
 });
 
@@ -249,7 +250,7 @@ test('a decision the server refuses without consuming the confirmation brings th
   await act(async () => { await Promise.resolve(); });
   await act(async () => { result.current.decide(result.current.approvals[0]!, true); });
   await act(async () => { await Promise.resolve(); });
-  expect(result.current.notice).toBe('Kael vẫn đang xử lý.');
+  expect(result.current.notice).toBe('Kael đang trả lời tin nhắn trước. Vui lòng chờ thêm.');
   expect(result.current.approvals).toEqual([approval]);
   await act(async () => { result.current.decide(result.current.approvals[0]!, false); });
   await act(async () => { await Promise.resolve(); });
@@ -395,7 +396,7 @@ test('a refused approval is explained without marking its message as an incomple
   await act(async () => { result.current.decide(result.current.approvals[0]!, true); });
   expect(result.current.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Xác nhận đã hết hạn.' }));
   expect(result.current.messages.at(-1)?.incomplete).not.toBe(true);
-  expect(result.current.notice).toBe('Xác nhận này không còn hợp lệ.');
+  expect(result.current.notice).toBe('Xác nhận đã hết hiệu lực. Chưa có thay đổi nào được thực hiện.');
 });
 
 test('while an approval executes only the transient task marker is set, and task state is never rewritten by the client', async () => {
@@ -889,7 +890,7 @@ test('a server consent_required refusal raises the consent flag and the next sen
   await act(async () => { await Promise.resolve(); });
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.consentRequired).toBe(true);
-  expect(result.current.notice).toBe('Bạn cần đồng ý chia sẻ dữ liệu với AI trong Kael.');
+  expect(result.current.notice).toBe('Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với AI” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý gửi nội dung này đến dịch vụ AI bên ngoài.');
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.consentRequired).toBe(false);
 });

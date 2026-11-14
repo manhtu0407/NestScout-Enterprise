@@ -32,7 +32,7 @@ export function KaelChatNav({ title, onMenu, onOptions }: ChatProps) {
   }, [opacity, reduceMotion, title]);
   return <View style={styles.bar}>
     <View {...menuTarget}>
-      <GlassIconButton label="Mở thanh bên" onPress={onMenu} style={backing}><Icon name="menu" size={horizonLayout.glass.iconSize}/></GlassIconButton>
+      <GlassIconButton label="Mở menu" onPress={onMenu} style={backing}><Icon name="menu" size={horizonLayout.glass.iconSize}/></GlassIconButton>
     </View>
     <View pointerEvents="none" style={styles.titleSlot}>
       <GlassPill style={styles.pill}>

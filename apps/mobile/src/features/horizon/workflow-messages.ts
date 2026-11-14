@@ -1,17 +1,17 @@
 import { WorkflowError, type WorkflowFailure } from '@/features/shared';
 
 const definitive: Record<Exclude<WorkflowFailure, 'unknown'>, string> = {
-  forbidden: 'Thao tác này không khả dụng cho tài khoản hoặc mục này.',
-  stale: 'Mục này đã thay đổi sau khi tải. Đã tải lại, hãy xem lại rồi thử lại.',
+  forbidden: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.',
+  stale: 'Thông tin vừa thay đổi. Hãy kiểm tra lại trước khi thử tiếp.',
   expired: 'Báo giá này đã hết hạn. Hãy chờ báo giá mới.',
-  unavailable: 'Mục này không còn khả dụng. Đã tải lại trạng thái mới nhất.',
-  capacity: 'Bạn đang nhận đủ số việc tối đa hoặc lịch hẹn này trùng với việc khác. Hãy hoàn tất hoặc rút khỏi một việc trước.',
-  early: 'Chưa đến lúc thao tác này. Hãy chờ thêm để thợ có thời gian đến hoặc bắt đầu việc.',
-  invalid: 'Một số thông tin chưa được chấp nhận. Hãy kiểm tra và thử lại.',
-  rejected: 'Bước này không còn khả dụng. Đã tải lại trạng thái mới nhất.',
+  unavailable: 'Việc này không còn khả dụng. Hãy làm mới danh sách để xem thông tin mới.',
+  capacity: 'Bạn đã nhận đủ số việc cho phép hoặc lịch hẹn bị trùng. Hoàn tất hoặc rút khỏi một việc rồi thử lại.',
+  early: 'Chưa đến lúc thực hiện việc này. Hãy đợi thợ có thời gian đến hoặc bắt đầu công việc.',
+  invalid: 'Thông tin bạn nhập chưa hợp lệ. Hãy kiểm tra lại rồi thử lại.',
+  rejected: 'Bước này không còn khả dụng. Hãy làm mới danh sách để xem thông tin mới.',
 };
 
-export const uncertainMessage = 'Chưa xác định được kết quả. Hãy mở lại mục này để xem trạng thái hiện tại.';
+export const uncertainMessage = 'Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.';
 
 export function workflowMessage(error: unknown): string {
   return error instanceof WorkflowError && error.failure !== 'unknown' ? definitive[error.failure] : uncertainMessage;

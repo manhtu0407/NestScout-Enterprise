@@ -5,6 +5,7 @@ import { PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { supportStyles } from './support-shell';
+import { workflowMessage } from './workflow-messages';
 
 const metrics = horizonLayout.designKit;
 const colors = horizonColors.designKit;
@@ -36,7 +37,7 @@ export function SubmissionDecisionPanel({ evidence, onDecide }: Props) {
     onDecide(decision, decision === 'accepted' ? null : trimmed).then(() => {
       setMode('idle');
       setReason('');
-    }, (failure: unknown) => setError(failure instanceof Error ? failure.message : 'Chưa gửi được quyết định.')).finally(() => setBusy(false));
+    }, (failure: unknown) => setError(workflowMessage(failure))).finally(() => setBusy(false));
   };
   const open = (next: Mode) => { setMode(next); setError(null); };
   return <View style={styles.root}>

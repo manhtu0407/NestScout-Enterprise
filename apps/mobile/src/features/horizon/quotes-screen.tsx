@@ -6,6 +6,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { formatMoney, type QuoteItem, type QuoteStatus } from './content';
+import { workflowMessage } from './workflow-messages';
 import { SlideToConfirm } from './slide-to-confirm';
 import { SupportEmpty, SupportSection, SupportShell, supportStyles } from './support-shell';
 
@@ -54,7 +55,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
       await onDecide(quote, status);
       setConfirming(null);
     } catch (error) {
-      setFailure({ id, message: error instanceof Error ? error.message : 'Chưa gửi được quyết định. Vui lòng thử lại.' });
+      setFailure({ id, message: workflowMessage(error) });
     } finally {
       setBusyId(null);
     }

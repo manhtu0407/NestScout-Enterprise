@@ -9,7 +9,7 @@ test('shows the session title as a header between the menu and options buttons',
   const title = screen.getByRole('header');
   expect(title.props.children).toBe('Vòi nước bếp bị rò rỉ');
   expect(title.props.numberOfLines).toBe(1);
-  await fireEvent.press(screen.getByLabelText('Mở thanh bên'));
+  await fireEvent.press(screen.getByLabelText('Mở menu'));
   await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
   expect(onMenu).toHaveBeenCalledTimes(1);
   expect(onOptions).toHaveBeenCalledTimes(1);

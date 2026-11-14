@@ -1,0 +1,36 @@
+import type { KaelFailureCode } from '@/features/shared';
+import type { Language } from '@/lib/preferences';
+
+const vi: Record<KaelFailureCode, string> = {
+  unauthenticated: 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.',
+  invalid_request: 'Tin nhắn chưa gửi được. Hãy thử lại.',
+  rate_limited: 'Bạn gửi tin nhắn hơi nhanh. Đợi một chút rồi thử lại.',
+  busy: 'Kael đang trả lời tin nhắn trước. Vui lòng chờ thêm.',
+  provider_unavailable: 'Kael chưa thể trả lời lúc này. Hãy thử lại sau.',
+  provider_error: 'Kael gặp trục trặc khi trả lời. Bạn có thể thử lại.',
+  incomplete_output: 'Câu trả lời bị ngắt giữa chừng và có thể chưa đầy đủ. Bạn có thể thử lại.',
+  budget_exhausted: 'Kael chưa thể tiếp tục lúc này. Các thao tác đã xác nhận vẫn được giữ.',
+  approval_invalid: 'Xác nhận đã hết hiệu lực. Chưa có thay đổi nào được thực hiện.',
+  consent_required: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với AI” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý gửi nội dung này đến dịch vụ AI bên ngoài.',
+  cancelled: 'Yêu cầu đã được dừng.',
+  internal: 'Kael gặp sự cố. Chưa có thao tác nào được xác nhận. Hãy thử lại sau.',
+};
+
+const en: Record<KaelFailureCode, string> = {
+  unauthenticated: 'Your sign-in has expired. Sign in again to continue.',
+  invalid_request: 'Your message could not be sent. Please try again.',
+  rate_limited: 'You are sending messages too quickly. Wait a moment, then try again.',
+  busy: 'Kael is still replying to your previous message. Please wait.',
+  provider_unavailable: 'Kael cannot reply right now. Please try again later.',
+  provider_error: 'Kael ran into a problem while replying. You can try again.',
+  incomplete_output: 'The reply stopped early and may be incomplete. You can try again.',
+  budget_exhausted: 'Kael cannot continue right now. Confirmed actions are still saved.',
+  approval_invalid: 'This confirmation has expired. No changes were made.',
+  consent_required: 'Your message was not sent. Turn on “Share data with AI” in Settings › Privacy if you agree to send it and related details to an external AI service.',
+  cancelled: 'Your request was stopped.',
+  internal: 'Kael ran into a problem. No action was confirmed. Please try again later.',
+};
+
+export function kaelFailureMessage(code: KaelFailureCode, language: Language): string {
+  return (language === 'en' ? en : vi)[code];
+}

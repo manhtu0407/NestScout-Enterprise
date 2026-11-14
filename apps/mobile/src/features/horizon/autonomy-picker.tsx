@@ -13,13 +13,13 @@ const colors = horizonColors.autonomyPicker;
 type Option = { id: KaelAutonomy; title: string; detail: string; icon: IconName };
 
 const customerOptions: readonly Option[] = [
-  { id: 'ask', title: 'Ask', detail: 'Kael dừng lại và hỏi bạn từng bước nhỏ, từng thông tin một.', icon: 'help' },
-  { id: 'auto', title: 'Auto', detail: 'Kael chạy liên tục, chỉ dừng khi cần bạn xác nhận thông tin, thợ và giá.', icon: 'bolt' },
+  { id: 'ask', title: 'Hỏi từng bước', detail: 'Kael sẽ hỏi lần lượt từng thông tin và chờ bạn trả lời.', icon: 'help' },
+  { id: 'auto', title: 'Tự động', detail: 'Kael sẽ tiếp tục tìm và chuẩn bị yêu cầu, rồi hỏi bạn trước khi chốt thông tin, thợ hoặc giá.', icon: 'bolt' },
 ];
 
 const workerOptions: readonly Option[] = [
-  { id: 'ask', title: 'Ask', detail: 'Kael hỏi bạn từng bước và để bạn tự quyết định nhận từng việc.', icon: 'help' },
-  { id: 'auto', title: 'Auto', detail: 'Kael tự nhận việc khớp hồ sơ của bạn rồi báo cho bạn qua thông báo.', icon: 'bolt' },
+  { id: 'ask', title: 'Hỏi từng bước', detail: 'Kael sẽ hỏi bạn từng bước. Bạn tự quyết định có nhận từng việc hay không.', icon: 'help' },
+  { id: 'auto', title: 'Tự động', detail: 'Kael tự nhận việc phù hợp với hồ sơ của bạn và báo qua thông báo.', icon: 'bolt' },
 ];
 
 type Props = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; disabled?: boolean; failed?: boolean };
@@ -30,7 +30,7 @@ export function AutonomyPicker({ mode, value, onChange, disabled = false, failed
   const trigger = useRef<ComponentRef<typeof View>>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const options = mode === 'worker' ? workerOptions : customerOptions;
-  const label = options.find(option => option.id === value)?.title ?? 'Ask';
+  const label = options.find(option => option.id === value)?.title ?? 'Hỏi từng bước';
   const open = () => {
     setAnchor({ left: metrics.edgeGap, bottom: metrics.fallbackBottom });
     trigger.current?.measureInWindow((x, y) => {
@@ -45,7 +45,7 @@ export function AutonomyPicker({ mode, value, onChange, disabled = false, failed
       <PressScale
         accessibilityRole="button"
         accessibilityLabel={`Chế độ Kael: ${label}`}
-        accessibilityHint="Chọn Ask hoặc Auto"
+        accessibilityHint="Chọn cách Kael hỗ trợ bạn"
         accessibilityState={{ expanded: anchor !== null, disabled }}
         disabled={disabled}
         onPress={open}

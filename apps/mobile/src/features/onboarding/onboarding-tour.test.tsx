@@ -141,7 +141,7 @@ describe('onboarding tour', () => {
     expect(service.progress).toHaveBeenLastCalledWith('user-a', 2);
     await fireEvent.press(screen.getByLabelText('Tiếp'));
     await elapse(400);
-    expect(screen.getByText('Mọi thứ nằm trong thanh bên')).toBeTruthy();
+    expect(screen.getByText('Mọi thứ trong menu')).toBeTruthy();
     expect(service.progress).toHaveBeenLastCalledWith('user-a', 3);
     expect(service.conclude).not.toHaveBeenCalled();
   });
@@ -153,7 +153,7 @@ describe('onboarding tour', () => {
     await elapse(400);
     expect(service.conclude).toHaveBeenCalledTimes(1);
     expect(service.conclude).toHaveBeenCalledWith('user-a', 'completed');
-    expect(screen.queryByText('Mọi thứ nằm trong thanh bên')).toBeNull();
+    expect(screen.queryByText('Mọi thứ trong menu')).toBeNull();
   });
 
   test('skipping marks the tour skipped from any step', async () => {
@@ -212,7 +212,7 @@ describe('onboarding tour', () => {
     await elapse(400);
     await fireEvent.press(screen.getByLabelText('Tiếp'));
     await elapse(400);
-    expect(screen.getByText('Mọi thứ nằm trong thanh bên')).toBeTruthy();
+    expect(screen.getByText('Mọi thứ trong menu')).toBeTruthy();
     expect(screen.queryByText('Chọn cách Kael làm việc')).toBeNull();
   });
 
@@ -220,7 +220,7 @@ describe('onboarding tour', () => {
     const service = fakeService({ show: true, step: 3 });
     const onOpenMenu = jest.fn();
     await open({ service, onOpenMenu });
-    await fireEvent.press(screen.getByLabelText('Mở thanh bên'));
+    await fireEvent.press(screen.getByLabelText('Mở menu'));
     await elapse(400);
     expect(onOpenMenu).toHaveBeenCalledTimes(1);
     expect(service.conclude).toHaveBeenCalledWith('user-a', 'completed');

@@ -300,7 +300,7 @@ export function HorizonEntry() {
   }, [kael.messages, sendText]);
   const sendMessage = useCallback((images: readonly ComposerImage[]) => {
     if (images.length > 0) {
-      setComposerError('Ảnh chưa được gửi vì chức năng phân tích ảnh chưa được kết nối.');
+      setComposerError('Kael hiện chưa hỗ trợ xem ảnh. Hãy mô tả nội dung bằng lời để tiếp tục.');
       return;
     }
     if (!kaelAvailable) {

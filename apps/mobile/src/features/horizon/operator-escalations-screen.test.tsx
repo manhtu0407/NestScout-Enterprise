@@ -52,9 +52,9 @@ test('a queue that has not loaded yet says it is loading', async () => {
 
 test('a failed queue read explains the failure and offers a reload', async () => {
   const onRefresh = jest.fn();
-  await render(screenFor([], { onRefresh }, { failure: 'Thao tác này không khả dụng cho tài khoản hoặc mục này.' }));
+  await render(screenFor([], { onRefresh }, { failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }));
   expect(screen.getByText('Không mở được hàng đợi')).toBeTruthy();
-  expect(screen.getByText('Thao tác này không khả dụng cho tài khoản hoặc mục này.')).toBeTruthy();
+  expect(screen.getByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Tải lại'));
   expect(onRefresh).toHaveBeenCalledTimes(1);
 });
@@ -107,7 +107,7 @@ test('a refused action shows a plain message and leaves the case actionable', as
   const onResolve = jest.fn().mockRejectedValue(new WorkflowError('rejected'));
   await render(screenFor([reviewing], { onResolve }));
   await fireEvent.press(screen.getByLabelText('Cho thợ tiếp tục Chập điện phòng khách'));
-  expect(await screen.findByText('Bước này không còn khả dụng. Đã tải lại trạng thái mới nhất.')).toBeTruthy();
+  expect(await screen.findByText('Bước này không còn khả dụng. Hãy làm mới danh sách để xem thông tin mới.')).toBeTruthy();
   expect(screen.getByLabelText('Cho thợ tiếp tục Chập điện phòng khách')).toBeTruthy();
 });
 
@@ -118,7 +118,7 @@ test('the section loads the queue for the signed in operator and reuses one key 
   expect(await screen.findByText('Chập điện phòng khách')).toBeTruthy();
   expect(readOperatorCases).toHaveBeenCalledWith('operator-1', expect.any(AbortSignal));
   await fireEvent.press(screen.getByLabelText('Cho thợ tiếp tục Chập điện phòng khách'));
-  expect(await screen.findByText(/Chưa xác định được kết quả/)).toBeTruthy();
+  expect(await screen.findByText(/Chưa rõ thao tác đã hoàn tất chưa/)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Cho thợ tiếp tục Chập điện phòng khách'));
   await waitFor(() => expect(resolveOperatorCase).toHaveBeenCalledTimes(2));
   const keys = jest.mocked(resolveOperatorCase).mock.calls.map(call => call[4]);
@@ -141,7 +141,7 @@ test('an account that is not an operator sees the refusal and no cases', async (
   jest.mocked(readOperatorCases).mockRejectedValue(new WorkflowError('forbidden'));
   await render(<OperatorEscalationsSection onBack={() => undefined} />);
   expect(await screen.findByText('Không mở được hàng đợi')).toBeTruthy();
-  expect(screen.getByText('Thao tác này không khả dụng cho tài khoản hoặc mục này.')).toBeTruthy();
+  expect(screen.getByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.')).toBeTruthy();
   expect(screen.queryByText('Chập điện phòng khách')).toBeNull();
 });
 

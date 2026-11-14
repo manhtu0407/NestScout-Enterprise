@@ -164,7 +164,7 @@ test('a failed submission keeps the form open and retries with the same key', as
   await fireEvent.press(screen.getByLabelText(`Nộp kết quả ${activeJob}`));
   await fireEvent.changeText(screen.getByLabelText('Kết quả công việc'), 'Đã thay ổ khoá mới');
   await fireEvent.press(screen.getByLabelText('Gửi: Mô tả công việc đã làm'));
-  await waitFor(() => expect(screen.getByText('Chưa xác định được kết quả. Hãy mở lại mục này để xem trạng thái hiện tại.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy());
   expect(screen.getByLabelText('Kết quả công việc').props.value).toBe('Đã thay ổ khoá mới');
   await fireEvent.press(screen.getByLabelText('Gửi: Mô tả công việc đã làm'));
   await waitFor(() => expect(perform).toHaveBeenCalledTimes(2));
@@ -179,7 +179,7 @@ test('a refused command shows a definitive message without closing the screen', 
   const offers = sampleWorkerJobs.filter(job => job.id === 'job-o1');
   await render(<WorkerJobsScreen initialStage="offer" jobs={offers} perform={perform} onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Từ chối ${offerJob}`));
-  await waitFor(() => expect(screen.getByText('Mục này đã thay đổi sau khi tải. Đã tải lại, hãy xem lại rồi thử lại.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Thông tin vừa thay đổi. Hãy kiểm tra lại trước khi thử tiếp.')).toBeTruthy());
   expect(screen.getByText(offerJob)).toBeTruthy();
 });
 
@@ -234,7 +234,7 @@ test('a refused acceptance resets the slider so the worker can try again', async
   await render(<WorkerJobsScreen initialStage="offer" jobs={offers} perform={perform} onBack={jest.fn()} />);
   const activate = { nativeEvent: { actionName: 'activate' } };
   await fireEvent(screen.getByLabelText(`Nhận việc ${offerJob}`), 'accessibilityAction', activate);
-  await waitFor(() => expect(screen.getByText(/nhận đủ số việc tối đa/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/nhận đủ số việc cho phép/)).toBeTruthy());
   await waitFor(() => expect(screen.getByLabelText(`Nhận việc ${offerJob}`).props.accessibilityState).toMatchObject({ busy: false }));
   await fireEvent(screen.getByLabelText(`Nhận việc ${offerJob}`), 'accessibilityAction', activate);
   await fireEvent(screen.getByLabelText(`Nhận việc ${offerJob}`), 'accessibilityAction', activate);

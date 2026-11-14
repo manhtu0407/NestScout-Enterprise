@@ -2,6 +2,10 @@ import * as Crypto from 'expo-crypto';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { loadKaelConversation, openKaelConversation, setKaelFeedback, streamKaelTurn, type KaelApproval, type KaelConversationSnapshot, type KaelEvent, type KaelFeedbackRating, type KaelFeedbackReason, type KaelMode, type KaelQuestion, type KaelTask, type KaelTaskStatus, type KaelTurnAction, type KaelTurnOutcome } from '@/features/shared';
+import type { Language } from '@/lib/preferences';
+import { usePreferences } from '@/lib/preferences-provider';
+
+import { kaelFailureMessage } from './kael-failure-copy';
 
 export type KaelChatMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete?: boolean; runId?: string; storedId?: string; sentAt?: number };
 
@@ -48,7 +52,7 @@ function unexpired(approval: KaelApproval): boolean {
   return approval.expires_at === null || Date.parse(approval.expires_at) > Date.now();
 }
 
-function applyEvent(state: KaelConversationState, event: KaelEvent, assistantId: string): KaelConversationState {
+function applyEvent(state: KaelConversationState, event: KaelEvent, assistantId: string, language: Language): KaelConversationState {
   switch (event.type) {
     case 'run_started':
       return { ...state, conversationId: event.conversation_id };
@@ -85,15 +89,15 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, assistantId:
         activity: null,
         running: false,
         processingTaskId: null,
-        notice: event.message,
+        notice: kaelFailureMessage(event.code, language),
       };
   }
 }
 
-function settle(state: KaelConversationState, outcome: KaelTurnOutcome, assistantId: string): KaelConversationState {
+function settle(state: KaelConversationState, outcome: KaelTurnOutcome, assistantId: string, language: Language): KaelConversationState {
   if (outcome.kind === 'terminal') return state;
   const base = { ...state, activity: null, running: false, processingTaskId: null };
-  if (outcome.kind === 'refused') return { ...base, notice: outcome.message, consentRequired: outcome.code === 'consent_required' };
+  if (outcome.kind === 'refused') return { ...base, notice: kaelFailureMessage(outcome.code, language), consentRequired: outcome.code === 'consent_required' };
   if (outcome.kind === 'cancelled') return base;
   return { ...base, notice: interruptedNotice, messages: state.messages.map(message => (message.id === assistantId ? { ...message, incomplete: true } : message)) };
 }
@@ -133,6 +137,7 @@ function restored(state: KaelConversationState, snapshot: KaelConversationSnapsh
 }
 
 export function useKaelConversation(userId: string | null, mode: KaelMode, streamer: Streamer = streamKaelTurn, loader: Loader = loadKaelConversation, feedback: FeedbackWriter = setKaelFeedback, opener: Opener = openKaelConversation) {
+  const { language } = usePreferences();
   const scope = `${userId ?? 'guest'}:${mode}`;
   const [state, setState] = useState<KaelConversationState>(idleState);
   const [seenScope, setSeenScope] = useState(scope);
@@ -294,7 +299,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
           if (event.replayed) interruptedRef.current = null;
           else usersAfterAnchorRef.current += 1;
         }
-        setState(current => applyEvent(current, event, assistantId));
+        setState(current => applyEvent(current, event, assistantId, language));
       }, controller.signal);
     } catch {
       outcome = controller.signal.aborted
@@ -304,7 +309,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     if (controllerRef.current !== controller) return;
     controllerRef.current = null;
     runningRef.current = false;
-    setState(current => settle(current, outcome, assistantId));
+    setState(current => settle(current, outcome, assistantId, language));
     if (outcome.kind === 'terminal' || outcome.kind === 'refused') interruptedRef.current = null;
     if (outcome.kind === 'interrupted' && !started) ordinalUnknownRef.current = true;
     if (conversationId === null) {
@@ -313,7 +318,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     }
     if (outcome.kind === 'interrupted' || replayed) void rehydrate(conversationId);
     else if (decided) void verifyDecision(conversationId, decided, outcome.kind === 'terminal' && outcome.event.type === 'run_completed');
-  }, [mode, rehydrate, state.conversationId, streamer, userId, verifyDecision]);
+  }, [language, mode, rehydrate, state.conversationId, streamer, userId, verifyDecision]);
 
   const open = useCallback(async (conversationId: string) => {
     if (userId === null) return;

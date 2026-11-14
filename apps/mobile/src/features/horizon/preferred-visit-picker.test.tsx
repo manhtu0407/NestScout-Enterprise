@@ -28,7 +28,7 @@ test('a refused save shows the reason and a stored time can be cleared', async (
   await render(<PreferredVisitPicker value="2026-11-11T08:00:00.000Z" onSave={onSave} now={now} />);
   expect(screen.getByText(/^Đã lưu: /)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bỏ thời gian mong muốn'));
-  await waitFor(() => expect(screen.getByText('Bước này không còn khả dụng.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Chưa lưu được thời gian hẹn. Hãy thử lại sau.')).toBeTruthy());
   await fireEvent.press(screen.getByLabelText('Bỏ thời gian mong muốn'));
   await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(null));
 });

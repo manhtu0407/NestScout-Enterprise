@@ -59,7 +59,7 @@ test('a failed run after a success does not carry the old receipt into the next 
   await act(async () => { result.current.send('Gửi'); });
   await act(async () => { result.current.send('Gửi lần nữa'); });
   expect(result.current.receipt).toBeNull();
-  expect(result.current.notice).toBe('Lỗi');
+  expect(result.current.notice).toBe('Kael gặp trục trặc khi trả lời. Bạn có thể thử lại.');
 });
 
 test('switching mode drops the receipt', async () => {

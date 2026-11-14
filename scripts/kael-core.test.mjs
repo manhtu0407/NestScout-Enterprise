@@ -1320,6 +1320,9 @@ test('Ask and Auto change how Kael paces the process but never who confirms the 
   const customer = { userId: users.customer.id, capabilities: new Set(['customer']), mode: 'client' };
   const promptFor = actor => buildSystemPrompt(actor, cfg, [], [], crypto.randomUUID(), '2026-11-12', undefined, 'Cần thợ điện');
   assert.match(promptFor(customer), /chose Ask mode/, 'an unset mode is Ask');
+  assert.match(promptFor(customer), /For everyday home-service and account requests, use plain, natural language in the chosen reply language/);
+  assert.match(promptFor(customer), /Avoid naming AI companies or using developer terms unless the user asks about the technology/);
+  assert.match(promptFor(customer), /Keep required explanations about data sharing and user choice clear/);
   assert.match(promptFor({ ...customer, autonomy: 'ask' }), /one small step at a time/);
   const auto = promptFor({ ...customer, autonomy: 'auto' });
   assert.match(auto, /chose Auto mode/);

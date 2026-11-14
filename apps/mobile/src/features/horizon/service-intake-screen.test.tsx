@@ -112,7 +112,7 @@ test('an uncertain network result keeps one stable key and reconciles on retry w
   await press('Xác nhận gửi yêu cầu');
   expect(screen.getByText('Yêu cầu chưa xác nhận được kết quả gửi')).toBeTruthy();
   expect(screen.queryByText(/đã được gửi$/)).toBeNull();
-  await press('Gửi lại để kiểm tra');
+  await press('Kiểm tra và gửi nếu cần');
   expect(mockSubmit).toHaveBeenCalledTimes(2);
   expect(mockSubmit.mock.calls[1]?.slice(1, 3)).toEqual(mockSubmit.mock.calls[0]?.slice(1, 3));
   expect(screen.getByText('Mã yêu cầu: ABCDEF12')).toBeTruthy();
@@ -174,7 +174,7 @@ test('an unconfirmed request from an earlier visit is reconciled before a new on
   await show('plumbing');
   expect(screen.getByText('Yêu cầu chưa xác nhận được kết quả gửi')).toBeTruthy();
   expect(screen.queryByLabelText('Xem lại yêu cầu')).toBeNull();
-  await press('Gửi lại để kiểm tra');
+  await press('Kiểm tra và gửi nếu cần');
   expect(mockSubmit).toHaveBeenCalledWith('customer-a', '11111111-1111-4111-8111-111111111111', 'Sửa nước — Cũ', expect.any(AbortSignal), 'Quận 5', undefined);
   expect(mockStore.size).toBe(0);
 });

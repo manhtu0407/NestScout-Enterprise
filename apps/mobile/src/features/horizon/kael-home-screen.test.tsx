@@ -32,10 +32,10 @@ test('options button opens the conversation menu', async () => {
 test('the introduction moves into the conversation layout after its delay', async () => {
   jest.useFakeTimers();
   await renderHome();
-  expect(screen.queryByLabelText('Mở thanh bên')).toBeNull();
+  expect(screen.queryByLabelText('Mở menu')).toBeNull();
   await enterAfterIntro();
   jest.useRealTimers();
-  expect(screen.getByLabelText('Mở thanh bên')).toBeTruthy();
+  expect(screen.getByLabelText('Mở menu')).toBeTruthy();
 });
 
 test('a Kael connection diagnosis is visible and announced by the composer', async () => {

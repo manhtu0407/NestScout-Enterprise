@@ -74,7 +74,7 @@ test('a refused save keeps the form open and explains why', async () => {
   await fireEvent.changeText(screen.getByLabelText('Khu vực chính'), 'Quận 3');
   await fireEvent.changeText(screen.getByLabelText('Số năm kinh nghiệm'), '4');
   await fireEvent.press(screen.getByLabelText('Lưu hồ sơ nghề'));
-  await waitFor(() => expect(screen.getByText('Một số thông tin chưa được chấp nhận. Hãy kiểm tra và thử lại.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Thông tin bạn nhập chưa hợp lệ. Hãy kiểm tra lại rồi thử lại.')).toBeTruthy());
   expect(screen.getByLabelText('Lưu hồ sơ nghề')).toBeTruthy();
 });
 
@@ -109,7 +109,7 @@ test('switching a service saves the new list and a refusal restores the saved st
   await fireEvent.press(screen.getByLabelText('Nhận việc Vệ sinh sofa'));
   await waitFor(() => expect(perform).toHaveBeenCalledWith({ type: 'coverage', radiusKm: 5, serviceIds: ['electric', 'water', 'aircon', 'sofa'] }));
   await waitFor(() => expect(screen.getByText('Dịch vụ nhận · 3/6')).toBeTruthy());
-  expect(screen.getByText('Bước này không còn khả dụng. Đã tải lại trạng thái mới nhất.')).toBeTruthy();
+  expect(screen.getByText('Bước này không còn khả dụng. Hãy làm mới danh sách để xem thông tin mới.')).toBeTruthy();
 });
 
 test('turning on Dịch vụ khác makes Kael ask first and saves only after both answers are yes', async () => {

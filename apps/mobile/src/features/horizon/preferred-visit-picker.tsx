@@ -53,7 +53,7 @@ export function PreferredVisitPicker({ value, onSave, now = new Date() }: Props)
       setStatus({ kind: 'saved' });
       setDay(null);
       setSlot(null);
-    }, (error: unknown) => setStatus({ kind: 'failed', message: error instanceof Error ? error.message : 'Chưa lưu được thời gian mong muốn.' }));
+    }, () => setStatus({ kind: 'failed', message: 'Chưa lưu được thời gian hẹn. Hãy thử lại sau.' }));
   };
   return <View style={styles.root}>
     <Text accessibilityRole="header" style={styles.title}>Thời gian bạn mong muốn thợ đến</Text>

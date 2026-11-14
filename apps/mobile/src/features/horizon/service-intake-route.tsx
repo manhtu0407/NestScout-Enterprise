@@ -70,7 +70,7 @@ export function ServiceIntakeRoute() {
     return <Frame><SupportShell title={category.title} onBack={back}><SupportEmpty icon="briefcase" title="Bạn đang ở vai trò Thợ" body="Chuyển sang vai trò Khách hàng trong menu để gửi yêu cầu dịch vụ." /></SupportShell></Frame>;
   }
   if (legacy !== 'legacy' || verifiedUserId === null) {
-    return <Frame><SupportShell title={category.title} onBack={back}><SupportEmpty icon="clock" title="Đang mở Kael" body="Vui lòng đợi trong giây lát." /></SupportShell></Frame>;
+    return <Frame><SupportShell title={category.title} onBack={back}><SupportEmpty icon="clock" title="Đang mở cuộc trò chuyện" body="Vui lòng đợi trong giây lát." /></SupportShell></Frame>;
   }
   return (
     <Frame>

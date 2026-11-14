@@ -268,9 +268,9 @@ test('Terms remain readable without recording legal acceptance or AI consent', a
 test('AI data sharing is a separate explicit privacy choice', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller());
   await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Kael gửi dữ liệu cho nhà cung cấp AI')).toBeTruthy();
-  expect(screen.getByText(/Anthropic và DeepSeek/)).toBeTruthy();
-  expect(screen.getByText(/Perplexity/)).toBeTruthy();
+  expect(screen.getByText('Cách Kael sử dụng dữ liệu')).toBeTruthy();
+  expect(screen.getByText(/tin nhắn của bạn.*dịch vụ AI bên ngoài/)).toBeTruthy();
+  expect(screen.getByText(/tắt chia sẻ.*Kael sẽ không thể trả lời/)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Chia sẻ dữ liệu với AI'));
   expect(mockSetAiConsent).toHaveBeenCalledWith(true);
 });
@@ -325,7 +325,7 @@ test('a refused retry shows the classified message instead of pretending to succ
   jest.mocked(useCustomerData).mockReturnValue(dispatchController({ retryDispatch }));
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
-  expect(await screen.findByText('Bước này không còn khả dụng. Đã tải lại trạng thái mới nhất.')).toBeTruthy();
+  expect(await screen.findByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy();
 });
 
 test('cancelling needs a deliberate slide and then goes through the owner command', async () => {
