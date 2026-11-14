@@ -75,7 +75,7 @@ const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top:
 const renderEntry = () => render(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
 
 async function say(text: string) {
-  await fireEvent.changeText(screen.getByPlaceholderText("What's on your home today...?"), text);
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), text);
   await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
 }
 
@@ -189,7 +189,7 @@ test('a failed run after a verified one does not keep the earlier success banner
   await say('Gửi thêm một yêu cầu nữa');
   await waitFor(() => expect(mockStream).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByText('Đã gửi yêu cầu')).toBeNull());
-  expect((await screen.findAllByText('Kael chưa trả lời được.')).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText('Kael gặp trục trặc khi trả lời. Bạn có thể thử lại.')).length).toBeGreaterThan(0);
 });
 
 test('while the approved submission is in flight the task row shows the activity instead of a stored status', async () => {

@@ -1059,6 +1059,67 @@ test('the gateway persists runs only through the server boundary for the account
   assert.ok(!JSON.stringify(events).includes(baseEnv.SUPABASE_SERVICE_ROLE_KEY));
 });
 
+test('approved effects stay uncertain after result persistence fails and repeated confirmations do not send again', async t => {
+  for (const failurePoint of ['tool result', 'run result']) {
+    await t.test(`the ${failurePoint} save fails after the request is recorded`, async () => {
+      const db = createDb();
+      const conversationId = crypto.randomUUID();
+      const taskId = crypto.randomUUID();
+      const approvalId = crypto.randomUUID();
+      const fingerprint = 'a'.repeat(64);
+      db.conversations.set(conversationId, { id: conversationId, owner: users.customer.id, mode: 'client' });
+      db.capabilities.set(users.customer.id, ['customer']);
+      db.tasks.set(taskId, {
+        id: taskId, owner: users.customer.id, conversation_id: conversationId, title: 'Sửa vòi nước', kind: 'service_request',
+        status: 'waiting_for_approval', version: 1, summary: 'Chờ bạn xác nhận gửi yêu cầu', artifact: { effect_required: true }, updated_at: new Date().toISOString(),
+      });
+      db.approvals.set(approvalId, {
+        id: approvalId, owner: users.customer.id, task_id: taskId, tool: 'service_request_submit',
+        args: { description: 'Sửa vòi nước', location: 'Quận 1', preferred_time: '', service_id: 'water' },
+        fingerprint, summary: 'Gửi yêu cầu sửa chữa', details: { 'Mô tả': 'Sửa vòi nước' }, task_version: 1,
+        status: 'pending', outcome: null, result: null, effect_run_id: null, effect_task_version: null, expires_at: '2099-01-01T00:00:00.000Z',
+      });
+      let finishAttempts = 0;
+      let toolResultAttempts = 0;
+      const app = harness({
+        db,
+        env: { KAEL_ENABLED_EFFECTS: 'service_request_submit' },
+        wrapStore: store => ({
+          ...store,
+          async recordTool(input) {
+            toolResultAttempts++;
+            if (failurePoint === 'tool result' && toolResultAttempts === 1) throw new Error('tool result could not be saved');
+            return store.recordTool(input);
+          },
+          async finishRun(input) {
+            finishAttempts++;
+            if (failurePoint === 'run result' && finishAttempts === 1) throw new Error('run result could not be saved');
+            return store.finishRun(input);
+          },
+        }),
+      });
+
+      const first = await app.decide(users.customer, conversationId, { id: approvalId, fingerprint });
+      assert.equal(first.events.at(-1).type, 'run_failed');
+      assert.equal(first.events.at(-1).code, 'internal');
+      assert.match(first.events.at(-1).message, /chưa xác nhận được kết quả.*kiểm tra yêu cầu, báo giá hoặc công việc.*trước khi thử lại/i);
+      assert.equal(db.approvals.get(approvalId).outcome, 'succeeded');
+      if (failurePoint === 'run result') assert.equal(first.events.find(event => event.type === 'tool_completed').outcome, 'succeeded');
+      else assert.equal(first.events.find(event => event.type === 'tool_completed'), undefined);
+      assert.equal(db.requests.size, 1);
+      assert.equal(app.service.calls.filter(call => call.path === '/rest/v1/rpc/submit_service_request').length, 1);
+
+      db.runs.get(first.runId).status = 'failed';
+      const repeated = await app.decide(users.customer, conversationId, { id: approvalId, fingerprint });
+      assert.equal(repeated.events.at(-1).type, 'run_completed');
+      assert.match(repeated.events.at(-1).text, /đã được gửi trước đó.*không gửi lại lần nữa/i);
+      assert.equal(db.requests.size, 1);
+      assert.equal(app.service.calls.filter(call => call.path === '/rest/v1/rpc/submit_service_request').length, 1);
+      assert.equal(finishAttempts, 2);
+    });
+  }
+});
+
 const quoteId = '33333333-3333-4333-8333-333333333333';
 const acceptedQuote = { tool: 'service_quote_decision', args: { decision: 'accepted', quote_id: quoteId, quote_version: 2 } };
 
@@ -1320,6 +1381,9 @@ test('Ask and Auto change how Kael paces the process but never who confirms the 
   const customer = { userId: users.customer.id, capabilities: new Set(['customer']), mode: 'client' };
   const promptFor = actor => buildSystemPrompt(actor, cfg, [], [], crypto.randomUUID(), '2026-11-12', undefined, 'Cần thợ điện');
   assert.match(promptFor(customer), /chose Ask mode/, 'an unset mode is Ask');
+  assert.match(promptFor(customer), /For everyday home-service and account requests, use plain, natural language in the chosen reply language/);
+  assert.match(promptFor(customer), /Avoid naming AI companies or using developer terms unless the user asks about the technology/);
+  assert.match(promptFor(customer), /Keep required explanations about data sharing and user choice clear/);
   assert.match(promptFor({ ...customer, autonomy: 'ask' }), /one small step at a time/);
   const auto = promptFor({ ...customer, autonomy: 'auto' });
   assert.match(auto, /chose Auto mode/);

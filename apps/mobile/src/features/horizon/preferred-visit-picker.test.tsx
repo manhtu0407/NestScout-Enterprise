@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { WorkflowError } from '@/features/shared';
 
 import { PreferredVisitPicker, visitAllowed, visitInstant } from './preferred-visit-picker';
 
@@ -23,12 +24,19 @@ test('saving requires a day and a slot and says the time is not a confirmed appo
   expect(onSave).toHaveBeenCalledWith(new Date('2026-11-11T08:00:00.000Z'));
 });
 
-test('a refused save shows the reason and a stored time can be cleared', async () => {
-  const onSave = jest.fn().mockRejectedValueOnce(new Error('Bước này không còn khả dụng.')).mockResolvedValueOnce(undefined);
+test('a classified save failure remains clear and a stored time can be cleared', async () => {
+  const onSave = jest.fn().mockRejectedValueOnce(new WorkflowError('stale')).mockResolvedValueOnce(undefined);
   await render(<PreferredVisitPicker value="2026-11-11T08:00:00.000Z" onSave={onSave} now={now} />);
   expect(screen.getByText(/^Đã lưu: /)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bỏ thời gian mong muốn'));
-  await waitFor(() => expect(screen.getByText('Bước này không còn khả dụng.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Thông tin vừa thay đổi. Hãy kiểm tra lại trước khi thử tiếp.')).toBeTruthy());
   await fireEvent.press(screen.getByLabelText('Bỏ thời gian mong muốn'));
   await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(null));
+});
+
+test('a save with an unknown result asks the customer to check before trying again', async () => {
+  const onSave = jest.fn().mockRejectedValue(new Error('Network request failed'));
+  await render(<PreferredVisitPicker value="2026-11-11T08:00:00.000Z" onSave={onSave} now={now} />);
+  await fireEvent.press(screen.getByLabelText('Bỏ thời gian mong muốn'));
+  await waitFor(() => expect(screen.getByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy());
 });

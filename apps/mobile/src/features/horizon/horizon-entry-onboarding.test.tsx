@@ -101,12 +101,12 @@ test('a genuinely new account is guided across the real composer, mode picker an
   expect(screen.getByText('Chọn cách Kael làm việc')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Tiếp'));
   await elapse(400);
-  expect(screen.getByText('Mọi thứ nằm trong thanh bên')).toBeTruthy();
+  expect(screen.getByText('Mọi thứ trong menu')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bắt đầu với Kael'));
   await elapse(400);
   expect(mockService.conclude).toHaveBeenCalledTimes(1);
   expect(mockService.conclude).toHaveBeenCalledWith('customer-a', 'completed');
-  expect(screen.queryByText('Mọi thứ nằm trong thanh bên')).toBeNull();
+  expect(screen.queryByText('Mọi thứ trong menu')).toBeNull();
 });
 
 test('skipping from the first step is remembered as skipped', async () => {
@@ -142,11 +142,11 @@ test('the sidebar step can open the real sidebar', async () => {
   mockService.evaluate.mockResolvedValue({ show: true, step: 3 });
   await openTour();
   expect(screen.queryByText('Hoạt động')).toBeNull();
-  await fireEvent.press(within(screen.getByLabelText('Hướng dẫn làm quen NestScout')).getByLabelText('Mở thanh bên'));
+  await fireEvent.press(within(screen.getByLabelText('Hướng dẫn làm quen NestScout')).getByLabelText('Mở menu'));
   await elapse(400);
   expect(screen.getByText('Hoạt động')).toBeTruthy();
   expect(mockService.conclude).toHaveBeenCalledWith('customer-a', 'completed');
-  expect(screen.queryByText('Mọi thứ nằm trong thanh bên')).toBeNull();
+  expect(screen.queryByText('Mọi thứ trong menu')).toBeNull();
 });
 
 test('a replay requested from Help opens the tour for an account that already saw it, without recording anything', async () => {

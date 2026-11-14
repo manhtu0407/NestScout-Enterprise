@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { WorkflowError } from '@/features/shared';
 
 import { SubmissionDecisionPanel } from './submission-decision-panel';
 
@@ -30,6 +31,14 @@ test('a refused decision keeps the form open and shows the reason', async () => 
   await render(<SubmissionDecisionPanel evidence="Xong" onDecide={onDecide} />);
   await fireEvent.press(screen.getByLabelText('Nghiệm thu công việc'));
   await fireEvent.press(screen.getByLabelText('Xác nhận nghiệm thu'));
-  await waitFor(() => expect(screen.getByText('Công việc đã thay đổi. Tải lại rồi thử lại.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy());
   expect(screen.getByLabelText('Xác nhận nghiệm thu')).toBeTruthy();
+});
+
+test('a stale decision keeps its classified message at the form boundary', async () => {
+  const onDecide = jest.fn().mockRejectedValue(new WorkflowError('stale'));
+  await render(<SubmissionDecisionPanel evidence="Xong" onDecide={onDecide} />);
+  await fireEvent.press(screen.getByLabelText('Nghiệm thu công việc'));
+  await fireEvent.press(screen.getByLabelText('Xác nhận nghiệm thu'));
+  await waitFor(() => expect(screen.getByText('Thông tin vừa thay đổi. Hãy kiểm tra lại trước khi thử tiếp.')).toBeTruthy());
 });

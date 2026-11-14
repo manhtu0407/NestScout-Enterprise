@@ -5,6 +5,7 @@ import { dispatchServiceIds, PressScale, type DispatchServiceId, type Escalation
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { clockLabel, escalationCopy, serviceLabels } from './dispatch-copy';
+import { workflowMessage } from './workflow-messages';
 import { SlideToConfirm } from './slide-to-confirm';
 import { supportStyles } from './support-shell';
 
@@ -55,7 +56,7 @@ export function RequestDispatchPanel({ title, canRetry, canCancel, canReclassify
       setEscalating(false);
       if (typeof result === 'string') setNotice(result);
     }, (failure: unknown) => {
-      setError(failure instanceof Error ? failure.message : 'Chưa gửi được thao tác.');
+      setError(workflowMessage(failure));
       setAttempt(count => count + 1);
     }).finally(() => setBusy(false));
   };

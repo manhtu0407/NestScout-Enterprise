@@ -71,7 +71,8 @@ test('the real Edge provider-unavailable terminal event becomes a failure notice
   const { result } = await renderHook(() => useKaelConversation('synthetic-local-account', 'client', replay.streamer, loader));
   await act(async () => { result.current.send('Provider is unavailable'); });
   await waitFor(() => expect(result.current.running).toBe(false));
-  expect(result.current.notice).toBe(localGatewayEvents.edgeUnavailable.find(event => event.type === 'run_failed')!.message);
+  expect(result.current.notice).toBe('Kael chưa thể trả lời lúc này. Hãy thử lại sau.');
+  expect(result.current.notice).not.toBe(localGatewayEvents.edgeUnavailable.find(event => event.type === 'run_failed')!.message);
   expect(result.current.receipt).toBeNull();
 });
 

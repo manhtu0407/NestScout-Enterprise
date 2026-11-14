@@ -52,7 +52,7 @@ const failureMessages: Record<KaelFailureCode, string> = {
   approval_invalid: 'Xác nhận này không còn hợp lệ. Chưa có thao tác nào được thực hiện.',
   consent_required: 'Bạn cần đồng ý chia sẻ dữ liệu với AI trong Kael trước khi tiếp tục. Tin nhắn chưa được gửi tới nhà cung cấp AI.',
   cancelled: 'Lượt xử lý đã bị dừng.',
-  internal: 'Kael gặp lỗi nội bộ. Chưa có thao tác nào được báo là thành công.',
+  internal: 'Kael gặp trục trặc nên chưa xác nhận được kết quả. Hãy kiểm tra yêu cầu, báo giá hoặc công việc liên quan trước khi thử lại.',
 };
 
 export function failureMessage(code: KaelFailureCode): string {

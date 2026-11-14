@@ -23,14 +23,14 @@ export type IntakeDeps = {
 const defaultDeps: IntakeDeps = { submit: submitRequest, load: loadPendingRequest, save: savePendingRequest, clear: clearPendingRequest, newKey: () => Crypto.randomUUID() };
 
 export const intakeMessages = {
-  uncertain: 'Chưa xác nhận được yêu cầu đã được gửi hay chưa (có thể do mạng). Hãy bấm Gửi lại để kiểm tra. Hệ thống dùng cùng một mã gửi nên sẽ không tạo yêu cầu trùng.',
-  pending: 'Có một yêu cầu trước đó chưa xác nhận được kết quả gửi. Hãy bấm Gửi lại để đối soát trước khi tạo yêu cầu mới. Hệ thống dùng cùng một mã gửi nên sẽ không tạo yêu cầu trùng.',
+  uncertain: 'Chưa rõ yêu cầu đã được gửi chưa. Chọn “Kiểm tra và gửi nếu cần”; NestScout sẽ kiểm tra trạng thái để tránh gửi trùng.',
+  pending: 'Yêu cầu trước đó chưa rõ kết quả. Kiểm tra trạng thái trước khi tạo yêu cầu mới để tránh gửi trùng.',
   forbidden: 'Tài khoản này chưa được phép gửi yêu cầu. Hãy đăng nhập lại bằng tài khoản khách hàng rồi thử lại.',
-  rejected: 'Máy chủ không nhận nội dung này. Hãy kiểm tra mô tả và địa điểm rồi thử lại. Yêu cầu chưa được tạo.',
-  session: 'Phiên đăng nhập đã thay đổi nên yêu cầu chưa được gửi. Hãy đăng nhập lại rồi thử lại.',
+  rejected: 'Yêu cầu chưa được tạo. Hãy kiểm tra mô tả và địa điểm rồi thử lại.',
+  session: 'Thông tin đăng nhập đã thay đổi nên yêu cầu chưa được gửi. Hãy đăng nhập lại rồi thử lại.',
   missing: 'Còn thông tin cần bổ sung trước khi xem lại yêu cầu.',
   storage: 'Không đọc được bản nháp chưa gửi trên thiết bị này. Hãy thử đọc lại trước khi gửi yêu cầu mới.',
-  storageWrite: 'Không lưu được mã gửi trên thiết bị nên yêu cầu chưa được gửi. Hãy thử lại.',
+  storageWrite: 'Chưa thể lưu yêu cầu để gửi an toàn. Yêu cầu chưa được gửi; hãy thử lại.',
 } as const;
 
 function definitiveMessage(error: unknown): string | null {

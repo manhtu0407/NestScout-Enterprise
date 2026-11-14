@@ -102,7 +102,7 @@ export function SectionRoute() {
           <Icon name="back" />
         </Pressable>
         <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-        <Text style={styles.body}>Cấu trúc điều hướng đã hoạt động. Nội dung của màn này sẽ được xây dựng trong giai đoạn triển khai sản phẩm.</Text>
+        <Text style={styles.body}>Tính năng này hiện chưa sẵn sàng. Bạn có thể quay lại sau.</Text>
       </View>
     </SafeAreaView>
   );

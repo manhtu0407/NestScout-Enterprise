@@ -64,7 +64,7 @@ export function ServiceIntakeScreen({ category, userId, onBack, onOpenRequests, 
       <SupportShell title={category.title} onBack={onBack}>
         <View accessibilityLiveRegion="polite" style={styles.card}>
           <Text style={styles.cardTitle}>Chưa đọc được bản nháp chưa gửi</Text>
-          <Text style={styles.cardBody}>Bản nháp lưu trên thiết bị này không đọc được. Hãy thử đọc lại trước. Nếu bỏ bản nháp, mã gửi cũ sẽ mất; một yêu cầu đã tới máy chủ có thể bị gửi lại, nên hãy kiểm tra Yêu cầu của tôi trước khi bỏ.</Text>
+          <Text style={styles.cardBody}>Không đọc được bản nháp trên thiết bị này. Hãy thử đọc lại trước. Nếu bỏ bản nháp, NestScout có thể không xác định được yêu cầu cũ đã gửi hay chưa. Kiểm tra mục Yêu cầu của tôi trước khi gửi lại.</Text>
         </View>
         <Action label="Thử đọc lại bản nháp" onPress={intake.retryStorage} />
         <Action secondary label="Bỏ bản nháp chưa gửi" onPress={intake.discardUnreadable} />
@@ -83,8 +83,8 @@ export function ServiceIntakeScreen({ category, userId, onBack, onOpenRequests, 
           {pendingLines.map((line, index) => <Text key={`${index}-${line}`} style={styles.line}>{line}</Text>)}
           {intake.pending.location ? <Text style={styles.line}>{`Địa điểm thực hiện: ${intake.pending.location}`}</Text> : <Text style={styles.line}>Không có địa điểm.</Text>}
         </SupportCard>
-        <Action label="Gửi lại để kiểm tra" onPress={() => void intake.submit()} />
-        <Action secondary label="Xem Yêu cầu của tôi để đối soát" onPress={() => onOpenRequests('')} />
+        <Action label="Kiểm tra và gửi nếu cần" onPress={() => void intake.submit()} />
+        <Action secondary label="Xem Yêu cầu của tôi" onPress={() => onOpenRequests('')} />
       </SupportShell>
     );
   }

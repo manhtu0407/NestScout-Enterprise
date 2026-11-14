@@ -5,6 +5,7 @@ import { Chip, DateCalendar, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { supportStyles } from './support-shell';
+import { workflowMessage } from './workflow-messages';
 
 const metrics = horizonLayout.designKit;
 const colors = horizonColors.designKit;
@@ -53,7 +54,7 @@ export function PreferredVisitPicker({ value, onSave, now = new Date() }: Props)
       setStatus({ kind: 'saved' });
       setDay(null);
       setSlot(null);
-    }, (error: unknown) => setStatus({ kind: 'failed', message: error instanceof Error ? error.message : 'Chưa lưu được thời gian mong muốn.' }));
+    }, failure => setStatus({ kind: 'failed', message: workflowMessage(failure) }));
   };
   return <View style={styles.root}>
     <Text accessibilityRole="header" style={styles.title}>Thời gian bạn mong muốn thợ đến</Text>

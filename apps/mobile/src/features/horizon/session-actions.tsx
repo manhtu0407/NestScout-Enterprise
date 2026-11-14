@@ -10,9 +10,9 @@ export type SessionActionResult = { ok: true } | { ok: false; failure: KaelSessi
 export const maxSessionTitleLength = 80;
 
 export const sessionFailureMessages: Readonly<Record<KaelSessionFailure, string>> = {
-  unavailable: 'Cuộc trò chuyện này không còn tồn tại. Danh sách đang được làm mới.',
+  unavailable: 'Cuộc trò chuyện này không còn. Hãy thử lại từ danh sách.',
   run_active: 'Kael đang trả lời trong cuộc trò chuyện này. Hãy đợi Kael trả lời xong rồi thử lại.',
-  effect_unresolved: 'Cuộc trò chuyện này còn một bước gửi yêu cầu chưa xác minh được kết quả. Hãy kiểm tra lại bước đó trước khi xóa.',
+  effect_unresolved: 'Một yêu cầu trong cuộc trò chuyện này chưa rõ kết quả. Hãy kiểm tra yêu cầu trước khi xóa cuộc trò chuyện.',
   invalid: `Tên chưa hợp lệ. Dùng tối đa ${maxSessionTitleLength} ký tự.`,
   failed: 'Chưa thực hiện được. Vui lòng thử lại.',
 };

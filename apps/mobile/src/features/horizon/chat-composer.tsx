@@ -101,7 +101,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
         onChangeText={onChange}
         onFocus={onFocus}
         onBlur={onBlur}
-        placeholder="What's on your home today...?"
+        placeholder="Bạn cần hỗ trợ việc gì trong nhà?"
         placeholderTextColor={colors.placeholder}
         multiline
         maxLength={5000}

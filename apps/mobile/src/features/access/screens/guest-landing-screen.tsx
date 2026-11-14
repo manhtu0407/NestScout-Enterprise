@@ -16,22 +16,22 @@ export function GuestLandingScreen() {
     <Screen>
       <Heading>NestScout</Heading>
       <BodyText>
-        Describe your needs here. Your draft stays in memory until you sign in; no request is sent yet.
+        Hãy mô tả nhu cầu của bạn. Nội dung được giữ tạm đến khi bạn đăng nhập; hiện chưa có yêu cầu nào được gửi.
       </BodyText>
-      <TextInput accessibilityLabel="Guest request draft" value={access.guestDraft ?? ''} onChangeText={access.editGuestDraft} multiline maxLength={4000} placeholder="Describe the problem" />
-      <ActionButton label="Sign in with phone" onPress={() => signIn(null)} hint="Opens phone number sign-in" />
-      <BodyText muted>Protected areas need an account. These actions only demonstrate the sign-in transition.</BodyText>
+      <TextInput accessibilityLabel="Mô tả nhu cầu" value={access.guestDraft ?? ''} onChangeText={access.editGuestDraft} multiline maxLength={4000} placeholder="Mô tả vấn đề của bạn" />
+      <ActionButton label="Đăng nhập bằng số điện thoại" onPress={() => signIn(null)} hint="Nhập số điện thoại để tiếp tục" />
+      <BodyText muted>Đăng nhập để sử dụng các tính năng dành cho khách hàng và thợ.</BodyText>
       <ActionButton
         secondary
-        label="Open Client area"
+        label="Tiếp tục với vai trò khách hàng"
         onPress={() => signIn('client')}
-        hint="Requires sign-in, then opens the Client area"
+        hint="Đăng nhập để tiếp tục với các tính năng dành cho khách hàng"
       />
       <ActionButton
         secondary
-        label="Open Worker area"
+        label="Tiếp tục với vai trò thợ"
         onPress={() => signIn('worker')}
-        hint="Requires sign-in and Worker access granted by the backend"
+        hint="Đăng nhập và được cấp quyền để sử dụng các tính năng dành cho thợ"
       />
     </Screen>
   );

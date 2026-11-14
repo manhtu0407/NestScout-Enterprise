@@ -81,7 +81,7 @@ export const helpContacts: readonly { id: string; icon: IconName; label: string;
 export const helpTopics: readonly { id: string; question: string; answer: string }[] = [
   { id: 'create', question: 'Làm sao để tạo yêu cầu sửa chữa?', answer: 'Mở cuộc trò chuyện với Kael, mô tả việc cần làm và gửi kèm ảnh nếu có. Kael sẽ giúp bạn hoàn thiện yêu cầu và gửi tới thợ phù hợp.' },
   { id: 'quote', question: 'Báo giá được tính như thế nào?', answer: 'Báo giá ghi rõ phạm vi công việc, số tiền và thời hạn hiệu lực. Bạn xem kỹ rồi mới chấp nhận hoặc từ chối trong mục Báo giá. Chấp nhận báo giá chưa phải là thanh toán.' },
-  { id: 'role', question: 'Tôi có thể dùng cả hai vai trò không?', answer: 'Có. Bạn có thể đổi giữa Khách hàng và Thợ trong mục Đổi vai trò. Vai trò Thợ cần được xác minh trước khi nhận việc.' },
+  { id: 'role', question: 'Tôi có thể dùng cả hai vai trò không?', answer: 'Có. Bạn có thể đổi giữa Khách hàng và Thợ trong mục Đổi vai trò. Tài khoản Thợ cần được xác minh trước khi nhận việc.' },
   { id: 'otp', question: 'Tôi không nhận được mã xác thực', answer: 'Kiểm tra lại số điện thoại, chờ hết thời gian đếm ngược rồi bấm Gửi lại mã. Nếu vẫn chưa nhận được, hãy thử số khác hoặc liên hệ hỗ trợ.' },
   { id: 'privacy', question: 'Thông tin của tôi được bảo vệ ra sao?', answer: 'Chi tiết về cách NestScout thu thập và sử dụng thông tin của bạn có trong Chính sách quyền riêng tư, mục Cài đặt.' },
 ];
