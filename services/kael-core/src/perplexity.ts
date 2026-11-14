@@ -14,15 +14,35 @@ const snippetLimit = 600;
 const sensitiveQueryPatterns = [
   /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu,
   /(?:^|\D)(?:\+?84|0)(?:[\s().-]*\d){9,10}(?:$|\D)/u,
-  /\b(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+/iu,
-  /\b(?:eyj[a-z0-9_-]{5,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{5,}|(?:sk-(?:ant|proj)-|pplx-|sb_secret_)[a-z0-9_-]{8,})\b/iu,
-  /\bPII_CANARY_NEVER_EXPORT_[A-Z0-9_-]+\b/iu,
+  /(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+/iu,
+  /(?:eyj[a-z0-9_-]{5,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{5,}|(?:sk-(?:ant|proj)-|pplx-|sb_secret_)[a-z0-9_-]{8,}|sk-[a-z0-9]{32,}|(?:gh[pousr]_|github_pat_)[a-z0-9_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Z0-9_-]{35}|xox[baprs]-[a-z0-9-]{10,}|npm_[a-z0-9]{20,})/iu,
+  /PII_CANARY_NEVER_EXPORT_[A-Z0-9_-]+/iu,
   /\b\d{1,4}\s+(?:[\p{L}\p{N}.-]+\s+){1,4}(?:đường|duong|phố|pho|street|st\.?|road|rd\.?)\b/iu,
   /\b\d{1,4}\s+[\p{L}][\p{L}'’ -]{1,40},\s*(?:quận|phường|district|ward)\b/iu,
 ];
 
 function hasSensitiveQueryContent(query: string): boolean {
-  return sensitiveQueryPatterns.some(pattern => pattern.test(query));
+  let normalized = query.normalize('NFKC');
+  for (let pass = 0; pass < 2; pass += 1) {
+    normalized = normalized.replace(/(?:%[0-9a-f]{2})+/giu, encoded => {
+      try {
+        return decodeURIComponent(encoded).normalize('NFKC');
+      } catch {
+        return encoded;
+      }
+    });
+  }
+  normalized = normalized
+    .replace(/&#(?:x([0-9a-f]{1,6})|([0-9]{1,7}));/giu, (entity, hex: string | undefined, decimal: string | undefined) => {
+      const codePoint = Number.parseInt(hex ?? decimal ?? '', hex ? 16 : 10);
+      return Number.isSafeInteger(codePoint) && codePoint <= 0x10ffff
+        ? String.fromCodePoint(codePoint).normalize('NFKC')
+        : entity;
+    })
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, '')
+    .replace(/\s*(?:\[|\()\s*at\s*(?:\]|\))\s*/giu, '@')
+    .replace(/\s*(?:\[|\()\s*dot\s*(?:\]|\))\s*/giu, '.');
+  return sensitiveQueryPatterns.some(pattern => pattern.test(normalized));
 }
 
 function text(value: unknown, limit: number): string {

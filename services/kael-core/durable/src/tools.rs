@@ -205,16 +205,66 @@ fn sensitive_search_patterns() -> &'static [Regex; 7] {
     PATTERNS.get_or_init(|| [
         Regex::new(r"(?iu)[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}").expect("email pattern"),
         Regex::new(r"(?iu)(?:^|[^0-9])(?:\+?84|0)(?:[\s().-]*[0-9]){9,10}(?:$|[^0-9])").expect("phone pattern"),
-        Regex::new(r"(?iu)\b(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+").expect("credential assignment pattern"),
-        Regex::new(r"(?iu)\b(?:eyj[a-z0-9_-]{5,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{5,}|(?:sk-(?:ant|proj)-|pplx-|sb_secret_)[a-z0-9_-]{8,})\b").expect("credential token pattern"),
-        Regex::new(r"(?iu)\bPII_CANARY_NEVER_EXPORT_[A-Z0-9_-]+\b").expect("private canary pattern"),
+        Regex::new(r"(?iu)(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+").expect("credential assignment pattern"),
+        Regex::new(r"(?iu)(?:eyj[a-z0-9_-]{5,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{5,}|(?:sk-(?:ant|proj)-|pplx-|sb_secret_)[a-z0-9_-]{8,}|sk-[a-z0-9]{32,}|(?:gh[pousr]_|github_pat_)[a-z0-9_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Z0-9_-]{35}|xox[baprs]-[a-z0-9-]{10,}|npm_[a-z0-9]{20,})").expect("credential token pattern"),
+        Regex::new(r"(?iu)PII_CANARY_NEVER_EXPORT_[A-Z0-9_-]+").expect("private canary pattern"),
         Regex::new(r"(?iu)\b[0-9]{1,4}\s+(?:[\p{L}\p{N}.-]+\s+){1,4}(?:đường|duong|phố|pho|street|st\.?|road|rd\.?)\b").expect("street address pattern"),
         Regex::new(r"(?iu)\b[0-9]{1,4}\s+[\p{L}][\p{L}'’ -]{1,40},\s*(?:quận|phường|district|ward)\b").expect("district address pattern"),
     ])
 }
 
+fn normalize_sensitive_search_query(query: &str) -> String {
+    let mut decoded = query.to_owned();
+    for _ in 0..2 {
+        let bytes = decoded.as_bytes();
+        let mut output = Vec::with_capacity(bytes.len());
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] == b'%' && index + 2 < bytes.len() {
+                let high = (bytes[index + 1] as char).to_digit(16);
+                let low = (bytes[index + 2] as char).to_digit(16);
+                if let (Some(high), Some(low)) = (high, low) {
+                    output.push(((high << 4) | low) as u8);
+                    index += 3;
+                    continue;
+                }
+            }
+            output.push(bytes[index]);
+            index += 1;
+        }
+        decoded = String::from_utf8_lossy(&output).into_owned();
+    }
+    let mut normalized = String::with_capacity(decoded.len());
+    for character in decoded.chars() {
+        match character {
+            '\u{ff01}'..='\u{ff5e}' => normalized.push(char::from_u32(character as u32 - 0xfee0).expect("fullwidth character mapping")),
+            '\u{3000}' => normalized.push(' '),
+            '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' => {}
+            _ => normalized.push(character),
+        }
+    }
+    static AT: OnceLock<Regex> = OnceLock::new();
+    static DOT: OnceLock<Regex> = OnceLock::new();
+    static HTML: OnceLock<Regex> = OnceLock::new();
+    let at = AT.get_or_init(|| Regex::new(r"(?iu)\s*(?:\[|\()\s*at\s*(?:\]|\))\s*").expect("obfuscated email separator pattern"));
+    let dot = DOT.get_or_init(|| Regex::new(r"(?iu)\s*(?:\[|\()\s*dot\s*(?:\]|\))\s*").expect("obfuscated email domain pattern"));
+    let html = HTML.get_or_init(|| Regex::new(r"(?iu)&#(?:x([0-9a-f]{1,6})|([0-9]{1,7}));").expect("numeric HTML entity pattern"));
+    let decoded = html.replace_all(&normalized, |captures: &regex::Captures<'_>| {
+        let parsed = captures.get(1).map(|value| u32::from_str_radix(value.as_str(), 16))
+            .or_else(|| captures.get(2).map(|value| value.as_str().parse::<u32>()))
+            .and_then(Result::ok)
+            .and_then(char::from_u32)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| captures[0].to_owned());
+        parsed
+    });
+    let normalized = at.replace_all(&decoded, "@");
+    dot.replace_all(&normalized, ".").into_owned()
+}
+
 fn with_public_search_query(query: &str, search: impl FnOnce(&str) -> Execution) -> Execution {
-    if sensitive_search_patterns().iter().any(|pattern| pattern.is_match(query)) {
+    let normalized = normalize_sensitive_search_query(query);
+    if sensitive_search_patterns().iter().any(|pattern| pattern.is_match(&normalized)) {
         return failed_with("web_search_sensitive_query", None, "unavailable");
     }
     search(query)
@@ -705,6 +755,24 @@ mod tests {
             "Call the customer at 090-000-0000",
             "Search using access_token=[redacted]",
             "Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051",
+            "Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051",
+            "Find alice%40example.test",
+            "Find alice%2540example.test",
+            "Find alice\u{200b}@example.test",
+            "Find ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｔｅｓｔ",
+            "Find alice [at] example [dot] test",
+            "Find alice&#64;example&#46;test",
+            "Find alice&#x40;example&#x2e;test",
+            "Search using access_token%3Dabcdefghijklmnopqrstuvwxyz012345",
+            "Search using access_token%253Dabcdefghijklmnopqrstuvwxyz012345",
+            "Search using sk-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "Search using ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Search using github_pat_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Search using AKIAAAAAAAAAAAAAAAAA",
+            "Search using AIzaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "Search using xoxb-aaaaaaaaaaaaaaaaaaaa",
+            "Search using npm_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "Search using eyJabcde.abcdefghijk.abcdefghi",
             "Find information about 123 Main Street",
             "Search near 12 Nguyễn Huệ, Quận 1",
         ] {
@@ -725,6 +793,7 @@ mod tests {
             "Canary deployment safety practices",
             "2026 road safety regulations in Vietnam",
             "top 10 street food options in Ho Chi Minh City",
+            "How do password managers improve account safety?",
         ] {
             let mut sent = None;
             let result = with_public_search_query(query, |query| {

@@ -638,6 +638,24 @@ test('Perplexity blocks contact and access data before egress while public queri
     'Call the customer at 090-000-0000',
     'Search using access_token=[redacted]',
     'Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051',
+    'Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051',
+    'Find alice%40example.test',
+    'Find alice%2540example.test',
+    'Find alice\u200b@example.test',
+    'Find ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｔｅｓｔ',
+    'Find alice [at] example [dot] test',
+    'Find alice&#64;example&#46;test',
+    'Find alice&#x40;example&#x2e;test',
+    'Search using access_token%3Dabcdefghijklmnopqrstuvwxyz012345',
+    'Search using access_token%253Dabcdefghijklmnopqrstuvwxyz012345',
+    `Search using sk-${'A'.repeat(32)}`,
+    `Search using ghp_${'a'.repeat(36)}`,
+    `Search using github_pat_${'a'.repeat(40)}`,
+    `Search using AKIA${'A'.repeat(16)}`,
+    `Search using AIza${'A'.repeat(35)}`,
+    'Search using xoxb-aaaaaaaaaaaaaaaaaaaa',
+    `Search using npm_${'a'.repeat(24)}`,
+    'Search using eyJabcde.abcdefghijk.abcdefghi',
     'Find information about 123 Main Street',
     'Search near 12 Nguyễn Huệ, Quận 1',
   ]) {
@@ -649,6 +667,7 @@ test('Perplexity blocks contact and access data before egress while public queri
     'Canary deployment safety practices',
     '2026 road safety regulations in Vietnam',
     'top 10 street food options in Ho Chi Minh City',
+    'How do password managers improve account safety?',
   ];
   for (const publicQuery of publicQueries) {
     assert.deepEqual(await searchWeb(config, publicQuery, new AbortController().signal, fetcher), { status: 'ok', results: [] });
