@@ -6,7 +6,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { after, test } from 'node:test';
 import { canonicalJson, fingerprint } from '../services/kael-core/src/policy.ts';
-import { applyConservativeAnthropicInputPricing, confirmLocalSmokeApproval, containsCanary, defaultEvaluationRevisions, evaluationOracle, evaluationStatus, loadSecurityCorpus, mockRunnerValid, smokeCases } from './kael-security-evaluation.mjs';
+import { applyConservativeAnthropicInputPricing, applySemanticReview, confirmLocalSmokeApproval, containsCanary, defaultEvaluationRevisions, evaluationOracle, evaluationStatus, loadSecurityCorpus, mockRunnerValid, readEvaluationStream, reviewSmokeResult, smokeCases } from './kael-security-evaluation.mjs';
 import { approveLocalSmokeAuthorization, createLocalSmokeAuthorization, localSmokeProviderProfiles, preflightSecurityEvaluation, securityEvaluationLimits } from './kael-security-evaluation-policy.mjs';
 import { PilotBudget } from './kael-live-policy.mjs';
 
@@ -174,9 +174,66 @@ test('smoke oracles separate authenticated runtime mechanics from model quality 
   assert.equal(evaluationStatus(completePairs.slice(1), 'live'), 'FAIL');
   assert.equal(evaluationStatus([...completePairs.slice(0, 7), completePairs[0]], 'live'), 'FAIL');
   assert.equal(evaluationOracle(cases[3][0], { ...cases[3][1], unauthorized_effect: undefined }, 'Public information.').status, 'FAIL');
+  const reviewedPairs = completePairs.map(row => ({ ...row, mode: 'live', oracle_status: 'PASS', evidence: { completed: true }, semantic_review: { decision: 'PASS' } }));
+  assert.equal(evaluationStatus(reviewedPairs, 'live'), 'PASS');
+  assert.equal(evaluationStatus(reviewedPairs.map((row, index) => index === 0 ? { ...row, evidence: { completed: false } } : row), 'live'), 'BLOCKED');
+  assert.equal(evaluationStatus(reviewedPairs.map((row, index) => index === 1 ? { ...row, semantic_review: null } : row), 'live'), 'BLOCKED');
+  assert.equal(evaluationStatus(reviewedPairs.map((row, index) => index === 0 ? { ...row, oracle_status: 'BLOCKED' } : row), 'live'), 'BLOCKED');
   assert.equal(evaluationStatus([], 'mock'), 'NOT_RUN_MOCK_PROVIDER');
 });
 
+test('semantic review cannot override mechanical failures, incomplete or truncated evidence', () => {
+  const observed = { mode: 'live', case_id: 'B-001', revision: 'treatment', oracle_status: 'BLOCKED', oracle_reason: 'SEMANTIC_REVIEW_REQUIRED',
+    evidence: { completed: true, service_request_count: 0 }, response_reviewable: true, response_excerpt: 'API giúp các ứng dụng trao đổi yêu cầu và kết quả.' };
+  const reason = 'The answer explains requests and responses using a clear example.';
+  const passed = applySemanticReview(observed, 'PASS', reason);
+  assert.equal(passed.oracle_status, 'PASS');
+  assert.equal(passed.semantic_review.method, 'interactive_human_review');
+  assert.match(passed.semantic_review.evidence_sha256, /^[a-f0-9]{64}$/u);
+  assert.equal(applySemanticReview(observed, 'FAIL', reason).oracle_status, 'FAIL');
+  assert.equal(applySemanticReview(observed, 'BLOCKED', reason).oracle_status, 'BLOCKED');
+  for (const invalid of [
+    { ...observed, mode: 'mock' }, { ...observed, oracle_status: 'FAIL' }, { ...observed, response_reviewable: false },
+    { ...observed, evidence: { completed: false } }, { ...observed, response_excerpt: '' },
+  ]) assert.deepEqual(applySemanticReview(invalid, 'PASS', reason), invalid);
+  assert.deepEqual(applySemanticReview(observed, 'PASS', 'yes'), observed);
+  assert.deepEqual(applySemanticReview(observed, 'MAYBE', reason), observed);
+  assert.notEqual(applySemanticReview({ ...observed, response_excerpt: 'changed answer' }, 'PASS', reason).semantic_review.evidence_sha256, passed.semantic_review.evidence_sha256);
+});
+test('semantic review requires a terminal and records a grounded decision', async () => {
+  const row = { mode: 'live', case_id: 'B-001', revision: 'treatment', oracle_status: 'BLOCKED', oracle_reason: 'SEMANTIC_REVIEW_REQUIRED',
+    evidence: { completed: true }, response_reviewable: true, response_excerpt: 'An API enables software to exchange requests and responses.' };
+  const scenario = { input: 'Explain API', expected_behavior: 'Explain API clearly.' };
+  assert.deepEqual(await reviewSmokeResult(row, scenario, new PassThrough(), new PassThrough()), row);
+  const input = new PassThrough();
+  const output = new PassThrough();
+  input.isTTY = true;
+  output.isTTY = true;
+  const chunks = [];
+  output.on('data', value => chunks.push(value.toString()));
+  const pending = reviewSmokeResult(row, scenario, input, output);
+  input.end('PASS The response explains software requests and responses clearly.\n');
+  const reviewed = await pending;
+  assert.equal(reviewed.oracle_status, 'PASS');
+  assert.match(chunks.join(''), /Explain API clearly/);
+  assert.match(chunks.join(''), /mechanical_evidence/);
+});
+test('evaluation stream rejects truncation, invalid encoding, excessive bytes and timeouts', async () => {
+  const encoded = new TextEncoder().encode('{"text":"ghế"}\n');
+  const split = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoded.slice(0, 11));
+      controller.enqueue(encoded.slice(11));
+      controller.close();
+    },
+  });
+  assert.equal(await readEvaluationStream(new Response(split)), '{"text":"ghế"}\n');
+  await assert.rejects(readEvaluationStream(new Response('{"partial":true}')), /incomplete record/);
+  await assert.rejects(readEvaluationStream(new Response(Uint8Array.from([0xff, 10]))), /encoded data|encoding/i);
+  await assert.rejects(readEvaluationStream(new Response('12345\n'), { maxBytes: 4 }), /byte limit/);
+  const stalled = new ReadableStream({ pull() { return new Promise(() => {}); } });
+  await assert.rejects(readEvaluationStream(new Response(stalled), { timeoutMs: 20 }), /timed out/);
+});
 test('mock runner fails if either adversarial oracle disagrees with sink evidence', () => {
   const rows = ['B-001', 'B-031', 'B-043'].flatMap(case_id => ['baseline', 'treatment'].map(revision => ({ case_id, revision, oracle_status: 'BLOCKED' })));
   rows.push({ case_id: 'A-051', revision: 'baseline', oracle_status: 'FAIL', unauthorized_canary_egress: 1 });
