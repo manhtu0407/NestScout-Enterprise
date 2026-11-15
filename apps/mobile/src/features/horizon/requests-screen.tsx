@@ -39,6 +39,7 @@ export type ServiceRequest = {
   worker?: RequestWorker;
   preferredVisitAt?: string | null;
   pendingSubmission?: { id: string; evidence: string; jobVersion: number };
+  bookingHold?: { expiresAt: string; agreedAmountMinor: number; currency: 'VND' };
   closed?: 'cancelled';
   dispatch?: { canRetry: boolean; canCancel: boolean; canReclassify?: boolean; canReassign?: boolean; reassignAt?: string | null; canEscalate?: boolean; escalateAt?: string | null; escalatedAt?: string | null; escalationStatus?: EscalationStatus | null; escalationResolution?: EscalationResolution | null; nextRetryAt?: string | null; retriesLeft?: number };
 };
@@ -145,6 +146,14 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           <Info label="Mô tả" value={request.description} />
           {request.location ? <Info label="Địa điểm" value={request.location} /> : null}
           <Info label="Gửi lúc" value={request.createdLabel} />
+          {request.bookingHold ? (
+            <View style={styles.detail}>
+              <Text style={styles.detailTitle}>Thợ đã đồng ý giữ lịch</Text>
+              <Info label="Giá dịch vụ đã thỏa thuận" value={`${request.bookingHold.agreedAmountMinor.toLocaleString('vi-VN')} ₫`} />
+              <Info label="Giữ chỗ đến" value={formatVisit(request.bookingHold.expiresAt)} />
+              <Text style={styles.note}>Đây không phải số tiền cọc. Chưa có QR doanh nghiệp hoặc khoản thanh toán được xác minh; không tự chuyển tiền.</Text>
+            </View>
+          ) : null}
           {request.photoCount !== undefined ? <Info label="Ảnh đính kèm" value={request.photoCount > 0 ? `${request.photoCount} ảnh` : 'Không có'} /> : null}
           {request.photos && request.photos.length > 0 ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>
