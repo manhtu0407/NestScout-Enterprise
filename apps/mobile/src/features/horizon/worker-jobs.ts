@@ -1,6 +1,6 @@
 import type { IconName } from '@/features/shared';
 
-export type WorkerJobStage = 'offer' | 'assigned' | 'active' | 'review' | 'done';
+export type WorkerJobStage = 'offer' | 'holding' | 'assigned' | 'active' | 'review' | 'done';
 
 export type WorkerJobPause = 'paused' | 'resume' | 'safety';
 
@@ -37,6 +37,7 @@ export type WorkerJobStageInfo = {
 
 export const workerJobStages: readonly WorkerJobStageInfo[] = [
   { stage: 'offer', sidebarId: 'worker-offers', label: 'Việc mới', emptyIcon: 'bolt', emptyTitle: 'Chưa có lời mời nhận việc', emptyBody: 'Khi hệ thống mời bạn một việc phù hợp với khu vực và dịch vụ bạn nhận, lời mời sẽ hiện ở đây.' },
+  { stage: 'holding', sidebarId: 'worker-holding', label: 'Chờ khách cọc', emptyIcon: 'clock', emptyTitle: 'Chưa có lịch đang giữ', emptyBody: 'Khi bạn đồng ý nhận một việc cần đặt cọc, lịch giữ chỗ xuất hiện tại đây cho đến lúc khách thanh toán hoặc hết hạn.' },
   { stage: 'assigned', sidebarId: 'worker-assigned', label: 'Đã nhận', emptyIcon: 'pin', emptyTitle: 'Chưa có việc đã nhận', emptyBody: 'Việc bạn nhận sẽ hiện ở đây cho đến khi bạn bắt đầu làm.' },
   { stage: 'active', sidebarId: 'worker-active', label: 'Đang làm', emptyIcon: 'briefcase', emptyTitle: 'Chưa có việc đang làm', emptyBody: 'Việc bạn đã bắt đầu sẽ hiện ở đây cho đến khi bạn nộp kết quả.' },
   { stage: 'review', sidebarId: 'worker-review', label: 'Chờ duyệt', emptyIcon: 'check', emptyTitle: 'Chưa có việc chờ khách duyệt', emptyBody: 'Kết quả bạn đã nộp sẽ hiện ở đây cho đến khi khách nghiệm thu hoặc yêu cầu chỉnh sửa.' },
@@ -71,6 +72,7 @@ export const sampleWorkerJobs: readonly WorkerJob[] = [
 export type WorkerCommand =
   | { type: 'accept' }
   | { type: 'decline' }
+  | { type: 'releaseHold' }
   | { type: 'advance' }
   | { type: 'pause'; category: 'ordinary_interruption' | 'safety_concern' }
   | { type: 'resume' }
@@ -84,6 +86,7 @@ export type WorkerPerform = (jobId: string, command: WorkerCommand) => Promise<s
 export function workerBadgesFor(jobs: readonly WorkerJob[]): Readonly<Record<string, number>> {
   return {
     'worker-offers': jobs.filter(job => job.stage === 'offer').length,
+    'worker-holding': jobs.filter(job => job.stage === 'holding').length,
     'worker-assigned': jobs.filter(job => job.stage === 'assigned').length,
     'worker-review': jobs.filter(job => job.correctionNote !== undefined).length,
   };
