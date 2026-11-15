@@ -245,7 +245,7 @@ async function planWorkflowApproval(ctx: ToolContext, tool: string, task: TaskRe
       details: {
         'Phạm vi': clip(offer.scope, 300), 'Giá đã thỏa thuận': money(offer.amount_minor), 'Lời mời hết hạn': vietnamTime(offer.expires_at),
         'Cơ sở báo giá': basisLabel(offer.basis),
-        ...(accept ? { 'Sau khi xác nhận': 'Công việc được giao cho bạn nếu chưa có thợ khác nhận trước.' } : {}),
+        ...(accept ? { 'Sau khi xác nhận': 'Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh.' } : {}),
       },
       approvalArgs: { task_id: task.id, invitation_id: offer.invitation_id, quote_id: offer.quote_id, quote_version: offer.quote_version, decision: args.decision },
     };
@@ -492,11 +492,15 @@ function effectCall(approvalId: string, tool: string, args: Record<string, unkno
   }
   if (tool === 'worker_offer_decision') {
     const accepting = args.decision === 'accept';
-    return { path: accepting ? 'rpc/accept_service_invitation' : 'rpc/decline_service_invitation', refusals, sqlstateRefuses, resource: textId,
+    return { path: accepting ? 'rpc/accept_or_hold_service_invitation' : 'rpc/decline_service_invitation', refusals, sqlstateRefuses,
+      resource: accepting
+        ? value => typeof value === 'object' && value !== null && ['hold', 'job'].includes(String((value as Record<string, unknown>).kind))
+          ? textId((value as Record<string, unknown>).id) : null
+        : textId,
       evidence: accepting
         ? { path: rowRead('service_jobs', 'id', 'invitation_id', args.invitation_id), observed: row => textId(row.id) }
         : { path: rowRead('service_invitations', 'id,state', 'id', args.invitation_id), observed: row => row.state === 'declined' ? textId(row.id) : null },
-      body: { p_invitation_id: args.invitation_id, p_quote_id: args.quote_id, p_quote_version: args.quote_version } };
+      body: { p_invitation_id: args.invitation_id, p_quote_id: args.quote_id, p_quote_version: args.quote_version, ...(accepting ? { p_key: approvalId } : {}) } };
   }
   if (tool === 'worker_job_advance') {
     return { path: 'rpc/advance_service_job', refusals, sqlstateRefuses, resource: value => Number.isSafeInteger(value) ? String(args.job_id) : null,
