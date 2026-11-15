@@ -104,6 +104,40 @@ select is((select count(*)::integer from public.customer_booking_holds()), 1, 'C
 select is((select amount_minor from public.customer_booking_holds() limit 1), 250000::bigint, 'Customer sees the accepted quote amount, not a fabricated deposit');
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
 select is((select count(*)::integer from public.customer_booking_holds()), 0, 'Unrelated Customer cannot discover the hold');
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+select throws_ok(format('select public.prepare_service_deposit(%L)',current_setting('test.hold_beta')),
+  '22023', 'deposit provider not configured', 'Without a verified merchant policy no Customer payment intent can be prepared');
+reset role;
+select is((select enabled from nestscout_private.booking_merchant_policy), false,
+  'Merchant payment policy is disabled by default');
+select ok(not has_table_privilege('authenticated','nestscout_private.booking_merchant_policy','select'),
+  'Customer cannot inspect or change private merchant credentials');
+update nestscout_private.booking_merchant_policy
+  set enabled=true,deposit_rate_bps=1000,processor_contract_id='fixture-contract',verified_merchant_id='fixture-merchant';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+select set_config('test.deposit',public.prepare_service_deposit(current_setting('test.hold_beta')::uuid)::text,true);
+select is(current_setting('test.deposit')::jsonb ->> 'status','awaiting_provider',
+  'Preparing a deposit produces no paid state');
+select is(current_setting('test.deposit')::jsonb ->> 'amount_minor','25000',
+  'Fixture policy computes a deposit from the accepted quote, not an AI-generated amount');
+select is(current_setting('test.deposit')::jsonb ->> 'payable','false',
+  'An intent cannot be used for transfer without a verified payment provider');
+select is(public.prepare_service_deposit(current_setting('test.hold_beta')::uuid) ->> 'id',
+  current_setting('test.deposit')::jsonb ->> 'id','Deposit preparation is retry-idempotent');
+select is((select count(*)::integer from public.service_deposit_intents),1,
+  'Customer sees only their own pending intent');
+select ok(not has_table_privilege('authenticated','public.service_deposit_intents','update')
+  and not has_table_privilege('authenticated','public.service_deposit_intents','insert'),
+  'No client can alter or forge a deposit receipt');
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
+select is((select count(*)::integer from public.service_deposit_intents),0,'Foreign account cannot read deposit intents');
+select throws_ok(format('select public.prepare_service_deposit(%L)',current_setting('test.hold_beta')),
+  '42501','deposit unavailable','Foreign account cannot prepare Customer deposit');
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+select throws_ok(format('select public.prepare_service_deposit(%L)',current_setting('test.hold_beta')),
+  '42501','deposit unavailable','Worker cannot create a payment intent for the Customer');
+
 
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
 select is((select count(*)::integer from public.worker_offers()), 0, 'Another Worker cannot see the reserved invitation');
@@ -115,6 +149,11 @@ select is((public.accept_or_hold_service_invitation(
   '95500000-0000-4000-8000-000000000099') ->> 'kind'), 'hold', 'Worker accepts into hold, not assigned job');
 select is((select count(*)::integer from public.service_jobs), 0, 'Holding a Worker must not create a job');
 select is(public.release_booking_invitation_hold('95400000-0000-4000-8000-000000000002'), true, 'Worker releases the hold from their invitation card');
+reset role;
+select is((select status from public.service_deposit_intents where id=(current_setting('test.deposit')::jsonb ->> 'id')::uuid),'cancelled',
+  'Releasing the held Worker cancels the unpaid intent without inventing a refund');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
 select is((select state from public.service_invitations where id = '95400000-0000-4000-8000-000000000002'), 'declined',
   'Releasing Worker cannot silently reserve the same invitation again');
 select is((select count(*)::integer from public.worker_booking_holds()), 0, 'Released hold disappears from active projections');
