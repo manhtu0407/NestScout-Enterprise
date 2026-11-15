@@ -25,7 +25,7 @@ const empty: CustomerData = {
 function controller(overrides: Partial<CustomerDataController> = {}): CustomerDataController {
   return {
     data: empty, status: 'ready', loaded: true, refresh: jest.fn(), togglePin: jest.fn(), decideQuote: jest.fn(),
-    markRead: jest.fn(), saveProfile: jest.fn(), removeSavedWorker: jest.fn(), saveSettings: jest.fn(), clearChatHistory: jest.fn(), changeAvatar: jest.fn(), clearAvatar: jest.fn(), setWorkerSaved: jest.fn(), reviewJob: jest.fn(), retryDispatch: jest.fn(), reassignRequest: jest.fn(), escalateRequest: jest.fn(), classifyRequest: jest.fn(), cancelServiceRequest: jest.fn(), ...overrides,
+    markRead: jest.fn(), saveProfile: jest.fn(), removeSavedWorker: jest.fn(), saveSettings: jest.fn(), clearChatHistory: jest.fn(), changeAvatar: jest.fn(), clearAvatar: jest.fn(), setWorkerSaved: jest.fn(), reviewJob: jest.fn(), retryDispatch: jest.fn(), reassignRequest: jest.fn(), escalateRequest: jest.fn(), classifyRequest: jest.fn(), cancelServiceRequest: jest.fn(), prepareDeposit: jest.fn(), loadDepositTerms: jest.fn(), consentDeposit: jest.fn(), ...overrides,
   };
 }
 

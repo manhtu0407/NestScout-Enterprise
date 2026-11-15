@@ -18,6 +18,7 @@ export { cancelRequest, dispatchStates, escalateJob, escalationResolutions, esca
 export { clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest } from './pending-request-store';
 export { acceptQuote, readCustomerBookingHolds, readQuotes, readRequests, rejectQuote, setPreferredVisit, submitRequest, type CustomerBookingHold, type ServiceQuote, type ServiceRequest } from './service-request-repository';
 export { consentResume, decideScope, decideSubmission, openAftercare, readCustomerActivity, type CustomerActivity, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
+export { consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, type BookingPhase, type CustomerBookingStatus, type CustomerSettlementStatus, type DepositTerms } from './booking-repository';
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
 export { FIXTURE_BASIS, isFixtureBasis } from './fixture-basis';

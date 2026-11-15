@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 import {
   readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards, readNotifications, readPinnedRequestIds,
-  readCustomerBookingHolds, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, type DispatchSummary,
+  readCustomerBookingHolds, readCustomerBookingStatus, readCustomerSettlementStatus, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, type DispatchSummary,
 } from '@/features/shared';
 
 import { useCustomerData } from './use-customer-data';
@@ -22,6 +22,8 @@ jest.mock('@/features/shared', () => ({
   readRequestPhotos: jest.fn(),
   readDispatchSummaries: jest.fn(),
   readCustomerBookingHolds: jest.fn(),
+  readCustomerBookingStatus: jest.fn(),
+  readCustomerSettlementStatus: jest.fn(),
 }));
 
 const start = new Date('2026-11-13T10:00:00.000Z');
@@ -40,6 +42,8 @@ beforeEach(() => {
   jest.setSystemTime(start);
   jest.mocked(readRequests).mockResolvedValue([{ id: 'r1' }] as never);
   jest.mocked(readCustomerBookingHolds).mockResolvedValue([]);
+  jest.mocked(readCustomerBookingStatus).mockResolvedValue([]);
+  jest.mocked(readCustomerSettlementStatus).mockResolvedValue([]);
   jest.mocked(readQuotes).mockResolvedValue([] as never);
   jest.mocked(readCustomerActivity).mockResolvedValue({ jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } as never);
   jest.mocked(readPinnedRequestIds).mockResolvedValue([] as never);
@@ -93,4 +97,22 @@ test('an expiring Worker hold refreshes Customer status without manual reload', 
   await act(async () => { await jest.advanceTimersByTimeAsync(121000); });
   await waitFor(() => expect(readCustomerBookingHolds).toHaveBeenCalledTimes(2));
   expect(result.current.data.holds).toBeUndefined();
+});
+
+test('an expiring booking phase refreshes Customer status at its hold deadline', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  const booking = {
+    request_id: 'r1', hold_id: 'hold-1', hold_state: 'held', quote_version: 1, amount_minor: 300000, currency: 'VND',
+    hold_expires_at: '2026-11-13T10:02:00.000Z', intent_id: null, intent_status: null, deposit_minor: null, consented_at: null,
+    collected_minor: 0, refund_requested_minor: 0, refund_succeeded_minor: 0, phase: 'awaiting_deposit_terms',
+  };
+  jest.mocked(readCustomerBookingStatus)
+    .mockResolvedValueOnce([booking] as never)
+    .mockResolvedValue([{ ...booking, hold_state: 'expired', phase: 'hold_expired' }] as never);
+  const { result } = await renderHook(() => useCustomerData('customer-1'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.data.bookings?.[0]?.phase).toBe('awaiting_deposit_terms');
+  await act(async () => { await jest.advanceTimersByTimeAsync(121000); });
+  await waitFor(() => expect(readCustomerBookingStatus).toHaveBeenCalledTimes(2));
+  expect(result.current.data.bookings?.[0]?.phase).toBe('hold_expired');
 });

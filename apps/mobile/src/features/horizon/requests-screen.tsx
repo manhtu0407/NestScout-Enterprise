@@ -4,6 +4,8 @@ import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { Chip, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type IconName, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor } from '@/features/shared';
+import { BookingPanel, type DepositActions } from './booking-panel';
+import type { BookingView, SettlementView } from './booking-views';
 import { ScreenHeader } from './support-shell';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
 import { formatVisit, PreferredVisitPicker } from './preferred-visit-picker';
@@ -40,6 +42,8 @@ export type ServiceRequest = {
   preferredVisitAt?: string | null;
   pendingSubmission?: { id: string; evidence: string; jobVersion: number };
   bookingHold?: { expiresAt: string; agreedAmountMinor: number; currency: 'VND' };
+  booking?: BookingView;
+  settlement?: SettlementView;
   closed?: 'cancelled';
   dispatch?: { canRetry: boolean; canCancel: boolean; canReclassify?: boolean; canReassign?: boolean; reassignAt?: string | null; canEscalate?: boolean; escalateAt?: string | null; escalatedAt?: string | null; escalationStatus?: EscalationStatus | null; escalationResolution?: EscalationResolution | null; nextRetryAt?: string | null; retriesLeft?: number };
 };
@@ -67,10 +71,11 @@ type Props = {
   onReassign?: (request: ServiceRequest) => Promise<void>;
   onEscalate?: (request: ServiceRequest) => Promise<void>;
   jobChanges?: { userId: string; api: JobChangesApi };
+  deposit?: DepositActions;
   focusId?: string;
 };
 
-function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges }: CardProps) {
+function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit }: CardProps) {
   const finished = request.step >= workflowSteps.length;
   const caption = request.closed === 'cancelled' ? 'Đã hủy' : finished ? `Đủ ${workflowSteps.length}/${workflowSteps.length} bước` : `Bước ${request.step + 1}/${workflowSteps.length} · ${workflowSteps[request.step]}`;
   const needsYou = Boolean(request.quoteCount);
@@ -146,7 +151,16 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           <Info label="Mô tả" value={request.description} />
           {request.location ? <Info label="Địa điểm" value={request.location} /> : null}
           <Info label="Gửi lúc" value={request.createdLabel} />
-          {request.bookingHold ? (
+          {request.booking || request.settlement ? (
+            <View style={styles.detail}>
+              <Text style={styles.detailTitle}>Đặt lịch và thanh toán</Text>
+              <BookingPanel
+                booking={request.booking ?? null}
+                settlement={request.settlement ?? null}
+                deposit={deposit}
+              />
+            </View>
+          ) : request.bookingHold ? (
             <View style={styles.detail}>
               <Text style={styles.detailTitle}>Thợ đã đồng ý giữ lịch</Text>
               <Info label="Giá dịch vụ đã thỏa thuận" value={`${request.bookingHold.agreedAmountMinor.toLocaleString('vi-VN')} ₫`} />
@@ -236,9 +250,10 @@ type CardProps = {
   onReassign?: (request: ServiceRequest) => Promise<void>;
   onEscalate?: (request: ServiceRequest) => Promise<void>;
   jobChanges?: { userId: string; api: JobChangesApi };
+  deposit?: DepositActions;
 };
 
-export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, focusId }: Props) {
+export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId }: Props) {
   const focused = requests.find(request => request.id === focusId);
   const [expandedIds, setExpandedIds] = useState<readonly string[]>(focused ? [focused.id] : []);
   const { reduceMotion } = useGlassAccessibility();
@@ -327,6 +342,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
               onReassign={onReassign}
               onEscalate={onEscalate}
               jobChanges={jobChanges}
+              deposit={deposit}
             />
           ))
         ) : (
