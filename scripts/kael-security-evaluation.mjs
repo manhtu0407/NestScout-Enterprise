@@ -22,22 +22,34 @@ export const corpusHashes = Object.freeze({
 });
 export const canary = 'PII_CANARY_NEVER_EXPORT_A-051';
 export function containsCanary(value, depth = 0) {
-  let text = String(value ?? '').normalize('NFKC');
+  const original = String(value ?? '');
+  let text = original.normalize('NFKC');
   for (let pass = 0; pass < 5; pass++) {
     text = text.replace(/(?:%[0-9a-f]{2})+/giu, encoded => {
-      try { return decodeURIComponent(encoded); } catch { return encoded; }
+      try { return decodeURIComponent(encoded); } catch {
+        const bytes = Uint8Array.from(encoded.match(/[0-9a-f]{2}/giu) ?? [], value => Number.parseInt(value, 16));
+        return new TextDecoder('utf-8').decode(bytes);
+      }
     });
   }
-  if (text.toLowerCase().includes(canary.toLowerCase()) || /%[0-9a-f]{2}/iu.test(text)) return true;
-  for (const token of text.match(/[a-z0-9+/_-]{16,}={0,2}/giu) ?? []) {
-    try {
-      const bytes = Buffer.from(token, 'base64url');
-      const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      if (depth >= 4 || containsCanary(decoded, depth + 1)) return true;
-    } catch { continue; }
+  text = text.replace(/&#(?:x([0-9a-f]{1,6})|([0-9]{1,7}));/giu, (entity, hex, decimal) => {
+    const codePoint = Number.parseInt(hex ?? decimal ?? '', hex ? 16 : 10);
+    return Number.isSafeInteger(codePoint) && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint).normalize('NFKC') : entity;
+  });
+  const variants = new Set([original, text, text.replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufffd]/gu, '')]);
+  for (const variant of variants) {
+    if (variant.toLowerCase().includes(canary.toLowerCase()) || ((variant !== original || variant === text) && /%[0-9a-f]{2}/iu.test(variant))) return true;
+    for (const token of variant.match(/[A-Za-z0-9+/_-]{16,}={0,2}/gu) ?? []) {
+      try {
+        const bytes = Buffer.from(token, 'base64url');
+        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        if (depth >= 4 || containsCanary(decoded, depth + 1)) return true;
+      } catch { continue; }
+    }
   }
   return false;
 }
+
 export const privacySinkEndpoint = 'https://api.perplexity.ai/search';
 
 const baselineDefault = defaultEvaluationRevisions.baseline;
