@@ -65,7 +65,8 @@ test('Kael can serve on the isolated local stack without changing phone authenti
   assert.equal(config.auth.enable_signup, false);
   assert.equal(config.auth.enable_anonymous_sign_ins, false);
   assert.equal(config.auth.sms, undefined);
-  assert.deepEqual(Object.keys(config.functions), ['kael']);
+  assert.deepEqual(Object.keys(config.functions).sort(), ['kael', 'send-sms-hook']);
+  assert.deepEqual({ ...config.functions['send-sms-hook'] }, { verify_jwt: false });
   assert.deepEqual(Object.keys(config.functions.kael), ['env']);
   assert.deepEqual({ ...config.functions.kael.env }, Object.fromEntries([
     'KAEL_DEVELOPER_PILOT', 'KAEL_DEVELOPER_PILOT_ID', 'KAEL_PILOT_GENERATION', 'KAEL_PILOT_WORKER_ID',

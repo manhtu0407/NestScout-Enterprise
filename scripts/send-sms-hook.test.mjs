@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createSendSmsHook } from '../supabase/functions/send-sms-hook/handler.ts';
 import { requestIdFor, readEsmsConfig, sendEsmsOtp } from '../supabase/functions/send-sms-hook/esms.ts';
@@ -87,11 +88,43 @@ test('an authentic request is sent to eSMS in sandbox mode by default and acknow
   for (const secret of [otp, '0912345678', '84912345678', 'api-key-value', 'secret-key-value', hookSecret]) assert.ok(!logged.includes(secret), secret);
 });
 
-test('live delivery is only requested when sandbox is explicitly disabled', async () => {
+test('the Auth HTTP Hook bypasses platform JWT validation and still rejects unsigned requests', async () => {
+  const config = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8');
+  assert.match(config, /^\[functions\.send-sms-hook\]\r?\nverify_jwt = false$/m);
+  const provider = providerReturning({ CodeResult: '100' });
+  const { handle } = hookWith(provider.fetcher);
+  const unsigned = new Request('https://hook.invalid/send-sms-hook', { method: 'POST', body: '{}' });
+  assert.equal((await handle(unsigned)).status, 401);
+  assert.equal(provider.calls.length, 0);
+});
+
+test('an unsigned request is rejected before missing provider credentials are reported', async () => {
+  const provider = providerReturning({ CodeResult: '100' });
+  const { handle } = hookWith(provider.fetcher, { ESMS_API_KEY: '' });
+  const unsigned = new Request('https://hook.invalid/send-sms-hook', { method: 'POST', body: '{}' });
+  assert.equal((await handle(unsigned)).status, 401);
+  assert.equal((await handle(hookRequest())).status, 503);
+  assert.equal(provider.calls.length, 0);
+});
+
+test('the eSMS trial Brandname and exact trial template work in sandbox without a NestScout Brandname', async () => {
+  const provider = providerReturning({ CodeResult: '100' });
+  const { handle } = hookWith(provider.fetcher, {
+    ESMS_BRANDNAME: 'Baotrixemay',
+    ESMS_OTP_TEMPLATE: '{{otp}} la ma xac minh dang ky Baotrixemay cua ban',
+    ESMS_SANDBOX: '1',
+  });
+  assert.equal((await handle(hookRequest())).status, 200);
+  assert.equal(provider.calls[0].body.Content, `${otp} la ma xac minh dang ky Baotrixemay cua ban`);
+  assert.equal(provider.calls[0].body.Brandname, 'Baotrixemay');
+  assert.equal(provider.calls[0].body.Sandbox, '1');
+});
+
+test('sandbox remains enforced when the environment contains a live-mode value', async () => {
   const provider = providerReturning({ CodeResult: '100' });
   const { handle } = hookWith(provider.fetcher, { ESMS_SANDBOX: '0' });
   assert.equal((await handle(hookRequest())).status, 200);
-  assert.equal(provider.calls[0].body.Sandbox, '0');
+  assert.equal(provider.calls[0].body.Sandbox, '1');
 });
 
 test('unsigned, forged, stale and non-POST requests never reach eSMS', async () => {
@@ -148,6 +181,17 @@ test('eSMS duplicate RequestId 124 is treated as an already accepted message', a
   const { handle, logs } = hookWith(provider.fetcher);
   assert.equal((await handle(hookRequest())).status, 200);
   assert.equal(logs[0].outcome, 'duplicate');
+});
+
+test('an eSMS upstream HTTP 404 is distinguishable in sanitized logs from a missing Supabase function route', async () => {
+  const provider = providerReturning({ CodeResult: '100' }, { status: 404 });
+  const { handle, logs } = hookWith(provider.fetcher);
+  assert.equal((await handle(hookRequest())).status, 500);
+  assert.equal(logs[0].upstream_http_status, '404');
+  assert.equal(logs[0].outcome, 'unavailable');
+  for (const sensitive of [otp, '0912345678', 'api-key-value', 'secret-key-value', hookSecret]) {
+    assert.ok(!JSON.stringify(logs).includes(sensitive));
+  }
 });
 
 test('missing credentials or a template without the OTP placeholder fail closed and name only the settings', async () => {
