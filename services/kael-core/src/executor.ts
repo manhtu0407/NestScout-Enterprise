@@ -88,6 +88,7 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
   const jobIds = jobs.map(row => String(row.id)).join(',');
   const submissions = jobIds ? await getJson(ctx, `service_submissions?select=id,job_id,evidence,decision&job_id=in.(${jobIds})`) as Record<string, unknown>[] : [];
   const dispatch = await getJson(ctx, 'rpc/get_dispatch_summary', { method: 'POST', body: { p_request_ids: requests.map(row => String(row.id)) } }) as Record<string, unknown>[];
+  const holds = await getJson(ctx, 'rpc/customer_booking_holds', { method: 'POST', body: {} }) as Record<string, unknown>[];
   const now = Date.now();
   return ok({
     notice: `${dataNotice} ${fixtureNotice} ${dispatchNotice} A preferred visit time is the customer's wish, not a confirmed appointment.`,
@@ -95,6 +96,7 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
       const quote = quotes.find(row => row.request_id === request.id);
       const job = jobs.find(row => row.request_id === request.id);
       const summary = dispatch.find(row => row.request_id === request.id);
+      const hold = holds.find(row => row.request_id === request.id && Date.parse(String(row.expires_at)) > now);
       const jobSubmissions = job ? submissions.filter(row => row.job_id === job.id) : [];
       const submission = jobSubmissions.find(row => row.decision === 'pending');
       const quoteStatus = !quote ? 'no_quote'
@@ -108,6 +110,11 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
         created_at: request.created_at,
         preferred_visit_at: request.preferred_visit_at ?? null,
         quote_status: quoteStatus,
+        ...(hold ? { booking_hold: {
+          state: 'awaiting_deposit', expires_at: hold.expires_at, quote_version: hold.quote_version,
+          agreed_amount_minor: hold.amount_minor, currency: hold.currency,
+          notice: 'Worker is holding the slot; no payment, booking or confirmed appointment exists yet.',
+        } } : {}),
         quote: quote ? {
           quote_id: quote.id, version: quote.version, scope: clip(quote.scope, 300), amount_minor: quote.amount_minor, currency: quote.currency,
           expires_at: quote.expires_at, basis: quote.basis,
@@ -238,7 +245,8 @@ async function planWorkflowApproval(ctx: ToolContext, tool: string, task: TaskRe
   if (tool === 'worker_offer_decision') {
     const offers = await getJson(ctx, 'rpc/worker_offers', { method: 'POST', body: {} }) as Record<string, unknown>[];
     const offer = offers.find(row => row.invitation_id === args.invitation_id);
-    if (!offer || offer.quote_id !== args.quote_id || offer.quote_version !== args.quote_version) return { error: 'offer_not_open' };
+    if (!offer || offer.quote_id !== args.quote_id || offer.quote_version !== args.quote_version
+      || (args.decision === 'accept' && offer.basis === 'booking_hold')) return { error: 'offer_not_open' };
     const accept = args.decision === 'accept';
     return {
       summary: accept ? 'Nhận việc' : 'Từ chối lời mời',
