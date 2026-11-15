@@ -71,7 +71,7 @@ test('a load failure is reported until a refresh succeeds', async () => {
 });
 
 test('accepting passes the invitation terms the worker saw and reloads', async () => {
-  jest.mocked(shared.acceptOffer).mockResolvedValue();
+  jest.mocked(shared.acceptOffer).mockResolvedValue('job');
   const view = await mount();
   const message = await act(async () => view.result.current.perform('invite-1', { type: 'accept' }));
   expect(message).toBe('Đã nhận việc. Xem trong mục Đã nhận.');
