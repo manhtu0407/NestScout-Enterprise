@@ -156,7 +156,7 @@ export const horizonLayout = {
       replyLineHeight: 24,
     },
     kaelRichReply: {
-      refreshMs: 85, blockGap: 9, boldWeight: '700', titleSize: 20, titleLineHeight: 27,
+      refreshMs: 85, blockGap: 9, boldWeight: '600', titleSize: 20, titleLineHeight: 27, headingSize: 17.5, headingLineHeight: 25, subheadingSize: 16, subheadingLineHeight: 24, headingTop: 6, markerWidth: 22, listInset: 2,
       monoFont: 'monospace', iosMonoFont: 'Menlo', codePadding: 10, quoteRule: 2,
       quoteInset: 10, quoteGap: 6, listGap: 4, rowGap: 7, cellWidth: 146, cellPadding: 6,
     },
@@ -205,8 +205,7 @@ export const horizonLayout = {
       companionSeatOverlap: 8,
       pivotOffsetRatio: 0.44,
       chatGap: 12,
-      conversationBottomInset: 105,
-      plushClearance: 16,
+      conversationMinHeight: 96,
       followThreshold: 48,
       introAutoEnterDelay: 2000,
       scrollThrottle: 16,
@@ -516,6 +515,7 @@ export const horizonLayout = {
       cardOffset: 8, cardScaleFrom: 0.96, startDelay: 900, replayDelay: 350, swipeDistance: 40, swipeStart: 8, swipeBias: 1.5, layer: 10,
       easeOut: [0.23, 1, 0.32, 1], easeInOut: [0.77, 0, 0.175, 1],
     },
+    popoverAnchor: { keyboardSettleTimeout: 700 },
     chatHistory: {
       menuWidth: 296, menuMaxHeight: 320, menuPadding: 6, menuGap: 2, menuRadius: 22, edgeGap: 16, fallbackBottom: 72, anchorGap: 8, triggerHitSlop: 6,
       headerPaddingHorizontal: 10, headerPaddingTop: 6, headerPaddingBottom: 4, headerFontSize: 12, headerFontWeight: '600', headerTracking: 0.4,
