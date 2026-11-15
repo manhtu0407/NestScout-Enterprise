@@ -35,11 +35,6 @@ export function databaseTestDiagnostic(error, tests) {
     .map(test => ({ assertion: 0, description: `Database file failed: ${test.file}` }));
   failures.push(...fileFailures);
   const files = tests.filter(test => output.includes(test.file)).map(test => test.file);
-  const categories = [');
-    return new RegExp(`${escaped}[^\\r\\n]*(?:Dubious|Failed\\s+[1-9]|Wstat:[^\\r\\n]*Failed: [1-9])`, 'i').test(output);
-  }).map(test => ({ assertion: 0, description: `Database file failed: ${test.file}` }));
-  failures.push(...fileFailures);
-  const files = tests.filter(test => output.includes(test.file)).map(test => test.file);
   const categories = [
     ['connection_refused', /connection refused|ECONNREFUSED/i],
     ['timeout', /timed? out|timeout|deadline exceeded/i],
