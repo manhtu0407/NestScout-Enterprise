@@ -942,6 +942,11 @@ isOneToOne: false
               "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean
             }[]
                            },
+"customer_settlement_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "agreed_minor": number,"balance_collected_minor": number,"balance_due_minor": number,"closed_at": string,"created_at": string,"currency": string,"deposit_credit_minor": number,"job_id": string,"payable": boolean,"refund_requested_minor": number,"refund_succeeded_minor": number,"request_id": string,"settlement_id": string,"status": string
+            }[]
+                           },
 "decide_job_change":
 { Args: { "p_change_id": string,"p_decision": string }; Returns: string
                            },
@@ -1097,6 +1102,11 @@ isOneToOne: false
 "mark_notifications_read":
 { Args: { "p_ids": (string)[] }; Returns: number
                            },
+"my_service_cases":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "case_id": string,"job_id": string,"kind": string,"opened_at": string,"outcome": string,"reason": string,"request_id": string,"resolved_at": string,"status": string
+            }[]
+                           },
 "my_worker_payout_account":
 { Args: Record<PropertyKey, never>; Returns: {
               "account_holder": string,"account_number": string,"bank_code": string,"bank_name": string,"qr_path": string,"status": string,"updated_at": string
@@ -1125,8 +1135,16 @@ isOneToOne: false
               "amount_minor": number,"created_at": string,"intent_id": string,"kind": string,"status": string,"subject_id": string
             }[]
                            },
+"operator_open_service_cases":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "case_id": string,"job_id": string,"job_stage": string,"kind": string,"opened_at": string,"reason": string
+            }[]
+                           },
 "operator_request_service_refund":
 { Args: { "p_amount_minor": number,"p_intent_id": string,"p_key": string,"p_note": string }; Returns: Json
+                           },
+"operator_resolve_service_case":
+{ Args: { "p_case_id": string,"p_key": string,"p_note": string,"p_outcome": string }; Returns: Json
                            },
 "pause_service_job":
 { Args: { "p_category": string,"p_job_id": string,"p_version": number }; Returns: number
@@ -1145,6 +1163,9 @@ isOneToOne: false
                            },
 "reconcile_deposit_intent":
 { Args: { "p_intent_id": string }; Returns: Json
+                           },
+"reconcile_job_settlement":
+{ Args: { "p_job_id": string }; Returns: Json
                            },
 "record_payment_evidence":
 { Args: { "p_amount_minor": number,"p_contract_id": string,"p_currency": string,"p_event_id": string,"p_kind": string,"p_merchant_id": string,"p_occurred_at": string,"p_payload_hash": string,"p_provider": string,"p_purpose": string,"p_reference": string,"p_sandbox": boolean }; Returns: Json
@@ -1317,6 +1338,11 @@ isOneToOne: false
 "worker_pauses":
 { Args: Record<PropertyKey, never>; Returns: {
               "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean
+            }[]
+                           },
+"worker_settlement_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "agreed_minor": number,"closed_at": string,"created_at": string,"currency": string,"customer_settled": boolean,"job_id": string,"payout_enabled": boolean,"request_id": string,"status": string
             }[]
                            }
           }
