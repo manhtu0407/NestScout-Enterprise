@@ -81,8 +81,11 @@ select throws_ok(format('select public.release_booking_hold(%L)', current_settin
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 select is((select count(*)::integer from public.service_booking_holds), 1, 'Customer can read their own hold');
 select is(public.release_booking_hold(current_setting('test.hold_alpha')::uuid), true, 'Customer releases the held Worker');
+reset role;
 select is((select state from public.service_invitations where id = '95400000-0000-4000-8000-000000000001'), 'cancelled',
   'Customer cancellation closes the same invitation');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 select is(public.release_booking_hold(current_setting('test.hold_alpha')::uuid), false, 'Repeated release does not create a second event');
 
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
