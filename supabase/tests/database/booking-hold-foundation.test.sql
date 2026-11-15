@@ -90,6 +90,27 @@ reset role;
 select is((select count(*)::integer from public.service_booking_holds where state = 'held'), 1, 'A new Worker can hold the request after a release');
 select is((select count(*)::integer from public.service_jobs where request_id = '95100000-0000-4000-8000-000000000001'), 0, 'A held request is not an assigned job');
 
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+select is(public.booking_v3_mode(), 'awaiting_deposit', 'Customer can see that the V3 flow is enabled');
+select is((select count(*)::integer from public.customer_booking_holds()), 1, 'Customer sees an active Worker hold');
+select is((select amount_minor from public.customer_booking_holds() limit 1), 250000::bigint, 'Customer sees the accepted quote amount, not a fabricated deposit');
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
+select is((select count(*)::integer from public.customer_booking_holds()), 0, 'Unrelated Customer cannot discover the hold');
+
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+select is((select count(*)::integer from public.worker_offers()), 0, 'Another Worker cannot see the reserved invitation');
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+select is((select count(*)::integer from public.worker_booking_holds()), 1, 'Holding Worker reads one active hold');
+select is((select basis from public.worker_offers() limit 1), 'booking_hold', 'Held invitation appears as waiting for deposit');
+select is((public.accept_or_hold_service_invitation(
+  '95400000-0000-4000-8000-000000000002', '95300000-0000-4000-8000-000000000001', 1,
+  '95500000-0000-4000-8000-000000000099') ->> 'kind'), 'hold', 'Worker accepts into hold, not assigned job');
+select is((select count(*)::integer from public.service_jobs), 0, 'Holding a Worker must not create a job');
+select is(public.release_booking_invitation_hold('95400000-0000-4000-8000-000000000002'), true, 'Worker releases the hold from their invitation card');
+select is((select count(*)::integer from public.worker_booking_holds()), 0, 'Released hold disappears from active projections');
+
+reset role;
 update nestscout_private.booking_v3_settings set enabled = false;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
