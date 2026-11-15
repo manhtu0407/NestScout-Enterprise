@@ -65,9 +65,9 @@ fn effect_copy(tool: &str, args: &Value) -> Copy {
         "worker_offer_decision" => {
             if args["decision"] == "accept" {
                 Copy {
-                    label: "Đang nhận việc",
-                    kind: "service_job",
-                    refused: "Hệ thống chưa giao việc này cho bạn: lời mời đã hết hạn, đã thay đổi hoặc đã có thợ khác nhận trước. Chưa có gì thay đổi.",
+                    label: "Đang xác nhận đồng ý nhận việc",
+                    kind: "service_invitation",
+                    refused: "Chưa thể giữ chỗ hoặc giao việc vì lời mời hết hạn, thay đổi hoặc đã có thợ khác nhận trước.",
                     uncertain: WORKFLOW_UNCERTAIN,
                 }
             } else {
@@ -114,7 +114,7 @@ fn effect_done(tool: &str, args: &Value, resource_id: &str) -> String {
         }
         "worker_offer_decision" => {
             if args["decision"] == "accept" {
-                "Bạn đã nhận việc; công việc đã được giao cho bạn. Lịch đến nhà khách chưa được hệ thống xác nhận, hãy cập nhật tiến độ khi bắt đầu đi.".to_owned()
+                "Đã ghi nhận bạn đồng ý nhận việc. Nếu đơn cần đặt cọc, đây mới là bước giữ chỗ; công việc CHƯA được giao. Hãy xem trạng thái Chờ khách cọc hoặc Đã nhận trong mục Công việc trước khi di chuyển.".to_owned()
             } else {
                 "Đã từ chối lời mời này.".to_owned()
             }
@@ -239,8 +239,12 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
                 }
             };
             Some(build(
-                if accepting { "rpc/accept_service_invitation" } else { "rpc/decline_service_invitation" },
-                json!({"p_invitation_id": args["invitation_id"], "p_quote_id": args["quote_id"], "p_quote_version": args["quote_version"]}),
+                if accepting { "rpc/accept_or_hold_service_invitation" } else { "rpc/decline_service_invitation" },
+                if accepting {
+                    json!({"p_invitation_id": args["invitation_id"], "p_quote_id": args["quote_id"], "p_quote_version": args["quote_version"], "p_key": approval_id})
+                } else {
+                    json!({"p_invitation_id": args["invitation_id"], "p_quote_id": args["quote_id"], "p_quote_version": args["quote_version"]})
+                },
                 Some(evidence),
                 None,
             ))
@@ -347,6 +351,16 @@ fn settle_success(call: &EffectCall, reply: &Reply) -> Effect {
     match &call.integer_resource_job {
         Some(job) => {
             if reply.body.as_i64().is_some() { Effect::Succeeded(job.clone()) } else { Effect::Uncertain("invalid_backend_response".into()) }
+        }
+        None if call.path == "rpc/accept_or_hold_service_invitation" => {
+            if matches!(reply.body["kind"].as_str(), Some("job" | "hold")) {
+                match text_id(&reply.body["id"]) {
+                    Some(resource) => Effect::Succeeded(resource),
+                    None => Effect::Uncertain("invalid_backend_response".into()),
+                }
+            } else {
+                Effect::Uncertain("invalid_backend_response".into())
+            }
         }
         None => match text_id(&reply.body) {
             Some(resource) => Effect::Succeeded(resource),
@@ -614,6 +628,19 @@ mod tests {
             let call = effect_call(APPROVAL, "service_request_submit", &submit(empty)).expect("submit call");
             assert_eq!(call.body["p_service_id"], Value::Null);
         }
+    }
+
+    #[test]
+    fn worker_acceptance_is_keyed_to_approval_and_never_claims_assignment_from_hold() {
+        let args = json!({"invitation_id": "33333333-3333-4333-8333-333333333333", "quote_id": "44444444-4444-4444-8444-444444444444", "quote_version": 2, "decision": "accept"});
+        let call = effect_call(APPROVAL, "worker_offer_decision", &args).expect("worker acceptance");
+        assert_eq!(call.path, "rpc/accept_or_hold_service_invitation");
+        assert_eq!(call.body["p_key"], json!(APPROVAL));
+        assert_eq!(effect_copy("worker_offer_decision", &args).kind, "service_invitation");
+        assert!(effect_done("worker_offer_decision", &args, APPROVAL).contains("CHƯA được giao"));
+        assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"hold", "id":APPROVAL}) }), Effect::Succeeded(_)));
+        assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"job", "id":APPROVAL}) }), Effect::Succeeded(_)));
+        assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"payment", "id":APPROVAL}) }), Effect::Uncertain(_)));
     }
 
     #[test]
