@@ -500,7 +500,7 @@ function effectCall(approvalId: string, tool: string, args: Record<string, unkno
           ? textId(args.invitation_id) : null
         : textId,
       evidence: accepting
-        ? { path: rowRead('service_jobs', 'id', 'invitation_id', args.invitation_id), observed: row => textId(row.id) }
+        ? { path: rowRead('service_jobs', 'id', 'invitation_id', args.invitation_id), observed: row => typeof row.id === 'string' ? textId(args.invitation_id) : null }
         : { path: rowRead('service_invitations', 'id,state', 'id', args.invitation_id), observed: row => row.state === 'declined' ? textId(row.id) : null },
       body: { p_invitation_id: args.invitation_id, p_quote_id: args.quote_id, p_quote_version: args.quote_version, ...(accepting ? { p_key: approvalId } : {}) } };
   }
