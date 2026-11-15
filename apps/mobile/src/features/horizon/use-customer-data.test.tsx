@@ -78,3 +78,19 @@ test('a deadline already in the past schedules no refresh', async () => {
   await act(async () => { await jest.advanceTimersByTimeAsync(10 * 60 * 1000); });
   expect(readDispatchSummaries).toHaveBeenCalledTimes(1);
 });
+
+test('an expiring Worker hold refreshes Customer status without manual reload', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readCustomerBookingHolds)
+    .mockResolvedValueOnce([{
+      id: 'hold-1', request_id: 'r1', quote_id: 'quote-1', quote_version: 1, worker_id: 'worker-1',
+      scope: 'Sửa vòi', amount_minor: 300000, currency: 'VND', expires_at: '2026-11-13T10:02:00.000Z',
+    }])
+    .mockResolvedValue([]);
+  const { result } = await renderHook(() => useCustomerData('customer-1'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.data.holds).toHaveLength(1);
+  await act(async () => { await jest.advanceTimersByTimeAsync(121000); });
+  await waitFor(() => expect(readCustomerBookingHolds).toHaveBeenCalledTimes(2));
+  expect(result.current.data.holds).toBeUndefined();
+});
