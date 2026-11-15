@@ -12,6 +12,38 @@ remaining rows are proposed contracts, not shipped capabilities; see the
 [mobile application guide](mobile-application.md) and the feature SQL tests for
 the current implementation boundary.
 
+## BPMN V3 — Worker hold before deposit (approved direction; not yet deployed)
+
+The owner-approved ordering change from the 26 March 2025 reference is **Worker acceptance before customer deposit**. It is a future implementation contract, **not a claim** that reservations, merchant QR collection, refunds or a commercial provider have been integrated. The current `local_fixture` invitation flow still creates an assigned job immediately; it must not be described as a deposit-dependent booking. Preserve historical jobs and fixture paths until a compatible release has been proven.
+
+### Phase gates and authoritative evidence
+
+| Gate | Required persisted evidence | Failure or recovery |
+| --- | --- | --- |
+| Customer request and quote | Owner-scoped request; immutable current quote with authority, amount, currency, terms and expiry | B01 missing details, B02 unsupported service; no payment |
+| Worker eligibility and acceptance | Current, eligible invitation; exclusive, versioned temporary Worker hold with expiry and capacity accounted for | B03 decline; B04 no worker; no payment |
+| Customer deposit consent | Exact quote, hold and merchant/amount/refund terms presented and explicitly approved by the Customer | Refusal/timeout releases hold; no automatic collection |
+| Deposit verification | Authenticated provider or bank evidence matched to merchant, amount, currency, intent and unique transaction reference | B5 failed, pending or unknown; never infer success from QR, a screenshot or Kael text |
+| Booking confirmation | Same transaction rechecks verified funds and an unexpired Worker hold before creating one assigned job | Late funds or withdrawn hold enter an explicit exception/refund path, never silently assign a Worker |
+| Work acceptance and financial closure | Separate work submission, Customer acceptance and settlement records | B13 revision, B14 dispute and B15 balance failure remain distinct |
+| Aftercare | A linked independent case with actor, review, resolution and close evidence | B16 never rewrites the original work or payment history |
+
+A QR must be generated from a trusted business merchant configuration and a server-created, immutable payment intent. A visible QR or initiated transfer is never a payment receipt. The hold duration, deposit amount and applicability, refund terms, merchant provider, grace periods and human resolution authority require owner-approved commercial policies. Until then, keep deposit-related features OFF for hosted users.
+
+### Cross-object states
+
+A Worker invitation can be accepted into a time-bounded hold without creating a `service_jobs` assignment. The proposed persisted objects are: reservation (`held`, `confirmed`, `expired`, `withdrawn`), deposit intent (`awaiting_payment`, `verifying`, `paid`, `failed`, `expired`, `unknown`, `late_received`), refund (`requested`, `approved`, `processing`, `succeeded`, `failed`, `unknown`) and an independent finance reconciliation record. These names are design candidates, not tables, RPCs or provider behavior known to exist.
+
+The database remains the sole source of business truth. Kael may propose a permitted command, but a model reply, client-supplied status or form submission must not set money to paid, make a hold permanent, override safety or adjudicate a dispute. Hold confirmation, payment evidence and refund execution each require actor/resource checks, locks, version guards, unique operation keys and reconciliation on ambiguous outcomes. Concurrent Worker accepts cannot establish two valid holds; concurrently approved refunds cannot exceed funds verified as collected.
+
+### Original exception mapping under V3
+
+B01/B02/B03/B04 exit **before** any deposit is created. B5 means a failed or unresolved **deposit attempt**, not merely a QR displayed; it is different from B05 Worker delay. B05/B06 require evidence and an agreed cancellation or rescheduling policy. B11 requires exact Customer consent to scope and price changes. B12 imposes a safety hold with no autonomous override. B13 permits correction and a fresh work submission; B14 requires a separately authorized dispute decision; B15 must never convert job acceptance into settlement; B16 is a linked aftercare case.
+
+### Required release proof
+
+First establish additive schema contracts and local tests for duplicate, expired, out-of-order and late transfers without accepting real money. Then prove reservation uniqueness under concurrent database sessions, Worker capacity including holds, old-job compatibility, cross-account RLS denial, provider-authenticated payment reconciliation, exactly-once assignment, refund bounds, human dispute routes, Rust and legacy runtime behavior, and device-level Customer/Worker UX. Real QR and refunds require an independently verified merchant/provider contract and explicit release authorization. A passing fixture test or CI check is not a verified financial transfer.
+
 ## Ownership and dependencies
 
 | Owner | Responsibility and consumer | Dependency |
