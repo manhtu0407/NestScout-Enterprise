@@ -42,6 +42,8 @@ select throws_ok($$select public.create_booking_hold('95400000-0000-4000-8000-00
 
 reset role;
 update nestscout_private.booking_v3_settings set enabled = true;
+select is(nestscout_private.auto_accept_invitation('95400000-0000-4000-8000-000000000001'), null::uuid,
+  'V3 prevents Worker auto-accept from skipping the deposit hold');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
@@ -79,6 +81,8 @@ select throws_ok(format('select public.release_booking_hold(%L)', current_settin
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 select is((select count(*)::integer from public.service_booking_holds), 1, 'Customer can read their own hold');
 select is(public.release_booking_hold(current_setting('test.hold_alpha')::uuid), true, 'Customer releases the held Worker');
+select is((select state from public.service_invitations where id = '95400000-0000-4000-8000-000000000001'), 'cancelled',
+  'Customer cancellation closes the same invitation');
 select is(public.release_booking_hold(current_setting('test.hold_alpha')::uuid), false, 'Repeated release does not create a second event');
 
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
@@ -108,17 +112,29 @@ select is((public.accept_or_hold_service_invitation(
   '95500000-0000-4000-8000-000000000099') ->> 'kind'), 'hold', 'Worker accepts into hold, not assigned job');
 select is((select count(*)::integer from public.service_jobs), 0, 'Holding a Worker must not create a job');
 select is(public.release_booking_invitation_hold('95400000-0000-4000-8000-000000000002'), true, 'Worker releases the hold from their invitation card');
+select is((select state from public.service_invitations where id = '95400000-0000-4000-8000-000000000002'), 'declined',
+  'Releasing Worker cannot silently reserve the same invitation again');
 select is((select count(*)::integer from public.worker_booking_holds()), 0, 'Released hold disappears from active projections');
 
 reset role;
 update nestscout_private.booking_v3_settings set enabled = false;
+insert into public.service_requests (id, owner_id, submission_key, description, location, service_id) values
+  ('95100000-0000-4000-8000-000000000009', '95000000-0000-4000-8000-000000000001',
+   '95200000-0000-4000-8000-000000000009', 'Replace kitchen switch', 'Quận 1', 'electric');
+insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by) values
+  ('95300000-0000-4000-8000-000000000009', '95100000-0000-4000-8000-000000000009',
+   1, 'Switch replacement', 250000, 'VND', now() + interval '1 day', now(), '95000000-0000-4000-8000-000000000001');
+insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at) values
+  ('95400000-0000-4000-8000-000000000009', '95100000-0000-4000-8000-000000000009',
+   '95300000-0000-4000-8000-000000000009', '95000000-0000-4000-8000-000000000002', now() + interval '30 minutes');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
 select ok(public.accept_service_invitation(
-  '95400000-0000-4000-8000-000000000001', '95300000-0000-4000-8000-000000000001', 1) is not null,
-  'Legacy assignment can still occur after the V3 gate is disabled');
+  '95400000-0000-4000-8000-000000000009', '95300000-0000-4000-8000-000000000009', 1) is not null,
+  'Legacy assignment on a different request still works with V3 OFF');
 
 reset role;
-select is((select count(*)::integer from public.service_jobs where request_id = '95100000-0000-4000-8000-000000000001'), 1, 'Legacy job row is created exactly once with V3 OFF');
+select is((select count(*)::integer from public.service_jobs where request_id = '95100000-0000-4000-8000-000000000009'), 1,
+  'Legacy job row is created exactly once with V3 OFF');
 select * from finish();
 rollback;
