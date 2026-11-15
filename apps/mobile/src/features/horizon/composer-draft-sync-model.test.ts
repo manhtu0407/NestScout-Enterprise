@@ -20,12 +20,13 @@ type Operation =
   | { kind: 'switch-user' }
   | { kind: 'sign-out' }
   | { kind: 'transfer' }
+  | { kind: 'verify' }
   | { kind: 'background' }
   | { kind: 'wait'; ms: number };
 
 function program(seed: number, length: number): Operation[] {
   const next = generator(seed);
-  const kinds: Operation['kind'][] = ['type', 'type', 'type', 'type', 'write', 'clear', 'switch-user', 'sign-out', 'transfer', 'background', 'wait', 'wait'];
+  const kinds: Operation['kind'][] = ['type', 'type', 'type', 'type', 'write', 'clear', 'switch-user', 'sign-out', 'transfer', 'verify', 'background', 'wait', 'wait'];
   return Array.from({ length }, (): Operation => {
     const kind = kinds[next(kinds.length)] ?? 'type';
     if (kind === 'type' || kind === 'write') return { kind, text: `bản nháp ${next(1000)}` };
@@ -47,11 +48,13 @@ function run(operations: readonly Operation[], debounced: boolean, reuseUsers: b
   for (const operation of operations) {
     switch (operation.kind) {
       case 'type':
+        if (state.horizonDraft?.transferOnSignIn) break;
         typed = { text: operation.text, images: [] };
         if (debounced) sync.schedule(state.userId, typed);
         else apply({ type: 'horizon_draft_updated', ownerId: state.userId, draft: typed });
         break;
       case 'write':
+        if (state.horizonDraft?.transferOnSignIn) break;
         typed = { text: operation.text, images: [] };
         if (debounced) sync.write(state.userId, typed);
         else apply({ type: 'horizon_draft_updated', ownerId: state.userId, draft: typed });
@@ -62,7 +65,7 @@ function run(operations: readonly Operation[], debounced: boolean, reuseUsers: b
         apply({ type: 'horizon_draft_cleared', ownerId: state.userId });
         break;
       case 'switch-user': {
-        if (debounced && !reuseUsers) jest.advanceTimersByTime(delay);
+        if (debounced) sync.cancel();
         fresh += 1;
         const userId = reuseUsers ? `user-${fresh % 2}` : `user-${fresh}`;
         apply({ type: 'session_event', event: 'signed_in', userId });
@@ -70,7 +73,7 @@ function run(operations: readonly Operation[], debounced: boolean, reuseUsers: b
         break;
       }
       case 'sign-out':
-        if (debounced && !reuseUsers) jest.advanceTimersByTime(delay);
+        if (debounced) sync.cancel();
         apply({ type: 'session_ended' });
         typed = { text: '', images: [] };
         break;
@@ -79,6 +82,9 @@ function run(operations: readonly Operation[], debounced: boolean, reuseUsers: b
           if (debounced) sync.cancel();
           apply({ type: 'horizon_draft_transfer_requested', draft: typed });
         }
+        break;
+      case 'verify':
+        if (state.userId !== null) apply({ type: 'otp_verified', userId: state.userId });
         break;
       case 'background':
         if (debounced) sync.flush();
@@ -100,7 +106,7 @@ function run(operations: readonly Operation[], debounced: boolean, reuseUsers: b
 
 afterEach(() => jest.useRealTimers());
 
-test('when identity changes happen outside the debounce window the debounced draft equals the immediate-write draft for every generated session', () => {
+test('even when identity changes land inside the debounce window the debounced draft equals the immediate-write draft for every generated session', () => {
   for (let seed = 1; seed <= 400; seed += 1) {
     const operations = program(seed, 40);
     const immediate = run(operations, false, false);

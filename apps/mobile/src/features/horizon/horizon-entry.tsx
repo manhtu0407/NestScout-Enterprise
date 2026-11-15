@@ -1,5 +1,5 @@
 import { horizonLayout } from '@/theme/layout';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -71,6 +71,7 @@ export function HorizonEntry() {
     const subscription = AppState.addEventListener('change', state => { if (state !== 'active') draftSync.flush(); });
     return () => { subscription.remove(); draftSync.flush(); };
   }, [draftSync]);
+  useLayoutEffect(() => { draftSync.cancel(); }, [accessUserId, draftSync]);
   const [conversationKey, setConversationKey] = useState(0);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [dataNotice, setDataNotice] = useState<string | null>(null);

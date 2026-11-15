@@ -133,3 +133,28 @@ test('an edit made as one account is saved under that account even if the screen
   expect(mockAccess.updateHorizonDraft).toHaveBeenCalledWith('customer-a', { text: 'Của tài khoản A', images: [] });
   mockAccess.userId = 'customer-a';
 });
+
+test('an edit pending when the account signs out and back in as the same account is not resurrected', async () => {
+  const view = await renderEntry();
+  await fireEvent.changeText(composer(), 'Nháp trước khi đăng xuất');
+  mockAccess.userId = null as never;
+  await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
+  mockAccess.userId = 'customer-a';
+  await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
+  await pause(450);
+  await view.unmount();
+  expect(mockAccess.updateHorizonDraft).not.toHaveBeenCalledWith('customer-a', expect.objectContaining({ text: 'Nháp trước khi đăng xuất' }));
+  expect(mockAccess.updateHorizonDraft).not.toHaveBeenCalledWith(null, expect.anything());
+});
+
+test('typing after an account change is saved under the new account and not cancelled by the change', async () => {
+  const view = await renderEntry();
+  await fireEvent.changeText(composer(), 'Của A');
+  mockAccess.userId = 'customer-b';
+  await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
+  await fireEvent.changeText(composer(), 'Của B');
+  await view.unmount();
+  mockAccess.userId = 'customer-a';
+  expect(mockAccess.updateHorizonDraft.mock.calls.map(call => call[0])).toEqual(['customer-b']);
+  expect(mockAccess.updateHorizonDraft).toHaveBeenCalledWith('customer-b', { text: 'Của B', images: [] });
+});
