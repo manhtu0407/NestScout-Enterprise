@@ -32,7 +32,8 @@ select ok(not has_function_privilege('anon', 'nestscout_private.sweep_expired_in
 select ok(not has_function_privilege('authenticated', 'nestscout_private.dispatch_request(uuid, uuid, text)', 'execute'), 'Clients cannot call the dispatch core');
 select ok(not has_function_privilege('authenticated', 'nestscout_private.dispatch_state(uuid, uuid[])', 'execute'), 'Clients cannot read another owner dispatch state');
 select ok(not has_function_privilege('authenticated', 'nestscout_private.schedule_dispatch_sweeper()', 'execute'), 'Clients cannot reschedule the sweeper');
-select is(nestscout_private.schedule_dispatch_sweeper(), 'pg_cron not installed', 'The schedule step reports honestly when pg_cron is unavailable');
+select is(nestscout_private.schedule_dispatch_sweeper(), 'scheduled', 'The schedule step registers the sweeper once pg_cron is installed');
+select is((select count(*)::integer from cron.job where jobname = 'nestscout-booking-hold-sweeper' and active), 1, 'The booking hold sweeper is scheduled');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a3c1","role":"authenticated"}', true);

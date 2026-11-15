@@ -2406,7 +2406,14 @@ function world(db, options) {
       try {
         const ids = list(requests);
         if (requests.length > 0) {
-          db.query(`delete from public.service_job_escalations where request_id in (${ids});
+          db.query(`delete from nestscout_private.refund_events where refund_id in (select r.id from nestscout_private.service_refunds r
+              join public.service_deposit_intents i on i.id = r.intent_id where i.request_id in (${ids}));
+            delete from nestscout_private.service_refunds where intent_id in (select id from public.service_deposit_intents where request_id in (${ids}));
+            delete from nestscout_private.payment_evidence where intent_id in (select id from public.service_deposit_intents where request_id in (${ids}));
+            delete from nestscout_private.deposit_consents where intent_id in (select id from public.service_deposit_intents where request_id in (${ids}));
+            delete from public.service_deposit_intents where request_id in (${ids});
+            delete from public.service_booking_holds where request_id in (${ids});
+            delete from public.service_job_escalations where request_id in (${ids});
             delete from public.service_job_events where job_id in (select id from public.service_jobs where request_id in (${ids}));
             delete from public.service_jobs where request_id in (${ids});
             delete from public.service_job_releases where request_id in (${ids});
@@ -2691,6 +2698,261 @@ test('one worker with a single free slot can win only one of two simultaneous ac
       } finally {
         env.dispose();
       }
+    }
+  });
+});
+
+const asService = sql => `begin; set local role service_role; select set_config('request.jwt.claims', '{"role":"service_role"}', true); ${sql} commit;`;
+
+function enableBookingV3(db) {
+  const quoted = text => text.trim().replaceAll("'", "''");
+  const settings = quoted(db.query('select row_to_json(s) from nestscout_private.booking_v3_settings s;'));
+  const policy = quoted(db.query('select row_to_json(p) from nestscout_private.booking_merchant_policy p;'));
+  db.query(`update nestscout_private.booking_v3_settings set enabled = true;
+    update nestscout_private.booking_merchant_policy set enabled = true, deposit_rate_bps = 1000, processor_contract_id = 'race-contract',
+      verified_merchant_id = 'race-merchant', sandbox = true, refund_terms_version = 'race-refund-v1', refund_terms = 'Race refund terms';`);
+  return () => db.query(`update nestscout_private.booking_v3_settings s set enabled = r.enabled
+      from json_populate_record(null::nestscout_private.booking_v3_settings, '${settings}') r;
+    update nestscout_private.booking_merchant_policy p set enabled = r.enabled, deposit_rate_bps = r.deposit_rate_bps,
+      processor_contract_id = r.processor_contract_id, verified_merchant_id = r.verified_merchant_id, sandbox = r.sandbox,
+      refund_terms_version = r.refund_terms_version, refund_terms = r.refund_terms
+      from json_populate_record(null::nestscout_private.booking_merchant_policy, '${policy}') r;`);
+}
+
+function bookings(db, env) {
+  const book = {
+    hold(worker, request, invitation) {
+      return result(db.query(asUser(worker, `select 'RESULT:' || public.create_booking_hold('${invitation}', '${request.quote}', 1, '${randomUUID()}');`)));
+    },
+    deposit(customer, hold) {
+      const prepared = JSON.parse(result(db.query(asUser(customer, `select 'RESULT:' || public.prepare_service_deposit('${hold}')::text;`))));
+      const consented = JSON.parse(result(db.query(asUser(customer, `select 'RESULT:' || public.consent_to_service_deposit('${prepared.id}', '${prepared.terms_hash}', '${randomUUID()}')::text;`))));
+      assert.equal(consented.status, 'awaiting_payment');
+      const reference = db.query(`select reference from public.service_deposit_intents where id = '${prepared.id}';`).trim();
+      return { id: prepared.id, reference, amount: Number(prepared.amount_minor), hold };
+    },
+    pay(intent, event, amount = intent.amount, mark = 'a') {
+      return asService(`select 'RESULT:' || public.record_payment_evidence('sandbox', '${event}', '${mark.repeat(64)}', 'payment_received', 'deposit', 'race-contract', 'race-merchant', '${intent.reference}', ${amount}, 'VND', now(), true)::text;`);
+    },
+    booked(options = {}) {
+      const customer = env.customer();
+      const worker = env.worker();
+      const request = env.request(customer);
+      env.accept(customer, request);
+      const invitation = env.invitation(request, worker);
+      assert.ok(invitation, 'The worker holds an open offer');
+      const hold = book.hold(worker, request, invitation);
+      const intent = book.deposit(customer, hold);
+      if (options.pay) db.query(book.pay(intent, `paid-${randomUUID()}`));
+      return { customer, worker, request, invitation, hold, intent };
+    },
+    refundInFlight(operator, intent, amount) {
+      const refund = JSON.parse(result(db.query(asUser(operator, `select 'RESULT:' || public.operator_request_service_refund('${intent.id}', ${amount}, '${randomUUID()}', 'race refund')::text;`)))).id;
+      db.query(asUser(operator, `select public.approve_service_refund('${refund}');`));
+      db.query(asService(`select public.begin_service_refund('${refund}');`));
+      return refund;
+    },
+    refundEvent(refund, event, outcome, mark = 'c') {
+      const reference = outcome === 'succeeded' ? `'sandbox-ref-${refund}'` : 'null';
+      return asService(`select 'RESULT:' || public.record_service_refund_outcome('${refund}', 'sandbox', '${event}', '${mark.repeat(64)}', '${outcome}', ${reference})::text;`);
+    },
+  };
+  return book;
+}
+
+test('two workers holding one request at once reserve it exactly once', { timeout: 240000 }, async () => {
+  await withLocalLock(async () => {
+    const db = connect();
+    const restore = enableBookingV3(db);
+    try {
+      for (const swap of [false, true]) {
+        const env = world(db, { max_invites: 2 });
+        try {
+          const customer = env.customer();
+          const workerA = env.worker();
+          const workerB = env.worker();
+          const request = env.request(customer);
+          env.accept(customer, request);
+          const invitationA = env.invitation(request, workerA);
+          const invitationB = env.invitation(request, workerB);
+          assert.ok(invitationA && invitationB, 'Both workers hold an open offer');
+          const holdA = asUser(workerA, `select 'RESULT:' || public.create_booking_hold('${invitationA}', '${request.quote}', 1, '${randomUUID()}');`);
+          const holdB = asUser(workerB, `select 'RESULT:' || public.create_booking_hold('${invitationB}', '${request.quote}', 1, '${randomUUID()}');`);
+          const outcomes = await holdingRequestLock(db, request.id, 4, swap ? [holdB, holdA] : [holdA, holdB]);
+          assert.equal(outcomes.filter(outcome => outcome.code === 0).length, 1, 'Exactly one worker may reserve the request');
+          assert.match(outcomes.find(outcome => outcome.code !== 0).errors, /request already reserved/);
+          assert.equal(env.count(`select 1 from public.service_booking_holds where request_id='${request.id}' and state='held'`), 1);
+          assert.equal(env.count(`select 1 from public.service_jobs where request_id='${request.id}'`), 0, 'A hold alone never assigns the worker');
+          raceOutcomes.push(`double_hold winner=${outcomes[0].code === 0 ? 'first' : 'second'}`);
+        } finally {
+          env.dispose();
+        }
+      }
+    } finally {
+      restore();
+    }
+  });
+});
+
+test('five identical payment callbacks at once record one payment and confirm one booking', { timeout: 240000 }, async () => {
+  await withLocalLock(async () => {
+    const db = connect();
+    const restore = enableBookingV3(db);
+    const env = world(db, { max_invites: 1 });
+    try {
+      const book = bookings(db, env);
+      const { request, intent } = book.booked();
+      const callback = book.pay(intent, `dup-${randomUUID()}`);
+      const outcomes = await holdingRequestLock(db, request.id, 4, Array.from({ length: 5 }, () => callback));
+      assert.ok(outcomes.every(outcome => outcome.code === 0), outcomes.map(outcome => outcome.errors).join('|'));
+      const replies = outcomes.map(outcome => JSON.parse(result(outcome.output)));
+      assert.equal(replies.filter(reply => reply.duplicate === false).length, 1, 'One callback is the first');
+      assert.equal(replies.filter(reply => reply.duplicate === true).length, 4, 'The other four are recognised as repeats');
+      assert.ok(replies.every(reply => reply.disposition === 'applied'));
+      assert.equal(env.count(`select 1 from nestscout_private.payment_evidence where intent_id='${intent.id}'`), 1);
+      assert.equal(env.count(`select 1 from public.service_jobs where request_id='${request.id}'`), 1);
+      assert.equal(env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}'`), 0, 'Repeats never create refunds');
+      assert.equal(env.count(`select 1 from public.service_booking_holds where id='${intent.hold}' and state='confirmed'`), 1);
+      raceOutcomes.push('five_callbacks evidence=1 job=1 refunds=0');
+    } finally {
+      env.dispose();
+      restore();
+    }
+  });
+});
+
+test('a payment racing a lapsing hold never assigns a worker and refunds exactly once', { timeout: 240000 }, async () => {
+  await withLocalLock(async () => {
+    const db = connect();
+    const restore = enableBookingV3(db);
+    try {
+      for (const sweepFirst of [false, true]) {
+        const env = world(db, { max_invites: 1 });
+        try {
+          const book = bookings(db, env);
+          const { request, intent } = book.booked();
+          db.query(`update public.service_booking_holds set expires_at = clock_timestamp() + interval '2 seconds' where id = '${intent.hold}';`);
+          const payment = book.pay(intent, `lapse-${randomUUID()}`);
+          const sweep = `select 'RESULT:' || nestscout_private.sweep_expired_booking_holds();`;
+          const outcomes = await holdingRequestLock(db, request.id, 4, sweepFirst ? [sweep, payment] : [payment, sweep]);
+          assert.ok(outcomes.every(outcome => outcome.code === 0), outcomes.map(outcome => outcome.errors).join('|'));
+          db.query(sweep);
+          assert.equal(env.count(`select 1 from public.service_jobs where request_id='${request.id}'`), 0, 'Late funds never assign a worker');
+          assert.equal(env.count(`select 1 from public.service_booking_holds where id='${intent.hold}' and state='expired'`), 1);
+          assert.equal(env.count(`select 1 from public.service_deposit_intents where id='${intent.id}' and status='late_received'`), 1);
+          assert.equal(env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}' and amount_minor=${intent.amount} and status='requested'`), 1);
+          assert.equal(env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}'`), 1, 'Exactly one refund request exists');
+          raceOutcomes.push(`payment_vs_lapse first=${sweepFirst ? 'sweep' : 'payment'} refunds=1`);
+        } finally {
+          env.dispose();
+        }
+      }
+    } finally {
+      restore();
+    }
+  });
+});
+
+test('a payment and a customer cancellation at once end in a booking or a refund, never both', { timeout: 240000 }, async () => {
+  await withLocalLock(async () => {
+    const db = connect();
+    const restore = enableBookingV3(db);
+    try {
+      for (const cancelFirst of [false, true]) {
+        const env = world(db, { max_invites: 1 });
+        try {
+          const book = bookings(db, env);
+          const { customer, request, intent } = book.booked();
+          const payment = book.pay(intent, `cancel-${randomUUID()}`);
+          const cancel = asUser(customer, `select 'RESULT:ok:' || public.cancel_service_request('${request.id}');`);
+          const outcomes = await holdingRequestLock(db, request.id, 4, cancelFirst ? [cancel, payment] : [payment, cancel]);
+          const paid = cancelFirst ? outcomes[1] : outcomes[0];
+          const cancelled = cancelFirst ? outcomes[0] : outcomes[1];
+          assert.equal(paid.code, 0, paid.errors);
+          const jobs = env.count(`select 1 from public.service_jobs where request_id='${request.id}'`);
+          const refunds = env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}'`);
+          if (jobs === 1) {
+            assert.notEqual(cancelled.code, 0);
+            assert.match(cancelled.errors, /already assigned/);
+            assert.equal(refunds, 0, 'A confirmed booking owes no refund');
+            assert.equal(env.count(`select 1 from public.service_deposit_intents where id='${intent.id}' and status='paid' and confirmed_at is not null`), 1);
+          } else {
+            assert.equal(cancelled.code, 0, cancelled.errors);
+            assert.equal(env.count(`select 1 from public.service_requests where id='${request.id}' and cancelled_at is not null`), 1);
+            assert.equal(refunds, 1, 'Funds for a cancelled request are queued for refund once');
+            assert.equal(env.count(`select 1 from public.service_deposit_intents where id='${intent.id}' and status='late_received'`), 1);
+            assert.equal(env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}' and amount_minor=${intent.amount}`), 1);
+          }
+          raceOutcomes.push(`payment_vs_cancel first=${cancelFirst ? 'cancel' : 'payment'} outcome=${jobs === 1 ? 'booked' : 'refund'}`);
+        } finally {
+          env.dispose();
+        }
+      }
+    } finally {
+      restore();
+    }
+  });
+});
+
+test('simultaneous refund requests never exceed collected funds and repeated approvals record one approver', { timeout: 240000 }, async () => {
+  await withLocalLock(async () => {
+    const db = connect();
+    const restore = enableBookingV3(db);
+    const env = world(db, { max_invites: 1 });
+    try {
+      const book = bookings(db, env);
+      const { request, intent } = book.booked({ pay: true });
+      assert.ok(intent.amount >= 2);
+      const operatorA = env.operator();
+      const operatorB = env.operator();
+      const ask = (operator, key) => asUser(operator, `select 'RESULT:' || public.operator_request_service_refund('${intent.id}', ${intent.amount}, '${key}', 'race refund')::text;`);
+      const asks = await holdingRequestLock(db, request.id, 4, [ask(operatorA, randomUUID()), ask(operatorB, randomUUID())]);
+      assert.equal(asks.filter(outcome => outcome.code === 0).length, 1, 'Only one full refund may be requested for the collected funds');
+      assert.match(asks.find(outcome => outcome.code !== 0).errors, /refund exceeds collected funds/);
+      const refund = JSON.parse(result(asks.find(outcome => outcome.code === 0).output)).id;
+      const approvals = await holdingRequestLock(db, request.id, 3, [asUser(operatorA, `select public.approve_service_refund('${refund}');`), asUser(operatorB, `select public.approve_service_refund('${refund}');`)]);
+      assert.ok(approvals.every(outcome => outcome.code === 0), approvals.map(outcome => outcome.errors).join('|'));
+      assert.equal(env.count(`select 1 from nestscout_private.service_refunds where id='${refund}' and status='approved' and approved_by is not null`), 1);
+      const sameKey = randomUUID();
+      const retries = await holdingRequestLock(db, request.id, 3, [ask(operatorA, sameKey), ask(operatorA, sameKey)]);
+      assert.ok(retries.every(outcome => outcome.code !== 0), 'The collected funds are already fully committed');
+      assert.equal(env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}'`), 1);
+      raceOutcomes.push('refund_requests committed=1 approvals=1');
+    } finally {
+      env.dispose();
+      restore();
+    }
+  });
+});
+
+test('refund outcomes that race or repeat settle on one final state and one notice', { timeout: 300000 }, async () => {
+  await withLocalLock(async () => {
+    const db = connect();
+    const restore = enableBookingV3(db);
+    const env = world(db, { max_invites: 1 });
+    try {
+      const book = bookings(db, env);
+      const operator = env.operator();
+      const first = book.booked({ pay: true });
+      assert.ok(first.intent.amount >= 3);
+      const half = Math.floor(first.intent.amount / 2);
+      const refundA = book.refundInFlight(operator, first.intent, half);
+      const ambiguous = await holdingRequestLock(db, first.request.id, 3, [book.refundEvent(refundA, `unknown-${randomUUID()}`, 'unknown', 'd'), book.refundEvent(refundA, `done-${randomUUID()}`, 'succeeded', 'e')]);
+      assert.ok(ambiguous.some(outcome => outcome.code === 0));
+      assert.equal(env.count(`select 1 from nestscout_private.service_refunds where id='${refundA}' and status='succeeded'`), 1, 'An ambiguous report never regresses a confirmed refund');
+      const repeated = await holdingRequestLock(db, first.request.id, 3, [book.refundEvent(refundA, `again-${randomUUID()}`, 'succeeded', 'f'), book.refundEvent(refundA, `again-${randomUUID()}`, 'succeeded', 'f')]);
+      assert.ok(repeated.every(outcome => outcome.code === 0), repeated.map(outcome => outcome.errors).join('|'));
+      assert.equal(env.count(`select 1 from public.notifications where recipient_id='${first.customer}' and kind='refund_update' and title like 'Khoản hoàn tiền đã được xác nhận%'`), 1, 'The customer is told once');
+      const second = book.booked({ pay: true });
+      const refundB = book.refundInFlight(operator, second.intent, half);
+      const contradictory = await holdingRequestLock(db, second.request.id, 3, [book.refundEvent(refundB, `ok-${randomUUID()}`, 'succeeded', '1'), book.refundEvent(refundB, `no-${randomUUID()}`, 'failed', '2')]);
+      assert.equal(contradictory.filter(outcome => outcome.code === 0).length, 1, 'Exactly one contradictory result may become final');
+      assert.match(contradictory.find(outcome => outcome.code !== 0).errors, /refund already final/);
+      assert.equal(env.count(`select 1 from nestscout_private.service_refunds where id='${refundB}' and status in ('succeeded', 'failed')`), 1);
+      raceOutcomes.push(`refund_outcomes final=${db.query(`select status from nestscout_private.service_refunds where id='${refundB}';`).trim()}`);
+    } finally {
+      env.dispose();
+      restore();
     }
   });
 });

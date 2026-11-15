@@ -113,7 +113,8 @@ select is((select enabled from nestscout_private.booking_merchant_policy), false
 select ok(not has_table_privilege('authenticated','nestscout_private.booking_merchant_policy','select'),
   'Customer cannot inspect or change private merchant credentials');
 update nestscout_private.booking_merchant_policy
-  set enabled=true,deposit_rate_bps=1000,processor_contract_id='fixture-contract',verified_merchant_id='fixture-merchant';
+  set enabled=true,deposit_rate_bps=1000,processor_contract_id='fixture-contract',verified_merchant_id='fixture-merchant',
+    refund_terms_version='fixture-refund-v1',refund_terms='Fixture refund terms';
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 select set_config('test.deposit',public.prepare_service_deposit(current_setting('test.hold_beta')::uuid)::text,true);

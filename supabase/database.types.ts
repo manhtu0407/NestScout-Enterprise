@@ -443,14 +443,14 @@ isOneToOne: false
                   ]
                 },"service_deposit_intents": {
                   Row: {
-                    "amount_minor": number,"created_at": string,"currency": string,"expires_at": string,"hold_id": string,"id": string,"merchant_id": string,"owner_id": string,"processor_contract_id": string,"quote_id": string,"quote_version": number,"reference": string,"request_id": string,"status": string,"worker_id": string
+                    "amount_minor": number,"confirmation_error": string | null,"confirmed_at": string | null,"consented_at": string | null,"created_at": string,"currency": string,"expires_at": string,"hold_id": string,"id": string,"merchant_id": string,"owner_id": string,"processor_contract_id": string,"quote_id": string,"quote_version": number,"reference": string,"refund_terms": string | null,"refund_terms_version": string | null,"request_id": string,"sandbox": boolean,"status": string,"worker_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount_minor": number,"created_at"?: string,"currency"?: string,"expires_at": string,"hold_id": string,"id"?: string,"merchant_id": string,"owner_id": string,"processor_contract_id": string,"quote_id": string,"quote_version": number,"reference"?: string,"request_id": string,"status"?: string,"worker_id": string
+                    "amount_minor": number,"confirmation_error"?: string | null,"confirmed_at"?: string | null,"consented_at"?: string | null,"created_at"?: string,"currency"?: string,"expires_at": string,"hold_id": string,"id"?: string,"merchant_id": string,"owner_id": string,"processor_contract_id": string,"quote_id": string,"quote_version": number,"reference"?: string,"refund_terms"?: string | null,"refund_terms_version"?: string | null,"request_id": string,"sandbox"?: boolean,"status"?: string,"worker_id": string
                   }
                   Update: {
-                    "amount_minor"?: number,"created_at"?: string,"currency"?: string,"expires_at"?: string,"hold_id"?: string,"id"?: string,"merchant_id"?: string,"owner_id"?: string,"processor_contract_id"?: string,"quote_id"?: string,"quote_version"?: number,"reference"?: string,"request_id"?: string,"status"?: string,"worker_id"?: string
+                    "amount_minor"?: number,"confirmation_error"?: string | null,"confirmed_at"?: string | null,"consented_at"?: string | null,"created_at"?: string,"currency"?: string,"expires_at"?: string,"hold_id"?: string,"id"?: string,"merchant_id"?: string,"owner_id"?: string,"processor_contract_id"?: string,"quote_id"?: string,"quote_version"?: number,"reference"?: string,"refund_terms"?: string | null,"refund_terms_version"?: string | null,"request_id"?: string,"sandbox"?: boolean,"status"?: string,"worker_id"?: string
                   }
                   Relationships: [
                     {
@@ -867,7 +867,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "accept_or_hold_service_invitation":
+            "accept_or_hold_outcome":
+{ Args: { "p_invitation_id": string,"p_key": string }; Returns: Json
+                           },
+"accept_or_hold_service_invitation":
 { Args: { "p_invitation_id": string,"p_key": string,"p_quote_id": string,"p_quote_version": number }; Returns: Json
                            },
 "accept_service_invitation":
@@ -894,6 +897,12 @@ isOneToOne: false
 "advance_service_job":
 { Args: { "p_job_id": string,"p_next": string,"p_version": number }; Returns: number
                            },
+"approve_service_refund":
+{ Args: { "p_refund_id": string }; Returns: Json
+                           },
+"begin_service_refund":
+{ Args: { "p_refund_id": string }; Returns: Json
+                           },
 "booking_v3_mode":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
@@ -912,12 +921,20 @@ isOneToOne: false
 "consent_service_resume":
 { Args: { "p_job_id": string,"p_version": number }; Returns: number
                            },
+"consent_to_service_deposit":
+{ Args: { "p_intent_id": string,"p_key": string,"p_terms_hash": string }; Returns: Json
+                           },
 "create_booking_hold":
 { Args: { "p_invitation_id": string,"p_key": string,"p_quote_id": string,"p_quote_version": number }; Returns: string
                            },
 "customer_booking_holds":
 { Args: Record<PropertyKey, never>; Returns: {
               "amount_minor": number,"currency": string,"expires_at": string,"id": string,"quote_id": string,"quote_version": number,"request_id": string,"scope": string,"worker_id": string
+            }[]
+                           },
+"customer_booking_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"collected_minor": number,"consented_at": string,"currency": string,"deposit_minor": number,"hold_expires_at": string,"hold_id": string,"hold_state": string,"intent_id": string,"intent_status": string,"phase": string,"quote_id": string,"quote_version": number,"refund_requested_minor": number,"refund_succeeded_minor": number,"request_id": string,"updated_at": string
             }[]
                            },
 "customer_pauses":
@@ -1103,6 +1120,14 @@ isOneToOne: false
               "created_at": string,"description": string,"escalation_id": string,"job_id": string,"job_stage": string,"kind": string,"location": string,"note": string,"request_id": string,"review_expires_at": string,"review_state": string,"reviewed_at": string,"status": string,"takeover_count": number,"worker_name": string
             }[]
                            },
+"operator_finance_exceptions":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"created_at": string,"intent_id": string,"kind": string,"status": string,"subject_id": string
+            }[]
+                           },
+"operator_request_service_refund":
+{ Args: { "p_amount_minor": number,"p_intent_id": string,"p_key": string,"p_note": string }; Returns: Json
+                           },
 "pause_service_job":
 { Args: { "p_category": string,"p_job_id": string,"p_version": number }; Returns: number
                            },
@@ -1117,6 +1142,15 @@ isOneToOne: false
                            },
 "purge_expired_data":
 { Args: { "p_kael_messages_older_than": string,"p_read_notifications_older_than": string }; Returns: Json
+                           },
+"reconcile_deposit_intent":
+{ Args: { "p_intent_id": string }; Returns: Json
+                           },
+"record_payment_evidence":
+{ Args: { "p_amount_minor": number,"p_contract_id": string,"p_currency": string,"p_event_id": string,"p_kind": string,"p_merchant_id": string,"p_occurred_at": string,"p_payload_hash": string,"p_provider": string,"p_purpose": string,"p_reference": string,"p_sandbox": boolean }; Returns: Json
+                           },
+"record_service_refund_outcome":
+{ Args: { "p_event_id": string,"p_outcome": string,"p_payload_hash": string,"p_provider": string,"p_provider_ref": string,"p_refund_id": string }; Returns: Json
                            },
 "redispatch_service_request":
 { Args: { "p_expected_round"?: number,"p_request_id": string }; Returns: number
@@ -1197,6 +1231,9 @@ isOneToOne: false
               "area": string,"basis": string,"completed_jobs": number,"display_name": string,"experience_years": number,"profile_id": string,"rating_average": number,"review_count": number,"reviews": Json,"saved_at": string,"service_areas": (string)[],"skills": (string)[],"strengths": Json,"trade": string
             }[]
                            },
+"service_deposit_terms":
+{ Args: { "p_intent_id": string }; Returns: Json
+                           },
 "set_consent":
 { Args: { "p_granted": boolean,"p_purpose": string,"p_version": string }; Returns: string
                            },
@@ -1245,6 +1282,11 @@ isOneToOne: false
 "worker_booking_holds":
 { Args: Record<PropertyKey, never>; Returns: {
               "amount_minor": number,"currency": string,"expires_at": string,"id": string,"invitation_id": string,"quote_id": string,"quote_version": number,"request_id": string,"scope": string
+            }[]
+                           },
+"worker_booking_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"currency": string,"hold_expires_at": string,"hold_id": string,"hold_state": string,"invitation_id": string,"phase": string,"quote_id": string,"quote_version": number,"request_id": string,"updated_at": string
             }[]
                            },
 "worker_corrections":
