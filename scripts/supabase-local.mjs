@@ -29,6 +29,12 @@ export function databaseTestDiagnostic(error, tests) {
     assertion: Number(match[1]),
     description: descriptions.has(match[2].trim()) ? match[2].trim() : 'Description withheld; not a static repository test label.',
   }));
+  const fileFailures = tests.filter(test => {
+    const escaped = test.file.replace(/[.*+?^${}()|[\]\\]/g, '\\  const files = tests.filter(test => output.includes(test.file)).map(test => test.file);
+  const categories = [');
+    return new RegExp(`${escaped}[^\\r\\n]*(?:Dubious|Failed\\s+[1-9]|Wstat:[^\\r\\n]*Failed: [1-9])`, 'i').test(output);
+  }).map(test => ({ assertion: 0, description: `Database file failed: ${test.file}` }));
+  failures.push(...fileFailures);
   const files = tests.filter(test => output.includes(test.file)).map(test => test.file);
   const categories = [
     ['connection_refused', /connection refused|ECONNREFUSED/i],
