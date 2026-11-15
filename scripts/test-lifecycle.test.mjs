@@ -190,6 +190,7 @@ test('real pre-commit rejects unregistered tests and a disabled npm guard withou
       title: 'test: outer repository event', body: 'Closes #25',
       base: { repo: eventRepository, ref: repositoryIdentity.defaultBranch, sha: git(root, ['rev-parse', 'origin/main']).trim() },
       head: { repo: eventRepository, ref: 'codex/outer-fixture', sha: git(root, ['rev-parse', 'HEAD']).trim() },
+      merged: false, merge_commit_sha: null,
     },
   }) + '\n');
   const eventEnvironment = { ...process.env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: path.join(repository, eventFile) };

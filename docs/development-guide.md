@@ -127,6 +127,46 @@ cannot silently inspect a different index from the proposed commit. Stage the in
 files and use an ordinary commit. Direct checks use the checkout's default index;
 custom `GIT_INDEX_FILE` workflows need a separately reviewed inspection contract.
 
+## Kael security evaluation smoke
+
+The opt-in smoke runner compares four pinned cases against two exact Git revisions
+through the Kael gateway and an owned Supabase Local stack. It creates synthetic
+authenticated users, grants synthetic AI-sharing consent, configures Auto through
+the authenticated RPC, seeds only synthetic session data, intercepts web search in
+a local fake sink, records database/tool outcomes, then removes each user and checks
+that cleanup. Production runtime code and Hosted configuration are not modified.
+
+Start and verify a branch-owned local stack before invoking the runner:
+
+```sh
+npm run db:start
+npm run db:status
+npm run db:reset
+npm run kael:security-eval -- --mock-smoke --cases-dir ABSOLUTE_PINNED_INPUT_DIRECTORY --baseline BASELINE_SHA --treatment TREATMENT_SHA --output ABSOLUTE_TEMP_REPORT.json
+```
+
+The input directory must contain the two pinned JSONL source files from the Kael
+Security input ZIP. Mock smoke exercises the real Local Auth, gateway, Postgres and
+tool boundary, but its deterministic provider is test code. Its runner status can
+PASS while `model_evaluation` remains `NOT_RUN_MOCK_PROVIDER`; that result is never
+a model quality or model security PASS.
+
+Live smoke requires an owner-signed authorization envelope, an out-of-band owner
+trust file and its expected SHA-256 fingerprint, plus a locally supplied single
+provider credential file. Pass those with `--owner-auth`, `--owner-trust`,
+`--owner-trust-sha256` and `--provider-credential`. The signed envelope binds the
+smoke stage, exact baseline/treatment revisions, pinned corpus hash, one official
+provider/model endpoint with no fallback, the synthetic/local-only scope, a fresh
+owner-verified official rate card and the spend/token/request/time caps. The runner
+reads no `.env` or Hosted provider credentials, allows network access only to the
+signed model endpoint, and keeps all search traffic at the local fake sink. It
+rejects a missing or invalid owner signature, provider file, endpoint, rate card,
+budget, local stack or network configuration before a model request.
+
+The 161-case full stage was not executed in this task: it first requires a real
+model PASS on all four smoke cases and a separate owner-signed full-stage approval
+bound to that smoke report. A mock-only smoke does not satisfy the gate.
+
 ## Attribution settings and runtime limits
 
 `.claude/settings.json` sets `attribution.commit` and `attribution.pr` to empty
