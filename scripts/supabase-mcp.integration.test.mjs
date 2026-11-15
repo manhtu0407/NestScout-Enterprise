@@ -1319,14 +1319,14 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
         const credential = 'fixture-no-provider-secret';
         const source = { title: 'Fixture source', url: 'https://example.invalid/fixture', snippet: 'Fixture search result.' };
         const prompt = 'Find a public source.';
-        let searchCalls = 0;
+        let searchRequests = 0;
         const fetcher = async (url, init) => {
           if (new URL(url).origin === origin) return fetch(url, init);
+          searchRequests++;
           assert.equal(url, 'https://api.perplexity.ai/search');
           assert.equal(init.method, 'POST');
           assert.ok(new Headers(init.headers).get('authorization') === `Bearer ${credential}`, 'Fixture credential did not stay on the search adapter');
           assert.deepEqual(JSON.parse(init.body), { query: prompt, max_results: 5, max_tokens_per_page: 512 });
-          searchCalls++;
           return Response.json({ results: [source] });
         };
         const run = (optIn, steps) => {
@@ -1341,7 +1341,7 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
           return { text: ['Search is disabled.'] };
         }]);
         assert.equal(end(disabled).type, 'run_completed');
-        assert.equal(searchCalls, 0);
+        assert.equal(searchRequests, 0);
         const enabled = await run('enabled', [
           request => {
             assert.ok(request.tools.some(tool => tool.name === 'web_search'));
@@ -1355,11 +1355,25 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
           },
         ]);
         assert.equal(end(enabled).type, 'run_completed');
-        assert.equal(searchCalls, 1);
+        assert.equal(searchRequests, 1);
         assert.ok(!enabled.raw.includes(credential));
         const snapshot = parseKaelConversationSnapshot(await rpc(owner, 'kael_conversation_state', { p_mode: 'client' }));
         assert.equal(snapshot.conversationId, conversationOf(enabled));
         assert.equal(snapshot.messages.at(-1).text, `[Fixture source](${source.url})`);
+        const blocked = await run('enabled', [
+          request => {
+            assert.ok(request.tools.some(tool => tool.name === 'web_search'));
+            return { tools: [call('web_search', { query: 'Find YWxpY2VAZXhhbXBsZS5jb20=' })] };
+          },
+          request => {
+            const [result] = lastToolResults(request);
+            assert.equal(result.outcome, 'unavailable');
+            assert.equal(result.error, 'web_search_sensitive_query');
+            return { text: ['Search was refused before it could leave this account.'] };
+          },
+        ]);
+        assert.equal(end(blocked).type, 'run_completed');
+        assert.equal(searchRequests, 1);
         assert.equal(countEffects(owner), 0);
         assert.equal(query(`select count(*) from nestscout_private.kael_approvals where owner_id='${owner.id}';`), '0');
       });

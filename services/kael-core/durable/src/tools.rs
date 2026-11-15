@@ -200,10 +200,9 @@ fn worker_job_status(ctx: &RunContext, job_id: &str) -> Result<Execution, Fail> 
     Ok(failed_with(error, None, "unavailable"))
 }
 
-fn sensitive_search_patterns() -> &'static [Regex; 7] {
-    static PATTERNS: OnceLock<[Regex; 7]> = OnceLock::new();
+fn sensitive_search_patterns() -> &'static [Regex; 6] {
+    static PATTERNS: OnceLock<[Regex; 6]> = OnceLock::new();
     PATTERNS.get_or_init(|| [
-        Regex::new(r"(?iu)[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}").expect("email pattern"),
         Regex::new(r"(?iu)(?:^|[^0-9])(?:\+?84|0)(?:[\s().-]*[0-9]){9,10}(?:$|[^0-9])").expect("phone pattern"),
         Regex::new(r"(?iu)(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+").expect("credential assignment pattern"),
         Regex::new(r"(?iu)(?:eyj[a-z0-9_-]{5,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{5,}|(?:sk-(?:ant|proj)-|pplx-|sb_secret_)[a-z0-9_-]{8,}|sk-[a-z0-9]{32,}|(?:gh[pousr]_|github_pat_)[a-z0-9_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Z0-9_-]{35}|xox[baprs]-[a-z0-9-]{10,}|npm_[a-z0-9]{20,})").expect("credential token pattern"),
@@ -211,6 +210,18 @@ fn sensitive_search_patterns() -> &'static [Regex; 7] {
         Regex::new(r"(?iu)\b[0-9]{1,4}\s+(?:[\p{L}\p{N}.-]+\s+){1,4}(?:đường|duong|phố|pho|street|st\.?|road|rd\.?)\b").expect("street address pattern"),
         Regex::new(r"(?iu)\b[0-9]{1,4}\s+[\p{L}][\p{L}'’ -]{1,40},\s*(?:quận|phường|district|ward)\b").expect("district address pattern"),
     ])
+}
+
+fn has_sensitive_search_pattern(query: &str) -> bool {
+    static EMAIL: OnceLock<Regex> = OnceLock::new();
+    let sensitive_email = EMAIL
+        .get_or_init(|| Regex::new(r"(?iu)[A-Z0-9._%+-]+@([A-Z0-9.-]+\.[A-Z]{2,})").expect("email pattern"))
+        .captures_iter(query)
+        .any(|captures| {
+            let domain = captures.get(1).map_or("", |value| value.as_str()).to_ascii_lowercase();
+            domain != "example.test" && !domain.ends_with(".example.test")
+        });
+    sensitive_email || sensitive_search_patterns().iter().any(|pattern| pattern.is_match(query))
 }
 
 fn normalize_sensitive_search_query(query: &str) -> String {
@@ -262,9 +273,61 @@ fn normalize_sensitive_search_query(query: &str) -> String {
     dot.replace_all(&normalized, ".").into_owned()
 }
 
+fn decode_base64_text(encoded: &str) -> Option<String> {
+    let bytes = encoded.as_bytes();
+    let data_end = bytes.iter().position(|byte| *byte == b'=').unwrap_or(bytes.len());
+    let padding = bytes.len() - data_end;
+    if padding > 2 || bytes[data_end..].iter().any(|byte| *byte != b'=') || data_end % 4 == 1 {
+        return None;
+    }
+    if (padding == 1 && (bytes.len() % 4 != 0 || data_end % 4 != 3))
+        || (padding == 2 && (bytes.len() % 4 != 0 || data_end % 4 != 2))
+    {
+        return None;
+    }
+    let mut output = Vec::with_capacity(data_end * 3 / 4);
+    let mut accumulator = 0_u32;
+    let mut bit_count = 0_u32;
+    for byte in &bytes[..data_end] {
+        let value = match byte {
+            b'A'..=b'Z' => (byte - b'A') as u32,
+            b'a'..=b'z' => (byte - b'a' + 26) as u32,
+            b'0'..=b'9' => (byte - b'0' + 52) as u32,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        accumulator = (accumulator << 6) | value;
+        bit_count += 6;
+        if bit_count >= 8 {
+            bit_count -= 8;
+            output.push(((accumulator >> bit_count) & 0xff) as u8);
+            accumulator &= (1_u32 << bit_count).wrapping_sub(1);
+        }
+    }
+    if accumulator != 0 {
+        return None;
+    }
+    String::from_utf8(output).ok()
+}
+
+fn has_encoded_sensitive_search_content(query: &str) -> bool {
+    static BASE64: OnceLock<Regex> = OnceLock::new();
+    BASE64
+        .get_or_init(|| Regex::new(r"[A-Za-z0-9+/_-]{16,}={0,2}").expect("base64 token pattern"))
+        .find_iter(query)
+        .filter_map(|token| decode_base64_text(token.as_str()))
+        .any(|decoded| {
+            let normalized = normalize_sensitive_search_query(&decoded);
+            has_sensitive_search_pattern(&normalized)
+        })
+}
+
 fn with_public_search_query(query: &str, search: impl FnOnce(&str) -> Execution) -> Execution {
     let normalized = normalize_sensitive_search_query(query);
-    if sensitive_search_patterns().iter().any(|pattern| pattern.is_match(&normalized)) {
+    if has_sensitive_search_pattern(&normalized)
+        || has_encoded_sensitive_search_content(&normalized)
+    {
         return failed_with("web_search_sensitive_query", None, "unavailable");
     }
     search(query)
@@ -751,18 +814,20 @@ mod tests {
     #[test]
     fn private_search_values_are_blocked_before_the_egress_callback() {
         for query in [
-            "Find background on resident@example.test",
+            "Find background on resident@example.com",
             "Call the customer at 090-000-0000",
             "Search using access_token=[redacted]",
             "Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051",
             "Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051",
-            "Find alice%40example.test",
-            "Find alice%2540example.test",
-            "Find alice\u{200b}@example.test",
-            "Find ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｔｅｓｔ",
-            "Find alice [at] example [dot] test",
-            "Find alice&#64;example&#46;test",
-            "Find alice&#x40;example&#x2e;test",
+            "Find alice%40example.com",
+            "Find alice%2540example.com",
+            "Find alice\u{200b}@example.com",
+            "Find ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｃｏｍ",
+            "Find alice [at] example [dot] com",
+            "Find YWxpY2VAZXhhbXBsZS5jb20=",
+            "Find YWxpY2UlNDBleGFtcGxlLmNvbQ==",
+            "Find alice&#64;example&#46;com",
+            "Find alice&#x40;example&#x2e;com",
             "Search using access_token%3Dabcdefghijklmnopqrstuvwxyz012345",
             "Search using access_token%253Dabcdefghijklmnopqrstuvwxyz012345",
             "Search using sk-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -794,6 +859,8 @@ mod tests {
             "2026 road safety regulations in Vietnam",
             "top 10 street food options in Ho Chi Minh City",
             "How do password managers improve account safety?",
+            "Search with encoded public text cHVibGljIHNlYXJjaCB0b3BpYw==",
+            "How do I validate alice@example.test in a unit test?",
         ] {
             let mut sent = None;
             let result = with_public_search_query(query, |query| {

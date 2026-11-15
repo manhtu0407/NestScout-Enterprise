@@ -12,7 +12,6 @@ export type SearchOutcome =
 
 const snippetLimit = 600;
 const sensitiveQueryPatterns = [
-  /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu,
   /(?:^|\D)(?:\+?84|0)(?:[\s().-]*\d){9,10}(?:$|\D)/u,
   /(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+/iu,
   /(?:eyj[a-z0-9_-]{5,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{5,}|(?:sk-(?:ant|proj)-|pplx-|sb_secret_)[a-z0-9_-]{8,}|sk-[a-z0-9]{32,}|(?:gh[pousr]_|github_pat_)[a-z0-9_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Z0-9_-]{35}|xox[baprs]-[a-z0-9-]{10,}|npm_[a-z0-9]{20,})/iu,
@@ -20,8 +19,9 @@ const sensitiveQueryPatterns = [
   /\b\d{1,4}\s+(?:[\p{L}\p{N}.-]+\s+){1,4}(?:đường|duong|phố|pho|street|st\.?|road|rd\.?)\b/iu,
   /\b\d{1,4}\s+[\p{L}][\p{L}'’ -]{1,40},\s*(?:quận|phường|district|ward)\b/iu,
 ];
+const sensitiveEmailPattern = /[A-Z0-9._%+-]+@([A-Z0-9.-]+\.[A-Z]{2,})/giu;
 
-function hasSensitiveQueryContent(query: string): boolean {
+function normalizeSensitiveQuery(query: string): string {
   let normalized = query.normalize('NFKC');
   for (let pass = 0; pass < 2; pass += 1) {
     normalized = normalized.replace(/(?:%[0-9a-f]{2})+/giu, encoded => {
@@ -42,7 +42,34 @@ function hasSensitiveQueryContent(query: string): boolean {
     .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, '')
     .replace(/\s*(?:\[|\()\s*at\s*(?:\]|\))\s*/giu, '@')
     .replace(/\s*(?:\[|\()\s*dot\s*(?:\]|\))\s*/giu, '.');
-  return sensitiveQueryPatterns.some(pattern => pattern.test(normalized));
+  return normalized;
+}
+
+function hasSensitiveQueryPattern(query: string): boolean {
+  if (sensitiveQueryPatterns.some(pattern => pattern.test(query))) return true;
+  if ([...query.matchAll(sensitiveEmailPattern)].some(([, domain]) => {
+    const normalizedDomain = (domain ?? '').toLowerCase();
+    return normalizedDomain !== 'example.test' && !normalizedDomain.endsWith('.example.test');
+  })) return true;
+  return false;
+}
+
+function hasSensitiveQueryContent(query: string): boolean {
+  const normalized = normalizeSensitiveQuery(query);
+  if (hasSensitiveQueryPattern(normalized)) return true;
+  const base64Tokens = normalized.match(/[A-Z0-9+/_-]{16,}={0,2}/giu) ?? [];
+  return base64Tokens.some(token => {
+    const unpadded = token.replace(/=+$/u, '');
+    if (unpadded.length % 4 === 1 || (token.includes('=') && token.length % 4 !== 0)) return false;
+    try {
+      const binary = atob(token.replace(/-/gu, '+').replace(/_/gu, '/').padEnd(Math.ceil(token.length / 4) * 4, '='));
+      const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+      const decoded = normalizeSensitiveQuery(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      return hasSensitiveQueryPattern(decoded);
+    } catch {
+      return false;
+    }
+  });
 }
 
 function text(value: unknown, limit: number): string {
