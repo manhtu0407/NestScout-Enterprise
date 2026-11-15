@@ -94,6 +94,10 @@ test('local live smoke uses one TTY approval, a current provider/model allowlist
   }
   await assert.rejects(createLocalSmokeAuthorization({ providerId: 'unlisted', baselineSha, treatmentSha, corpusHash, now }),
     /outside the allowlist/);
+  for (const maxSpendUsd of ['0.004', '1.999', '1e-1']) {
+    await assert.rejects(createLocalSmokeAuthorization({ providerId: 'deepseek', baselineSha, treatmentSha, corpusHash, maxSpendUsd, now }),
+      /outside the allowlist/);
+  }
   const staleNow = new Date(Date.parse(localSmokeProviderProfiles.deepseek.rate_card.checked_at) + 86400001);
   const stalePending = await createLocalSmokeAuthorization({ providerId: 'deepseek', baselineSha, treatmentSha, corpusHash, now: staleNow });
   const staleApproved = await approveLocalSmokeAuthorization(stalePending, stalePending.phrase);

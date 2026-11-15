@@ -35,8 +35,10 @@ const sha = value => /^[a-f0-9]{40}$/u.test(value ?? '');
 export async function createLocalSmokeAuthorization({ providerId, baselineSha, treatmentSha, corpusHash, maxSpendUsd = '1', now = new Date() } = {}) {
   const profile = localSmokeProviderProfiles[providerId];
   const checkedAt = now instanceof Date ? now : new Date(now);
-  const spend = Number(maxSpendUsd);
-  if (!profile || !Number.isFinite(checkedAt.getTime()) || !Number.isFinite(spend) || spend <= 0 || spend > 10) throw new Error('Local smoke approval configuration is outside the allowlist.');
+  const spendText = String(maxSpendUsd);
+  const spend = Number(spendText);
+  if (!profile || !Number.isFinite(checkedAt.getTime()) || !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/u.test(spendText)
+    || !Number.isFinite(spend) || spend <= 0 || spend > 10) throw new Error('Local smoke approval configuration is outside the allowlist.');
   const phrase = ['APPROVE', 'LOCAL', 'KAEL', 'SMOKE', providerId + '/' + profile.model, baselineSha, treatmentSha, 'USD', spend.toFixed(2)].join(' ');
   const payload = {
     evidence_type: 'KAEL_SECURITY_EVALUATION_AUTHORIZATION', approval_status: 'PENDING', approved_by: 'pending', purpose: 'kael_security_evaluation',
