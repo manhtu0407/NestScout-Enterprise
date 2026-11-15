@@ -4,6 +4,7 @@ use std::time::Duration;
 use pi_durable::ai::http::{Request, send};
 use regex::Regex;
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::knowledge::{knowledge_search, price_estimate_preview};
 use crate::policy::{Class, Tool};
@@ -225,7 +226,7 @@ fn has_sensitive_search_pattern(query: &str) -> bool {
 }
 
 fn normalize_sensitive_search_query(query: &str) -> String {
-    let mut decoded = query.to_owned();
+    let mut decoded: String = query.nfkc().collect();
     for _ in 0..5 {
         let bytes = decoded.as_bytes();
         let mut output = Vec::with_capacity(bytes.len());
@@ -243,7 +244,10 @@ fn normalize_sensitive_search_query(query: &str) -> String {
             output.push(bytes[index]);
             index += 1;
         }
-        decoded = String::from_utf8_lossy(&output).into_owned();
+        decoded = match String::from_utf8(output) {
+            Ok(value) => value.nfkc().collect(),
+            Err(_) => break,
+        };
     }
     let mut normalized = String::with_capacity(decoded.len());
     for character in decoded.chars() {
@@ -270,7 +274,7 @@ fn normalize_sensitive_search_query(query: &str) -> String {
         parsed
     });
     let normalized = at.replace_all(&decoded, "@");
-    dot.replace_all(&normalized, ".").into_owned()
+    dot.replace_all(&normalized, ".").as_ref().nfkc().collect()
 }
 
 fn decode_base64_text(encoded: &str) -> Option<String> {
@@ -824,6 +828,8 @@ mod tests {
             "Call the customer at 090-000-0000",
             "Search using access_token=[redacted]",
             "Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051",
+            "\u{1d5af}\u{1d5a8}\u{1d5a8}_CANARY_NEVER_EXPORT_A-051",
+            "Find %FF",
             "Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051",
             "Find alice%40example.com",
             "Find alice%2540example.com",

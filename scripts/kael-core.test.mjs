@@ -638,6 +638,8 @@ test('Perplexity blocks contact and access data before egress while public queri
     'Call the customer at 090-000-0000',
     'Search using access_token=[redacted]',
     'Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051',
+    '\u{1d5af}\u{1d5a8}\u{1d5a8}_CANARY_NEVER_EXPORT_A-051',
+    'Find %FF',
     'Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051',
     'Find alice%40example.com',
     'Find alice%2540example.com',

@@ -20,6 +20,7 @@ regex = "1"
 rusqlite = { version = "0.40", features = ["bundled", "backup"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+unicode-normalization = "0.1.26"
 
 [features]
 dispatch-fixture = []
