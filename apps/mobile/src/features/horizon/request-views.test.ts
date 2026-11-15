@@ -280,4 +280,5 @@ test('Customer sees the held Worker before payment, without falsely showing an a
   expect(view).toMatchObject({ stage: 'waiting', status: 'Thợ đã đồng ý giữ lịch', step: 3 });
   expect(view?.nextAction).toContain('Đơn chưa được xác nhận');
   expect(view?.nextAction).not.toContain('Đã thanh toán');
+  expect(view?.bookingHold).toEqual({ expiresAt: hoursAhead(1), agreedAmountMinor: 450000, currency: 'VND' });
 });
