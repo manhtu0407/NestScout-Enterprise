@@ -1966,7 +1966,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       const raceApproval = approvalOf(raceTurn);
       assert.equal(raceApproval.tool, 'worker_offer_decision', 'Worker B also holds an open offer before the assignment');
       const assigned = await approve(workerA, 'worker', offerApproval, offerTurn.conversation);
-      assert.match(text(assigned), /công việc đã được giao cho bạn/);
+      assert.match(text(assigned), /Đã ghi nhận bạn đồng ý nhận việc/);
       const jobId = one(`select id from public.service_jobs where request_id='${requestId}' and worker_id='${workerA.id}';`);
       assert.match(jobId, uuid);
       const lateB = await rpc(workerB, 'accept_service_invitation', { p_invitation_id: invitationB, p_quote_id: quoteV2, p_quote_version: 2 });
