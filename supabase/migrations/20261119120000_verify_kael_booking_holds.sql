@@ -113,6 +113,8 @@ begin
         then 'Đã đồng ý nhận việc; cần kiểm tra giữ chỗ hoặc trạng thái giao việc trước khi di chuyển'
         else 'Đã từ chối lời mời' end
       when 'worker_job_advance' then 'Đã cập nhật tiến độ công việc'
+      when 'service_request_redispatch' then 'Đã mời thêm thợ; chưa có thợ nhận việc'
+      when 'service_request_cancel' then 'Đã hủy yêu cầu'
       else case when v_approval.args ->> 'decision' = 'accepted'
         then 'Đã nghiệm thu công việc; thanh toán chưa được xác nhận' else 'Đã yêu cầu thợ sửa lại' end
     end;
