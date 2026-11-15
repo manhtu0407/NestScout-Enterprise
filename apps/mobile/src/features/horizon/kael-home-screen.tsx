@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Animated, AppState, Easing, Keyboard, Platform, Share, StyleSheet, Text, View } from 'react-native';
-import type { NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors, horizonColors as colors } from '@/theme/palette';
 import type { KaelApproval, KaelQuestion, KaelTask } from '@/features/shared';
@@ -35,6 +35,7 @@ import { KaelStage } from './kael-stage';
 const metrics = horizonLayout.kaelCompanion;
 const bubbles = horizonLayout.kaelHomeScreen;
 const bubbleColors = horizonColors.kaelHomeScreen;
+const mascotClearance = Math.max(0, metrics.companionWidth * metrics.plushAspectRatio - metrics.companionSeatOverlap);
 
 type Props = {
   sessionTitle?: string | null;
@@ -78,19 +79,29 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   const reduceMotion = useReduceMotion();
   const [inset] = useState(() => new Animated.Value(topInset));
   const conversationRef = useRef<ScrollViewInstance>(null);
-  const nearBottom = useRef(true);
+  const frame = useRef({ offset: 0, content: 0, viewport: 0 });
   const following = useRef(false);
   const lastMessage = messages[messages.length - 1];
   const sentCount = messages.length;
   useEffect(() => {
     if (lastMessage?.role === 'user') following.current = true;
   }, [lastMessage?.role, sentCount]);
+  const settle = (next: Partial<typeof frame.current>) => {
+    const before = frame.current;
+    const after = { ...before, ...next };
+    frame.current = after;
+    const gap = (value: typeof before) => value.content - (value.offset + value.viewport);
+    return Math.min(gap(before), gap(after)) <= metrics.followThreshold;
+  };
   const trackScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    nearBottom.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) <= metrics.followThreshold;
+    frame.current = { offset: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height };
   };
-  const followContent = () => {
-    if (nearBottom.current || following.current) conversationRef.current?.scrollToEnd({ animated: !reduceMotion });
+  const followContent = (_width: number, height: number) => {
+    if (settle({ content: height }) || following.current) conversationRef.current?.scrollToEnd({ animated: !reduceMotion });
+  };
+  const followViewport = (event: LayoutChangeEvent) => {
+    if (settle({ viewport: event.nativeEvent.layout.height }) || following.current) conversationRef.current?.scrollToEnd({ animated: false });
   };
   useEffect(() => {
     const slide = Animated.timing(inset, { toValue: topInset, duration: reduceMotion ? 0 : metrics.insetDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: false });
@@ -153,6 +164,8 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   }, [chatActive, expression, react]);
 
   const seatTop = rootHeight > 0 && footerHeight > 0 ? Math.max(0, rootHeight - footerHeight) : null;
+  const mascotDocked = seatTop === null || seatTop - metrics.navHeight - topInset - mascotClearance >= metrics.conversationMinHeight;
+  const conversationBottom = footerHeight + (mascotDocked ? mascotClearance : 0);
   const enterChat = () => setChatActive(true);
 
   const notify = (message: string) => setMenuNotice(message);
@@ -186,9 +199,9 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   const chatShift = progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.chatEnterOffset, 0] });
 
   return <View ref={rootRef} testID="kael-home-layout" style={styles.root} onLayout={event => setRootHeight(event.nativeEvent.layout.height)}>
-    <Animated.View pointerEvents={chatActive ? 'box-none' : 'none'} style={[styles.layer, { bottom: footerHeight, opacity: chatOpacity, transform: [{ translateY: chatShift }] }]}>
-      <Animated.ScrollView ref={conversationRef} onContentSizeChange={followContent} onScroll={trackScroll} onScrollBeginDrag={() => { following.current = false; }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={styles.conversationContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <Animated.View style={{ height: Animated.add(inset, metrics.navHeight + metrics.conversationTop) }}/>
+    <Animated.View testID="kael-conversation-layer" pointerEvents={chatActive ? 'box-none' : 'none'} style={[styles.layer, { bottom: conversationBottom, opacity: chatOpacity, transform: [{ translateY: chatShift }] }]}>
+      <Animated.View testID="kael-conversation-viewport" style={[styles.viewport, { top: Animated.add(inset, metrics.navHeight) }]}>
+      <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { following.current = false; }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={styles.conversationContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {messages.map(m => m.role === 'user'
           ? <ChatMessage key={m.id} role="user" text={m.text} sentAt={m.sentAt}/>
           : <View key={m.id} style={styles.reply}>
@@ -216,9 +229,10 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
         {onDecide && approvals.map(approval => <KaelApprovalCard key={approval.id} approval={approval} disabled={busy} onDecide={onDecide}/>)}
         {isKaelThinking(kaelPhase) ? <KaelThinkingRow phase={kaelPhase} issue={kaelPhaseIssue}/> : activity !== null && <KaelRunActivity label={activity}/>}
       </Animated.ScrollView>
+      </Animated.View>
     </Animated.View>
     <KaelIntro progress={progress} footerHeight={footerHeight} interactive={!chatActive}/>
-    <KaelStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} seatTop={seatTop} navHeight={metrics.navHeight}/>
+    <KaelStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} seatTop={seatTop} navHeight={metrics.navHeight} hidden={chatActive && !mascotDocked}/>
     <View ref={footerRef} testID="kael-footer-layout" style={styles.footer} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
       <ChatComposer key={conversationKey} value={input} onChange={value => { setMenuNotice(null); onInput(value); }} onSubmit={images => { enterChat(); onSubmit(images); }} error={composerError ?? menuNotice} onMediaChange={() => { setMenuNotice(null); onClearComposerError(); }} initialImages={draftImages} autonomy={autonomy} history={recentQuestions(messages)} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked}/>
       <Text style={styles.disclaimer}>Kael có thể mắc sai sót. Hãy kiểm tra thông tin quan trọng.</Text>
@@ -232,8 +246,9 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg, justifyContent: 'flex-end', overflow: 'hidden' },
   layer: { position: 'absolute', top: 0, left: 0, right: 0 },
+  viewport: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   conversation: { position: 'absolute', top: 0, left: metrics.conversationSideInset, right: metrics.conversationSideInset, bottom: 0 },
-  conversationContent: { gap: metrics.chatGap, paddingBottom: bubbles.chatContentPaddingBottom + metrics.conversationBottomInset + metrics.plushClearance },
+  conversationContent: { gap: metrics.chatGap, paddingTop: metrics.conversationTop, paddingBottom: bubbles.chatContentPaddingBottom },
   reply: { alignSelf: 'stretch', paddingHorizontal: bubbles.replyInset, gap: bubbles.replyGap },
   replyText: { color: colors.text, fontSize: bubbles.replyTextSize, lineHeight: bubbles.replyLineHeight },
   footer: { paddingHorizontal: metrics.composerSideInset, paddingBottom: metrics.footerBottomInset },

@@ -77,7 +77,7 @@ function blocks(nodes: readonly Node[], style: StyleProp<TextStyle>): ReactNode[
   return nodes.map(({ token, children }, key) => {
     switch (token.type) {
       case 'heading_open':
-        return <Text key={key} accessibilityRole="header" selectable style={[style, styles.bold, token.tag === 'h1' && styles.title]}>{inline(children)}</Text>;
+        return <Text key={key} accessibilityRole="header" selectable style={[style, styles.bold, token.tag === 'h1' ? styles.title : token.tag === 'h2' ? styles.heading : styles.subheading, key > 0 && styles.headingGap]}>{inline(children)}</Text>;
       case 'inline': return inline(children);
       case 'paragraph_open': return <Text key={key} selectable style={style}>{inline(children)}</Text>;
       case 'fence':
@@ -87,7 +87,7 @@ function blocks(nodes: readonly Node[], style: StyleProp<TextStyle>): ReactNode[
       case 'bullet_list_open':
       case 'ordered_list_open':
         return <View key={key} style={styles.list}>{children.map((item, index) => <View key={index} style={styles.row}>
-          <Text style={style}>{token.type === 'bullet_list_open' ? '•' : `${Number(token.attrGet('start') ?? 1) + index}.`}</Text>
+          <Text style={[style, styles.marker]}>{token.type === 'bullet_list_open' ? '•' : `${Number(token.attrGet('start') ?? 1) + index}.`}</Text>
           <View style={styles.item}>{blocks(item.children, style)}</View>
         </View>)}</View>;
       case 'table_open': return <ScrollView key={key} horizontal><View style={styles.table}>{blocks(children, style)}</View></ScrollView>;
@@ -135,11 +135,15 @@ const styles = StyleSheet.create({
   strike: { textDecorationLine: 'line-through' },
   link: { textDecorationLine: 'underline' },
   title: { fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight },
+  heading: { fontSize: metrics.headingSize, lineHeight: metrics.headingLineHeight },
+  subheading: { fontSize: metrics.subheadingSize, lineHeight: metrics.subheadingLineHeight },
+  headingGap: { marginTop: metrics.headingTop },
+  marker: { minWidth: metrics.markerWidth, textAlign: 'right' },
   mono: { fontFamily: Platform.select({ ios: metrics.iosMonoFont, default: metrics.monoFont }) },
   code: { padding: metrics.codePadding, borderWidth: StyleSheet.hairlineWidth, borderColor: horizonColors.workerSidebar.hairline },
   rule: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: horizonColors.workerSidebar.hairline },
   quote: { borderLeftWidth: metrics.quoteRule, borderColor: horizonColors.workerSidebar.hairline, paddingLeft: metrics.quoteInset, gap: metrics.quoteGap },
-  list: { gap: metrics.listGap },
+  list: { gap: metrics.listGap, paddingLeft: metrics.listInset },
   row: { flexDirection: 'row', gap: metrics.rowGap },
   item: { flex: 1, gap: metrics.listGap },
   table: { borderWidth: StyleSheet.hairlineWidth, borderColor: horizonColors.workerSidebar.hairline },

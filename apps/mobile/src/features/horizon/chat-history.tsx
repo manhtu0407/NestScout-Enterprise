@@ -1,10 +1,9 @@
-import { useRef, useState } from 'react';
-import type { ComponentRef } from 'react';
 import { Dimensions, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Icon, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { formatSentAt } from './message-time';
+import { usePopoverAnchor } from './popover-anchor';
 
 const metrics = horizonLayout.chatHistory;
 const composer = horizonLayout.chatComposer;
@@ -31,18 +30,13 @@ type Props = { entries: readonly ChatHistoryEntry[]; onPick: (text: string) => v
 type Anchor = { right: number; bottom: number };
 
 export function ChatHistory({ entries, onPick, disabled = false }: Props) {
-  const trigger = useRef<ComponentRef<typeof View>>(null);
-  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const { trigger, anchor, open, close } = usePopoverAnchor<Anchor>(frame => {
+    if (frame === null) return { right: metrics.edgeGap, bottom: metrics.fallbackBottom };
+    const window = Dimensions.get('window');
+    const widest = window.width - metrics.menuWidth - metrics.edgeGap;
+    return { right: Math.max(metrics.edgeGap, Math.min(window.width - frame.x - frame.width, widest)), bottom: window.height - frame.y + metrics.anchorGap };
+  });
   if (entries.length === 0) return null;
-  const open = () => {
-    setAnchor({ right: metrics.edgeGap, bottom: metrics.fallbackBottom });
-    trigger.current?.measureInWindow((x, y, width) => {
-      const window = Dimensions.get('window');
-      const widest = window.width - metrics.menuWidth - metrics.edgeGap;
-      setAnchor({ right: Math.max(metrics.edgeGap, Math.min(window.width - x - width, widest)), bottom: window.height - y + metrics.anchorGap });
-    });
-  };
-  const close = () => setAnchor(null);
   return <>
     <View ref={trigger} collapsable={false}>
       <PressScale accessibilityRole="button" accessibilityLabel="Lịch sử câu hỏi" accessibilityHint="Chọn lại một câu hỏi trước đó" accessibilityState={{ expanded: anchor !== null, disabled }} disabled={disabled} hitSlop={metrics.triggerHitSlop} onPress={open} style={styles.trigger}>
@@ -51,7 +45,7 @@ export function ChatHistory({ entries, onPick, disabled = false }: Props) {
     </View>
     {anchor && <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
       <Pressable accessibilityRole="button" accessibilityLabel="Đóng lịch sử câu hỏi" onPress={close} style={styles.scrim}/>
-      <View accessibilityRole="menu" accessibilityLabel="Lịch sử câu hỏi" pointerEvents="box-none" style={[styles.menu, anchor]}>
+      <View testID="chat-history-menu" accessibilityRole="menu" accessibilityLabel="Lịch sử câu hỏi" pointerEvents="box-none" style={[styles.menu, anchor]}>
         <Text style={styles.header}>GẦN ĐÂY</Text>
         <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
           {entries.map(entry => <Pressable

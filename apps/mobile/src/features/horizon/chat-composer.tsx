@@ -15,6 +15,7 @@ import type { KaelAutonomy, KaelAutonomyMode } from './kael-autonomy';
 import { Presence, useRetained } from './motion-presence';
 import { LiquidVoiceCapsule, useLiquidVoice } from './liquid-voice';
 import { appendTranscript } from './voice-input';
+import { usePopoverAnchor } from './popover-anchor';
 import type { ComposerMenuAnchor, ComposerMenuItem } from './composer-menu';
 
 export type ComposerAutonomy = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; failed?: boolean };
@@ -73,12 +74,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     const timer = setTimeout(() => setVoiceNotice(null), metrics.voiceHintDuration);
     return () => clearTimeout(timer);
   }, [voiceNotice]);
-  const trigger = useRef<ComponentRef<typeof View>>(null);
-  const [menuAnchor, setMenuAnchor] = useState<ComposerMenuAnchor | null>(null);
-  const openMenu = () => {
-    setMenuAnchor({ x: menu.fallbackX, bottom: menu.fallbackBottom });
-    trigger.current?.measureInWindow((x, y) => setMenuAnchor({ x, bottom: Dimensions.get('window').height - y + menu.anchorGap }));
-  };
+  const { trigger, anchor: menuAnchor, open: openMenu, close: closeMenu } = usePopoverAnchor<ComposerMenuAnchor>(frame => frame === null ? { x: menu.fallbackX, bottom: menu.fallbackBottom } : { x: frame.x, bottom: Dimensions.get('window').height - frame.y + menu.anchorGap });
   const photoUnavailable = locked || media.images.length >= composerImageLimit;
   const menuItems: readonly ComposerMenuItem[] = [
     { id: 'photos', label: 'Thêm ảnh/tệp', icon: 'attach', disabled: photoUnavailable, onPress: () => { onMediaChange?.(); setTimeout(() => { void media.pick(); }, menu.pickerLaunchDelay); } },
@@ -123,7 +119,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
         <Icon name="plus" size={metrics.mediaIconSize} strokeWidth={metrics.mediaIconStroke} color={colors.mediaIcon} />
       </PressScale>
     </View>
-    {menuAnchor && <ComposerMenu anchor={menuAnchor} items={menuItems} onClose={() => setMenuAnchor(null)}/>}
+    {menuAnchor && <ComposerMenu anchor={menuAnchor} items={menuItems} onClose={closeMenu}/>}
     {autonomy && <View {...autonomyTarget}>
       <AutonomyPicker mode={autonomy.mode} value={autonomy.value} onChange={autonomy.onChange} failed={autonomy.failed} disabled={locked}/>
     </View>}

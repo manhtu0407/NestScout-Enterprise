@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KaelHomeScreen } from './kael-home-screen';
 import { kaelIntroSession } from './kael-intro-session';
 import { progressForRequest } from './kael-progress';
 import * as kaelStage from './kael-stage';
+import { horizonLayout } from '@/theme/layout';
 
 beforeEach(() => kaelIntroSession.reset());
 afterEach(() => jest.restoreAllMocks());
@@ -94,4 +96,108 @@ test('sharing an empty conversation says there is nothing to share', async () =>
   await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
   await fireEvent.press(screen.getByLabelText('Chia sẻ'));
   expect(await screen.findByText('Chưa có nội dung để chia sẻ.')).toBeTruthy();
+});
+
+function layoutOf(id: string) {
+  return screen.getByTestId(id);
+}
+
+async function measureLayout(rootHeight: number, footerHeight: number) {
+  await fireEvent(layoutOf('kael-home-layout'), 'layout', { nativeEvent: { layout: { height: rootHeight } } });
+  await fireEvent(layoutOf('kael-footer-layout'), 'layout', { nativeEvent: { layout: { height: footerHeight, y: rootHeight - footerHeight } } });
+}
+
+function renderChat(messages: { id: string; role: 'user' | 'assistant'; text: string }[]) {
+  return render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={messages} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
+}
+
+const history = [
+  { id: 'u1', role: 'user' as const, text: 'Vòi nước nhà tôi bị rỉ' },
+  { id: 'a1', role: 'assistant' as const, text: 'Mình đã ghi nhận **vòi nước rỉ**.' },
+];
+
+test('the conversation viewport starts below the header so scrolled text never passes under it', async () => {
+  await renderChat(history);
+  await measureLayout(800, 130);
+  const viewport = StyleSheet.flatten(layoutOf('kael-conversation-viewport').props.style);
+  expect(viewport.top).toBeDefined();
+  expect(JSON.stringify(viewport.top)).toContain(String(horizonLayout.kaelCompanion.navHeight));
+});
+
+test('the conversation viewport ends above the seated mascot so text never scrolls beneath it', async () => {
+  const stage = jest.spyOn(kaelStage, 'KaelStage');
+  await renderChat(history);
+  await measureLayout(800, 130);
+  const metrics = horizonLayout.kaelCompanion;
+  const mascotTop = 130 + metrics.companionSeatOverlap - metrics.companionWidth * metrics.plushAspectRatio;
+  const layer = StyleSheet.flatten(layoutOf('kael-conversation-layer').props.style);
+  expect(layer.bottom).toBeGreaterThanOrEqual(130 + (130 - mascotTop) - 1);
+  expect(stage.mock.lastCall?.[0].hidden).toBe(false);
+});
+
+test('a keyboard that leaves too little reading room hides the mascot instead of covering text', async () => {
+  const stage = jest.spyOn(kaelStage, 'KaelStage');
+  await renderChat(history);
+  await measureLayout(330, 130);
+  expect(stage.mock.lastCall?.[0].hidden).toBe(true);
+  const layer = StyleSheet.flatten(layoutOf('kael-conversation-layer').props.style);
+  expect(layer.bottom).toBe(130);
+  await measureLayout(800, 130);
+  expect(stage.mock.lastCall?.[0].hidden).toBe(false);
+});
+
+function scrollTo(offset: number, content: number, viewport: number) {
+  return fireEvent(screen.getByTestId('kael-conversation'), 'scroll', { nativeEvent: { contentOffset: { x: 0, y: offset }, contentSize: { width: 390, height: content }, layoutMeasurement: { width: 390, height: viewport } } });
+}
+
+function resize(viewport: number) {
+  return fireEvent(screen.getByTestId('kael-conversation'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: viewport } } });
+}
+
+function grow(content: number) {
+  return fireEvent(screen.getByTestId('kael-conversation'), 'contentSizeChange', 390, content);
+}
+
+async function openAtBottom() {
+  const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+  await renderChat(history);
+  await measureLayout(800, 130);
+  await grow(2000);
+  await resize(600);
+  await scrollTo(1400, 2000, 600);
+  scrollToEnd.mockClear();
+  return scrollToEnd;
+}
+
+test('a reader at the end stays at the end when the keyboard shrinks the viewport, without animation', async () => {
+  const scrollToEnd = await openAtBottom();
+  await resize(300);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+});
+
+test('a reader at the end follows a growing streamed reply', async () => {
+  const scrollToEnd = await openAtBottom();
+  await grow(2060);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+});
+
+test('someone reading older messages is never pulled down by the keyboard, the composer or streaming', async () => {
+  const scrollToEnd = await openAtBottom();
+  await scrollTo(300, 2000, 600);
+  await resize(300);
+  await resize(600);
+  await grow(2400);
+  await measureLayout(800, 190);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+test('after scrolling away and back to the end the conversation follows again', async () => {
+  const scrollToEnd = await openAtBottom();
+  await scrollTo(300, 2000, 600);
+  await resize(300);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  await scrollTo(1700, 2000, 300);
+  await grow(2050);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
 });
