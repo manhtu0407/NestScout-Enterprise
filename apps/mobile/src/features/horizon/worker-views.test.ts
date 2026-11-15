@@ -153,3 +153,10 @@ test('worker incident and withdrawal notices open the list where the worker can 
   expect(items.map(item => item.target)).toEqual(['worker-assigned', 'worker-assigned', 'worker-offers']);
   expect(items.map(item => item.icon)).toEqual(['help', 'check', 'briefcase']);
 });
+
+test('a held Worker invitation is not a booked job and waits for Customer deposit', () => {
+  const pending = { ...offer, basis: 'booking_hold' };
+  const [view] = toWorkerJobs({ ...empty, offers: [pending] }, [], now);
+  expect(view).toMatchObject({ stage: 'holding', id: 'invite-1', area: '', address: '', clientName: '', stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' });
+  expect(workerBadgesFor([view!])['worker-holding']).toBe(1);
+});
