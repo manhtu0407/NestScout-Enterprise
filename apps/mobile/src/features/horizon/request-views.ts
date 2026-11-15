@@ -1,4 +1,4 @@
-import type { CustomerActivity, CustomerJob, CustomerNotification, DispatchSummary, EscalationResolution, EscalationStatus, IconName, JobWorkerCard, NotificationKind, SavedWorkerRecord, ServiceQuote, ServiceRequest as RequestRecord } from '@/features/shared';
+import type { CustomerActivity, CustomerBookingHold, CustomerJob, CustomerNotification, DispatchSummary, EscalationResolution, EscalationStatus, IconName, JobWorkerCard, NotificationKind, SavedWorkerRecord, ServiceQuote, ServiceRequest as RequestRecord } from '@/features/shared';
 
 import type { NotificationItem, QuoteItem, QuoteStatus, SavedWorker } from './content';
 import { clockLabel } from './dispatch-copy';
@@ -143,15 +143,28 @@ type Records = {
   requests: readonly RequestRecord[];
   quotes: readonly ServiceQuote[];
   activity: CustomerActivity;
+  holds?: readonly CustomerBookingHold[];
   workers?: readonly JobWorkerCard[];
   photos?: ReadonlyMap<string, readonly PhotoSource[]>;
   dispatch?: ReadonlyMap<string, DispatchSummary>;
 };
 
-function progressByRequest({ requests, quotes, activity, dispatch }: Records, now: Date): Map<string, RequestProgress> {
+function progressByRequest({ requests, quotes, activity, dispatch, holds }: Records, now: Date): Map<string, RequestProgress> {
   const quotesByRequest = groupBy(quotes, quote => quote.request_id);
   const jobByRequest = new Map(activity.jobs.map(job => [job.request_id, job]));
-  return new Map(requests.map(request => [request.id, deriveRequestProgress(quotesByRequest.get(request.id) ?? [], jobByRequest.get(request.id), now, dispatch?.get(request.id))]));
+  const holdByRequest = new Map((holds ?? []).map(hold => [hold.request_id, hold]));
+  return new Map(requests.map(request => {
+    const hold = holdByRequest.get(request.id);
+    const job = jobByRequest.get(request.id);
+    if (hold && !job && Date.parse(hold.expires_at) > now.getTime()) {
+      return [request.id, {
+        step: 3, stage: 'waiting', quoteCount: 0,
+        status: 'Thợ đã đồng ý giữ lịch',
+        nextAction: 'Đơn chưa được xác nhận. Chờ Kael hiển thị điều kiện đặt cọc và QR doanh nghiệp được hệ thống xác minh. Không chuyển khoản từ mã QR bên ngoài.',
+      } satisfies RequestProgress] as const;
+    }
+    return [request.id, deriveRequestProgress(quotesByRequest.get(request.id) ?? [], job, now, dispatch?.get(request.id))] as const;
+  }));
 }
 
 function pendingSubmissionFor(activity: Records['activity'], requestId: string): { id: string; evidence: string; jobVersion: number } | undefined {
