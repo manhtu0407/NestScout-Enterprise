@@ -1,0 +1,94 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { loadKaelConversation, streamKaelTurn } from '@/features/shared';
+
+import { HorizonEntry } from './horizon-entry';
+
+const mockAccess = {
+  phase: 'client', identity: 'verified', userId: 'customer-a', horizonDraft: null, notice: null, pendingMode: null,
+  updateHorizonDraft: jest.fn(), clearHorizonDraft: jest.fn(), dismissNotice: jest.fn(), prepareHorizonDraftTransfer: jest.fn(),
+  setIntent: jest.fn(), switchMode: jest.fn(), cancelModeRequest: jest.fn(),
+};
+
+jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess, EntryRedirect: () => null }));
+jest.mock('@/lib/supabase-client', () => ({ getSupabaseClient: () => ({ auth: {} }) }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: jest.requireActual<typeof import('react')>('react').useEffect }));
+jest.mock('./use-ai-consent', () => ({ useAiConsent: () => ({ status: 'ready', granted: true, set: jest.fn(), markRequired: jest.fn() }) }));
+jest.mock('./use-customer-data', () => ({
+  useCustomerData: jest.fn(() => ({
+    data: { requests: [], quotes: [], pinnedIds: new Set(), notifications: [], profile: null, avatar: null, activity: { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } },
+    status: 'ready', loaded: true, refresh: jest.fn(), togglePin: jest.fn(),
+  })),
+}));
+jest.mock('./use-worker-data', () => ({
+  useWorkerData: jest.fn(() => ({
+    data: { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], notifications: [] },
+    status: 'idle', loaded: false, refresh: jest.fn(), performProfile: jest.fn(),
+  })),
+}));
+jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), streamKaelTurn: jest.fn(), loadKaelConversation: jest.fn() }));
+jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
+jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000001' }));
+
+jest.setTimeout(20000);
+
+const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
+const renderEntry = () => render(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
+const composer = () => screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?');
+const pause = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(loadKaelConversation).mockResolvedValue({ conversationId: null, busy: false, messages: [], tasks: [], approvals: [] });
+  jest.mocked(streamKaelTurn).mockResolvedValue({ kind: 'cancelled' });
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+test('typing is coalesced instead of pushed into the access context on every keystroke, and the final text lands', async () => {
+  await renderEntry();
+  const started = Date.now();
+  let typed = '';
+  for (let index = 0; index < 20; index += 1) {
+    typed += 'a';
+    await fireEvent.changeText(composer(), typed);
+  }
+  const elapsed = Date.now() - started;
+  await pause(450);
+  const calls = mockAccess.updateHorizonDraft.mock.calls;
+  expect(calls.length).toBeGreaterThanOrEqual(1);
+  expect(calls.length).toBeLessThanOrEqual(Math.ceil(elapsed / 250) + 1);
+  expect(calls.length).toBeLessThan(20);
+  expect(calls.at(-1)).toEqual(['customer-a', { text: typed, images: [] }]);
+});
+
+test('leaving the screen saves the pending draft immediately', async () => {
+  const view = await renderEntry();
+  await fireEvent.changeText(composer(), 'Bản nháp chưa lưu');
+  expect(mockAccess.updateHorizonDraft).not.toHaveBeenCalled();
+  await view.unmount();
+  expect(mockAccess.updateHorizonDraft).toHaveBeenCalledWith('customer-a', { text: 'Bản nháp chưa lưu', images: [] });
+});
+
+test('sending the app to the background saves the pending draft immediately', async () => {
+  let onChange: (state: string) => void = () => undefined;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, handler: (state: string) => void) => {
+    onChange = handler;
+    return { remove: jest.fn() };
+  }) as never);
+  await renderEntry();
+  await fireEvent.changeText(composer(), 'Nháp trước khi thoát app');
+  await act(async () => onChange('background'));
+  expect(mockAccess.updateHorizonDraft).toHaveBeenCalledWith('customer-a', { text: 'Nháp trước khi thoát app', images: [] });
+});
+
+test('a sent message clears the draft and the pending write is never replayed over it', async () => {
+  await renderEntry();
+  await fireEvent.changeText(composer(), 'Đã gửi rồi');
+  await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
+  expect(mockAccess.clearHorizonDraft).toHaveBeenCalledWith('customer-a');
+  await pause(450);
+  expect(mockAccess.updateHorizonDraft).not.toHaveBeenCalled();
+});

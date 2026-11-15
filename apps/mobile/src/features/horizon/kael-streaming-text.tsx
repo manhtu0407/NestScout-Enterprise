@@ -73,8 +73,7 @@ function inline(nodes: readonly Node[]): ReactNode[] {
   });
 }
 
-function blocks(nodes: readonly Node[], style: StyleProp<TextStyle>): ReactNode[] {
-  return nodes.map(({ token, children }, key) => {
+function renderBlock({ token, children }: Node, key: number, style: StyleProp<TextStyle>): ReactNode {
     switch (token.type) {
       case 'heading_open':
         return <Text key={key} accessibilityRole="header" selectable style={[style, styles.bold, token.tag === 'h1' ? styles.title : token.tag === 'h2' ? styles.heading : styles.subheading, key > 0 && styles.headingGap]}>{inline(children)}</Text>;
@@ -98,8 +97,18 @@ function blocks(nodes: readonly Node[], style: StyleProp<TextStyle>): ReactNode[
       case 'td_open': return <Text key={key} selectable accessibilityRole={token.type === 'th_open' ? 'header' : undefined} style={[style, styles.cell, token.type === 'th_open' && styles.bold]}>{inline(children)}</Text>;
       default: return null;
     }
-  });
 }
+
+function blocks(nodes: readonly Node[], style: StyleProp<TextStyle>): ReactNode[] {
+  return nodes.map((node, key) => renderBlock(node, key, style));
+}
+
+type BlockProps = { node: Node; index: number; style: StyleProp<TextStyle>; source: string | null; trimmed: boolean };
+
+const MarkdownBlock = memo(
+  function MarkdownBlock({ node, index, style }: BlockProps) { return renderBlock(node, index, style); },
+  (before, after) => before.source !== null && before.source === after.source && before.index === after.index && before.style === after.style && before.trimmed === after.trimmed,
+);
 
 type Props = { text: string; style?: StyleProp<TextStyle>; streaming?: boolean; incomplete?: boolean };
 
@@ -124,8 +133,13 @@ export const KaelStreamingText = memo(function KaelStreamingText({ text, style, 
     if (timer.current !== null) clearTimeout(timer.current);
   }, []);
   const shown = streaming ? preview : text;
-  const nodes = useMemo(() => toTree(kaelMarkdown(shown, streaming || incomplete)), [shown, streaming, incomplete]);
-  return <View style={styles.blocks}>{blocks(nodes, style)}</View>;
+  const unfinished = streaming || incomplete;
+  const nodes = useMemo(() => toTree(kaelMarkdown(shown, unfinished)), [shown, unfinished]);
+  const lines = useMemo(() => shown.split('\n'), [shown]);
+  return <View style={styles.blocks}>{nodes.map((node, index) => {
+    const span = node.token.map;
+    return <MarkdownBlock key={index} node={node} index={index} style={style} source={span ? lines.slice(span[0], span[1]).join('\n') : null} trimmed={unfinished && index === nodes.length - 1}/>;
+  })}</View>;
 });
 
 const styles = StyleSheet.create({
