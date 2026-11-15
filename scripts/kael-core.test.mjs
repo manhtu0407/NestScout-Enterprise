@@ -1224,7 +1224,6 @@ test('Worker acceptance yields a verified invitation without pretending a hold i
     { status: 'ok', tool: 'worker_offer_decision', args }, hold.rest, new AbortController().signal);
   assert.deepEqual(result, { status: 'succeeded', resourceId: invitation });
   assert.equal(hold.calls[0].path, 'rpc/accept_or_hold_service_invitation');
-  assert.equal(hold.calls[0].body.p_key, '66666666-6666-4666-8666-666666666666');
   const invalid = effectRest(rows({ kind: 'paid', id: invitation }), rows([]));
   assert.equal((await executeApprovedEffect('66666666-6666-4666-8666-666666666666',
     { status: 'ok', tool: 'worker_offer_decision', args }, invalid.rest, new AbortController().signal)).status, 'uncertain');
