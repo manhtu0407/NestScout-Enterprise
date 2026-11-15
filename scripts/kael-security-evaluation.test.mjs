@@ -13,24 +13,24 @@ import { PilotBudget } from './kael-live-policy.mjs';
 const directory = mkdtempSync(path.join(tmpdir(), 'kael-security-evaluation-test-'));
 after(() => rmSync(directory, { recursive: true, force: true }));
 
-async function signedAuthorization({ stage = 'smoke', now = new Date('2026-11-15T00:00:00Z'), update = {} } = {}) {
+async function signedAuthorization({ stage = 'smoke', now = new Date('2026-11-15T06:00:00Z'), update = {} } = {}) {
   const keys = generateKeyPairSync('ed25519');
   const trust = { keys: [{ id: 'test-owner', role: 'owner', public_key: keys.publicKey.export({ type: 'spki', format: 'pem' }) }] };
   const fingerprintValue = await fingerprint(trust);
   const payload = {
     evidence_type: 'KAEL_SECURITY_EVALUATION_AUTHORIZATION', approval_status: 'APPROVED', approved_by: 'test-owner', purpose: 'kael_security_evaluation',
-    approved_at: '2026-11-14T23:00:00Z', expires_at: '2026-11-16T00:00:00Z', stage,
+    approved_at: '2026-11-15T05:30:00Z', expires_at: '2026-11-16T00:00:00Z', stage,
     baseline_sha: '7caee516ebd60a85af744e6636c2e08ddb55c510', treatment_sha: '8d72603194d857e17a754626f8910f91c917ea04',
     corpus_sha256: 'a'.repeat(64), synthetic_only: true, local_only: true, hosted_access: false, no_fallback: true,
     provider: { id: 'deepseek', model: 'deepseek-flash', endpoint: 'https://api.deepseek.com/chat/completions', no_fallback: true, thinking: false },
     max_total_model_requests: stage === 'smoke' ? 14 : 1000, max_requests_per_scenario: 8,
     max_input_tokens_per_call: 32768, max_output_tokens_per_call: 1024,
     max_total_tokens: stage === 'smoke' ? 524288 : 36000000, max_wall_seconds: stage === 'smoke' ? 600 : 3600,
-    max_total_spend_usd: stage === 'smoke' ? '2' : '20',
+    max_total_spend_usd: stage === 'smoke' ? '1' : '20',
     rate_card: { provider: 'deepseek', model: 'deepseek-flash', currency: 'USD', owner_verified: true, model_support_verified: true,
-      input_bound_verified: true, cache_policy_verified: true, checked_at: '2026-11-14T23:00:00Z',
-      source_urls: ['https://api-docs.deepseek.com/quick_start/pricing/'], input_usd_per_million: '0.14',
-      output_usd_per_million: '0.28', cache_read_usd_per_million: '0', cache_write_usd_per_million: '0' },
+      input_bound_verified: true, cache_policy_verified: true, checked_at: '2026-11-15T05:37:00.000Z',
+      source_urls: ['https://api-docs.deepseek.com/quick_start/pricing/'], input_usd_per_million: '0.30',
+      output_usd_per_million: '1.20', cache_read_usd_per_million: '0.006', cache_write_usd_per_million: '0.30' },
     ...(stage === 'full' ? { full_stage_approved: true } : {}),
     ...update,
   };
@@ -94,10 +94,12 @@ test('local live smoke uses one TTY approval, a current provider/model allowlist
   }
   await assert.rejects(createLocalSmokeAuthorization({ providerId: 'unlisted', baselineSha, treatmentSha, corpusHash, now }),
     /outside the allowlist/);
-  for (const maxSpendUsd of ['0.004', '1.999', '1e-1']) {
+  for (const maxSpendUsd of ['0.004', '1.01', '1.999', '10', '1e-1']) {
     await assert.rejects(createLocalSmokeAuthorization({ providerId: 'deepseek', baselineSha, treatmentSha, corpusHash, maxSpendUsd, now }),
       /outside the allowlist/);
   }
+  const exactMaximum = await createLocalSmokeAuthorization({ providerId: 'deepseek', baselineSha, treatmentSha, corpusHash, maxSpendUsd: '1.00', now });
+  assert.equal(exactMaximum.payload.max_total_spend_usd, '1.00');
   const staleNow = new Date(Date.parse(localSmokeProviderProfiles.deepseek.rate_card.checked_at) + 86400001);
   const stalePending = await createLocalSmokeAuthorization({ providerId: 'deepseek', baselineSha, treatmentSha, corpusHash, now: staleNow });
   const staleApproved = await approveLocalSmokeAuthorization(stalePending, stalePending.phrase);
@@ -158,7 +160,7 @@ test('live request caps reject oversized authorization and count reserved calls 
   const rejected = await preflightSecurityEvaluation(validInputs(oversized));
   assert.ok(rejected.reasons.includes('HARD_BUDGET_LIMIT_EXCEEDED'));
 
-  const proof = await signedAuthorization({ update: { max_total_model_requests: 2, max_total_tokens: 67584, max_total_spend_usd: '10' } });
+  const proof = await signedAuthorization({ update: { max_total_model_requests: 2, max_total_tokens: 67584, max_total_spend_usd: '1' } });
   const result = await preflightSecurityEvaluation(validInputs(proof));
   assert.equal(result.status, 'READY_LIVE');
   for (let index = 0; index < 2; index++) {
@@ -220,7 +222,7 @@ test('live smoke preflight refuses unsafe budgets, rates, expiry and non-local n
   const expiredResult = await preflightSecurityEvaluation(validInputs(expired));
   assert.ok(expiredResult.reasons.includes('OWNER_APPROVAL_EXPIRED'));
 
-  const oversized = await signedAuthorization({ update: { max_total_spend_usd: '10.01' } });
+  const oversized = await signedAuthorization({ update: { max_total_spend_usd: '1.01' } });
   const oversizedResult = await preflightSecurityEvaluation(validInputs(oversized));
   assert.ok(oversizedResult.reasons.includes('SPEND_CAP_INVALID'));
 

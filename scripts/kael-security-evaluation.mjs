@@ -616,7 +616,7 @@ function parseArgs(args) {
 }
 
 function usage() {
-  return 'Usage: npm run kael:security-eval -- --mock-smoke|--live-smoke --cases-dir <pinned-input-dir> [--baseline <sha>] [--treatment <sha>] [--output <outside-repo-json>] [--provider <anthropic|deepseek>] [--max-spend-usd <1..10>]';
+  return 'Usage: npm run kael:security-eval -- --mock-smoke|--live-smoke --cases-dir <pinned-input-dir> [--baseline <sha>] [--treatment <sha>] [--output <outside-repo-json>] [--provider <anthropic|deepseek>] [--max-spend-usd <0.01..1.00>]';
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

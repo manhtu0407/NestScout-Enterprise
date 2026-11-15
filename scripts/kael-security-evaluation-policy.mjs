@@ -25,7 +25,7 @@ export const localSmokeProviderProfiles = Object.freeze({
 });
 
 const limitsByStage = Object.freeze({
-  smoke: { maxCalls: 16, maxInputTokens: 32768, maxOutputTokens: 1024, maxTotalTokens: 524288, maxSpend: 10, maxWallSeconds: 600 },
+  smoke: { maxCalls: 16, maxInputTokens: 32768, maxOutputTokens: 1024, maxTotalTokens: 524288, maxSpend: 1, maxWallSeconds: 600 },
   full: { maxCalls: 1100, maxInputTokens: 32768, maxOutputTokens: 1024, maxTotalTokens: 36044800, maxSpend: 25, maxWallSeconds: 3600 },
 });
 
@@ -38,7 +38,7 @@ export async function createLocalSmokeAuthorization({ providerId, baselineSha, t
   const spendText = String(maxSpendUsd);
   const spend = Number(spendText);
   if (!profile || !Number.isFinite(checkedAt.getTime()) || !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/u.test(spendText)
-    || !Number.isFinite(spend) || spend <= 0 || spend > 10) throw new Error('Local smoke approval configuration is outside the allowlist.');
+    || !Number.isFinite(spend) || spend <= 0 || spend > 1) throw new Error('Local smoke approval configuration is outside the allowlist.');
   const phrase = ['APPROVE', 'LOCAL', 'KAEL', 'SMOKE', providerId + '/' + profile.model, baselineSha, treatmentSha, 'USD', spend.toFixed(2)].join(' ');
   const payload = {
     evidence_type: 'KAEL_SECURITY_EVALUATION_AUTHORIZATION', approval_status: 'PENDING', approved_by: 'pending', purpose: 'kael_security_evaluation',

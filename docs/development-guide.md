@@ -169,12 +169,11 @@ preflight starts zero cases and sends zero provider requests.
 
 The hard smoke ceiling remains 16 provider completions total, 8 per case/revision,
 32,768 input tokens and 1,024 output tokens per completion, 524,288 total tokens,
-USD 10, and 600 seconds. Default approved spend is USD 1; the owner may lower it or
-raise only up to USD 10, with spend caps limited to whole cents. The runner reserves
-each completion's worst-case token and
-cost bound before sending it. Anthropic cache-write and uncached input are priced at
-the highest allowlisted input rate. DeepSeek uses the listed peak price. Billing is
-still unverified against the provider account.
+USD 1, and 600 seconds. The owner may lower the spend cap, with spend caps limited
+to whole cents. The runner reserves each completion's worst-case token and cost bound
+before sending it. Anthropic cache-write and uncached input are priced at the highest
+allowlisted input rate. DeepSeek uses the listed peak price. Billing is still
+unverified against the provider account.
 
 ### One command for live smoke
 
