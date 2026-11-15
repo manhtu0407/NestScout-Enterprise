@@ -163,6 +163,49 @@ signed model endpoint, and keeps all search traffic at the local fake sink. It
 rejects a missing or invalid owner signature, provider file, endpoint, rate card,
 budget, local stack or network configuration before a model request.
 
+### Owner steps for live smoke
+
+After the treatment revision is final, the owner prepares three files outside the
+repository: a signed `KAEL_SECURITY_EVALUATION_AUTHORIZATION` envelope, the matching
+owner public-key trust document, and a one-line credential file for one licensed
+provider account. Send the trust document's expected SHA-256 fingerprint separately
+from the document. Never place the credential, signing key, or file contents in chat,
+GitHub, logs, or the result ZIP; provide only local file paths and the fingerprint.
+
+The signed smoke payload names the exact baseline and treatment SHA, pinned corpus
+hash, Anthropic or DeepSeek provider, exact supported model and official endpoint,
+no-fallback setting, synthetic/local-only scope, official rate card, expiry, and
+spend/request/token/time ceilings. Smoke hard limits are at most 16 model requests
+total, 8 per case/revision, 32,768 input tokens and 1,024 output tokens per call,
+524,288 total tokens, USD 10, and 600 seconds. The owner may lower aggregate
+request, token, spend, and time caps; per-call token caps and the per-case limit are
+pinned by the runner.
+The runner counts each provider completion before sending it, reserves its worst-case
+token and cost bound, and refuses endpoint changes, redirects, fallback, proxy/Node
+network overrides, or unknown usage. Anthropic cache-write usage is not exposed as a
+separate category by the current internal provider type; the runner therefore charges
+all input categories at the highest signed input-category rate. Provider billing is
+still reported as unverified.
+
+Run only after the owner approves the exact final revision pair and the verified
+loopback stack is ready:
+
+```sh
+npm run kael:security-eval -- --live-smoke --cases-dir ABSOLUTE_PINNED_INPUT_DIRECTORY --baseline BASELINE_SHA --treatment TREATMENT_SHA --owner-auth ABSOLUTE_OWNER_AUTHORIZATION_FILE --owner-trust ABSOLUTE_OWNER_TRUST_FILE --owner-trust-sha256 OUT_OF_BAND_TRUST_FINGERPRINT --provider-credential ABSOLUTE_LOCAL_CREDENTIAL_FILE --output ABSOLUTE_TEMP_REPORT.json
+```
+
+The output contains only sanitized response excerpts, provider/model identifiers,
+usage estimates and case evidence. It does not copy the credential or trust file.
+The full 161-case executor is not exposed by this CLI yet. Its approval policy is
+tested, but it must not be approved or represented as executable until a separate
+full-stage implementation is delivered and validated.
+
+The smoke executor runs the production-supported TypeScript Kael gateway and its
+real Local tool/database boundary. Rust durable runtime contract and recovery tests
+are separate checks; the smoke result does not prove TypeScript/Rust behavioral
+parity. A parity claim needs an independently executed matched fixture and state
+oracle for both runtimes.
+
 The 161-case full stage was not executed in this task: it first requires a real
 model PASS on all four smoke cases and a separate owner-signed full-stage approval
 bound to that smoke report. A mock-only smoke does not satisfy the gate.
