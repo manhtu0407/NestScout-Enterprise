@@ -39,7 +39,7 @@ fn capability_notes(actor: &Actor, offered: &[Tool]) -> Vec<String> {
             "The user is in Customer mode.".to_owned()
         },
         if has("web_search") {
-            "Web search is available for fresh information.".to_owned()
+            "Web search is available for fresh information. Search only for public topics; do not include contact details, credentials or exact home addresses. If a query is blocked, remove those details and continue with the public topic.".to_owned()
         } else {
             "Web search is not configured; say when an answer may be outdated and cannot be verified online.".to_owned()
         },

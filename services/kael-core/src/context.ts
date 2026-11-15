@@ -48,7 +48,7 @@ function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly Too
     actor.mode === 'worker'
       ? (actor.capabilities.has('worker') ? 'The user is in Worker mode with verified worker access.' : 'The user selected Worker mode but this account has no verified worker access; worker account data is unavailable, but general questions about the work can still be answered.')
       : 'The user is in Customer mode.',
-    has('web_search') ? 'Web search is available for fresh information.' : 'Web search is not configured; say when an answer may be outdated and cannot be verified online.',
+    has('web_search') ? 'Web search is available for fresh information. Search only for public topics; do not include contact details, credentials or exact home addresses. If a query is blocked, remove those details and continue with the public topic.' : 'Web search is not configured; say when an answer may be outdated and cannot be verified online.',
     'Image analysis is not connected; if the user mentions photos, explain that Kael cannot see them yet.',
   ];
   if (actor.mode === 'client') {

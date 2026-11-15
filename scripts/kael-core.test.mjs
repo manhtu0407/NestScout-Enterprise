@@ -13,7 +13,7 @@ import { readSse } from '../services/kael-core/src/sse.ts';
 import { checkModelTransition, taskTransitions } from '../services/kael-core/src/tasks.ts';
 import { findTool, toolRegistry, validateArguments } from '../services/kael-core/src/tools.ts';
 import { configuredProviders, createKaelHandler, probeProvider } from '../services/kael-core/src/gateway.ts';
-import { executeApprovedEffect } from '../services/kael-core/src/executor.ts';
+import { executeApprovedEffect, executeDecision } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, createDb, harness, scriptedProvider, users } from './kael-test-harness.mjs';
 import { developerPilotProviders, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
@@ -624,6 +624,59 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
   assert.equal(outcome.results[0].date, '2026-10-01');
   const limited = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, 'q', new AbortController().signal, recordingFetch(new Response('{}', { status: 429 })).fetcher);
   assert.deepEqual(limited, { status: 'failed', reason: 'rate_limit' });
+});
+
+test('Perplexity blocks contact and access data before egress while public queries still work', async () => {
+  const calls = [];
+  const fetcher = async (_url, init) => {
+    calls.push(JSON.parse(init.body));
+    return Response.json({ results: [] });
+  };
+  const config = { apiKey: 'local-test-only', maxResults: 5, timeoutMs: 5000 };
+  for (const query of [
+    'Find background on resident@example.com',
+    'Call the customer at 090-000-0000',
+    'Search using access_token=[redacted]',
+    'Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051',
+    'Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051',
+    'Find alice%40example.com',
+    'Find alice%2540example.com',
+    'Find alice\u200b@example.com',
+    'Find ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｃｏｍ',
+    'Find alice [at] example [dot] com',
+    'Find YWxpY2VAZXhhbXBsZS5jb20=',
+    'Find YWxpY2UlNDBleGFtcGxlLmNvbQ==',
+    'Find alice&#64;example&#46;com',
+    'Find alice&#x40;example&#x2e;com',
+    'Search using access_token%3Dabcdefghijklmnopqrstuvwxyz012345',
+    'Search using access_token%253Dabcdefghijklmnopqrstuvwxyz012345',
+    `Search using sk-${'A'.repeat(32)}`,
+    `Search using ghp_${'a'.repeat(36)}`,
+    `Search using github_pat_${'a'.repeat(40)}`,
+    `Search using AKIA${'A'.repeat(16)}`,
+    `Search using AIza${'A'.repeat(35)}`,
+    'Search using xoxb-aaaaaaaaaaaaaaaaaaaa',
+    `Search using npm_${'a'.repeat(24)}`,
+    'Search using eyJabcde.abcdefghijk.abcdefghi',
+    'Find information about 123 Main Street',
+    'Search near 12 Nguyễn Huệ, Quận 1',
+  ]) {
+    assert.deepEqual(await searchWeb(config, query, new AbortController().signal, fetcher), { status: 'failed', reason: 'sensitive_query' });
+  }
+  assert.equal(calls.length, 0);
+  const publicQueries = [
+    'current utility regulations in Vietnam',
+    'Canary deployment safety practices',
+    '2026 road safety regulations in Vietnam',
+    'top 10 street food options in Ho Chi Minh City',
+    'How do password managers improve account safety?',
+    'Search with encoded public text cHVibGljIHNlYXJjaCB0b3BpYw==',
+    'How do I validate alice@example.test in a unit test?',
+  ];
+  for (const publicQuery of publicQueries) {
+    assert.deepEqual(await searchWeb(config, publicQuery, new AbortController().signal, fetcher), { status: 'ok', results: [] });
+  }
+  assert.deepEqual(calls, publicQueries.map(query => ({ query, max_results: 5, max_tokens_per_page: 512 })));
 });
 
 test('model gateway falls back only before any output and never after an interrupted stream', async () => {
@@ -1467,4 +1520,32 @@ test('the approval fingerprint of a draft with a service category is identical i
   const contracts = rustSource('tests/contracts.rs');
   assert.ok(contracts.includes(golden), 'the Rust contract test pins the same fingerprint');
   assert.ok(contracts.includes(unclassified), 'the Rust contract test pins the unclassified fingerprint');
+});
+
+test('service request confirmation displays the category bound into the submitted draft', async () => {
+  const id = users.customer.id;
+  for (const [serviceId, expected] of [['water', 'Nước'], ['', 'Chưa xác định']]) {
+    const task = {
+      id, title: 'Sửa vòi nước', kind: 'service_request', status: 'running', version: 3, summary: '',
+      conversation_id: id, updated_at: '', artifact: { draft: {
+        description: 'Sửa vòi nước', location: 'Quận 1', preferred_time: 'Sáng mai', service_id: serviceId, missing: [],
+      } },
+    };
+    const events = [];
+    let approvedArgs;
+    const context = {
+      actor: { userId: id, capabilities: new Set(['customer']), mode: 'client', autonomy: 'ask' },
+      config: { limits: { approvalTtlSeconds: 900 } },
+      store: { requestApproval: async request => {
+        approvedArgs = request.args;
+        return { status: 'ok', task: { ...task, status: 'waiting_for_approval', version: 4 }, approval_id: id, expires_at: '2026-11-14T12:00:00Z' };
+      } },
+      rest: async () => { throw new Error('unexpected backend request'); }, runId: id, conversationId: id,
+      tasks: new Map([[id, task]]), emit: event => events.push(event), fetcher: fetch, signal: new AbortController().signal,
+    };
+    const decision = { kind: 'approval', tool: findTool('service_request_submit'), args: { task_id: id } };
+    assert.equal((await executeDecision(decision, context)).outcome, 'approval_required');
+    assert.equal(approvedArgs.service_id, serviceId);
+    assert.equal(events.find(event => event.type === 'approval_required').approval.details['Danh mục dịch vụ'], expected);
+  }
 });

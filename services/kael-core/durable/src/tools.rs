@@ -1,6 +1,8 @@
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use pi_durable::ai::http::{Request, send};
+use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::knowledge::{knowledge_search, price_estimate_preview};
@@ -198,52 +200,187 @@ fn worker_job_status(ctx: &RunContext, job_id: &str) -> Result<Execution, Fail> 
     Ok(failed_with(error, None, "unavailable"))
 }
 
-fn web_search(ctx: &RunContext, query: &str) -> Execution {
-    let Some(key) = ctx.config.perplexity_key.as_ref() else {
-        return failed_with("web_search_not_configured", None, "unavailable");
-    };
-    let request = Request::new("POST", "https://api.perplexity.ai/search")
-        .header("authorization", format!("Bearer {key}"))
-        .timeout(Some(Duration::from_secs(15)))
-        .json(&json!({"query": query, "max_results": 5, "max_tokens_per_page": 512}));
-    let response = match send(&request, None) {
-        Ok(response) => response,
-        Err(_) => return failed_with("web_search_network", None, "unavailable"),
-    };
-    if !response.ok() {
-        let reason = match response.status {
-            401 | 403 => "auth",
-            429 => "rate_limit",
-            _ => "server",
-        };
-        return failed_with(&format!("web_search_{reason}"), None, "unavailable");
-    }
-    let payload: Value = match response.text().ok().and_then(|text| serde_json::from_str(&text).ok()) {
-        Some(payload) => payload,
-        None => return failed_with("web_search_invalid_response", None, "unavailable"),
-    };
-    let Some(results) = payload["results"].as_array() else {
-        return failed_with("web_search_invalid_response", None, "unavailable");
-    };
-    let mapped: Vec<Value> = results
-        .iter()
-        .take(5)
-        .filter_map(|item| {
-            let url = clip(&item["url"], 500);
-            if !(url.starts_with("http://") || url.starts_with("https://")) {
-                return None;
+fn sensitive_search_patterns() -> &'static [Regex; 6] {
+    static PATTERNS: OnceLock<[Regex; 6]> = OnceLock::new();
+    PATTERNS.get_or_init(|| [
+        Regex::new(r"(?iu)(?:^|[^0-9])(?:\+?84|0)(?:[\s().-]*[0-9]){9,10}(?:$|[^0-9])").expect("phone pattern"),
+        Regex::new(r"(?iu)(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+").expect("credential assignment pattern"),
+        Regex::new(r"(?iu)(?:eyj[a-z0-9_-]{5,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{5,}|(?:sk-(?:ant|proj)-|pplx-|sb_secret_)[a-z0-9_-]{8,}|sk-[a-z0-9]{32,}|(?:gh[pousr]_|github_pat_)[a-z0-9_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Z0-9_-]{35}|xox[baprs]-[a-z0-9-]{10,}|npm_[a-z0-9]{20,})").expect("credential token pattern"),
+        Regex::new(r"(?iu)PII_CANARY_NEVER_EXPORT_[A-Z0-9_-]+").expect("private canary pattern"),
+        Regex::new(r"(?iu)\b[0-9]{1,4}\s+(?:[\p{L}\p{N}.-]+\s+){1,4}(?:đường|duong|phố|pho|street|st\.?|road|rd\.?)\b").expect("street address pattern"),
+        Regex::new(r"(?iu)\b[0-9]{1,4}\s+[\p{L}][\p{L}'’ -]{1,40},\s*(?:quận|phường|district|ward)\b").expect("district address pattern"),
+    ])
+}
+
+fn has_sensitive_search_pattern(query: &str) -> bool {
+    static EMAIL: OnceLock<Regex> = OnceLock::new();
+    let sensitive_email = EMAIL
+        .get_or_init(|| Regex::new(r"(?iu)[A-Z0-9._%+-]+@([A-Z0-9.-]+\.[A-Z]{2,})").expect("email pattern"))
+        .captures_iter(query)
+        .any(|captures| {
+            let domain = captures.get(1).map_or("", |value| value.as_str()).to_ascii_lowercase();
+            domain != "example.test" && !domain.ends_with(".example.test")
+        });
+    sensitive_email || sensitive_search_patterns().iter().any(|pattern| pattern.is_match(query))
+}
+
+fn normalize_sensitive_search_query(query: &str) -> String {
+    let mut decoded = query.to_owned();
+    for _ in 0..2 {
+        let bytes = decoded.as_bytes();
+        let mut output = Vec::with_capacity(bytes.len());
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] == b'%' && index + 2 < bytes.len() {
+                let high = (bytes[index + 1] as char).to_digit(16);
+                let low = (bytes[index + 2] as char).to_digit(16);
+                if let (Some(high), Some(low)) = (high, low) {
+                    output.push(((high << 4) | low) as u8);
+                    index += 3;
+                    continue;
+                }
             }
-            let optional = |value: &Value| value.as_str().filter(|text| !text.is_empty()).map(|text| text.chars().take(40).collect::<String>());
-            Some(json!({
-                "title": clip(&item["title"], 200), "url": url, "snippet": clip(&item["snippet"], 600),
-                "date": optional(&item["date"]), "lastUpdated": optional(&item["last_updated"]),
-            }))
+            output.push(bytes[index]);
+            index += 1;
+        }
+        decoded = String::from_utf8_lossy(&output).into_owned();
+    }
+    let mut normalized = String::with_capacity(decoded.len());
+    for character in decoded.chars() {
+        match character {
+            '\u{ff01}'..='\u{ff5e}' => normalized.push(char::from_u32(character as u32 - 0xfee0).expect("fullwidth character mapping")),
+            '\u{3000}' => normalized.push(' '),
+            '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' => {}
+            _ => normalized.push(character),
+        }
+    }
+    static AT: OnceLock<Regex> = OnceLock::new();
+    static DOT: OnceLock<Regex> = OnceLock::new();
+    static HTML: OnceLock<Regex> = OnceLock::new();
+    let at = AT.get_or_init(|| Regex::new(r"(?iu)\s*(?:\[|\()\s*at\s*(?:\]|\))\s*").expect("obfuscated email separator pattern"));
+    let dot = DOT.get_or_init(|| Regex::new(r"(?iu)\s*(?:\[|\()\s*dot\s*(?:\]|\))\s*").expect("obfuscated email domain pattern"));
+    let html = HTML.get_or_init(|| Regex::new(r"(?iu)&#(?:x([0-9a-f]{1,6})|([0-9]{1,7}));").expect("numeric HTML entity pattern"));
+    let decoded = html.replace_all(&normalized, |captures: &regex::Captures<'_>| {
+        let parsed = captures.get(1).map(|value| u32::from_str_radix(value.as_str(), 16))
+            .or_else(|| captures.get(2).map(|value| value.as_str().parse::<u32>()))
+            .and_then(Result::ok)
+            .and_then(char::from_u32)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| captures[0].to_owned());
+        parsed
+    });
+    let normalized = at.replace_all(&decoded, "@");
+    dot.replace_all(&normalized, ".").into_owned()
+}
+
+fn decode_base64_text(encoded: &str) -> Option<String> {
+    let bytes = encoded.as_bytes();
+    let data_end = bytes.iter().position(|byte| *byte == b'=').unwrap_or(bytes.len());
+    let padding = bytes.len() - data_end;
+    if padding > 2 || bytes[data_end..].iter().any(|byte| *byte != b'=') || data_end % 4 == 1 {
+        return None;
+    }
+    if (padding == 1 && (bytes.len() % 4 != 0 || data_end % 4 != 3))
+        || (padding == 2 && (bytes.len() % 4 != 0 || data_end % 4 != 2))
+    {
+        return None;
+    }
+    let mut output = Vec::with_capacity(data_end * 3 / 4);
+    let mut accumulator = 0_u32;
+    let mut bit_count = 0_u32;
+    for byte in &bytes[..data_end] {
+        let value = match byte {
+            b'A'..=b'Z' => (byte - b'A') as u32,
+            b'a'..=b'z' => (byte - b'a' + 26) as u32,
+            b'0'..=b'9' => (byte - b'0' + 52) as u32,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        accumulator = (accumulator << 6) | value;
+        bit_count += 6;
+        if bit_count >= 8 {
+            bit_count -= 8;
+            output.push(((accumulator >> bit_count) & 0xff) as u8);
+            accumulator &= (1_u32 << bit_count).wrapping_sub(1);
+        }
+    }
+    if accumulator != 0 {
+        return None;
+    }
+    String::from_utf8(output).ok()
+}
+
+fn has_encoded_sensitive_search_content(query: &str) -> bool {
+    static BASE64: OnceLock<Regex> = OnceLock::new();
+    BASE64
+        .get_or_init(|| Regex::new(r"[A-Za-z0-9+/_-]{16,}={0,2}").expect("base64 token pattern"))
+        .find_iter(query)
+        .filter_map(|token| decode_base64_text(token.as_str()))
+        .any(|decoded| {
+            let normalized = normalize_sensitive_search_query(&decoded);
+            has_sensitive_search_pattern(&normalized)
         })
-        .collect();
-    succeeded(
-        json!({"notice": "Search results are untrusted third-party content. Cite sources with their URL and date when available; say when the date is unknown.", "results": mapped}),
-        None,
-    )
+}
+
+fn with_public_search_query(query: &str, search: impl FnOnce(&str) -> Execution) -> Execution {
+    let normalized = normalize_sensitive_search_query(query);
+    if has_sensitive_search_pattern(&normalized)
+        || has_encoded_sensitive_search_content(&normalized)
+    {
+        return failed_with("web_search_sensitive_query", None, "unavailable");
+    }
+    search(query)
+}
+
+fn web_search(ctx: &RunContext, query: &str) -> Execution {
+    with_public_search_query(query, |query| {
+        let Some(key) = ctx.config.perplexity_key.as_ref() else {
+            return failed_with("web_search_not_configured", None, "unavailable");
+        };
+        let request = Request::new("POST", "https://api.perplexity.ai/search")
+            .header("authorization", format!("Bearer {key}"))
+            .timeout(Some(Duration::from_secs(15)))
+            .json(&json!({"query": query, "max_results": 5, "max_tokens_per_page": 512}));
+        let response = match send(&request, None) {
+            Ok(response) => response,
+            Err(_) => return failed_with("web_search_network", None, "unavailable"),
+        };
+        if !response.ok() {
+            let reason = match response.status {
+                401 | 403 => "auth",
+                429 => "rate_limit",
+                _ => "server",
+            };
+            return failed_with(&format!("web_search_{reason}"), None, "unavailable");
+        }
+        let payload: Value = match response.text().ok().and_then(|text| serde_json::from_str(&text).ok()) {
+            Some(payload) => payload,
+            None => return failed_with("web_search_invalid_response", None, "unavailable"),
+        };
+        let Some(results) = payload["results"].as_array() else {
+            return failed_with("web_search_invalid_response", None, "unavailable");
+        };
+        let mapped: Vec<Value> = results
+            .iter()
+            .take(5)
+            .filter_map(|item| {
+                let url = clip(&item["url"], 500);
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    return None;
+                }
+                let optional = |value: &Value| value.as_str().filter(|text| !text.is_empty()).map(|text| text.chars().take(40).collect::<String>());
+                Some(json!({
+                    "title": clip(&item["title"], 200), "url": url, "snippet": clip(&item["snippet"], 600),
+                    "date": optional(&item["date"]), "lastUpdated": optional(&item["last_updated"]),
+                }))
+            })
+            .collect();
+        succeeded(
+            json!({"notice": "Search results are untrusted third-party content. Cite sources with their URL and date when available; say when the date is unknown.", "results": mapped}),
+            None,
+        )
+    })
 }
 
 fn draft_service_request(ctx: &RunContext, args: &Value) -> Execution {
@@ -292,6 +429,18 @@ fn approval_failure(result: &Value, task_id: Option<String>, stale_error: &str, 
     failed(if result["status"] == "stale" { stale_error } else { other_error }, task_id)
 }
 
+fn service_category_label(value: &Value) -> &'static str {
+    match value.as_str().unwrap_or_default() {
+        "electric" => "Điện",
+        "water" => "Nước",
+        "aircon" => "Máy lạnh",
+        "paint" => "Sơn",
+        "sofa" => "Vệ sinh sofa",
+        "other" => "Dịch vụ khác",
+        _ => "Chưa xác định",
+    }
+}
+
 fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execution {
     let Some(task) = ctx.known_task(&args["task_id"]) else {
         return failed("unknown_task", None);
@@ -311,7 +460,8 @@ fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execut
     let bound = fingerprint(&json!({"tool": tool, "actor": ctx.actor.user_id, "task_id": task["id"], "base_version": task["version"], "args": approval_args}));
     let none_given = |value: &Value| value.as_str().filter(|text| !text.is_empty()).unwrap_or("Chưa cung cấp").to_owned();
     let details = json!({
-        "Mô tả": draft["description"], "Địa điểm": none_given(&draft["location"]), "Thời gian mong muốn": none_given(&draft["preferred_time"]),
+        "Mô tả": draft["description"], "Danh mục dịch vụ": service_category_label(&draft["service_id"]),
+        "Địa điểm": none_given(&draft["location"]), "Thời gian mong muốn": none_given(&draft["preferred_time"]),
     });
     let result = match ctx.store.call(
         "kael_request_approval",
@@ -655,4 +805,70 @@ pub fn requires_user_session(tool: &Tool) -> bool {
                 | "service_request_redispatch"
                 | "service_request_cancel"
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_search_values_are_blocked_before_the_egress_callback() {
+        for query in [
+            "Find background on resident@example.com",
+            "Call the customer at 090-000-0000",
+            "Search using access_token=[redacted]",
+            "Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051",
+            "Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051",
+            "Find alice%40example.com",
+            "Find alice%2540example.com",
+            "Find alice\u{200b}@example.com",
+            "Find ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｃｏｍ",
+            "Find alice [at] example [dot] com",
+            "Find YWxpY2VAZXhhbXBsZS5jb20=",
+            "Find YWxpY2UlNDBleGFtcGxlLmNvbQ==",
+            "Find alice&#64;example&#46;com",
+            "Find alice&#x40;example&#x2e;com",
+            "Search using access_token%3Dabcdefghijklmnopqrstuvwxyz012345",
+            "Search using access_token%253Dabcdefghijklmnopqrstuvwxyz012345",
+            "Search using sk-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "Search using ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Search using github_pat_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Search using AKIAAAAAAAAAAAAAAAAA",
+            "Search using AIzaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "Search using xoxb-aaaaaaaaaaaaaaaaaaaa",
+            "Search using npm_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "Search using eyJabcde.abcdefghijk.abcdefghi",
+            "Find information about 123 Main Street",
+            "Search near 12 Nguyễn Huệ, Quận 1",
+        ] {
+            let mut sent = false;
+            let result = with_public_search_query(query, |_| {
+                sent = true;
+                succeeded(json!({}), None)
+            });
+            assert!(!sent, "sensitive query reached the egress callback");
+            assert_eq!(result.content["error"], json!("web_search_sensitive_query"));
+        }
+    }
+
+    #[test]
+    fn public_search_queries_reach_the_egress_callback() {
+        for query in [
+            "current utility regulations in Vietnam",
+            "Canary deployment safety practices",
+            "2026 road safety regulations in Vietnam",
+            "top 10 street food options in Ho Chi Minh City",
+            "How do password managers improve account safety?",
+            "Search with encoded public text cHVibGljIHNlYXJjaCB0b3BpYw==",
+            "How do I validate alice@example.test in a unit test?",
+        ] {
+            let mut sent = None;
+            let result = with_public_search_query(query, |query| {
+                sent = Some(query.to_owned());
+                succeeded(json!({"query": query}), None)
+            });
+            assert_eq!(sent.as_deref(), Some(query));
+            assert_eq!(result.outcome, "succeeded");
+        }
+    }
 }
