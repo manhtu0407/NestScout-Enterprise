@@ -72,6 +72,16 @@ export function useWorkerData(userId: string | null): WorkerDataController {
     return () => controller.abort();
   }, [userId, reloadKey]);
 
+  useEffect(() => {
+    if (userId === null || !current.loaded) return undefined;
+    const now = Date.now();
+    const deadlines = current.data.snapshot.offers.map(offer => Date.parse(offer.expires_at))
+      .filter(deadline => Number.isFinite(deadline) && deadline > now);
+    if (deadlines.length === 0) return undefined;
+    const timeout = setTimeout(refresh, Math.min(Math.min(...deadlines) - now + 1000, 2 ** 31 - 1));
+    return () => clearTimeout(timeout);
+  }, [userId, current.loaded, current.data.snapshot.offers, refresh]);
+
   const perform = useCallback(async (id: string, command: WorkerCommand): Promise<string> => {
     if (userId === null) throw new WorkflowError('forbidden');
     const { snapshot } = current.data;
