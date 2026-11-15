@@ -141,3 +141,45 @@ returns boolean language sql security invoker set search_path = ''
 as $$ select nestscout_private.release_booking_invitation_hold(p_invitation_id); $$;
 revoke all on function public.release_booking_invitation_hold(uuid) from public, anon, authenticated;
 grant execute on function public.release_booking_invitation_hold(uuid) to authenticated;
+
+create or replace function nestscout_private.auto_accept_invitation(p_invitation_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_invite public.service_invitations%rowtype;
+  v_job uuid;
+  v_label text;
+begin
+  if (select enabled from nestscout_private.booking_v3_settings where singleton) then
+    return null;
+  end if;
+  select * into v_invite from public.service_invitations i where i.id = p_invitation_id;
+  if not found then
+    return null;
+  end if;
+  perform 1 from public.service_requests r where r.id = v_invite.request_id for update;
+  select * into v_invite from public.service_invitations i where i.id = p_invitation_id for update;
+  if v_invite.state <> 'open' or v_invite.expires_at <= clock_timestamp()
+    or exists (select 1 from public.service_requests r where r.id = v_invite.request_id and r.cancelled_at is not null)
+    or not exists (select 1 from public.service_quotes q where q.id = v_invite.quote_id and q.accepted_at is not null)
+    or exists (select 1 from public.service_jobs j where j.request_id = v_invite.request_id)
+    or not nestscout_private.fixture_worker_dispatchable(v_invite.worker_id)
+    or nestscout_private.worker_unavailable_reason(v_invite.worker_id, v_invite.request_id) is not null
+    or not exists (select 1 from public.kael_autonomy a where a.user_id = v_invite.worker_id and a.role = 'worker' and a.mode = 'auto') then
+    return null;
+  end if;
+  begin
+    v_job := nestscout_private.assign_invitation(v_invite.id, v_invite.worker_id);
+  exception when serialization_failure then
+    return null;
+  end;
+  select left(btrim(split_part(btrim(r.description), E'\n', 1)), 48) into v_label from public.service_requests r where r.id = v_invite.request_id;
+  insert into public.notifications (recipient_id, kind, request_id, title, body)
+    values (v_invite.worker_id, 'job_auto_accepted', v_invite.request_id, 'Kael đã nhận việc giúp bạn',
+      'Việc “' || coalesce(v_label, '') || '” khớp hồ sơ của bạn nên Kael đã nhận. Bạn có thể xem trong Đã nhận việc.');
+  return v_job;
+end;
+$$;
