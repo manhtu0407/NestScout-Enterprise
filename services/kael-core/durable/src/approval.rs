@@ -353,8 +353,10 @@ fn settle_success(call: &EffectCall, reply: &Reply) -> Effect {
             if reply.body.as_i64().is_some() { Effect::Succeeded(job.clone()) } else { Effect::Uncertain("invalid_backend_response".into()) }
         }
         None if call.path == "rpc/accept_or_hold_service_invitation" => {
-            if matches!(reply.body["kind"].as_str(), Some("job" | "hold")) {
-                match text_id(&reply.body["id"]) {
+            if matches!(reply.body["kind"].as_str(), Some("job" | "hold"))
+                && reply.body["id"].as_str().is_some()
+            {
+                match text_id(&call.body["p_invitation_id"]) {
                     Some(resource) => Effect::Succeeded(resource),
                     None => Effect::Uncertain("invalid_backend_response".into()),
                 }
