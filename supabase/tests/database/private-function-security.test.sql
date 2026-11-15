@@ -29,7 +29,7 @@ select is_empty($$
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
       'dispatch_summary','cancel_service_request','redispatch_service_request','retry_service_dispatch','set_request_service','release_service_job','request_service_reassignment','escalate_service_job',
-      'operator_escalation_queue','review_service_escalation','resolve_service_escalation','operator_access','conflict_body','create_booking_hold','release_booking_hold','accept_or_hold_service_invitation','booking_v3_mode','worker_booking_holds','customer_booking_holds','release_booking_invitation_hold')
+      'operator_escalation_queue','review_service_escalation','resolve_service_escalation','operator_access','conflict_body','create_booking_hold','release_booking_hold','accept_or_hold_service_invitation','booking_v3_mode','worker_booking_holds','customer_booking_holds','release_booking_invitation_hold','prepare_service_deposit')
 $$, 'Only reviewed private operations are callable by authenticated users');
 
 select is_empty($$
