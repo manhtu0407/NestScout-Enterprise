@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 import {
   readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards, readNotifications, readPinnedRequestIds,
-  readQuotes, readRequestPhotos, readRequests, readSavedWorkers, type DispatchSummary,
+  readCustomerBookingHolds, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, type DispatchSummary,
 } from '@/features/shared';
 
 import { useCustomerData } from './use-customer-data';
@@ -21,6 +21,7 @@ jest.mock('@/features/shared', () => ({
   readJobWorkerCards: jest.fn(),
   readRequestPhotos: jest.fn(),
   readDispatchSummaries: jest.fn(),
+  readCustomerBookingHolds: jest.fn(),
 }));
 
 const start = new Date('2026-11-13T10:00:00.000Z');
@@ -38,6 +39,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.setSystemTime(start);
   jest.mocked(readRequests).mockResolvedValue([{ id: 'r1' }] as never);
+  jest.mocked(readCustomerBookingHolds).mockResolvedValue([]);
   jest.mocked(readQuotes).mockResolvedValue([] as never);
   jest.mocked(readCustomerActivity).mockResolvedValue({ jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } as never);
   jest.mocked(readPinnedRequestIds).mockResolvedValue([] as never);
