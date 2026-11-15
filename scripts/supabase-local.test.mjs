@@ -38,6 +38,12 @@ test('failed SQL diagnostics expose only assertion numbers and static repository
     ['connection_refused', 'artifact_resolution', 'permission_denied']);
 });
 
+test('database failure summaries report only registered fixture filenames', () => {
+  const tests = [{ file: 'booking-hold-foundation.test.sql', content: "select ok(false, 'Known booking label');" }];
+  const report = databaseTestDiagnostic({ status: 1, stdout: 'booking-hold-foundation.test.sql .. Dubious, test returned 1\nResult: FAIL' }, tests);
+  assert.deepEqual(report.failures, [{ assertion: 0, description: 'Database file failed: booking-hold-foundation.test.sql' }]);
+  assert.deepEqual(report.categories, ['sql_assertion']);
+});
 test('only the pinned CLI missing-stack response permits cold start or absent-stack stop', () => {
   const response = { _tag: 'Error', error: { code: 'ExperimentalStackStatusError', message: 'No managed stack exists for the selected project.' } };
   const failure = { status: 1, stdout: JSON.stringify(response) };
