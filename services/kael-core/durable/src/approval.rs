@@ -228,9 +228,10 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
         "worker_offer_decision" => {
             let accepting = args["decision"] == "accept";
             let evidence = if accepting {
+                let invitation = text_of(&args["invitation_id"]);
                 Evidence {
                     path: row_read("service_jobs", "id", "invitation_id", &args["invitation_id"]),
-                    observed: Box::new(|row| text_id(&row["id"])),
+                    observed: Box::new(move |row| row["id"].as_str().map(|_| invitation.clone())),
                 }
             } else {
                 Evidence {
