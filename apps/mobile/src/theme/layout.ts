@@ -34,6 +34,7 @@ export const horizonLayout = {
   },
     chatComposer: {
       frameMinHeight: 48,
+      draftSyncDelay: 250,
       imageSize: 96,
       imageRadius: 15,
       imageGap: 10,

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ComponentRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentProps, ComponentRef } from 'react';
 import { Animated, AppState, Easing, Keyboard, Platform, Share, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
@@ -7,10 +7,9 @@ import { horizonColors, horizonColors as colors } from '@/theme/palette';
 import type { KaelApproval, KaelQuestion, KaelTask } from '@/features/shared';
 import { ChatComposer, type ComposerAutonomy } from './chat-composer';
 import { recentQuestions } from './chat-history';
-import { ChatMessage } from './chat-message';
-import { MessageActions, type FeedbackKind, type FeedbackReason } from './message-actions';
-import { SelectionActions, selectionPrompt } from './selection-actions';
-import { QuestionCard } from './question-card';
+import type { FeedbackKind, FeedbackReason } from './message-actions';
+import { ReplyRow, UserRow } from './kael-message-rows';
+import type { ReplyRowHandlers } from './kael-message-rows';
 import { useKaelSpeech } from './kael-speech';
 import type { KaelChatMessage } from './use-kael-conversation';
 import type { ComposerImage } from './composer-media';
@@ -25,9 +24,7 @@ import { useKaelMotion, useReduceMotion } from './kael-motion';
 import { KaelProgressSheet } from './kael-progress-sheet';
 import type { KaelProgress } from './kael-progress';
 import { shareConversation, shareNotices } from './conversation-share';
-import { KaelApprovalCard, KaelIncompleteNote, KaelRunActivity, KaelTaskList } from './kael-run-panels';
-import { CitedReply } from './cited-reply';
-import { stripCitationMarkers } from './citation-markers';
+import { KaelApprovalCard, KaelRunActivity, KaelTaskList } from './kael-run-panels';
 import type { CitationResolver } from './citation-resolver';
 import { isKaelThinking, KaelThinkingRow } from './kael-thinking-row';
 import { KaelStage } from './kael-stage';
@@ -69,6 +66,10 @@ type Props = {
   topInset?: number;
   processingTaskId?: string | null;
 };
+
+const SteadyIntro = memo(function SteadyIntro(props: ComponentProps<typeof KaelIntro>) { return <KaelIntro {...props}/>; });
+const SteadyStage = memo(function SteadyStage(props: ComponentProps<typeof KaelStage>) { return <KaelStage {...props}/>; });
+const SteadyNav = memo(function SteadyNav(props: ComponentProps<typeof KaelChatNav>) { return <KaelChatNav {...props}/>; });
 
 const noTasks: readonly KaelTask[] = [];
 const noApprovals: readonly KaelApproval[] = [];
@@ -168,6 +169,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   const conversationBottom = footerHeight + (mascotDocked ? mascotClearance : 0);
   const enterChat = () => setChatActive(true);
 
+  const toggleMenu = useCallback(() => setMenuOpen(open => !open), []);
   const notify = (message: string) => setMenuNotice(message);
   const startNew = () => { setMenuOpen(false); setMenuNotice(null); onNew(); };
   const share = async () => {
@@ -187,6 +189,17 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
       return false;
     }
   };
+  const latest = useRef({ copyText, onRate, onRegenerate, onAnswer, speech });
+  useEffect(() => { latest.current = { copyText, onRate, onRegenerate, onAnswer, speech }; });
+  const rowHandlers = useMemo<ReplyRowHandlers>(() => ({
+    onCopy: text => latest.current.copyText(text),
+    onRate: (message, rating, reason) => latest.current.onRate?.(message, rating, reason) ?? Promise.resolve(false),
+    onRegenerate: message => latest.current.onRegenerate?.(message),
+    onSpeak: (id, text) => latest.current.speech.toggle(id, text),
+    onToggleSelect: id => setSelectingId(current => current === id ? null : id),
+    onAnswer: answer => latest.current.onAnswer?.(answer),
+  }), []);
+  const history = useMemo(() => recentQuestions(messages), [messages]);
   const menuItems: readonly ConversationMenuItem[] = [
     { id: 'new', label: 'Trò chuyện mới', icon: 'compose', onPress: startNew },
     { id: 'share', label: 'Chia sẻ', icon: 'share', onPress: share },
@@ -202,42 +215,37 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     <Animated.View testID="kael-conversation-layer" pointerEvents={chatActive ? 'box-none' : 'none'} style={[styles.layer, { bottom: conversationBottom, opacity: chatOpacity, transform: [{ translateY: chatShift }] }]}>
       <Animated.View testID="kael-conversation-viewport" style={[styles.viewport, { top: Animated.add(inset, metrics.navHeight) }]}>
       <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { following.current = false; }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={styles.conversationContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {messages.map(m => m.role === 'user'
-          ? <ChatMessage key={m.id} role="user" text={m.text} sentAt={m.sentAt}/>
-          : <View key={m.id} style={styles.reply}>
-            <CitedReply text={m.text} style={styles.replyText} streaming={busy && m.id === lastMessage?.id && !m.incomplete} incomplete={m.incomplete} resolve={resolveCitations}/>
-            {m.incomplete && <KaelIncompleteNote/>}
-            {!m.incomplete && !(busy && m.id === lastMessage?.id) && <MessageActions
-              text={m.text}
-              onCopy={copyText}
-              onFeedback={onRate && (m.runId !== undefined || m.storedId !== undefined) ? (rating, reason) => onRate(m, rating, reason) : undefined}
-              onRegenerate={onRegenerate && m.id === lastMessage?.id && !busy && !pendingConfirmation ? () => onRegenerate(m) : undefined}
-              speaking={speech.speakingId === m.id}
-              speechFailed={speech.failed && speech.speakingId === null}
-              onSpeak={speech.available ? () => speech.toggle(m.id, m.text) : undefined}
-              onSelect={onAnswer ? () => setSelectingId(current => current === m.id ? null : m.id) : undefined}
-              selecting={selectingId === m.id}/>}
-            {selectingId === m.id && onAnswer && <SelectionActions text={stripCitationMarkers(m.text)} onAction={(action, selection) => { setSelectingId(null); onAnswer(selectionPrompt(action, selection)); }}/>}
-            {m.id === lastMessage?.id && !busy && question !== null && onAnswer && <QuestionCard
-              key={question.id}
-              question={question.prompt}
-              options={question.options.map((label, index) => ({ id: String(index), label }))}
-              date={question.date ? {} : undefined}
-              onAnswer={onAnswer}/>}
-          </View>)}
+        {messages.map(m => {
+          if (m.role === 'user') return <UserRow key={m.id} message={m}/>;
+          const isLast = m.id === lastMessage?.id;
+          return <ReplyRow
+            key={m.id}
+            message={m}
+            running={busy && isLast}
+            canRegenerate={Boolean(onRegenerate) && isLast && !busy && !pendingConfirmation}
+            canRate={Boolean(onRate) && (m.runId !== undefined || m.storedId !== undefined)}
+            speechAvailable={speech.available}
+            speaking={speech.speakingId === m.id}
+            speechFailed={speech.failed && speech.speakingId === null}
+            canSelect={Boolean(onAnswer)}
+            selecting={selectingId === m.id}
+            question={isLast && !busy && onAnswer ? question : null}
+            resolveCitations={resolveCitations}
+            handlers={rowHandlers}/>;
+        })}
         <KaelTaskList tasks={tasks} processingTaskId={processingTaskId} processingLabel={busy ? activity : null}/>
         {onDecide && approvals.map(approval => <KaelApprovalCard key={approval.id} approval={approval} disabled={busy} onDecide={onDecide}/>)}
         {isKaelThinking(kaelPhase) ? <KaelThinkingRow phase={kaelPhase} issue={kaelPhaseIssue}/> : activity !== null && <KaelRunActivity label={activity}/>}
       </Animated.ScrollView>
       </Animated.View>
     </Animated.View>
-    <KaelIntro progress={progress} footerHeight={footerHeight} interactive={!chatActive}/>
-    <KaelStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} seatTop={seatTop} navHeight={metrics.navHeight} hidden={chatActive && !mascotDocked}/>
+    <SteadyIntro progress={progress} footerHeight={footerHeight} interactive={!chatActive}/>
+    <SteadyStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} seatTop={seatTop} navHeight={metrics.navHeight} hidden={chatActive && !mascotDocked}/>
     <View ref={footerRef} testID="kael-footer-layout" style={styles.footer} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
-      <ChatComposer key={conversationKey} value={input} onChange={value => { setMenuNotice(null); onInput(value); }} onSubmit={images => { enterChat(); onSubmit(images); }} error={composerError ?? menuNotice} onMediaChange={() => { setMenuNotice(null); onClearComposerError(); }} initialImages={draftImages} autonomy={autonomy} history={recentQuestions(messages)} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked}/>
+      <ChatComposer key={conversationKey} value={input} onChange={value => { setMenuNotice(null); onInput(value); }} onSubmit={images => { enterChat(); onSubmit(images); }} error={composerError ?? menuNotice} onMediaChange={() => { setMenuNotice(null); onClearComposerError(); }} initialImages={draftImages} autonomy={autonomy} history={history} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked}/>
       <Text style={styles.disclaimer}>Kael có thể mắc sai sót. Hãy kiểm tra thông tin quan trọng.</Text>
     </View>
-    {chatActive && <KaelChatNav title={title} onMenu={onMenu} onOptions={() => setMenuOpen(open => !open)}/>}
+    {chatActive && <SteadyNav title={title} onMenu={onMenu} onOptions={toggleMenu}/>}
     <KaelProgressSheet open={timelineOpen} progress={requestProgress ?? null} bottomOffset={footerHeight + metrics.progressBottomInset} onClose={() => setTimelineOpen(false)}/>
     {menuOpen && <ConversationMenu title={title} items={menuItems} onClose={() => setMenuOpen(false)}/>}
   </View>;
@@ -249,8 +257,6 @@ const styles = StyleSheet.create({
   viewport: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   conversation: { position: 'absolute', top: 0, left: metrics.conversationSideInset, right: metrics.conversationSideInset, bottom: 0 },
   conversationContent: { gap: metrics.chatGap, paddingTop: metrics.conversationTop, paddingBottom: bubbles.chatContentPaddingBottom },
-  reply: { alignSelf: 'stretch', paddingHorizontal: bubbles.replyInset, gap: bubbles.replyGap },
-  replyText: { color: colors.text, fontSize: bubbles.replyTextSize, lineHeight: bubbles.replyLineHeight },
   footer: { paddingHorizontal: metrics.composerSideInset, paddingBottom: metrics.footerBottomInset },
   disclaimer: { color: bubbleColors.disclaimerColor, fontSize: bubbles.disclaimerFontSize, lineHeight: bubbles.disclaimerLineHeight, textAlign: 'center', marginTop: metrics.disclaimerTop },
 });
