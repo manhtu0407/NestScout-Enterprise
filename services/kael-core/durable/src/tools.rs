@@ -76,6 +76,7 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
         rows(ctx.get(&format!("service_submissions?select=id,job_id,evidence,decision&job_id=in.({job_ids})&decision=eq.pending"))?)
     };
     let dispatch = rows(ctx.post("rpc/get_dispatch_summary", &json!({"p_request_ids": requests.iter().map(|row| row["id"].clone()).collect::<Vec<_>>()}))?);
+    let holds = rows(ctx.post("rpc/customer_booking_holds", &json!({}))?);
     let now = crate::util::now_ms() as i64;
     let items: Vec<Value> = requests
         .iter()
@@ -84,6 +85,8 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
             let job = jobs.iter().find(|row| row["request_id"] == request["id"]);
             let submission = job.and_then(|job| submissions.iter().find(|row| row["job_id"] == job["id"]));
             let summary = dispatch.iter().find(|row| row["request_id"] == request["id"]);
+            let hold = holds.iter().find(|row| row["request_id"] == request["id"]
+                && parse_iso_ms(&text_of(&row["expires_at"])).is_some_and(|time| time > now));
             let quote_status = match quote {
                 None => "no_quote",
                 Some(row) if row["accepted_at"].as_str().is_some_and(|text| !text.is_empty()) => "quote_accepted",
@@ -98,6 +101,14 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
                 "created_at": request["created_at"],
                 "preferred_visit_at": request.get("preferred_visit_at").cloned().unwrap_or(Value::Null),
                 "quote_status": quote_status,
+                "booking_hold": hold.map(|row| json!({
+                    "state": "awaiting_deposit",
+                    "expires_at": row["expires_at"],
+                    "quote_version": row["quote_version"],
+                    "agreed_amount_minor": row["amount_minor"],
+                    "currency": row["currency"],
+                    "notice": "Worker is holding the slot; no payment, booking or confirmed appointment exists yet.",
+                })),
                 "quote": quote.map(|row| json!({
                     "quote_id": row["id"], "version": row["version"], "scope": clip(&row["scope"], 300),
                     "amount_minor": row["amount_minor"], "currency": row["currency"], "expires_at": row["expires_at"], "basis": row["basis"],
