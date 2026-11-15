@@ -30,6 +30,7 @@ export const workerSidebarGroups: readonly { title: string; items: readonly Side
     title: 'Công việc',
     items: [
       { id: 'worker-offers', title: 'Việc mới', icon: 'bolt' },
+      { id: 'worker-holding', title: 'Chờ khách cọc', icon: 'clock' },
       { id: 'worker-assigned', title: 'Đã nhận việc', icon: 'pin' },
       { id: 'worker-active', title: 'Đang thực hiện', icon: 'briefcase' },
       { id: 'worker-review', title: 'Chờ khách duyệt', icon: 'check' },
