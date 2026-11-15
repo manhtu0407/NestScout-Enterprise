@@ -90,6 +90,9 @@ begin
       and q.request_id = v_invite.request_id and q.version = p_quote_version
       and q.accepted_at is not null and q.rejected_at is null
   ) then raise exception using errcode = '40001', message = 'stale terms'; end if;
+  if not nestscout_private.fixture_worker_dispatchable(v_worker) then
+    raise exception using errcode = '42501', message = 'worker unavailable';
+  end if;
   if exists (select 1 from public.service_jobs j where j.request_id = v_invite.request_id) then
     raise exception using errcode = '40001', message = 'already assigned';
   end if;
