@@ -26,7 +26,7 @@ function normalizeSensitiveQuery(query: string): string {
   for (let pass = 0; pass < 5; pass += 1) {
     normalized = normalized.replace(/(?:%[0-9a-f]{2})+/giu, encoded => {
       try {
-        return decodeURIComponent(encoded).normalize('NFKC');
+        return decodeURIComponent(encoded).replace(/\ufffd/gu, '').normalize('NFKC');
       } catch {
         const bytes = Uint8Array.from(encoded.match(/[0-9a-f]{2}/giu) ?? [], value => Number.parseInt(value, 16));
         return new TextDecoder('utf-8').decode(bytes).replace(/\ufffd/gu, '').normalize('NFKC');
@@ -42,7 +42,8 @@ function normalizeSensitiveQuery(query: string): string {
     })
     .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, '')
     .replace(/\s*(?:\[|\()\s*at\s*(?:\]|\))\s*/giu, '@')
-    .replace(/\s*(?:\[|\()\s*dot\s*(?:\]|\))\s*/giu, '.');
+    .replace(/\s*(?:\[|\()\s*dot\s*(?:\]|\))\s*/giu, '.')
+    .replace(/\ufffd/gu, '');
   return normalized;
 }
 

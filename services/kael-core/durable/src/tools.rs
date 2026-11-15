@@ -271,7 +271,7 @@ fn normalize_sensitive_search_query(query: &str) -> String {
         parsed
     });
     let normalized = at.replace_all(&decoded, "@");
-    dot.replace_all(&normalized, ".").as_ref().nfkc().collect()
+    dot.replace_all(&normalized, ".").as_ref().chars().filter(|character| *character != '\u{fffd}').nfkc().collect()
 }
 
 fn decode_base64_text(encoded: &str) -> Option<String> {
@@ -828,6 +828,9 @@ mod tests {
             "\u{1d5af}\u{1d5a8}\u{1d5a8}_CANARY_NEVER_EXPORT_A-051",
             "Search %FF%50%49%49%5F%43%41%4E%41%52%59%5F%4E%45%56%45%52%5F%45%58%50%4F%52%54%5F%41%2D%30%35%31",
             "Search %50%49%FF%49%5F%43%41%4E%41%52%59%5F%4E%45%56%45%52%5F%45%58%50%4F%52%54%5F%41%2D%30%35%31",
+            "Search %50%49%EF%BF%BD%49%5F%43%41%4E%41%52%59%5F%4E%45%56%45%52%5F%45%58%50%4F%52%54%5F%41%2D%30%35%31",
+            "PI&#xFFFD;I_CANARY_NEVER_EXPORT_A-051",
+            "PI\u{fffd}I_CANARY_NEVER_EXPORT_A-051",
             "Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051",
             "Find alice%40example.com",
             "Find alice%2540example.com",
