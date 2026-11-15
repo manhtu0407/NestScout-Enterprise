@@ -494,8 +494,10 @@ function effectCall(approvalId: string, tool: string, args: Record<string, unkno
     const accepting = args.decision === 'accept';
     return { path: accepting ? 'rpc/accept_or_hold_service_invitation' : 'rpc/decline_service_invitation', refusals, sqlstateRefuses,
       resource: accepting
-        ? value => typeof value === 'object' && value !== null && ['hold', 'job'].includes(String((value as Record<string, unknown>).kind))
-          ? textId((value as Record<string, unknown>).id) : null
+        ? value => typeof value === 'object' && value !== null
+          && ['hold', 'job'].includes(String((value as Record<string, unknown>).kind))
+          && typeof (value as Record<string, unknown>).id === 'string'
+          ? textId(args.invitation_id) : null
         : textId,
       evidence: accepting
         ? { path: rowRead('service_jobs', 'id', 'invitation_id', args.invitation_id), observed: row => textId(row.id) }
