@@ -57,8 +57,7 @@ from public.service_booking_holds h
 join public.service_quotes q on q.id = h.quote_id and q.request_id = h.request_id
 where h.worker_id = auth.uid()
  and nestscout_private.current_worker_eligible()
- and h.state = 'held' and h.expires_at > clock_timestamp()
- and (select enabled from nestscout_private.booking_v3_settings where singleton);
+ and h.state = 'held' and h.expires_at > clock_timestamp();
 $$;
 revoke all on function nestscout_private.worker_booking_holds() from public, anon, authenticated;
 grant execute on function nestscout_private.worker_booking_holds() to authenticated;
@@ -81,8 +80,7 @@ from public.service_booking_holds h
 join public.service_quotes q on q.id = h.quote_id and q.request_id = h.request_id
 where h.owner_id = auth.uid()
  and coalesce(auth.jwt() ->> 'is_anonymous', 'false') = 'false'
- and h.state = 'held' and h.expires_at > clock_timestamp()
- and (select enabled from nestscout_private.booking_v3_settings where singleton);
+ and h.state = 'held' and h.expires_at > clock_timestamp();
 $$;
 revoke all on function nestscout_private.customer_booking_holds() from public, anon, authenticated;
 grant execute on function nestscout_private.customer_booking_holds() to authenticated;

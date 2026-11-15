@@ -112,3 +112,46 @@ $$;
 revoke all on function nestscout_private.close_open_deposit_for_hold() from public, anon, authenticated;
 create trigger service_booking_holds_close_unpaid_intents after update of state on public.service_booking_holds
   for each row execute function nestscout_private.close_open_deposit_for_hold();
+
+create function nestscout_private.sweep_expired_booking_holds(p_batch integer default 25)
+returns integer language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_request uuid;
+  v_count integer;
+  v_total integer := 0;
+begin
+  if p_batch is null or p_batch not between 1 and 500 then
+    raise exception using errcode = '22023', message = 'invalid batch';
+  end if;
+  for v_request in
+    select h.request_id from public.service_booking_holds h
+    where h.state = 'held' and h.expires_at <= clock_timestamp()
+    order by h.expires_at, h.id limit p_batch
+  loop
+    perform 1 from public.service_requests r where r.id = v_request for update skip locked;
+    if not found then continue; end if;
+    update public.service_booking_holds set state = 'expired', resolved_at = clock_timestamp()
+      where request_id = v_request and state = 'held' and expires_at <= clock_timestamp();
+    get diagnostics v_count = row_count;
+    v_total := v_total + v_count;
+  end loop;
+  return v_total;
+end;
+$$;
+revoke all on function nestscout_private.sweep_expired_booking_holds(integer) from public, anon, authenticated;
+
+create function nestscout_private.schedule_booking_hold_sweeper()
+returns text language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron') then
+    return 'pg_cron not installed';
+  end if;
+  execute 'select cron.unschedule(j.jobid) from cron.job j where j.jobname = ''nestscout-booking-hold-sweeper''';
+  execute 'select cron.schedule(''nestscout-booking-hold-sweeper'', ''* * * * *'', ''select nestscout_private.sweep_expired_booking_holds()'')';
+  return 'scheduled';
+end;
+$$;
+revoke all on function nestscout_private.schedule_booking_hold_sweeper() from public, anon, authenticated;
+select nestscout_private.schedule_booking_hold_sweeper();

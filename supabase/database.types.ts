@@ -383,6 +383,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"service_booking_holds": {
+                  Row: {
+                    "created_at": string,"expires_at": string,"hold_key": string,"id": string,"invitation_id": string,"owner_id": string,"quote_id": string,"quote_version": number,"request_id": string,"resolved_at": string | null,"state": string,"worker_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"expires_at": string,"hold_key": string,"id"?: string,"invitation_id": string,"owner_id": string,"quote_id": string,"quote_version": number,"request_id": string,"resolved_at"?: string | null,"state"?: string,"worker_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"expires_at"?: string,"hold_key"?: string,"id"?: string,"invitation_id"?: string,"owner_id"?: string,"quote_id"?: string,"quote_version"?: number,"request_id"?: string,"resolved_at"?: string | null,"state"?: string,"worker_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_booking_holds_invitation_id_fkey"
+      columns: ["invitation_id"]
+isOneToOne: false
+      referencedRelation: "service_invitations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_booking_holds_quote_id_fkey"
+      columns: ["quote_id"]
+isOneToOne: false
+      referencedRelation: "service_quotes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_booking_holds_request_id_fkey"
+      columns: ["request_id"]
+isOneToOne: false
+      referencedRelation: "service_requests"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"service_cases": {
                   Row: {
                     "created_at": string,"id": string,"job_id": string,"kind": string,"opened_by": string,"operation_key": string,"reason": string,"submission_id": string | null
@@ -406,6 +438,38 @@ isOneToOne: false
       columns: ["submission_id"]
 isOneToOne: false
       referencedRelation: "service_submissions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"service_deposit_intents": {
+                  Row: {
+                    "amount_minor": number,"created_at": string,"currency": string,"expires_at": string,"hold_id": string,"id": string,"merchant_id": string,"owner_id": string,"processor_contract_id": string,"quote_id": string,"quote_version": number,"reference": string,"request_id": string,"status": string,"worker_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_minor": number,"created_at"?: string,"currency"?: string,"expires_at": string,"hold_id": string,"id"?: string,"merchant_id": string,"owner_id": string,"processor_contract_id": string,"quote_id": string,"quote_version": number,"reference"?: string,"request_id": string,"status"?: string,"worker_id": string
+                  }
+                  Update: {
+                    "amount_minor"?: number,"created_at"?: string,"currency"?: string,"expires_at"?: string,"hold_id"?: string,"id"?: string,"merchant_id"?: string,"owner_id"?: string,"processor_contract_id"?: string,"quote_id"?: string,"quote_version"?: number,"reference"?: string,"request_id"?: string,"status"?: string,"worker_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_deposit_intents_hold_id_fkey"
+      columns: ["hold_id"]
+isOneToOne: true
+      referencedRelation: "service_booking_holds"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_deposit_intents_quote_id_fkey"
+      columns: ["quote_id"]
+isOneToOne: false
+      referencedRelation: "service_quotes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_deposit_intents_request_id_fkey"
+      columns: ["request_id"]
+isOneToOne: false
+      referencedRelation: "service_requests"
       referencedColumns: ["id"]
     }
                   ]
@@ -803,7 +867,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "accept_service_invitation":
+            "accept_or_hold_service_invitation":
+{ Args: { "p_invitation_id": string,"p_key": string,"p_quote_id": string,"p_quote_version": number }; Returns: Json
+                           },
+"accept_service_invitation":
 { Args: { "p_invitation_id": string,"p_quote_id": string,"p_quote_version": number }; Returns: string
                            },
 "accept_service_quote":
@@ -827,6 +894,9 @@ isOneToOne: false
 "advance_service_job":
 { Args: { "p_job_id": string,"p_next": string,"p_version": number }; Returns: number
                            },
+"booking_v3_mode":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "cancel_account_deletion":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -841,6 +911,14 @@ isOneToOne: false
                            },
 "consent_service_resume":
 { Args: { "p_job_id": string,"p_version": number }; Returns: number
+                           },
+"create_booking_hold":
+{ Args: { "p_invitation_id": string,"p_key": string,"p_quote_id": string,"p_quote_version": number }; Returns: string
+                           },
+"customer_booking_holds":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"currency": string,"expires_at": string,"id": string,"quote_id": string,"quote_version": number,"request_id": string,"scope": string,"worker_id": string
+            }[]
                            },
 "customer_pauses":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -1028,6 +1106,9 @@ isOneToOne: false
 "pause_service_job":
 { Args: { "p_category": string,"p_job_id": string,"p_version": number }; Returns: number
                            },
+"prepare_service_deposit":
+{ Args: { "p_hold_id": string }; Returns: Json
+                           },
 "process_account_deletions":
 { Args: { "p_grace": string }; Returns: number
                            },
@@ -1045,6 +1126,12 @@ isOneToOne: false
                            },
 "reject_service_quote":
 { Args: { "p_quote_id": string,"p_version": number }; Returns: string
+                           },
+"release_booking_hold":
+{ Args: { "p_hold_id": string }; Returns: boolean
+                           },
+"release_booking_invitation_hold":
+{ Args: { "p_invitation_id": string }; Returns: boolean
                            },
 "release_service_job":
 { Args: { "p_job_id": string,"p_key": string,"p_note"?: string,"p_reason": string,"p_version": number }; Returns: Json
@@ -1154,6 +1241,11 @@ isOneToOne: false
                            },
 "unsave_worker":
 { Args: { "p_profile_id": string }; Returns: string
+                           },
+"worker_booking_holds":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"currency": string,"expires_at": string,"id": string,"invitation_id": string,"quote_id": string,"quote_version": number,"request_id": string,"scope": string
+            }[]
                            },
 "worker_corrections":
 { Args: Record<PropertyKey, never>; Returns: {

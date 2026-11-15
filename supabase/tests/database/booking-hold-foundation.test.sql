@@ -148,6 +148,13 @@ select is((public.accept_or_hold_service_invitation(
   '95400000-0000-4000-8000-000000000002', '95300000-0000-4000-8000-000000000001', 1,
   '95500000-0000-4000-8000-000000000099') ->> 'kind'), 'hold', 'Worker accepts into hold, not assigned job');
 select is((select count(*)::integer from public.service_jobs), 0, 'Holding a Worker must not create a job');
+reset role;
+update nestscout_private.booking_v3_settings set enabled = false;
+set local role authenticated;
+select is((select count(*)::integer from public.worker_booking_holds()), 1, 'Existing Worker hold remains visible when V3 is disabled');
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+select is((select count(*)::integer from public.customer_booking_holds()), 1, 'Existing Customer hold remains visible when V3 is disabled');
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
 select is(public.release_booking_invitation_hold('95400000-0000-4000-8000-000000000002'), true, 'Worker releases the hold from their invitation card');
 reset role;
 select is((select status from public.service_deposit_intents where id=(current_setting('test.deposit')::jsonb ->> 'id')::uuid),'cancelled',
@@ -159,6 +166,22 @@ select is((select state from public.service_invitations where id = '95400000-000
 select is((select count(*)::integer from public.worker_booking_holds()), 0, 'Released hold disappears from active projections');
 
 reset role;
+insert into public.service_booking_holds (id, request_id, invitation_id, quote_id, quote_version, owner_id, worker_id, hold_key, expires_at)
+values ('95600000-0000-4000-8000-000000000001', '95100000-0000-4000-8000-000000000001',
+  '95400000-0000-4000-8000-000000000002', '95300000-0000-4000-8000-000000000001', 1,
+  '95000000-0000-4000-8000-000000000001', '95000000-0000-4000-8000-000000000003',
+  '95500000-0000-4000-8000-000000000088', clock_timestamp() - interval '1 minute');
+insert into public.service_deposit_intents (hold_id, request_id, quote_id, quote_version, owner_id, worker_id,
+  amount_minor, processor_contract_id, merchant_id, expires_at)
+values ('95600000-0000-4000-8000-000000000001', '95100000-0000-4000-8000-000000000001',
+  '95300000-0000-4000-8000-000000000001', 1, '95000000-0000-4000-8000-000000000001',
+  '95000000-0000-4000-8000-000000000003', 25000, 'fixture-contract', 'fixture-merchant', clock_timestamp() - interval '1 minute');
+select is(nestscout_private.sweep_expired_booking_holds(), 1, 'Expiry sweep closes an overdue hold');
+select is((select status from public.service_deposit_intents where hold_id = '95600000-0000-4000-8000-000000000001'),
+  'expired', 'Expiry sweep closes the associated unpaid intent');
+select is(nestscout_private.sweep_expired_booking_holds(), 0, 'Repeated expiry sweep is idempotent');
+select ok(not has_function_privilege('authenticated', 'nestscout_private.sweep_expired_booking_holds(integer)', 'execute'),
+  'Clients cannot invoke the expiry sweep');
 update nestscout_private.booking_v3_settings set enabled = false;
 insert into public.service_requests (id, owner_id, submission_key, description, location, service_id) values
   ('95100000-0000-4000-8000-000000000009', '95000000-0000-4000-8000-000000000001',
