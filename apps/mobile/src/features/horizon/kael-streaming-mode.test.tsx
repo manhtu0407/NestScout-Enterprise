@@ -2,6 +2,7 @@ import { cloneElement } from 'react';
 import type { ReactElement } from 'react';
 import { act, render } from '@testing-library/react-native';
 import { horizonLayout } from '@/theme/layout';
+import { CitedReply } from './cited-reply';
 import { KaelStreamingText } from './kael-streaming-text';
 
 const refreshMs = horizonLayout.kaelRichReply.refreshMs;
@@ -87,5 +88,21 @@ test('the throttled preview coalesces many chunks into the latest text and ends 
   expect(JSON.stringify(view.toJSON())).toBe(await snapshot(<KaelStreamingText text="abcd" incomplete/>, 'x'));
   await view.rerender(<KaelStreamingText text="abcde"/>);
   expect(JSON.stringify(view.toJSON())).toBe(await snapshot(<KaelStreamingText text="abcde"/>, 'y'));
+  view.unmount();
+});
+
+test('citation markers split across chunks never leak into blocks and the streamed result matches a fresh render', async () => {
+  const marker = `[kael:price.plumbing@3#${'a'.repeat(64)}]`;
+  const chunks = ['Giá sửa vòi **khoảng 350', '.000đ** ', marker.slice(0, 9), marker.slice(9, 40), marker.slice(40), '\n\nLưu ý thêm [kael:pri', 'ce.electric@1#', 'b'.repeat(64), ']', '\n'];
+  const view = await render(<CitedReply text="" style={undefined} streaming/>);
+  let text = '';
+  for (const chunk of chunks) {
+    text += chunk;
+    await view.rerender(<CitedReply text={text} style={undefined} streaming/>);
+    await settle();
+    const streamed = JSON.stringify(view.toJSON());
+    expect(streamed).not.toContain('kael:');
+    expect(streamed).toBe(await snapshot(<CitedReply text={text} style={undefined} streaming={false} incomplete/>, `c:${text}`));
+  }
   view.unmount();
 });
