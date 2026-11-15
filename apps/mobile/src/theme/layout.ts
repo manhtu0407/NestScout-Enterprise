@@ -156,7 +156,7 @@ export const horizonLayout = {
       replyLineHeight: 24,
     },
     kaelRichReply: {
-      refreshMs: 85, blockGap: 9, boldWeight: '700', titleSize: 20, titleLineHeight: 27,
+      refreshMs: 85, blockGap: 9, boldWeight: '600', titleSize: 20, titleLineHeight: 27, headingSize: 17.5, headingLineHeight: 25, subheadingSize: 16, subheadingLineHeight: 24, headingTop: 6, markerWidth: 22, listInset: 2,
       monoFont: 'monospace', iosMonoFont: 'Menlo', codePadding: 10, quoteRule: 2,
       quoteInset: 10, quoteGap: 6, listGap: 4, rowGap: 7, cellWidth: 146, cellPadding: 6,
     },
@@ -205,8 +205,7 @@ export const horizonLayout = {
       companionSeatOverlap: 8,
       pivotOffsetRatio: 0.44,
       chatGap: 12,
-      conversationBottomInset: 105,
-      plushClearance: 16,
+      conversationMinHeight: 96,
       followThreshold: 48,
       introAutoEnterDelay: 2000,
       scrollThrottle: 16,
@@ -364,7 +363,7 @@ export const horizonLayout = {
       statGap: 10, statPadding: 12, statRadius: 16, statLabelSize: 11, statValueSize: 15, sectionGap: 28, payoutAmountSize: 28, stateHeight: 24, stateRadius: 12, statePaddingHorizontal: 10, stateSize: 12,
     },
     supportScreens: {
-      paddingHorizontal: 22, backMarginTop: 14, backMarginLeft: 0, titleSize: 24, titleLineHeight: 30, headerGap: 12, subtitleInset: 56, titleWeight: '600', titleMarginBottom: 4,
+      paddingHorizontal: 22, headerLayer: 1, backMarginTop: 14, backMarginLeft: 0, titleSize: 24, titleLineHeight: 30, headerGap: 12, subtitleInset: 56, titleWeight: '600', titleMarginBottom: 4,
       subtitleSize: 14, subtitleLineHeight: 20, subtitleMarginBottom: 14, scrollBottom: 40, contentPaddingTop: 22, sectionGap: 24,
       sectionTitleSize: 13, sectionTitleWeight: '600', sectionTitleGap: 8, sectionTitleInset: 6,
       cardRadius: 20, rowMinHeight: 58, rowPaddingHorizontal: 14, rowPaddingVertical: 10, rowGap: 14,
@@ -516,6 +515,7 @@ export const horizonLayout = {
       cardOffset: 8, cardScaleFrom: 0.96, startDelay: 900, replayDelay: 350, swipeDistance: 40, swipeStart: 8, swipeBias: 1.5, layer: 10,
       easeOut: [0.23, 1, 0.32, 1], easeInOut: [0.77, 0, 0.175, 1],
     },
+    popoverAnchor: { keyboardSettleTimeout: 700 },
     chatHistory: {
       menuWidth: 296, menuMaxHeight: 320, menuPadding: 6, menuGap: 2, menuRadius: 22, edgeGap: 16, fallbackBottom: 72, anchorGap: 8, triggerHitSlop: 6,
       headerPaddingHorizontal: 10, headerPaddingTop: 6, headerPaddingBottom: 4, headerFontSize: 12, headerFontWeight: '600', headerTracking: 0.4,

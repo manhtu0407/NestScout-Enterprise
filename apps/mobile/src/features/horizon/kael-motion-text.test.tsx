@@ -41,7 +41,7 @@ test('Kael replies render Vietnamese Markdown with semantic headings, nesting, t
   const reply = '# Kiểm tra máy lạnh\n\nGiữ **an toàn**.\\*\nDòng hai\n\n1. Quan sát\n   - Ngắt điện\n\n| Mục | Tình trạng |\n| --- | --- |\n| Lọc | Bẩn |\n\n```ts\n  const dấu = 1 < 2;\n```\n\n[Hướng dẫn](https://example.com) [Nguy hiểm](javascript:alert(1)) ![ảnh](https://example.com/img.png) <script>bad()</script>';
   await render(<KaelStreamingText text={reply}/>);
   expect(screen.getByRole('header', { name: 'Kiểm tra máy lạnh' })).toBeTruthy();
-  expect(screen.getByText('an toàn').props.style).toEqual(expect.objectContaining({ fontWeight: '700' }));
+  expect(screen.getByText('an toàn').props.style).toEqual(expect.objectContaining({ fontWeight: '600' }));
   expect(screen.getByText('1.')).toBeTruthy();
   expect(screen.getByText('•')).toBeTruthy();
   expect(screen.getByText('Ngắt điện')).toBeTruthy();

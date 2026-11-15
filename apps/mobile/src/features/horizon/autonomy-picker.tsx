@@ -1,11 +1,10 @@
-import { useRef, useState } from 'react';
-import type { ComponentRef } from 'react';
 import { Dimensions, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { IconName } from '@/features/shared';
 import type { KaelAutonomy, KaelAutonomyMode } from './kael-autonomy';
+import { usePopoverAnchor } from './popover-anchor';
 
 const metrics = horizonLayout.autonomyPicker;
 const colors = horizonColors.autonomyPicker;
@@ -27,19 +26,14 @@ type Props = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: Ka
 type Anchor = { left: number; bottom: number };
 
 export function AutonomyPicker({ mode, value, onChange, disabled = false, failed = false }: Props) {
-  const trigger = useRef<ComponentRef<typeof View>>(null);
-  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const { trigger, anchor, open, close } = usePopoverAnchor<Anchor>(frame => {
+    if (frame === null) return { left: metrics.edgeGap, bottom: metrics.fallbackBottom };
+    const window = Dimensions.get('window');
+    const widest = window.width - metrics.menuWidth - metrics.edgeGap;
+    return { left: Math.max(metrics.edgeGap, Math.min(frame.x, widest)), bottom: window.height - frame.y + metrics.anchorGap };
+  });
   const options = mode === 'worker' ? workerOptions : customerOptions;
   const label = options.find(option => option.id === value)?.title ?? 'Hỏi từng bước';
-  const open = () => {
-    setAnchor({ left: metrics.edgeGap, bottom: metrics.fallbackBottom });
-    trigger.current?.measureInWindow((x, y) => {
-      const window = Dimensions.get('window');
-      const widest = window.width - metrics.menuWidth - metrics.edgeGap;
-      setAnchor({ left: Math.max(metrics.edgeGap, Math.min(x, widest)), bottom: window.height - y + metrics.anchorGap });
-    });
-  };
-  const close = () => setAnchor(null);
   return <>
     <View ref={trigger} collapsable={false}>
       <PressScale

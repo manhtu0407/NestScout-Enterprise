@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
+import { useGlassAccessibility } from '@/features/shared';
 import { kaelExpressionImages, kaelPlushImage } from './kael-assets';
 import { landingTransform, reactionTransform } from './kael-motion';
 import type { KaelExpression } from './kael-phase';
@@ -16,9 +17,12 @@ type Props = {
   nod: boolean;
   seatTop: number | null;
   navHeight: number;
+  hidden?: boolean;
 };
 
-export function KaelStage({ progress, landing, reaction, expression, nod, seatTop, navHeight }: Props) {
+export function KaelStage({ progress, landing, reaction, expression, nod, seatTop, navHeight, hidden = false }: Props) {
+  const { reduceMotion } = useGlassAccessibility();
+  const [presence] = useState(() => new Animated.Value(hidden ? 0 : 1));
   const introWidth = metrics.introKaelWidth;
   const introHeight = introWidth * metrics.plushAspectRatio;
   const introLeft = metrics.introKaelLeft;
@@ -41,11 +45,17 @@ export function KaelStage({ progress, landing, reaction, expression, nod, seatTo
     return () => { for (const animation of animations) animation.stop(); };
   }, [expression, layerOpacity]);
 
+  useEffect(() => {
+    const fade = Animated.timing(presence, { toValue: hidden ? 0 : 1, duration: reduceMotion ? 0 : metrics.expressionFadeDuration, useNativeDriver: true });
+    fade.start();
+    return () => fade.stop();
+  }, [hidden, presence, reduceMotion]);
+
   const figure = { width: introWidth, height: introHeight };
   const pivotDistance = metrics.pivotOffsetRatio * introHeight;
 
   return <>
-    <Animated.View pointerEvents="none" style={[styles.figure, { left: introLeft, top: introTop, width: introWidth, height: introHeight, transform: [
+    <Animated.View pointerEvents="none" style={[styles.figure, { left: introLeft, top: introTop, width: introWidth, height: introHeight, opacity: presence, transform: [
       { translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [0, travelX] }) },
       { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [0, travelY] }) },
       { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1, scale] }) },
