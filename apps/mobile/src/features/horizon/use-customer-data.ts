@@ -133,11 +133,16 @@ export function useCustomerData(userId: string | null): CustomerDataController {
   }, [userId, reloadKey]);
 
   useEffect(() => {
-    const deadline = nextDispatchDeadline(data.dispatch, Date.now());
+    const now = Date.now();
+    const dispatchDeadline = nextDispatchDeadline(data.dispatch, now);
+    const holdExpiries = (data.holds ?? []).map(hold => Date.parse(hold.expires_at)).filter(time => Number.isFinite(time) && time > now);
+    const holdDeadline = holdExpiries.length > 0 ? Math.min(...holdExpiries) : null;
+    const deadline = dispatchDeadline === null ? holdDeadline
+      : holdDeadline === null ? dispatchDeadline : Math.min(dispatchDeadline, holdDeadline);
     if (deadline === null) return undefined;
     const timer = setTimeout(refresh, Math.min(Math.max(deadline - Date.now(), 0) + dispatchRefreshSlackMs, maxTimerMs));
     return () => clearTimeout(timer);
-  }, [data.dispatch, refresh]);
+  }, [data.dispatch, data.holds, refresh]);
 
   const requireOwner = useCallback((): string => {
     if (userId === null) throw new WorkflowError('forbidden');
