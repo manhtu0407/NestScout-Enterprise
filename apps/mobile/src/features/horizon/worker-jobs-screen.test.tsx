@@ -256,3 +256,12 @@ test('a paused job that was already on site offers no way to step back', async (
   await render(<WorkerJobsScreen initialStage="active" jobs={paused} perform={jest.fn()} onBack={jest.fn()} />);
   expect(screen.queryByLabelText(`Rút khỏi việc ${pausedJob}`)).toBeNull();
 });
+
+test('holding stage shows waiting-for-deposit and lets Worker release the reservation', async () => {
+  const perform = jest.fn<ReturnType<WorkerPerform>, Parameters<WorkerPerform>>().mockResolvedValue('Đã hủy giữ chỗ.');
+  const hold = { ...sampleWorkerJobs[0]!, stage: 'holding' as const, stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' };
+  await render(<WorkerJobsScreen initialStage="holding" jobs={[hold]} perform={perform} onBack={jest.fn()} />);
+  expect(screen.getByText('Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText(`Hủy giữ chỗ ${hold.title}`));
+  await waitFor(() => expect(perform).toHaveBeenCalledWith(hold.id, { type: 'releaseHold' }));
+});
