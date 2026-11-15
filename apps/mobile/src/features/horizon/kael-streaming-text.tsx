@@ -24,7 +24,7 @@ type Parsed = { tokens: Token[]; trimmed: Token | null; references: string };
 
 function parseMarkdown(text: string, streaming: boolean): Parsed {
   const source = streaming ? text.replace(/[\uD800-\uDBFF]$/, '') : text;
-  const env: { references?: unknown } = {};
+  const env: { references?: Record<string, { title: string; href: string }> } = {};
   const tokens = markdown.parse(source, env);
   const references = env.references === undefined ? '' : JSON.stringify(env.references);
   let trimmed: Token | null = null;
