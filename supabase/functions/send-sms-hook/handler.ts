@@ -35,13 +35,18 @@ function outcomeEvent(outcome: EsmsOutcome): Record<string, string> {
   return outcome.status === 'rejected' ? { outcome: 'rejected', code: outcome.code } : { outcome: outcome.status };
 }
 
+function providerHttpStatus(outcome: EsmsOutcome): Record<string, string> {
+  return outcome.status === 'unavailable' && outcome.httpStatus !== undefined
+    ? { upstream_http_status: String(outcome.httpStatus) }
+    : {};
+}
+
 export function createSendSmsHook({ env, fetcher = fetch, now = Date.now, log = console.error }: HookDependencies) {
   return async function handle(request: Request): Promise<Response> {
     if (request.method !== 'POST') return failure(405, 'Method not allowed.');
 
     const secret = env.SEND_SMS_HOOK_SECRET?.trim();
-    const config = readEsmsConfig(env);
-    if (!secret || !config) {
+    if (!secret) {
       log({ event: 'sms_hook_misconfigured', missing: missingEsmsSettings(env).join(',') });
       return failure(503, 'SMS delivery is not configured.');
     }
@@ -61,12 +66,18 @@ export function createSendSmsHook({ env, fetcher = fetch, now = Date.now, log = 
     );
     if (!authentic) return failure(401, 'Invalid webhook signature.');
 
+    const config = readEsmsConfig(env);
+    if (!config) {
+      log({ event: 'sms_hook_misconfigured', missing: missingEsmsSettings(env).filter((name) => name !== 'SEND_SMS_HOOK_SECRET').join(',') });
+      return failure(503, 'SMS delivery is not configured.');
+    }
+
     const payload = parsePayload(rawBody);
     const localPhone = payload ? toLocalVietnamPhone(payload.phone) : null;
     if (!payload || !localPhone || !otpPattern.test(payload.otp)) return failure(400, 'Unsupported SMS request.');
 
     const outcome = await sendEsmsOtp(config, localPhone, payload.otp, fetcher);
-    log({ event: 'sms_hook_result', phone: maskPhone(localPhone), sandbox: config.sandbox ? '1' : '0', ...outcomeEvent(outcome) });
+    log({ event: 'sms_hook_result', phone: maskPhone(localPhone), sandbox: config.sandbox ? '1' : '0', ...outcomeEvent(outcome), ...providerHttpStatus(outcome) });
 
     if (outcome.status === 'accepted' || outcome.status === 'duplicate') return respond(200, {});
     return failure(500, 'The SMS provider could not accept the message.');
