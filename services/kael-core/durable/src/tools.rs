@@ -226,7 +226,7 @@ fn has_sensitive_search_pattern(query: &str) -> bool {
 
 fn normalize_sensitive_search_query(query: &str) -> String {
     let mut decoded = query.to_owned();
-    for _ in 0..2 {
+    for _ in 0..5 {
         let bytes = decoded.as_bytes();
         let mut output = Vec::with_capacity(bytes.len());
         let mut index = 0;
@@ -311,8 +311,12 @@ fn decode_base64_text(encoded: &str) -> Option<String> {
     String::from_utf8(output).ok()
 }
 
-fn has_encoded_sensitive_search_content(query: &str) -> bool {
+fn has_encoded_sensitive_search_content(query: &str, depth: usize) -> bool {
     static BASE64: OnceLock<Regex> = OnceLock::new();
+    static PERCENT: OnceLock<Regex> = OnceLock::new();
+    if PERCENT.get_or_init(|| Regex::new(r"(?i)%[0-9a-f]{2}").expect("percent encoding pattern")).is_match(query) {
+        return true;
+    }
     BASE64
         .get_or_init(|| Regex::new(r"[A-Za-z0-9+/_-]{16,}={0,2}").expect("base64 token pattern"))
         .find_iter(query)
@@ -320,13 +324,15 @@ fn has_encoded_sensitive_search_content(query: &str) -> bool {
         .any(|decoded| {
             let normalized = normalize_sensitive_search_query(&decoded);
             has_sensitive_search_pattern(&normalized)
+                || depth >= 4
+                || has_encoded_sensitive_search_content(&normalized, depth + 1)
         })
 }
 
 fn with_public_search_query(query: &str, search: impl FnOnce(&str) -> Execution) -> Execution {
     let normalized = normalize_sensitive_search_query(query);
     if has_sensitive_search_pattern(&normalized)
-        || has_encoded_sensitive_search_content(&normalized)
+        || has_encoded_sensitive_search_content(&normalized, 0)
     {
         return failed_with("web_search_sensitive_query", None, "unavailable");
     }
@@ -821,10 +827,12 @@ mod tests {
             "Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051",
             "Find alice%40example.com",
             "Find alice%2540example.com",
+            "Find alice%252540example.com",
             "Find alice\u{200b}@example.com",
             "Find ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｃｏｍ",
             "Find alice [at] example [dot] com",
             "Find YWxpY2VAZXhhbXBsZS5jb20=",
+            "Find VUVsSlgwTkJUa0ZTV1Y5T1JWWkZVbDlGV0ZCUFVsUmZRUzB3TlRFPQ==",
             "Find YWxpY2UlNDBleGFtcGxlLmNvbQ==",
             "Find alice&#64;example&#46;com",
             "Find alice&#x40;example&#x2e;com",

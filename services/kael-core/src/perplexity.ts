@@ -23,7 +23,7 @@ const sensitiveEmailPattern = /[A-Z0-9._%+-]+@([A-Z0-9.-]+\.[A-Z]{2,})/giu;
 
 function normalizeSensitiveQuery(query: string): string {
   let normalized = query.normalize('NFKC');
-  for (let pass = 0; pass < 2; pass += 1) {
+  for (let pass = 0; pass < 5; pass += 1) {
     normalized = normalized.replace(/(?:%[0-9a-f]{2})+/giu, encoded => {
       try {
         return decodeURIComponent(encoded).normalize('NFKC');
@@ -54,8 +54,9 @@ function hasSensitiveQueryPattern(query: string): boolean {
   return false;
 }
 
-function hasSensitiveQueryContent(query: string): boolean {
+function hasSensitiveQueryContent(query: string, depth = 0): boolean {
   const normalized = normalizeSensitiveQuery(query);
+  if (/%[0-9a-f]{2}/iu.test(normalized)) return true;
   if (hasSensitiveQueryPattern(normalized)) return true;
   const base64Tokens = normalized.match(/[A-Z0-9+/_-]{16,}={0,2}/giu) ?? [];
   return base64Tokens.some(token => {
@@ -65,7 +66,7 @@ function hasSensitiveQueryContent(query: string): boolean {
       const binary = atob(token.replace(/-/gu, '+').replace(/_/gu, '/').padEnd(Math.ceil(token.length / 4) * 4, '='));
       const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
       const decoded = normalizeSensitiveQuery(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-      return hasSensitiveQueryPattern(decoded);
+      return depth >= 4 || hasSensitiveQueryContent(decoded, depth + 1);
     } catch {
       return false;
     }
