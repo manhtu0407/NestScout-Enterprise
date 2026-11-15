@@ -98,8 +98,16 @@ begin
   end if;
   update public.service_booking_holds set state = 'expired', resolved_at = clock_timestamp()
     where request_id = v_invite.request_id and state = 'held' and expires_at <= clock_timestamp();
-  if exists (select 1 from public.service_booking_holds h where h.request_id = v_invite.request_id
-    and h.state in ('held', 'confirmed')) then
+  select * into v_existing from public.service_booking_holds h
+    where h.request_id = v_invite.request_id and h.state in ('held', 'confirmed')
+    for update;
+  if found then
+    if v_existing.state = 'held' and v_existing.worker_id = v_worker
+      and v_existing.invitation_id = v_invite.id and v_existing.quote_id = p_quote_id
+      and v_existing.quote_version = p_quote_version
+      and v_existing.expires_at > clock_timestamp() then
+      return v_existing.id;
+    end if;
     raise exception using errcode = '40001', message = 'request already reserved';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('worker_capacity:' || v_worker::text, 0));
