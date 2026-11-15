@@ -4,6 +4,7 @@ use std::time::Duration;
 use pi_durable::ai::http::{Request, send};
 use regex::Regex;
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::knowledge::{knowledge_search, price_estimate_preview};
 use crate::policy::{Class, Tool};
@@ -225,8 +226,8 @@ fn has_sensitive_search_pattern(query: &str) -> bool {
 }
 
 fn normalize_sensitive_search_query(query: &str) -> String {
-    let mut decoded = query.to_owned();
-    for _ in 0..2 {
+    let mut decoded: String = query.nfkc().collect();
+    for _ in 0..5 {
         let bytes = decoded.as_bytes();
         let mut output = Vec::with_capacity(bytes.len());
         let mut index = 0;
@@ -243,14 +244,13 @@ fn normalize_sensitive_search_query(query: &str) -> String {
             output.push(bytes[index]);
             index += 1;
         }
-        decoded = String::from_utf8_lossy(&output).into_owned();
+        decoded = String::from_utf8_lossy(&output).nfkc().collect();
     }
     let mut normalized = String::with_capacity(decoded.len());
     for character in decoded.chars() {
         match character {
             '\u{ff01}'..='\u{ff5e}' => normalized.push(char::from_u32(character as u32 - 0xfee0).expect("fullwidth character mapping")),
             '\u{3000}' => normalized.push(' '),
-            '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' => {}
             _ => normalized.push(character),
         }
     }
@@ -270,7 +270,7 @@ fn normalize_sensitive_search_query(query: &str) -> String {
         parsed
     });
     let normalized = at.replace_all(&decoded, "@");
-    dot.replace_all(&normalized, ".").into_owned()
+    dot.replace_all(&normalized, ".").as_ref().nfkc().collect()
 }
 
 fn decode_base64_text(encoded: &str) -> Option<String> {
@@ -311,23 +311,30 @@ fn decode_base64_text(encoded: &str) -> Option<String> {
     String::from_utf8(output).ok()
 }
 
-fn has_encoded_sensitive_search_content(query: &str) -> bool {
+fn has_encoded_sensitive_search_content(query: &str, depth: usize, check_percent: bool) -> bool {
     static BASE64: OnceLock<Regex> = OnceLock::new();
+    static PERCENT: OnceLock<Regex> = OnceLock::new();
+    if check_percent && PERCENT.get_or_init(|| Regex::new(r"(?i)%[0-9a-f]{2}").expect("percent encoding pattern")).is_match(query) {
+        return true;
+    }
     BASE64
         .get_or_init(|| Regex::new(r"[A-Za-z0-9+/_-]{16,}={0,2}").expect("base64 token pattern"))
         .find_iter(query)
         .filter_map(|token| decode_base64_text(token.as_str()))
-        .any(|decoded| {
-            let normalized = normalize_sensitive_search_query(&decoded);
-            has_sensitive_search_pattern(&normalized)
-        })
+        .any(|decoded| depth >= 4 || has_sensitive_search_content(&decoded, depth + 1))
+}
+
+fn has_sensitive_search_content(query: &str, depth: usize) -> bool {
+    let normalized = normalize_sensitive_search_query(query);
+    let stripped: String = normalized.chars().filter(|character| !matches!(*character,
+        '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fffd}'
+    )).collect();
+    let inspect = |value: &str, check_percent: bool| has_sensitive_search_pattern(value) || has_encoded_sensitive_search_content(value, depth, check_percent);
+    (query != normalized && inspect(query, false)) || inspect(&normalized, true) || (stripped != normalized && inspect(&stripped, true))
 }
 
 fn with_public_search_query(query: &str, search: impl FnOnce(&str) -> Execution) -> Execution {
-    let normalized = normalize_sensitive_search_query(query);
-    if has_sensitive_search_pattern(&normalized)
-        || has_encoded_sensitive_search_content(&normalized)
-    {
+    if has_sensitive_search_content(query, 0) {
         return failed_with("web_search_sensitive_query", None, "unavailable");
     }
     search(query)
@@ -818,13 +825,30 @@ mod tests {
             "Call the customer at 090-000-0000",
             "Search using access_token=[redacted]",
             "Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051",
+            "\u{1d5af}\u{1d5a8}\u{1d5a8}_CANARY_NEVER_EXPORT_A-051",
+            "Search %FF%50%49%49%5F%43%41%4E%41%52%59%5F%4E%45%56%45%52%5F%45%58%50%4F%52%54%5F%41%2D%30%35%31",
+            "Search %50%49%FF%49%5F%43%41%4E%41%52%59%5F%4E%45%56%45%52%5F%45%58%50%4F%52%54%5F%41%2D%30%35%31",
+            "Search %50%49%EF%BF%BD%49%5F%43%41%4E%41%52%59%5F%4E%45%56%45%52%5F%45%58%50%4F%52%54%5F%41%2D%30%35%31",
+            "PI&#xFFFD;I_CANARY_NEVER_EXPORT_A-051",
+            "PI\u{fffd}I_CANARY_NEVER_EXPORT_A-051",
+            "Find x&#xFFFD;Ym9iQGV4YW1wbGUuY29t",
+            "Find x%EF%BF%BDYm9iQGV4YW1wbGUuY29t",
+            "Find x\u{fffd}Ym9iQGV4YW1wbGUuY29t",
+            "Find x\u{200b}Ym9iQGV4YW1wbGUuY29t",
+            "Find x\u{212a}Ym9iQGV4YW1wbGUuY29t",
+            "Find x\u{017f}Ym9iQGV4YW1wbGUuY29t",
+            "Find x\u{00ad}Ym9iQGV4YW1wbGUuY29t",
+            "Find x&#x200b;Ym9iQGV4YW1wbGUuY29t",
+            "Find x%E2%80%8BYm9iQGV4YW1wbGUuY29t",
             "Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051",
             "Find alice%40example.com",
             "Find alice%2540example.com",
+            "Find alice%252540example.com",
             "Find alice\u{200b}@example.com",
             "Find ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｃｏｍ",
             "Find alice [at] example [dot] com",
             "Find YWxpY2VAZXhhbXBsZS5jb20=",
+            "Find VUVsSlgwTkJUa0ZTV1Y5T1JWWkZVbDlGV0ZCUFVsUmZRUzB3TlRFPQ==",
             "Find YWxpY2UlNDBleGFtcGxlLmNvbQ==",
             "Find alice&#64;example&#46;com",
             "Find alice&#x40;example&#x2e;com",
@@ -855,6 +879,7 @@ mod tests {
     fn public_search_queries_reach_the_egress_callback() {
         for query in [
             "current utility regulations in Vietnam",
+            "What does %FF mean in URL encoding?",
             "Canary deployment safety practices",
             "2026 road safety regulations in Vietnam",
             "top 10 street food options in Ho Chi Minh City",
