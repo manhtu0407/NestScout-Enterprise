@@ -64,6 +64,7 @@ function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly Too
     }
   } else {
     notes.push('Help workers draft quotes or messages as text only; nothing is sent on their behalf.');
+  notes.push('Accepting a Worker offer can create an expiring hold while a Customer deposit is pending; do not report an assigned job or permission to travel without a verified job record.');
     if (has('worker_offer_decision') || has('worker_job_advance')) {
       notes.push('To accept or decline an offer or report progress, read worker_jobs, create a workflow_action task, then call worker_offer_decision or worker_job_advance with the exact ids and versions returned; the app shows a confirmation control.');
     }
