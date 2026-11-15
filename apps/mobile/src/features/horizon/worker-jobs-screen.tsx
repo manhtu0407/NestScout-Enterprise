@@ -313,7 +313,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
     case 'offer':
       return (
         <View style={styles.offerActions}>
-          <SlideToConfirm key={actions.refusals} label="Trượt để đồng ý nhận" accessibilityLabel={`Đồng ý nhận ${title}`} disabled={busy} onConfirm={actions.onAccept} />
+          <SlideToConfirm key={actions.refusals} label="Trượt để đồng ý nhận" accessibilityLabel={`Nhận việc ${title}` } disabled={busy} onConfirm={actions.onAccept} />
           <ActionButton secondary disabled={busy} label="Từ chối" accessibilityLabel={`Từ chối ${title}`} onPress={actions.onDecline} />
         </View>
       );
