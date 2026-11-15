@@ -177,10 +177,12 @@ function pendingSubmissionFor(activity: Records['activity'], requestId: string):
 export function toRequestViews(records: Records, now: Date): ServiceRequest[] {
   const progress = progressByRequest(records, now);
   const workerByRequest = new Map((records.workers ?? []).map(card => [card.request_id, card]));
+  const holdByRequest = new Map((records.holds ?? []).filter(hold => Date.parse(hold.expires_at) > now.getTime()).map(hold => [hold.request_id, hold]));
   return records.requests.map(request => {
     const current = progress.get(request.id) as RequestProgress;
     const sent = relativeTimeLabel(request.created_at, now);
     const card = workerByRequest.get(request.id);
+    const hold = holdByRequest.get(request.id);
     return {
       id: request.id,
       title: requestTitle(request.description),
@@ -201,6 +203,8 @@ export function toRequestViews(records: Records, now: Date): ServiceRequest[] {
       preferredVisitAt: request.preferred_visit_at ?? null,
       worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed } : undefined,
       pendingSubmission: pendingSubmissionFor(records.activity, request.id),
+      ...(hold && !records.activity.jobs.some(job => job.request_id === request.id)
+        ? { bookingHold: { expiresAt: hold.expires_at, agreedAmountMinor: hold.amount_minor, currency: hold.currency } } : {}),
     };
   });
 }
