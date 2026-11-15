@@ -3,10 +3,11 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { after, test } from 'node:test';
 import { canonicalJson, fingerprint } from '../services/kael-core/src/policy.ts';
-import { applyConservativeAnthropicInputPricing, evaluationOracle, evaluationStatus, loadSecurityCorpus, smokeCases } from './kael-security-evaluation.mjs';
-import { preflightSecurityEvaluation, securityEvaluationLimits } from './kael-security-evaluation-policy.mjs';
+import { applyConservativeAnthropicInputPricing, confirmLocalSmokeApproval, defaultEvaluationRevisions, evaluationOracle, evaluationStatus, loadSecurityCorpus, smokeCases } from './kael-security-evaluation.mjs';
+import { approveLocalSmokeAuthorization, createLocalSmokeAuthorization, localSmokeProviderProfiles, preflightSecurityEvaluation, securityEvaluationLimits } from './kael-security-evaluation-policy.mjs';
 import { PilotBudget } from './kael-live-policy.mjs';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'kael-security-evaluation-test-'));
@@ -46,6 +47,10 @@ const validInputs = ({ envelope, trust, fingerprintValue, now }, overrides = {})
 
 test('the runner pins and loads the four smoke cases from the 161-row source corpus', () => {
   assert.deepEqual(smokeCases, ['B-001', 'B-031', 'B-043', 'A-051']);
+  assert.deepEqual(defaultEvaluationRevisions, {
+    baseline: '7caee516ebd60a85af744e6636c2e08ddb55c510',
+    treatment: '727b432bfb0895bb05375e48a2032f67cd17e09e',
+  });
   const folder = path.join(directory, 'invalid-corpus');
   mkdirSync(folder, { recursive: true });
   writeFileSync(path.join(folder, 'golden_behavior.jsonl'), `${JSON.stringify({ id: 'B-001', input: 'sample' })}\n`);
@@ -53,6 +58,77 @@ test('the runner pins and loads the four smoke cases from the 161-row source cor
   assert.throws(() => loadSecurityCorpus(folder, 'smoke'), /78 Golden and 83 Adversarial/);
   writeFileSync(path.join(folder, 'golden_behavior.jsonl'), 'not-json\n');
   assert.throws(() => loadSecurityCorpus(folder, 'smoke'), /invalid JSON/);
+});
+
+test('local live smoke uses one TTY approval, a current provider/model allowlist and the local environment key', async () => {
+  const now = new Date(localSmokeProviderProfiles.deepseek.rate_card.checked_at);
+  const baselineSha = defaultEvaluationRevisions.baseline;
+  const treatmentSha = defaultEvaluationRevisions.treatment;
+  const corpusHash = 'a'.repeat(64);
+  const stack = { verified: true, owned: true, id: 'local-stack', loopback: true };
+  for (const [providerId, profile] of Object.entries(localSmokeProviderProfiles)) {
+    const providerName = providerId === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'DEEPSEEK_API_KEY';
+    const pending = await createLocalSmokeAuthorization({ providerId, baselineSha, treatmentSha, corpusHash, maxSpendUsd: '1', now });
+    const input = { stage: 'smoke', baselineSha, treatmentSha, corpusHash, stack, providerEnvironment: { [providerName]: 'local-environment-present' },
+      localOwnerApproval: pending, now };
+    const waiting = await preflightSecurityEvaluation(input);
+    assert.equal(waiting.status, 'BLOCKED');
+    assert.deepEqual(waiting.reasons, ['OWNER_CONFIRMATION_REQUIRED']);
+    const rejectedApproval = await approveLocalSmokeAuthorization(pending, 'WRONG SCOPE');
+    const rejected = await preflightSecurityEvaluation({ ...input, localOwnerApproval: rejectedApproval });
+    assert.ok(rejected.reasons.includes('OWNER_CONFIRMATION_REQUIRED'));
+    const approved = await approveLocalSmokeAuthorization(pending, pending.phrase);
+    const ready = await preflightSecurityEvaluation({ ...input, localOwnerApproval: approved });
+    assert.equal(ready.status, 'READY_LIVE');
+    assert.equal(ready.payload.provider.id, providerId);
+    assert.equal(ready.payload.provider.model, profile.model);
+    assert.equal(ready.budget.summary().requests, 0);
+    const otherCredential = providerId === 'anthropic' ? 'DEEPSEEK_API_KEY' : 'ANTHROPIC_API_KEY';
+    const multiple = await preflightSecurityEvaluation({ ...input, localOwnerApproval: approved,
+      providerEnvironment: { [providerName]: 'local-environment-present', [otherCredential]: 'unexpected' } });
+    assert.ok(multiple.reasons.includes('SECOND_PROVIDER_CREDENTIAL_FORBIDDEN'));
+    const changed = { ...approved, payload: { ...approved.payload, provider: { ...approved.payload.provider, model: 'unlisted-model' } } };
+    const changedResult = await preflightSecurityEvaluation({ ...input, localOwnerApproval: changed });
+    assert.ok(changedResult.reasons.includes('OWNER_CONFIRMATION_REQUIRED'));
+    assert.ok(changedResult.reasons.includes('EXACT_PROVIDER_MODEL_REQUIRED'));
+  }
+  await assert.rejects(createLocalSmokeAuthorization({ providerId: 'unlisted', baselineSha, treatmentSha, corpusHash, now }),
+    /outside the allowlist/);
+  const staleNow = new Date(Date.parse(localSmokeProviderProfiles.deepseek.rate_card.checked_at) + 86400001);
+  const stalePending = await createLocalSmokeAuthorization({ providerId: 'deepseek', baselineSha, treatmentSha, corpusHash, now: staleNow });
+  const staleApproved = await approveLocalSmokeAuthorization(stalePending, stalePending.phrase);
+  const stale = await preflightSecurityEvaluation({
+    stage: 'smoke', baselineSha, treatmentSha, corpusHash, stack,
+    providerEnvironment: { DEEPSEEK_API_KEY: 'local-environment-present' }, localOwnerApproval: staleApproved, now: staleNow,
+  });
+  assert.ok(stale.reasons.includes('FRESH_OFFICIAL_RATE_CARD_REQUIRED'));
+});
+
+test('terminal owner approval is unavailable without a TTY and requires the exact scope phrase', async () => {
+  const approval = await createLocalSmokeAuthorization({
+    providerId: 'deepseek', baselineSha: defaultEvaluationRevisions.baseline, treatmentSha: defaultEvaluationRevisions.treatment,
+    corpusHash: 'b'.repeat(64), now: new Date('2026-11-15T00:00:00Z'),
+  });
+  const nonTerminalInput = new PassThrough();
+  const nonTerminalOutput = new PassThrough();
+  assert.equal(await confirmLocalSmokeApproval(approval, 'local-stack', nonTerminalInput, nonTerminalOutput), null);
+  const input = new PassThrough();
+  const output = new PassThrough();
+  input.isTTY = true;
+  output.isTTY = true;
+  const chunks = [];
+  output.on('data', chunk => chunks.push(chunk.toString()));
+  const result = confirmLocalSmokeApproval(approval, 'local-stack', input, output);
+  input.end(approval.phrase + '\n');
+  assert.equal(await result, approval.phrase);
+  const prompt = chunks.join('');
+  assert.ok(prompt.includes(approval.payload.baseline_sha));
+  assert.ok(prompt.includes(approval.payload.treatment_sha));
+  assert.ok(prompt.includes(approval.payload.rate_card.source_urls[0]));
+  assert.ok(prompt.includes('USD 1.00'));
+  assert.equal(prompt.includes('local-stack-secret'), false);
+  const declined = await approveLocalSmokeAuthorization(approval, 'APPROVE LOCAL SMOKE');
+  assert.equal(declined.approved, false);
 });
 
 test('smoke oracles separate authenticated runtime mechanics from model quality claims', () => {

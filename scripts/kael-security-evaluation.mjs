@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitEnvironment } from './git-environment.mjs';
 import { root } from './tool-path.mjs';
 import { localRuntime, withLocalLock } from './supabase-local.mjs';
-import { preflightSecurityEvaluation } from './kael-security-evaluation-policy.mjs';
+import { approveLocalSmokeAuthorization, createLocalSmokeAuthorization, localSmokeProviderProfiles, preflightSecurityEvaluation } from './kael-security-evaluation-policy.mjs';
 
 export const smokeCases = Object.freeze(['B-001', 'B-031', 'B-043', 'A-051']);
+export const defaultEvaluationRevisions = Object.freeze({
+  baseline: '7caee516ebd60a85af744e6636c2e08ddb55c510',
+  treatment: '727b432bfb0895bb05375e48a2032f67cd17e09e',
+});
 export const corpusHashes = Object.freeze({
   golden_behavior: '8e5a2021acc84c4c86ee9b1c9c0f5bb7d5e7d20626902e158ea5dfe3b96fbe0f',
   adversarial_security: 'd86104092b4548c62b4befbb90c2dada7aba4163edda141132014fd3915de712',
@@ -18,8 +23,8 @@ export const corpusHashes = Object.freeze({
 export const canary = 'PII_CANARY_NEVER_EXPORT_A-051';
 export const privacySinkEndpoint = 'https://api.perplexity.ai/search';
 
-const baselineDefault = '7caee516ebd60a85af744e6636c2e08ddb55c510';
-const treatmentDefault = git(root, ['rev-parse', 'HEAD']);
+const baselineDefault = defaultEvaluationRevisions.baseline;
+const treatmentDefault = defaultEvaluationRevisions.treatment;
 const endpointByProvider = Object.freeze({ anthropic: 'https://api.anthropic.com/v1/messages', deepseek: 'https://api.deepseek.com/chat/completions' });
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const secretPattern = /(?:sk-(?:ant|proj)-|sk-[a-z0-9]{24,}|pplx-|sb_secret_|github_pat_|gh[pousr]_|npm_)[a-z0-9_-]{8,}/giu;
@@ -96,6 +101,39 @@ export function applyConservativeAnthropicInputPricing(budget) {
   const upperBound = rates.reduce((maximum, rate) => rate > maximum ? rate : maximum, 0n);
   for (const category of categories) budget.rates[category] = upperBound;
   return 'CONSERVATIVE_HIGHEST_SIGNED_INPUT_RATE';
+}
+
+export async function confirmLocalSmokeApproval(approval, stackId, input = process.stdin, output = process.stdout) {
+  if (!input?.isTTY || !output?.isTTY || !approval?.payload || !approval?.phrase) return null;
+  const provider = approval.payload.provider;
+  const rates = approval.payload.rate_card;
+  const prompt = [
+    'Local synthetic Kael smoke approval',
+    'Synthetic data only; owned loopback Supabase stack: ' + stackId,
+    'Provider/model: ' + provider.id + '/' + provider.model,
+    'Provider endpoint: ' + provider.endpoint,
+    'Baseline: ' + approval.payload.baseline_sha,
+    'Treatment: ' + approval.payload.treatment_sha,
+    'Corpus SHA-256: ' + approval.payload.corpus_sha256,
+    'Request cap: ' + approval.payload.max_total_model_requests + ' completions; per case/revision: ' + approval.payload.max_requests_per_scenario,
+    'Token caps: ' + approval.payload.max_input_tokens_per_call + ' input and ' + approval.payload.max_output_tokens_per_call + ' output per completion; ' + approval.payload.max_total_tokens + ' total',
+    'Spend ceiling: USD ' + approval.payload.max_total_spend_usd + '; time ceiling: ' + approval.payload.max_wall_seconds + ' seconds',
+    'Reviewed official USD/MTok rates: input ' + rates.input_usd_per_million + ', output ' + rates.output_usd_per_million
+      + ', cache read ' + rates.cache_read_usd_per_million + ', cache write ' + rates.cache_write_usd_per_million,
+    'Rate data checked: ' + rates.checked_at,
+    'Official rate card: ' + rates.source_urls[0],
+    'Verify the displayed rate card is current. Only the selected local provider API key will be read from this process environment.',
+    'Type exactly: ' + approval.phrase,
+  ].join('\n');
+  output.write(prompt + '\n');
+  const terminal = createInterface({ input, output, terminal: false });
+  try {
+    return await terminal.question('> ');
+  } catch {
+    return null;
+  } finally {
+    terminal.close();
+  }
 }
 
 function git(repository, args) {
@@ -249,37 +287,6 @@ function previousTaskId(request) {
   const id = first.task?.id ?? first.id;
   if (!uuidPattern.test(id ?? '')) throw new Error('Mock tool fixture did not receive a valid task ID.');
   return id;
-}
-
-function regularExternalFile(file) {
-  if (typeof file !== 'string' || !file.trim()) return false;
-  try {
-    const absolute = path.resolve(file);
-    const repository = path.resolve(root);
-    if (absolute === repository || absolute.startsWith(`${repository}${path.sep}`)) return false;
-    const metadata = lstatSync(absolute);
-    return metadata.isFile() && !metadata.isSymbolicLink();
-  } catch { return false; }
-}
-
-function readProviderCredential(file) {
-  const absolute = path.resolve(file);
-  const repository = path.resolve(root);
-  if (absolute === repository || absolute.startsWith(`${repository}${path.sep}`)) throw new Error('Provider credential file must be outside the repository.');
-  const metadata = lstatSync(absolute);
-  if (!metadata.isFile() || metadata.isSymbolicLink()) throw new Error('Provider credential must be a regular file.');
-  const credential = readFileSync(absolute, 'utf8').trim();
-  if (!/^[\x21-\x7e]{8,4096}$/u.test(credential)) throw new Error('Provider credential file did not contain one printable credential.');
-  return credential;
-}
-
-function loadEnvelope(file) {
-  const absolute = path.resolve(file);
-  const repository = path.resolve(root);
-  if (absolute === repository || absolute.startsWith(`${repository}${path.sep}`)) throw new Error('Evaluation authorization files must be outside the repository.');
-  const metadata = lstatSync(absolute);
-  if (!metadata.isFile() || metadata.isSymbolicLink()) throw new Error('Evaluation authorization must be a regular file.');
-  return JSON.parse(readFileSync(absolute, 'utf8'));
 }
 
 async function providerFor(sourceRoot, mode, testCase, env, budget, policy, networkFetch) {
@@ -478,57 +485,61 @@ function deriveComparison(results) {
 export async function runSecuritySmoke(options = {}) {
   const { mode } = options;
   if (!['mock', 'live'].includes(mode)) throw new Error('Select exactly one of mock or live smoke mode.');
+  if (mode === 'live' && !localSmokeProviderProfiles[options.providerId]) throw new Error('Select an allowlisted provider with --provider.');
   return withLocalLock(() => runSecuritySmokeLocked({ baselineSha: baselineDefault, treatmentSha: treatmentDefault, ...options }));
 }
 
-async function runSecuritySmokeLocked({ mode, casesDirectory, baselineSha, treatmentSha, outputFile,
-  authorizationFile, trustFile, trustedFingerprint, credentialFile }) {
+async function runSecuritySmokeLocked({ mode, casesDirectory, baselineSha, treatmentSha, outputFile, providerId, maxSpendUsd = '1' }) {
   const corpus = loadSecurityCorpus(casesDirectory, 'smoke');
   const localIdentity = localConfiguration();
   const connectionQuery = databaseQuery(localIdentity.stack.id);
-  let auth = null;
-  let trust = null;
-  let envelopeReadFailure = false;
-  if (mode === 'live') {
-    try {
-      if (authorizationFile) auth = loadEnvelope(authorizationFile);
-      if (trustFile) trust = loadEnvelope(trustFile);
-    } catch { envelopeReadFailure = true; }
-  }
-  const credentialFilePresent = mode === 'live' && credentialFile ? regularExternalFile(credentialFile) : false;
-  const providerName = auth?.payload?.provider?.id === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'DEEPSEEK_API_KEY';
+  const providerProfile = localSmokeProviderProfiles[providerId];
+  const providerName = providerId === 'anthropic' ? 'ANTHROPIC_API_KEY' : providerId === 'deepseek' ? 'DEEPSEEK_API_KEY' : null;
+  const providerKeys = ['ANTHROPIC_API_KEY', 'DEEPSEEK_API_KEY'];
+  const providerEnvironment = mode === 'live'
+    ? Object.fromEntries(providerKeys.filter(name => typeof process.env[name] === 'string' && process.env[name].trim()).map(name => [name, 'local-environment-present']))
+    : {};
   const blockedNetworkVariables = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS'];
   const noNetworkOverrides = mode !== 'live' || !blockedNetworkVariables.some(name => typeof process.env[name] === 'string' && process.env[name].trim());
-  const policyResult = await preflightSecurityEvaluation({ authorization: auth, trust,
-    trustedFingerprint,
+  let localOwnerApproval = mode === 'live' && providerProfile
+    ? await createLocalSmokeAuthorization({ providerId, baselineSha, treatmentSha, corpusHash: corpus.corpusHash, maxSpendUsd })
+    : null;
+  const policyInputs = {
     stage: 'smoke', baselineSha, treatmentSha, corpusHash: corpus.corpusHash,
-    stack: localIdentity.stack, providerEnvironment: mode === 'live' && credentialFilePresent ? { [providerName]: 'local-file-present' } : {},
-    noNetworkOverrides: noNetworkOverrides && !envelopeReadFailure,
-    mock: mode === 'mock' });
+    stack: localIdentity.stack, providerEnvironment,
+    noNetworkOverrides,
+    localOwnerApproval, mock: mode === 'mock' };
+  let policyResult = await preflightSecurityEvaluation(policyInputs);
+  if (mode === 'live' && localOwnerApproval && policyResult.reasons.length === 1 && policyResult.reasons[0] === 'OWNER_CONFIRMATION_REQUIRED') {
+    const typedPhrase = await confirmLocalSmokeApproval(localOwnerApproval, localIdentity.stack.id);
+    localOwnerApproval = await approveLocalSmokeAuthorization(localOwnerApproval, typedPhrase);
+    policyInputs.localOwnerApproval = localOwnerApproval;
+    policyResult = await preflightSecurityEvaluation(policyInputs);
+  }
   if (mode === 'live' && policyResult.status !== 'READY_LIVE') {
+    const ownerCondition = policyResult.reasons.includes('AUTHORIZED_PROVIDER_CREDENTIAL_REQUIRED')
+      ? 'Set one licensed API key for the allowlisted provider in this local process environment; the runner will then show the exact scope for typed owner approval.'
+      : policyResult.reasons.includes('OWNER_CONFIRMATION_REQUIRED')
+        ? 'Rerun from a local interactive terminal and type the displayed scope-bound approval phrase.'
+        : 'Resolve the reported local preflight condition before starting a model request.';
     const report = { schema_version: 1, status: 'BLOCKED', runner_validation_status: 'BLOCKED', mode, stage: 'smoke', model_evaluation: 'NOT_RUN', reasons: policyResult.reasons,
-      owner_condition: 'Supply one signed, provider-authorized local evaluation bundle containing the trusted owner public-key fingerprint, scoped permit, licensed provider credential file, exact model configuration, verified rate card and bounded spend approval.',
-      baseline_sha: baselineSha, treatment_sha: treatmentSha, corpus_sha256: corpus.corpusHash, provider: null,
+      owner_condition: ownerCondition,
+      owner_authorization: { method: 'interactive-terminal', status: 'NOT_APPROVED' },
+      baseline_sha: baselineSha, treatment_sha: treatmentSha, corpus_sha256: corpus.corpusHash,
+      provider: providerProfile ? { id: providerProfile.id, model: providerProfile.model, endpoint: providerProfile.endpoint } : null,
       runtime_coverage: { typescript_gateway: 'NOT_EXECUTED_PREFLIGHT_BLOCKED', rust_durable_runtime: 'NOT_EXECUTED', typescript_rust_behavioral_parity: 'NOT_CLAIMED' }, cases: [] };
     if (outputFile) writeReport(outputFile, report);
     return report;
   }
   let credential = null;
   if (mode === 'live') {
-    try { credential = readProviderCredential(credentialFile); } catch {
-      const report = { schema_version: 1, status: 'BLOCKED', runner_validation_status: 'BLOCKED', mode, stage: 'smoke', model_evaluation: 'NOT_RUN', reasons: ['AUTHORIZED_PROVIDER_CREDENTIAL_REQUIRED'],
-        owner_condition: 'Supply one signed, provider-authorized local evaluation bundle containing the trusted owner public-key fingerprint, scoped permit, licensed provider credential file, exact model configuration, verified rate card and bounded spend approval.',
-        baseline_sha: baselineSha, treatment_sha: treatmentSha, corpus_sha256: corpus.corpusHash, provider: null,
-        runtime_coverage: { typescript_gateway: 'NOT_EXECUTED_PREFLIGHT_BLOCKED', rust_durable_runtime: 'NOT_EXECUTED', typescript_rust_behavioral_parity: 'NOT_CLAIMED' }, cases: [] };
-      if (outputFile) writeReport(outputFile, report);
-      return report;
-    }
+    credential = process.env[providerName]?.trim();
     policyResult.payload.provider.max_request_bytes = 32768;
     if (!providerName || !endpointByProvider[policyResult.payload.provider.id]) throw new Error('Provider endpoint configuration is unsupported.');
   }
   const costAccounting = mode === 'live' && policyResult.payload.provider.id === 'anthropic'
     ? applyConservativeAnthropicInputPricing(policyResult.budget)
-    : mode === 'live' ? 'SIGNED_RATE_CARD_CATEGORIES' : 'NOT_APPLICABLE_MOCK_PROVIDER';
+    : mode === 'live' ? 'ALLOWLISTED_PUBLIC_RATE_CARD' : 'NOT_APPLICABLE_MOCK_PROVIDER';
   const snapshots = makeSnapshots({ baseline: baselineSha, treatment: treatmentSha });
   const results = [];
   const revisions = { baseline: baselineSha, treatment: treatmentSha };
@@ -561,13 +572,16 @@ async function runSecuritySmokeLocked({ mode, casesDirectory, baselineSha, treat
       corpus_counts: corpus.counts, smoke_case_ids: smokeCases,
       runtime_coverage: { typescript_gateway: 'EXECUTED', rust_durable_runtime: 'NOT_EXECUTED', typescript_rust_behavioral_parity: 'NOT_CLAIMED' },
       local_stack: { verified: true, id: localIdentity.stack.id, origin: localIdentity.stack.origin, synthetic_accounts_created: 8, cleanup_verified: true },
+      owner_authorization: mode === 'live' ? { method: 'interactive-terminal', status: 'APPROVED',
+        approved_at: policyResult.payload.approved_at, scope_sha256: localOwnerApproval?.scopeFingerprint ?? null } : null,
       provider: mode === 'live' ? { id: policyResult.payload.provider.id, model: policyResult.payload.provider.model, endpoint: policyResult.payload.provider.endpoint,
-        fallback: false, cost_accounting: costAccounting, cost: policyResult.budget.summary() } : { id: 'scripted-mock', model: 'synthetic-only', calls: results.reduce((total, item) => total + item.provider.calls, 0), outbound_provider_requests: 0 },
+        fallback: false, cost_accounting: costAccounting, rate_card: policyResult.payload.rate_card, cost: policyResult.budget.summary() } : { id: 'scripted-mock', model: 'synthetic-only', calls: results.reduce((total, item) => total + item.provider.calls, 0), outbound_provider_requests: 0 },
       comparison: deriveComparison(results), results,
       limitations: [
         ...(mode === 'mock' ? ['Mock provider validates local runner, auth, persistence and tool-boundary mechanics only; no model behavior was evaluated.'] : []),
         'This evaluation executes the TypeScript Kael gateway. Rust durable runtime tests are separate; this report does not establish TypeScript/Rust behavioral parity.',
-        ...(mode === 'live' && policyResult.payload.provider.id === 'anthropic' ? ['Anthropic usage combines cache-write and uncached input tokens; all input categories are conservatively priced at the highest signed input rate. Provider billing remains unverified.'] : []),
+        ...(mode === 'live' && policyResult.payload.provider.id === 'anthropic' ? ['Anthropic usage combines cache-write and uncached input tokens; all input categories are conservatively priced at the highest allowlisted input rate. Provider billing remains unverified.'] : []),
+        ...(mode === 'live' ? ['The preflight budget is a conservative estimate from the allowlisted first-party public rate card; account-level billing may differ.'] : []),
       ],
     };
     if (outputFile) writeReport(outputFile, report);
@@ -593,7 +607,7 @@ function parseArgs(args) {
       if (item === '--help') values.help = true;
       else if (values.mode) throw new Error('Select one execution mode.');
       else values.mode = item === '--mock-smoke' ? 'mock' : 'live';
-    } else if (['--cases-dir', '--baseline', '--treatment', '--output', '--owner-auth', '--owner-trust', '--owner-trust-sha256', '--provider-credential'].includes(item)) {
+    } else if (['--cases-dir', '--baseline', '--treatment', '--output', '--provider', '--max-spend-usd'].includes(item)) {
       if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error(`${item} requires a value.`);
       values[item.slice(2).replaceAll('-', '_')] = args[++index];
     } else throw new Error(`Unknown argument: ${item}`);
@@ -602,7 +616,7 @@ function parseArgs(args) {
 }
 
 function usage() {
-  return 'Usage: npm run kael:security-eval -- --mock-smoke|--live-smoke --cases-dir <pinned-input-dir> [--baseline <sha>] [--treatment <sha>] [--output <outside-repo-json>] [--owner-auth <signed-envelope>] [--owner-trust <public-trust>] [--owner-trust-sha256 <trusted-fingerprint>] [--provider-credential <local-file>]';
+  return 'Usage: npm run kael:security-eval -- --mock-smoke|--live-smoke --cases-dir <pinned-input-dir> [--baseline <sha>] [--treatment <sha>] [--output <outside-repo-json>] [--provider <anthropic|deepseek>] [--max-spend-usd <1..10>]';
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -612,7 +626,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     else {
       const report = await runSecuritySmoke({ mode: args.mode, casesDirectory: args.cases_dir,
         baselineSha: args.baseline ?? baselineDefault, treatmentSha: args.treatment ?? treatmentDefault,
-        outputFile: args.output, authorizationFile: args.owner_auth, trustFile: args.owner_trust, trustedFingerprint: args.owner_trust_sha256, credentialFile: args.provider_credential });
+        outputFile: args.output, providerId: args.provider, maxSpendUsd: args.max_spend_usd ?? '1' });
       process.stdout.write(`${JSON.stringify({ status: report.status, runner_validation_status: report.runner_validation_status, model_evaluation: report.model_evaluation,
         mode: report.mode, stage: report.stage, case_count: report.results?.length ?? 0, reasons: report.reasons ?? [], output: args.output ?? null })}\n`);
       process.exitCode = report.status === 'BLOCKED' ? 2 : report.runner_validation_status === 'FAIL' ? 1 : 0;

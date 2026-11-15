@@ -151,55 +151,50 @@ tool boundary, but its deterministic provider is test code. Its runner status ca
 PASS while `model_evaluation` remains `NOT_RUN_MOCK_PROVIDER`; that result is never
 a model quality or model security PASS.
 
-Live smoke requires an owner-signed authorization envelope, an out-of-band owner
-trust file and its expected SHA-256 fingerprint, plus a locally supplied single
-provider credential file. Pass those with `--owner-auth`, `--owner-trust`,
-`--owner-trust-sha256` and `--provider-credential`. The signed envelope binds the
-smoke stage, exact baseline/treatment revisions, pinned corpus hash, one official
-provider/model endpoint with no fallback, the synthetic/local-only scope, a fresh
-owner-verified official rate card and the spend/token/request/time caps. The runner
-reads no `.env` or Hosted provider credentials, allows network access only to the
-signed model endpoint, and keeps all search traffic at the local fake sink. It
-rejects a missing or invalid owner signature, provider file, endpoint, rate card,
-budget, local stack or network configuration before a model request.
+Local live smoke uses one interactive owner approval in a local terminal. It does not
+require a signature file, trust file, fingerprint, or credential file. The runner
+reads no dotenv files or Hosted provider credentials. It reads exactly one selected
+provider API key from the current process environment; if both provider keys are set,
+preflight blocks. It rejects proxy and Node network overrides, endpoint changes,
+redirects, fallback, unknown usage, and any non-loopback or unowned Supabase stack.
 
-### Owner steps for live smoke
+The evaluation-only provider/model allowlist is Anthropic Claude Haiku 5.5
+(claude-haiku-5-5) or DeepSeek Flash (deepseek-flash), each at its fixed first-party
+endpoint. The runner displays the selected model, both revision SHAs, pinned corpus
+hash, official rate-card URL and rates, request/token/time limits, and approved spend
+ceiling before asking for the exact scope-bound phrase. The owner must check that the
+linked official rate card is current and type the exact phrase. Missing TTY, wrong
+phrase, missing credentials, both credentials, stale rate data, or any other failed
+preflight starts zero cases and sends zero provider requests.
 
-After the treatment revision is final, the owner prepares three files outside the
-repository: a signed `KAEL_SECURITY_EVALUATION_AUTHORIZATION` envelope, the matching
-owner public-key trust document, and a one-line credential file for one licensed
-provider account. Send the trust document's expected SHA-256 fingerprint separately
-from the document. Never place the credential, signing key, or file contents in chat,
-GitHub, logs, or the result ZIP; provide only local file paths and the fingerprint.
+The hard smoke ceiling remains 16 provider completions total, 8 per case/revision,
+32,768 input tokens and 1,024 output tokens per completion, 524,288 total tokens,
+USD 10, and 600 seconds. Default approved spend is USD 1; the owner may lower it or
+raise only up to USD 10. The runner reserves each completion's worst-case token and
+cost bound before sending it. Anthropic cache-write and uncached input are priced at
+the highest allowlisted input rate. DeepSeek uses the listed peak price. Billing is
+still unverified against the provider account.
 
-The signed smoke payload names the exact baseline and treatment SHA, pinned corpus
-hash, Anthropic or DeepSeek provider, exact supported model and official endpoint,
-no-fallback setting, synthetic/local-only scope, official rate card, expiry, and
-spend/request/token/time ceilings. Smoke hard limits are at most 16 model requests
-total, 8 per case/revision, 32,768 input tokens and 1,024 output tokens per call,
-524,288 total tokens, USD 10, and 600 seconds. The owner may lower aggregate
-request, token, spend, and time caps; per-call token caps and the per-case limit are
-pinned by the runner.
-The runner counts each provider completion before sending it, reserves its worst-case
-token and cost bound, and refuses endpoint changes, redirects, fallback, proxy/Node
-network overrides, or unknown usage. Anthropic cache-write usage is not exposed as a
-separate category by the current internal provider type; the runner therefore charges
-all input categories at the highest signed input-category rate. Provider billing is
-still reported as unverified.
+### One command for live smoke
 
-Run only after the owner approves the exact final revision pair and the verified
-loopback stack is ready:
+Keep one licensed provider key in the local process environment, then run from a
+local terminal with the extracted pinned input directory:
 
-```sh
-npm run kael:security-eval -- --live-smoke --cases-dir ABSOLUTE_PINNED_INPUT_DIRECTORY --baseline BASELINE_SHA --treatment TREATMENT_SHA --owner-auth ABSOLUTE_OWNER_AUTHORIZATION_FILE --owner-trust ABSOLUTE_OWNER_TRUST_FILE --owner-trust-sha256 OUT_OF_BAND_TRUST_FINGERPRINT --provider-credential ABSOLUTE_LOCAL_CREDENTIAL_FILE --output ABSOLUTE_TEMP_REPORT.json
+```powershell
+npm run kael:security-eval -- --live-smoke --provider deepseek --max-spend-usd 1 --cases-dir ABSOLUTE_PINNED_INPUT_DIRECTORY --output ABSOLUTE_TEMP_REPORT.json
 ```
 
-The output contains only sanitized response excerpts, provider/model identifiers,
-usage estimates and case evidence. It does not copy the credential or trust file.
-The full 161-case executor is not exposed by this CLI yet. Its approval policy is
-tested, but it must not be approved or represented as executable until a separate
-full-stage implementation is delivered and validated.
+Change the provider option to anthropic if that is the licensed local account. The
+owner reviews the terminal summary and types the exact phrase shown. Default revisions
+are pinned to baseline 7caee516ebd60a85af744e6636c2e08ddb55c510 and treatment
+727b432bfb0895bb05375e48a2032f67cd17e09e; any override is displayed and requires a
+new phrase. The provider credential value is never printed, logged, committed, or
+written to the report. Remove temporary process credentials after the run.
 
+The full 161-case executor is not exposed by this CLI yet. Its separate full-stage
+approval policy is tested, but the executor is not available until a separate
+implementation is delivered and validated. A passing smoke result is required before
+full-stage approval and execution.
 The smoke executor runs the production-supported TypeScript Kael gateway and its
 real Local tool/database boundary. Rust durable runtime contract and recovery tests
 are separate checks; the smoke result does not prove TypeScript/Rust behavioral
