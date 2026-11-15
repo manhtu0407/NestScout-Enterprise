@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   WorkflowError, acceptQuote, cancelRequest, clearKaelHistory, markNotificationsRead, readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards,
-  readAvatarSource, readNotifications, readPinnedRequestIds, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, rejectQuote, removeAvatar, escalateJob, requestReassignment, retryDispatchRequest, setRequestService,
+  readAvatarSource, readCustomerBookingHolds, readNotifications, readPinnedRequestIds, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, rejectQuote, removeAvatar, escalateJob, requestReassignment, retryDispatchRequest, setRequestService,
   reviewJobWorker, saveCustomerProfile, uploadAvatar,
   saveCustomerSettings, saveWorker, setRequestPinned, unsaveWorker,
-  type CustomerActivity, type CustomerNotification, type CustomerProfile, type CustomerSettings, type DispatchServiceId, type DispatchSummary, type JobReview, type JobWorkerCard, type MediaFile, type RetryResult,
+  type CustomerActivity, type CustomerBookingHold, type CustomerNotification, type CustomerProfile, type CustomerSettings, type DispatchServiceId, type DispatchSummary, type JobReview, type JobWorkerCard, type MediaFile, type RetryResult,
   type SavedWorkerRecord, type ServiceQuote, type ServiceRequest, type StorageSource, type StoredCustomerProfile,
 } from '@/features/shared';
 
@@ -13,6 +13,7 @@ export type CustomerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export type CustomerData = {
   requests: readonly ServiceRequest[];
+  holds?: readonly CustomerBookingHold[];
   quotes: readonly ServiceQuote[];
   activity: CustomerActivity;
   pinnedIds: ReadonlySet<string>;
@@ -56,7 +57,7 @@ export type CustomerDataController = {
 
 async function loadAll(userId: string, signal: AbortSignal): Promise<CustomerData> {
   const requests = await readRequests(userId, signal);
-  const [quotes, activity, pinned, notifications, profile, savedWorkers, settings, phone, jobWorkers, photos, summaries] = await Promise.all([
+  const [quotes, activity, pinned, notifications, profile, savedWorkers, settings, phone, jobWorkers, photos, summaries, holds] = await Promise.all([
     readQuotes(userId, signal),
     readCustomerActivity(userId, requests.map(request => request.id), signal),
     readPinnedRequestIds(userId, signal),
@@ -68,10 +69,11 @@ async function loadAll(userId: string, signal: AbortSignal): Promise<CustomerDat
     readJobWorkerCards(userId, signal),
     readRequestPhotos(userId, signal),
     readDispatchSummaries(userId, requests.map(request => request.id), signal),
+    readCustomerBookingHolds(userId, signal),
   ]);
   const avatar = profile && profile.avatar_path ? await readAvatarSource(userId, profile.avatar_path, profile.updated_at, signal) : null;
   const dispatch = new Map(summaries.map(summary => [summary.requestId, summary]));
-  return { requests, quotes, activity, pinnedIds: new Set(pinned), notifications, profile, avatar, photos, savedWorkers, settings, phone, jobWorkers, dispatch };
+  return { requests, quotes, activity, pinnedIds: new Set(pinned), notifications, profile, avatar, photos, savedWorkers, settings, phone, jobWorkers, dispatch, ...(holds.length > 0 ? { holds } : {}) };
 }
 
 const dispatchRefreshSlackMs = 1000;
