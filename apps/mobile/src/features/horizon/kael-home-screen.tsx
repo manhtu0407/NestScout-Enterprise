@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
 import { Animated, AppState, Easing, Keyboard, Platform, Share, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
@@ -195,7 +195,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     }
   };
   const latest = useRef({ copyText, onRate, onRegenerate, onAnswer, speech, onInput, onSubmit, onClearComposerError });
-  useEffect(() => { latest.current = { copyText, onRate, onRegenerate, onAnswer, speech, onInput, onSubmit, onClearComposerError }; });
+  useLayoutEffect(() => { latest.current = { copyText, onRate, onRegenerate, onAnswer, speech, onInput, onSubmit, onClearComposerError }; });
   const changeInput = useCallback((value: string) => { setMenuNotice(null); latest.current.onInput(value); }, []);
   const submitInput = useCallback((images: readonly ComposerImage[]) => { setChatActive(true); latest.current.onSubmit(images); }, []);
   const mediaChanged = useCallback(() => { setMenuNotice(null); latest.current.onClearComposerError(); }, []);
