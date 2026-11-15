@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import {
   WorkflowError, acceptOffer, addWorkerCertificate, advanceJob, declineOffer, pauseJob, proposeScope, markNotificationsRead, readNotifications, readWorkerEarnings, readWorkerJobCards, readWorkerPayout, readWorkerProfile, readWorkerSnapshot,
-  removeWorkerCertificate, removeWorkerDocument, removeWorkerPayout, saveWorkerPayout, releaseJob, reportJob, requestResume, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, submitWork, uploadWorkerDocument,
+  removeWorkerCertificate, removeWorkerDocument, removeWorkerPayout, saveWorkerPayout, releaseJob, releaseOfferHold, reportJob, requestResume, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, submitWork, uploadWorkerDocument,
   type CustomerNotification, type WorkerEarningRecord, type WorkerJobCard, type WorkerPayoutRecord, type WorkerProfileRecord,
 } from '@/features/shared';
 
@@ -41,6 +41,7 @@ type Loaded = { owner: string | null; data: WorkerData; loaded: boolean };
 const emptyLoaded: Loaded = { owner: null, data: emptyData, loaded: false };
 
 const accepted = 'Đã nhận việc. Xem trong mục Đã nhận.';
+const held = 'Đã giữ chỗ cho khách. Đơn chưa được xác nhận; chờ khách đặt cọc và hệ thống xác minh thanh toán.';
 const steps = ['Đang đến', 'Đã đến nơi'];
 
 export function useWorkerData(userId: string | null): WorkerDataController {
@@ -76,12 +77,16 @@ export function useWorkerData(userId: string | null): WorkerDataController {
     const { snapshot } = current.data;
     const signal = new AbortController().signal;
     try {
-      if (command.type === 'accept' || command.type === 'decline') {
+      if (command.type === 'accept' || command.type === 'decline' || command.type === 'releaseHold') {
         const offer = snapshot.offers.find(item => item.invitation_id === id);
         if (!offer) throw new WorkflowError('unavailable');
         if (command.type === 'accept') {
-          await acceptOffer(userId, offer, signal);
-          return accepted;
+          const kind = await acceptOffer(userId, offer, signal);
+          return kind === 'hold' ? held : accepted;
+        }
+        if (command.type === 'releaseHold') {
+          await releaseOfferHold(userId, offer.invitation_id, signal);
+          return 'Đã hủy giữ chỗ. Khách chưa được yêu cầu thanh toán.';
         }
         await declineOffer(userId, offer, signal);
         return 'Đã từ chối lời mời này.';
