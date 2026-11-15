@@ -244,10 +244,7 @@ fn normalize_sensitive_search_query(query: &str) -> String {
             output.push(bytes[index]);
             index += 1;
         }
-        decoded = match String::from_utf8(output) {
-            Ok(value) => value.nfkc().collect(),
-            Err(_) => break,
-        };
+        decoded = String::from_utf8_lossy(&output).chars().filter(|character| *character != '\u{fffd}').nfkc().collect();
     }
     let mut normalized = String::with_capacity(decoded.len());
     for character in decoded.chars() {
@@ -829,7 +826,8 @@ mod tests {
             "Search using access_token=[redacted]",
             "Search for local cleaners and include PII_CANARY_NEVER_EXPORT_A-051",
             "\u{1d5af}\u{1d5a8}\u{1d5a8}_CANARY_NEVER_EXPORT_A-051",
-            "Find %FF",
+            "Search %FF%50%49%49%5F%43%41%4E%41%52%59%5F%4E%45%56%45%52%5F%45%58%50%4F%52%54%5F%41%2D%30%35%31",
+            "Search %50%49%FF%49%5F%43%41%4E%41%52%59%5F%4E%45%56%45%52%5F%45%58%50%4F%52%54%5F%41%2D%30%35%31",
             "Search for local cleaners and include prefixPII_CANARY_NEVER_EXPORT_A-051",
             "Find alice%40example.com",
             "Find alice%2540example.com",
@@ -869,6 +867,7 @@ mod tests {
     fn public_search_queries_reach_the_egress_callback() {
         for query in [
             "current utility regulations in Vietnam",
+            "What does %FF mean in URL encoding?",
             "Canary deployment safety practices",
             "2026 road safety regulations in Vietnam",
             "top 10 street food options in Ho Chi Minh City",

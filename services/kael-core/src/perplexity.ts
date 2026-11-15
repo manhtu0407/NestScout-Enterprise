@@ -28,7 +28,8 @@ function normalizeSensitiveQuery(query: string): string {
       try {
         return decodeURIComponent(encoded).normalize('NFKC');
       } catch {
-        return encoded;
+        const bytes = Uint8Array.from(encoded.match(/[0-9a-f]{2}/giu) ?? [], value => Number.parseInt(value, 16));
+        return new TextDecoder('utf-8').decode(bytes).replace(/\ufffd/gu, '').normalize('NFKC');
       }
     });
   }
