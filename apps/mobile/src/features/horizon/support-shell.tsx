@@ -12,7 +12,7 @@ type ShellProps = { title: string; subtitle?: string; onBack: () => void; backLa
 
 export function ScreenHeader({ title, onBack, action, backLabel = 'Quay về' }: { title: string; onBack: () => void; action?: ReactNode; backLabel?: string }) {
   return (
-    <View testID="support-shell-header" style={styles.topBar}>
+    <View style={styles.topBar}>
       <GlassIconButton label={backLabel} onPress={onBack} style={styles.back}>
         <Icon name="back" size={horizonLayout.glass.iconSize} />
       </GlassIconButton>
@@ -27,7 +27,7 @@ export function SupportShell({ title, subtitle, onBack, backLabel, headerAction,
     <View style={styles.root}>
       <ScreenHeader title={title} onBack={onBack} action={headerAction} backLabel={backLabel} />
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-      <ScrollView testID="support-shell-scroll" style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
     </View>
@@ -111,7 +111,7 @@ export const supportStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   root: { flex: 1, paddingHorizontal: metrics.paddingHorizontal },
-  topBar: { zIndex: metrics.headerLayer, backgroundColor: horizonColors.bg, flexDirection: 'row', alignItems: 'center', gap: metrics.headerGap, marginTop: metrics.backMarginTop },
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: metrics.headerGap, marginTop: metrics.backMarginTop },
   back: { marginLeft: metrics.backMarginLeft },
   title: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight },
   subtitle: { color: horizonColors.muted, fontSize: metrics.subtitleSize, lineHeight: metrics.subtitleLineHeight, marginTop: metrics.titleMarginBottom, marginLeft: metrics.subtitleInset, marginBottom: metrics.subtitleMarginBottom },

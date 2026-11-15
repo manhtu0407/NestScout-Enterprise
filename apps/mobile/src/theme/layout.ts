@@ -363,7 +363,7 @@ export const horizonLayout = {
       statGap: 10, statPadding: 12, statRadius: 16, statLabelSize: 11, statValueSize: 15, sectionGap: 28, payoutAmountSize: 28, stateHeight: 24, stateRadius: 12, statePaddingHorizontal: 10, stateSize: 12,
     },
     supportScreens: {
-      paddingHorizontal: 22, headerLayer: 1, backMarginTop: 14, backMarginLeft: 0, titleSize: 24, titleLineHeight: 30, headerGap: 12, subtitleInset: 56, titleWeight: '600', titleMarginBottom: 4,
+      paddingHorizontal: 22, backMarginTop: 14, backMarginLeft: 0, titleSize: 24, titleLineHeight: 30, headerGap: 12, subtitleInset: 56, titleWeight: '600', titleMarginBottom: 4,
       subtitleSize: 14, subtitleLineHeight: 20, subtitleMarginBottom: 14, scrollBottom: 40, contentPaddingTop: 22, sectionGap: 24,
       sectionTitleSize: 13, sectionTitleWeight: '600', sectionTitleGap: 8, sectionTitleInset: 6,
       cardRadius: 20, rowMinHeight: 58, rowPaddingHorizontal: 14, rowPaddingVertical: 10, rowGap: 14,
