@@ -35,7 +35,7 @@ function offerView(offer: Offer, card: WorkerJobCard | undefined, now: Date): Wo
   const description = card?.description ?? offer.scope;
   return {
     id: offer.invitation_id,
-    stage: 'offer',
+    stage: offer.basis === 'booking_hold' ? 'holding' : 'offer',
     title: card?.title || offer.scope,
     icon: requestIcon(description),
     area: '',
@@ -45,6 +45,7 @@ function offerView(offer: Offer, card: WorkerJobCard | undefined, now: Date): Wo
     address: '',
     amountMinor: offer.amount_minor,
     expiresLabel: expiryLabel(offer.expires_at, now),
+    ...(offer.basis === 'booking_hold' ? { stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' } : {}),
     ...visitLabel(card),
   };
 }
