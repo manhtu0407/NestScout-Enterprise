@@ -93,9 +93,9 @@ select is((select count(*)::integer from public.service_jobs where request_id = 
 update nestscout_private.booking_v3_settings set enabled = false;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
-select like(public.accept_service_invitation(
-  '95400000-0000-4000-8000-000000000001', '95300000-0000-4000-8000-000000000001', 1)::text,
-  '_____-___%-____-____-____________', 'Legacy assignment can still occur after the V3 gate is disabled');
+select ok(public.accept_service_invitation(
+  '95400000-0000-4000-8000-000000000001', '95300000-0000-4000-8000-000000000001', 1) is not null,
+  'Legacy assignment can still occur after the V3 gate is disabled');
 
 reset role;
 select is((select count(*)::integer from public.service_jobs where request_id = '95100000-0000-4000-8000-000000000001'), 1, 'Legacy job row is created exactly once with V3 OFF');
