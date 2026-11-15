@@ -2131,7 +2131,7 @@ test('Kael retries and cancels an unmatched dispatch only through confirmed effe
         insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active) values ('${worker.id}', 'local_fixture', true);
         insert into public.worker_public_profiles (worker_id, display_name, trade, area, experience_years, about, skills, service_ids, accepting_jobs) values
           ('${worker.id}', 'Thợ thử', 'Thợ điện', 'Quận 7', 5, 'Sửa điện', array['Điện'], array['electric'], false);
-        update nestscout_private.auto_dispatch_settings set enabled = true, max_invites = 1, max_rounds = 3, retry_cooldown_minutes = 5, max_manual_retries = 3, empty_retry_cooldown_seconds = 10;`);
+        update nestscout_private.auto_dispatch_settings set enabled = true, max_invites = 1, max_rounds = 3, retry_cooldown_minutes = 5, max_manual_retries = 3, empty_retry_cooldown_seconds = 300;`);
       const submit = async (user, description) => {
         const response = await rpc(user, 'submit_service_request', { p_submission_key: randomUUID(), p_description: description, p_location: 'Quận 7', p_service_id: 'electric' });
         assert.equal(response.status, 200, 'the customer submits a request');
@@ -2174,7 +2174,7 @@ test('Kael retries and cancels an unmatched dispatch only through confirmed effe
       assert.notEqual(stale.status, 200, 'an approval bound to a round that is not next is refused');
       assert.equal(one(`select count(*) from public.service_dispatch_rounds where request_id='${raced}';`), '2', 'the refused approval records nothing');
 
-      query(`update public.worker_public_profiles set accepting_jobs = true where worker_id='${worker.id}'; select pg_sleep(10.5);`);
+      query(`update public.worker_public_profiles set accepting_jobs = true where worker_id='${worker.id}'; update public.service_dispatch_rounds set created_at = clock_timestamp() - interval '301 seconds' where request_id='${first}' and round=2;`);
       const secondTurn = await say(customer, proposal('Mời thêm thợ lần hai', 'service_request_redispatch', seen => ({ request_id: first, rounds: dispatchOf(seen, first).rounds })));
       const secondApproval = approvalOf(secondTurn);
       assert.equal(secondApproval.tool, 'service_request_redispatch');

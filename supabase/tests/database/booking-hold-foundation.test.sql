@@ -152,6 +152,14 @@ reset role;
 update nestscout_private.booking_v3_settings set enabled = false;
 set local role authenticated;
 select is((select count(*)::integer from public.worker_booking_holds()), 1, 'Existing Worker hold remains visible when V3 is disabled');
+select is(public.accept_or_hold_service_invitation(
+  '95400000-0000-4000-8000-000000000002', '95300000-0000-4000-8000-000000000001', 1,
+  '95500000-0000-4000-8000-000000000002') ->> 'id', current_setting('test.hold_beta'),
+  'The original keyed acceptance recovers the hold after V3 is disabled');
+select throws_ok($$select public.accept_or_hold_service_invitation(
+  '95400000-0000-4000-8000-000000000002', '95300000-0000-4000-8000-000000000001', 2,
+  '95500000-0000-4000-8000-000000000002')$$, '22023', 'hold key conflict',
+  'A keyed retry cannot change the quote after V3 is disabled');
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 select is((select count(*)::integer from public.customer_booking_holds()), 1, 'Existing Customer hold remains visible when V3 is disabled');
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
@@ -164,6 +172,10 @@ select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-0000000
 select is((select state from public.service_invitations where id = '95400000-0000-4000-8000-000000000002'), 'declined',
   'Releasing Worker cannot silently reserve the same invitation again');
 select is((select count(*)::integer from public.worker_booking_holds()), 0, 'Released hold disappears from active projections');
+select throws_ok($$select public.accept_or_hold_service_invitation(
+  '95400000-0000-4000-8000-000000000002', '95300000-0000-4000-8000-000000000001', 1,
+  '95500000-0000-4000-8000-000000000002')$$, '22023', 'hold key conflict',
+  'A released hold key cannot become a legacy assignment after V3 is disabled');
 
 reset role;
 insert into public.service_booking_holds (id, request_id, invitation_id, quote_id, quote_version, owner_id, worker_id, hold_key, expires_at)
@@ -180,8 +192,24 @@ select is(nestscout_private.sweep_expired_booking_holds(), 1, 'Expiry sweep clos
 select is((select status from public.service_deposit_intents where hold_id = '95600000-0000-4000-8000-000000000001'),
   'expired', 'Expiry sweep closes the associated unpaid intent');
 select is(nestscout_private.sweep_expired_booking_holds(), 0, 'Repeated expiry sweep is idempotent');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+select throws_ok($$select public.accept_or_hold_service_invitation(
+  '95400000-0000-4000-8000-000000000002', '95300000-0000-4000-8000-000000000001', 1,
+  '95500000-0000-4000-8000-000000000088')$$, '22023', 'hold key conflict',
+  'An expired hold key cannot become a legacy assignment after V3 is disabled');
+reset role;
 select ok(not has_function_privilege('authenticated', 'nestscout_private.sweep_expired_booking_holds(integer)', 'execute'),
   'Clients cannot invoke the expiry sweep');
+insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at) values
+  ('95400000-0000-4000-8000-000000000088', '95100000-0000-4000-8000-000000000001',
+   '95300000-0000-4000-8000-000000000001', '95000000-0000-4000-8000-000000000002', now() + interval '30 minutes');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+select throws_ok($$select public.accept_service_invitation(
+  '95400000-0000-4000-8000-000000000088', '95300000-0000-4000-8000-000000000001', 1)$$,
+  '22023', 'booking deposit not verified', 'An expired V3 hold cannot fall through to a legacy assignment after flag-off');
+reset role;
 update nestscout_private.booking_v3_settings set enabled = false;
 insert into public.service_requests (id, owner_id, submission_key, description, location, service_id) values
   ('95100000-0000-4000-8000-000000000009', '95000000-0000-4000-8000-000000000001',

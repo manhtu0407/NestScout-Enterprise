@@ -34,6 +34,14 @@ A QR must be generated from a trusted business merchant configuration and a serv
 
 A Worker invitation can be accepted into a time-bounded hold without creating a `service_jobs` assignment. The proposed persisted objects are: reservation (`held`, `confirmed`, `expired`, `withdrawn`), deposit intent (`awaiting_payment`, `verifying`, `paid`, `failed`, `expired`, `unknown`, `late_received`), refund (`requested`, `approved`, `processing`, `succeeded`, `failed`, `unknown`) and an independent finance reconciliation record. These names are design candidates, not tables, RPCs or provider behavior known to exist.
 
+The off-by-default reservation slice records Worker holds and non-payable deposit
+intents. An existing hold key remains bound to its original invitation and quote
+when V3 is disabled; a released or expired key cannot be reused to create a legacy
+job. A request with hold history cannot fall back to legacy assignment, including
+after expiry or release. Until an authorized recovery or no-deposit policy exists,
+the Customer must create a new request to start a separate legacy flow. This guard
+does not implement payment confirmation, a refund, or a booking conversion.
+
 The database remains the sole source of business truth. Kael may propose a permitted command, but a model reply, client-supplied status or form submission must not set money to paid, make a hold permanent, override safety or adjudicate a dispute. Hold confirmation, payment evidence and refund execution each require actor/resource checks, locks, version guards, unique operation keys and reconciliation on ambiguous outcomes. Concurrent Worker accepts cannot establish two valid holds; concurrently approved refunds cannot exceed funds verified as collected.
 
 ### Original exception mapping under V3
@@ -766,10 +774,11 @@ against the hosted gateway. Supabase states that legacy keys keep working until 
 end of 2026, so moving to secret keys is a release prerequisite.
 
 No operation uses the `bounded_self_service` or `privileged_or_financial`
-classes. En-route, arrival, delay and scope commands stay manual Worker actions,
-and quote acceptance, scope approval, payment, refund, dispute and assignment have
-no Kael operation. Adding one needs an owner-approved policy, a registry entry, a
-row here and its own allow and deny tests. Guest conversation is not offered: the
+classes. The explicit-confirmation operations above include quote decisions, Worker
+offer decisions and selected job progress updates. Scope approval, payment, refund
+and dispute adjudication have no Kael operation. New operations need an owner-approved
+policy, a registry entry, a row here and their own allow and deny tests. Guest
+conversation is not offered: the
 gateway requires a verified account before any billed model call, and offering
 it to guests is an open product and cost decision.
 

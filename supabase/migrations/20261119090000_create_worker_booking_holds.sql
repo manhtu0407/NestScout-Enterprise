@@ -210,8 +210,7 @@ as $$
 begin
   if ((select enabled from nestscout_private.booking_v3_settings)
     or exists (select 1 from public.service_booking_holds h
-      where h.request_id = new.request_id and (h.state = 'confirmed'
-        or (h.state = 'held' and h.expires_at > clock_timestamp()))))
+      where h.request_id = new.request_id))
     and not exists (
     select 1 from public.service_booking_holds h where h.request_id = new.request_id
       and h.invitation_id = new.invitation_id and h.quote_id = new.quote_id

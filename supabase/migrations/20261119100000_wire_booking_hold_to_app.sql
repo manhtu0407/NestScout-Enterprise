@@ -11,7 +11,9 @@ begin
     raise exception using errcode = '42501', message = 'worker unavailable';
   end if;
   select enabled into v_enabled from nestscout_private.booking_v3_settings where singleton;
-  if coalesce(v_enabled, false) then
+  if coalesce(v_enabled, false) or exists (
+    select 1 from public.service_booking_holds h where h.worker_id = auth.uid() and h.hold_key = p_key
+  ) then
     v_id := nestscout_private.create_booking_hold(p_invitation_id, p_quote_id, p_quote_version, p_key);
     select h.expires_at into v_expires from public.service_booking_holds h where h.id = v_id;
     return jsonb_build_object('kind', 'hold', 'id', v_id, 'expires_at', v_expires);
