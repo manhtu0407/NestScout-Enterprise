@@ -286,8 +286,8 @@ function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
   }
   if (tool === 'worker_offer_decision') {
     return args.decision === 'accept'
-      ? { label: 'Đang nhận việc', kind: 'service_job', refused: 'Hệ thống chưa giao việc này cho bạn: lời mời đã hết hạn, đã thay đổi hoặc đã có thợ khác nhận trước. Chưa có gì thay đổi.', uncertain: workflowUncertain,
-        done: () => 'Bạn đã nhận việc; công việc đã được giao cho bạn. Lịch đến nhà khách chưa được hệ thống xác nhận, hãy cập nhật tiến độ khi bắt đầu đi.' }
+      ? { label: 'Đang xác nhận đồng ý nhận việc', kind: 'service_invitation', refused: 'Chưa thể giữ chỗ hoặc giao việc vì lời mời hết hạn, thay đổi hoặc đã có thợ khác nhận trước.', uncertain: workflowUncertain,
+        done: () => 'Đã ghi nhận bạn đồng ý nhận việc. Nếu đơn cần đặt cọc, đây mới là bước giữ chỗ; công việc CHƯA được giao. Hãy xem trạng thái Chờ khách cọc hoặc Đã nhận trong mục Công việc trước khi di chuyển.' }
       : { label: 'Đang từ chối lời mời', kind: 'service_invitation', refused: workflowRefused, uncertain: workflowUncertain,
         done: () => 'Đã từ chối lời mời này.' };
   }
