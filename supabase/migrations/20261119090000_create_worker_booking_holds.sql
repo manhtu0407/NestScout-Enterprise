@@ -193,7 +193,7 @@ revoke all on function nestscout_private.release_cancelled_booking_holds() from 
 create trigger service_requests_release_booking_holds after update of cancelled_at on public.service_requests
   for each row execute function nestscout_private.release_cancelled_booking_holds();
 
-create function nestscout_private.require_paid_booking_hold()
+create function nestscout_private.require_confirmed_booking_hold()
 returns trigger
 language plpgsql security definer set search_path = ''
 as $$
@@ -208,6 +208,6 @@ begin
   return new;
 end;
 $$;
-revoke all on function nestscout_private.require_paid_booking_hold() from public, anon, authenticated;
-create trigger service_jobs_require_paid_booking_hold before insert on public.service_jobs
-  for each row execute function nestscout_private.require_paid_booking_hold();
+revoke all on function nestscout_private.require_confirmed_booking_hold() from public, anon, authenticated;
+create trigger service_jobs_require_confirmed_booking_hold before insert on public.service_jobs
+  for each row execute function nestscout_private.require_confirmed_booking_hold();
