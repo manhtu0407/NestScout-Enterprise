@@ -12,7 +12,7 @@ jest.mock('./scope-changes', () => ({ readScopeChanges: jest.fn() }));
 const job = { job_id: '50000000-0000-4000-8000-000000000001', stage: 'working', version: 3, scope: 'Fixture', amount_minor: 100, currency: 'VND' };
 const otherJobId = '50000000-0000-4000-8000-000000000002';
 const jobs: Job[] = [{ ...job, stage: 'working', currency: 'VND' }, { ...job, job_id: otherJobId, stage: 'working', currency: 'VND' }];
-const fixtureOffer = { invitation_id: 'invite', quote_id: 'quote', quote_version: 1, scope: 'Fixture', amount_minor: 100, currency: 'VND', expires_at: '2027-01-01', basis: 'local_fixture' };
+const fixtureOffer = { invitation_id: 'invite', quote_id: 'quote', quote_version: 1, scope: 'Fixture', amount_minor: 100, currency: 'VND' as const, expires_at: '2027-01-01', basis: 'local_fixture' };
 
 const answer = (body: unknown) => jest.mocked(authenticatedRequest).mockResolvedValue({ ok: true, json: async () => body } as Response);
 
