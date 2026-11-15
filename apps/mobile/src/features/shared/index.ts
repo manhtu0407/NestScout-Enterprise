@@ -16,7 +16,7 @@ export { dispatchServiceIds, isDispatchServiceId, type DispatchServiceId } from 
 export { operatorNoteLimit, readOperatorAccess, readOperatorCases, resolveOperatorCase, reviewOperatorCase, type OperatorAccess, type OperatorCase, type OperatorReviewState } from './operator-repository';
 export { cancelRequest, dispatchStates, escalateJob, escalationResolutions, escalationStatuses, jobStages, readDispatchSummaries, requestReassignment, retryDispatchRequest, retryOutcomes, setRequestService, type DispatchState, type DispatchSummary, type EscalationResolution, type EscalationStatus, type JobStage, type RetryOutcome, type RetryResult } from './dispatch-repository';
 export { clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest } from './pending-request-store';
-export { acceptQuote, readQuotes, readRequests, rejectQuote, setPreferredVisit, submitRequest, type ServiceQuote, type ServiceRequest } from './service-request-repository';
+export { acceptQuote, readCustomerBookingHolds, readQuotes, readRequests, rejectQuote, setPreferredVisit, submitRequest, type CustomerBookingHold, type ServiceQuote, type ServiceRequest } from './service-request-repository';
 export { consentResume, decideScope, decideSubmission, openAftercare, readCustomerActivity, type CustomerActivity, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
