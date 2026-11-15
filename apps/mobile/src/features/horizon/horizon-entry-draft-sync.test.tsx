@@ -92,3 +92,44 @@ test('a sent message clears the draft and the pending write is never replayed ov
   await pause(450);
   expect(mockAccess.updateHorizonDraft).not.toHaveBeenCalled();
 });
+
+test('typing right after a send is saved on leave and the sent text is never saved again', async () => {
+  const view = await renderEntry();
+  await fireEvent.changeText(composer(), 'Tin đã gửi');
+  await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
+  await fireEvent.changeText(composer(), 'Tin tiếp theo');
+  await view.unmount();
+  const saved = mockAccess.updateHorizonDraft.mock.calls.map(call => (call[1] as { text: string }).text);
+  expect(saved).toEqual(['Tin tiếp theo']);
+  expect(mockAccess.clearHorizonDraft).toHaveBeenCalledTimes(1);
+  expect(mockAccess.clearHorizonDraft.mock.invocationCallOrder[0]).toBeLessThan(mockAccess.updateHorizonDraft.mock.invocationCallOrder[0] ?? 0);
+});
+
+test('the app becoming active again does not flush and later edits are still coalesced after a background flush', async () => {
+  let onChange: (state: string) => void = () => undefined;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, handler: (state: string) => void) => {
+    onChange = handler;
+    return { remove: jest.fn() };
+  }) as never);
+  await renderEntry();
+  await fireEvent.changeText(composer(), 'một');
+  await act(async () => onChange('active'));
+  expect(mockAccess.updateHorizonDraft).not.toHaveBeenCalled();
+  await act(async () => onChange('inactive'));
+  expect(mockAccess.updateHorizonDraft).toHaveBeenCalledTimes(1);
+  await fireEvent.changeText(composer(), 'một hai');
+  expect(mockAccess.updateHorizonDraft).toHaveBeenCalledTimes(1);
+  await pause(350);
+  expect(mockAccess.updateHorizonDraft).toHaveBeenCalledTimes(2);
+  expect(mockAccess.updateHorizonDraft).toHaveBeenLastCalledWith('customer-a', { text: 'một hai', images: [] });
+});
+
+test('an edit made as one account is saved under that account even if the screen is left after the account changed', async () => {
+  const view = await renderEntry();
+  await fireEvent.changeText(composer(), 'Của tài khoản A');
+  mockAccess.userId = 'customer-b';
+  await view.unmount();
+  expect(mockAccess.updateHorizonDraft).toHaveBeenCalledTimes(1);
+  expect(mockAccess.updateHorizonDraft).toHaveBeenCalledWith('customer-a', { text: 'Của tài khoản A', images: [] });
+  mockAccess.userId = 'customer-a';
+});

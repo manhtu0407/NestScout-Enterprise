@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Profiler } from 'react';
+import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AccessProvider, useAccess } from '@/features/access';
@@ -25,6 +26,10 @@ jest.mock('@/features/horizon/use-worker-data', () => ({
 }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), streamKaelTurn: jest.fn(), loadKaelConversation: jest.fn() }));
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
+jest.mock('@/theme/layout', () => {
+  const actual = jest.requireActual<typeof import('@/theme/layout')>('@/theme/layout');
+  return { ...actual, horizonLayout: { ...actual.horizonLayout, chatComposer: { ...actual.horizonLayout.chatComposer, draftSyncDelay: 3_600_000 } } };
+});
 
 jest.setTimeout(120_000);
 
@@ -47,7 +52,12 @@ function Gate() {
   return access.phase === 'client' ? <HorizonEntry/> : null;
 }
 
-test('typing 120 characters re-renders other access consumers only when the draft is flushed', async () => {
+test('typing 120 characters re-renders no other access consumer until the draft is flushed, then exactly once', async () => {
+  let appStateChange: (state: string) => void = () => undefined;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, handler: (state: string) => void) => {
+    appStateChange = handler;
+    return { remove: jest.fn() };
+  }) as never);
   jest.mocked(loadKaelConversation).mockResolvedValue({ conversationId: null, busy: false, messages: [], tasks: [], approvals: [] });
   jest.mocked(streamKaelTurn).mockResolvedValue({ kind: 'cancelled' });
   const fake = createFakeAccessServices({ session: { userId: 'user-a' } });
@@ -63,7 +73,9 @@ test('typing 120 characters re-renders other access consumers only when the draf
     await fireEvent.changeText(input, typed);
     wallMs += performance.now() - started;
   }
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
-  writePerfResult('access-fanout-typing', { keystrokes: 120, otherConsumerRenders: otherRenders, wallMs });
-  expect(otherRenders).toBeLessThan(120);
+  const typingRenders = otherRenders;
+  await act(async () => appStateChange('background'));
+  writePerfResult('access-fanout-typing', { keystrokes: 120, otherConsumerRenders: typingRenders, flushRenders: otherRenders - typingRenders, wallMs });
+  expect(typingRenders).toBe(0);
+  expect(otherRenders - typingRenders).toBe(1);
 });

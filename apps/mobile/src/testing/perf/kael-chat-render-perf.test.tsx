@@ -130,7 +130,10 @@ describe('Kael chat render cost (synthetic data, jest environment, relative only
     const counters = { ...perfCounters };
     writePerfResult(`streaming-${pairs}-exchanges`, { priorMessages: pairs * 2, deltas: deltas.length, mountMs, mountCounters, wallMs, commits: renderCommits, profilerMs: renderDuration, counters });
     view.unmount();
-    expect(counters.userMessage).toBeGreaterThanOrEqual(0);
+    expect(counters.userMessage).toBe(0);
+    expect(counters.messageActions).toBeLessThanOrEqual(1);
+    expect(counters.composer).toBe(0);
+    expect(counters.citedReply).toBeLessThanOrEqual(deltas.length + 1);
   });
 
   test.each([20, 100])('typing 120 characters after %i prior exchanges', async pairs => {
@@ -147,6 +150,9 @@ describe('Kael chat render cost (synthetic data, jest environment, relative only
     const counters = { ...perfCounters };
     writePerfResult(`typing-${pairs}-exchanges`, { priorMessages: pairs * 2, keystrokes: 120, mountMs, mountCounters, wallMs, commits: renderCommits, profilerMs: renderDuration, counters });
     view.unmount();
-    expect(counters.userMessage).toBeGreaterThanOrEqual(0);
+    expect(counters.userMessage).toBe(0);
+    expect(counters.citedReply).toBe(0);
+    expect(counters.messageActions).toBe(0);
+    expect(counters.composer).toBe(120);
   });
 });
