@@ -3,7 +3,7 @@ import { readJobReports } from './job-reports';
 import { readScopeChanges } from './scope-changes';
 import { WorkflowError } from './workflow-error';
 
-import { advanceJob, pauseJob, readJobs, readOffers, readWorkerJobCards, readWorkerCorrections, readWorkerPauses, readWorkerSnapshot, releaseJob, requestResume, type Job } from './worker-repository';
+import { acceptOffer, advanceJob, pauseJob, readJobs, readOffers, readWorkerJobCards, readWorkerCorrections, readWorkerPauses, readWorkerSnapshot, releaseJob, releaseOfferHold, requestResume, type Job } from './worker-repository';
 
 jest.mock('@/lib/authenticated-rest', () => ({ authenticatedRequest: jest.fn() }));
 jest.mock('./job-reports', () => ({ readJobReports: jest.fn() }));
@@ -316,4 +316,28 @@ test('an unknown release reason is refused before any request', async () => {
 test('a release refused after arrival keeps its classification', async () => {
   jest.mocked(authenticatedRequest).mockResolvedValue({ ok: false, status: 400, json: async () => ({ code: '22023', message: 'release not allowed at this stage' }) } as Response);
   await expect(releaseJob('worker-a', pausedJob, 'unavailable', 'key-1', new AbortController().signal)).rejects.toMatchObject({ failure: 'rejected' });
+});
+
+test('accepting a V3 invitation creates a hold rather than reporting an assigned job', async () => {
+  answer({ kind: 'hold', id: 'hold-1', expires_at: '2027-01-01T10:00:00.000Z' });
+  const result = await acceptOffer('worker-a', fixtureOffer, new AbortController().signal);
+  expect(result).toBe('hold');
+  expect(requestedPath()).toBe('rpc/accept_or_hold_service_invitation');
+  expect(JSON.parse(String(jest.mocked(authenticatedRequest).mock.calls[0]?.[2]?.body))).toMatchObject({
+    p_invitation_id: 'invite', p_quote_id: 'quote', p_quote_version: 1,
+  });
+});
+
+test('legacy acceptance still reports assigned job and rejects unverified server outcomes', async () => {
+  answer({ kind: 'job', id: 'job-1' });
+  await expect(acceptOffer('worker-a', fixtureOffer, new AbortController().signal)).resolves.toBe('job');
+  answer({ kind: 'hold', id: 'hold-1', expires_at: 'bad-date' });
+  await expect(acceptOffer('worker-a', fixtureOffer, new AbortController().signal)).rejects.toThrow('Invalid assignment');
+});
+
+test('Worker can release a pending deposit hold using the current invitation', async () => {
+  answer(true);
+  await releaseOfferHold('worker-a', 'invite', new AbortController().signal);
+  expect(requestedPath()).toBe('rpc/release_booking_invitation_hold');
+  expect(JSON.parse(String(jest.mocked(authenticatedRequest).mock.calls[0]?.[2]?.body))).toEqual({ p_invitation_id: 'invite' });
 });
