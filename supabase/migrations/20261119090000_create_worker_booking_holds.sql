@@ -172,6 +172,8 @@ begin
   end if;
   if v_hold.state <> 'held' then return false; end if;
   update public.service_booking_holds set state = 'released', resolved_at = clock_timestamp() where id = v_hold.id;
+  update public.service_invitations set state = case when v_actor = v_hold.worker_id then 'declined' else 'cancelled' end
+    where id = v_hold.invitation_id and state = 'open';
   return true;
 end;
 $$;
