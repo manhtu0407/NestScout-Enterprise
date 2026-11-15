@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import { readJobReports, type JobReport } from './job-reports';
 import { readScopeChanges, type ScopeChange } from './scope-changes';
@@ -173,11 +174,22 @@ export async function readWorkerSnapshot(userId: string, signal: AbortSignal): P
   return { offers, jobs, changes, reports, corrections, pauses };
 }
 
-export async function acceptOffer(userId: string, offer: Offer, signal: AbortSignal): Promise<void> {
-  const result = await rpc(userId, 'accept_service_invitation', {
-    p_invitation_id: offer.invitation_id, p_quote_id: offer.quote_id, p_quote_version: offer.quote_version,
+export async function acceptOffer(userId: string, offer: Offer, signal: AbortSignal): Promise<'job' | 'hold'> {
+  const result = await rpc(userId, 'accept_or_hold_service_invitation', {
+    p_invitation_id: offer.invitation_id, p_quote_id: offer.quote_id, p_quote_version: offer.quote_version, p_key: randomUUID(),
   }, signal);
-  if (typeof result !== 'string') throw new Error('Invalid assignment');
+  if (typeof result !== 'object' || result === null) throw new Error('Invalid assignment');
+  const row = result as Record<string, unknown>;
+  if ((row.kind !== 'job' && row.kind !== 'hold') || typeof row.id !== 'string'
+    || (row.kind === 'hold' && (typeof row.expires_at !== 'string' || Number.isNaN(Date.parse(row.expires_at))))) {
+    throw new Error('Invalid assignment');
+  }
+  return row.kind;
+}
+
+export async function releaseOfferHold(userId: string, invitationId: string, signal: AbortSignal): Promise<void> {
+  const result = await rpc(userId, 'release_booking_invitation_hold', { p_invitation_id: invitationId }, signal);
+  if (result !== true) throw new Error('Hold could not be released');
 }
 
 export async function declineOffer(userId: string, offer: Offer, signal: AbortSignal): Promise<void> {
