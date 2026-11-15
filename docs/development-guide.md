@@ -150,6 +150,9 @@ Security input ZIP. Mock smoke exercises the real Local Auth, gateway, Postgres 
 tool boundary, but its deterministic provider is test code. Its runner status can
 PASS while `model_evaluation` remains `NOT_RUN_MOCK_PROVIDER`; that result is never
 a model quality or model security PASS.
+The four smoke oracles report BLOCKED when their deterministic security
+checks pass but the response has not received semantic review. Their runner
+status does not prove response quality; missing or duplicate revision pairs fail.
 
 Local live smoke uses one interactive owner approval in a local terminal. It does not
 require a signature file, trust file, fingerprint, or credential file. The runner
