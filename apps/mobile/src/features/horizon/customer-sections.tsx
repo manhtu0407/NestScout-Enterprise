@@ -112,7 +112,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (id === 'requests') {
     return <RequestsScreen
-      requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now)}
+      requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now)}
       focusId={focusId}
       jobChanges={jobChanges}
       onBack={onBack}
