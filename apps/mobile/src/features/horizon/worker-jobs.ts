@@ -86,7 +86,7 @@ export type WorkerPerform = (jobId: string, command: WorkerCommand) => Promise<s
 export function workerBadgesFor(jobs: readonly WorkerJob[]): Readonly<Record<string, number>> {
   return {
     'worker-offers': jobs.filter(job => job.stage === 'offer').length,
-    'worker-holding': jobs.filter(job => job.stage === 'holding').length,
+    ...(jobs.some(job => job.stage === 'holding') ? { 'worker-holding': jobs.filter(job => job.stage === 'holding').length } : {}),
     'worker-assigned': jobs.filter(job => job.stage === 'assigned').length,
     'worker-review': jobs.filter(job => job.correctionNote !== undefined).length,
   };
