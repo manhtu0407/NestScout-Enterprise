@@ -117,7 +117,7 @@ export const toolRegistry: readonly ToolContract[] = [
   }),
   contract({
     id: 'worker_offer_decision',
-    description: 'Ask the worker to confirm accepting or declining one open offer returned by worker_jobs, inside an open workflow_action task. Nothing changes until the worker confirms in the app; only one worker can win an assignment.',
+    description: 'Ask the worker to accept or decline one open offer returned by worker_jobs using explicit confirmation. Acceptance can reserve a temporary Worker hold pending Customer deposit, NOT an assigned job. An offer whose basis is booking_hold is already held and must not be accepted again.',
     inputSchema: schema({
       task_id: uuid, invitation_id: uuid, quote_id: uuid, quote_version: { type: 'integer', minimum: 1, maximum: 1000 },
       decision: { type: 'string', enum: ['accept', 'decline'] },
@@ -134,7 +134,7 @@ export const toolRegistry: readonly ToolContract[] = [
   }),
   contract({
     id: 'customer_requests',
-    description: "Read the signed-in customer's own recent service requests with the current quote, assigned job stage and any work submission waiting for acceptance. Returns authoritative backend state.",
+    description: "Read the signed-in customer's own recent requests, including versioned quotes, Worker holds pending deposit, assigned jobs, and pending submissions. A booking_hold does not prove any payment or assignment.",
     inputSchema: schema({ limit: { type: 'integer', minimum: 1, maximum: 10 } }),
     sideEffect: 'read', executionClass: 'authorized_read', resource: 'service_request', requires: 'customer', modes: ['client'], label: 'Đang xem yêu cầu của bạn',
   }),
