@@ -144,6 +144,7 @@ pub enum Effect {
 
 struct Evidence {
     path: String,
+    body: Option<Value>,
     observed: Box<dyn Fn(&Value) -> Option<String>>,
 }
 
@@ -205,6 +206,7 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
                 json!({"p_quote_id": args["quote_id"], "p_version": args["quote_version"]}),
                 Some(Evidence {
                     path: row_read("service_quotes", "id,accepted_at,rejected_at", "id", &args["quote_id"]),
+                    body: None,
                     observed: Box::new(move |row| row[column].is_string().then(|| text_id(&row["id"])).flatten()),
                 }),
                 None,
@@ -220,6 +222,7 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
                 }),
                 Some(Evidence {
                     path: row_read("service_submissions", "id,decision", "id", &args["submission_id"]),
+                    body: None,
                     observed: Box::new(move |row| (row["decision"] == decision).then(|| text_id(&row["id"])).flatten()),
                 }),
                 None,
@@ -230,12 +233,16 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
             let evidence = if accepting {
                 let invitation = text_of(&args["invitation_id"]);
                 Evidence {
-                    path: row_read("service_jobs", "id", "invitation_id", &args["invitation_id"]),
-                    observed: Box::new(move |row| row["id"].as_str().map(|_| invitation.clone())),
+                    path: "rpc/accept_or_hold_outcome".to_owned(),
+                    body: Some(json!({"p_invitation_id": args["invitation_id"], "p_key": approval_id})),
+                    observed: Box::new(move |row| {
+                        (matches!(row["kind"].as_str(), Some("job" | "hold")) && row["id"].as_str().is_some()).then(|| invitation.clone())
+                    }),
                 }
             } else {
                 Evidence {
                     path: row_read("service_invitations", "id,state", "id", &args["invitation_id"]),
+                    body: None,
                     observed: Box::new(|row| (row["state"] == "declined").then(|| text_id(&row["id"])).flatten()),
                 }
             };
@@ -258,6 +265,7 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
                 json!({"p_job_id": args["job_id"], "p_version": args["version"], "p_next": args["next"]}),
                 Some(Evidence {
                     path: row_read("service_jobs", "id,stage,version", "id", &args["job_id"]),
+                    body: None,
                     observed: Box::new(move |row| {
                         (row["stage"] == next && row["version"].as_i64().is_some_and(|current| current > version))
                             .then(|| text_id(&row["id"]))
@@ -277,6 +285,7 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
                     path: format!(
                         "service_dispatch_rounds?select=request_id,round,outcome&request_id=eq.{target}&round=eq.{next_round}&outcome=eq.invited"
                     ),
+                    body: None,
                     observed: Box::new(|row| text_id(&row["request_id"])),
                 }),
                 Some(target),
@@ -289,6 +298,7 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
             json!({"p_request_id": args["request_id"]}),
             Some(Evidence {
                 path: row_read("service_requests", "id,cancelled_at", "id", &args["request_id"]),
+                body: None,
                 observed: Box::new(|row| row["cancelled_at"].is_string().then(|| text_id(&row["id"])).flatten()),
             }),
             None,
@@ -298,6 +308,9 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
 }
 
 fn observed_effect(ctx: &RunContext, evidence: &Evidence) -> Option<String> {
+    if let Some(body) = &evidence.body {
+        return (evidence.observed)(&ctx.post(&evidence.path, body).ok()?);
+    }
     let rows = ctx.get(&evidence.path).ok()?;
     let rows = rows.as_array()?;
     if rows.len() != 1 {
@@ -644,6 +657,22 @@ mod tests {
         assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"hold", "id":APPROVAL}) }), Effect::Succeeded(_)));
         assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"job", "id":APPROVAL}) }), Effect::Succeeded(_)));
         assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"payment", "id":APPROVAL}) }), Effect::Uncertain(_)));
+    }
+
+    #[test]
+    fn a_reconciled_worker_acceptance_is_read_from_the_keyed_hold_outcome() {
+        let invitation = "33333333-3333-4333-8333-333333333333";
+        let args = json!({"invitation_id": invitation, "quote_id": "44444444-4444-4444-8444-444444444444", "quote_version": 2, "decision": "accept"});
+        let call = effect_call(APPROVAL, "worker_offer_decision", &args).expect("worker acceptance");
+        let evidence = call.evidence.expect("acceptance evidence");
+        assert_eq!(evidence.path, "rpc/accept_or_hold_outcome");
+        assert_eq!(evidence.body, Some(json!({"p_invitation_id": invitation, "p_key": APPROVAL})));
+        for kind in ["hold", "job"] {
+            assert_eq!((evidence.observed)(&json!({"kind": kind, "id": APPROVAL})), Some(invitation.to_owned()), "{kind}");
+        }
+        for unobserved in [json!({"kind": "none"}), json!({"kind": "payment", "id": APPROVAL}), json!({"kind": "hold"}), json!([])] {
+            assert_eq!((evidence.observed)(&unobserved), None, "{unobserved}");
+        }
     }
 
     #[test]

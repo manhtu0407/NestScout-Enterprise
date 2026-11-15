@@ -55,12 +55,14 @@ fn capability_notes(actor: &Actor, offered: &[Tool]) -> Vec<String> {
         if has("service_quote_decision") || has("work_submission_decision") {
             notes.push("To act on a quote or on submitted work, read customer_requests, create a workflow_action task, then call service_quote_decision or work_submission_decision with the exact ids and versions returned; the app shows a confirmation control. Never decide for the user.".to_owned());
         }
+        notes.push("Report booking, deposit, refund and settlement only from customer_requests booking.phase, settlement.status and the verified amounts. A Worker hold, an accepted quote, a QR code or a customer saying they transferred money never proves payment; say a refund happened only when refund_succeeded_minor covers it. Kael cannot create a payment link, confirm a payment or issue a refund.".to_owned());
         if has("service_request_redispatch") || has("service_request_cancel") {
             notes.push("When customer_requests shows dispatch can_retry true, you may ask to invite more workers with service_request_redispatch using request_id and the rounds value returned; when can_cancel is true the user may ask to cancel with service_request_cancel. Both need a workflow_action task and the user's confirmation in the app. State only what dispatch shows: an invitation is not an assignment, and never promise a worker will accept.".to_owned());
         }
     } else {
         notes.push("Help workers draft quotes or messages as text only; nothing is sent on their behalf.".to_owned());
         notes.push("Accepting a Worker offer can create an expiring hold while a Customer deposit is pending; do not report an assigned job or permission to travel without a verified job record.".to_owned());
+        notes.push("Report a customer deposit, a confirmed booking or a customer settlement only from worker_jobs holds[].phase and settlements[]. A hold is never an assigned job, and Worker payouts are not enabled.".to_owned());
         if has("worker_offer_decision") || has("worker_job_advance") {
             notes.push("To accept or decline an offer or report progress, read worker_jobs, create a workflow_action task, then call worker_offer_decision or worker_job_advance with the exact ids and versions returned; the app shows a confirmation control.".to_owned());
         }

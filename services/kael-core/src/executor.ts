@@ -79,6 +79,41 @@ function knownTask(ctx: ToolContext, id: unknown): TaskRecord | null {
 const fixtureNotice = 'A quote or offer whose basis is local_fixture is controlled test data, never a real commercial price or dispatch.';
 const dispatchNotice = "dispatch.state is the backend view of the worker search for an accepted quote. Invited workers are not an assignment. When can_retry is true you may offer service_request_redispatch with the returned rounds; when can_cancel is true you may offer service_request_cancel; needs_service means the request has no service category yet and the app must set it first. Both actions need the customer's confirmation.";
 
+const bookingNotices: Record<string, string> = {
+  awaiting_deposit_terms: 'A Worker is holding the slot. Deposit terms are not prepared yet; no payment, booking or confirmed appointment exists.',
+  awaiting_consent: 'A Worker is holding the slot. The customer has not yet consented to the deposit terms; no payment or booking exists.',
+  awaiting_payment: 'The customer consented to the deposit terms. No verified payment evidence exists yet, so there is no booking. A QR code or a transfer attempt is not proof of payment.',
+  payment_unconfirmed: 'Verified payment evidence was recorded but the booking is not confirmed yet. Do not tell the customer the booking or the Worker is confirmed.',
+  confirming: 'The hold is being confirmed. Do not tell the customer the booking is confirmed until the phase is confirmed.',
+  confirmed: 'The backend confirmed the booking after verified deposit evidence.',
+  hold_expired: 'The hold expired and no booking exists. Money counts as refunded only for refund_succeeded_minor.',
+  hold_released: 'The hold was released and no booking exists. Money counts as refunded only for refund_succeeded_minor.',
+  unwound: 'The booking was unwound. Money counts as refunded only for refund_succeeded_minor.',
+};
+
+function customerBookingView(row: Record<string, unknown>): Record<string, unknown> {
+  const phase = String(row.phase);
+  const open = ['awaiting_deposit_terms', 'awaiting_consent', 'awaiting_payment'].includes(phase);
+  return {
+    phase, quote_version: row.quote_version, agreed_amount_minor: row.amount_minor, currency: row.currency,
+    ...(open ? { hold_expires_at: row.hold_expires_at } : {}),
+    deposit_minor: row.deposit_minor ?? null, deposit_consented: typeof row.consented_at === 'string',
+    verified_collected_minor: row.collected_minor, refund_requested_minor: row.refund_requested_minor, refund_succeeded_minor: row.refund_succeeded_minor,
+    notice: bookingNotices[phase] ?? 'Unknown booking phase; make no claim about payment or booking.',
+  };
+}
+
+function customerSettlementView(row: Record<string, unknown>): Record<string, unknown> {
+  const closed = row.status === 'closed';
+  return {
+    status: row.status, agreed_minor: row.agreed_minor, deposit_credit_minor: row.deposit_credit_minor, balance_due_minor: row.balance_due_minor,
+    balance_collected_minor: row.balance_collected_minor, currency: row.currency, refund_requested_minor: row.refund_requested_minor, refund_succeeded_minor: row.refund_succeeded_minor,
+    notice: closed
+      ? 'The backend closed the financial settlement after verified payment evidence.'
+      : 'The balance is not verified as paid. Do not say the job is paid or settled; there is no payment link or QR code in this app yet.',
+  };
+}
+
 async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolExecution> {
   const requests = await getJson(ctx, `service_requests?select=id,description,location,created_at,preferred_visit_at&order=created_at.desc&limit=${limit}`) as Record<string, unknown>[];
   if (requests.length === 0) return ok({ requests: [], notice: dataNotice });
@@ -88,7 +123,10 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
   const jobIds = jobs.map(row => String(row.id)).join(',');
   const submissions = jobIds ? await getJson(ctx, `service_submissions?select=id,job_id,evidence,decision&job_id=in.(${jobIds})`) as Record<string, unknown>[] : [];
   const dispatch = await getJson(ctx, 'rpc/get_dispatch_summary', { method: 'POST', body: { p_request_ids: requests.map(row => String(row.id)) } }) as Record<string, unknown>[];
-  const holds = await getJson(ctx, 'rpc/customer_booking_holds', { method: 'POST', body: {} }) as Record<string, unknown>[];
+  const [bookings, settlements] = await Promise.all([
+    getJson(ctx, 'rpc/customer_booking_status', { method: 'POST', body: {} }),
+    getJson(ctx, 'rpc/customer_settlement_status', { method: 'POST', body: {} }),
+  ]) as [Record<string, unknown>[], Record<string, unknown>[]];
   const now = Date.now();
   return ok({
     notice: `${dataNotice} ${fixtureNotice} ${dispatchNotice} A preferred visit time is the customer's wish, not a confirmed appointment.`,
@@ -96,7 +134,8 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
       const quote = quotes.find(row => row.request_id === request.id);
       const job = jobs.find(row => row.request_id === request.id);
       const summary = dispatch.find(row => row.request_id === request.id);
-      const hold = holds.find(row => row.request_id === request.id && Date.parse(String(row.expires_at)) > now);
+      const booking = bookings.find(row => row.request_id === request.id);
+      const settlement = job ? settlements.find(row => row.job_id === job.id) : undefined;
       const jobSubmissions = job ? submissions.filter(row => row.job_id === job.id) : [];
       const submission = jobSubmissions.find(row => row.decision === 'pending');
       const quoteStatus = !quote ? 'no_quote'
@@ -110,11 +149,8 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
         created_at: request.created_at,
         preferred_visit_at: request.preferred_visit_at ?? null,
         quote_status: quoteStatus,
-        ...(hold ? { booking_hold: {
-          state: 'awaiting_deposit', expires_at: hold.expires_at, quote_version: hold.quote_version,
-          agreed_amount_minor: hold.amount_minor, currency: hold.currency,
-          notice: 'Worker is holding the slot; no payment, booking or confirmed appointment exists yet.',
-        } } : {}),
+        ...(booking ? { booking: customerBookingView(booking) } : {}),
+        ...(settlement ? { settlement: customerSettlementView(settlement) } : {}),
         quote: quote ? {
           quote_id: quote.id, version: quote.version, scope: clip(quote.scope, 300), amount_minor: quote.amount_minor, currency: quote.currency,
           expires_at: quote.expires_at, basis: quote.basis,
@@ -131,12 +167,43 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
   });
 }
 
+const workerBookingNotices: Record<string, string> = {
+  awaiting_deposit_terms: 'You are holding the slot. The customer has not paid; this is not an assigned job and you must not travel.',
+  awaiting_consent: 'You are holding the slot. The customer has not consented to the deposit; this is not an assigned job and you must not travel.',
+  awaiting_payment: 'You are holding the slot. No verified deposit exists; this is not an assigned job and you must not travel.',
+  payment_unconfirmed: 'A deposit was recorded but the booking is not confirmed; this is not an assigned job and you must not travel.',
+  confirming: 'The booking is being confirmed; wait for the job to appear before travelling.',
+  confirmed: 'The booking is confirmed; the job appears under jobs.',
+  hold_expired: 'The hold expired. There is no booking and no job.',
+  hold_released: 'The hold was released. There is no booking and no job.',
+  unwound: 'The booking was unwound. There is no job.',
+};
+
+function workerBookingView(row: Record<string, unknown>): Record<string, unknown> {
+  const phase = String(row.phase);
+  return {
+    invitation_id: row.invitation_id, phase, quote_version: row.quote_version, agreed_amount_minor: row.amount_minor, currency: row.currency,
+    ...(['awaiting_deposit_terms', 'awaiting_consent', 'awaiting_payment'].includes(phase) ? { hold_expires_at: row.hold_expires_at } : {}),
+    notice: workerBookingNotices[phase] ?? 'Unknown booking phase; do not travel and make no claim about payment.',
+  };
+}
+
+function workerSettlementView(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    job_id: row.job_id, status: row.status, agreed_minor: row.agreed_minor, currency: row.currency,
+    customer_settled: row.customer_settled === true, payout_enabled: false,
+    notice: 'Worker payouts are not enabled. customer_settled only reports the customer financial closure and is not a payout.',
+  };
+}
+
 async function workerJobs(ctx: ToolContext): Promise<ToolExecution> {
-  const [cards, offers, jobs] = await Promise.all([
+  const [cards, offers, jobs, holds, settlements] = await Promise.all([
     getJson(ctx, 'rpc/worker_job_cards', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_offers', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_jobs', { method: 'POST', body: {} }),
-  ]) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]];
+    getJson(ctx, 'rpc/worker_booking_status', { method: 'POST', body: {} }),
+    getJson(ctx, 'rpc/worker_settlement_status', { method: 'POST', body: {} }),
+  ]) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]];
   const card = (kind: string, id: unknown) => cards.find(row => row.kind === kind && row.ref_id === id);
   return ok({
     notice: `${dataNotice} ${fixtureNotice} A preferred visit time is the customer's wish, not a confirmed appointment.`,
@@ -149,6 +216,8 @@ async function workerJobs(ctx: ToolContext): Promise<ToolExecution> {
       amount_minor: row.amount_minor, currency: row.currency, expires_at: row.expires_at, basis: row.basis,
       title: clip(card('offer', row.invitation_id)?.title, 80), preferred_visit_at: card('offer', row.invitation_id)?.preferred_visit_at ?? null,
     })),
+    holds: holds.slice(0, 20).map(row => workerBookingView(row)),
+    settlements: settlements.slice(0, 20).map(row => workerSettlementView(row)),
     jobs: jobs.slice(0, 20).map(row => ({
       job_id: row.job_id, stage: row.stage, version: row.version, scope: clip(row.scope, 300),
       title: clip(card('job', row.job_id)?.title, 80), location: clip(card('job', row.job_id)?.location, 200),
@@ -444,7 +513,7 @@ export async function executeDecision(decision: Extract<Decision, { kind: 'execu
 
 export type EffectOutcome = { status: 'succeeded'; resourceId: string } | { status: 'failed' | 'uncertain'; reason: string };
 
-type Evidence = { path: string; observed: (row: Record<string, unknown>) => string | null };
+type Evidence = { path: string; body?: Record<string, unknown>; observed: (row: Record<string, unknown>) => string | null };
 
 type EffectCall = { path: string; body: Record<string, unknown>; refusals: readonly number[]; sqlstateRefuses: boolean; resource: (value: unknown) => string | null; evidence: Evidence | null; unsuccessful?: (value: unknown) => string | null };
 
@@ -452,13 +521,13 @@ const rowRead = (table: string, columns: string, key: string, value: unknown): s
 
 async function observedEffect(evidence: Evidence, rest: Rest, signal: AbortSignal): Promise<string | null> {
   try {
-    const response = await rest(evidence.path, { signal });
+    const response = await rest(evidence.path, evidence.body ? { method: 'POST', body: evidence.body, signal } : { signal });
     if (!response.ok) {
       await response.body?.cancel();
       return null;
     }
     const rows: unknown = await response.json();
-    const row = Array.isArray(rows) && rows.length === 1 ? rows[0] as unknown : null;
+    const row = evidence.body ? rows : Array.isArray(rows) && rows.length === 1 ? rows[0] as unknown : null;
     return typeof row === 'object' && row !== null ? evidence.observed(row as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -508,7 +577,8 @@ function effectCall(approvalId: string, tool: string, args: Record<string, unkno
           ? textId(args.invitation_id) : null
         : textId,
       evidence: accepting
-        ? { path: rowRead('service_jobs', 'id', 'invitation_id', args.invitation_id), observed: row => typeof row.id === 'string' ? textId(args.invitation_id) : null }
+        ? { path: 'rpc/accept_or_hold_outcome', body: { p_invitation_id: args.invitation_id, p_key: approvalId },
+            observed: row => ['hold', 'job'].includes(String(row.kind)) && typeof row.id === 'string' ? textId(args.invitation_id) : null }
         : { path: rowRead('service_invitations', 'id,state', 'id', args.invitation_id), observed: row => row.state === 'declined' ? textId(row.id) : null },
       body: { p_invitation_id: args.invitation_id, p_quote_id: args.quote_id, p_quote_version: args.quote_version, ...(accepting ? { p_key: approvalId } : {}) } };
   }

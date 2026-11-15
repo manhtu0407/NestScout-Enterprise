@@ -1197,8 +1197,9 @@ const acceptedQuote = { tool: 'service_quote_decision', args: { decision: 'accep
 function effectRest(postResponse, readResponse) {
   const calls = [];
   const rest = async (path, init = {}) => {
-    calls.push({ path, method: init.method ?? 'GET' });
-    return (init.method === 'POST' ? postResponse : readResponse)();
+    const first = calls.length === 0;
+    calls.push({ path, method: init.method ?? 'GET', body: init.body });
+    return (first ? postResponse : readResponse)();
   };
   return { rest, calls };
 }
@@ -1247,11 +1248,28 @@ test('Worker acceptance yields a verified invitation without pretending a hold i
     { status: 'ok', tool: 'worker_offer_decision', args }, invalid.rest, new AbortController().signal)).status, 'uncertain');
 });
 
+test('a reconciled Worker acceptance is recognised from the keyed hold outcome and never from a missing job', async () => {
+  const invitation = '44444444-4444-4444-8444-444444444444';
+  const approval = '66666666-6666-4666-8666-666666666666';
+  const effect = { tool: 'worker_offer_decision', args: { invitation_id: invitation, quote_id: quoteId, quote_version: 1, decision: 'accept' } };
+  for (const outcome of [{ kind: 'hold', id: quoteId, hold_state: 'held', live: true }, { kind: 'hold', id: quoteId, hold_state: 'expired', live: false }, { kind: 'job', id: quoteId }]) {
+    const seen = effectRest(databaseError(500, '40001'), rows(outcome));
+    assert.deepEqual(await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal), { status: 'succeeded', resourceId: invitation }, outcome.kind);
+    assert.equal(seen.calls[1].path, 'rpc/accept_or_hold_outcome');
+    assert.equal(seen.calls[1].method, 'POST');
+    assert.deepEqual(seen.calls[1].body, { p_invitation_id: invitation, p_key: approval });
+  }
+  for (const unobserved of [rows({ kind: 'none' }), rows([]), databaseError(403, '42501'), () => Promise.reject(new Error('offline'))]) {
+    const seen = effectRest(databaseError(500, '40001'), unobserved);
+    assert.equal((await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal)).status, 'uncertain');
+  }
+});
+
 test('each workflow effect is recognised from the row it leaves behind', async () => {
   const id = '44444444-4444-4444-8444-444444444444';
   const cases = [
     [{ tool: 'work_submission_decision', args: { submission_id: id, job_version: 3, decision: 'revision_requested', reason: 'x' } }, [{ id, decision: 'revision_requested' }], [{ id, decision: 'pending' }], /^service_submissions[?]/],
-    [{ tool: 'worker_offer_decision', args: { decision: 'accept', invitation_id: id, quote_id: quoteId, quote_version: 1 } }, [{ id }], [], /^service_jobs[?]select=id&invitation_id=eq[.]/],
+    [{ tool: 'worker_offer_decision', args: { decision: 'accept', invitation_id: id, quote_id: quoteId, quote_version: 1 } }, { kind: 'hold', id: quoteId }, { kind: 'none' }, /^rpc[/]accept_or_hold_outcome$/],
     [{ tool: 'worker_offer_decision', args: { decision: 'decline', invitation_id: id, quote_id: quoteId, quote_version: 1 } }, [{ id, state: 'declined' }], [{ id, state: 'open' }], /^service_invitations[?]/],
     [{ tool: 'service_request_redispatch', args: { request_id: id, rounds: 1 } }, [{ request_id: id, round: 2, outcome: 'invited' }], [], /^service_dispatch_rounds[?]select=request_id,round,outcome&request_id=eq[.][^&]+&round=eq[.]2&outcome=eq[.]invited$/],
     [{ tool: 'service_request_cancel', args: { request_id: id } }, [{ id, cancelled_at: '2026-11-12T01:00:00Z' }], [{ id, cancelled_at: null }], /^service_requests[?]select=id,cancelled_at&id=eq[.]/],

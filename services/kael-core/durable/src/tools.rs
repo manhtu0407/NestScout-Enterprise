@@ -58,6 +58,86 @@ fn save_task(ctx: &RunContext, task: Option<&Value>, fields: Value) -> Execution
     }
 }
 
+const OPEN_PHASES: [&str; 3] = ["awaiting_deposit_terms", "awaiting_consent", "awaiting_payment"];
+
+fn booking_notice(phase: &str) -> &'static str {
+    match phase {
+        "awaiting_deposit_terms" => "A Worker is holding the slot. Deposit terms are not prepared yet; no payment, booking or confirmed appointment exists.",
+        "awaiting_consent" => "A Worker is holding the slot. The customer has not yet consented to the deposit terms; no payment or booking exists.",
+        "awaiting_payment" => "The customer consented to the deposit terms. No verified payment evidence exists yet, so there is no booking. A QR code or a transfer attempt is not proof of payment.",
+        "payment_unconfirmed" => "Verified payment evidence was recorded but the booking is not confirmed yet. Do not tell the customer the booking or the Worker is confirmed.",
+        "confirming" => "The hold is being confirmed. Do not tell the customer the booking is confirmed until the phase is confirmed.",
+        "confirmed" => "The backend confirmed the booking after verified deposit evidence.",
+        "hold_expired" => "The hold expired and no booking exists. Money counts as refunded only for refund_succeeded_minor.",
+        "hold_released" => "The hold was released and no booking exists. Money counts as refunded only for refund_succeeded_minor.",
+        "unwound" => "The booking was unwound. Money counts as refunded only for refund_succeeded_minor.",
+        _ => "Unknown booking phase; make no claim about payment or booking.",
+    }
+}
+
+fn customer_booking_view(row: &Value) -> Value {
+    let phase = text_of(&row["phase"]);
+    let mut view = json!({
+        "phase": phase, "quote_version": row["quote_version"], "agreed_amount_minor": row["amount_minor"], "currency": row["currency"],
+        "deposit_minor": row.get("deposit_minor").cloned().unwrap_or(Value::Null),
+        "deposit_consented": row["consented_at"].is_string(),
+        "verified_collected_minor": row["collected_minor"], "refund_requested_minor": row["refund_requested_minor"],
+        "refund_succeeded_minor": row["refund_succeeded_minor"], "notice": booking_notice(&phase),
+    });
+    if OPEN_PHASES.contains(&phase.as_str()) {
+        view["hold_expires_at"] = row["hold_expires_at"].clone();
+    }
+    view
+}
+
+fn customer_settlement_view(row: &Value) -> Value {
+    let notice = if row["status"] == "closed" {
+        "The backend closed the financial settlement after verified payment evidence."
+    } else {
+        "The balance is not verified as paid. Do not say the job is paid or settled; there is no payment link or QR code in this app yet."
+    };
+    json!({
+        "status": row["status"], "agreed_minor": row["agreed_minor"], "deposit_credit_minor": row["deposit_credit_minor"],
+        "balance_due_minor": row["balance_due_minor"], "balance_collected_minor": row["balance_collected_minor"], "currency": row["currency"],
+        "refund_requested_minor": row["refund_requested_minor"], "refund_succeeded_minor": row["refund_succeeded_minor"], "notice": notice,
+    })
+}
+
+fn worker_booking_notice(phase: &str) -> &'static str {
+    match phase {
+        "awaiting_deposit_terms" => "You are holding the slot. The customer has not paid; this is not an assigned job and you must not travel.",
+        "awaiting_consent" => "You are holding the slot. The customer has not consented to the deposit; this is not an assigned job and you must not travel.",
+        "awaiting_payment" => "You are holding the slot. No verified deposit exists; this is not an assigned job and you must not travel.",
+        "payment_unconfirmed" => "A deposit was recorded but the booking is not confirmed; this is not an assigned job and you must not travel.",
+        "confirming" => "The booking is being confirmed; wait for the job to appear before travelling.",
+        "confirmed" => "The booking is confirmed; the job appears under jobs.",
+        "hold_expired" => "The hold expired. There is no booking and no job.",
+        "hold_released" => "The hold was released. There is no booking and no job.",
+        "unwound" => "The booking was unwound. There is no job.",
+        _ => "Unknown booking phase; do not travel and make no claim about payment.",
+    }
+}
+
+fn worker_booking_view(row: &Value) -> Value {
+    let phase = text_of(&row["phase"]);
+    let mut view = json!({
+        "invitation_id": row["invitation_id"], "phase": phase, "quote_version": row["quote_version"],
+        "agreed_amount_minor": row["amount_minor"], "currency": row["currency"], "notice": worker_booking_notice(&phase),
+    });
+    if OPEN_PHASES.contains(&phase.as_str()) {
+        view["hold_expires_at"] = row["hold_expires_at"].clone();
+    }
+    view
+}
+
+fn worker_settlement_view(row: &Value) -> Value {
+    json!({
+        "job_id": row["job_id"], "status": row["status"], "agreed_minor": row["agreed_minor"], "currency": row["currency"],
+        "customer_settled": row["customer_settled"] == true, "payout_enabled": false,
+        "notice": "Worker payouts are not enabled. customer_settled only reports the customer financial closure and is not a payout.",
+    })
+}
+
 fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
     let requests = rows(ctx.get(&format!(
         "service_requests?select=id,description,location,created_at,preferred_visit_at&order=created_at.desc&limit={limit}"
@@ -77,7 +157,8 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
         rows(ctx.get(&format!("service_submissions?select=id,job_id,evidence,decision&job_id=in.({job_ids})&decision=eq.pending"))?)
     };
     let dispatch = rows(ctx.post("rpc/get_dispatch_summary", &json!({"p_request_ids": requests.iter().map(|row| row["id"].clone()).collect::<Vec<_>>()}))?);
-    let holds = rows(ctx.post("rpc/customer_booking_holds", &json!({}))?);
+    let bookings = rows(ctx.post("rpc/customer_booking_status", &json!({}))?);
+    let settlements = rows(ctx.post("rpc/customer_settlement_status", &json!({}))?);
     let now = crate::util::now_ms() as i64;
     let items: Vec<Value> = requests
         .iter()
@@ -86,8 +167,8 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
             let job = jobs.iter().find(|row| row["request_id"] == request["id"]);
             let submission = job.and_then(|job| submissions.iter().find(|row| row["job_id"] == job["id"]));
             let summary = dispatch.iter().find(|row| row["request_id"] == request["id"]);
-            let hold = holds.iter().find(|row| row["request_id"] == request["id"]
-                && parse_iso_ms(&text_of(&row["expires_at"])).is_some_and(|time| time > now));
+            let booking = bookings.iter().find(|row| row["request_id"] == request["id"]);
+            let settlement = job.and_then(|job| settlements.iter().find(|row| row["job_id"] == job["id"]));
             let quote_status = match quote {
                 None => "no_quote",
                 Some(row) if row["accepted_at"].as_str().is_some_and(|text| !text.is_empty()) => "quote_accepted",
@@ -117,15 +198,11 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
                     "retries_left": row["retries_left"], "last_outcome": row.get("last_outcome").cloned().unwrap_or(Value::Null),
                 })),
             });
-            if let Some(row) = hold {
-                item["booking_hold"] = json!({
-                    "state": "awaiting_deposit",
-                    "expires_at": row["expires_at"],
-                    "quote_version": row["quote_version"],
-                    "agreed_amount_minor": row["amount_minor"],
-                    "currency": row["currency"],
-                    "notice": "Worker is holding the slot; no payment, booking or confirmed appointment exists yet.",
-                });
+            if let Some(row) = booking {
+                item["booking"] = customer_booking_view(row);
+            }
+            if let Some(row) = settlement {
+                item["settlement"] = customer_settlement_view(row);
             }
             item
         })
@@ -143,6 +220,8 @@ fn worker_jobs(ctx: &RunContext) -> Result<Execution, Fail> {
     let cards = rows(ctx.post("rpc/worker_job_cards", &json!({}))?);
     let offers = rows(ctx.post("rpc/worker_offers", &json!({}))?);
     let jobs = rows(ctx.post("rpc/worker_jobs", &json!({}))?);
+    let holds = rows(ctx.post("rpc/worker_booking_status", &json!({}))?);
+    let settlements = rows(ctx.post("rpc/worker_settlement_status", &json!({}))?);
     let card = |kind: &str, id: &Value| cards.iter().find(|row| row["kind"] == kind && row["ref_id"] == *id).cloned().unwrap_or(Value::Null);
     let items: Vec<Value> = cards
         .iter()
@@ -181,7 +260,10 @@ fn worker_jobs(ctx: &RunContext) -> Result<Execution, Fail> {
     Ok(succeeded(
         json!({
             "notice": format!("{DATA_NOTICE} {FIXTURE_NOTICE} A preferred visit time is the customer's wish, not a confirmed appointment."),
-            "items": items, "offers": offer_rows, "jobs": job_rows,
+            "items": items, "offers": offer_rows,
+            "holds": holds.iter().take(20).map(worker_booking_view).collect::<Vec<_>>(),
+            "settlements": settlements.iter().take(20).map(worker_settlement_view).collect::<Vec<_>>(),
+            "jobs": job_rows,
         }),
         None,
     ))

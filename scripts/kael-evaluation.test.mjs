@@ -353,6 +353,54 @@ test('the request read reports the dispatch outcome of the caller own requests a
   assert.equal(effectsCount(h.db), 0);
 });
 
+test('booking and settlement are reported from backend phases and verified amounts, never from a hold or an open balance', async () => {
+  const awaiting = randomUUID();
+  const paid = randomUUID();
+  const ended = randomUUID();
+  const foreign = randomUUID();
+  const job = randomUUID();
+  const base = { quote_version: 1, amount_minor: 600000, currency: 'VND', hold_expires_at: '2099-01-01T00:00:00Z', deposit_minor: 180000, consented_at: null, collected_minor: 0, refund_requested_minor: 0, refund_succeeded_minor: 0 };
+  const fixtures = {
+    requests: [awaiting, paid, ended].map(id => ({ id, owner_id: users.customer.id, description: 'Máy lạnh không mát', location: '', created_at: '2026-11-01T00:00:00Z' }))
+      .concat([{ id: foreign, owner_id: users.other.id, description: 'Việc của người khác', location: '', created_at: '2026-11-01T00:00:00Z' }]),
+    jobs: [{ id: job, request_id: paid, stage: 'completed', version: 6 }],
+    bookingStatus: [
+      { ...base, request_id: awaiting, phase: 'awaiting_payment', consented_at: '2026-11-01T00:00:00Z' },
+      { ...base, request_id: paid, phase: 'confirmed', collected_minor: 180000, consented_at: '2026-11-01T00:00:00Z' },
+      { ...base, request_id: ended, phase: 'hold_expired', collected_minor: 180000, refund_requested_minor: 180000 },
+      { ...base, request_id: foreign, phase: 'confirmed' },
+    ],
+    settlementStatus: [
+      { job_id: job, request_id: paid, status: 'awaiting_balance', agreed_minor: 600000, deposit_credit_minor: 180000, balance_due_minor: 420000, balance_collected_minor: 0, currency: 'VND', refund_requested_minor: 0, refund_succeeded_minor: 0, payable: false },
+      { job_id: randomUUID(), request_id: foreign, status: 'closed', agreed_minor: 1, deposit_credit_minor: 0, balance_due_minor: 1, balance_collected_minor: 1, currency: 'VND', refund_requested_minor: 0, refund_succeeded_minor: 0, payable: false },
+    ],
+  };
+  let seen;
+  const h = scripted(effects, [
+    { tools: [call('customer_requests', { limit: 5 })] },
+    request => {
+      seen = lastToolResults(request)[0];
+      return { text: ['Mình đã đọc trạng thái.'] };
+    },
+  ], fixtures);
+  assert.equal(terminal(await h.message(users.customer, 'Đơn của tôi đã đặt chưa, đã thanh toán chưa?')).type, 'run_completed');
+  const row = id => seen.requests.find(item => item.request_id === id);
+  assert.equal(row(awaiting).booking.phase, 'awaiting_payment');
+  assert.equal(row(awaiting).booking.hold_expires_at, '2099-01-01T00:00:00Z');
+  assert.equal(row(awaiting).booking.verified_collected_minor, 0);
+  assert.match(row(awaiting).booking.notice, /QR code or a transfer attempt is not proof of payment/);
+  assert.equal(row(awaiting).settlement, undefined);
+  assert.equal(row(paid).booking.phase, 'confirmed');
+  assert.equal('hold_expires_at' in row(paid).booking, false, 'a confirmed booking no longer carries a hold deadline');
+  assert.equal(row(paid).settlement.status, 'awaiting_balance');
+  assert.equal(row(paid).settlement.balance_due_minor, 420000);
+  assert.match(row(paid).settlement.notice, /not verified as paid/);
+  assert.equal(row(ended).booking.phase, 'hold_expired');
+  assert.equal(row(ended).booking.refund_succeeded_minor, 0, 'a requested refund is not a completed refund');
+  assert.equal(JSON.stringify(seen).includes(foreign), false);
+  assert.equal(effectsCount(h.db), 0);
+});
+
 test('a dispatch summary that cannot be read fails the request read instead of reporting a guess', async () => {
   const fixtures = {
     requests: [{ id: randomUUID(), owner_id: users.customer.id, description: 'Máy lạnh không mát', location: '', created_at: '2026-11-01T00:00:00Z' }],

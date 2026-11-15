@@ -2015,7 +2015,8 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       assert.equal(one(`select decision || ':' || decided_by from public.service_submissions where id='${acceptance.pending.pending_submission.submission_id}';`), `accepted:${customer.id}`);
       const earnings = await (await rpc(workerA, 'worker_earnings')).json();
       assert.equal(earnings.length, 1, 'the accepted job is recorded as earned work');
-      assert.equal(one(`select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','nestscout_private') and c.relname ~* '(ledger|settlement|payout_request)';`), '0', 'acceptance creates no settlement or payout record');
+      assert.equal(one(`select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','nestscout_private') and c.relname ~* '(ledger|payout_request)';`), '0', 'no ledger or payout request exists');
+      assert.equal(one(`select count(*) from nestscout_private.job_settlements where job_id='${jobId}';`), '0', 'acceptance without a confirmed deposit opens no settlement');
       assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${workerA.id}') and a.status='consumed' and a.outcome='succeeded';`), '6', 'six confirmed effects were verified');
     } finally {
       assert.equal(runtime.verify().id, stack.id);

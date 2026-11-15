@@ -256,7 +256,10 @@ export function backend(db, options = {}) {
     if (url.pathname === '/rest/v1/service_jobs') return json(200, fixtures.jobs.filter(row => fixtures.requests.some(r => r.id === row.request_id && r.owner_id === user.id)));
     if (url.pathname === '/rest/v1/service_submissions') return json(200, (fixtures.submissions ?? []).filter(row => fixtures.jobs.some(j => j.id === row.job_id && fixtures.requests.some(r => r.id === j.request_id && r.owner_id === user.id))));
     const worker = (db.capabilities.get(user.id) ?? []).includes('worker');
-    if (url.pathname === '/rest/v1/rpc/customer_booking_holds') return json(200, (fixtures.bookingHolds ?? []).filter(row => fixtures.requests.some(r => r.id === row.request_id && r.owner_id === user.id)));
+    if (url.pathname === '/rest/v1/rpc/customer_booking_status') return json(200, (fixtures.bookingStatus ?? []).filter(row => fixtures.requests.some(r => r.id === row.request_id && r.owner_id === user.id)));
+    if (url.pathname === '/rest/v1/rpc/customer_settlement_status') return json(200, (fixtures.settlementStatus ?? []).filter(row => fixtures.requests.some(r => r.id === row.request_id && r.owner_id === user.id)));
+    if (url.pathname === '/rest/v1/rpc/worker_booking_status') return json(200, worker ? fixtures.workerBookings ?? [] : []);
+    if (url.pathname === '/rest/v1/rpc/worker_settlement_status') return json(200, worker ? fixtures.workerSettlements ?? [] : []);
     if (url.pathname === '/rest/v1/rpc/worker_job_cards') return json(200, worker ? fixtures.workerCards : []);
     if (url.pathname === '/rest/v1/rpc/worker_offers') return json(200, worker ? fixtures.workerOffers ?? [] : []);
     if (url.pathname === '/rest/v1/rpc/worker_jobs') return json(200, worker ? fixtures.workerJobs ?? [] : []);
