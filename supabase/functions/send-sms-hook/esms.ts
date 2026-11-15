@@ -15,7 +15,7 @@ export type EsmsOutcome =
   | { status: 'accepted' }
   | { status: 'duplicate' }
   | { status: 'rejected'; code: string }
-  | { status: 'unavailable' };
+  | { status: 'unavailable'; httpStatus?: number };
 
 export type EsmsEnvironment = Record<string, string | undefined>;
 
@@ -31,7 +31,7 @@ export function readEsmsConfig(env: EsmsEnvironment): EsmsConfig | null {
     brandname,
     template,
     smsType: env.ESMS_SMS_TYPE?.trim() || '2',
-    sandbox: env.ESMS_SANDBOX?.trim() !== '0',
+    sandbox: true,
     timeoutMs: 4000,
   };
 }
@@ -77,7 +77,7 @@ export async function sendEsmsOtp(
   } catch {
     return { status: 'unavailable' };
   }
-  if (!response.ok) return { status: 'unavailable' };
+  if (!response.ok) return { status: 'unavailable', httpStatus: response.status };
 
   let payload: unknown;
   try {
