@@ -20,9 +20,14 @@ function safeLink(href: string | number | null): string | null {
   }
 }
 
-export function kaelMarkdown(text: string, streaming = false): Token[] {
+type Parsed = { tokens: Token[]; trimmed: Token | null; references: string };
+
+function parseMarkdown(text: string, streaming: boolean): Parsed {
   const source = streaming ? text.replace(/[\uD800-\uDBFF]$/, '') : text;
-  const tokens = markdown.parse(source, {});
+  const env: { references?: unknown } = {};
+  const tokens = markdown.parse(source, env);
+  const references = env.references === undefined ? '' : JSON.stringify(env.references);
+  let trimmed: Token | null = null;
   if (streaming && !source.endsWith('\n')) {
     const last = tokens.at(-1);
     if (last?.type === 'fence' && last.map?.[0] === source.split('\n').length - 1) tokens.pop();
@@ -30,9 +35,24 @@ export function kaelMarkdown(text: string, streaming = false): Token[] {
     const tail = inline?.children?.at(-1);
     if (last?.type !== 'fence' && tail?.type === 'text') {
       tail.content = tail.content.replace(/!?\[[^\]\n]*(?:\]\([^\n)]*)?$/, '').replace(/(^|\s)[*_~`]{1,3}(?=\S)|[*_~`]{1,3}$/g, '$1');
+      trimmed = inline ?? null;
     }
   }
-  return tokens;
+  return { tokens, trimmed, references };
+}
+
+export function kaelMarkdown(text: string, streaming = false): Token[] {
+  return parseMarkdown(text, streaming).tokens;
+}
+
+function topLevelIndex(tokens: readonly Token[], target: Token | null): number {
+  if (target === null) return -1;
+  let index = -1;
+  for (const token of tokens) {
+    if (token.level === 0 && token.nesting >= 0) index += 1;
+    if (token === target) return index;
+  }
+  return -1;
 }
 
 type Node = { token: Token; children: Node[] };
@@ -103,11 +123,11 @@ function blocks(nodes: readonly Node[], style: StyleProp<TextStyle>): ReactNode[
   return nodes.map((node, key) => renderBlock(node, key, style));
 }
 
-type BlockProps = { node: Node; index: number; style: StyleProp<TextStyle>; source: string | null; trimmed: boolean };
+type BlockProps = { node: Node; index: number; style: StyleProp<TextStyle>; source: string | null; trimmed: boolean; references: string };
 
 const MarkdownBlock = memo(
   function MarkdownBlock({ node, index, style }: BlockProps) { return renderBlock(node, index, style); },
-  (before, after) => before.source !== null && before.source === after.source && before.index === after.index && before.style === after.style && before.trimmed === after.trimmed,
+  (before, after) => before.source !== null && before.source === after.source && before.index === after.index && before.style === after.style && before.trimmed === after.trimmed && before.references === after.references,
 );
 
 type Props = { text: string; style?: StyleProp<TextStyle>; streaming?: boolean; incomplete?: boolean };
@@ -134,11 +154,14 @@ export const KaelStreamingText = memo(function KaelStreamingText({ text, style, 
   }, []);
   const shown = streaming ? preview : text;
   const unfinished = streaming || incomplete;
-  const nodes = useMemo(() => toTree(kaelMarkdown(shown, unfinished)), [shown, unfinished]);
-  const lines = useMemo(() => shown.split('\n'), [shown]);
-  return <View style={styles.blocks}>{nodes.map((node, index) => {
+  const parsed = useMemo(() => {
+    const result = parseMarkdown(shown, unfinished);
+    return { nodes: toTree(result.tokens), trimmedIndex: topLevelIndex(result.tokens, result.trimmed), references: result.references };
+  }, [shown, unfinished]);
+  const lines = useMemo(() => shown.split(/\r\n?|\n/), [shown]);
+  return <View style={styles.blocks}>{parsed.nodes.map((node, index) => {
     const span = node.token.map;
-    return <MarkdownBlock key={index} node={node} index={index} style={style} source={span ? lines.slice(span[0], span[1]).join('\n') : null} trimmed={unfinished && index === nodes.length - 1}/>;
+    return <MarkdownBlock key={index} node={node} index={index} style={style} source={span ? lines.slice(span[0], span[1]).join('\n') : null} trimmed={index === parsed.trimmedIndex} references={parsed.references}/>;
   })}</View>;
 });
 

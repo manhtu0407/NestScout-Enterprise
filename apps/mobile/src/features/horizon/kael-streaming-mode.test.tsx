@@ -1,0 +1,91 @@
+import { cloneElement } from 'react';
+import type { ReactElement } from 'react';
+import { act, render } from '@testing-library/react-native';
+import { horizonLayout } from '@/theme/layout';
+import { KaelStreamingText } from './kael-streaming-text';
+
+const refreshMs = horizonLayout.kaelRichReply.refreshMs;
+
+jest.setTimeout(60000);
+
+const snapshot = async (element: ReactElement, key: string) => {
+  const reference = await render(cloneElement(element, { key }));
+  return JSON.stringify(reference.toJSON());
+};
+
+const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, refreshMs + 25)); }); };
+
+const streamAndCompare = async (chunks: readonly string[]) => {
+  const view = await render(<KaelStreamingText text="" streaming/>);
+  let text = '';
+  for (const chunk of chunks) {
+    text += chunk;
+    await view.rerender(<KaelStreamingText text={text} streaming/>);
+    await settle();
+    expect(JSON.stringify(view.toJSON())).toBe(await snapshot(<KaelStreamingText text={text} incomplete/>, `s:${text}`));
+  }
+  await view.rerender(<KaelStreamingText text={text}/>);
+  expect(JSON.stringify(view.toJSON())).toBe(await snapshot(<KaelStreamingText text={text}/>, `f:${text}`));
+  view.unmount();
+};
+
+test('streaming an unfinished link before a rule keeps matching a fresh render when later text arrives', async () => {
+  await streamAndCompare(['Xem [tài liệu', '\n\n---', '\n\n', 'Đoạn kế tiếp', '\n']);
+});
+
+test('a trailing newline after an unfinished emphasis marker matches a fresh render', async () => {
+  await streamAndCompare(['Giá **rất', ' tốt', '\n', 'Dòng hai']);
+});
+
+test('trimming of an unfinished tail follows the last block through lists, code and tables', async () => {
+  await streamAndCompare([
+    '- mục một [liên',
+    ' kết](https://nestscout.example/a)\n- mục hai **đậm',
+    '**\n\n',
+    '```ts\nconst a = 1',
+    '\n```\n\n',
+    '| Tên | Giá |\n| --- | --- |\n| Sửa vòi | 350',
+    '.000đ |\n\nKết thúc `mã',
+    '`\n',
+  ]);
+});
+
+test('a reference-style link resolves when its definition arrives after the block that uses it', async () => {
+  await streamAndCompare(['Xem [tài liệu][1] để rõ hơn.', '\n\nĐoạn giữa.', '\n\n[1]: https://nestscout.example/tai-lieu', '\n']);
+});
+
+test('windows line endings do not shift block identity', async () => {
+  await streamAndCompare(['# Tiêu đề\r\n\r\n', 'Đoạn một\r\n\r\n', 'Đoạn hai\r\n\r\n', '- a\r\n- b\r\n']);
+});
+
+test('a lone carriage return does not shift block identity', async () => {
+  await streamAndCompare(['Dòng một\rDòng hai\r\r', 'Đoạn mới\r\r', 'Đoạn nữa']);
+});
+
+test('an unterminated fence that has just opened is withheld and then rendered in place', async () => {
+  await streamAndCompare(['Lời dẫn\n\n', '```', 'js\nlet a', ' = 1;\n', '```\n', 'Hết']);
+});
+
+test('a lone high surrogate at the end of a chunk is withheld without disturbing finished blocks', async () => {
+  const emoji = '😀';
+  await streamAndCompare(['Đoạn một\n\n', `Đoạn hai ${emoji[0]}`, `${emoji[1]} xong\n\n`, 'Đoạn ba']);
+});
+
+test('finishing a reply that ended mid-markup re-renders the tail without trimming', async () => {
+  const text = 'Mở đầu\n\nCòn dang dở **đậm';
+  const view = await render(<KaelStreamingText text={text} incomplete/>);
+  expect(JSON.stringify(view.toJSON())).toBe(await snapshot(<KaelStreamingText text={text} incomplete/>, 'i'));
+  await view.rerender(<KaelStreamingText text={text}/>);
+  expect(JSON.stringify(view.toJSON())).toBe(await snapshot(<KaelStreamingText text={text}/>, 'c'));
+  expect(JSON.stringify(view.toJSON())).toContain('Còn dang dở **đậm');
+});
+
+test('the throttled preview coalesces many chunks into the latest text and ends on the final text', async () => {
+  const view = await render(<KaelStreamingText text="" streaming/>);
+  for (const text of ['a', 'ab', 'abc', 'abcd']) await view.rerender(<KaelStreamingText text={text} streaming/>);
+  await settle();
+  expect(JSON.stringify(view.toJSON())).toBe(await snapshot(<KaelStreamingText text="abcd" incomplete/>, 'x'));
+  await view.rerender(<KaelStreamingText text="abcde"/>);
+  expect(JSON.stringify(view.toJSON())).toBe(await snapshot(<KaelStreamingText text="abcde"/>, 'y'));
+  view.unmount();
+});
