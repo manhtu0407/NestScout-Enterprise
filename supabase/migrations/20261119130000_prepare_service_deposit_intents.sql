@@ -98,7 +98,7 @@ as $$ select nestscout_private.prepare_service_deposit(p_hold_id); $$;
 revoke all on function public.prepare_service_deposit(uuid) from public, anon, authenticated;
 grant execute on function public.prepare_service_deposit(uuid) to authenticated;
 
-create function nestscout_private.close_unpaid_deposit_for_hold()
+create function nestscout_private.close_open_deposit_for_hold()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
@@ -109,6 +109,6 @@ begin
   return new;
 end;
 $$;
-revoke all on function nestscout_private.close_unpaid_deposit_for_hold() from public, anon, authenticated;
+revoke all on function nestscout_private.close_open_deposit_for_hold() from public, anon, authenticated;
 create trigger service_booking_holds_close_unpaid_intents after update of state on public.service_booking_holds
-  for each row execute function nestscout_private.close_unpaid_deposit_for_hold();
+  for each row execute function nestscout_private.close_open_deposit_for_hold();
