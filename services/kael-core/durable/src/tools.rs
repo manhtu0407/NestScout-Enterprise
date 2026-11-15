@@ -94,21 +94,13 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
                 Some(row) if parse_iso_ms(&text_of(&row["expires_at"])).is_none_or(|expires| expires <= now) => "quote_expired",
                 Some(_) => "quote_issued",
             };
-            json!({
+            let mut item = json!({
                 "request_id": request["id"],
                 "description": clip(&request["description"], 300),
                 "location": clip(&request["location"], 200),
                 "created_at": request["created_at"],
                 "preferred_visit_at": request.get("preferred_visit_at").cloned().unwrap_or(Value::Null),
                 "quote_status": quote_status,
-                "booking_hold": hold.map(|row| json!({
-                    "state": "awaiting_deposit",
-                    "expires_at": row["expires_at"],
-                    "quote_version": row["quote_version"],
-                    "agreed_amount_minor": row["amount_minor"],
-                    "currency": row["currency"],
-                    "notice": "Worker is holding the slot; no payment, booking or confirmed appointment exists yet.",
-                })),
                 "quote": quote.map(|row| json!({
                     "quote_id": row["id"], "version": row["version"], "scope": clip(&row["scope"], 300),
                     "amount_minor": row["amount_minor"], "currency": row["currency"], "expires_at": row["expires_at"], "basis": row["basis"],
@@ -123,7 +115,18 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
                     "next_retry_at": row.get("next_retry_at").cloned().unwrap_or(Value::Null),
                     "retries_left": row["retries_left"], "last_outcome": row.get("last_outcome").cloned().unwrap_or(Value::Null),
                 })),
-            })
+            });
+            if let Some(row) = hold {
+                item["booking_hold"] = json!({
+                    "state": "awaiting_deposit",
+                    "expires_at": row["expires_at"],
+                    "quote_version": row["quote_version"],
+                    "agreed_amount_minor": row["amount_minor"],
+                    "currency": row["currency"],
+                    "notice": "Worker is holding the slot; no payment, booking or confirmed appointment exists yet.",
+                });
+            }
+            item
         })
         .collect();
     Ok(succeeded(
@@ -636,7 +639,8 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
         let Some(offer) = offers.iter().find(|row| row["invitation_id"] == args["invitation_id"]) else {
             return Ok(Err("offer_not_open"));
         };
-        if offer["quote_id"] != args["quote_id"] || offer["quote_version"] != args["quote_version"] {
+        if offer["quote_id"] != args["quote_id"] || offer["quote_version"] != args["quote_version"]
+            || (args["decision"] == "accept" && offer["basis"] == "booking_hold") {
             return Ok(Err("offer_not_open"));
         }
         let accept = args["decision"] == "accept";
@@ -645,7 +649,7 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
             "Lời mời hết hạn": vietnam_time(&text_of(&offer["expires_at"])), "Cơ sở báo giá": basis_label(&offer["basis"]),
         });
         if accept {
-            details["Sau khi xác nhận"] = json!("Công việc được giao cho bạn nếu chưa có thợ khác nhận trước.");
+            details["Sau khi xác nhận"] = json!("Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh.");
         }
         return Ok(Ok(Plan {
             summary: if accept { "Nhận việc" } else { "Từ chối lời mời" }.to_owned(),
