@@ -41,9 +41,9 @@ stack is started without an Edge worker, so the gateway answers 404 for
 `/functions/v1/kael` until a worker is registered, and again after `db:stop` and
 `db:start`; an unauthenticated POST answering 401 means a worker is registered.
 A worker already started with `npm run kael:serve` is adopted and left running.
-The supervisor restarts a worker that exits or stops answering at most three
-times and then fails the run with the last output instead of continuing against a
-dead worker. PR #94's
+When the worker stops answering the supervisor waits up to two minutes for the
+stack owner to wake it, restarts it at most three times if it stays unavailable and
+then fails the run with the last output instead of continuing against a dead worker. PR #94's
 real Edge test must report `provider_unavailable`, with no provider credentials.
 Do not target a hosted database or seed an unrelated stack. `db:stop` stops only
 this branch's owned stack when finished.

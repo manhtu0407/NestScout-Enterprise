@@ -75,10 +75,14 @@ migration-history parity.
 Enabled HTTP services are started eagerly (`--eager`) and do not idle-stop, which
 removes cold-wake Storage timeouts. A stack created earlier with on-demand services
 keeps them until `npm run db:stop` and `npm run db:start`. The Supabase CLI
-`functions serve` process ends with "Owner response unavailable" about 364 seconds
-after it starts, with or without eager services and after only a few hundred bytes
-of output; `db:mcp:test` therefore supervises the worker and restarts it at most
-three times.
+`functions serve` launcher process ends with "Owner response unavailable" about 364
+seconds after it starts, with or without eager services and after only a few hundred
+bytes of output. The stack owner keeps the registered `functions` member and wakes
+its container when the gateway receives a request, which takes several seconds, so
+a probe in that window sees an unreachable worker. A second launcher cannot start
+until `npm run db:stop` clears the registration, and removing the container does not
+clear it. `db:mcp:test` therefore waits for the owner to wake the worker and restarts
+it only when it stays unavailable.
 
 ```sh
 npm run db:reset

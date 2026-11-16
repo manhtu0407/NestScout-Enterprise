@@ -48,10 +48,10 @@ export async function startKaelEdge({
   const untilReady = async own => {
     const deadline = Date.now() + readyTimeoutMs;
     while (Date.now() < deadline) {
-      if (own.exited) throw new KaelEdgeError(`The Edge worker ended while starting (${JSON.stringify(own.exit ?? { error: own.failure?.message })}). ${tail.text().slice(-400)}`);
       if ((await probe()).state === 'ready') return;
       await pause(500);
     }
+    if (own.exited) throw new KaelEdgeError(`The Edge worker ended while starting (${JSON.stringify(own.exit ?? { error: own.failure?.message })}). ${tail.text().slice(-400)}`);
     throw new KaelEdgeError(`The Edge worker was not ready within ${readyTimeoutMs} ms.`);
   };
 
@@ -69,15 +69,37 @@ export async function startKaelEdge({
     log(`Kael Edge failed: ${error.message}`);
   };
 
+  const untilServing = async () => {
+    const deadline = Date.now() + readyTimeoutMs;
+    while (!stopping && Date.now() < deadline) {
+      if ((await probe()).state === 'ready') return true;
+      await pause(500);
+    }
+    return false;
+  };
+
   const supervise = async () => {
     let unhealthy = 0;
+    let launcherReported = false;
     while (!stopping && state.phase !== 'failed') {
       await pause(probeIntervalMs);
       if (stopping) return;
       const own = child;
-      const verdict = own.exited ? { state: 'exited' } : await probe();
+      if (own.exited && !launcherReported) {
+        launcherReported = true;
+        log(`Kael Edge launcher ended (${JSON.stringify(own.exit ?? { error: own.failure?.message })}); the stack owner keeps serving the registered worker on demand.`);
+      }
+      const verdict = await probe();
       unhealthy = verdict.state === 'ready' ? 0 : unhealthy + 1;
-      if (verdict.state !== 'exited' && unhealthy < unhealthyLimit) continue;
+      if (unhealthy < unhealthyLimit) continue;
+      if (stopping) return;
+      state.phase = 'recovering';
+      log(`Kael Edge unavailable (${verdict.state}); waiting up to ${readyTimeoutMs} ms for the owner to wake the worker`);
+      if (await untilServing()) {
+        state.phase = 'ready';
+        unhealthy = 0;
+        continue;
+      }
       if (stopping) return;
       if (state.restarts >= maxRestarts) {
         await discard(own);
@@ -112,7 +134,7 @@ export async function startKaelEdge({
     state: () => ({ ...state, failure: state.failure?.message ?? null }),
     assertHealthy() {
       if (state.phase === 'failed') throw state.failure;
-      if (state.phase !== 'ready' && state.phase !== 'restarting') throw new KaelEdgeError(`The Edge worker is ${state.phase}.`);
+      if (!['ready', 'recovering', 'restarting'].includes(state.phase)) throw new KaelEdgeError(`The Edge worker is ${state.phase}.`);
     },
     async stop() {
       stopping = true;

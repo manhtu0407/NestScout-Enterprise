@@ -227,7 +227,7 @@ export function localRuntime() {
     return true;
   };
   const kaelWorkerIds = current => run('docker', ['ps', '--all', '--filter', `label=com.supabase.stack=${current.id}`,
-    '--filter', 'label=com.supabase.service=functions', '--format', '{{.ID}}']).trim().split(/s+/).filter(Boolean);
+    '--filter', 'label=com.supabase.service=functions', '--format', '{{.ID}}']).trim().split(/\s+/).filter(Boolean);
   const spawnKael = (settings = {}) => {
     const current = verify();
     const active = run('docker', ['ps', '--filter', `label=com.supabase.stack=${current.id}`,
@@ -262,7 +262,7 @@ export function localRuntime() {
     child.on('error', reject);
     child.on('close', (code, signal) => {
       if (code === 0) return resolve();
-      const conflict = /Standalone Functions instance S+ is already active/.test(tail);
+      const conflict = /Standalone Functions instance \S+ is already active/.test(tail);
       reject(new Error(conflict
         ? 'A Kael Edge worker is already registered for this stack and is serving. An unauthenticated POST to /functions/v1/kael answering 401 means it is ready; stop the stack to replace it.'
         : `Kael Edge worker ended (code ${code}, signal ${signal}).`));

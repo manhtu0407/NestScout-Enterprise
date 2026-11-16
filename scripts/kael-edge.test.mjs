@@ -36,7 +36,7 @@ function harness(overrides = {}) {
 }
 
 async function settle(predicate) {
-  for (let attempt = 0; attempt < 2000 && !predicate(); attempt++) await new Promise(resolve => setImmediate(resolve));
+  for (let attempt = 0; attempt < 3000 && !predicate(); attempt++) await new Promise(resolve => setTimeout(resolve, 2));
   assert.ok(predicate(), 'condition was not reached');
 }
 
@@ -75,34 +75,62 @@ test('a worker that never becomes ready fails after the bounded wait', async () 
   await assert.rejects(startKaelEdge(options), /not ready within 30 ms/);
 });
 
-test('an unexpected exit restarts the worker and the replacement is awaited until ready', async () => {
+test('a launcher that ends while the stack still serves is not a failure and never restarts the worker', async () => {
   const { workers, options } = harness();
-  const edge = await startKaelEdge(options);
-  workers[0].emit('close', 137, null);
-  await settle(() => workers.length === 2 && edge.state().phase === 'ready');
-  assert.equal(edge.state().restarts, 1);
+  const logs = [];
+  const edge = await startKaelEdge({ ...options, log: message => logs.push(message) });
+  workers[0].emit('close', 1, null);
+  await settle(() => logs.some(message => /launcher ended/.test(message)));
+  assert.equal(workers.length, 1);
+  assert.equal(edge.state().restarts, 0);
+  assert.equal(edge.state().phase, 'ready');
   edge.assertHealthy();
   await edge.stop();
 });
 
-test('consecutive failed probes of a live worker restart it only after the unhealthy limit', async () => {
+test('probe failures shorter than the recovery wait are tolerated without restarting', async () => {
   const { workers, verdicts, options } = harness({ unhealthyLimit: 3 });
   const edge = await startKaelEdge(options);
   verdicts.push({ state: 'unreachable' }, { state: 'unreachable' }, { state: 'ready' });
   await settle(() => verdicts.length === 0);
-  assert.equal(workers.length, 1, 'two failures followed by a success do not restart');
-  verdicts.push({ state: 'unreachable' }, { state: 'unreachable' }, { state: 'unreachable' });
-  await settle(() => workers.length === 2);
+  assert.equal(workers.length, 1, 'two failures followed by a success do not recover or restart');
+  verdicts.push({ state: 'unreachable' }, { state: 'unreachable' }, { state: 'unreachable' }, { state: 'unreachable' }, { state: 'ready' });
+  await settle(() => verdicts.length === 0);
+  await settle(() => edge.state().phase === 'ready');
+  assert.equal(workers.length, 1, 'an owner wake inside the wait never restarts the worker');
+  assert.equal(edge.state().restarts, 0);
+  await edge.stop();
+});
+
+test('a worker that stays unavailable past the wait is restarted and the replacement awaited until ready', async () => {
+  let healthy = true;
+  const workers = [];
+  const { options } = harness({
+    probe: async () => ({ state: healthy ? 'ready' : 'unreachable' }), readyTimeoutMs: 30, unhealthyLimit: 2,
+    pause: () => new Promise(resolve => setTimeout(resolve, 2)),
+    spawnWorker: () => { const worker = fakeWorker(); workers.push(worker); healthy = true; return worker; },
+  });
+  const edge = await startKaelEdge(options);
+  healthy = false;
+  await settle(() => workers.length === 2 && edge.state().phase === 'ready');
+  assert.equal(edge.state().restarts, 1);
   assert.equal(workers[0].killed, true);
+  edge.assertHealthy();
   await edge.stop();
 });
 
 test('restarts are bounded and the terminal failure propagates to callers', async () => {
-  const { workers, options } = harness({ maxRestarts: 2 });
+  let healthy = true;
+  const workers = [];
+  const { options } = harness({
+    maxRestarts: 2, probe: async () => ({ state: healthy ? 'ready' : 'unreachable' }), readyTimeoutMs: 30, unhealthyLimit: 2,
+    pause: () => new Promise(resolve => setTimeout(resolve, 2)),
+    spawnWorker: () => { const worker = fakeWorker(); workers.push(worker); healthy = true; return worker; },
+  });
   const edge = await startKaelEdge(options);
   for (let round = 1; round <= 3; round++) {
-    await settle(() => workers.length === round && (edge.state().phase === 'ready' || round === 3));
-    workers[round - 1].emit('close', 1, null);
+    await settle(() => workers.length === round && edge.state().phase === 'ready');
+    healthy = false;
   }
   await settle(() => edge.state().phase === 'failed');
   assert.equal(workers.length, 3);
