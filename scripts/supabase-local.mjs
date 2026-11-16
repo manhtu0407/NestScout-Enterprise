@@ -271,12 +271,31 @@ export function localRuntime() {
   return { cli, status, verify, branch, stop, serveKael, spawnKael, removeKaelWorker };
 }
 
+function interruptedLockHolder(lock) {
+  let pid;
+  try { pid = JSON.parse(readFileSync(lock, 'utf8')).pid; } catch { return null; }
+  if (!Number.isInteger(pid)) return null;
+  try {
+    process.kill(pid, 0);
+    return null;
+  } catch (error) {
+    return error.code === 'ESRCH' ? pid : null;
+  }
+}
+
 export async function withLocalLock(operation, directory = root) {
   const cache = path.join(directory, '.cache');
   mkdirSync(cache, { recursive: true });
   const lock = path.join(cache, 'supabase-local.lock');
   const lease = randomUUID();
-  const descriptor = openSync(lock, 'wx', 0o600);
+  let descriptor;
+  try {
+    descriptor = openSync(lock, 'wx', 0o600);
+  } catch (error) {
+    const interrupted = error.code === 'EEXIST' ? interruptedLockHolder(lock) : null;
+    requireLocal(interrupted === null, `EEXIST: the local operation that held .cache/supabase-local.lock (process ${interrupted}) was interrupted. After confirming that no other local process uses this stack, remove that file.`);
+    throw error;
+  }
   try {
     writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), lease }));
   } finally { closeSync(descriptor); }

@@ -180,7 +180,11 @@ test('lock remains held across asynchronous MCP calls and releases after failure
       `import { withLocalLock } from ${JSON.stringify(module)}; await withLocalLock(() => process.exit(0), ${JSON.stringify(directory)});`]);
     assert.equal(child.status, 0);
     assert.ok(existsSync(lock));
-    await assert.rejects(withLocalLock(() => {}, directory), /EEXIST/);
+    await assert.rejects(withLocalLock(() => {}, directory), /EEXIST.*was interrupted.*remove that file/);
+    assert.equal(JSON.parse(readFileSync(lock)).pid > 0, true, 'an interrupted lock is reported, never removed or taken over automatically');
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, lease: 'live' }));
+    await assert.rejects(withLocalLock(() => {}, directory), error => error.code === 'EEXIST');
+    assert.equal(JSON.parse(readFileSync(lock)).lease, 'live');
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 

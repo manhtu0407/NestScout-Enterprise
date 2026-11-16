@@ -83,6 +83,11 @@ a probe in that window sees an unreachable worker. A second launcher cannot star
 until `npm run db:stop` clears the registration, and removing the container does not
 clear it. `db:mcp:test` therefore waits for the owner to wake the worker and restarts
 it only when it stays unavailable.
+A local command killed mid-run leaves `.cache/supabase-local.lock` behind. The next
+command reports which process was interrupted and refuses to continue; after confirming
+that no other local process uses the stack, remove that file. Fixture rows left by the
+interrupted run do not affect `db:test`, whose assertions count only their own rows,
+and the audit tables they touch are never cleaned by the tests.
 
 ```sh
 npm run db:reset
