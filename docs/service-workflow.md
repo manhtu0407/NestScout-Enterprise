@@ -38,9 +38,12 @@ The off-by-default reservation slice records Worker holds and non-payable deposi
 intents. An existing hold key remains bound to its original invitation and quote
 when V3 is disabled; a released or expired key cannot be reused to create a legacy
 job. A request with hold history cannot fall back to legacy assignment, including
-after expiry or release. Until an authorized recovery or no-deposit policy exists,
-the Customer must create a new request to start a separate legacy flow. This guard
-does not implement payment confirmation, a refund, or a booking conversion.
+after expiry or release. Recovery is explicit: an expired or released hold leaves
+the quote and the open invitations intact, so the same Customer request can be held
+again by the same Worker or by another invited Worker without re-entering any Customer
+data, and `dispatch_request` can re-invite a Worker whose earlier invitation was only
+superseded. The legacy assignment path stays closed after hold history. No no-deposit
+policy exists or is invented.
 
 The database remains the sole source of business truth. Kael may propose a permitted command, but a model reply, client-supplied status or form submission must not set money to paid, make a hold permanent, override safety or adjudicate a dispute. Hold confirmation, payment evidence and refund execution each require actor/resource checks, locks, version guards, unique operation keys and reconciliation on ambiguous outcomes. Concurrent Worker accepts cannot establish two valid holds; concurrently approved refunds cannot exceed funds verified as collected.
 
@@ -55,8 +58,10 @@ The database contract below is implemented and exercised by pgTAP and by real mu
 | Booking confirmation | Applied deposit evidence plus a live hold and consent confirms the booking in one transaction; a confirmation failure keeps the evidence and records the error | A lapsed hold on arrival is expired in the same transaction and the money enters the refund path |
 | Refund accounting | Refunds follow requested, approved, processing, then succeeded, failed or unknown; the total never exceeds collected funds; final results are idempotent and a contradiction is refused | The sender must use the refund id as the provider idempotency key, because beginning a refund is not an exclusive claim |
 | Expiry | `sweep_expired_booking_holds` is scheduled with `pg_cron`; hold end or unwind closes the deposit and queues the refund | The schedule has not run on a hosted project |
-| Settlement | Completing a job opens one settlement that credits the confirmed deposit, requires verified balance evidence, queues excess for refund and closes only on verified funds | Worker payout stays disabled; a job without a confirmed deposit opens no settlement |
-| Cases | `operator_resolve_service_case` resolves a dispute or an aftercare case once, with a note and key, and notifies the participants; `my_service_cases` shows case status | Operator authority is the beta operator grant, not an approved policy |
+| Settlement | Completing a job opens one settlement that credits the confirmed deposit, requires verified balance evidence, queues excess for refund and closes only on verified funds; an accepted dispute adjustment lowers the agreed price before the settlement opens | A job without a confirmed deposit opens no settlement |
+| Worker payout | `operator_payable_settlements` lists closed settlements that have no live payout together with the hold, open-case and policy facts an operator needs; `operator_request_worker_payout`, `approve_worker_payout`, `begin_worker_payout` and `record_worker_payout_outcome` follow requested, approved, processing, then succeeded, failed or unknown; gross is the agreed price less refunds granted after closure, the fee comes only from an approved `worker_payout_policy`, and one live payout exists per settlement | Disabled until the finance and payout policies record an owner approval; a hold window, a closed settlement and no open case are required; success needs provider evidence; no provider adapter exists |
+| Cases | `operator_resolve_service_case` resolves a dispute or an aftercare case once, with a note and key, and notifies the participants; an accepted dispute may lower the price and a warranty case may queue a refund request; `operator_claim_service_case`, `operator_release_service_case` and `operator_escalate_service_case` give each case one holder with a lease and a senior-only escalation; every step is written to an append-only audit read through `operator_case_audit` | Money-affecting resolutions need an enabled `operator_finance_policy` (disabled by default, with an owner approval reference, an optional refund ceiling and a second approver for refunds and payouts); operator authority is still the beta operator grant with a standard or senior tier |
+| Recovery and agreed changes | `apply_agreed_reschedule`, an agreed cancellation through `release_job`, and `operator_clear_safety_stop` / `operator_terminate_safety_stop` implement B05, B06 and B12 | An agreed cancellation queues the full verified deposit for refund and invents no fee |
 | Read models | `customer_booking_status`, `worker_booking_status`, `customer_settlement_status` and `worker_settlement_status` expose the phase and verified amounts; `payable` is always false | A QR code is never generated |
 
 Kael, the app and the operator surfaces may describe a booking, deposit, refund or settlement only from these read models. The phase `confirmed` is the only statement that a booking exists, and a refund counts only for the succeeded amount. Kael reconciles a Worker acceptance through `accept_or_hold_outcome` keyed by the approval, so an acceptance that produced a hold and no job is recognized as done without claiming an assignment.
@@ -94,14 +99,14 @@ disabled until their policies and providers are approved.
 | B03 | WORKER_DECLINED | Rematching requires approved dispatch policy |
 | B04 | MATCHING_UNAVAILABLE | No fabricated availability |
 | B5 | DEPOSIT_PAYMENT_FAILED | Failure is not settlement |
-| B05 | WORKER_DELAYED | ETA is an estimate; no invented penalty |
-| B06 | CUSTOMER_NO_SHOW | Evidence and policy precede any fee or cancellation |
+| B05 | WORKER_DELAYED | ETA is an estimate; no invented penalty; delay report, agreed reschedule or agreed cancellation, no-show reassignment |
+| B06 | CUSTOMER_NO_SHOW | Evidence and policy precede any fee or cancellation; absence blocks start until an agreed reschedule resolves it |
 | B11 | SCOPE_CHANGE_REQUESTED | Exact revised scope and cost require owner consent |
-| B12 | WORK_UNSAFE_TO_CONTINUE | Safe pause dominates forward progress |
+| B12 | WORK_UNSAFE_TO_CONTINUE | Safe pause dominates forward progress; only an operator clears or terminates it |
 | B13 | ACCEPTANCE_REJECTED | Preserve evidence and allow correction or dispute |
-| B14 | ACCEPTANCE_DISPUTED | Preserve evidence; resolution requires authorized human policy |
+| B14 | ACCEPTANCE_DISPUTED | Preserve evidence; resolution requires an authorized operator holding the case; price adjustment needs the finance policy |
 | B15 | BALANCE_PAYMENT_FAILED | Work completion does not imply settlement |
-| B16 | AFTERCARE_CLAIM_OPENED | Linked case does not rewrite original history |
+| B16 | AFTERCARE_CLAIM_OPENED | Linked case does not rewrite original history; a refund is only a request until provider evidence |
 
 The image uses both B5 and B05 for different branches; neither raw label is a
 safe unique machine identifier. Its 2.1 customer confirmation, 2.2 worker
@@ -437,12 +442,13 @@ A pause carries its category, the stage it interrupted and the job version it
 was made from. An ordinary interruption can be resumed only when the Worker
 asks and the owner then agrees to the exact job version produced by that
 request, so a scope decision, a second pause or a revocation in between makes
-the agreement stale. A safety stop never resumes in this local foundation: no
-clearance authority, operator role or override exists, and the database refuses
-to record a resume for it. A disputed job accepts no further command, and a
+the agreement stale. A safety stop never resumes on the Worker's word alone: an authorized
+operator must first record a clearance with a note, after which the Worker may
+ask to resume and the Customer must still agree; an operator can instead terminate
+the job, which archives it and queues the verified deposit for refund without
+inviting anyone automatically. A disputed job accepts no further command, and a
 no-answer report blocks the start of work, whatever pause cycle precedes it.
-Neither case applies a fee, refund, penalty or payout; both screens say that a
-manual process outside the application is required.
+A customer-absent report blocks the start of work until the visit is rescheduled by agreement, which resolves the report and returns the job to `assigned`; a Worker no-show is recovered by the Customer's reassignment. Neither case applies a fee, refund, penalty or payout.
 
 The Worker correction note comes from `worker_corrections()`, which returns at
 most one row for each job of the caller: the newest submission, chosen by the
@@ -623,7 +629,15 @@ status tool is unavailable.
 The operator queue and candidate lists are read-only calls, so they check the operator
 without taking a lock and work inside PostgREST's read-only transactions; the issue and
 invite commands keep the locking check. Quotes and invitations are created only by the fixture operator commands above,
-for local and test use. There is no operator screen, no pricing model and no
+for local and test use. The operator screens cover the escalation queue, the
+dispute and aftercare case desk (claim, release, escalate, resolve and the audit
+trail) and the finance desk (refund approval, Worker payout request and approval,
+reconciliation exceptions); each shows only what the backend returns, asks for a
+slide confirmation before any consequential step, reuses its idempotency key
+after an uncertain failure and never reports money as moved before provider
+evidence exists. The Customer sees the status and outcome of a dispute or
+aftercare case and the Worker sees each settlement with its payout status, both
+read from backend views. There is no pricing model and no
 automatic dispatch; a commercial pricing or dispatch policy is still an owner
 decision. The database raises SQLSTATE `40001` for a stale version or an
 already-assigned request, and in-database callers rely on it. PostgREST would turn
