@@ -151,9 +151,10 @@ export async function ensureKaelEdge({ runtime, origin, publicKey, probe = () =>
     log('Using the Kael Edge worker already serving this stack.');
     return { adopted: true, state: () => ({ phase: 'adopted', restarts: 0, failure: null }), assertHealthy() {}, async stop() {} };
   }
+  const preexisting = runtime.listKaelWorkers();
   const edge = await startKaelEdge({
     spawnWorker: () => runtime.spawnKael(),
-    removeWorker: async () => { runtime.removeKaelWorker(); },
+    removeWorker: async () => { runtime.removeKaelWorker(preexisting); },
     probe, log, ...options,
   });
   return { adopted: false, ...edge };

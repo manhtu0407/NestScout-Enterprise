@@ -35,6 +35,19 @@ $checks$;
 select is_empty($$select * from pg_temp.security_findings()$$,
   'Actual local public catalog satisfies the reviewed metadata invariants; not hosted or business authorization coverage');
 
+select diag(format('Unexpected committed object: check=%s object=%s kind=%s owner=%s catalog_xmin=%s age_in_transactions=%s own_xid=%s',
+  f.check_name, f.object_name, coalesce(c.relkind::text, 'function'), coalesce(pg_get_userbyid(c.relowner), pg_get_userbyid(p.proowner)),
+  coalesce(c.xmin::text, p.xmin::text), coalesce(age(c.xmin), age(p.xmin)), txid_current()))
+from pg_temp.security_findings() f
+left join pg_class c on c.relnamespace = 'public'::regnamespace and c.relname = f.object_name and f.check_name in ('rls', 'view_security', 'non_rls_relation')
+left join pg_proc p on p.pronamespace = 'public'::regnamespace and p.proname = f.object_name and f.check_name in ('hook_execute', 'rpc_execute', 'search_path');
+
+select diag(format('Concurrent session at the time of the failure: pid=%s application=%s state=%s transaction_started=%s wait=%s/%s query=%s',
+  a.pid, a.application_name, a.state, a.xact_start, a.wait_event_type, a.wait_event, left(regexp_replace(a.query, 's+', ' ', 'g'), 120)))
+from pg_stat_activity a
+where a.datname = current_database() and a.pid <> pg_backend_pid() and a.backend_type = 'client backend'
+  and exists (select 1 from pg_temp.security_findings());
+
 create table public.__audit_table (id integer);
 select results_eq($$select check_name from pg_temp.security_findings() where object_name = '__audit_table'$$,
   array['rls'], 'Detect a real table without RLS');

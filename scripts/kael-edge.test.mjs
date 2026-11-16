@@ -167,3 +167,22 @@ test('a child writing far beyond the former 16 MiB buffer keeps running and is d
   assert.ok(bytes >= 80 * 1024 * 1024);
   assert.ok(tail.text().length <= 4096);
 });
+
+test('a failed start removes only the workers that did not exist before the supervisor spawned its own', async () => {
+  const removals = [];
+  const runtime = {
+    listKaelWorkers: () => ['stale000000a'],
+    spawnKael: () => {
+      const worker = fakeWorker();
+      queueMicrotask(() => worker.emit('close', 1, null));
+      return worker;
+    },
+    removeKaelWorker: keep => { removals.push(keep); },
+  };
+  await assert.rejects(
+    ensureKaelEdge({ runtime, origin: 'http://x', publicKey: 'k', probe: async () => ({ state: 'unregistered' }), readyTimeoutMs: 20, pause: () => new Promise(resolve => setTimeout(resolve, 5)) }),
+    KaelEdgeError,
+  );
+  assert.ok(removals.length > 0);
+  for (const keep of removals) assert.deepEqual(keep, ['stale000000a']);
+});

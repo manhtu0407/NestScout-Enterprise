@@ -84,10 +84,18 @@ until `npm run db:stop` clears the registration, and removing the container does
 clear it. `db:mcp:test` therefore waits for the owner to wake the worker and restarts
 it only when it stays unavailable.
 A local command killed mid-run leaves `.cache/supabase-local.lock` behind. The next
-command reports which process was interrupted and refuses to continue; after confirming
-that no other local process uses the stack, remove that file. Fixture rows left by the
-interrupted run do not affect `db:test`, whose assertions count only their own rows,
-and the audit tables they touch are never cleaned by the tests.
+command reports the process id, start time and command line of the interrupted
+operation and refuses to continue; it never takes the lock over. Recovery is manual:
+run `npm run db:lock`, which only reads the file and prints `free`, `held`,
+`interrupted` or `unreadable` (exit code 0 only for `free`). `held` means the
+recorded process still runs, so wait for it; a recycled process id also reads as
+`held`, which fails closed. Only for `interrupted`, and after confirming that no
+other local process uses the stack, remove that file and rerun the command. An
+`unreadable` record is never described as interrupted and needs the same inspection.
+Fixture rows left by the interrupted run do not affect `db:test`, whose assertions
+count only their own rows, and the audit tables they touch are never cleaned by the
+tests. The supervisor removes only the Edge worker containers that did not exist
+before it started its own launcher.
 
 ```sh
 npm run db:reset

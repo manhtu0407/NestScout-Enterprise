@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'smol-toml';
-import { validateLocalConfig, scopedLocalPilotEnvironment, validateContainer, liveContainers, settleRunning, validateLocalStatus, validateDockerEndpoint, redactDiagnostic, withLocalLock, validateLocalFiles, localEnvironment, safeDiagnostic, safeEndpoints, isMissingStack, databaseTestDiagnostic } from './supabase-local.mjs';
+import { validateLocalConfig, scopedLocalPilotEnvironment, validateContainer, liveContainers, settleRunning, validateLocalStatus, validateDockerEndpoint, redactDiagnostic, withLocalLock, validateLocalFiles, localLockStatus, localEnvironment, safeDiagnostic, safeEndpoints, isMissingStack, databaseTestDiagnostic } from './supabase-local.mjs';
 import { localTools, safeToolResult } from './supabase-mcp.mjs';
 
 const config = parse(readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8'));
@@ -180,11 +180,24 @@ test('lock remains held across asynchronous MCP calls and releases after failure
       `import { withLocalLock } from ${JSON.stringify(module)}; await withLocalLock(() => process.exit(0), ${JSON.stringify(directory)});`]);
     assert.equal(child.status, 0);
     assert.ok(existsSync(lock));
-    await assert.rejects(withLocalLock(() => {}, directory), /EEXIST.*was interrupted.*remove that file/);
+    await assert.rejects(withLocalLock(() => {}, directory), /EEXIST.*process \d+, started \d{4}-.*running node.*was interrupted.*db:lock.*remove that file/);
     assert.equal(JSON.parse(readFileSync(lock)).pid > 0, true, 'an interrupted lock is reported, never removed or taken over automatically');
+    const interrupted = localLockStatus(directory);
+    assert.equal(interrupted.state, 'interrupted');
+    assert.equal(interrupted.pid, JSON.parse(readFileSync(lock)).pid);
+    assert.match(interrupted.startedAt, /^\d{4}-\d{2}-\d{2}T/);
+    assert.match(interrupted.command, /^\S+/);
     writeFileSync(lock, JSON.stringify({ pid: process.pid, lease: 'live' }));
     await assert.rejects(withLocalLock(() => {}, directory), error => error.code === 'EEXIST');
     assert.equal(JSON.parse(readFileSync(lock)).lease, 'live');
+    assert.deepEqual(localLockStatus(directory), { state: 'held', pid: process.pid, startedAt: null, command: null }, 'a live holder is reported as held');
+    writeFileSync(lock, 'not json');
+    assert.deepEqual(localLockStatus(directory), { state: 'unreadable', reason: 'invalid JSON' });
+    writeFileSync(lock, JSON.stringify({ lease: 'no pid' }));
+    assert.deepEqual(localLockStatus(directory), { state: 'unreadable', reason: 'no process id' });
+    await assert.rejects(withLocalLock(() => {}, directory), error => error.code === 'EEXIST' && !/was interrupted/.test(error.message), 'an unreadable lock is never described as interrupted');
+    unlinkSync(lock);
+    assert.deepEqual(localLockStatus(directory), { state: 'free' });
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 

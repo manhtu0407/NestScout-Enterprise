@@ -243,9 +243,10 @@ export function localRuntime() {
       cwd: root, env: { ...environment, ...scoped }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
     });
   };
-  const removeKaelWorker = () => {
+  const listKaelWorkers = () => kaelWorkerIds(verify());
+  const removeKaelWorker = (keep = []) => {
     const current = verify();
-    const ids = kaelWorkerIds(current);
+    const ids = kaelWorkerIds(current).filter(id => !keep.includes(id));
     if (ids.length) run('docker', ['rm', '--force', ...ids]);
     return ids.length;
   };
@@ -268,19 +269,30 @@ export function localRuntime() {
         : `Kael Edge worker ended (code ${code}, signal ${signal}).`));
     });
   });
-  return { cli, status, verify, branch, stop, serveKael, spawnKael, removeKaelWorker };
+  return { cli, status, verify, branch, stop, serveKael, spawnKael, listKaelWorkers, removeKaelWorker };
 }
 
-function interruptedLockHolder(lock) {
-  let pid;
-  try { pid = JSON.parse(readFileSync(lock, 'utf8')).pid; } catch { return null; }
-  if (!Number.isInteger(pid)) return null;
+export function localLockStatus(directory = root) {
+  let text;
   try {
-    process.kill(pid, 0);
-    return null;
+    text = readFileSync(path.join(directory, '.cache', 'supabase-local.lock'), 'utf8');
   } catch (error) {
-    return error.code === 'ESRCH' ? pid : null;
+    return error.code === 'ENOENT' ? { state: 'free' } : { state: 'unreadable', reason: error.code };
   }
+  let record;
+  try { record = JSON.parse(text); } catch { return { state: 'unreadable', reason: 'invalid JSON' }; }
+  if (!Number.isInteger(record?.pid)) return { state: 'unreadable', reason: 'no process id' };
+  let alive = true;
+  try {
+    process.kill(record.pid, 0);
+  } catch (error) {
+    alive = error.code !== 'ESRCH';
+  }
+  return { state: alive ? 'held' : 'interrupted', pid: record.pid, startedAt: record.startedAt ?? null, command: record.command ?? null };
+}
+
+function lockHolderLabel(status) {
+  return [`process ${status.pid}`, status.startedAt && `started ${status.startedAt}`, status.command && `running ${status.command}`].filter(Boolean).join(', ');
 }
 
 export async function withLocalLock(operation, directory = root) {
@@ -292,12 +304,12 @@ export async function withLocalLock(operation, directory = root) {
   try {
     descriptor = openSync(lock, 'wx', 0o600);
   } catch (error) {
-    const interrupted = error.code === 'EEXIST' ? interruptedLockHolder(lock) : null;
-    requireLocal(interrupted === null, `EEXIST: the local operation that held .cache/supabase-local.lock (process ${interrupted}) was interrupted. After confirming that no other local process uses this stack, remove that file.`);
+    const holder = error.code === 'EEXIST' ? localLockStatus(directory) : null;
+    requireLocal(holder?.state !== 'interrupted', `EEXIST: the local operation that held .cache/supabase-local.lock (${lockHolderLabel(holder)}) was interrupted. Run npm run db:lock, confirm that no other local process uses this stack, then remove that file.`);
     throw error;
   }
   try {
-    writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), lease }));
+    writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), command: `${path.basename(process.argv[1] ?? 'node')} ${process.argv.slice(2).join(' ')}`.trim().slice(0, 120), lease }));
   } finally { closeSync(descriptor); }
   try { return await operation(); } finally {
     requireLocal(JSON.parse(readFileSync(lock, 'utf8')).lease === lease, 'Local lock ownership changed; inspect active processes before cleanup.');
@@ -306,8 +318,14 @@ export async function withLocalLock(operation, directory = root) {
 }
 
 async function main(action) {
-  const actions = ['start', 'status', 'reset', 'test', 'types', 'check-types', 'lint', 'drift', 'history', 'stop', 'serve-kael'];
+  const actions = ['start', 'status', 'reset', 'test', 'types', 'check-types', 'lint', 'drift', 'history', 'stop', 'serve-kael', 'lock-status'];
   requireLocal(actions.includes(action), `Use one of: ${actions.join(', ')}`);
+  if (action === 'lock-status') {
+    const holder = localLockStatus();
+    console.log(JSON.stringify(holder));
+    process.exitCode = holder.state === 'free' ? 0 : 1;
+    return;
+  }
   const runtime = localRuntime();
   if (action === 'serve-kael') {
     await runtime.serveKael({}, () => console.log('Starting offline Kael Edge. Live provider secrets are available only to hosted Supabase Edge.'));
