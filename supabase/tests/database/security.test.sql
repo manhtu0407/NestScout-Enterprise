@@ -43,7 +43,7 @@ left join pg_class c on c.relnamespace = 'public'::regnamespace and c.relname = 
 left join pg_proc p on p.pronamespace = 'public'::regnamespace and p.proname = f.object_name and f.check_name in ('hook_execute', 'rpc_execute', 'search_path');
 
 select diag(format('Concurrent session at the time of the failure: pid=%s application=%s state=%s transaction_started=%s wait=%s/%s query=%s',
-  a.pid, a.application_name, a.state, a.xact_start, a.wait_event_type, a.wait_event, left(regexp_replace(a.query, 's+', ' ', 'g'), 120)))
+  a.pid, a.application_name, a.state, a.xact_start, a.wait_event_type, a.wait_event, left(regexp_replace(a.query, '\s+', ' ', 'g'), 120)))
 from pg_stat_activity a
 where a.datname = current_database() and a.pid <> pg_backend_pid() and a.backend_type = 'client backend'
   and exists (select 1 from pg_temp.security_findings());
