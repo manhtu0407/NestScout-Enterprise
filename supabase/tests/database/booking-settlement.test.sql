@@ -18,6 +18,7 @@ insert into public.worker_public_profiles (worker_id, display_name, trade, area,
   ('97000000-0000-4000-8000-000000000003', 'Worker Two', 'Electrical', 'Quận 1', 3, 'Electrical work', array['Electrical'], array['electric'], true);
 insert into nestscout_private.operator_grants (user_id, basis, reference, expires_at) values
   ('97000000-0000-4000-8000-000000000005', 'beta_program', 'finance-fixture', now() + interval '30 days');
+update nestscout_private.operator_finance_policy set enabled = true, require_second_approver = false, approved_by = 'fixture', approved_reference = 'fixture-finance-policy';
 
 insert into public.service_requests (id, owner_id, submission_key, description, location, service_id)
   select ('97100000-0000-4000-8000-00000000000' || n)::uuid, '97000000-0000-4000-8000-000000000001',
