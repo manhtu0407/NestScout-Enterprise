@@ -188,3 +188,19 @@ test('the queue refreshes by itself so a lapsed review becomes available for tak
     jest.useRealTimers();
   }
 });
+
+test('the queue offers the case and finance desks only when navigation is provided', async () => {
+  await render(screenFor([]));
+  expect(screen.queryByLabelText(/Tài chính/)).toBeNull();
+});
+
+test.each([
+  ['Hồ sơ khiếu nại và bảo hành', 'operator-cases'],
+  ['Tài chính', 'operator-finance'],
+])('opening %s navigates to its desk', async (label, desk) => {
+  const onOpenDesk = jest.fn();
+  await render(<OperatorEscalationsScreen cases={[]} loaded failure={null} now={now} onBack={() => undefined} onRefresh={jest.fn()}
+    onReview={jest.fn()} onResolve={jest.fn()} onOpenDesk={onOpenDesk} />);
+  await fireEvent.press(screen.getByLabelText(new RegExp(label)));
+  expect(onOpenDesk).toHaveBeenCalledWith(desk);
+});

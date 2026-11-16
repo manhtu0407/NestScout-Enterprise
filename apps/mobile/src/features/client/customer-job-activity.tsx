@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { TextInput } from 'react-native';
 
-import { ActionButton, BodyText, DraftRecovery, ErrorText, consentResume, decideScope, decideSubmission, failureMessage, isDefinitiveFailure, openAftercare, useDraftRecovery, type CustomerJob, type JobPause, type JobReport, type ScopeChange, type Submission, type SupportCase } from '@/features/shared';
+import { ActionButton, BodyText, DraftRecovery, ErrorText, consentResume, decideScope, decideSubmission, failureMessage, isDefinitiveFailure, openAftercare, useDraftRecovery, type CaseOutcome, type CustomerJob, type JobPause, type JobReport, type ScopeChange, type Submission, type SupportCase } from '@/features/shared';
 import { deviceStorage } from '@/lib/device-storage';
 
 type PendingCase = { key: string; reason: string };
@@ -22,6 +22,13 @@ export function CustomerJobActivity(props: Props) {
   const storageKey = `nestscout.aftercare.${props.userId}.${props.job.id}`;
   return <CustomerJobDraft key={storageKey} storageKey={storageKey} {...props} />;
 }
+
+const caseOutcomeCopy: Record<CaseOutcome, string> = {
+  accepted: 'Support reviewed the dispute and recorded the work as complete.',
+  revision_requested: 'Support reviewed the dispute and asked the Worker to revise the work.',
+  resolved: 'Support recorded the warranty request as handled.',
+  declined: 'Support did not accept the warranty request.',
+};
 
 function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes = [], reports = [], pause, onRefresh }: Props & { storageKey: string }) {
   const [reason, setReason] = useState('');
@@ -144,9 +151,16 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
       {submissions.map((submission) => (
         <BodyText key={submission.id}>{`Work evidence: ${submission.evidence}; decision: ${submission.decision}`}</BodyText>
       ))}
-      {cases.map((item) => <BodyText key={item.id}>{`Support case (${item.kind}): ${item.reason}`}</BodyText>)}
-      {submissions.some((submission) => submission.decision === 'disputed') || cases.some((item) => item.kind === 'dispute')
-        ? <BodyText>This job is under dispute. No automatic refund, fee or resolution applies; a manual review outside this app is required.</BodyText> : null}
+      {cases.map((item) => (
+        <Fragment key={item.id}>
+          <BodyText>{`Support case (${item.kind}): ${item.reason}`}</BodyText>
+          {item.status === 'resolved' && item.outcome
+            ? <BodyText>{`${caseOutcomeCopy[item.outcome]} A refund appears in your payment status only after the payment provider confirms it.`}</BodyText>
+            : item.status === 'open' ? <BodyText>A support operator has not resolved this case yet.</BodyText> : null}
+        </Fragment>
+      ))}
+      {submissions.some((submission) => submission.decision === 'disputed' && !cases.some((item) => item.kind === 'dispute')) || cases.some((item) => item.kind === 'dispute' && item.status !== 'resolved')
+        ? <BodyText>This job is under dispute. A support operator reviews it; no refund, fee or price change applies until a resolution is recorded.</BodyText> : null}
       {reports.some((report) => report.kind === 'customer_absent')
         ? <BodyText>A no-answer report was filed. No fee or cancellation was applied; work cannot start until a manual recovery process outside this app is available.</BodyText> : null}
       {job.stage === 'paused' ? (

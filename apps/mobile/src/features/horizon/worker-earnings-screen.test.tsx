@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import type { WorkerSettlement } from '@/features/shared';
+
 import { sampleEarningRecords, toEarningsView } from './worker-earnings';
 import { WorkerEarningsScreen } from './worker-earnings-screen';
 
@@ -42,4 +44,38 @@ test('back is forwarded', async () => {
   await render(<WorkerEarningsScreen initialMode="overview" earnings={emptyView} payout={null} performPayout={noPayout} onBack={onBack} />);
   await fireEvent.press(screen.getByLabelText('Quay về'));
   expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+const settlementOf = (overrides: Partial<WorkerSettlement> = {}): WorkerSettlement => ({
+  jobId: 'job-1', requestId: 'request-1', status: 'closed', agreedMinor: 900000, currency: 'VND', customerSettled: true, payoutEnabled: false,
+  createdAt: '2026-11-10T08:00:00.000Z', closedAt: '2026-11-11T08:00:00.000Z', payout: null, ...overrides,
+});
+
+test('the payout view lists settlements and says that payouts are not open while the policy is off', async () => {
+  await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf()] }} performPayout={noPayout} onBack={jest.fn()} />);
+  expect(screen.getByText('Quyết toán các việc đã làm')).toBeTruthy();
+  expect(screen.getByText('Khách đã thanh toán đủ. Chi trả cho thợ chưa được NestScout bật nên chưa có tiền chuyển.')).toBeTruthy();
+  expect(screen.getByText('Chưa mở')).toBeTruthy();
+  expect(screen.getByText('Chưa duyệt')).toBeTruthy();
+  expect(screen.getByLabelText('Rút về ngân hàng, chưa mở').props.accessibilityState).toMatchObject({ disabled: true });
+});
+
+test('the overview never shows the settlement list', async () => {
+  await render(<WorkerEarningsScreen initialMode="overview" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf()] }} performPayout={noPayout} onBack={jest.fn()} />);
+  expect(screen.queryByText('Quyết toán các việc đã làm')).toBeNull();
+});
+
+test('an enabled policy marks the payout process approved without turning the balance into money', async () => {
+  await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf({ payoutEnabled: true })] }} performPayout={noPayout} onBack={jest.fn()} />);
+  expect(screen.getByText('Đã duyệt')).toBeTruthy();
+  expect(screen.getByLabelText('Số dư có thể rút 0 ₫')).toBeTruthy();
+});
+
+test.each([
+  ['loading', { status: 'loading' as const }, 'Đang tải'],
+  ['error', { status: 'error' as const }, 'Không tải được quyết toán'],
+  ['empty', { status: 'ready' as const, items: [] }, 'Chưa có việc nào được quyết toán'],
+])('the settlement section reports its %s state', async (_label, state, text) => {
+  await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={state} performPayout={noPayout} onBack={jest.fn()} />);
+  expect(screen.getByText(text)).toBeTruthy();
 });

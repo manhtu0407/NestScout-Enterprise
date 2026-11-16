@@ -13,6 +13,7 @@ import { workerJobStageForSidebarId } from './worker-jobs';
 import { WorkerJobsScreen } from './worker-jobs-screen';
 import { jobChangesApiFor } from './job-changes-api';
 import { toWorkerPayoutView } from './worker-payout';
+import { useWorkerSettlements } from './worker-settlements';
 import { workerJobPrompt } from './kael-handoff';
 import { workerProfileTabForSidebarId } from './worker-profile';
 import { WorkerProfileScreen } from './worker-profile-screen';
@@ -42,6 +43,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   const earnings = useMemo(() => toEarningsView(data.earnings, now), [data.earnings, now]);
   const payout = useMemo(() => toWorkerPayoutView(data.payout), [data.payout]);
   const loadQr = useCallback((path: string, version: string, signal: AbortSignal) => readPayoutQrSource(userId ?? '', path, version, signal), [userId]);
+  const settlements = useWorkerSettlements(userId, earningsMode === 'payout');
   const notices = id === 'worker-notifications';
   const notificationItems = useMemo(() => toWorkerNotificationItems(data.notifications, now), [data.notifications, now]);
   const title = notices ? 'Thông báo' : earningsMode === 'payout' ? 'Rút tiền' : earningsMode !== null ? 'Thu nhập' : profileTab === null ? 'Công việc' : 'Hồ sơ nghề';
@@ -68,7 +70,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   }
 
   if (notices) return <NotificationsScreen items={notificationItems} onBack={onBack} onMarkRead={worker.markRead} onOpenTarget={onNavigate} />;
-  if (earningsMode !== null) return <WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} earnings={earnings} payout={payout} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />;
+  if (earningsMode !== null) return <WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} earnings={earnings} payout={payout} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />;
   if (profileTab !== null) return <WorkerProfileScreen key={profileTab} initialTab={profileTab} profile={profile} fallbackName="" perform={worker.performProfile} onBack={onBack} />;
   if (stage === null) return null;
   return <WorkerJobsScreen key={stage} initialStage={stage} jobs={jobs} perform={worker.perform} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />;

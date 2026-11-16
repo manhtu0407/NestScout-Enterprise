@@ -116,10 +116,17 @@ type ScreenProps = {
   onRefresh: () => void;
   onReview: CardProps['onReview'];
   onResolve: CardProps['onResolve'];
+  onOpenDesk?: (desk: OperatorDesk) => void;
 };
 
-export function OperatorEscalationsScreen({ cases, loaded, failure, now, onBack, onRefresh, onReview, onResolve }: ScreenProps) {
+export type OperatorDesk = 'operator-cases' | 'operator-finance';
+
+export function OperatorEscalationsScreen({ cases, loaded, failure, now, onBack, onRefresh, onReview, onResolve, onOpenDesk }: ScreenProps) {
   return <SupportShell title="Xử lý sự cố" subtitle="Các báo cáo thợ đã đến nhưng chưa bắt đầu việc." onBack={onBack}>
+    {onOpenDesk !== undefined ? <SupportCard>
+      <SupportRow icon="help" title="Hồ sơ khiếu nại và bảo hành" detail="Nhận hồ sơ, ghi kết quả và xem nhật ký" onPress={() => onOpenDesk('operator-cases')} />
+      <SupportRow icon="wallet" title="Tài chính" detail="Duyệt hoàn tiền, chi trả cho thợ, đối soát" onPress={() => onOpenDesk('operator-finance')} />
+    </SupportCard> : null}
     {failure !== null ? <>
       <SupportEmpty icon="clock" title="Không mở được hàng đợi" body={failure} />
       <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={onRefresh} style={supportStyles.primary}>
@@ -146,7 +153,7 @@ function keyFor(keys: Keys, scope: string): string {
   return created;
 }
 
-export function OperatorEscalationsSection({ onBack }: { onBack: () => void }) {
+export function OperatorEscalationsSection({ onBack, onOpenDesk }: { onBack: () => void; onOpenDesk?: (desk: OperatorDesk) => void }) {
   const access = useAccess();
   const userId = access.identity === 'verified' ? access.userId : null;
   const [now, setNow] = useState(() => new Date());
@@ -203,7 +210,7 @@ export function OperatorEscalationsSection({ onBack }: { onBack: () => void }) {
       <SupportEmpty icon="user" title="Cần đăng nhập" body="Đăng nhập bằng tài khoản được cấp quyền xử lý sự cố để xem mục này." />
     </SupportShell>;
   }
-  return <OperatorEscalationsScreen cases={cases} loaded={loaded} failure={failure} now={now} onBack={onBack} onRefresh={reload} onReview={review} onResolve={resolve} />;
+  return <OperatorEscalationsScreen cases={cases} loaded={loaded} failure={failure} now={now} onBack={onBack} onRefresh={reload} onReview={review} onResolve={resolve} onOpenDesk={onOpenDesk} />;
 }
 
 const styles = StyleSheet.create({

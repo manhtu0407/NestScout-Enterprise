@@ -243,11 +243,24 @@ test.each([
   expect(screen.queryByText('Resume agreed. Refreshing the current state.')).toBeNull();
 });
 
-test('a dispute is shown as a manual process with no automatic outcome', async () => {
-  await render(<CustomerJobActivity userId="customer-a" job={submitted} submissions={[{ ...evidence, decision: 'disputed' }]} cases={[{ id: 'case', job_id: 'job', kind: 'dispute', reason: 'Still leaking' }]} onRefresh={() => undefined} />);
-  await screen.findByText('This job is under dispute. No automatic refund, fee or resolution applies; a manual review outside this app is required.');
+test('an open dispute waits for a support operator and applies no automatic outcome', async () => {
+  await render(<CustomerJobActivity userId="customer-a" job={submitted} submissions={[{ ...evidence, decision: 'disputed' }]} cases={[{ id: 'case', job_id: 'job', kind: 'dispute', reason: 'Still leaking', status: 'open', outcome: null }]} onRefresh={() => undefined} />);
+  await screen.findByText('This job is under dispute. A support operator reviews it; no refund, fee or price change applies until a resolution is recorded.');
+  await screen.findByText('A support operator has not resolved this case yet.');
   expect(screen.queryByRole('button', { name: 'Accept submitted work' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Open dispute' })).toBeNull();
+});
+
+test.each([
+  ['dispute', 'accepted', /recorded the work as complete\. A refund appears in your payment status only after the payment provider confirms it/],
+  ['dispute', 'revision_requested', /asked the Worker to revise the work/],
+  ['aftercare', 'resolved', /recorded the warranty request as handled/],
+  ['aftercare', 'declined', /did not accept the warranty request/],
+] as const)('a resolved %s case reports the recorded %s outcome and no pending dispute', async (kind, outcome, text) => {
+  await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'completed' }} submissions={[]} cases={[{ id: 'case', job_id: 'job', kind, reason: 'Still leaking', status: 'resolved', outcome }]} onRefresh={() => undefined} />);
+  await screen.findByText(text);
+  expect(screen.queryByText(/This job is under dispute/)).toBeNull();
+  expect(screen.queryByText('A support operator has not resolved this case yet.')).toBeNull();
 });
 
 test('a no-answer report is shown as a manual recovery with no fee', async () => {
