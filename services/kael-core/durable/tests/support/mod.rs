@@ -749,3 +749,114 @@ pub fn dispatch_script(action: fn(&Value) -> Step) -> Vec<Step> {
 }
 
 pub const DISPATCH_EFFECTS: [(&str, &str); 1] = [("KAEL_ENABLED_EFFECTS", "service_request_redispatch,service_request_cancel")];
+
+pub const AGREED_EFFECTS: [(&str, &str); 1] = [("KAEL_ENABLED_EFFECTS", "job_change_request,job_change_decision,scope_change_decision,service_dispute_open,service_aftercare_open")];
+
+pub struct SeededJob {
+    pub request_id: String,
+    pub job_id: String,
+}
+
+impl Stack {
+    fn service_insert(&self, table: &str, row: &Value) {
+        let reply = send(
+            &Request::new("POST", format!("{}/rest/v1/{table}", self.gateway))
+                .header("apikey", self.service.clone())
+                .header("authorization", format!("Bearer {}", self.service))
+                .timeout(Some(Duration::from_secs(10)))
+                .json(row),
+            None,
+        )
+        .expect("fixture transport");
+        assert!(reply.ok(), "fixture insert into {table} failed with HTTP {}", reply.status);
+    }
+
+    pub fn service_rows(&self, path: &str) -> Vec<Value> {
+        let reply = self.backend().user(&self.service, "GET", path, None, Duration::from_secs(10), None).expect("fixture read transport");
+        assert!(reply.ok(), "fixture read {path} failed with HTTP {}", reply.status);
+        reply.body.as_array().cloned().unwrap_or_default()
+    }
+
+    pub fn seed_job(&self, customer: &User, worker: &User, stage: &str, version: u32) -> SeededJob {
+        let (request_id, quote_id, invitation_id, job_id) = (random_uuid(), random_uuid(), random_uuid(), random_uuid());
+        let later = kael_durable::util::iso_from_ms((kael_durable::util::now_ms() + 86_400_000) as i64);
+        self.service_insert("service_requests", &json!({"id": request_id, "owner_id": customer.id, "submission_key": random_uuid(), "description": "Việc thử nghiệm đổi thỏa thuận", "location": "Quận 7"}));
+        self.service_insert("service_quotes", &json!({"id": quote_id, "request_id": request_id, "version": 1, "scope": "Phạm vi gốc", "amount_minor": 100000, "currency": "VND", "expires_at": later, "accepted_at": kael_durable::util::iso_from_ms(kael_durable::util::now_ms() as i64), "accepted_by": customer.id}));
+        self.service_insert("service_invitations", &json!({"id": invitation_id, "request_id": request_id, "quote_id": quote_id, "worker_id": worker.id, "expires_at": later, "state": "accepted"}));
+        self.service_insert("service_jobs", &json!({"id": job_id, "request_id": request_id, "quote_id": quote_id, "invitation_id": invitation_id, "worker_id": worker.id, "stage": stage, "version": version}));
+        SeededJob { request_id, job_id }
+    }
+
+    pub fn submitted_job(&self, customer: &User, worker: &User) -> SeededJob {
+        let job = self.seed_job(customer, worker, "submitted", 2);
+        self.service_insert("service_submissions", &json!({"job_id": job.job_id, "submitted_by": worker.id, "submission_key": random_uuid(), "submitted_from_version": 1, "evidence": "Đã xong phần việc"}));
+        job
+    }
+
+    pub fn closed_job(&self, customer: &User, worker: &User) -> SeededJob {
+        let job = self.seed_job(customer, worker, "completed", 3);
+        let decided = kael_durable::util::iso_from_ms(kael_durable::util::now_ms() as i64);
+        self.service_insert("service_submissions", &json!({
+            "job_id": job.job_id, "submitted_by": worker.id, "submission_key": random_uuid(), "submitted_from_version": 1, "evidence": "Đã xong phần việc",
+            "decision": "accepted", "decided_by": customer.id, "decided_at": decided, "decided_from_version": 2,
+        }));
+        job
+    }
+
+    pub fn scoped_job(&self, customer: &User, worker: &User) -> SeededJob {
+        let job = self.seed_job(customer, worker, "working", 2);
+        self.service_insert("service_scope_changes", &json!({
+            "job_id": job.job_id, "proposed_by": worker.id, "proposal_key": random_uuid(), "proposed_from_version": 1, "sequence": 1,
+            "old_scope": "Phạm vi gốc", "old_amount_minor": 100000, "new_scope": "Phạm vi mới", "new_amount_minor": 150000, "currency": "VND",
+            "rationale": "Phát sinh vật tư", "basis": "local_fixture",
+        }));
+        job
+    }
+}
+
+fn listed_request(request: &Value) -> Value {
+    let listing = tool_payloads(request).into_iter().find(|payload| payload["requests"].is_array()).expect("customer_requests result");
+    listing["requests"][0].clone()
+}
+
+pub fn job_change_step(request: &Value) -> Step {
+    let job = listed_request(request)["job"].clone();
+    let proposed = kael_durable::util::iso_from_ms((kael_durable::util::now_ms() + 36 * 3_600_000) as i64);
+    Step::Tool {
+        name: "job_change_request",
+        arguments: json!({"task_id": task_id_from(request), "job_id": job["job_id"], "job_version": job["version"], "kind": "reschedule", "proposed_for": proposed, "reason": "Khách bận đột xuất"}),
+    }
+}
+
+pub fn scope_step(request: &Value) -> Step {
+    let row = listed_request(request);
+    Step::Tool {
+        name: "scope_change_decision",
+        arguments: json!({"task_id": task_id_from(request), "proposal_id": row["scope_proposal"]["proposal_id"], "job_version": row["job"]["version"], "sequence": row["scope_proposal"]["sequence"], "decision": "approved"}),
+    }
+}
+
+pub fn dispute_step(request: &Value) -> Step {
+    let row = listed_request(request);
+    Step::Tool {
+        name: "service_dispute_open",
+        arguments: json!({"task_id": task_id_from(request), "submission_id": row["pending_submission"]["submission_id"], "job_version": row["job"]["version"], "reason": "Máy vẫn chưa hoạt động"}),
+    }
+}
+
+pub fn aftercare_step(request: &Value) -> Step {
+    let job = listed_request(request)["job"].clone();
+    Step::Tool {
+        name: "service_aftercare_open",
+        arguments: json!({"task_id": task_id_from(request), "job_id": job["job_id"], "job_version": job["version"], "reason": "Lỗi tái phát sau nghiệm thu"}),
+    }
+}
+
+pub fn agreed_script(action: fn(&Value) -> Step) -> Vec<Step> {
+    vec![
+        Step::Tool { name: "customer_requests", arguments: json!({"limit": 5}) },
+        Step::Tool { name: "task_create", arguments: json!({"title": "Thay đổi thỏa thuận công việc", "kind": "workflow_action", "status": "running", "note": ""}) },
+        Step::Compute(action),
+        Step::Text("Mời bạn xác nhận trong ứng dụng."),
+    ]
+}

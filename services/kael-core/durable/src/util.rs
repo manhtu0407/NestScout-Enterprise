@@ -93,6 +93,19 @@ pub fn vietnam_time(iso: &str) -> String {
     }
 }
 
+pub fn iso_from_ms(ms: i64) -> String {
+    let seconds = ms.div_euclid(1000);
+    let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
+    let clock = seconds.rem_euclid(86_400);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        clock / 3600,
+        clock % 3600 / 60,
+        clock % 60,
+        ms.rem_euclid(1000)
+    )
+}
+
 pub fn parse_iso_ms(raw: &str) -> Option<i64> {
     let (date, rest) = raw.split_once(['T', ' '])?;
     let mut date_parts = date.split('-');

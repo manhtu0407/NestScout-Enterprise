@@ -765,9 +765,9 @@ test('capability selection depends on mode, verified capability and owner-enable
   assert.deepEqual(names({ ...customer, mode: 'worker' }), ['task_create', 'task_update', 'ask_user_choice', 'knowledge_search', 'price_estimate_preview'], 'worker mode without worker capability exposes no worker data');
   assert.deepEqual(names({ ...customer, mode: 'worker', capabilities: new Set(['customer', 'worker']) }), ['task_create', 'task_update', 'ask_user_choice', 'worker_jobs', 'worker_earnings', 'worker_job_status', 'knowledge_search', 'price_estimate_preview']);
   const every = config({ enabledEffects: new Set(consequentialEffects) });
-  assert.deepEqual(names(customer, every).filter(name => findTool(name).effect !== null), ['service_request_submit', 'service_quote_decision', 'service_request_redispatch', 'service_request_cancel', 'work_submission_decision'], 'a customer is offered only customer effects');
-  assert.deepEqual(names({ ...customer, mode: 'worker' }, every).filter(name => findTool(name).effect !== null), [], 'worker mode without worker capability is offered no effect');
-  assert.deepEqual(names({ ...customer, mode: 'worker', capabilities: new Set(['customer', 'worker']) }, every).filter(name => findTool(name).effect !== null), ['worker_offer_decision', 'worker_job_advance'], 'a verified worker is offered only worker effects');
+  assert.deepEqual(names(customer, every).filter(name => findTool(name).effect !== null), ['service_request_submit', 'service_quote_decision', 'service_request_redispatch', 'service_request_cancel', 'work_submission_decision', 'job_change_request', 'job_change_decision', 'scope_change_decision', 'service_dispute_open', 'service_aftercare_open'], 'a customer is offered only customer effects');
+  assert.deepEqual(names({ ...customer, mode: 'worker' }, every).filter(name => findTool(name).effect !== null), ['job_change_request', 'job_change_decision'], 'worker mode without worker capability is offered no worker effect, only the participant-validated agreed-change pair');
+  assert.deepEqual(names({ ...customer, mode: 'worker', capabilities: new Set(['customer', 'worker']) }, every).filter(name => findTool(name).effect !== null), ['worker_offer_decision', 'worker_job_advance', 'job_change_request', 'job_change_decision'], 'a verified worker is offered only worker effects');
   assert.deepEqual(names(customer, config({ enabledEffects: new Set(['service_request_submit']) })).filter(name => findTool(name).effect !== null), ['service_request_submit'], 'each workflow effect needs its own owner gate');
 
   const offered = selectTools(customer, config());
@@ -956,6 +956,11 @@ const validInputs = {
   work_submission_decision: { task_id: users.customer.id, submission_id: users.other.id, job_version: 4, decision: 'revision_requested', reason: 'Máy vẫn chảy nước' },
   worker_offer_decision: { task_id: users.customer.id, invitation_id: users.other.id, quote_id: users.other.id, quote_version: 1, decision: 'accept' },
   worker_job_advance: { task_id: users.customer.id, job_id: users.other.id, version: 1, next: 'en_route' },
+  job_change_request: { task_id: users.customer.id, job_id: users.other.id, job_version: 3, kind: 'reschedule', proposed_for: '2030-01-02T09:00:00+07:00', reason: 'Bận việc đột xuất' },
+  job_change_decision: { task_id: users.customer.id, change_id: users.other.id, job_version: 3, decision: 'agreed' },
+  scope_change_decision: { task_id: users.customer.id, proposal_id: users.other.id, job_version: 3, sequence: 1, decision: 'approved' },
+  service_dispute_open: { task_id: users.customer.id, submission_id: users.other.id, job_version: 4, reason: 'Máy vẫn chảy nước' },
+  service_aftercare_open: { task_id: users.customer.id, job_id: users.other.id, job_version: 5, reason: 'Lỗi tái phát sau khi hoàn tất' },
   customer_requests: { limit: 3 },
   worker_jobs: {},
   worker_earnings: {},
@@ -1274,6 +1279,12 @@ test('each workflow effect is recognised from the row it leaves behind', async (
     [{ tool: 'service_request_redispatch', args: { request_id: id, rounds: 1 } }, [{ request_id: id, round: 2, outcome: 'invited' }], [], /^service_dispatch_rounds[?]select=request_id,round,outcome&request_id=eq[.][^&]+&round=eq[.]2&outcome=eq[.]invited$/],
     [{ tool: 'service_request_cancel', args: { request_id: id } }, [{ id, cancelled_at: '2026-11-12T01:00:00Z' }], [{ id, cancelled_at: null }], /^service_requests[?]select=id,cancelled_at&id=eq[.]/],
     [{ tool: 'worker_job_advance', args: { job_id: id, version: 4, next: 'arrived' } }, [{ id, stage: 'arrived', version: 5 }], [{ id, stage: 'en_route', version: 4 }], /^service_jobs[?]select=id,stage,version/],
+    [{ tool: 'job_change_request', args: { job_id: id, job_version: 3, kind: 'cancel', reason: 'x' } }, [{ id, kind: 'cancel' }], [{ id, kind: 'reschedule' }], /^job_change_requests[?]select=id,kind&job_id=eq[.]/],
+    [{ tool: 'job_change_decision', args: { change_id: id, job_version: 3, decision: 'agreed' } }, [{ id, status: 'agreed' }], [{ id, status: 'pending' }], /^job_change_requests[?]select=id,status&id=eq[.]/],
+    [{ tool: 'job_change_decision', args: { change_id: id, request_id: quoteId, job_version: 3, kind: 'cancel', decision: 'agreed' } }, [{ id: quoteId, cancelled_at: '2026-11-12T01:00:00Z' }], [{ id: quoteId, cancelled_at: null }], /^service_requests[?]select=id,cancelled_at&id=eq[.]/],
+    [{ tool: 'scope_change_decision', args: { proposal_id: id, job_version: 3, sequence: 1, decision: 'approved' } }, [{ id, decision: 'approved' }], [{ id, decision: 'pending' }], /^service_scope_changes[?]select=id,decision&id=eq[.]/],
+    [{ tool: 'service_dispute_open', args: { submission_id: id, job_version: 4, reason: 'x' } }, [{ id }], [], /^service_cases[?]select=id&submission_id=eq[.][^&]+&kind=eq[.]dispute$/],
+    [{ tool: 'service_aftercare_open', args: { job_id: id, job_version: 5, reason: 'x' } }, [{ id }], [], /^service_cases[?]select=id&operation_key=eq[.]approval-1&kind=eq[.]aftercare$/],
   ];
   for (const [effect, applied, pending, path] of cases) {
     const seen = effectRest(databaseError(500, '40001'), rows(applied));

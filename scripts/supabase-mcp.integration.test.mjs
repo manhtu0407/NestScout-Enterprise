@@ -2276,6 +2276,290 @@ test('Kael retries and cancels an unmatched dispatch only through confirmed effe
   });
 });
 
+test('Kael agrees schedule changes, decides scope, opens disputes and aftercare only through confirmed effects on real Auth and PostgreSQL', { timeout: 300000 }, async () => {
+  await withLocalLock(async () => {
+    const runtime = localRuntime();
+    const stack = runtime.verify();
+    const status = runtime.status();
+    const origin = stack.endpoints['rest.http'].url.replace(/\/$/, '');
+    const publicKey = status.env.PUBLISHABLE_KEY;
+    const serviceKey = status.env.SERVICE_ROLE_KEY;
+    const containers = execFileSync('docker', ['ps', '--filter', `label=com.supabase.stack=${stack.id}`, '--filter', 'label=com.supabase.service=database', '--format', '{{.ID}}'], { encoding: 'utf8' }).trim().split(/\s+/);
+    assert.equal(containers.length, 1);
+    const query = sql => execFileSync('docker', ['exec', '-i', containers[0], 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-At'], { input: sql, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+    const initialUsers = query('select count(*) from auth.users;');
+    const effects = 'job_change_request,job_change_decision,scope_change_decision,service_dispute_open,service_aftercare_open';
+    const env = { SUPABASE_URL: `${origin}/`, SUPABASE_ANON_KEY: publicKey, SUPABASE_SERVICE_ROLE_KEY: serviceKey, KAEL_ENABLED_EFFECTS: effects };
+    const accounts = [];
+    const request = (route, token, body, admin = false) => fetch(`${origin}${route}`, {
+      method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(30000),
+      headers: { apikey: admin ? serviceKey : publicKey, ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const rpc = (user, name, body = {}) => request(`/rest/v1/rpc/${name}`, user.token, body);
+    const newUser = async label => {
+      const email = `${randomUUID()}@example.invalid`;
+      const password = randomUUID();
+      const created = await request('/auth/v1/admin/users', serviceKey, { email, password, email_confirm: true }, true);
+      assert.equal(created.status, 200, `${label} provisioning`);
+      const user = { id: (await created.json()).id, token: null, label };
+      accounts.push(user);
+      const login = await request('/auth/v1/token?grant_type=password', null, { email, password });
+      assert.equal(login.status, 200, `${label} password session`);
+      user.token = (await login.json()).access_token;
+      return user;
+    };
+    const send = async (provider, user, action, conversation, mode, fetcher) => {
+      while (Number(query(`select count(*) from public.kael_runs where owner_id='${user.id}' and started_at > clock_timestamp() - interval '1 minute';`)) >= 12) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      const handle = createKaelHandler({ env, providers: () => (provider ? [provider] : []), log: () => {}, ...(fetcher ? { fetcher } : {}) });
+      const response = await handle(new Request(`${origin}/functions/v1/kael`, {
+        method: 'POST', headers: { authorization: `Bearer ${user.token}`, apikey: publicKey, 'content-type': 'application/json' },
+        body: JSON.stringify({ request_id: randomUUID(), conversation_id: conversation, mode, action }),
+      }));
+      assert.equal(response.status, 200, `${user.label} turn is accepted`);
+      const events = (await response.text()).trim().split('\n').map(line => parseKaelEvent(line));
+      const sequence = createKaelSequence();
+      for (const event of events) {
+        assert.ok(event, 'every gateway event satisfies the mobile parser');
+        assert.equal(sequence(event), 'accept');
+      }
+      return { events, conversation: events[0].conversation_id, end: events.at(-1) };
+    };
+    const approve = (user, mode, approval, conversation, type = 'approve', fetcher) => send(null, user, { type, approval_id: approval.id, fingerprint: approval.fingerprint }, conversation, mode, fetcher);
+    const approvalOf = result => result.events.find(event => event.type === 'approval_required')?.approval;
+    const text = result => result.events.filter(event => event.type === 'message_delta').map(event => event.text).join('');
+    const one = sql => query(sql);
+    const propose = async (user, mode, read, title, build) => {
+      let seen = null;
+      let planned = null;
+      const create = call('task_create', { title, kind: 'workflow_action', status: 'running', note: '' });
+      const finish = request => { planned = lastToolResults(request)[0]; return { text: ['Mời bạn xác nhận trong ứng dụng.'] }; };
+      const steps = read
+        ? [{ tools: [call(read, read === 'customer_requests' ? { limit: 10 } : {})] }, request => { seen = lastToolResults(request)[0]; return { tools: [create] }; },
+          request => ({ tools: [build(lastToolResults(request)[0].task.id, seen)] }), finish]
+        : [{ tools: [create] }, request => ({ tools: [build(lastToolResults(request)[0].task.id, null)] }), finish];
+      const turn = await send(scriptedProvider('anthropic', steps), user, { type: 'message', text: 'Synthetic agreed change message' }, null, mode);
+      return { turn, approval: approvalOf(turn), planned, conversation: turn.conversation };
+    };
+    const lostAfterCommit = name => async (url, init) => {
+      const response = await fetch(url, init);
+      if (String(url).includes(`/rpc/${name}`)) throw new TypeError('connection reset after commit');
+      return response;
+    };
+    const fixtureJob = (customer, worker, stage) => {
+      const ids = { request: randomUUID(), quote: randomUUID(), invitation: randomUUID(), job: randomUUID() };
+      query(`insert into public.service_requests (id, owner_id, submission_key, description) values ('${ids.request}', '${customer.id}', '${randomUUID()}', 'Việc thử nghiệm đổi thỏa thuận');
+        insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by) values
+          ('${ids.quote}', '${ids.request}', 1, 'Phạm vi gốc', 100000, 'VND', now() + interval '1 day', now(), '${customer.id}');
+        insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at, state) values
+          ('${ids.invitation}', '${ids.request}', '${ids.quote}', '${worker.id}', now() + interval '1 day', 'accepted');
+        insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage, version) values
+          ('${ids.job}', '${ids.request}', '${ids.quote}', '${ids.invitation}', '${worker.id}', '${stage}', 1);`);
+      return ids;
+    };
+    try {
+      const customer = await newUser('Customer');
+      const stranger = await newUser('Stranger');
+      const worker = await newUser('Worker');
+      query(`insert into public.consent_events (user_id, purpose, granted, policy_version) values
+          ('${customer.id}', 'ai_sharing', true, '2026-11-09'), ('${stranger.id}', 'ai_sharing', true, '2026-11-09'), ('${worker.id}', 'ai_sharing', true, '2026-11-09');
+        insert into public.worker_access_grants (user_id) values ('${worker.id}');
+        insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active) values ('${worker.id}', 'local_fixture', true);`);
+      const strangerChat = (await send(scriptedProvider('anthropic', [{ text: ['Xin chào.'] }]), stranger, { type: 'message', text: 'Xin chào' }, null, 'client')).conversation;
+
+      const reschedule = fixtureJob(customer, worker, 'assigned');
+      const future = new Date(Date.now() + 36 * 3600 * 1000).toISOString();
+      const asked = await propose(customer, 'client', 'customer_requests', 'Đổi lịch', (task, seen) => {
+        const job = seen.requests.find(row => row.request_id === reschedule.request).job;
+        return call('job_change_request', { task_id: task, job_id: job.job_id, job_version: job.version, kind: 'reschedule', proposed_for: future, reason: 'Khách bận đột xuất' });
+      });
+      assert.equal(asked.approval.tool, 'job_change_request');
+      assert.equal(asked.approval.details['Đề nghị'], 'Đổi lịch');
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${reschedule.job}';`), '0', 'a proposed change writes nothing');
+      const typed = await send(scriptedProvider('anthropic', [{ text: ['Đồng ý rồi.'] }]), customer, { type: 'message', text: 'Đồng ý' }, asked.conversation, 'client');
+      assert.equal(typed.end.type, 'run_completed');
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${reschedule.job}';`), '0', 'typing agreement in chat never confirms');
+      assert.equal((await approve(customer, 'client', { ...asked.approval, fingerprint: 'f'.repeat(64) }, asked.conversation)).end.code, 'approval_invalid', 'a forged fingerprint is refused');
+      assert.equal((await approve(stranger, 'client', asked.approval, strangerChat)).end.code, 'approval_invalid', 'another account cannot use the approval');
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${reschedule.job}';`), '0');
+      const lost = await approve(customer, 'client', asked.approval, asked.conversation, 'approve', lostAfterCommit('request_job_change'));
+      assert.match(text(lost), /Chưa xác định/, 'a lost response is reported as uncertain, never as done');
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${reschedule.job}';`), '1', 'the proposal committed once');
+      const reconciled = await approve(customer, 'client', asked.approval, asked.conversation, 'reconcile');
+      assert.equal(reconciled.end.type, 'run_completed');
+      assert.match(text(reconciled), /CHƯA có hiệu lực/);
+      assert.equal((await approve(customer, 'client', asked.approval, asked.conversation, 'reconcile')).end.type, 'run_completed');
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${reschedule.job}';`), '1', 'checking again never proposes twice');
+      assert.equal(one(`select status || ':' || (requested_by = '${customer.id}') from public.job_change_requests where job_id='${reschedule.job}';`), 'pending:true');
+      assert.equal(one(`select stage || ':' || version from public.service_jobs where id='${reschedule.job}';`), 'assigned:1', 'no schedule or job changed before consent');
+      const changeId = one(`select id from public.job_change_requests where job_id='${reschedule.job}';`);
+      assert.equal(one(`select outcome from nestscout_private.kael_approvals where id='${asked.approval.id}';`), 'succeeded');
+
+      let second;
+      const again = await propose(customer, 'client', null, 'Đổi lịch lần hai', task => call('job_change_request', { task_id: task, job_id: reschedule.job, job_version: 1, kind: 'cancel', proposed_for: '', reason: 'Đổi ý' }));
+      second = again.planned.error;
+      assert.equal(second, 'change_already_pending');
+      assert.equal(again.approval, undefined, 'a second pending proposal is never offered for confirmation');
+
+      const ownDecision = await propose(customer, 'client', null, 'Tự đồng ý', task => call('job_change_decision', { task_id: task, change_id: changeId, job_version: 1, decision: 'agreed' }));
+      assert.equal(ownDecision.planned.error, 'wrong_party');
+      assert.equal(ownDecision.approval, undefined, 'the requester cannot consent on behalf of the other party');
+      const strangerDecision = await propose(stranger, 'client', null, 'Người lạ', task => call('job_change_decision', { task_id: task, change_id: changeId, job_version: 1, decision: 'agreed' }));
+      assert.notEqual(strangerDecision.planned.error, undefined);
+      assert.equal(strangerDecision.approval, undefined, 'a stranger cannot decide the proposal');
+
+      const consent = await propose(worker, 'worker', 'worker_jobs', 'Đồng ý đổi lịch', (task, seen) => {
+        const job = seen.jobs.find(row => row.job_id === reschedule.job);
+        assert.equal(job.job_change.change_id, changeId);
+        assert.equal(job.job_change.proposed_by_you, false);
+        return call('job_change_decision', { task_id: task, change_id: job.job_change.change_id, job_version: job.version, decision: 'agreed' });
+      });
+      assert.equal(consent.approval.tool, 'job_change_decision');
+      assert.equal(one(`select status from public.job_change_requests where id='${changeId}';`), 'pending', 'a proposed consent changes nothing');
+      const agreed = await approve(worker, 'worker', consent.approval, consent.conversation);
+      assert.equal(agreed.end.type, 'run_completed');
+      assert.match(text(agreed), /Đã đồng ý đổi lịch/);
+      assert.equal(one(`select status || ':' || (decided_by = '${worker.id}') from public.job_change_requests where id='${changeId}';`), 'agreed:true', 'the decision is the Worker decision under the Worker session');
+      assert.equal((await approve(worker, 'worker', consent.approval, consent.conversation)).end.type, 'run_completed');
+      assert.equal(one(`select status from public.job_change_requests where id='${changeId}';`), 'agreed', 'replaying the consent changes nothing');
+
+      const racing = fixtureJob(customer, worker, 'assigned');
+      const cancelAsk = await propose(customer, 'client', null, 'Đề nghị hủy', task => call('job_change_request', { task_id: task, job_id: racing.job, job_version: 1, kind: 'cancel', proposed_for: '', reason: 'Không cần nữa' }));
+      assert.match(text(await approve(customer, 'client', cancelAsk.approval, cancelAsk.conversation)), /CHƯA có hiệu lực/);
+      const raceChange = one(`select id from public.job_change_requests where job_id='${racing.job}';`);
+      const agree = await propose(worker, 'worker', null, 'Đồng ý hủy', task => call('job_change_decision', { task_id: task, change_id: raceChange, job_version: 1, decision: 'agreed' }));
+      const withdraw = await propose(customer, 'client', null, 'Rút đề nghị', task => call('job_change_decision', { task_id: task, change_id: raceChange, job_version: 1, decision: 'withdrawn' }));
+      assert.equal(agree.approval.tool, 'job_change_decision');
+      assert.equal(withdraw.approval.tool, 'job_change_decision');
+      await Promise.all([approve(worker, 'worker', agree.approval, agree.conversation), approve(customer, 'client', withdraw.approval, withdraw.conversation)]);
+      const raceStatus = one(`select status from public.job_change_requests where id='${raceChange}';`);
+      const released = one(`select count(*) from public.service_job_releases where request_id='${racing.request}';`);
+      const agreedWon = released === '1';
+      assert.equal(raceStatus, agreedWon ? '' : 'withdrawn', 'the stored outcome is either an agreed cancellation that released the job or a withdrawal that left it assigned');
+      assert.equal(one(`select count(*) from public.service_jobs where id='${racing.job}';`), agreedWon ? '0' : '1');
+      assert.equal(one(`select count(*) from nestscout_private.kael_approvals where id in ('${agree.approval.id}','${withdraw.approval.id}') and outcome='succeeded';`), '1', 'exactly one of the two competing approvals succeeded');
+      assert.equal(one(`select outcome='succeeded' from nestscout_private.kael_approvals where id='${agreedWon ? agree.approval.id : withdraw.approval.id}';`), 't', 'the successful approval is the one that matches the stored outcome');
+
+      const scope = fixtureJob(customer, worker, 'working');
+      const proposeScope = async (label, amount) => {
+        const response = await rpc(worker, 'propose_service_scope', { p_job_id: scope.job, p_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), p_key: randomUUID(), p_scope: `Phạm vi ${label}`, p_amount: amount, p_rationale: `Phát sinh ${label}` });
+        assert.equal(response.status, 200, `the Worker proposes scope ${label}`);
+      };
+      await proposeScope('một', 150000);
+      const scopeAsk = async title => propose(customer, 'client', 'customer_requests', title, (task, seen) => {
+        const row = seen.requests.find(item => item.request_id === scope.request);
+        return call('scope_change_decision', { task_id: task, proposal_id: row.scope_proposal.proposal_id, job_version: row.job.version, sequence: row.scope_proposal.sequence, decision: 'approved' });
+      });
+      const firstScope = await scopeAsk('Đồng ý phạm vi một');
+      assert.equal(firstScope.approval.tool, 'scope_change_decision');
+      assert.equal(firstScope.approval.details['Chênh lệch'], '50.000 ₫');
+      const firstProposal = one(`select id from public.service_scope_changes where job_id='${scope.job}' and sequence=1;`);
+      assert.equal(one(`select decision from public.service_scope_changes where id='${firstProposal}';`), 'pending', 'a proposed decision changes nothing');
+      const direct = await rpc(customer, 'decide_service_scope', { p_proposal_id: firstProposal, p_job_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), p_sequence: 1, p_decision: 'rejected' });
+      assert.equal(direct.status, 200, 'the Customer rejects the proposal in the app before confirming in chat');
+      const staleScope = await approve(customer, 'client', firstScope.approval, firstScope.conversation);
+      assert.equal(staleScope.end.type, 'run_failed', 'an approval for a decided proposal is refused');
+      assert.equal(one(`select decision from public.service_scope_changes where id='${firstProposal}';`), 'rejected', 'the stale approval changed nothing');
+      assert.notEqual(one(`select outcome from nestscout_private.kael_approvals where id='${firstScope.approval.id}';`), 'succeeded');
+      await proposeScope('hai', 180000);
+      const secondScope = await scopeAsk('Đồng ý phạm vi hai');
+      assert.equal(secondScope.approval.details['Chênh lệch'], '80.000 ₫');
+      const decidedScope = await approve(customer, 'client', secondScope.approval, secondScope.conversation);
+      assert.equal(decidedScope.end.type, 'run_completed');
+      assert.match(text(decidedScope), /chưa phải là thanh toán/);
+      assert.equal(one(`select decision || ':' || (decided_by = '${customer.id}') from public.service_scope_changes where job_id='${scope.job}' and sequence=2;`), 'approved:true');
+      const projected = await (await rpc(worker, 'worker_jobs')).json();
+      assert.equal(projected.find(row => row.job_id === scope.job).amount_minor, 180000, 'the approved price is projected exactly');
+      assert.equal(one(`select scope from public.service_quotes where id='${scope.quote}';`), 'Phạm vi gốc', 'the original agreement is not rewritten');
+
+      const disputed = fixtureJob(customer, worker, 'working');
+      assert.equal((await rpc(worker, 'submit_service_work', { p_job_id: disputed.job, p_version: 1, p_key: randomUUID(), p_evidence: 'Đã xong' })).status, 200);
+      const strangerTry = await propose(worker, 'worker', null, 'Khiếu nại trái quyền', task => call('service_dispute_open', { task_id: task, submission_id: one(`select id from public.service_submissions where job_id='${disputed.job}';`), job_version: 2, reason: 'Thợ tự khiếu nại' }));
+      assert.equal(strangerTry.approval, undefined, 'a Worker cannot open a dispute through Kael');
+      assert.equal(one(`select count(*) from public.service_cases where job_id='${disputed.job}';`), '0');
+      const disputeAsk = await propose(customer, 'client', 'customer_requests', 'Khiếu nại', (task, seen) => {
+        const row = seen.requests.find(item => item.request_id === disputed.request);
+        return call('service_dispute_open', { task_id: task, submission_id: row.pending_submission.submission_id, job_version: row.job.version, reason: 'Máy vẫn chưa hoạt động' });
+      });
+      assert.equal(disputeAsk.approval.tool, 'service_dispute_open');
+      assert.equal(one(`select count(*) from public.service_cases where job_id='${disputed.job}';`), '0', 'a proposed dispute opens no case');
+      const opened = await approve(customer, 'client', disputeAsk.approval, disputeAsk.conversation);
+      assert.equal(opened.end.type, 'run_completed');
+      assert.match(text(opened), /chưa có kết luận/);
+      assert.equal(one(`select count(*) from public.service_cases where job_id='${disputed.job}' and kind='dispute' and opened_by='${customer.id}';`), '1');
+      assert.equal(one(`select count(*) from nestscout_private.service_case_resolutions where case_id in (select id from public.service_cases where job_id='${disputed.job}');`), '0', 'Kael decided no outcome, refund or worker action');
+      assert.equal((await approve(customer, 'client', disputeAsk.approval, disputeAsk.conversation)).end.type, 'run_completed');
+      assert.equal(one(`select count(*) from public.service_cases where job_id='${disputed.job}';`), '1', 'replaying the approval opens no second case');
+
+      const closed = fixtureJob(customer, worker, 'working');
+      assert.equal((await rpc(worker, 'submit_service_work', { p_job_id: closed.job, p_version: 1, p_key: randomUUID(), p_evidence: 'Đã xong' })).status, 200);
+      const closedSubmission = one(`select id from public.service_submissions where job_id='${closed.job}';`);
+      assert.equal((await rpc(customer, 'decide_service_submission', { p_submission_id: closedSubmission, p_version: 2, p_decision: 'accepted', p_reason: null })).status, 200);
+      const before = one(`select to_jsonb(j)::text from public.service_jobs j where j.id='${closed.job}';`);
+      const eventsBefore = one(`select count(*) from public.service_job_events where job_id='${closed.job}';`);
+      const careAsk = await propose(customer, 'client', 'customer_requests', 'Bảo hành', (task, seen) => {
+        const row = seen.requests.find(item => item.request_id === closed.request);
+        return call('service_aftercare_open', { task_id: task, job_id: row.job.job_id, job_version: row.job.version, reason: 'Lỗi tái phát sau nghiệm thu' });
+      });
+      assert.equal(careAsk.approval.tool, 'service_aftercare_open');
+      const care = await approve(customer, 'client', careAsk.approval, careAsk.conversation);
+      assert.equal(care.end.type, 'run_completed');
+      assert.match(text(care), /Đây chưa phải cam kết bảo hành/);
+      assert.equal(one(`select count(*) from public.service_cases where job_id='${closed.job}' and kind='aftercare' and operation_key='${careAsk.approval.id}';`), '1', 'the case is keyed by the approval');
+      assert.equal((await approve(customer, 'client', careAsk.approval, careAsk.conversation, 'reconcile')).end.type, 'run_completed');
+      assert.equal(one(`select count(*) from public.service_cases where job_id='${closed.job}' and kind='aftercare';`), '1', 'reconciling never opens a second case');
+      assert.equal(one(`select to_jsonb(j)::text from public.service_jobs j where j.id='${closed.job}';`), before, 'the completed job is immutable');
+      assert.equal(one(`select count(*) from public.service_job_events where job_id='${closed.job}';`), eventsBefore, 'the completed job history is unchanged');
+      const duplicate = await propose(customer, 'client', null, 'Bảo hành lần hai', task => call('service_aftercare_open', { task_id: task, job_id: closed.job, job_version: Number(one(`select version from public.service_jobs where id='${closed.job}';`)), reason: 'Lại lỗi' }));
+      assert.equal(duplicate.planned.error, 'aftercare_already_open');
+      assert.equal(duplicate.approval, undefined, 'a second unresolved aftercare request is never offered');
+
+      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${worker.id}') and a.status='consumed' and a.outcome='succeeded';`), '7', 'seven confirmed effects were verified');
+      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${worker.id}','${stranger.id}') and a.status='consumed' and a.outcome is null;`), '0', 'no consumed approval is left without a recorded outcome');
+    } finally {
+      assert.equal(runtime.verify().id, stack.id);
+      const ids = accounts.map(user => `'${user.id}'`).join(',') || 'null';
+      const jobs = `select j.id from public.service_jobs j join public.service_requests r on r.id = j.request_id where r.owner_id in (${ids})`;
+      query(`begin;
+        delete from nestscout_private.kael_approvals where owner_id in (${ids});
+        delete from nestscout_private.kael_tool_executions where owner_id in (${ids});
+        delete from nestscout_private.kael_tool_audit where actor_id in (${ids});
+        delete from public.kael_task_events where owner_id in (${ids});
+        delete from public.kael_tasks where owner_id in (${ids});
+        delete from public.kael_messages where owner_id in (${ids});
+        delete from public.kael_runs where owner_id in (${ids});
+        delete from public.kael_conversations where owner_id in (${ids});
+        delete from public.notifications where recipient_id in (${ids}) or request_id in (select id from public.service_requests where owner_id in (${ids}));
+        set session_replication_role = replica;
+        delete from nestscout_private.service_case_events where case_id in (select id from public.service_cases where job_id in (${jobs}));
+        delete from nestscout_private.service_case_claims where case_id in (select id from public.service_cases where job_id in (${jobs}));
+        delete from nestscout_private.service_case_resolutions where case_id in (select id from public.service_cases where job_id in (${jobs}));
+        set session_replication_role = origin;
+        delete from public.service_cases where job_id in (${jobs});
+        delete from public.job_change_requests where job_id in (${jobs});
+        delete from public.service_scope_changes where job_id in (${jobs});
+        delete from public.service_submissions where job_id in (${jobs});
+        delete from public.service_job_events where job_id in (${jobs});
+        delete from public.service_job_releases where request_id in (select id from public.service_requests where owner_id in (${ids}));
+        delete from public.service_jobs where request_id in (select id from public.service_requests where owner_id in (${ids}));
+        delete from public.service_invitations where request_id in (select id from public.service_requests where owner_id in (${ids}));
+        delete from public.service_quotes where request_id in (select id from public.service_requests where owner_id in (${ids}));
+        delete from public.service_requests where owner_id in (${ids});
+        delete from nestscout_private.worker_dispatch_eligibility where user_id in (${ids});
+        delete from public.worker_access_grants where user_id in (${ids});
+        delete from public.consent_events where user_id in (${ids});
+        commit;`);
+      for (const user of accounts) {
+        const removed = await fetch(`${origin}/auth/v1/admin/users/${user.id}`, { method: 'DELETE', headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` } });
+        assert.equal(removed.status, 200, 'remove only this test-created identity');
+      }
+      assert.equal(query('select count(*) from auth.users;'), initialUsers);
+    }
+  });
+});
+
 const barrierNamespace = 1638597420;
 const uuidPattern = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));

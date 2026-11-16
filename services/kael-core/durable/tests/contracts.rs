@@ -251,6 +251,38 @@ fn dispatch_recovery_effects_are_customer_only_gated_and_argument_bound() {
     assert!(!validate_arguments(cancel, &json!({"task_id": OWNER, "request_id": "short"})));
 }
 
+#[test]
+fn agreed_change_dispute_and_aftercare_effects_are_gated_scoped_and_argument_bound() {
+    let catalog = registry();
+    let names = ["job_change_request", "job_change_decision", "scope_change_decision", "service_dispute_open", "service_aftercare_open"];
+    let offered = |actor: &Actor, settings: &Config| select_tools(&catalog, actor, settings).iter().map(|tool| tool.id.to_owned()).collect::<Vec<_>>();
+    let customer = actor("client", &["customer"]);
+    let worker = actor("worker", &["worker"]);
+    let off = offered(&customer, &config(&[]));
+    assert!(names.iter().all(|name| !off.contains(&(*name).to_owned())), "disabled effects are never offered: {off:?}");
+    let enabled = config(&[("KAEL_ENABLED_EFFECTS", "job_change_request,job_change_decision,scope_change_decision,service_dispute_open,service_aftercare_open")]);
+    let customer_offer = offered(&customer, &enabled);
+    assert!(names.iter().all(|name| customer_offer.contains(&(*name).to_owned())));
+    let worker_offer = offered(&worker, &enabled);
+    assert!(worker_offer.contains(&"job_change_request".to_owned()) && worker_offer.contains(&"job_change_decision".to_owned()));
+    for forbidden in ["scope_change_decision", "service_dispute_open", "service_aftercare_open"] {
+        assert!(!worker_offer.contains(&forbidden.to_owned()), "{forbidden} is Customer-only");
+    }
+    let find = |id: &str| catalog.iter().find(|tool| tool.id == id).expect("registered tool").clone();
+    let job = REQUEST;
+    assert!(validate_arguments(&find("job_change_request"), &json!({"task_id": OWNER, "job_id": job, "job_version": 3, "kind": "reschedule", "proposed_for": "2030-01-02T09:00:00+07:00", "reason": "Bận"})));
+    assert!(!validate_arguments(&find("job_change_request"), &json!({"task_id": OWNER, "job_id": job, "job_version": 3, "kind": "refund", "proposed_for": "", "reason": "x"})));
+    assert!(validate_arguments(&find("job_change_decision"), &json!({"task_id": OWNER, "change_id": job, "job_version": 3, "decision": "withdrawn"})));
+    assert!(!validate_arguments(&find("job_change_decision"), &json!({"task_id": OWNER, "change_id": job, "job_version": 3, "decision": "waived"})));
+    assert!(validate_arguments(&find("scope_change_decision"), &json!({"task_id": OWNER, "proposal_id": job, "job_version": 3, "sequence": 1, "decision": "rejected"})));
+    assert!(!validate_arguments(&find("scope_change_decision"), &json!({"task_id": OWNER, "proposal_id": job, "job_version": 3, "decision": "approved"})));
+    assert!(validate_arguments(&find("service_dispute_open"), &json!({"task_id": OWNER, "submission_id": job, "job_version": 4, "reason": "Máy vẫn chảy nước"})));
+    assert!(!validate_arguments(&find("service_dispute_open"), &json!({"task_id": OWNER, "submission_id": job, "job_version": 4, "reason": ""})));
+    assert!(!validate_arguments(&find("service_dispute_open"), &json!({"task_id": OWNER, "submission_id": job, "job_version": 4, "reason": "x", "resolution": "refund"})));
+    assert!(validate_arguments(&find("service_aftercare_open"), &json!({"task_id": OWNER, "job_id": job, "job_version": 5, "reason": "Lỗi tái phát"})));
+    assert!(!validate_arguments(&find("service_aftercare_open"), &json!({"task_id": OWNER, "job_id": job, "reason": "Lỗi tái phát"})));
+}
+
 fn knowledge_item(kind: &str) -> Value {
     let hash = "a".repeat(64);
     let source_id = if kind == "product_fact" { "product.payment-policy" } else { "case.leaking-tap" };

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::knowledge::refuse_unsupported_preview;
 
-pub const CONSEQUENTIAL_EFFECTS: [&str; 7] = [
+pub const CONSEQUENTIAL_EFFECTS: [&str; 12] = [
     "service_request_submit",
     "service_quote_decision",
     "work_submission_decision",
@@ -12,6 +12,11 @@ pub const CONSEQUENTIAL_EFFECTS: [&str; 7] = [
     "worker_job_advance",
     "service_request_redispatch",
     "service_request_cancel",
+    "job_change_request",
+    "job_change_decision",
+    "scope_change_decision",
+    "service_dispute_open",
+    "service_aftercare_open",
 ];
 
 #[derive(Clone, Debug)]

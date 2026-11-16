@@ -305,6 +305,38 @@ function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
       refused: 'Hệ thống chưa hủy yêu cầu này vì đã có thợ nhận việc hoặc yêu cầu đã thay đổi. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.',
       done: () => 'Đã hủy yêu cầu. Các lời mời đang mở cho thợ đã được đóng.' };
   }
+  if (tool === 'job_change_request') {
+    return { label: 'Đang gửi đề nghị thay đổi', kind: 'job_change_request', uncertain: workflowUncertain,
+      refused: 'Hệ thống chưa gửi đề nghị vì công việc đã thay đổi, đang có đề nghị khác hoặc không cho phép thay đổi lúc này. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.',
+      done: () => 'Đã gửi đề nghị tới bên kia. Đề nghị CHƯA có hiệu lực: lịch hoặc công việc chỉ thay đổi khi bên kia đồng ý. Chưa có phí, hoàn tiền hay khoản phạt nào được quyết định.' };
+  }
+  if (tool === 'job_change_decision') {
+    const label = args.decision === 'agreed' ? 'Đang ghi nhận việc đồng ý đề nghị' : args.decision === 'declined' ? 'Đang ghi nhận việc từ chối đề nghị' : 'Đang rút đề nghị';
+    const done = args.decision === 'agreed' && args.kind === 'cancel'
+      ? 'Đã đồng ý hủy việc. Việc hoàn tiền, nếu có, chỉ được ghi nhận khi hệ thống xác nhận; chưa có khoản phạt nào được áp dụng.'
+      : args.decision === 'agreed' ? 'Đã đồng ý đổi lịch. Hệ thống đã cập nhật lịch hẹn theo đề nghị.'
+      : args.decision === 'declined' ? 'Đã từ chối đề nghị. Thỏa thuận hiện tại được giữ nguyên.'
+      : 'Đã rút đề nghị. Thỏa thuận hiện tại được giữ nguyên.';
+    return { label, kind: 'job_change_request', uncertain: workflowUncertain, done: () => done,
+      refused: 'Hệ thống chưa ghi nhận phản hồi vì đề nghị đã đóng, công việc đã thay đổi hoặc không còn thực hiện được. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.' };
+  }
+  if (tool === 'scope_change_decision') {
+    return { label: 'Đang ghi nhận quyết định về phạm vi và giá', kind: 'service_scope_change', uncertain: workflowUncertain,
+      refused: 'Hệ thống chưa ghi nhận quyết định vì đề nghị hoặc công việc đã thay đổi. Phạm vi và giá hiện tại được giữ nguyên; hãy xem lại trạng thái mới nhất.',
+      done: () => args.decision === 'approved'
+        ? 'Đã đồng ý thay đổi phạm vi và giá. Việc này chưa phải là thanh toán; thanh toán chỉ được ghi nhận khi hệ thống xác minh.'
+        : 'Đã từ chối đề nghị. Phạm vi và giá hiện tại được giữ nguyên.' };
+  }
+  if (tool === 'service_dispute_open') {
+    return { label: 'Đang gửi khiếu nại', kind: 'service_case', uncertain: workflowUncertain,
+      refused: 'Hệ thống chưa nhận khiếu nại vì công việc đã thay đổi hoặc không còn chờ nghiệm thu. Chưa có khiếu nại nào được tạo; hãy xem lại trạng thái mới nhất.',
+      done: resourceId => `Đã ghi nhận khiếu nại (mã ${resourceId.slice(0, 8)}). Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào.` };
+  }
+  if (tool === 'service_aftercare_open') {
+    return { label: 'Đang gửi yêu cầu bảo hành', kind: 'service_case', uncertain: workflowUncertain,
+      refused: 'Hệ thống chưa nhận yêu cầu bảo hành vì công việc chưa hoàn tất, đã có yêu cầu đang xử lý hoặc đã thay đổi. Chưa có yêu cầu nào được tạo; hãy xem lại trạng thái mới nhất.',
+      done: resourceId => `Đã ghi nhận yêu cầu bảo hành (mã ${resourceId.slice(0, 8)}). Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi.` };
+  }
   return {
     label: 'Đang gửi yêu cầu dịch vụ', kind: 'service_request',
     refused: 'Hệ thống chưa nhận yêu cầu này. Bản nháp vẫn được giữ; chưa có yêu cầu nào được gửi.',

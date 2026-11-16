@@ -7,7 +7,7 @@ export type Environment = Record<string, string | undefined>;
 
 export const deepseekFlashModel = 'deepseek-flash';
 
-export const consequentialEffects = ['service_request_submit', 'service_quote_decision', 'work_submission_decision', 'worker_offer_decision', 'worker_job_advance', 'service_request_redispatch', 'service_request_cancel'] as const;
+export const consequentialEffects = ['service_request_submit', 'service_quote_decision', 'work_submission_decision', 'worker_offer_decision', 'worker_job_advance', 'service_request_redispatch', 'service_request_cancel', 'job_change_request', 'job_change_decision', 'scope_change_decision', 'service_dispute_open', 'service_aftercare_open'] as const;
 
 export type ConsequentialEffect = typeof consequentialEffects[number];
 

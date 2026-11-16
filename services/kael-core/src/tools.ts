@@ -7,7 +7,7 @@ export type SideEffect = 'internal' | 'read' | 'external_read' | 'prepare' | 'co
 export type Capability = 'customer' | 'worker';
 export type KaelMode = 'client' | 'worker';
 export type ExecutionClass = 'internal_prepare' | 'authorized_read' | 'explicit_confirmation';
-export type ResourceKind = 'kael_task' | 'service_request' | 'service_quote' | 'service_submission' | 'worker_offer' | 'worker_job' | 'worker_earnings' | 'public_web' | 'knowledge';
+export type ResourceKind = 'kael_task' | 'service_request' | 'service_quote' | 'service_submission' | 'worker_offer' | 'worker_job' | 'worker_earnings' | 'job_change' | 'scope_change' | 'service_case' | 'public_web' | 'knowledge';
 
 export type ToolContract = {
   id: string;
@@ -131,6 +131,56 @@ export const toolRegistry: readonly ToolContract[] = [
     inputSchema: schema({ task_id: uuid, job_id: uuid, version: { type: 'integer', minimum: 1, maximum: 100000 }, next: { type: 'string', enum: ['en_route', 'arrived', 'working'] } }),
     sideEffect: 'consequential', executionClass: 'explicit_confirmation', resource: 'worker_job', requires: 'worker', modes: ['worker'], effect: 'worker_job_advance',
     retry: 'same_submission_key', label: 'Đang chuẩn bị bước cập nhật tiến độ',
+  }),
+  contract({
+    id: 'job_change_request',
+    description: 'Ask the signed-in customer or worker to confirm sending a reschedule or cancellation proposal for one job returned by customer_requests or worker_jobs, inside an open workflow_action task. Use the job version returned. A reschedule needs proposed_for as an ISO 8601 time with its UTC offset; a cancellation takes an empty proposed_for. Nothing changes until the user confirms in the app, and even then the proposal only takes effect after the other party agrees. No fee, penalty or refund is decided.',
+    inputSchema: schema({
+      task_id: uuid, job_id: uuid, job_version: { type: 'integer', minimum: 1, maximum: 100000 },
+      kind: { type: 'string', enum: ['reschedule', 'cancel'] }, proposed_for: { type: 'string', maxLength: 40 }, reason: { type: 'string', maxLength: 500 },
+    }),
+    sideEffect: 'consequential', executionClass: 'explicit_confirmation', resource: 'job_change', requires: null, modes: ['client', 'worker'], effect: 'job_change_request',
+    retry: 'same_submission_key', label: 'Đang chuẩn bị đề nghị thay đổi',
+  }),
+  contract({
+    id: 'job_change_decision',
+    description: 'Ask the signed-in customer or worker to confirm agreeing to, declining, or withdrawing one pending change proposal returned as job_change by customer_requests or worker_jobs, inside an open workflow_action task. Only the other party can agree or decline; only the proposer can withdraw. Nothing changes until the user confirms in the app.',
+    inputSchema: schema({
+      task_id: uuid, change_id: uuid, job_version: { type: 'integer', minimum: 1, maximum: 100000 },
+      decision: { type: 'string', enum: ['agreed', 'declined', 'withdrawn'] },
+    }),
+    sideEffect: 'consequential', executionClass: 'explicit_confirmation', resource: 'job_change', requires: null, modes: ['client', 'worker'], effect: 'job_change_decision',
+    retry: 'same_submission_key', label: 'Đang chuẩn bị phản hồi đề nghị thay đổi',
+  }),
+  contract({
+    id: 'scope_change_decision',
+    description: 'Ask the customer to confirm approving or rejecting one pending scope and price change proposed by the worker, returned as scope_proposal by customer_requests, inside an open workflow_action task. Pass the job version and proposal sequence returned. Only the customer decides; nothing changes until the customer confirms in the app. Approval is not a payment.',
+    inputSchema: schema({
+      task_id: uuid, proposal_id: uuid, job_version: { type: 'integer', minimum: 1, maximum: 100000 },
+      sequence: { type: 'integer', minimum: 1, maximum: 1000 }, decision: { type: 'string', enum: ['approved', 'rejected'] },
+    }),
+    sideEffect: 'consequential', executionClass: 'explicit_confirmation', resource: 'scope_change', requires: 'customer', modes: ['client'], effect: 'scope_change_decision',
+    retry: 'same_submission_key', label: 'Đang chuẩn bị bước duyệt thay đổi phạm vi',
+  }),
+  contract({
+    id: 'service_dispute_open',
+    description: "Ask the customer to confirm opening a dispute about one pending work submission returned by customer_requests, using the job version returned and a short reason in the customer's own words, inside an open workflow_action task. Opening a dispute only records the disagreement for human review: Kael never decides it, grants a refund or sanctions a worker. Nothing changes until the customer confirms in the app.",
+    inputSchema: schema({
+      task_id: uuid, submission_id: uuid, job_version: { type: 'integer', minimum: 1, maximum: 100000 },
+      reason: { type: 'string', minLength: 1, maxLength: 1000 },
+    }),
+    sideEffect: 'consequential', executionClass: 'explicit_confirmation', resource: 'service_submission', requires: 'customer', modes: ['client'], effect: 'service_dispute_open',
+    retry: 'same_submission_key', label: 'Đang chuẩn bị bước khiếu nại',
+  }),
+  contract({
+    id: 'service_aftercare_open',
+    description: "Ask the customer to confirm opening an aftercare request for one completed job returned by customer_requests, using the job version returned and a short description of the problem in the customer's own words, inside an open workflow_action task. This only files a request for human review: it is not a warranty decision, a promise of free work or a refund. The completed job is never changed. Nothing is filed until the customer confirms in the app.",
+    inputSchema: schema({
+      task_id: uuid, job_id: uuid, job_version: { type: 'integer', minimum: 1, maximum: 100000 },
+      reason: { type: 'string', minLength: 1, maxLength: 1000 },
+    }),
+    sideEffect: 'consequential', executionClass: 'explicit_confirmation', resource: 'service_case', requires: 'customer', modes: ['client'], effect: 'service_aftercare_open',
+    retry: 'same_submission_key', label: 'Đang chuẩn bị yêu cầu bảo hành',
   }),
   contract({
     id: 'customer_requests',
