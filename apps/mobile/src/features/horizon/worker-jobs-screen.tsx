@@ -279,7 +279,7 @@ function statusOf(job: WorkerJob): string {
     case 'offer': return job.expiresLabel ?? '';
     case 'holding': return job.expiresLabel ?? 'Đang giữ chỗ';
     case 'assigned': return workerJobSteps[job.step ?? 0] ?? '';
-    case 'active': return job.pause === 'paused' ? 'Đang tạm dừng' : job.pause === 'resume' ? 'Chờ khách đồng ý làm tiếp' : job.pause === 'safety' ? 'Đã tạm dừng vì an toàn' : job.stageLabel ?? 'Đang thực hiện';
+    case 'active': return job.pause === 'paused' ? 'Đang tạm dừng' : job.pause === 'cleared' ? 'Hỗ trợ đã gỡ dừng an toàn' : job.pause === 'resume' ? 'Chờ khách đồng ý làm tiếp' : job.pause === 'safety' ? 'Đã tạm dừng vì an toàn' : job.stageLabel ?? 'Đang thực hiện';
     case 'review': return job.stageLabel ?? 'Chờ khách duyệt';
     default: return `Hoàn tất · ${job.stageLabel ?? ''}`.trim();
   }
@@ -297,7 +297,7 @@ function noteOf(job: WorkerJob): string | null {
   switch (job.stage) {
     case 'offer': return 'Khách đã chấp nhận giá này trước khi mời bạn. Khi cần đặt cọc, việc chỉ được giao chính thức sau khi hệ thống xác minh tiền.';
     case 'holding': return 'Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.';
-    case 'active': return job.pause === 'safety' ? 'Việc đã tạm dừng vì lo ngại an toàn và không thể làm tiếp. Hãy liên hệ hỗ trợ nếu cần.' : job.pause ? 'Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.' : null;
+    case 'active': return job.pause === 'safety' ? 'Việc đã tạm dừng vì lo ngại an toàn. Chỉ nhân viên hỗ trợ mới có thể gỡ dừng hoặc chấm dứt việc này.' : job.pause === 'cleared' ? 'Nhân viên hỗ trợ đã xác nhận có thể làm tiếp. Bạn vẫn cần xin làm tiếp và khách phải đồng ý.' : job.pause ? 'Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.' : null;
     case 'review': return job.correctionNote ? null : 'Kết quả đã nộp. Khách sẽ nghiệm thu hoặc yêu cầu chỉnh sửa. Nếu có tranh chấp, việc được xử lý ngoài ứng dụng.';
     case 'done': return 'Thanh toán chưa được kết nối nên chưa có khoản thu thật.';
     default: return null;
@@ -332,7 +332,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
         </View>
       );
     case 'active':
-      if (job.pause === 'paused') {
+      if (job.pause === 'paused' || job.pause === 'cleared') {
         return (
           <View style={styles.actions}>
             <ActionButton disabled={busy} label="Xin làm tiếp" accessibilityLabel={`Xin làm tiếp ${title}`} onPress={actions.onResume} />

@@ -42,7 +42,7 @@ test('matching job versions permit the scoped projections to be returned', async
 
 const pausedJob = { id: jobId, request_id: requestId, stage: 'paused', version: 5 };
 const pauseRow = (overrides: Record<string, unknown> = {}) => ({
-  job_id: jobId, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, created_at: '2026-10-28T10:00:00Z', ...overrides,
+  job_id: jobId, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, safety_cleared: false, created_at: '2026-10-28T10:00:00Z', ...overrides,
 });
 
 const activityWith = (jobs: unknown[], pauses: unknown, pauseStatus = 200) => jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => {
@@ -53,9 +53,15 @@ const activityWith = (jobs: unknown[], pauses: unknown, pauseStatus = 200) => je
 test('open pauses are read for the paused jobs of the Customer', async () => {
   activityWith([pausedJob], [pauseRow({ resume_requested: true })]);
   const result = await readCustomerActivity('customer-a', [requestId], new AbortController().signal);
-  expect(result.pauses).toEqual([{ job_id: jobId, category: 'ordinary_interruption', resume_requested: true }]);
+  expect(result.pauses).toEqual([{ job_id: jobId, category: 'ordinary_interruption', resume_requested: true, safety_cleared: false }]);
   const call = jest.mocked(authenticatedRequest).mock.calls.find(([, path]) => path === 'rpc/customer_pauses');
   expect(call?.[2]?.method).toBe('POST');
+});
+
+test('a cleared safety stop is read with its clearance and resume request', async () => {
+  activityWith([pausedJob], [pauseRow({ category: 'safety_concern', safety_cleared: true, resume_requested: true })]);
+  const result = await readCustomerActivity('customer-a', [requestId], new AbortController().signal);
+  expect(result.pauses).toEqual([{ job_id: jobId, category: 'safety_concern', resume_requested: true, safety_cleared: true }]);
 });
 
 test('no pause request is made when the Customer has no job', async () => {
@@ -69,7 +75,10 @@ test.each([
   ['a row that is not an object', 'row'],
   ['an unknown category', pauseRow({ category: 'holiday' })],
   ['a request flag that is not a boolean', pauseRow({ resume_requested: 1 })],
-  ['a safety stop that claims a resume request', pauseRow({ category: 'safety_concern', resume_requested: true })],
+  ['a safety stop that claims a resume request before it was cleared', pauseRow({ category: 'safety_concern', resume_requested: true })],
+  ['an ordinary pause that claims a safety clearance', pauseRow({ safety_cleared: true })],
+  ['a clearance flag that is not a boolean', pauseRow({ safety_cleared: 'yes' })],
+  ['a missing clearance flag', pauseRow({ safety_cleared: undefined })],
   ['a job that is not in the activity', pauseRow({ job_id: '50000000-0000-4000-8000-0000000000ff' })],
 ])('%s is rejected as invalid', async (_label, bad) => {
   activityWith([pausedJob], [bad]);

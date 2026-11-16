@@ -175,15 +175,22 @@ test('a full page of corrections is refused as possibly truncated', async () => 
 
 const pausedJob: Job = { ...job, stage: 'paused', currency: 'VND', version: 5 };
 const pauseRow = (overrides: Record<string, unknown> = {}) => ({
-  job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, created_at: '2026-10-28T10:00:00Z', ...overrides,
+  job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, safety_cleared: false, created_at: '2026-10-28T10:00:00Z', ...overrides,
 });
 
 test('open pauses are requested without any job identifier and mapped', async () => {
   answer([pauseRow({ resume_requested: true })]);
   await expect(readWorkerPauses('worker-a', [pausedJob], new AbortController().signal)).resolves.toEqual([
-    { job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: true },
+    { job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: true, safety_cleared: false },
   ]);
   expect(requestedPath()).toBe('rpc/worker_pauses');
+});
+
+test('a cleared safety stop may carry a resume request', async () => {
+  answer([pauseRow({ category: 'safety_concern', safety_cleared: true, resume_requested: true })]);
+  await expect(readWorkerPauses('worker-a', [pausedJob], new AbortController().signal)).resolves.toEqual([
+    { job_id: job.job_id, category: 'safety_concern', prior_stage: 'working', paused_from_version: 4, resume_requested: true, safety_cleared: true },
+  ]);
 });
 
 test('no pause request is made when the Worker has no jobs', async () => {
@@ -205,7 +212,10 @@ test.each([
   ['a version below one', pauseRow({ paused_from_version: 0 })],
   ['a version sent as text', pauseRow({ paused_from_version: '4' })],
   ['a request flag that is not a boolean', pauseRow({ resume_requested: 'yes' })],
-  ['a safety stop that claims a resume request', pauseRow({ category: 'safety_concern', resume_requested: true })],
+  ['a safety stop that claims a resume request before it was cleared', pauseRow({ category: 'safety_concern', resume_requested: true })],
+  ['an ordinary pause that claims a safety clearance', pauseRow({ safety_cleared: true })],
+  ['a clearance flag that is not a boolean', pauseRow({ safety_cleared: 'yes' })],
+  ['a missing clearance flag', pauseRow({ safety_cleared: undefined })],
   ['a job that is not in the snapshot', pauseRow({ job_id: '50000000-0000-4000-8000-0000000000ff' })],
   ['a job that is not paused', pauseRow({ job_id: otherJobId })],
 ])('%s is rejected as invalid', async (_label, bad) => {
@@ -240,7 +250,7 @@ test('the snapshot carries the open pauses', async () => {
     ok: true, json: async () => path === 'rpc/worker_jobs' ? [{ ...pausedJob }] : path === 'rpc/worker_pauses' ? [pauseRow()] : [],
   } as Response));
   const result = await readWorkerSnapshot('worker-a', new AbortController().signal);
-  expect(result.pauses).toEqual([{ job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false }]);
+  expect(result.pauses).toEqual([{ job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, safety_cleared: false }]);
 });
 
 test('the pause, resume and advance commands send the exact job version', async () => {

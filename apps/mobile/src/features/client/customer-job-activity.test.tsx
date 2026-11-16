@@ -176,7 +176,7 @@ test.each(switches)('the draft of the previous %s does not carry over', async (_
 });
 
 const pausedJob: CustomerJob = { id: 'job', request_id: 'request', stage: 'paused', version: 6 };
-const ordinary: JobPause = { job_id: 'job', category: 'ordinary_interruption', resume_requested: true };
+const ordinary: JobPause = { job_id: 'job', category: 'ordinary_interruption', resume_requested: true, safety_cleared: false };
 
 test('the Customer agrees to the displayed job version when the Worker asks to resume', async () => {
   jest.mocked(consentResume).mockResolvedValue();
@@ -195,8 +195,26 @@ test('an ordinary pause without a Worker request offers no consent', async () =>
 
 test('a safety stop offers no consent and says that support is needed', async () => {
   await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={{ ...ordinary, category: 'safety_concern', resume_requested: false }} onRefresh={() => undefined} />);
-  await screen.findByText(/Work was stopped for a safety concern\. No safety clearance process is configured/);
+  await screen.findByText(/Work was stopped for a safety concern\. Only a support operator can clear this stop/);
   expect(screen.queryByRole('button', { name: 'Agree to resume work' })).toBeNull();
+});
+
+test('a cleared safety stop asks for consent only after the Worker requests to resume', async () => {
+  jest.mocked(consentResume).mockResolvedValue();
+  const cleared: JobPause = { ...ordinary, category: 'safety_concern', safety_cleared: true, resume_requested: false };
+  await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={cleared} onRefresh={() => undefined} />);
+  await screen.findByText(/Support cleared the safety stop\. Work resumes only if the Worker asks and you agree/);
+  expect(screen.queryByRole('button', { name: 'Agree to resume work' })).toBeNull();
+});
+
+test('a cleared safety stop with a Worker request offers the Customer consent', async () => {
+  jest.mocked(consentResume).mockResolvedValue();
+  const requested: JobPause = { ...ordinary, category: 'safety_concern', safety_cleared: true, resume_requested: true };
+  await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={requested} onRefresh={() => undefined} />);
+  await screen.findByText(/after support cleared the safety stop/);
+  await fireEvent.press(screen.getByRole('button', { name: 'Agree to resume work' }));
+  await screen.findByText('Resume agreed. Refreshing the current state.');
+  expect(consentResume).toHaveBeenCalledWith('customer-a', pausedJob, expect.anything());
 });
 
 test('a paused job whose pause cannot be identified offers no consent', async () => {

@@ -2,7 +2,7 @@ import type { IconName } from '@/features/shared';
 
 export type WorkerJobStage = 'offer' | 'holding' | 'assigned' | 'active' | 'review' | 'done';
 
-export type WorkerJobPause = 'paused' | 'resume' | 'safety';
+export type WorkerJobPause = 'paused' | 'resume' | 'safety' | 'cleared';
 
 export type WorkerJob = {
   id: string;

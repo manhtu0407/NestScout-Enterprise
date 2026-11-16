@@ -44,6 +44,7 @@ export type Pause = {
   prior_stage: 'assigned' | 'en_route' | 'arrived' | 'working';
   paused_from_version: number;
   resume_requested: boolean;
+  safety_cleared: boolean;
 };
 
 const pauseCategories = ['ordinary_interruption', 'safety_concern'];
@@ -143,11 +144,13 @@ export async function readWorkerPauses(userId: string, jobs: Job[], signal: Abor
       || !pauseCategories.includes(String(row.category)) || !priorStages.includes(String(row.prior_stage))
       || typeof row.paused_from_version !== 'number' || !Number.isSafeInteger(row.paused_from_version)
       || row.paused_from_version < 1 || row.paused_from_version >= job.version
-      || typeof row.resume_requested !== 'boolean' || (row.category === 'safety_concern' && row.resume_requested)) throw new Error('Invalid pauses');
+      || typeof row.resume_requested !== 'boolean' || typeof row.safety_cleared !== 'boolean'
+      || (row.category === 'ordinary_interruption' && row.safety_cleared)
+      || (row.category === 'safety_concern' && row.resume_requested && !row.safety_cleared)) throw new Error('Invalid pauses');
     seen.add(job.job_id);
     return {
       job_id: job.job_id, category: row.category as Pause['category'], prior_stage: row.prior_stage as Pause['prior_stage'],
-      paused_from_version: row.paused_from_version, resume_requested: row.resume_requested,
+      paused_from_version: row.paused_from_version, resume_requested: row.resume_requested, safety_cleared: row.safety_cleared,
     };
   });
   if (jobs.some(job => job.stage === 'paused' && !seen.has(job.job_id))) throw new Error('Invalid pauses');

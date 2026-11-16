@@ -151,13 +151,15 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
         ? <BodyText>A no-answer report was filed. No fee or cancellation was applied; work cannot start until a manual recovery process outside this app is available.</BodyText> : null}
       {job.stage === 'paused' ? (
         !pause ? <BodyText>The pause state of this job could not be verified. Refresh before acting.</BodyText>
-          : pause.category === 'safety_concern'
-            ? <BodyText>Work was stopped for a safety concern. No safety clearance process is configured, so work cannot resume in this app; contact support.</BodyText>
+          : pause.category === 'safety_concern' && !pause.safety_cleared
+            ? <BodyText>Work was stopped for a safety concern. Only a support operator can clear this stop or end the job; work cannot resume until then.</BodyText>
             : (
               <>
                 <BodyText>{pause.resume_requested
-                  ? 'The Worker asks to resume work. Agreeing resumes this job on its current version and approved scope.'
-                  : 'Work is paused for an ordinary interruption. The Worker has not asked to resume.'}</BodyText>
+                  ? `The Worker asks to resume work${pause.safety_cleared ? ' after support cleared the safety stop' : ''}. Agreeing resumes this job on its current version and approved scope.`
+                  : pause.safety_cleared
+                    ? 'Support cleared the safety stop. Work resumes only if the Worker asks and you agree.'
+                    : 'Work is paused for an ordinary interruption. The Worker has not asked to resume.'}</BodyText>
                 {pause.resume_requested ? (
                   <ActionButton label="Agree to resume work" disabled={busy} onPress={() => void run((signal) => consentResume(userId, job, signal), 'Resume agreed. Refreshing the current state.')} />
                 ) : null}
