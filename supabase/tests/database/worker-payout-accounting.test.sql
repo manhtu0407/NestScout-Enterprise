@@ -140,6 +140,10 @@ select throws_ok(format('select public.operator_request_worker_payout(%L, gen_ra
 select public.tst_as('94000000-0000-4000-8000-000000000002');
 select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle1'), 'x'), '42501', 'operator required',
   'A Worker cannot request their own payout');
+select throws_ok('select * from public.operator_payable_settlements()', '42501', 'operator required', 'A Worker cannot read the payable settlements');
+select public.tst_as('94000000-0000-4000-8000-000000000001');
+select throws_ok('select * from public.operator_payable_settlements()', '42501', 'operator required', 'A Customer cannot read the payable settlements');
+select public.tst_as('94000000-0000-4000-8000-000000000002');
 select ok(not (select w.payout_enabled from public.worker_settlement_status() w where w.job_id = current_setting('test.job1')::uuid), 'The Worker sees payouts as disabled');
 select public.tst_as('94000000-0000-4000-8000-000000000004');
 select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle1'), 'Release'), '42501', 'finance authority not enabled',
@@ -156,11 +160,21 @@ set local role authenticated;
 select public.tst_as('94000000-0000-4000-8000-000000000004');
 select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle1'), 'Release'), '22023', 'payout hold active',
   'A payout waits for the configured hold');
+select is((select p.hold_elapsed from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle1')::uuid), false,
+  'The payable list shows a settlement inside the hold as not yet payable');
+select ok((select p.payout_enabled from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle1')::uuid),
+  'The payable list reports that both policies are enabled');
 reset role;
 update nestscout_private.worker_payout_policy set hold_hours = 0;
 
 set local role authenticated;
 select public.tst_as('94000000-0000-4000-8000-000000000004');
+select is((select p.hold_elapsed from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle1')::uuid), true,
+  'The payable list shows a settlement past the hold as payable');
+select is((select p.agreed_minor || '/' || p.clawback_minor || '/' || p.open_case::text from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle1')::uuid),
+  '300000/0/false', 'The payable list shows the agreed price, no clawback and no open case');
+select is((select count(*)::integer from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle2')::uuid), 0,
+  'A settlement that the Customer has not paid is not listed');
 select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle2'), 'Release'), '22023', 'settlement not closed',
   'No payout is allowed before the Customer has settled');
 select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', gen_random_uuid(), 'Release'), '22023', 'settlement unavailable',
@@ -172,6 +186,8 @@ select is(current_setting('test.pay1')::jsonb ->> 'amount_minor' || '/' || (curr
   'The payout is the agreed price less the approved fee');
 select is(public.operator_request_worker_payout(current_setting('test.settle1')::uuid, '94900000-0000-4000-8000-000000000001', 'Release after acceptance') ->> 'duplicate', 'true',
   'A repeated payout request is idempotent');
+select is((select count(*)::integer from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle1')::uuid), 0,
+  'A settlement with a live payout is no longer listed');
 select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle1'), 'Again'), '40001', 'payout already requested',
   'A settlement cannot be paid out twice');
 select throws_ok(format('select public.operator_request_worker_payout(%L, %L, %L)', current_setting('test.settle4'), '94900000-0000-4000-8000-000000000001', 'Reuse'), '22023', 'payout key conflict',
@@ -236,6 +252,8 @@ select is(public.record_worker_payout_outcome((current_setting('test.pay4')::jso
 reset role;
 set local role authenticated;
 select public.tst_as('94000000-0000-4000-8000-000000000004');
+select is((select count(*)::integer from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle4')::uuid), 1,
+  'A settlement whose payout failed is payable again');
 select is(public.operator_request_worker_payout(current_setting('test.settle4')::uuid, '94900000-0000-4000-8000-000000000044', 'Retry after failure') ->> 'status', 'requested',
   'A failed payout can be requested again');
 reset role;
@@ -249,12 +267,16 @@ select set_config('test.after6', public.open_service_aftercare(current_setting('
 select public.tst_as('94000000-0000-4000-8000-000000000004');
 select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle5'), 'Release'), '22023', 'open case blocks payout',
   'An open warranty case blocks the payout');
+select ok((select p.open_case from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle5')::uuid),
+  'The payable list flags the open warranty case');
 select is(public.operator_resolve_service_case(current_setting('test.after5')::uuid, 'declined', 'Not covered', gen_random_uuid()) ->> 'outcome', 'declined',
   'The operator declines the warranty claim');
 select is(public.operator_request_worker_payout(current_setting('test.settle5')::uuid, gen_random_uuid(), 'Release after case') ->> 'amount_minor', '270000',
   'A payout can be requested once the case is closed');
 select is(public.operator_resolve_service_case(current_setting('test.after6')::uuid, 'resolved', 'Goodwill', gen_random_uuid(), 20000, 0) ->> 'duplicate', 'false',
   'A warranty case closes with a refund');
+select is((select p.clawback_minor from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle6')::uuid), 20000::bigint,
+  'The payable list shows the refund that will reduce the payout');
 select is(public.operator_request_worker_payout(current_setting('test.settle6')::uuid, gen_random_uuid(), 'Release after case') ->> 'amount_minor', '252000',
   'A refund granted after closure reduces the Worker payout');
 reset role;

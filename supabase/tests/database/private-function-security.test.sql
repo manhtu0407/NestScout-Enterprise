@@ -29,7 +29,7 @@ select is_empty($$
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
       'dispatch_summary','cancel_service_request','redispatch_service_request','retry_service_dispatch','set_request_service','release_service_job','request_service_reassignment','escalate_service_job',
-      'operator_escalation_queue','review_service_escalation','resolve_service_escalation','operator_access','conflict_body','create_booking_hold','release_booking_hold','accept_or_hold_service_invitation','booking_v3_mode','worker_booking_holds','customer_booking_holds','release_booking_invitation_hold','prepare_service_deposit','service_deposit_terms','consent_to_service_deposit','approve_service_refund','operator_request_service_refund','operator_finance_exceptions','customer_booking_status','worker_booking_status','accept_or_hold_outcome','customer_settlement_status','worker_settlement_status','operator_resolve_service_case','my_service_cases','operator_open_service_cases','operator_clear_safety_stop','operator_terminate_safety_stop','operator_claim_service_case','operator_release_service_case','operator_escalate_service_case','operator_case_audit','operator_request_worker_payout','approve_worker_payout','operator_pending_worker_payouts')
+      'operator_escalation_queue','operator_payable_settlements','review_service_escalation','resolve_service_escalation','operator_access','conflict_body','create_booking_hold','release_booking_hold','accept_or_hold_service_invitation','booking_v3_mode','worker_booking_holds','customer_booking_holds','release_booking_invitation_hold','prepare_service_deposit','service_deposit_terms','consent_to_service_deposit','approve_service_refund','operator_request_service_refund','operator_finance_exceptions','customer_booking_status','worker_booking_status','accept_or_hold_outcome','customer_settlement_status','worker_settlement_status','operator_resolve_service_case','my_service_cases','operator_open_service_cases','operator_clear_safety_stop','operator_terminate_safety_stop','operator_claim_service_case','operator_release_service_case','operator_escalate_service_case','operator_case_audit','operator_request_worker_payout','approve_worker_payout','operator_pending_worker_payouts')
 $$, 'Only reviewed private operations are callable by authenticated users');
 
 select is_empty($$
@@ -63,7 +63,7 @@ select is_empty($$
       'intent_committed_refund_minor','payment_evidence_result','operator_finance_exceptions','close_open_deposit_for_hold',
       'record_deposit_payment_evidence','record_balance_payment_evidence','settlement_collected_minor','open_job_settlement',
       'reconcile_job_settlement','customer_settlement_status','worker_settlement_status','operator_request_worker_payout','approve_worker_payout',
-      'begin_worker_payout','record_worker_payout_outcome','operator_pending_worker_payouts','guard_payout_change')
+      'begin_worker_payout','record_worker_payout_outcome','operator_pending_worker_payouts','guard_payout_change','operator_payable_settlements')
 $$, 'Only reviewed deposit, evidence and refund functions exist');
 select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace

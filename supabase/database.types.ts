@@ -1160,6 +1160,11 @@ isOneToOne: false
               "case_id": string,"claim_expires_at": string,"claimed_by_me": boolean,"claimed_by_other": boolean,"escalated_at": string,"job_id": string,"job_stage": string,"kind": string,"opened_at": string,"reason": string
             }[]
                            },
+"operator_payable_settlements":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "agreed_minor": number,"clawback_minor": number,"closed_at": string,"eligible_at": string,"hold_elapsed": boolean,"job_id": string,"open_case": boolean,"payout_enabled": boolean,"settlement_id": string
+            }[]
+                           },
 "operator_pending_worker_payouts":
 { Args: Record<PropertyKey, never>; Returns: {
               "amount_minor": number,"created_at": string,"fee_minor": number,"gross_minor": number,"job_id": string,"payout_id": string,"requested_by_me": boolean,"settlement_id": string,"status": string
