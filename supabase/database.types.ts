@@ -945,7 +945,7 @@ isOneToOne: false
                            },
 "customer_pauses":
 { Args: Record<PropertyKey, never>; Returns: {
-              "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean
+              "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean,"safety_cleared": boolean
             }[]
                            },
 "customer_settlement_status":
@@ -1374,7 +1374,7 @@ isOneToOne: false
                            },
 "worker_pauses":
 { Args: Record<PropertyKey, never>; Returns: {
-              "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean
+              "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean,"safety_cleared": boolean
             }[]
                            },
 "worker_settlement_status":

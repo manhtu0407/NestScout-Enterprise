@@ -230,6 +230,12 @@ select is(public.operator_clear_safety_stop(current_setting('test.job7')::uuid, 
 select public.tst_as('99000000-0000-4000-8000-000000000002');
 select ok(public.request_service_resume(current_setting('test.job7')::uuid, public.tst_ver(current_setting('test.job7')::uuid)) > 0, 'B12: after clearance the Worker may ask to resume');
 select public.tst_as('99000000-0000-4000-8000-000000000001');
+select is((select c.safety_cleared and c.resume_requested from public.customer_pauses() c where c.job_id = current_setting('test.job7')::uuid), true,
+  'B12: the Customer sees the cleared safety stop and the resume request');
+select public.tst_as('99000000-0000-4000-8000-000000000002');
+select is((select w.safety_cleared and w.resume_requested from public.worker_pauses() w where w.job_id = current_setting('test.job7')::uuid), true,
+  'B12: the Worker sees the same cleared safety stop');
+select public.tst_as('99000000-0000-4000-8000-000000000001');
 select public.consent_service_resume(current_setting('test.job7')::uuid, public.tst_ver(current_setting('test.job7')::uuid));
 reset role;
 select is((select stage from public.service_jobs where id = current_setting('test.job7')::uuid), 'working', 'B12: work resumes only after clearance, a request and Customer consent');
