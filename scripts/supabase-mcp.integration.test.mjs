@@ -355,7 +355,7 @@ test('real local Auth and REST enforce participant ownership', { timeout: 240000
       assert.notEqual(forgedConsent.status, 200);
       assert.equal(query(`select stage from public.service_jobs where id='${job}';`).trim(), 'completed');
     } finally {
-      if (requestId) query(`delete from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_submissions where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_scope_changes where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_job_reports where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_job_events where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_jobs where request_id='${requestId}'; delete from public.service_invitations where id='${invitation}'; delete from public.service_quotes where id='${quote}'; delete from public.notifications where request_id in (select id from public.service_requests where id='${requestId}'); delete from public.service_requests where id='${requestId}';`);
+      if (requestId) query(`set session_replication_role = replica; delete from nestscout_private.service_case_events where case_id in (select id from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}')); delete from nestscout_private.service_case_claims where case_id in (select id from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}')); delete from nestscout_private.service_case_resolutions where case_id in (select id from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}')); set session_replication_role = origin; delete from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_submissions where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_scope_changes where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_job_reports where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_job_events where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_jobs where request_id='${requestId}'; delete from public.service_invitations where id='${invitation}'; delete from public.service_quotes where id='${quote}'; delete from public.notifications where request_id in (select id from public.service_requests where id='${requestId}'); delete from public.service_requests where id='${requestId}';`);
       for (const account of users) {
         const id = typeof account === 'string' ? account : account.id;
         query(`delete from nestscout_private.kael_tool_audit where actor_id='${id}'; delete from nestscout_private.worker_dispatch_eligibility where user_id='${id}'; delete from public.worker_access_grants where user_id='${id}';`);
@@ -488,7 +488,7 @@ test('acceptance, scope consent and safety races serialize at the job', async ()
       assert.equal(query(`select count(*) from public.service_submissions where job_id='${jobB}';`).trim(), '0');
       assert.equal(query(`select category from public.service_job_pauses where job_id='${jobB}' and resumed_at is null;`).trim(), 'safety_concern');
     } finally {
-      if (created) query(`delete from public.service_cases where job_id in ('${jobA}','${jobB}'); delete from public.service_job_pauses where job_id in ('${jobA}','${jobB}'); delete from public.service_submissions where job_id in ('${jobA}','${jobB}'); delete from public.service_scope_changes where job_id in ('${jobA}','${jobB}'); delete from public.service_job_events where job_id in ('${jobA}','${jobB}'); delete from public.service_jobs where id in ('${jobA}','${jobB}'); delete from public.service_invitations where id in ('${inviteA}','${inviteB}'); delete from public.service_quotes where id in ('${quoteA}','${quoteB}'); delete from public.notifications where request_id in (select id from public.service_requests where id in ('${requestA}','${requestB}')); delete from public.service_requests where id in ('${requestA}','${requestB}'); delete from nestscout_private.worker_dispatch_eligibility where user_id='${worker}'; delete from public.worker_access_grants where user_id='${worker}'; delete from auth.users where id in ('${customer}','${worker}');`);
+      if (created) query(`set session_replication_role = replica; delete from nestscout_private.service_case_events where case_id in (select id from public.service_cases where job_id in ('${jobA}','${jobB}')); delete from nestscout_private.service_case_claims where case_id in (select id from public.service_cases where job_id in ('${jobA}','${jobB}')); delete from nestscout_private.service_case_resolutions where case_id in (select id from public.service_cases where job_id in ('${jobA}','${jobB}')); set session_replication_role = origin; delete from public.service_cases where job_id in ('${jobA}','${jobB}'); delete from public.service_job_pauses where job_id in ('${jobA}','${jobB}'); delete from public.service_submissions where job_id in ('${jobA}','${jobB}'); delete from public.service_scope_changes where job_id in ('${jobA}','${jobB}'); delete from public.service_job_events where job_id in ('${jobA}','${jobB}'); delete from public.service_jobs where id in ('${jobA}','${jobB}'); delete from public.service_invitations where id in ('${inviteA}','${inviteB}'); delete from public.service_quotes where id in ('${quoteA}','${quoteB}'); delete from public.notifications where request_id in (select id from public.service_requests where id in ('${requestA}','${requestB}')); delete from public.service_requests where id in ('${requestA}','${requestB}'); delete from nestscout_private.worker_dispatch_eligibility where user_id='${worker}'; delete from public.worker_access_grants where user_id='${worker}'; delete from auth.users where id in ('${customer}','${worker}');`);
     }
   });
 });
@@ -584,7 +584,7 @@ test('a correction request reaches only the assigned Worker through real Auth an
       assert.equal(revokedProjection.status, 200);
       assert.deepEqual(await revokedProjection.json(), []);
     } finally {
-      if (fixtures) query(`delete from public.service_cases where job_id='${job}'; delete from public.service_submissions where job_id='${job}'; delete from public.service_job_events where job_id='${job}'; delete from public.service_jobs where id='${job}'; delete from public.service_invitations where id='${invitation}'; delete from public.service_quotes where id='${quote}'; delete from public.notifications where request_id in (select id from public.service_requests where id='${request}'); delete from public.service_requests where id='${request}';`);
+      if (fixtures) query(`set session_replication_role = replica; delete from nestscout_private.service_case_events where case_id in (select id from public.service_cases where job_id='${job}'); delete from nestscout_private.service_case_claims where case_id in (select id from public.service_cases where job_id='${job}'); delete from nestscout_private.service_case_resolutions where case_id in (select id from public.service_cases where job_id='${job}'); set session_replication_role = origin; delete from public.service_cases where job_id='${job}'; delete from public.service_submissions where job_id='${job}'; delete from public.service_job_events where job_id='${job}'; delete from public.service_jobs where id='${job}'; delete from public.service_invitations where id='${invitation}'; delete from public.service_quotes where id='${quote}'; delete from public.notifications where request_id in (select id from public.service_requests where id='${request}'); delete from public.service_requests where id='${request}';`);
       for (const account of accounts) {
         const id = typeof account === 'string' ? account : account.id;
         query(`delete from nestscout_private.worker_dispatch_eligibility where user_id='${id}'; delete from public.worker_access_grants where user_id='${id}';`);
@@ -764,7 +764,7 @@ test('a classified pause is resumed only with both parties through real Auth and
         assert.equal(seen.status, 200);
         const rows = await seen.json();
         assert.equal(rows.length, 1);
-        assert.deepEqual({ ...rows[0], created_at: undefined }, { job_id: job, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 1, resume_requested: false, created_at: undefined });
+        assert.deepEqual({ ...rows[0], created_at: undefined }, { job_id: job, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 1, resume_requested: false, safety_cleared: false, created_at: undefined });
       }
       const pausedJobs = async (name, person) => {
         const response = await command(name, person.token, {});
@@ -2031,7 +2031,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
         delete from public.kael_runs where owner_id in (${ids});
         delete from public.kael_conversations where owner_id in (${ids});
         delete from public.notifications where recipient_id in (${ids}) or request_id in (select id from public.service_requests where owner_id in (${ids}));
-        delete from public.service_cases where job_id in (select j.id from public.service_jobs j join public.service_requests r on r.id = j.request_id where r.owner_id in (${ids}));
+        set session_replication_role = replica; delete from nestscout_private.service_case_events where case_id in (select id from public.service_cases where job_id in (select j.id from public.service_jobs j join public.service_requests r on r.id = j.request_id where r.owner_id in (${ids}))); delete from nestscout_private.service_case_claims where case_id in (select id from public.service_cases where job_id in (select j.id from public.service_jobs j join public.service_requests r on r.id = j.request_id where r.owner_id in (${ids}))); delete from nestscout_private.service_case_resolutions where case_id in (select id from public.service_cases where job_id in (select j.id from public.service_jobs j join public.service_requests r on r.id = j.request_id where r.owner_id in (${ids}))); set session_replication_role = origin; delete from public.service_cases where job_id in (select j.id from public.service_jobs j join public.service_requests r on r.id = j.request_id where r.owner_id in (${ids}));
         delete from public.service_submissions where job_id in (select j.id from public.service_jobs j join public.service_requests r on r.id = j.request_id where r.owner_id in (${ids}));
         delete from public.service_job_events where job_id in (select j.id from public.service_jobs j join public.service_requests r on r.id = j.request_id where r.owner_id in (${ids}));
         delete from public.service_jobs where request_id in (select id from public.service_requests where owner_id in (${ids}));
@@ -2407,7 +2407,18 @@ function world(db, options) {
       try {
         const ids = list(requests);
         if (requests.length > 0) {
-          db.query(`delete from nestscout_private.refund_events where refund_id in (select r.id from nestscout_private.service_refunds r
+          db.query(`set session_replication_role = replica;
+            delete from nestscout_private.worker_payout_events where payout_id in (select p.id from nestscout_private.worker_payouts p
+              join nestscout_private.job_settlements s on s.id = p.settlement_id where s.request_id in (${ids}));
+            delete from nestscout_private.worker_payouts where settlement_id in (select s.id from nestscout_private.job_settlements s where s.request_id in (${ids}));
+            delete from nestscout_private.service_case_claims where case_id in (select c.id from public.service_cases c
+              join public.service_jobs j on j.id = c.job_id where j.request_id in (${ids}));
+            delete from nestscout_private.service_case_events where case_id in (select c.id from public.service_cases c
+              join public.service_jobs j on j.id = c.job_id where j.request_id in (${ids}));
+            delete from nestscout_private.service_job_adjustments where job_id in (select id from public.service_jobs where request_id in (${ids}));
+            delete from nestscout_private.service_case_resolutions where case_id in (select c.id from public.service_cases c
+              join public.service_jobs j on j.id = c.job_id where j.request_id in (${ids}));
+            delete from nestscout_private.refund_events where refund_id in (select r.id from nestscout_private.service_refunds r
               join public.service_deposit_intents i on i.id = r.intent_id where i.request_id in (${ids}));
             delete from nestscout_private.service_refunds where intent_id in (select id from public.service_deposit_intents where request_id in (${ids}));
             delete from nestscout_private.payment_evidence where intent_id in (select id from public.service_deposit_intents where request_id in (${ids}));
@@ -2427,7 +2438,8 @@ function world(db, options) {
             delete from public.service_dispatch_rounds where request_id in (${ids});
             delete from public.notifications where request_id in (${ids});
             delete from public.service_quotes where request_id in (${ids});
-            delete from public.service_requests where id in (${ids});`);
+            delete from public.service_requests where id in (${ids});
+            set session_replication_role = origin;`);
         }
         if (users.length > 0) {
           db.query(`delete from nestscout_private.operator_grants where user_id in (${list(users)});
@@ -2714,10 +2726,16 @@ function enableBookingV3(db) {
   const quoted = text => text.trim().replaceAll("'", "''");
   const settings = quoted(db.query('select row_to_json(s) from nestscout_private.booking_v3_settings s;'));
   const policy = quoted(db.query('select row_to_json(p) from nestscout_private.booking_merchant_policy p;'));
+  const finance = quoted(db.query('select row_to_json(f) from nestscout_private.operator_finance_policy f;'));
   db.query(`update nestscout_private.booking_v3_settings set enabled = true;
     update nestscout_private.booking_merchant_policy set enabled = true, deposit_rate_bps = 1000, processor_contract_id = 'race-contract',
-      verified_merchant_id = 'race-merchant', sandbox = true, refund_terms_version = 'race-refund-v1', refund_terms = 'Race refund terms';`);
-  return () => db.query(`update nestscout_private.booking_v3_settings s set enabled = r.enabled
+      verified_merchant_id = 'race-merchant', sandbox = true, refund_terms_version = 'race-refund-v1', refund_terms = 'Race refund terms';
+    update nestscout_private.operator_finance_policy set enabled = true, require_second_approver = false, max_case_refund_minor = null,
+      approved_by = 'race-fixture', approved_reference = 'race-finance-policy';`);
+  return () => db.query(`update nestscout_private.operator_finance_policy f set enabled = r.enabled, require_second_approver = r.require_second_approver,
+      max_case_refund_minor = r.max_case_refund_minor, approved_by = r.approved_by, approved_reference = r.approved_reference
+      from json_populate_record(null::nestscout_private.operator_finance_policy, '${finance}') r;
+    update nestscout_private.booking_v3_settings s set enabled = r.enabled
       from json_populate_record(null::nestscout_private.booking_v3_settings, '${settings}') r;
     update nestscout_private.booking_merchant_policy p set enabled = r.enabled, deposit_rate_bps = r.deposit_rate_bps,
       processor_contract_id = r.processor_contract_id, verified_merchant_id = r.verified_merchant_id, sandbox = r.sandbox,
@@ -3043,6 +3061,132 @@ test('two operators resolving one dispute differently produce exactly one outcom
         }
       }
     } finally {
+      restore();
+    }
+  });
+});
+
+async function holdingRowLock(db, relation, id, seconds, contenders) {
+  const key = barrierKey();
+  const holder = db.run(`begin; select id from ${relation} where id='${id}' for update; select pg_advisory_xact_lock(${barrierNamespace}, ${key}); select pg_sleep(${seconds}); commit;`);
+  await waitForRaceBarrier(db.query, key);
+  const running = [];
+  for (const contender of contenders) {
+    running.push(db.run(contender));
+    await pause(500);
+  }
+  const held = await holder;
+  assert.equal(held.code, 0);
+  return Promise.all(running);
+}
+
+function enablePayouts(db) {
+  const saved = db.query('select row_to_json(p) from nestscout_private.worker_payout_policy p;').trim().replaceAll("'", "''");
+  db.query(`update nestscout_private.worker_payout_policy set enabled = true, fee_bps = 1000, hold_hours = 0,
+    approved_by = 'race-fixture', approved_reference = 'race-payout-policy';`);
+  return () => db.query(`update nestscout_private.worker_payout_policy p set enabled = r.enabled, fee_bps = r.fee_bps, hold_hours = r.hold_hours,
+    approved_by = r.approved_by, approved_reference = r.approved_reference
+    from json_populate_record(null::nestscout_private.worker_payout_policy, '${saved}') r;`);
+}
+
+test('two operators claiming one case at once leave exactly one holder and one audited claim', { timeout: 240000 }, async () => {
+  await withLocalLock(async () => {
+    const db = connect();
+    const restore = enableBookingV3(db);
+    try {
+      for (const swap of [false, true]) {
+        const env = world(db, { max_invites: 1 });
+        try {
+          const book = bookings(db, env);
+          const booked = book.booked({ pay: true });
+          const job = book.finished(booked, 'disputed');
+          const operatorA = env.operator();
+          const operatorB = env.operator();
+          const dispute = db.query(`select id from public.service_cases where job_id='${job}' and kind='dispute';`).trim();
+          const claim = operator => asUser(operator, `select 'RESULT:' || public.operator_claim_service_case('${dispute}', '${randomUUID()}')::text;`);
+          const outcomes = await holdingRowLock(db, 'public.service_cases', dispute, 4, swap ? [claim(operatorB), claim(operatorA)] : [claim(operatorA), claim(operatorB)]);
+          assert.equal(outcomes.filter(outcome => outcome.code === 0).length, 1, 'Exactly one operator may hold the case');
+          assert.match(outcomes.find(outcome => outcome.code !== 0).errors, /case claimed/);
+          assert.equal(env.count(`select 1 from nestscout_private.service_case_claims where case_id='${dispute}'`), 1);
+          assert.equal(env.count(`select 1 from nestscout_private.service_case_events where case_id='${dispute}' and event='claimed'`), 1, 'Only the winning claim is audited');
+          raceOutcomes.push(`case_claim swap=${swap} holders=1`);
+        } finally {
+          env.dispose();
+        }
+      }
+    } finally {
+      restore();
+    }
+  });
+});
+
+test('two operators resolving one warranty case with a refund at once queue exactly one refund', { timeout: 240000 }, async () => {
+  await withLocalLock(async () => {
+    const db = connect();
+    const restore = enableBookingV3(db);
+    const env = world(db, { max_invites: 1 });
+    try {
+      const book = bookings(db, env);
+      const booked = book.booked({ pay: true });
+      const job = book.finished(booked);
+      const amount = Math.floor(booked.intent.amount / 2);
+      assert.ok(amount > 0);
+      const aftercare = result(db.query(asUser(booked.customer, `select 'RESULT:' || public.open_service_aftercare('${job}', '${randomUUID()}', 'Leak returned');`)));
+      const operatorA = env.operator();
+      const operatorB = env.operator();
+      const resolve = operator => asUser(operator, `select 'RESULT:' || public.operator_resolve_service_case('${aftercare}', 'resolved', 'Goodwill refund', '${randomUUID()}', ${amount}, 0)::text;`);
+      const outcomes = await holdingRowLock(db, 'public.service_cases', aftercare, 4, [resolve(operatorA), resolve(operatorB)]);
+      assert.equal(outcomes.filter(outcome => outcome.code === 0).length, 1, 'Exactly one resolution may win');
+      assert.match(outcomes.find(outcome => outcome.code !== 0).errors, /case already resolved/);
+      assert.equal(env.count(`select 1 from nestscout_private.service_refunds r where r.intent_id='${booked.intent.id}' and r.reason='case_resolution'`), 1, 'One refund is queued');
+      assert.equal(env.count(`select 1 from nestscout_private.service_refunds r where r.intent_id='${booked.intent.id}' and r.reason='case_resolution' and r.status='requested' and r.requested_by is not null`), 1);
+      raceOutcomes.push('case_refund resolutions=1 refunds=1');
+    } finally {
+      env.dispose();
+      restore();
+    }
+  });
+});
+
+test('simultaneous payout requests and repeated provider confirmations pay a Worker exactly once', { timeout: 300000 }, async () => {
+  await withLocalLock(async () => {
+    const db = connect();
+    const restore = enableBookingV3(db);
+    const restorePayouts = enablePayouts(db);
+    const env = world(db, { max_invites: 1 });
+    try {
+      const book = bookings(db, env);
+      const booked = book.booked({ pay: true });
+      const job = book.finished(booked);
+      const settlement = JSON.parse(db.query(`select row_to_json(s) from nestscout_private.job_settlements s where s.job_id = '${job}';`).trim());
+      db.query(book.payBalance(settlement.reference, `balance-${randomUUID()}`, Number(settlement.balance_due_minor)));
+      assert.equal(env.count(`select 1 from nestscout_private.job_settlements where id='${settlement.id}' and status='closed'`), 1);
+      const operatorA = env.operator();
+      const operatorB = env.operator();
+      const request = operator => asUser(operator, `select 'RESULT:' || public.operator_request_worker_payout('${settlement.id}', '${randomUUID()}', 'Release after acceptance')::text;`);
+      const requests = await holdingRowLock(db, 'nestscout_private.job_settlements', settlement.id, 4, [request(operatorA), request(operatorB)]);
+      assert.equal(requests.filter(outcome => outcome.code === 0).length, 1, 'Exactly one payout request may win');
+      assert.match(requests.find(outcome => outcome.code !== 0).errors, /payout already requested/);
+      const payout = db.query(`select id from nestscout_private.worker_payouts where settlement_id='${settlement.id}' and status <> 'failed';`).trim();
+      const approvals = await holdingRowLock(db, 'nestscout_private.worker_payouts', payout, 4,
+        [operatorA, operatorB].map(operator => asUser(operator, `select 'RESULT:' || public.approve_worker_payout('${payout}')::text;`)));
+      assert.ok(approvals.every(outcome => outcome.code === 0), approvals.map(outcome => outcome.errors).join('|'));
+      assert.equal(env.count(`select 1 from nestscout_private.worker_payouts where id='${payout}' and status='approved' and approved_by is not null`), 1, 'Repeated approvals record one approver');
+      db.query(asService(`select public.begin_worker_payout('${payout}');`));
+      const callback = event => asService(`select 'RESULT:' || public.record_worker_payout_outcome('${payout}', 'sandbox', '${event}', '${'c'.repeat(64)}', 'succeeded', 'PAYOUT-${payout}')::text;`);
+      const confirmations = await holdingRowLock(db, 'nestscout_private.worker_payouts', payout, 4, ['one', 'two', 'three'].map(name => callback(`${name}-${randomUUID()}`)));
+      assert.ok(confirmations.every(outcome => outcome.code === 0), confirmations.map(outcome => outcome.errors).join('|'));
+      assert.equal(env.count(`select 1 from nestscout_private.worker_payouts where id='${payout}' and status='succeeded'`), 1);
+      assert.equal(env.count(`select 1 from public.notifications where recipient_id='${booked.worker}' and kind='payout_update' and title like 'Khoản thanh toán công việc đã được xác nhận%'`), 1, 'The Worker is told once');
+      const late = await holdingRowLock(db, 'nestscout_private.worker_payouts', payout, 3,
+        [asService(`select public.record_worker_payout_outcome('${payout}', 'sandbox', 'late-${randomUUID()}', '${'d'.repeat(64)}', 'failed', null);`)]);
+      assert.notEqual(late[0].code, 0);
+      assert.match(late[0].errors, /payout already final/);
+      assert.equal(env.count(`select 1 from nestscout_private.worker_payouts where settlement_id='${settlement.id}' and status <> 'failed'`), 1, 'No second payout exists');
+      raceOutcomes.push('worker_payout requests=1 confirmations=1');
+    } finally {
+      env.dispose();
+      restorePayouts();
       restore();
     }
   });
