@@ -1598,3 +1598,28 @@ test('service request confirmation displays the category bound into the submitte
     assert.equal(events.find(event => event.type === 'approval_required').approval.details['Danh mục dịch vụ'], expected);
   }
 });
+
+test('Worker settlements report a payout only from backend payout status and never from customer closure', async () => {
+  const jobId = '77777777-7777-4777-8777-777777777777';
+  const answers = new Map([
+    ['rpc/worker_settlement_status', [
+      { job_id: jobId, status: 'closed', agreed_minor: 900000, currency: 'VND', customer_settled: true, payout_enabled: true, payout_status: 'succeeded', payout_amount_minor: 810000, payout_fee_minor: 90000 },
+      { job_id: users.other.id, status: 'closed', agreed_minor: 500000, currency: 'VND', customer_settled: true, payout_enabled: false, payout_status: null },
+    ]],
+  ]);
+  const context = {
+    actor: { userId: users.worker.id, capabilities: new Set(['worker']), mode: 'worker', autonomy: 'ask' },
+    config: { limits: { approvalTtlSeconds: 900 } }, store: {},
+    rest: async path => new Response(JSON.stringify(answers.get(path) ?? []), { status: 200, headers: { 'content-type': 'application/json' } }),
+    runId: users.worker.id, conversationId: users.worker.id, tasks: new Map(), emit: () => undefined, fetcher: fetch, signal: new AbortController().signal,
+  };
+  const result = await executeDecision({ kind: 'execute', tool: findTool('worker_jobs'), args: {} }, context);
+  assert.equal(result.outcome, 'succeeded');
+  const [paid, unpaid] = result.content.settlements;
+  assert.deepEqual(paid.payout, { status: 'succeeded', amount_minor: 810000, fee_minor: 90000 });
+  assert.equal(paid.payout_enabled, true);
+  assert.equal(unpaid.payout, null);
+  assert.equal(unpaid.payout_enabled, false);
+  assert.equal(unpaid.customer_settled, true);
+  assert.match(unpaid.notice, /no payout, means money has not reached the Worker/);
+});

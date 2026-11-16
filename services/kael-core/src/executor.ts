@@ -191,8 +191,11 @@ function workerBookingView(row: Record<string, unknown>): Record<string, unknown
 function workerSettlementView(row: Record<string, unknown>): Record<string, unknown> {
   return {
     job_id: row.job_id, status: row.status, agreed_minor: row.agreed_minor, currency: row.currency,
-    customer_settled: row.customer_settled === true, payout_enabled: false,
-    notice: 'Worker payouts are not enabled. customer_settled only reports the customer financial closure and is not a payout.',
+    customer_settled: row.customer_settled === true, payout_enabled: row.payout_enabled === true,
+    payout: typeof row.payout_status === 'string'
+      ? { status: row.payout_status, amount_minor: row.payout_amount_minor ?? null, fee_minor: row.payout_fee_minor ?? null }
+      : null,
+    notice: 'customer_settled only reports the customer financial closure. A payout is paid only when payout.status is succeeded; any other status, or no payout, means money has not reached the Worker.',
   };
 }
 

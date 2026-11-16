@@ -133,8 +133,12 @@ fn worker_booking_view(row: &Value) -> Value {
 fn worker_settlement_view(row: &Value) -> Value {
     json!({
         "job_id": row["job_id"], "status": row["status"], "agreed_minor": row["agreed_minor"], "currency": row["currency"],
-        "customer_settled": row["customer_settled"] == true, "payout_enabled": false,
-        "notice": "Worker payouts are not enabled. customer_settled only reports the customer financial closure and is not a payout.",
+        "customer_settled": row["customer_settled"] == true, "payout_enabled": row["payout_enabled"] == true,
+        "payout": match row["payout_status"].as_str() {
+            Some(status) => json!({"status": status, "amount_minor": row["payout_amount_minor"], "fee_minor": row["payout_fee_minor"]}),
+            None => Value::Null,
+        },
+        "notice": "customer_settled only reports the customer financial closure. A payout is paid only when payout.status is succeeded; any other status, or no payout, means money has not reached the Worker.",
     })
 }
 
@@ -992,5 +996,23 @@ mod tests {
             assert_eq!(sent.as_deref(), Some(query));
             assert_eq!(result.outcome, "succeeded");
         }
+    }
+
+    #[test]
+    fn worker_settlement_reports_a_payout_only_from_backend_payout_status() {
+        let paid = worker_settlement_view(&json!({
+            "job_id": "j1", "status": "closed", "agreed_minor": 900000, "currency": "VND", "customer_settled": true,
+            "payout_enabled": true, "payout_status": "succeeded", "payout_amount_minor": 810000, "payout_fee_minor": 90000,
+        }));
+        assert_eq!(paid["payout"], json!({"status": "succeeded", "amount_minor": 810000, "fee_minor": 90000}));
+        assert_eq!(paid["payout_enabled"], json!(true));
+        let unpaid = worker_settlement_view(&json!({
+            "job_id": "j2", "status": "closed", "agreed_minor": 500000, "currency": "VND", "customer_settled": true,
+            "payout_enabled": false, "payout_status": null,
+        }));
+        assert_eq!(unpaid["payout"], Value::Null);
+        assert_eq!(unpaid["payout_enabled"], json!(false));
+        assert_eq!(unpaid["customer_settled"], json!(true));
+        assert!(unpaid["notice"].as_str().unwrap().contains("no payout, means money has not reached the Worker"));
     }
 }
