@@ -50,6 +50,53 @@ const activityWith = (jobs: unknown[], pauses: unknown, pauseStatus = 200) => je
   return { ok: true, json: async () => path.startsWith('service_jobs?') ? jobs : [] } as Response;
 });
 
+const caseId = '60000000-0000-4000-8000-000000000001';
+const caseStatusRow = (overrides: Record<string, unknown> = {}) => ({ case_id: caseId, job_id: jobId, request_id: requestId, kind: 'dispute', status: 'open', outcome: null, reason: 'Still leaking', opened_at: '2026-11-01T08:00:00Z', resolved_at: null, ...overrides });
+const withCases = (statuses: unknown) => jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => {
+  if (path === 'rpc/my_service_cases') return { ok: true, status: 200, json: async () => statuses } as Response;
+  if (path === 'rpc/customer_pauses') return { ok: true, status: 200, json: async () => [] } as Response;
+  if (path.startsWith('service_cases?')) return { ok: true, json: async () => [{ id: caseId, job_id: jobId, kind: 'dispute', reason: 'Still leaking' }] } as Response;
+  return { ok: true, json: async () => path.startsWith('service_jobs?') ? [{ id: jobId, request_id: requestId, stage: 'submitted', version: 3 }] : [] } as Response;
+});
+
+test('the outcome of a support case is merged from the case status function', async () => {
+  withCases([caseStatusRow({ status: 'resolved', outcome: 'accepted', resolved_at: '2026-11-02T08:00:00Z' })]);
+  const result = await readCustomerActivity('customer-a', [requestId], new AbortController().signal);
+  expect(result.cases).toEqual([{ id: caseId, job_id: jobId, kind: 'dispute', reason: 'Still leaking', status: 'resolved', outcome: 'accepted' }]);
+});
+
+test('an open support case reports no outcome', async () => {
+  withCases([caseStatusRow()]);
+  const result = await readCustomerActivity('customer-a', [requestId], new AbortController().signal);
+  expect(result.cases).toEqual([{ id: caseId, job_id: jobId, kind: 'dispute', reason: 'Still leaking', status: 'open', outcome: null }]);
+});
+
+test('a case that the status function does not list keeps no status instead of inventing one', async () => {
+  withCases([]);
+  const result = await readCustomerActivity('customer-a', [requestId], new AbortController().signal);
+  expect(result.cases).toEqual([{ id: caseId, job_id: jobId, kind: 'dispute', reason: 'Still leaking' }]);
+});
+
+test.each([
+  ['an open case that claims an outcome', caseStatusRow({ outcome: 'accepted' })],
+  ['a resolved case without an outcome', caseStatusRow({ status: 'resolved' })],
+  ['an unknown outcome', caseStatusRow({ status: 'resolved', outcome: 'refunded' })],
+  ['an unknown status', caseStatusRow({ status: 'closed' })],
+  ['a row that is not an object', 'row'],
+])('%s is rejected as an invalid case list', async (_label, bad) => {
+  withCases([bad]);
+  await expect(readCustomerActivity('customer-a', [requestId], new AbortController().signal)).rejects.toThrow('Invalid cases');
+});
+
+test('a failing case status function fails the whole activity read', async () => {
+  jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => {
+    if (path === 'rpc/my_service_cases') return { ok: false, status: 500, json: async () => ({}), clone: () => ({ json: async () => ({}) }) } as unknown as Response;
+    if (path === 'rpc/customer_pauses') return { ok: true, status: 200, json: async () => [] } as Response;
+    return { ok: true, json: async () => path.startsWith('service_jobs?') ? [{ id: jobId, request_id: requestId, stage: 'submitted', version: 3 }] : [] } as Response;
+  });
+  await expect(readCustomerActivity('customer-a', [requestId], new AbortController().signal)).rejects.toBeDefined();
+});
+
 test('open pauses are read for the paused jobs of the Customer', async () => {
   activityWith([pausedJob], [pauseRow({ resume_requested: true })]);
   const result = await readCustomerActivity('customer-a', [requestId], new AbortController().signal);

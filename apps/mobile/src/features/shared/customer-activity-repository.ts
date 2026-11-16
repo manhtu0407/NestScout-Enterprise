@@ -5,7 +5,10 @@ import { workflowErrorFrom } from './workflow-error';
 
 export type CustomerJob = { id: string; request_id: string; stage: string; version: number };
 export type Submission = { id: string; job_id: string; evidence: string; decision: string };
-export type SupportCase = { id: string; job_id: string; kind: string; reason: string };
+export type CaseOutcome = 'accepted' | 'revision_requested' | 'resolved' | 'declined';
+export type SupportCase = { id: string; job_id: string; kind: string; reason: string; status?: 'open' | 'resolved'; outcome?: CaseOutcome | null };
+
+const caseOutcomes: readonly string[] = ['accepted', 'revision_requested', 'resolved', 'declined'];
 export type JobPause = { job_id: string; category: 'ordinary_interruption' | 'safety_concern'; resume_requested: boolean; safety_cleared: boolean };
 export type CustomerActivity = { jobs: CustomerJob[]; submissions: Submission[]; cases: SupportCase[]; changes: ScopeChange[]; reports: JobReport[]; pauses: JobPause[] };
 
@@ -19,6 +22,24 @@ async function list(userId: string, path: string, signal: AbortSignal): Promise<
   const value: unknown = await response.json();
   if (!Array.isArray(value)) throw new Error('Invalid activity');
   return value;
+}
+
+async function readCaseStatuses(userId: string, jobIds: string[], signal: AbortSignal): Promise<Map<string, { status: 'open' | 'resolved'; outcome: CaseOutcome | null }>> {
+  const response = await authenticatedRequest(userId, 'rpc/my_service_cases', { method: 'POST', signal, body: '{}' });
+  if (!response.ok) throw await workflowErrorFrom(response);
+  const result: unknown = await response.json();
+  if (!Array.isArray(result)) throw new Error('Invalid cases');
+  if (result.length >= apiRowLimit) throw new Error('Result may be truncated');
+  const statuses = new Map<string, { status: 'open' | 'resolved'; outcome: CaseOutcome | null }>();
+  for (const value of result) {
+    if (typeof value !== 'object' || value === null) throw new Error('Invalid cases');
+    const row = value as Record<string, unknown>;
+    if (typeof row.case_id !== 'string' || typeof row.job_id !== 'string' || (row.status !== 'open' && row.status !== 'resolved')
+      || (row.outcome !== null && !(typeof row.outcome === 'string' && caseOutcomes.includes(row.outcome)))
+      || (row.status === 'open') !== (row.outcome === null)) throw new Error('Invalid cases');
+    if (jobIds.includes(row.job_id)) statuses.set(row.case_id, { status: row.status, outcome: row.outcome as CaseOutcome | null });
+  }
+  return statuses;
 }
 
 async function readPauses(userId: string, jobs: CustomerJob[], signal: AbortSignal): Promise<JobPause[]> {
@@ -58,13 +79,19 @@ export async function readCustomerActivity(userId: string, requestIds: string[],
   })) throw new Error('Invalid jobs');
   const jobIds = (jobs as CustomerJob[]).map(job => job.id);
   if (!jobIds.length) return { jobs: jobs as CustomerJob[], submissions: [], cases: [], changes: [], reports: [], pauses: [] };
-  const [submissions, cases, changes, reports, pauses] = await Promise.all([
+  const [submissions, caseRows, changes, reports, pauses, statuses] = await Promise.all([
     list(userId, `service_submissions?select=id,job_id,evidence,decision&job_id=in.(${jobIds.join(',')})`, signal),
     list(userId, `service_cases?select=id,job_id,kind,reason&job_id=in.(${jobIds.join(',')})`, signal),
     readScopeChanges(userId, jobIds, signal),
     readJobReports(userId, jobIds, signal),
     readPauses(userId, jobs as CustomerJob[], signal),
+    readCaseStatuses(userId, jobIds, signal),
   ]);
+  const cases = caseRows.map((value: unknown) => {
+    const row = value as Record<string, unknown>;
+    const known = typeof row.id === 'string' ? statuses.get(row.id) : undefined;
+    return known ? { ...row, status: known.status, outcome: known.outcome } : value;
+  });
   if (!submissions.every((value: unknown) => {
     if (typeof value !== 'object' || value === null) return false;
     const row = value as Record<string, unknown>;
