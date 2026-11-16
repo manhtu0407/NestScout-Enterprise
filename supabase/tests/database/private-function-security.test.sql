@@ -29,7 +29,7 @@ select is_empty($$
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
       'dispatch_summary','cancel_service_request','redispatch_service_request','retry_service_dispatch','set_request_service','release_service_job','request_service_reassignment','escalate_service_job',
-      'operator_escalation_queue','review_service_escalation','resolve_service_escalation','operator_access','conflict_body','create_booking_hold','release_booking_hold','accept_or_hold_service_invitation','booking_v3_mode','worker_booking_holds','customer_booking_holds','release_booking_invitation_hold','prepare_service_deposit','service_deposit_terms','consent_to_service_deposit','approve_service_refund','operator_request_service_refund','operator_finance_exceptions','customer_booking_status','worker_booking_status','accept_or_hold_outcome','customer_settlement_status','worker_settlement_status','operator_resolve_service_case','my_service_cases','operator_open_service_cases')
+      'operator_escalation_queue','review_service_escalation','resolve_service_escalation','operator_access','conflict_body','create_booking_hold','release_booking_hold','accept_or_hold_service_invitation','booking_v3_mode','worker_booking_holds','customer_booking_holds','release_booking_invitation_hold','prepare_service_deposit','service_deposit_terms','consent_to_service_deposit','approve_service_refund','operator_request_service_refund','operator_finance_exceptions','customer_booking_status','worker_booking_status','accept_or_hold_outcome','customer_settlement_status','worker_settlement_status','operator_resolve_service_case','my_service_cases','operator_open_service_cases','operator_clear_safety_stop','operator_terminate_safety_stop','operator_claim_service_case','operator_release_service_case','operator_escalate_service_case','operator_case_audit','operator_request_worker_payout','approve_worker_payout','operator_pending_worker_payouts')
 $$, 'Only reviewed private operations are callable by authenticated users');
 
 select is_empty($$
@@ -40,7 +40,7 @@ select is_empty($$
       'kael_durable_start_run','kael_durable_claim','kael_durable_heartbeat','kael_durable_release','kael_durable_claim_next','kael_durable_expire',
       'kael_durable_purge_queue','kael_durable_mark_purged','kael_durable_known','kael_durable_erasure_pending',
       'claim_push_deliveries','finish_push_delivery','process_account_deletions','purge_expired_data',
-      'record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome','sweep_expired_booking_holds','reconcile_job_settlement')
+      'record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome','sweep_expired_booking_holds','reconcile_job_settlement','begin_worker_payout','record_worker_payout_outcome')
 $$, 'The trusted server role reaches only the reviewed Kael-internal operations in the private schema');
 
 select ok(not has_schema_privilege('anon','nestscout_private','usage'), 'Anonymous users cannot use the private schema');
@@ -62,7 +62,8 @@ select is_empty($$
       'begin_service_refund','record_service_refund_outcome','request_booking_refund','guard_refund_change',
       'intent_committed_refund_minor','payment_evidence_result','operator_finance_exceptions','close_open_deposit_for_hold',
       'record_deposit_payment_evidence','record_balance_payment_evidence','settlement_collected_minor','open_job_settlement',
-      'reconcile_job_settlement','customer_settlement_status','worker_settlement_status')
+      'reconcile_job_settlement','customer_settlement_status','worker_settlement_status','operator_request_worker_payout','approve_worker_payout',
+      'begin_worker_payout','record_worker_payout_outcome','operator_pending_worker_payouts','guard_payout_change')
 $$, 'Only reviewed deposit, evidence and refund functions exist');
 select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
@@ -74,11 +75,11 @@ select is_empty($$
   select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
   where n.nspname in ('public','nestscout_private') and c.relkind in ('r','v','m','p')
     and c.relname ~* '(pay|paid|settle|refund|webhook|ledger)'
-    and c.relname not in ('worker_payout_accounts','worker_payout_accounts_qr','payment_evidence','service_refunds','refund_events','job_settlements')
+    and c.relname not in ('worker_payout_accounts','worker_payout_accounts_qr','payment_evidence','service_refunds','refund_events','job_settlements','worker_payout_policy','worker_payouts','worker_payout_events')
 $$, 'Only reviewed server-only payment relations exist');
 select is_empty($$
   select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
-  where n.nspname='nestscout_private' and c.relname in ('payment_evidence','service_refunds','refund_events','deposit_consents','job_settlements','service_case_resolutions')
+  where n.nspname='nestscout_private' and c.relname in ('payment_evidence','service_refunds','refund_events','deposit_consents','job_settlements','service_case_resolutions','worker_payout_policy','worker_payouts','worker_payout_events','operator_finance_policy','service_case_claims','service_case_events','service_job_adjustments')
     and (has_table_privilege('authenticated',c.oid,'select,insert,update,delete') or has_table_privilege('anon',c.oid,'select,insert,update,delete'))
 $$, 'Clients cannot read or write payment evidence, consents or refunds directly');
 

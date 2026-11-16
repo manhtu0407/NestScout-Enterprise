@@ -417,14 +417,14 @@ isOneToOne: false
                   ]
                 },"service_cases": {
                   Row: {
-                    "created_at": string,"id": string,"job_id": string,"kind": string,"opened_by": string,"operation_key": string,"reason": string,"submission_id": string | null
+                    "created_at": string,"escalated_at": string | null,"escalated_by": string | null,"id": string,"job_id": string,"kind": string,"opened_by": string,"operation_key": string,"reason": string,"submission_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"job_id": string,"kind": string,"opened_by": string,"operation_key": string,"reason": string,"submission_id"?: string | null
+                    "created_at"?: string,"escalated_at"?: string | null,"escalated_by"?: string | null,"id"?: string,"job_id": string,"kind": string,"opened_by": string,"operation_key": string,"reason": string,"submission_id"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"job_id"?: string,"kind"?: string,"opened_by"?: string,"operation_key"?: string,"reason"?: string,"submission_id"?: string | null
+                    "created_at"?: string,"escalated_at"?: string | null,"escalated_by"?: string | null,"id"?: string,"job_id"?: string,"kind"?: string,"opened_by"?: string,"operation_key"?: string,"reason"?: string,"submission_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -501,14 +501,14 @@ isOneToOne: false
                   ]
                 },"service_invitations": {
                   Row: {
-                    "basis": string,"created_at": string,"expires_at": string,"id": string,"invited_by": string | null,"quote_id": string,"request_id": string,"resolved_at": string | null,"state": string,"worker_id": string
+                    "basis": string,"closed_reason": string | null,"created_at": string,"expires_at": string,"id": string,"invited_by": string | null,"quote_id": string,"request_id": string,"resolved_at": string | null,"state": string,"worker_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "basis"?: string,"created_at"?: string,"expires_at": string,"id"?: string,"invited_by"?: string | null,"quote_id": string,"request_id": string,"resolved_at"?: string | null,"state"?: string,"worker_id": string
+                    "basis"?: string,"closed_reason"?: string | null,"created_at"?: string,"expires_at": string,"id"?: string,"invited_by"?: string | null,"quote_id": string,"request_id": string,"resolved_at"?: string | null,"state"?: string,"worker_id": string
                   }
                   Update: {
-                    "basis"?: string,"created_at"?: string,"expires_at"?: string,"id"?: string,"invited_by"?: string | null,"quote_id"?: string,"request_id"?: string,"resolved_at"?: string | null,"state"?: string,"worker_id"?: string
+                    "basis"?: string,"closed_reason"?: string | null,"created_at"?: string,"expires_at"?: string,"id"?: string,"invited_by"?: string | null,"quote_id"?: string,"request_id"?: string,"resolved_at"?: string | null,"state"?: string,"worker_id"?: string
                   }
                   Relationships: [
                     {
@@ -567,14 +567,14 @@ isOneToOne: false
                   ]
                 },"service_job_pauses": {
                   Row: {
-                    "category": string,"created_at": string,"escalated_at": string | null,"escalated_from_version": number | null,"id": string,"job_id": string,"paused_by": string,"paused_from_version": number,"prior_stage": string,"resume_requested_at": string | null,"resume_requested_by": string | null,"resume_requested_from_version": number | null,"resumed_at": string | null,"resumed_by": string | null,"resumed_from_version": number | null
+                    "category": string,"clearance_key": string | null,"clearance_note": string | null,"cleared_at": string | null,"cleared_by": string | null,"created_at": string,"escalated_at": string | null,"escalated_from_version": number | null,"id": string,"job_id": string,"paused_by": string,"paused_from_version": number,"prior_stage": string,"resume_requested_at": string | null,"resume_requested_by": string | null,"resume_requested_from_version": number | null,"resumed_at": string | null,"resumed_by": string | null,"resumed_from_version": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category": string,"created_at"?: string,"escalated_at"?: string | null,"escalated_from_version"?: number | null,"id"?: string,"job_id": string,"paused_by": string,"paused_from_version": number,"prior_stage": string,"resume_requested_at"?: string | null,"resume_requested_by"?: string | null,"resume_requested_from_version"?: number | null,"resumed_at"?: string | null,"resumed_by"?: string | null,"resumed_from_version"?: number | null
+                    "category": string,"clearance_key"?: string | null,"clearance_note"?: string | null,"cleared_at"?: string | null,"cleared_by"?: string | null,"created_at"?: string,"escalated_at"?: string | null,"escalated_from_version"?: number | null,"id"?: string,"job_id": string,"paused_by": string,"paused_from_version": number,"prior_stage": string,"resume_requested_at"?: string | null,"resume_requested_by"?: string | null,"resume_requested_from_version"?: number | null,"resumed_at"?: string | null,"resumed_by"?: string | null,"resumed_from_version"?: number | null
                   }
                   Update: {
-                    "category"?: string,"created_at"?: string,"escalated_at"?: string | null,"escalated_from_version"?: number | null,"id"?: string,"job_id"?: string,"paused_by"?: string,"paused_from_version"?: number,"prior_stage"?: string,"resume_requested_at"?: string | null,"resume_requested_by"?: string | null,"resume_requested_from_version"?: number | null,"resumed_at"?: string | null,"resumed_by"?: string | null,"resumed_from_version"?: number | null
+                    "category"?: string,"clearance_key"?: string | null,"clearance_note"?: string | null,"cleared_at"?: string | null,"cleared_by"?: string | null,"created_at"?: string,"escalated_at"?: string | null,"escalated_from_version"?: number | null,"id"?: string,"job_id"?: string,"paused_by"?: string,"paused_from_version"?: number,"prior_stage"?: string,"resume_requested_at"?: string | null,"resume_requested_by"?: string | null,"resume_requested_from_version"?: number | null,"resumed_at"?: string | null,"resumed_by"?: string | null,"resumed_from_version"?: number | null
                   }
                   Relationships: [
                     {
@@ -613,14 +613,14 @@ isOneToOne: false
                   ]
                 },"service_job_reports": {
                   Row: {
-                    "actor_id": string,"created_at": string,"details": string,"id": string,"job_id": string,"kind": string,"report_key": string,"reported_from_version": number
+                    "actor_id": string,"created_at": string,"details": string,"id": string,"job_id": string,"kind": string,"report_key": string,"reported_from_version": number,"resolved_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id": string,"created_at"?: string,"details": string,"id"?: string,"job_id": string,"kind": string,"report_key": string,"reported_from_version": number
+                    "actor_id": string,"created_at"?: string,"details": string,"id"?: string,"job_id": string,"kind": string,"report_key": string,"reported_from_version": number,"resolved_at"?: string | null
                   }
                   Update: {
-                    "actor_id"?: string,"created_at"?: string,"details"?: string,"id"?: string,"job_id"?: string,"kind"?: string,"report_key"?: string,"reported_from_version"?: number
+                    "actor_id"?: string,"created_at"?: string,"details"?: string,"id"?: string,"job_id"?: string,"kind"?: string,"report_key"?: string,"reported_from_version"?: number,"resolved_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -900,8 +900,14 @@ isOneToOne: false
 "approve_service_refund":
 { Args: { "p_refund_id": string }; Returns: Json
                            },
+"approve_worker_payout":
+{ Args: { "p_payout_id": string }; Returns: Json
+                           },
 "begin_service_refund":
 { Args: { "p_refund_id": string }; Returns: Json
+                           },
+"begin_worker_payout":
+{ Args: { "p_payout_id": string }; Returns: Json
                            },
 "booking_v3_mode":
 { Args: Record<PropertyKey, never>; Returns: string
@@ -1125,6 +1131,20 @@ isOneToOne: false
               "expires_at": string,"open_cases": number
             }[]
                            },
+"operator_case_audit":
+{ Args: { "p_case_id": string }; Returns: {
+              "actor_id": string,"created_at": string,"detail": Json,"event": string
+            }[]
+                           },
+"operator_claim_service_case":
+{ Args: { "p_case_id": string,"p_key": string }; Returns: Json
+                           },
+"operator_clear_safety_stop":
+{ Args: { "p_job_id": string,"p_key": string,"p_note": string }; Returns: Json
+                           },
+"operator_escalate_service_case":
+{ Args: { "p_case_id": string,"p_key": string,"p_note": string }; Returns: Json
+                           },
 "operator_escalation_queue":
 { Args: Record<PropertyKey, never>; Returns: {
               "created_at": string,"description": string,"escalation_id": string,"job_id": string,"job_stage": string,"kind": string,"location": string,"note": string,"request_id": string,"review_expires_at": string,"review_state": string,"reviewed_at": string,"status": string,"takeover_count": number,"worker_name": string
@@ -1137,14 +1157,28 @@ isOneToOne: false
                            },
 "operator_open_service_cases":
 { Args: Record<PropertyKey, never>; Returns: {
-              "case_id": string,"job_id": string,"job_stage": string,"kind": string,"opened_at": string,"reason": string
+              "case_id": string,"claim_expires_at": string,"claimed_by_me": boolean,"claimed_by_other": boolean,"escalated_at": string,"job_id": string,"job_stage": string,"kind": string,"opened_at": string,"reason": string
             }[]
+                           },
+"operator_pending_worker_payouts":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"created_at": string,"fee_minor": number,"gross_minor": number,"job_id": string,"payout_id": string,"requested_by_me": boolean,"settlement_id": string,"status": string
+            }[]
+                           },
+"operator_release_service_case":
+{ Args: { "p_case_id": string }; Returns: boolean
                            },
 "operator_request_service_refund":
 { Args: { "p_amount_minor": number,"p_intent_id": string,"p_key": string,"p_note": string }; Returns: Json
                            },
+"operator_request_worker_payout":
+{ Args: { "p_key": string,"p_note": string,"p_settlement_id": string }; Returns: Json
+                           },
 "operator_resolve_service_case":
-{ Args: { "p_case_id": string,"p_key": string,"p_note": string,"p_outcome": string }; Returns: Json
+{ Args: { "p_adjustment_minor"?: number,"p_case_id": string,"p_key": string,"p_note": string,"p_outcome": string,"p_refund_minor"?: number }; Returns: Json
+                           },
+"operator_terminate_safety_stop":
+{ Args: { "p_job_id": string,"p_key": string,"p_note": string }; Returns: Json
                            },
 "pause_service_job":
 { Args: { "p_category": string,"p_job_id": string,"p_version": number }; Returns: number
@@ -1172,6 +1206,9 @@ isOneToOne: false
                            },
 "record_service_refund_outcome":
 { Args: { "p_event_id": string,"p_outcome": string,"p_payload_hash": string,"p_provider": string,"p_provider_ref": string,"p_refund_id": string }; Returns: Json
+                           },
+"record_worker_payout_outcome":
+{ Args: { "p_event_id": string,"p_outcome": string,"p_payload_hash": string,"p_payout_id": string,"p_provider": string,"p_provider_ref": string }; Returns: Json
                            },
 "redispatch_service_request":
 { Args: { "p_expected_round"?: number,"p_request_id": string }; Returns: number
@@ -1342,7 +1379,7 @@ isOneToOne: false
                            },
 "worker_settlement_status":
 { Args: Record<PropertyKey, never>; Returns: {
-              "agreed_minor": number,"closed_at": string,"created_at": string,"currency": string,"customer_settled": boolean,"job_id": string,"payout_enabled": boolean,"request_id": string,"status": string
+              "agreed_minor": number,"closed_at": string,"created_at": string,"currency": string,"customer_settled": boolean,"job_id": string,"payout_amount_minor": number,"payout_enabled": boolean,"payout_fee_minor": number,"payout_status": string,"request_id": string,"status": string
             }[]
                            }
           }
