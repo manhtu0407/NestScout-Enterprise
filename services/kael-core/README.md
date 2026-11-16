@@ -212,8 +212,9 @@ provider is unavailable. The gateway will not replay an interrupted stream.
 
 ## Local integration verification
 
-Run `npm run db:start`, then `npm run kael:serve` in another terminal in the
-same worktree and branch. Local Kael runs offline for provider traffic. JWT
+Run `npm run db:start`. For interactive use, run `npm run kael:serve` in another
+terminal in the same worktree and branch; `npm run db:mcp:test` supervises its
+own worker and needs no second terminal. Local Kael runs offline for provider traffic. JWT
 verification remains in place. `db:start` excludes Functions. Serving Functions
 activates them on that same managed stack. Obtain the assigned loopback API URL from
 `npm run db:status`; never reuse another worktree's ports.

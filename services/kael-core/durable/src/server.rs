@@ -1,5 +1,5 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,6 +21,7 @@ const MAX_ACTIVE_CONNECTIONS: usize = 32;
 const REQUEST_READ_LIMIT: Duration = Duration::from_secs(30);
 const SOCKET_IDLE_READ_LIMIT: Duration = Duration::from_secs(15);
 const IDLE_STREAM_LIMIT: Duration = Duration::from_secs(15 * 60);
+const REJECTION_DRAIN_LIMIT: Duration = Duration::from_millis(10);
 
 struct ConnectionPermit(Arc<AtomicUsize>);
 
@@ -167,6 +168,17 @@ fn failure(stream: &mut TcpStream, status: u16, code: &str) -> io::Result<()> {
         &json!({"error": {"code": code, "message": failure_message(code), "retryable": is_retryable(code)}}),
         "",
     )
+}
+
+fn reject_overloaded(mut stream: TcpStream) {
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+    if failure(&mut stream, 429, "rate_limited").is_err() {
+        return;
+    }
+    let _ = stream.shutdown(Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(REJECTION_DRAIN_LIMIT));
+    let mut unread = [0u8; 4096];
+    let _ = stream.read(&mut unread);
 }
 
 fn bearer(request: &Parsed) -> Option<String> {
@@ -354,15 +366,16 @@ pub fn serve_listener(runtime: Arc<Runtime>, listener: TcpListener) {
         match incoming {
             Ok(stream) => {
                 let Some(permit) = acquire_connection(&active_connections) else {
-                    let mut stream = stream;
-                    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-                    let _ = failure(&mut stream, 429, "rate_limited");
+                    reject_overloaded(stream);
                     continue;
                 };
                 let runtime = Arc::clone(&runtime);
+                let held = stream.try_clone().map_err(|error| eprintln!("{}", json!({"event": "kael_socket_clone_failed", "error": error.to_string()}))).ok();
                 thread::spawn(move || {
-                    let _permit = permit;
-                    if let Err(error) = handle(&runtime, stream)
+                    let outcome = handle(&runtime, stream);
+                    drop(permit);
+                    drop(held);
+                    if let Err(error) = outcome
                         && error.kind() != io::ErrorKind::BrokenPipe
                         && error.kind() != io::ErrorKind::ConnectionReset
                     {

@@ -10,11 +10,26 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { localRuntime, withLocalLock } from './supabase-local.mjs';
-import { after, test } from 'node:test';
+import { ensureKaelEdge } from './kael-edge.mjs';
+import { after, before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { root } from './tool-path.mjs';
 import { localTools } from './supabase-mcp.mjs';
+
+let kaelEdge;
+
+before(async () => {
+  await withLocalLock(async () => {
+    const runtime = localRuntime();
+    const stack = runtime.verify();
+    kaelEdge = await ensureKaelEdge({
+      runtime, origin: stack.endpoints['rest.http'].url, publicKey: runtime.status().env.PUBLISHABLE_KEY,
+      log: line => console.log(line),
+    });
+    console.log(kaelEdge.adopted ? 'Kael Edge worker adopted.' : 'Kael Edge worker started by the test run.');
+  });
+});
 
 const barrierKey = () => Number.parseInt(randomUUID().slice(0, 7), 16);
 const holdBarrier = key => `select pg_advisory_xact_lock(1638597420, ${key}); select pg_sleep(8);`;
@@ -1112,7 +1127,8 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
     assert.ok(publicKey?.startsWith('sb_publishable_'));
     assert.ok(serviceKey?.startsWith('eyJ'));
     const worker = await fetch(`${origin}/functions/v1/kael`, { method: 'POST', headers: { apikey: publicKey, 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(15000) });
-    assert.notEqual(worker.status, 404, 'No Kael Edge worker is registered for this stack. Run npm run kael:serve in a separate terminal; stopping or restarting the stack removes the worker.');
+    kaelEdge.assertHealthy();
+    assert.notEqual(worker.status, 404, 'The supervised Kael Edge worker is not registered for this stack.');
     const containers = execFileSync('docker', ['ps', '--filter', `label=com.supabase.stack=${stack.id}`, '--filter', 'label=com.supabase.service=database', '--format', '{{.ID}}'], { encoding: 'utf8' }).trim().split(/\s+/);
     assert.equal(containers.length, 1);
     assert.match(containers[0], /^[a-f0-9]{12,64}$/);
@@ -3970,6 +3986,11 @@ test('real local Storage enforces photo and Worker ownership, quotas, concurrent
   });
 });
 
-after(() => {
+after(async () => {
   for (const line of raceOutcomes) console.log(`RACE_OBSERVED ${line}`);
+  try {
+    kaelEdge?.assertHealthy();
+  } finally {
+    await kaelEdge?.stop();
+  }
 });

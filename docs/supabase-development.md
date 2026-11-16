@@ -72,7 +72,13 @@ creates an orphan object. Owner-authorized hosted migration application began on
 repository migration names through that head. Hosted PostgreSQL was observed at 17.11.0.003
 and the pinned local image at 17.11.0.006; version differences remain separate from
 migration-history parity.
-Enabled HTTP services wake on demand.
+Enabled HTTP services are started eagerly (`--eager`) and do not idle-stop, which
+removes cold-wake Storage timeouts. A stack created earlier with on-demand services
+keeps them until `npm run db:stop` and `npm run db:start`. The Supabase CLI
+`functions serve` process ends with "Owner response unavailable" about 364 seconds
+after it starts, with or without eager services and after only a few hundred bytes
+of output; `db:mcp:test` therefore supervises the worker and restarts it at most
+three times.
 
 ```sh
 npm run db:reset
