@@ -62,16 +62,26 @@ export function checkPullRequest(event) {
   for (const key of ['base', 'head']) {
     if (!/^[a-f0-9]{40}$/.test(pr[key]?.sha ?? '')) throw new Error(`Missing PR ${key} SHA.`);
   }
-  return { base: pr.base.sha, head: pr.head.sha, automation };
+  if (typeof pr.merged !== 'boolean') throw new Error('Missing PR merged state.');
+  const mergeCommit = pr.merged ? pr.merge_commit_sha : null;
+  if (pr.merged && !/^[a-f0-9]{40}$/.test(mergeCommit ?? '')) throw new Error('Missing merged PR commit SHA.');
+  return { base: pr.base.sha, head: pr.head.sha, mergeCommit, merged: pr.merged, automation };
 }
 
 export function metadataRange(repository, environment = process.env) {
   if (environment.GITHUB_EVENT_PATH) {
     const event = JSON.parse(readFileSync(environment.GITHUB_EVENT_PATH, 'utf8'));
     if (environment.GITHUB_EVENT_NAME === 'pull_request') {
-      const { base, head, automation } = checkPullRequest(event);
-      git(repository, ['merge-base', '--is-ancestor', head, 'HEAD']);
-      return { base, head, automation };
+      const { base, head, mergeCommit, merged, automation } = checkPullRequest(event);
+      if (merged) {
+        git(repository, ['merge-base', '--is-ancestor', mergeCommit, 'HEAD']);
+        const headTree = git(repository, ['rev-parse', `${head}^{tree}`]).trim();
+        const mergeTree = git(repository, ['rev-parse', `${mergeCommit}^{tree}`]).trim();
+        if (headTree !== mergeTree) throw new Error('Merged PR tree does not match its recorded head tree.');
+      } else {
+        git(repository, ['merge-base', '--is-ancestor', head, 'HEAD']);
+      }
+      return { base, head, mergeCommit, merged, automation };
     }
     if (environment.GITHUB_EVENT_NAME === 'push') {
       if (event.repository?.id !== repositoryIdentity.id || event.repository?.full_name !== repositoryIdentity.fullName || event.ref !== `refs/heads/${repositoryIdentity.defaultBranch}`

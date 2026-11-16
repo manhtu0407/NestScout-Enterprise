@@ -564,7 +564,7 @@ function pullRequest(base = 'a'.repeat(40), head = 'b'.repeat(40)) {
   const repo = { id: 1432052547, full_name: 'manhtu0407/NestScout-Enterprise' };
   return { repository: repo, pull_request: { title: 'chore: enforce hygiene', body: 'Closes #12\n\nChecks pass.',
     user: { login: 'example', type: 'User' }, base: { repo, ref: 'main', sha: base },
-    head: { repo, ref: 'codex/hygiene', sha: head } } };
+    head: { repo, ref: 'codex/hygiene', sha: head }, merged: false, merge_commit_sha: null } };
 }
 test('PR metadata rejects signatures, wrong targets, missing Issues and spoofed bot exemptions', () => {
   assert.doesNotThrow(() => checkPullRequest(pullRequest()));
@@ -714,12 +714,41 @@ test('metadata ranges expose the exact local and hosted revisions that the quali
   const file = path.join(directory, 'range-event.json');
   const event = pullRequest(base, head);
   writeFileSync(file, JSON.stringify(event));
-  assert.deepEqual(metadataRange(repository, { GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: 'pull_request' }), { base, head, automation: false });
+  assert.deepEqual(metadataRange(repository, { GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: 'pull_request' }), { base, head, mergeCommit: null, merged: false, automation: false });
   writeFileSync(file, JSON.stringify({ repository: event.repository, ref: 'refs/heads/main', before: base, after: head }));
   assert.deepEqual(metadataRange(repository, { GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: 'push' }), { base: base, head });
   assert.throws(() => metadataRange(repository, { GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: 'schedule' }), /Unsupported metadata event/);
   run(['update-ref', '-d', 'refs/remotes/origin/main']);
   assert.throws(() => metadataRange(repository, {}));
+});
+
+test('metadata accepts squash ancestry only for a verified merged PR with an identical tree', () => {
+  const { repository, run, write } = fixture();
+  const base = run(['rev-parse', 'HEAD']).trim();
+  write('scripts/squash-fixture.mjs', 'export const value = true;\n');
+  run(['add', 'scripts/squash-fixture.mjs']);
+  run(['commit', '--quiet', '-m', 'chore: valid candidate']);
+  const head = run(['rev-parse', 'HEAD']).trim();
+  const merge = run(['commit-tree', `${head}^{tree}`, '-p', base, '-m', 'chore: squash candidate']).trim();
+  run(['update-ref', 'HEAD', merge]);
+  const event = pullRequest(base, head);
+  event.pull_request.merged = true;
+  event.pull_request.merge_commit_sha = merge;
+  const file = path.join(directory, 'squash-event.json');
+  writeFileSync(file, JSON.stringify(event));
+  assert.deepEqual(metadataRange(repository, { GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: 'pull_request' }), {
+    base, head, mergeCommit: merge, merged: true, automation: false,
+  });
+  event.pull_request.merge_commit_sha = null;
+  writeFileSync(file, JSON.stringify(event));
+  assert.throws(() => metadataRange(repository, { GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: 'pull_request' }), /Missing merged PR commit SHA/);
+  event.pull_request.merge_commit_sha = base;
+  writeFileSync(file, JSON.stringify(event));
+  assert.throws(() => metadataRange(repository, { GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: 'pull_request' }), /tree does not match/);
+  event.pull_request.merged = false;
+  event.pull_request.merge_commit_sha = null;
+  writeFileSync(file, JSON.stringify(event));
+  assert.throws(() => metadataRange(repository, { GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: 'pull_request' }));
 });
 
 test('mobile assets require semantic names and approved feature locations', () => {
