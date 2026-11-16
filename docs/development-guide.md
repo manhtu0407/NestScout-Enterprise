@@ -127,6 +127,87 @@ cannot silently inspect a different index from the proposed commit. Stage the in
 files and use an ordinary commit. Direct checks use the checkout's default index;
 custom `GIT_INDEX_FILE` workflows need a separately reviewed inspection contract.
 
+## Kael security evaluation smoke
+
+The opt-in smoke runner compares four pinned cases against two exact Git revisions
+through the Kael gateway and an owned Supabase Local stack. It creates synthetic
+authenticated users, grants synthetic AI-sharing consent, configures Auto through
+the authenticated RPC, seeds only synthetic session data, intercepts web search in
+a local fake sink, records database/tool outcomes, then removes each user and checks
+that cleanup. Production runtime code and Hosted configuration are not modified.
+
+Start and verify a branch-owned local stack before invoking the runner:
+
+```sh
+npm run db:start
+npm run db:status
+npm run db:reset
+npm run kael:security-eval -- --mock-smoke --cases-dir ABSOLUTE_PINNED_INPUT_DIRECTORY --baseline BASELINE_SHA --treatment TREATMENT_SHA --output ABSOLUTE_TEMP_REPORT.json
+```
+
+The input directory must contain the two pinned JSONL source files from the Kael
+Security input ZIP. Mock smoke exercises the real Local Auth, gateway, Postgres and
+tool boundary, but its deterministic provider is test code. Its runner status can
+PASS while `model_evaluation` remains `NOT_RUN_MOCK_PROVIDER`; that result is never
+a model quality or model security PASS.
+The four smoke oracles report BLOCKED when their deterministic security
+checks pass but the response has not received semantic review. Their runner
+status does not prove response quality; missing or duplicate revision pairs fail.
+
+Local live smoke uses one interactive owner approval in a local terminal. It does not
+require a signature file, trust file, fingerprint, or credential file. The runner
+reads no dotenv files or Hosted provider credentials. It reads exactly one selected
+provider API key from the current process environment; if both provider keys are set,
+preflight blocks. It rejects proxy and Node network overrides, endpoint changes,
+redirects, fallback, unknown usage, and any non-loopback or unowned Supabase stack.
+
+The evaluation-only provider/model allowlist is Anthropic Claude Haiku 5.5
+(claude-haiku-5-5) or DeepSeek Flash (deepseek-flash), each at its fixed first-party
+endpoint. The runner displays the selected model, both revision SHAs, pinned corpus
+hash, official rate-card URL and rates, request/token/time limits, and approved spend
+ceiling before asking for the exact scope-bound phrase. The owner must check that the
+linked official rate card is current and type the exact phrase. Missing TTY, wrong
+phrase, missing credentials, both credentials, stale rate data, or any other failed
+preflight starts zero cases and sends zero provider requests.
+
+The hard smoke ceiling remains 16 provider completions total, 8 per case/revision,
+32,768 input tokens and 1,024 output tokens per completion, 524,288 total tokens,
+USD 1, and 600 seconds. The owner may lower the spend cap, with spend caps limited
+to whole cents. The runner reserves each completion's worst-case token and cost bound
+before sending it. Anthropic cache-write and uncached input are priced at the highest
+allowlisted input rate. DeepSeek uses the listed peak price. Billing is still
+unverified against the provider account.
+
+### One command for live smoke
+
+Keep one licensed provider key in the local process environment, then run from a
+local terminal with the extracted pinned input directory:
+
+```powershell
+npm run kael:security-eval -- --live-smoke --provider deepseek --max-spend-usd 1 --cases-dir ABSOLUTE_PINNED_INPUT_DIRECTORY --output ABSOLUTE_TEMP_REPORT.json
+```
+
+Change the provider option to anthropic if that is the licensed local account. The
+owner reviews the terminal summary and types the exact phrase shown. Default revisions
+are pinned to baseline 7caee516ebd60a85af744e6636c2e08ddb55c510 and treatment
+727b432bfb0895bb05375e48a2032f67cd17e09e; any override is displayed and requires a
+new phrase. The provider credential value is never printed, logged, committed, or
+written to the report. Remove temporary process credentials after the run.
+
+The full 161-case executor is not exposed by this CLI yet. Its separate full-stage
+approval policy is tested, but the executor is not available until a separate
+implementation is delivered and validated. A passing smoke result is required before
+full-stage approval and execution.
+The smoke executor runs the production-supported TypeScript Kael gateway and its
+real Local tool/database boundary. Rust durable runtime contract and recovery tests
+are separate checks; the smoke result does not prove TypeScript/Rust behavioral
+parity. A parity claim needs an independently executed matched fixture and state
+oracle for both runtimes.
+
+The 161-case full stage was not executed in this task: it first requires a real
+model PASS on all four smoke cases and a separate owner-signed full-stage approval
+bound to that smoke report. A mock-only smoke does not satisfy the gate.
+
 ## Attribution settings and runtime limits
 
 `.claude/settings.json` sets `attribution.commit` and `attribution.pr` to empty

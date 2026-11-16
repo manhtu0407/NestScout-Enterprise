@@ -1,20 +1,23 @@
 import { horizonLayout } from '@/theme/layout';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AppState, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { EntryRedirect, useAccess } from '@/features/access';
 import { Sidebar } from './sidebar';
+import { createDraftSync } from './composer-draft-sync';
 import { Icon, loadPendingRequest } from '@/features/shared';
 import { OnboardingTargetsProvider, OnboardingTour, takeOnboardingReplay, useOnboarding } from '@/features/onboarding';
 import { createCitationResolver } from './citation-resolver';
 import { useKaelAutonomy } from './kael-autonomy';
 import { KaelHomeScreen } from './kael-home-screen';
+import type { ComposerAutonomy } from './chat-composer';
 import { KaelMemorySettings } from './kael-memory-settings';
 import { kaelIntroSession } from './kael-intro-session';
 import type { ComposerImage } from './composer-media';
 import { createComposerDrafts, emptyComposerDraft, isEmptyDraft } from './composer-drafts';
+import type { ComposerDraft } from './composer-drafts';
 import { KaelHomeLoading } from './skeleton-layouts';
 import { Presence, useRetained } from './motion-presence';
 import { horizonColors, horizonColors as colors } from '@/theme/palette';
@@ -55,6 +58,20 @@ export function HorizonEntry() {
   const [draftImages, setDraftImages] = useState<readonly ComposerImage[]>(() => access.horizonDraft?.images ?? []);
   const inputRef = useRef(input);
   const imagesRef = useRef(draftImages);
+  const [draftSync] = useState(() => createDraftSync<ComposerDraft>(horizonLayout.chatComposer.draftSyncDelay));
+  const updateHorizonDraft = access.updateHorizonDraft;
+  useEffect(() => { draftSync.bind(updateHorizonDraft); }, [draftSync, updateHorizonDraft]);
+  const accessClearDraft = access.clearHorizonDraft;
+  const accessUserId = access.userId;
+  const clearHorizonDraft = useCallback(() => {
+    draftSync.cancel();
+    accessClearDraft(accessUserId);
+  }, [accessClearDraft, accessUserId, draftSync]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => { if (state !== 'active') draftSync.flush(); });
+    return () => { subscription.remove(); draftSync.flush(); };
+  }, [draftSync]);
+  useLayoutEffect(() => { draftSync.cancel(); }, [accessUserId, draftSync]);
   const [conversationKey, setConversationKey] = useState(0);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [dataNotice, setDataNotice] = useState<string | null>(null);
@@ -68,6 +85,10 @@ export function HorizonEntry() {
   const kaelMode = access.phase === 'worker' ? 'worker' : 'client';
   const kael = useKaelConversation(kaelUserId, kaelMode);
   const autonomy = useKaelAutonomy(kaelUserId, kaelMode);
+  const autonomyValue = autonomy.value;
+  const autonomyChoose = autonomy.choose;
+  const autonomyFailed = autonomy.failed;
+  const composerAutonomy = useMemo<ComposerAutonomy | undefined>(() => kaelUserId === null ? undefined : { mode: kaelMode, value: autonomyValue, onChange: autonomyChoose, failed: autonomyFailed }, [kaelUserId, kaelMode, autonomyValue, autonomyChoose, autonomyFailed]);
   const resolveCitations = useMemo(() => kaelUserId === null ? undefined : createCitationResolver(kaelUserId), [kaelUserId]);
   const sessions = useKaelSessions(kaelUserId, kaelMode, drawerOpen && access.phase === 'client');
   const aiConsent = useAiConsent(kaelUserId);
@@ -123,21 +144,30 @@ export function HorizonEntry() {
     return view === null ? null : { area: view.area, radiusKm: view.radiusKm, accepting: view.accepting, missing: view.missing };
   }, [access.phase, now, worker.data.profile, worker.loaded, workerUserId]);
 
+  const performWorkerProfile = worker.performProfile;
   const setAccepting = useCallback(async (accepting: boolean) => {
     try {
-      await worker.performProfile({ type: 'accepting', accepting });
+      await performWorkerProfile({ type: 'accepting', accepting });
     } catch {
       setDataNotice('Chưa lưu được trạng thái nhận việc. Vui lòng thử lại.');
       throw new Error('accepting not saved');
     }
-  }, [worker]);
+  }, [performWorkerProfile]);
 
+  const refreshCustomer = customer.refresh;
+  const refreshWorker = worker.refresh;
   const openMenu = useCallback(() => {
     setNow(new Date());
-    customer.refresh();
-    worker.refresh();
+    refreshCustomer();
+    refreshWorker();
     setDrawerOpen(true);
-  }, [customer, worker]);
+  }, [refreshCustomer, refreshWorker]);
+
+  const changeDraftImages = useCallback((images: readonly ComposerImage[]) => {
+    imagesRef.current = images;
+    setDraftImages(images);
+    draftSync.write(accessUserId, { text: inputRef.current, images });
+  }, [accessUserId, draftSync]);
 
   const openMenuRef = useRef(openMenu);
   useEffect(() => { openMenuRef.current = openMenu; });
@@ -156,7 +186,7 @@ export function HorizonEntry() {
       const text = carried.trim() === '' ? prompt : `${carried.trimEnd()}\n\n${prompt}`;
       inputRef.current = text;
       setInput(text);
-      access.updateHorizonDraft(access.userId, { text, images: imagesRef.current });
+      draftSync.write(access.userId, { text, images: imagesRef.current });
     };
   });
 
@@ -171,9 +201,9 @@ export function HorizonEntry() {
     imagesRef.current = next.images;
     setInput(next.text);
     setDraftImages(next.images);
-    if (isEmptyDraft(next)) access.clearHorizonDraft(access.userId);
-    else access.updateHorizonDraft(access.userId, next);
-  }, [access, activeConversationId, parkedDrafts, scope]);
+    if (isEmptyDraft(next)) clearHorizonDraft();
+    else draftSync.write(access.userId, next);
+  }, [access.userId, activeConversationId, clearHorizonDraft, draftSync, parkedDrafts, scope]);
 
   const resetKael = kael.reset;
   const newConversation = useCallback(() => {
@@ -198,7 +228,7 @@ export function HorizonEntry() {
       if (plan.fresh) newConversationRef.current();
       inputRef.current = plan.text;
       setInput(plan.text);
-      access.updateHorizonDraft(access.userId, { text: plan.text, images: imagesRef.current });
+      draftSync.write(access.userId, { text: plan.text, images: imagesRef.current });
       setComposerError(null);
     };
   });
@@ -276,8 +306,8 @@ export function HorizonEntry() {
     sendToKael(text);
     setInput('');
     inputRef.current = '';
-    access.clearHorizonDraft(access.userId);
-  }, [access, sendToKael]);
+    clearHorizonDraft();
+  }, [clearHorizonDraft, sendToKael]);
   const markConsentRequired = aiConsent.markRequired;
   const serverRequiresConsent = kael.consentRequired;
   useEffect(() => { if (serverRequiresConsent) markConsentRequired(); }, [serverRequiresConsent, markConsentRequired]);
@@ -375,13 +405,14 @@ export function HorizonEntry() {
           </View>
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
-        <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={kaelUserId === null ? undefined : { mode: kaelMode, value: autonomy.value, onChange: autonomy.choose, failed: autonomy.failed }} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); access.updateHorizonDraft(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} activity={kael.activity} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention === null ? 0 : attentionHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? 'Đang mở cuộc trò chuyện…' : kael.notice)} onClearComposerError={() => { setComposerError(null); kael.dismissNotice(); }} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={images => { imagesRef.current = images; setDraftImages(images); access.updateHorizonDraft(access.userId, { text: inputRef.current, images }); }}/>
+        <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} activity={kael.activity} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention === null ? 0 : attentionHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? 'Đang mở cuộc trò chuyện…' : kael.notice)} onClearComposerError={() => { setComposerError(null); kael.dismissNotice(); }} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages}/>
       </KeyboardAvoidingView>
     </SafeAreaView>
     {kaelUserId !== null && scope === memoryScope && <KaelMemorySettings key={scope} userId={kaelUserId} mode={kaelMode} onClose={() => setMemoryScope(null)}/>}
     <Sidebar visible={drawerOpen} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={data.profile?.display_name || undefined} profileAvatarUri={data.avatar?.uri} profileAvatarHeaders={data.avatar?.headers} badges={badges} workerProfile={workerProfile} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} onTogglePin={toggleSessionPin} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
       if (access.phase === 'guest') {
         kaelIntroSession.markPlayed();
+        draftSync.cancel();
         access.prepareHorizonDraftTransfer({ text: inputRef.current, images: imagesRef.current });
         access.setIntent(mode);
         setDrawerOpen(false);
