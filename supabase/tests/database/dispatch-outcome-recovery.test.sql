@@ -68,6 +68,13 @@ select is((select can_cancel from public.get_dispatch_summary(array[current_sett
 select is(public.cancel_service_request(current_setting('test.a')::uuid), current_setting('test.a')::uuid, 'Cancelling twice is idempotent');
 select throws_ok($$select public.redispatch_service_request(current_setting('test.a')::uuid)$$, '22023', 'cancelled', 'A cancelled request cannot be retried');
 select is(public.retry_service_dispatch(current_setting('test.a')::uuid) ->> 'outcome', 'cancelled', 'The structured retry reports cancelled');
+reset role;
+select is((select count(*)::integer from public.service_booking_holds where request_id = current_setting('test.a')::uuid), 0, 'B04: a search that found nobody leaves no Worker hold');
+select is((select count(*)::integer from public.service_deposit_intents where request_id = current_setting('test.a')::uuid), 0, 'B04: a search that found nobody creates no deposit');
+select is((select count(*)::integer from public.service_jobs where request_id = current_setting('test.a')::uuid), 0, 'B04: a search that found nobody assigns no job');
+select is((select count(*)::integer from public.service_invitations where request_id = current_setting('test.a')::uuid), 0, 'B04: a search that found nobody never offers the job to a Worker');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a2c1","role":"authenticated"}', true);
 
 select set_config('test.b', public.submit_service_request('32000000-0000-4000-8000-000000000002', 'Máy lạnh chảy nước', 'Quận 7', 'aircon')::text, true);
 select set_config('test.qb', (select id::text from public.service_quotes where request_id = current_setting('test.b')::uuid), true);
@@ -105,6 +112,14 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a2c1","role":"authenticated"}', true);
 select is((select state from public.get_dispatch_summary(array[current_setting('test.c')::uuid])), 'exhausted', 'All offers declined reports exhausted');
 select is((select count(*) from public.notifications where kind = 'dispatch_exhausted')::integer, 2, 'The customer is told that every worker declined');
+reset role;
+select is((select count(*)::integer from public.service_booking_holds where request_id = current_setting('test.c')::uuid), 0, 'B03: every Worker declining leaves no Worker hold');
+select is((select count(*)::integer from public.service_deposit_intents where request_id = current_setting('test.c')::uuid), 0, 'B03: every Worker declining creates no deposit');
+select is((select count(*)::integer from public.service_jobs where request_id = current_setting('test.c')::uuid), 0, 'B03: every Worker declining assigns no job');
+select is((select count(*)::integer from public.service_invitations where request_id = current_setting('test.c')::uuid and state = 'declined'), 2, 'B03: both declines are recorded as declined');
+select is((select count(*)::integer from public.service_invitations where request_id = current_setting('test.c')::uuid and state = 'open'), 0, 'B03: no offer stays open after every Worker declined');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a2c1","role":"authenticated"}', true);
 select is((select can_retry from public.get_dispatch_summary(array[current_setting('test.c')::uuid])), false, 'The cooldown applies after automatic rounds');
 select throws_ok($$select public.redispatch_service_request(current_setting('test.c')::uuid)$$, '22023', 'cooldown', 'A manual retry inside the cooldown is rejected');
 

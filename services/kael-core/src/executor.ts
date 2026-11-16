@@ -774,14 +774,14 @@ function effectCall(approvalId: string, tool: string, args: Record<string, unkno
     const kind = String(args.kind);
     return { path: 'rpc/request_job_change', refusals, sqlstateRefuses, resource: textId,
       evidence: { path: `job_change_requests?select=id,kind&job_id=eq.${encodeURIComponent(String(args.job_id))}&kind=eq.${kind}&order=created_at.desc&limit=1`, observed: row => row.kind === kind ? textId(row.id) : null },
-      body: { p_job_id: args.job_id, p_kind: args.kind, p_proposed_for: typeof args.proposed_for === 'string' && args.proposed_for !== '' ? args.proposed_for : null, p_reason: args.reason } };
+      body: { p_job_id: args.job_id, p_kind: args.kind, p_proposed_for: typeof args.proposed_for === 'string' && args.proposed_for !== '' ? args.proposed_for : null, p_reason: args.reason, p_expected_version: args.job_version } };
   }
   if (tool === 'job_change_decision') {
     return { path: 'rpc/decide_job_change', refusals, sqlstateRefuses, resource: value => value === args.decision ? textId(args.change_id) : null,
       evidence: args.decision === 'agreed' && args.kind === 'cancel' && textId(args.request_id)
         ? { path: rowRead('service_requests', 'id,cancelled_at', 'id', args.request_id), observed: row => row.cancelled_at ? textId(args.change_id) : null }
         : { path: rowRead('job_change_requests', 'id,status', 'id', args.change_id), observed: row => row.status === args.decision ? textId(row.id) : null },
-      body: { p_change_id: args.change_id, p_decision: args.decision } };
+      body: { p_change_id: args.change_id, p_decision: args.decision, p_expected_version: args.job_version } };
   }
   if (tool === 'scope_change_decision') {
     return { path: 'rpc/decide_service_scope', refusals, sqlstateRefuses, resource: textId,

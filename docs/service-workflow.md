@@ -61,7 +61,7 @@ The database contract below is implemented and exercised by pgTAP and by real mu
 | Settlement | Completing a job opens one settlement that credits the confirmed deposit, requires verified balance evidence, queues excess for refund and closes only on verified funds; an accepted dispute adjustment lowers the agreed price before the settlement opens | A job without a confirmed deposit opens no settlement |
 | Worker payout | `operator_payable_settlements` lists closed settlements that have no live payout together with the hold, open-case and policy facts an operator needs; `operator_request_worker_payout`, `approve_worker_payout`, `begin_worker_payout` and `record_worker_payout_outcome` follow requested, approved, processing, then succeeded, failed or unknown; gross is the agreed price less refunds granted after closure, the fee comes only from an approved `worker_payout_policy`, and one live payout exists per settlement | Disabled until the finance and payout policies record an owner approval; a hold window, a closed settlement and no open case are required; success needs provider evidence; no provider adapter exists |
 | Cases | `operator_resolve_service_case` resolves a dispute or an aftercare case once, with a note and key, and notifies the participants; an accepted dispute may lower the price and a warranty case may queue a refund request; `operator_claim_service_case`, `operator_release_service_case` and `operator_escalate_service_case` give each case one holder with a lease and a senior-only escalation; every step is written to an append-only audit read through `operator_case_audit` | Money-affecting resolutions need an enabled `operator_finance_policy` (disabled by default, with an owner approval reference, an optional refund ceiling and a second approver for refunds and payouts); operator authority is still the beta operator grant with a standard or senior tier |
-| Recovery and agreed changes | `apply_agreed_reschedule`, an agreed cancellation through `release_job`, and `operator_clear_safety_stop` / `operator_terminate_safety_stop` implement B05, B06 and B12 | An agreed cancellation queues the full verified deposit for refund and invents no fee |
+| Recovery and agreed changes | `apply_agreed_reschedule`, an agreed cancellation through `release_job`, and `operator_clear_safety_stop` / `operator_terminate_safety_stop` implement B05, B06 and B12 | An agreed cancellation queues the full verified deposit for refund and invents no fee; neither a proposal nor an agreement is accepted while an uncleared safety stop is open |
 | Read models | `customer_booking_status`, `worker_booking_status`, `customer_settlement_status` and `worker_settlement_status` expose the phase and verified amounts; `payable` is always false | A QR code is never generated |
 
 Kael, the app and the operator surfaces may describe a booking, deposit, refund or settlement only from these read models. The phase `confirmed` is the only statement that a booking exists, and a refund counts only for the succeeded amount. Kael reconciles a Worker acceptance through `accept_or_hold_outcome` keyed by the approval, so an acceptance that produced a hold and no job is recognized as done without claiming an assignment.
@@ -627,10 +627,16 @@ Each runs the existing owner command with the signed-in user's own session, so t
 request, the consent and the audit trail belong to that user and never to Kael or
 a service role. The database validates the exact resource, job version and, for a
 scope decision, the proposed price and a digest of the proposed wording at request
-and again at consumption; a changed resource marks the approval stale. A change
+and again at consumption; a changed resource marks the approval stale. Both change
+commands also take the approved job version and re-check it under the job lock at
+commit, so a job that moved between consumption and execution is refused with a
+version conflict instead of being changed. A change
 proposal takes effect only when the other party agrees, a dispute and an aftercare
 request only create a case, and none of them decides a fee, penalty, refund,
-resolution or worker action. An agreed cancellation archives the proposal with the
+resolution or worker action. A proposal cannot be made, and an agreement cannot be
+recorded, while an uncleared safety stop is open on the job: the same rule applies
+to a person using the app, because only an operator clears or terminates a safety
+stop. A decline or a withdrawal stays possible. An agreed cancellation archives the proposal with the
 released job, so its success is verified from the archived release record and the
 cancelled request. The migration must be applied before the mobile client or the
 `kael` function that offers them is deployed, and each action stays unavailable

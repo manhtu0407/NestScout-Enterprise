@@ -954,7 +954,7 @@ isOneToOne: false
             }[]
                            },
 "decide_job_change":
-{ Args: { "p_change_id": string,"p_decision": string }; Returns: string
+{ Args: { "p_change_id": string,"p_decision": string,"p_expected_version"?: number }; Returns: string
                            },
 "decide_service_scope":
 { Args: { "p_decision": string,"p_job_version": number,"p_proposal_id": string,"p_sequence": number }; Returns: string
@@ -1249,7 +1249,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: string
                            },
 "request_job_change":
-{ Args: { "p_job_id": string,"p_kind": string,"p_proposed_for": string,"p_reason": string }; Returns: string
+{ Args: { "p_expected_version"?: number,"p_job_id": string,"p_kind": string,"p_proposed_for": string,"p_reason": string }; Returns: string
                            },
 "request_service_reassignment":
 { Args: { "p_key": string,"p_note"?: string,"p_request_id": string }; Returns: Json
