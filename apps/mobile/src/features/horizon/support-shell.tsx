@@ -37,7 +37,7 @@ export function SupportShell({ title, subtitle, onBack, backLabel, headerAction,
     <View style={styles.root}>
       <ScreenHeader title={title} onBack={onBack} action={headerAction} backLabel={backLabel} />
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-      <ScrollView testID="support-scroll" style={styles.scroll} contentContainerStyle={styles.content} contentOffset={initialOffset ? { x: 0, y: initialOffset } : undefined} onScrollEndDrag={remember} onMomentumScrollEnd={remember} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView testID="support-scroll" style={styles.scroll} contentContainerStyle={styles.content} contentOffset={initialOffset ? { x: 0, y: initialOffset } : undefined} onScroll={remember} scrollEventThrottle={64} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
     </View>

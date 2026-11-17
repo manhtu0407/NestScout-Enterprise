@@ -74,3 +74,15 @@ test('subscriptions are released when the last control unmounts', async () => {
   await view.unmount();
   expect(remove).toHaveBeenCalledTimes(2);
 });
+
+test('a control mounted after every control unmounted still starts from the last known value', async () => {
+  captureEvents();
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  jest.spyOn(AccessibilityInfo, 'isReduceTransparencyEnabled').mockResolvedValue(true);
+  const first = await render(<Probe id={1}/>);
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByTestId('probe-1').props.children).toBe('true:true');
+  await first.unmount();
+  await render(<Probe id={2}/>);
+  expect(screen.getByTestId('probe-2').props.children).toBe('true:true');
+});

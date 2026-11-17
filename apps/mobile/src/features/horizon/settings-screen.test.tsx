@@ -9,7 +9,7 @@ function renderSettings(onBack = jest.fn()) {
 }
 
 function scrollMainTo(offset: number) {
-  return fireEvent(screen.getByTestId('support-scroll'), 'momentumScrollEnd', { nativeEvent: { contentOffset: { x: 0, y: offset } } });
+  return fireEvent(screen.getByTestId('support-scroll'), 'scroll', { nativeEvent: { contentOffset: { x: 0, y: offset } } });
 }
 
 test('the header stays outside the scrolling content so it can never be scrolled under or covered', async () => {

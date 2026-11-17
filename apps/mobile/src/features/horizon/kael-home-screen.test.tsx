@@ -238,18 +238,18 @@ test('streamed growth at the end scrolls without animation so commands never ove
   expect(scrollToEnd).toHaveBeenCalledTimes(2);
 });
 
-test('viewport changes while the keyboard moves are held back and applied once when it settles', async () => {
+test('a follower is pinned at most once per frame while the keyboard moves and settles without a jump', async () => {
   captureKeyboard();
   const scrollToEnd = await openAtBottom();
   await act(async () => { keyboardEvent('keyboardWillShow'); });
-  await resize(520);
-  await resize(400);
-  await resize(300);
-  expect(scrollToEnd).not.toHaveBeenCalled();
-  await act(async () => { keyboardEvent('keyboardDidShow'); });
+  await act(async () => { for (const height of [520, 400, 300]) fireEvent(screen.getByTestId('kael-conversation'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height } } }); });
   await flushFrame();
   expect(scrollToEnd).toHaveBeenCalledTimes(1);
   expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+  await act(async () => { keyboardEvent('keyboardDidShow'); });
+  await flushFrame();
+  expect(scrollToEnd.mock.calls.every(call => (call[0] as { animated: boolean }).animated === false)).toBe(true);
+  expect(scrollToEnd.mock.calls.length).toBeLessThanOrEqual(2);
 });
 
 test('a reader is left in place when the keyboard opens and closes', async () => {
@@ -289,8 +289,41 @@ test('a keyboard transition whose end event never arrives is settled by the watc
   const scrollToEnd = await openAtBottom();
   await act(async () => { keyboardEvent('keyboardWillShow'); });
   await resize(300);
-  expect(scrollToEnd).not.toHaveBeenCalled();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
   await act(async () => { await new Promise(resolve => setTimeout(resolve, horizonLayout.kaelCompanion.keyboardSettleTimeout + 100)); });
   await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
+});
+
+test('a frame change of the keyboard is treated as a transition and settles on its end event', async () => {
+  captureKeyboard();
+  const scrollToEnd = await openAtBottom();
+  await scrollTo(300, 2000, 600);
+  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  await act(async () => { keyboardEvent('keyboardWillChangeFrame'); });
+  await resize(500);
+  await act(async () => { keyboardEvent('keyboardDidChangeFrame'); });
+  await flushFrame();
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+test('streaming that starts right after a send waits for the animated scroll instead of cutting it short', async () => {
+  const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+  const screenFor = (messages: { id: string; role: 'user' | 'assistant'; text: string }[]) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={messages} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>;
+  const view = await render(screenFor([]));
+  await measureLayout(800, 130);
+  await grow(2000);
+  await resize(600);
+  await scrollTo(1400, 2000, 600);
+  await view.rerender(screenFor([{ id: 'u1', role: 'user', text: 'xin chào' }]));
+  scrollToEnd.mockClear();
+  await grow(2100);
   expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: true });
+  await grow(2160);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, horizonLayout.kaelCompanion.sendScrollHold + 50)); });
+  await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
+  expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
 });

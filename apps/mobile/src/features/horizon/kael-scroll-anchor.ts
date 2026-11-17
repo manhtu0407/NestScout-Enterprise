@@ -42,7 +42,7 @@ function issue(state: AnchorState, animated: boolean): Transition {
 function measured(before: AnchorState, change: Partial<Frame>, threshold: number, mayAnimate: boolean, reduceMotion: boolean): Transition {
   const after = { ...before, ...change };
   const near = Math.min(gap(before), gap(after)) <= threshold;
-  if (after.mode === 'keyboard_transition') return { state: after, command: null };
+  if (after.mode === 'keyboard_transition') return after.resume === 'user_reading' ? { state: after, command: null } : issue(after, false);
   if (!wantsEnd(after.mode, near)) return { state: after, command: null };
   const animated = mayAnimate && after.mode === 'sending' && after.issuedContent === -1 && !reduceMotion;
   return issue(after, animated);
@@ -79,7 +79,8 @@ export function sessionRestored(state: AnchorState): AnchorState {
 
 export function keyboardStarted(state: AnchorState, threshold: number): AnchorState {
   if (state.mode === 'keyboard_transition') return state;
-  const resume = state.mode === 'user_reading' || (!sticky(state.mode) && gap(state) > threshold) ? 'user_reading' : state.mode === 'bottom_follow' ? 'bottom_follow' : state.mode;
+  const near = gap(state) <= threshold;
+  const resume = sticky(state.mode) ? state.mode : near && state.mode !== 'user_reading' ? 'bottom_follow' : 'user_reading';
   return { ...state, mode: 'keyboard_transition', resume };
 }
 

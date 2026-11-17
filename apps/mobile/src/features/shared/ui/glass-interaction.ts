@@ -41,7 +41,6 @@ function subscribe(listener: () => void): () => void {
     if (listeners.size > 0) return;
     disconnect?.();
     disconnect = null;
-    current = initialAccessibility;
   };
 }
 

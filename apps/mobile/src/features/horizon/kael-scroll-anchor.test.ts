@@ -56,14 +56,16 @@ test('scrolling back to the end resumes following', () => {
   expect(contentChanged(back, 2050, threshold, false).command).toEqual({ animated: false });
 });
 
-test('layout changes during a keyboard transition are deferred into one command at the end', () => {
+test('a follower stays pinned to the end while the keyboard moves, never animated', () => {
   let state = keyboardStarted(atEnd(), threshold);
-  const commands = [viewportChanged(state, 520, threshold), viewportChanged(state, 400, threshold), viewportChanged(state, 300, threshold)].map(step => step.command);
-  expect(commands).toEqual([null, null, null]);
-  state = viewportChanged(state, 300, threshold).state;
-  const settled = keyboardSettled(state);
-  expect(settled.command).toEqual({ animated: false });
-  expect(settled.state.mode).toBe('bottom_follow');
+  const first = viewportChanged(state, 520, threshold);
+  expect(first.command).toEqual({ animated: false });
+  const second = viewportChanged(first.state, 400, threshold);
+  expect(second.command).toEqual({ animated: false });
+  expect(viewportChanged(second.state, 400, threshold).command).toBeNull();
+  state = second.state;
+  expect(state.mode).toBe('keyboard_transition');
+  expect(keyboardSettled(state).state.mode).toBe('bottom_follow');
 });
 
 test('a keyboard transition never pulls a reader to the end', () => {
@@ -92,4 +94,13 @@ test('settling a keyboard that never started changes nothing', () => {
 test('switching session while reading old messages opens the new session at its end', () => {
   const restored = sessionRestored(reading());
   expect(contentChanged(restored, 900, threshold, false).command).toEqual({ animated: false });
+});
+
+test('a sticky sending state survives a keyboard transition without a reader being invented', () => {
+  const started = keyboardStarted(messageSent(atEnd()), threshold);
+  expect(started.resume).toBe('sending');
+});
+
+test('a reader away from the end resumes as a reader after the keyboard', () => {
+  expect(keyboardStarted(reading(), threshold).resume).toBe('user_reading');
 });
