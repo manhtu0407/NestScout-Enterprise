@@ -189,7 +189,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "worker_offer_decision",
-            description: "Ask the worker to confirm accepting or declining one open offer returned by worker_jobs, inside an open workflow_action task. Nothing changes until the worker confirms in the app; only one worker can win an assignment.",
+            description: "Ask the worker to confirm accepting or declining one open offer returned by worker_jobs, inside an open workflow_action task. Nothing changes until the worker confirms in the app. Acceptance can reserve a temporary Worker hold pending the Customer's deposit, NOT an assigned job; an offer whose basis is booking_hold is already held and must not be accepted again.",
             schema: schema(vec![
                 ("task_id", uuid()), ("invitation_id", uuid()), ("quote_id", uuid()),
                 ("quote_version", json!({"type": "integer", "minimum": 1, "maximum": 1000})),
@@ -269,7 +269,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "customer_requests",
-            description: "Read the signed-in customer's own recent service requests with the current quote, assigned job stage and any work submission waiting for acceptance. Returns authoritative backend state.",
+            description: "Read the signed-in customer's own recent service requests with the current quote, Worker holds pending deposit, assigned job stage and any work submission waiting for acceptance. A booking_hold does not prove any payment or assignment. Returns authoritative backend state.",
             schema: schema(vec![("limit", json!({"type": "integer", "minimum": 1, "maximum": 10}))]),
             side_effect: "read", class: Class::Read, requires: Some("customer"), modes: CLIENT, effect: None, needs_web: false,
             label: "Đang xem yêu cầu của bạn",

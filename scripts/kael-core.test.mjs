@@ -13,7 +13,7 @@ import { readSse } from '../services/kael-core/src/sse.ts';
 import { checkModelTransition, taskTransitions } from '../services/kael-core/src/tasks.ts';
 import { findTool, toolRegistry, validateArguments } from '../services/kael-core/src/tools.ts';
 import { configuredProviders, createKaelHandler, probeProvider } from '../services/kael-core/src/gateway.ts';
-import { executeApprovedEffect, executeDecision } from '../services/kael-core/src/executor.ts';
+import { executeApprovedEffect, executeDecision, parseZonedInstant } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, createDb, harness, scriptedProvider, users } from './kael-test-harness.mjs';
 import { developerPilotProviders, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
@@ -1279,9 +1279,10 @@ test('each workflow effect is recognised from the row it leaves behind', async (
     [{ tool: 'service_request_redispatch', args: { request_id: id, rounds: 1 } }, [{ request_id: id, round: 2, outcome: 'invited' }], [], /^service_dispatch_rounds[?]select=request_id,round,outcome&request_id=eq[.][^&]+&round=eq[.]2&outcome=eq[.]invited$/],
     [{ tool: 'service_request_cancel', args: { request_id: id } }, [{ id, cancelled_at: '2026-11-12T01:00:00Z' }], [{ id, cancelled_at: null }], /^service_requests[?]select=id,cancelled_at&id=eq[.]/],
     [{ tool: 'worker_job_advance', args: { job_id: id, version: 4, next: 'arrived' } }, [{ id, stage: 'arrived', version: 5 }], [{ id, stage: 'en_route', version: 4 }], /^service_jobs[?]select=id,stage,version/],
-    [{ tool: 'job_change_request', args: { job_id: id, job_version: 3, kind: 'cancel', reason: 'x' } }, [{ id, kind: 'cancel' }], [{ id, kind: 'reschedule' }], /^job_change_requests[?]select=id,kind&job_id=eq[.]/],
-    [{ tool: 'job_change_decision', args: { change_id: id, job_version: 3, decision: 'agreed' } }, [{ id, status: 'agreed' }], [{ id, status: 'pending' }], /^job_change_requests[?]select=id,status&id=eq[.]/],
-    [{ tool: 'job_change_decision', args: { change_id: id, request_id: quoteId, job_version: 3, kind: 'cancel', decision: 'agreed' } }, [{ id: quoteId, cancelled_at: '2026-11-12T01:00:00Z' }], [{ id: quoteId, cancelled_at: null }], /^service_requests[?]select=id,cancelled_at&id=eq[.]/],
+    [{ tool: 'job_change_request', args: { job_id: id, job_version: 3, kind: 'cancel', reason: 'x' } }, { id, status: 'pending', requested_by_me: true }, { status: 'none' }, /^rpc[/]job_change_outcome$/],
+    [{ tool: 'job_change_decision', args: { change_id: id, job_version: 3, decision: 'agreed' } }, { id, status: 'agreed', decided_by_me: true }, { id, status: 'agreed', decided_by_me: false }, /^rpc[/]job_change_outcome$/],
+    [{ tool: 'job_change_decision', args: { change_id: id, request_id: quoteId, job_version: 3, kind: 'cancel', decision: 'agreed' } }, { id, status: 'agreed', released: true, decided_by_me: true }, { status: 'none' }, /^rpc[/]job_change_outcome$/],
+    [{ tool: 'job_change_decision', args: { change_id: id, job_version: 3, decision: 'withdrawn' } }, { id, status: 'withdrawn', requested_by_me: true }, { id, status: 'withdrawn', requested_by_me: false }, /^rpc[/]job_change_outcome$/],
     [{ tool: 'scope_change_decision', args: { proposal_id: id, job_version: 3, sequence: 1, decision: 'approved' } }, [{ id, decision: 'approved' }], [{ id, decision: 'pending' }], /^service_scope_changes[?]select=id,decision&id=eq[.]/],
     [{ tool: 'service_dispute_open', args: { submission_id: id, job_version: 4, reason: 'x' } }, [{ id }], [], /^service_cases[?]select=id&submission_id=eq[.][^&]+&kind=eq[.]dispute$/],
     [{ tool: 'service_aftercare_open', args: { job_id: id, job_version: 5, reason: 'x' } }, [{ id }], [], /^service_cases[?]select=id&operation_key=eq[.]approval-1&kind=eq[.]aftercare$/],
@@ -1290,9 +1291,37 @@ test('each workflow effect is recognised from the row it leaves behind', async (
     const seen = effectRest(databaseError(500, '40001'), rows(applied));
     assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal), { status: 'succeeded', resourceId: id }, effect.tool);
     assert.match(seen.calls[1].path, path);
+    if (effect.tool === 'job_change_request') assert.deepEqual(seen.calls[1].body, { p_operation_key: 'approval-1' }, effect.tool);
+    if (effect.tool === 'job_change_decision') assert.deepEqual(seen.calls[1].body, { p_change_id: id }, effect.tool);
     const open = effectRest(databaseError(500, '40001'), rows(pending));
     assert.equal((await executeApprovedEffect('approval-1', { status: 'reconcile', ...effect }, open.rest, new AbortController().signal)).status, 'uncertain', effect.tool);
   }
+});
+
+test('a proposed time is accepted only when it names a real instant with an explicit zone, exactly as the Rust runtime decides', () => {
+  assert.equal(parseZonedInstant('2030-01-02T09:00:00+07:00'), Date.UTC(2030, 0, 2, 2, 0, 0));
+  assert.equal(parseZonedInstant('2030-01-02T09:00+07'), Date.UTC(2030, 0, 2, 2, 0, 0));
+  assert.equal(parseZonedInstant('2030-01-02T02:00:00.250Z'), Date.UTC(2030, 0, 2, 2, 0, 0, 250));
+  assert.equal(parseZonedInstant('2028-02-29T00:00:00Z'), Date.UTC(2028, 1, 29));
+  for (const refused of ['2030-02-31T09:00:00Z', '2029-02-29T09:00:00Z', '2030-01-02T24:00:00Z', '2030-13-01T09:00:00Z', '2030-00-10T09:00:00Z', '2030-01-02T09:60:00Z',
+    '2030-01-02T09:00:60Z', '2030-01-02T09:00:00', '2030-01-02T09:00:00+24:00', '2030-01-02T09:00:00+07:60', '1969-12-31T23:00:00Z', 'tomorrow 9am']) {
+    assert.ok(Number.isNaN(parseZonedInstant(refused)), refused);
+  }
+});
+
+test('an agreed-change proposal carries its approval as the operation key and is reconciled from the keyed outcome', async () => {
+  const change = '44444444-4444-4444-8444-444444444444';
+  const approval = '77777777-7777-4777-8777-777777777777';
+  const effect = { tool: 'job_change_request', args: { job_id: quoteId, job_version: 3, kind: 'cancel', proposed_for: '', reason: 'x' } };
+  const sent = effectRest(rows(change), rows([]));
+  assert.deepEqual(await executeApprovedEffect(approval, { status: 'ok', ...effect }, sent.rest, new AbortController().signal), { status: 'succeeded', resourceId: change });
+  assert.deepEqual(sent.calls[0].body, { p_job_id: quoteId, p_kind: 'cancel', p_proposed_for: null, p_reason: 'x', p_expected_version: 3, p_operation_key: approval });
+  const lost = effectRest(databaseError(500, '57014'), rows({ id: change, status: 'agreed', released: true, requested_by_me: true }));
+  assert.deepEqual(await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, lost.rest, new AbortController().signal), { status: 'succeeded', resourceId: change });
+  assert.equal(lost.calls[1].path, 'rpc/job_change_outcome');
+  assert.deepEqual(lost.calls[1].body, { p_operation_key: approval });
+  const foreign = effectRest(databaseError(500, '57014'), rows({ id: change, status: 'pending', requested_by_me: false }));
+  assert.equal((await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, foreign.rest, new AbortController().signal)).status, 'uncertain');
 });
 
 const durableRoutingBody = JSON.stringify({ request_id: '30000000-0000-4000-8000-000000000001', conversation_id: null, mode: 'client', action: { type: 'message', text: 'Xin chào' } });

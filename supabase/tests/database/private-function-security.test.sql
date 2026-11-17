@@ -23,7 +23,7 @@ select is_empty($$
       'pause_service_job','request_service_resume','consent_service_resume','save_worker','saved_workers','account_phone','add_request_photo','job_worker_cards','review_job_worker','worker_job_cards','save_worker_profile','save_worker_coverage','set_worker_accepting','add_worker_certificate','remove_worker_certificate','my_worker_profile','worker_earnings',
       'kael_actor_capabilities','kael_context_tasks','kael_conversation_state','kael_conversation_snapshot','kael_list_conversations','kael_rename_conversation','kael_set_conversation_pinned','kael_set_conversation_archived','kael_delete_conversation','kael_pilot_status','knowledge_actor_valid',
       'clear_kael_history','accept_terms','request_account_deletion','cancel_account_deletion','set_consent','export_my_data',
-      'register_push_token','unregister_push_token','job_change_participant','request_job_change','decide_job_change',
+      'register_push_token','unregister_push_token','job_change_participant','request_job_change','decide_job_change','job_change_outcome',
       'add_worker_document','remove_worker_document','my_worker_payout_account','set_worker_payout_account','remove_worker_payout_account',
       'toggle_review_reaction','review_reactions',
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
@@ -63,7 +63,8 @@ select is_empty($$
       'intent_committed_refund_minor','payment_evidence_result','operator_finance_exceptions','close_open_deposit_for_hold',
       'record_deposit_payment_evidence','record_balance_payment_evidence','settlement_collected_minor','open_job_settlement',
       'reconcile_job_settlement','customer_settlement_status','worker_settlement_status','operator_request_worker_payout','approve_worker_payout',
-      'begin_worker_payout','record_worker_payout_outcome','operator_pending_worker_payouts','guard_payout_change','operator_payable_settlements')
+      'begin_worker_payout','record_worker_payout_outcome','operator_pending_worker_payouts','guard_payout_change','operator_payable_settlements',
+      'worker_payout_standing','lock_settlement_for_case','lock_settlement_for_refund')
 $$, 'Only reviewed deposit, evidence and refund functions exist');
 select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace

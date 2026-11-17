@@ -295,7 +295,28 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const zonedTime = /T.*(Z|[+-]\d{2}(:?\d{2})?)$/;
+const zonedTime = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}(?::?\d{2})?)$/;
+
+export function parseZonedInstant(raw: string): number {
+  const match = zonedTime.exec(raw);
+  if (!match) return Number.NaN;
+  const [, yearText = '', monthText = '', dayText = '', hourText = '', minuteText = '', secondText = '0', fractionText = '', zone = ''] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const digits = zone === 'Z' ? '0000' : zone.slice(1).replace(':', '').padEnd(4, '0');
+  const offsetHours = Number(digits.slice(0, 2));
+  const offsetMinutes = Number(digits.slice(2, 4));
+  if (year < 1970 || month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59 || second > 59 || offsetHours > 23 || offsetMinutes > 59) return Number.NaN;
+  const local = Date.UTC(year, month - 1, day, hour, minute, second);
+  const check = new Date(local);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return Number.NaN;
+  const sign = zone.startsWith('-') ? -1 : 1;
+  return local + Number(`${fractionText}000`.slice(0, 3)) - sign * (offsetHours * 3600 + offsetMinutes * 60) * 1000;
+}
 
 async function planJobChangeRequest(ctx: ToolContext, task: TaskRecord, args: Record<string, unknown>): Promise<WorkflowPlan> {
   const kind = String(args.kind);
@@ -303,7 +324,7 @@ async function planJobChangeRequest(ctx: ToolContext, task: TaskRecord, args: Re
   const rawTime = String(args.proposed_for).trim();
   let proposedIso = '';
   if (kind === 'reschedule') {
-    const parsed = zonedTime.test(rawTime) ? Date.parse(rawTime) : Number.NaN;
+    const parsed = parseZonedInstant(rawTime);
     if (Number.isNaN(parsed) || parsed <= Date.now()) return { error: 'proposed_time_invalid' };
     proposedIso = new Date(parsed).toISOString();
   } else if (rawTime !== '') {
@@ -779,16 +800,15 @@ function effectCall(approvalId: string, tool: string, args: Record<string, unkno
       body: { p_request_id: args.request_id, p_expected_round: nextRound } };
   }
   if (tool === 'job_change_request') {
-    const kind = String(args.kind);
     return { path: 'rpc/request_job_change', refusals, sqlstateRefuses, resource: textId,
-      evidence: { path: `job_change_requests?select=id,kind&job_id=eq.${encodeURIComponent(String(args.job_id))}&kind=eq.${kind}&order=created_at.desc&limit=1`, observed: row => row.kind === kind ? textId(row.id) : null },
-      body: { p_job_id: args.job_id, p_kind: args.kind, p_proposed_for: typeof args.proposed_for === 'string' && args.proposed_for !== '' ? args.proposed_for : null, p_reason: args.reason, p_expected_version: args.job_version } };
+      evidence: { path: 'rpc/job_change_outcome', body: { p_operation_key: approvalId }, observed: row => row.requested_by_me === true ? textId(row.id) : null },
+      body: { p_job_id: args.job_id, p_kind: args.kind, p_proposed_for: typeof args.proposed_for === 'string' && args.proposed_for !== '' ? args.proposed_for : null, p_reason: args.reason, p_expected_version: args.job_version, p_operation_key: approvalId } };
   }
   if (tool === 'job_change_decision') {
+    const withdrawing = args.decision === 'withdrawn';
     return { path: 'rpc/decide_job_change', refusals, sqlstateRefuses, resource: value => value === args.decision ? textId(args.change_id) : null,
-      evidence: args.decision === 'agreed' && args.kind === 'cancel' && textId(args.request_id)
-        ? { path: rowRead('service_requests', 'id,cancelled_at', 'id', args.request_id), observed: row => row.cancelled_at ? textId(args.change_id) : null }
-        : { path: rowRead('job_change_requests', 'id,status', 'id', args.change_id), observed: row => row.status === args.decision ? textId(row.id) : null },
+      evidence: { path: 'rpc/job_change_outcome', body: { p_change_id: args.change_id },
+        observed: row => row.status === args.decision && (withdrawing ? row.requested_by_me === true : row.decided_by_me === true) ? textId(row.id) : null },
       body: { p_change_id: args.change_id, p_decision: args.decision, p_expected_version: args.job_version } };
   }
   if (tool === 'scope_change_decision') {

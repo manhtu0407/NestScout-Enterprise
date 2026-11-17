@@ -355,18 +355,17 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
             Some(call)
         }
         "job_change_request" => {
-            let kind = text_of(&args["kind"]);
             let proposed = args["proposed_for"].as_str().filter(|value| !value.is_empty());
             Some(build(
                 "rpc/request_job_change",
-                json!({"p_job_id": args["job_id"], "p_kind": args["kind"], "p_proposed_for": proposed, "p_reason": args["reason"], "p_expected_version": args["job_version"]}),
+                json!({
+                    "p_job_id": args["job_id"], "p_kind": args["kind"], "p_proposed_for": proposed, "p_reason": args["reason"],
+                    "p_expected_version": args["job_version"], "p_operation_key": approval_id,
+                }),
                 Some(Evidence {
-                    path: format!(
-                        "job_change_requests?select=id,kind&job_id=eq.{}&kind=eq.{kind}&order=created_at.desc&limit=1",
-                        text_of(&args["job_id"])
-                    ),
-                    body: None,
-                    observed: Box::new(move |row| (row["kind"] == kind.as_str()).then(|| text_id(&row["id"])).flatten()),
+                    path: "rpc/job_change_outcome".to_owned(),
+                    body: Some(json!({"p_operation_key": approval_id})),
+                    observed: Box::new(|row| (row["requested_by_me"] == true).then(|| text_id(&row["id"])).flatten()),
                 }),
                 None,
             ))
@@ -374,19 +373,13 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
         "job_change_decision" => {
             let decision = text_of(&args["decision"]);
             let expected = decision.clone();
-            let change = text_of(&args["change_id"]);
-            let evidence = if decision == "agreed" && args["kind"] == "cancel" && text_id(&args["request_id"]).is_some() {
-                Evidence {
-                    path: row_read("service_requests", "id,cancelled_at", "id", &args["request_id"]),
-                    body: None,
-                    observed: Box::new(move |row| (!row["cancelled_at"].is_null()).then(|| change.clone())),
-                }
-            } else {
-                Evidence {
-                    path: row_read("job_change_requests", "id,status", "id", &args["change_id"]),
-                    body: None,
-                    observed: Box::new(move |row| (row["status"] == expected.as_str()).then(|| text_id(&row["id"])).flatten()),
-                }
+            let evidence = Evidence {
+                path: "rpc/job_change_outcome".to_owned(),
+                body: Some(json!({"p_change_id": args["change_id"]})),
+                observed: Box::new(move |row| {
+                    let by_actor = if expected == "withdrawn" { row["requested_by_me"] == true } else { row["decided_by_me"] == true };
+                    (row["status"] == expected.as_str() && by_actor).then(|| text_id(&row["id"])).flatten()
+                }),
             };
             let mut call = build(
                 "rpc/decide_job_change",
@@ -857,12 +850,14 @@ mod tests {
         let args = json!({"job_id": JOB, "job_version": 3, "kind": "reschedule", "proposed_for": "2030-01-02T09:00:00+07:00", "reason": "Bận việc"});
         let call = effect_call(APPROVAL, "job_change_request", &args).expect("proposal call");
         assert_eq!(call.path, "rpc/request_job_change");
-        assert_eq!(call.body, json!({"p_job_id": JOB, "p_kind": "reschedule", "p_proposed_for": "2030-01-02T09:00:00+07:00", "p_reason": "Bận việc", "p_expected_version": 3}));
+        assert_eq!(call.body, json!({"p_job_id": JOB, "p_kind": "reschedule", "p_proposed_for": "2030-01-02T09:00:00+07:00", "p_reason": "Bận việc", "p_expected_version": 3, "p_operation_key": APPROVAL}));
         assert!(effect_done("job_change_request", &args, CHANGE).contains("CHƯA có hiệu lực"));
         let evidence = call.evidence.expect("proposal evidence");
-        assert!(evidence.path.starts_with(&format!("job_change_requests?select=id,kind&job_id=eq.{JOB}&kind=eq.reschedule")));
-        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "kind": "reschedule"})), Some(CHANGE.to_owned()));
-        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "kind": "cancel"})), None);
+        assert_eq!(evidence.path, "rpc/job_change_outcome");
+        assert_eq!(evidence.body, Some(json!({"p_operation_key": APPROVAL})));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "pending", "requested_by_me": true})), Some(CHANGE.to_owned()));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "pending", "requested_by_me": false})), None);
+        assert_eq!((evidence.observed)(&json!({"status": "none"})), None);
     }
 
     #[test]
@@ -870,6 +865,7 @@ mod tests {
         let args = json!({"job_id": JOB, "job_version": 3, "kind": "cancel", "proposed_for": "", "reason": "Không cần nữa"});
         let call = effect_call(APPROVAL, "job_change_request", &args).expect("proposal call");
         assert_eq!(call.body["p_proposed_for"], Value::Null);
+        assert_eq!(call.body["p_operation_key"], json!(APPROVAL));
     }
 
     #[test]
@@ -883,22 +879,26 @@ mod tests {
             assert!(matches!(settle_success(&call, &Reply { status: 200, body: other.clone() }), Effect::Uncertain(_)), "{other}");
         }
         let evidence = call.evidence.expect("decision evidence");
-        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "agreed"})), Some(CHANGE.to_owned()));
-        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "pending"})), None);
+        assert_eq!(evidence.path, "rpc/job_change_outcome");
+        assert_eq!(evidence.body, Some(json!({"p_change_id": CHANGE})));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "agreed", "decided_by_me": true})), Some(CHANGE.to_owned()));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "agreed", "decided_by_me": false, "requested_by_me": true})), None);
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "pending", "decided_by_me": false})), None);
+        assert_eq!((evidence.observed)(&json!({"status": "none"})), None);
     }
 
     #[test]
-    fn an_agreed_cancellation_is_observed_from_the_cancelled_request_because_the_proposal_is_archived_with_the_job() {
+    fn an_agreed_cancellation_is_observed_from_the_participant_outcome_because_the_proposal_is_archived_with_the_job() {
         let request = "55555555-5555-4555-8555-555555555555";
         let args = json!({"change_id": CHANGE, "job_id": JOB, "request_id": request, "job_version": 3, "kind": "cancel", "decision": "agreed"});
-        let call = effect_call(APPROVAL, "job_change_decision", &args).expect("decision call");
-        let evidence = call.evidence.expect("cancellation evidence");
-        assert_eq!(evidence.path, format!("service_requests?select=id,cancelled_at&id=eq.{request}"));
-        assert_eq!((evidence.observed)(&json!({"id": request, "cancelled_at": "2026-11-12T01:00:00Z"})), Some(CHANGE.to_owned()));
-        assert_eq!((evidence.observed)(&json!({"id": request, "cancelled_at": null})), None);
-        let reschedule = json!({"change_id": CHANGE, "job_id": JOB, "request_id": request, "job_version": 3, "kind": "reschedule", "decision": "agreed"});
-        let evidence = effect_call(APPROVAL, "job_change_decision", &reschedule).expect("decision call").evidence.expect("evidence");
-        assert!(evidence.path.starts_with("job_change_requests?select=id,status"));
+        let evidence = effect_call(APPROVAL, "job_change_decision", &args).expect("decision call").evidence.expect("cancellation evidence");
+        assert_eq!(evidence.path, "rpc/job_change_outcome");
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "agreed", "released": true, "decided_by_me": true})), Some(CHANGE.to_owned()));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "agreed", "released": true, "decided_by_me": false})), None);
+        let withdraw = json!({"change_id": CHANGE, "job_id": JOB, "request_id": request, "job_version": 3, "kind": "cancel", "decision": "withdrawn"});
+        let evidence = effect_call(APPROVAL, "job_change_decision", &withdraw).expect("decision call").evidence.expect("evidence");
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "withdrawn", "requested_by_me": true})), Some(CHANGE.to_owned()));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "withdrawn", "requested_by_me": false})), None);
     }
 
     #[test]

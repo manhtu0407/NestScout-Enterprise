@@ -5,31 +5,33 @@ select no_plan();
 insert into auth.users (id, aud, role) values
   ('00000000-0000-4000-8000-0000000000a1', 'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-0000000000b2', 'authenticated', 'authenticated'),
-  ('00000000-0000-4000-8000-0000000000c3', 'authenticated', 'authenticated');
+  ('00000000-0000-4000-8000-0000000000c3', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-0000000000d4', 'authenticated', 'authenticated');
 insert into public.worker_access_grants (user_id) values ('00000000-0000-4000-8000-0000000000b2');
 insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active) values ('00000000-0000-4000-8000-0000000000b2', 'local_fixture', true);
 insert into public.consent_events (user_id, purpose, granted, policy_version) values
   ('00000000-0000-4000-8000-0000000000a1', 'ai_sharing', true, '2026-11-09'),
   ('00000000-0000-4000-8000-0000000000b2', 'ai_sharing', true, '2026-11-09'),
-  ('00000000-0000-4000-8000-0000000000c3', 'ai_sharing', true, '2026-11-09');
+  ('00000000-0000-4000-8000-0000000000c3', 'ai_sharing', true, '2026-11-09'),
+  ('00000000-0000-4000-8000-0000000000d4', 'ai_sharing', true, '2026-11-09');
 
 insert into public.service_requests (id, owner_id, submission_key, description)
-select ('10000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-4000-8000-0000000000a1',
+select ('10000000-0000-4000-8000-00000000000' || n)::uuid, case when n >= 7 then '00000000-0000-4000-8000-0000000000d4'::uuid else '00000000-0000-4000-8000-0000000000a1'::uuid end,
   ('20000000-0000-4000-8000-00000000000' || n)::uuid, 'Agreed change fixture'
-from generate_series(1, 6) n;
+from generate_series(1, 8) n;
 insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
 select ('30000000-0000-4000-8000-00000000000' || n)::uuid, ('10000000-0000-4000-8000-00000000000' || n)::uuid,
   1, 'Original fixture scope', 100, 'VND', now() + interval '1 day', now(), '00000000-0000-4000-8000-0000000000a1'
-from generate_series(1, 6) n;
+from generate_series(1, 8) n;
 insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at, state)
 select ('40000000-0000-4000-8000-00000000000' || n)::uuid, ('10000000-0000-4000-8000-00000000000' || n)::uuid,
   ('30000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-4000-8000-0000000000b2', now() + interval '1 day', 'accepted'
-from generate_series(1, 6) n;
+from generate_series(1, 8) n;
 insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage, version)
 select ('50000000-0000-4000-8000-00000000000' || n)::uuid, ('10000000-0000-4000-8000-00000000000' || n)::uuid,
   ('30000000-0000-4000-8000-00000000000' || n)::uuid, ('40000000-0000-4000-8000-00000000000' || n)::uuid,
-  '00000000-0000-4000-8000-0000000000b2', case when n in (1, 6) then 'assigned' else 'working' end, 1
-from generate_series(1, 6) n;
+  '00000000-0000-4000-8000-0000000000b2', case when n in (1, 6, 7, 8) then 'assigned' else 'working' end, 1
+from generate_series(1, 8) n;
 
 create function public.tst_ctx(p_actor uuid, p_mode text, p_n integer) returns jsonb language plpgsql as $$
 declare
@@ -121,7 +123,7 @@ select is(public.kael_complete_approval('00000000-0000-4000-8000-0000000000a1', 
 
 set local role authenticated;
 select public.tst_as('00000000-0000-4000-8000-0000000000a1');
-select set_config('test.ch1', public.request_job_change('50000000-0000-4000-8000-000000000001', 'reschedule', current_setting('test.future')::timestamptz, 'Kẹt xe')::text, true);
+select set_config('test.ch1', public.request_job_change('50000000-0000-4000-8000-000000000001', 'reschedule', current_setting('test.future')::timestamptz, 'Kẹt xe', null, (current_setting('test.a1')::jsonb ->> 'approval_id')::uuid)::text, true);
 select throws_ok($$select public.request_job_change('50000000-0000-4000-8000-000000000001', 'cancel', null, 'Đổi ý')$$, '22023', 'change pending', 'A second pending proposal for the job is refused');
 reset role;
 select public.tst_svc();
@@ -373,6 +375,74 @@ select is(public.kael_complete_approval('00000000-0000-4000-8000-0000000000b2', 
   'An agreed cancellation is verified from the archived release record');
 select is((select count(*) from public.service_job_releases where job_id = '50000000-0000-4000-8000-000000000006' and reason = 'agreed_cancellation')::integer, 1, 'Exactly one release record exists');
 select is((select cancelled_by from public.service_requests where id = '10000000-0000-4000-8000-000000000006'), '00000000-0000-4000-8000-0000000000a1'::uuid, 'The request cancellation is attributed to its owner, not to Kael');
+
+select set_config('test.c9', public.tst_ctx('00000000-0000-4000-8000-0000000000d4', 'client', 9)::text, true);
+select set_config('test.a9', public.tst_propose('00000000-0000-4000-8000-0000000000d4', current_setting('test.c9')::jsonb, 'job_change_request',
+  jsonb_build_object('job_id', '50000000-0000-4000-8000-000000000007', 'job_version', 1, 'kind', 'cancel', 'proposed_for', '', 'reason', 'Đổi ý'), '4')::text, true);
+select is(current_setting('test.a9')::jsonb ->> 'status', 'ok', 'F1: a cancellation proposal is approved with an operation identity');
+select set_config('test.r9', public.tst_next_run('00000000-0000-4000-8000-0000000000d4', current_setting('test.c9')::jsonb, 9)::text, true);
+select is(public.kael_consume_approval('00000000-0000-4000-8000-0000000000d4', current_setting('test.r9')::uuid,
+  (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid, repeat('4', 64), array['job_change_request']) ->> 'status', 'ok', 'F1: the approval is consumed once');
+set local role authenticated;
+select public.tst_as('00000000-0000-4000-8000-0000000000d4');
+select set_config('test.ch7', public.request_job_change('50000000-0000-4000-8000-000000000007', 'cancel', null, 'Đổi ý', 1, (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid)::text, true);
+select is(public.request_job_change('50000000-0000-4000-8000-000000000007', 'cancel', null, 'Đổi ý', 1, (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid)::text,
+  current_setting('test.ch7'), 'F1: replaying the proposal with the same operation key returns the same proposal');
+select is(public.request_job_change('50000000-0000-4000-8000-000000000007', 'cancel', null, '  Đổi ý  ', 7, (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid)::text,
+  current_setting('test.ch7'), 'F1: a replay after the job version moved still returns the committed proposal');
+select is((select count(*) from public.job_change_requests where job_id = '50000000-0000-4000-8000-000000000007')::integer, 1, 'F1: replays create exactly one proposal');
+select throws_ok(format($$select public.request_job_change('50000000-0000-4000-8000-000000000007', 'cancel', null, 'Lý do khác', 1, %L)$$, current_setting('test.a9')::jsonb ->> 'approval_id'),
+  '22023', 'operation key conflict', 'F1: the same key with different terms is refused');
+select throws_ok(format($$select public.request_job_change('50000000-0000-4000-8000-000000000008', 'cancel', null, 'Đổi ý', 1, %L)$$, current_setting('test.a9')::jsonb ->> 'approval_id'),
+  '22023', 'operation key conflict', 'F1: the same key cannot be reused for another job');
+select is(public.job_change_outcome(p_operation_key := (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid) ->> 'status', 'pending', 'F1: the requester reads the pending outcome by operation key');
+select is(public.job_change_outcome(p_operation_key := (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid) ->> 'id', current_setting('test.ch7'), 'F1: the outcome names the committed proposal');
+select throws_ok($$select public.job_change_outcome()$$, '22023', 'exactly one selector required', 'F1: an outcome query needs a selector');
+select throws_ok(format($$select public.job_change_outcome(%L, %L)$$, current_setting('test.ch7'), current_setting('test.a9')::jsonb ->> 'approval_id'),
+  '22023', 'exactly one selector required', 'F1: an outcome query cannot use two selectors');
+select public.tst_as('00000000-0000-4000-8000-0000000000b2');
+select is(public.job_change_outcome(p_operation_key := (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid) ->> 'status', 'none', 'F1: the counterparty cannot probe the requester operation key');
+select is(public.job_change_outcome(p_change_id := current_setting('test.ch7')::uuid) ->> 'requested_by_me', 'false', 'F1: the counterparty sees the proposal as not requested by them');
+select public.tst_as('00000000-0000-4000-8000-0000000000c3');
+select is(public.job_change_outcome(p_change_id := current_setting('test.ch7')::uuid) ->> 'status', 'none', 'F1: a stranger learns nothing about the proposal');
+reset role;
+select public.tst_svc();
+select is(public.kael_complete_approval('00000000-0000-4000-8000-0000000000d4', current_setting('test.r9')::uuid,
+  (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid, 'succeeded', jsonb_build_object('resource_id', current_setting('test.ch1'))) ->> 'outcome', 'uncertain',
+  'F1: another proposal of the same account is not accepted as the outcome of this approval');
+select public.kael_finish_run('00000000-0000-4000-8000-0000000000d4', current_setting('test.r9')::uuid, 'completed', 'Chưa rõ', true, null, null, 0, 0, 0, null);
+select set_config('test.r9b', (public.kael_start_run('00000000-0000-4000-8000-0000000000d4', '24100000-0000-4000-8000-000000000091',
+  (current_setting('test.c9')::jsonb ->> 'conversation')::uuid, 'client', 'Kiểm tra lại') ->> 'run_id'), true);
+select is(public.kael_consume_approval('00000000-0000-4000-8000-0000000000d4', current_setting('test.r9b')::uuid,
+  (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid, repeat('4', 64), array['job_change_request'], 'reconcile') ->> 'status', 'reconcile', 'F1: the uncertain proposal is reconciled');
+select is(public.kael_complete_approval('00000000-0000-4000-8000-0000000000d4', current_setting('test.r9b')::uuid,
+  (current_setting('test.a9')::jsonb ->> 'approval_id')::uuid, 'succeeded', jsonb_build_object('resource_id', current_setting('test.ch7'))) ->> 'outcome', 'succeeded',
+  'F1: reconciliation observes the proposal keyed by this approval');
+select is((select count(*) from public.job_change_requests where job_id = '50000000-0000-4000-8000-000000000007')::integer, 1, 'F1: reconciliation created no second proposal');
+
+select ok(not has_function_privilege('anon', 'public.job_change_outcome(uuid,uuid)', 'execute'), 'F2: anonymous callers cannot read change outcomes');
+select ok(has_function_privilege('authenticated', 'public.job_change_outcome(uuid,uuid)', 'execute'), 'F2: signed-in callers can read their own change outcomes');
+set local role authenticated;
+select public.tst_as('00000000-0000-4000-8000-0000000000d4');
+select set_config('test.ch8', public.request_job_change('50000000-0000-4000-8000-000000000008', 'cancel', null, 'Không cần nữa', 1, '71000000-0000-4000-8000-000000000008')::text, true);
+select public.tst_as('00000000-0000-4000-8000-0000000000b2');
+select is((select count(*) from public.service_requests where id = '10000000-0000-4000-8000-000000000008')::integer, 0, 'F2: the Worker cannot read the Customer request, so request state cannot prove the outcome');
+select is(public.job_change_outcome(p_change_id := current_setting('test.ch8')::uuid) ->> 'status', 'pending', 'F2: the Worker reads the pending proposal');
+select is(public.decide_job_change(current_setting('test.ch8')::uuid, 'agreed'), 'agreed', 'F2: the Worker agrees to the cancellation');
+select is((select count(*) from public.job_change_requests where id = current_setting('test.ch8')::uuid)::integer, 0, 'F2: the live proposal left with the released job');
+select is(public.job_change_outcome(p_change_id := current_setting('test.ch8')::uuid) ->> 'status', 'agreed', 'F2: the Worker reconciles the agreed cancellation from the release record');
+select is(public.job_change_outcome(p_change_id := current_setting('test.ch8')::uuid) ->> 'decided_by_me', 'true', 'F2: the outcome attributes the decision to the Worker');
+select is(public.job_change_outcome(p_change_id := current_setting('test.ch8')::uuid) ->> 'released', 'true', 'F2: the outcome marks the job as released');
+select is(public.job_change_outcome(p_operation_key := '71000000-0000-4000-8000-000000000008') ->> 'status', 'none', 'F2: the Worker cannot resolve the Customer operation key');
+select public.tst_as('00000000-0000-4000-8000-0000000000d4');
+select is(public.job_change_outcome(p_change_id := current_setting('test.ch8')::uuid) ->> 'decided_by_me', 'false', 'F2: the requesting Customer is not shown as the decider');
+select is(public.job_change_outcome(p_operation_key := '71000000-0000-4000-8000-000000000008') ->> 'status', 'agreed', 'F2: the requester reconciles by operation key after the job was released');
+select is(public.job_change_outcome(p_operation_key := '71000000-0000-4000-8000-000000000008') ->> 'requested_by_me', 'true', 'F2: the operation key outcome belongs to the requester');
+select public.tst_as('00000000-0000-4000-8000-0000000000c3');
+select is(public.job_change_outcome(p_change_id := current_setting('test.ch8')::uuid) ->> 'status', 'none', 'F2: a stranger cannot read a released change');
+select is(public.job_change_outcome(p_operation_key := '71000000-0000-4000-8000-000000000008') ->> 'status', 'none', 'F2: a stranger cannot resolve the operation key');
+reset role;
+select public.tst_svc();
 
 select is((select count(*) from nestscout_private.kael_approvals where tool in ('job_change_request', 'job_change_decision', 'scope_change_decision', 'service_dispute_open', 'service_aftercare_open')
   and owner_id = '00000000-0000-4000-8000-0000000000a1' and status = 'consumed' and outcome = 'succeeded')::integer, 4, 'Every verified customer operation left a succeeded approval record');

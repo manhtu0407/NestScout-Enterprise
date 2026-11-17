@@ -83,14 +83,14 @@ isOneToOne: false
                   ]
                 },"job_change_requests": {
                   Row: {
-                    "created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"job_id": string,"kind": string,"proposed_for": string | null,"reason": string | null,"requested_by": string,"status": string
+                    "created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"job_id": string,"kind": string,"operation_key": string | null,"proposed_for": string | null,"reason": string | null,"requested_by": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"job_id": string,"kind": string,"proposed_for"?: string | null,"reason"?: string | null,"requested_by"?: string,"status"?: string
+                    "created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"job_id": string,"kind": string,"operation_key"?: string | null,"proposed_for"?: string | null,"reason"?: string | null,"requested_by"?: string,"status"?: string
                   }
                   Update: {
-                    "created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"job_id"?: string,"kind"?: string,"proposed_for"?: string | null,"reason"?: string | null,"requested_by"?: string,"status"?: string
+                    "created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"job_id"?: string,"kind"?: string,"operation_key"?: string | null,"proposed_for"?: string | null,"reason"?: string | null,"requested_by"?: string,"status"?: string
                   }
                   Relationships: [
                     {
@@ -995,6 +995,9 @@ isOneToOne: false
 "issue_fixture_quote":
 { Args: { "p_amount_minor": number,"p_key": string,"p_request_id": string,"p_scope": string,"p_valid_minutes": number }; Returns: string
                            },
+"job_change_outcome":
+{ Args: { "p_change_id"?: string,"p_operation_key"?: string }; Returns: Json
+                           },
 "job_worker_cards":
 { Args: Record<PropertyKey, never>; Returns: {
               "display_name": string,"job_id": string,"listed": boolean,"profile_id": string,"request_id": string,"review_rating": number,"saved": boolean
@@ -1249,7 +1252,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: string
                            },
 "request_job_change":
-{ Args: { "p_expected_version"?: number,"p_job_id": string,"p_kind": string,"p_proposed_for": string,"p_reason": string }; Returns: string
+{ Args: { "p_expected_version"?: number,"p_job_id": string,"p_kind": string,"p_operation_key"?: string,"p_proposed_for": string,"p_reason": string }; Returns: string
                            },
 "request_service_reassignment":
 { Args: { "p_key": string,"p_note"?: string,"p_request_id": string }; Returns: Json
