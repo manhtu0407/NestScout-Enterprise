@@ -42,8 +42,12 @@ from pg_temp.security_findings() f
 left join pg_class c on c.relnamespace = 'public'::regnamespace and c.relname = f.object_name and f.check_name in ('rls', 'view_security', 'non_rls_relation')
 left join pg_proc p on p.pronamespace = 'public'::regnamespace and p.proname = f.object_name and f.check_name in ('hook_execute', 'rpc_execute', 'search_path');
 
-select diag(format('Concurrent session at the time of the failure: pid=%s application=%s state=%s transaction_started=%s wait=%s/%s query=%s',
-  a.pid, a.application_name, a.state, a.xact_start, a.wait_event_type, a.wait_event, left(regexp_replace(a.query, '\s+', ' ', 'g'), 120)))
+select diag(format('Concurrent session at the time of the failure: pid=%s application=%s state=%s transaction_age=%s wait=%s/%s statement_kind=%s',
+  a.pid,
+  case when a.application_name ~ '^(psql|PostgREST [0-9.]+|pg_dump|supabase[a-z_-]*)$' then a.application_name
+       when a.application_name = '' then '(none)' else '(other)' end,
+  a.state, coalesce(date_trunc('second', clock_timestamp() - a.xact_start)::text, 'none'), coalesce(a.wait_event_type, 'none'), coalesce(a.wait_event, 'none'),
+  coalesce((regexp_match(lower(a.query), '^\s*(select|insert|update|delete|with|begin|commit|rollback|set|create|alter|drop|listen|notify|show|call|copy|truncate)\M'))[1], 'other')))
 from pg_stat_activity a
 where a.datname = current_database() and a.pid <> pg_backend_pid() and a.backend_type = 'client backend'
   and exists (select 1 from pg_temp.security_findings());

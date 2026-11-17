@@ -84,8 +84,10 @@ until `npm run db:stop` clears the registration, and removing the container does
 clear it. `db:mcp:test` therefore waits for the owner to wake the worker and restarts
 it only when it stays unavailable.
 A local command killed mid-run leaves `.cache/supabase-local.lock` behind. The next
-command reports the process id, start time and command line of the interrupted
-operation and refuses to continue; it never takes the lock over. Recovery is manual:
+command reports the process id, start time and a command label of the interrupted
+operation and refuses to continue; it never takes the lock over. The label holds only
+the script file name and, when it is one of a fixed list of actions, that action name;
+paths, SHAs and other arguments are never recorded or printed. Recovery is manual:
 run `npm run db:lock`, which only reads the file and prints `free`, `held`,
 `interrupted` or `unreadable` (exit code 0 only for `free`). `held` means the
 recorded process still runs, so wait for it; a recycled process id also reads as
@@ -94,8 +96,21 @@ other local process uses the stack, remove that file and rerun the command. An
 `unreadable` record is never described as interrupted and needs the same inspection.
 Fixture rows left by the interrupted run do not affect `db:test`, whose assertions
 count only their own rows, and the audit tables they touch are never cleaned by the
-tests. The supervisor removes only the Edge worker containers that did not exist
-before it started its own launcher.
+tests.
+
+The Edge supervisor removes a worker container only when it can prove the container
+belongs to its own launcher. Every worker carries a `com.supabase.instance`
+registration label. The supervisor lists the registrations of the verified stack before
+it starts its launcher; once that launcher has printed its serving line and exactly one
+new registration has appeared, that registration is its own, and cleanup removes only
+containers of that stack, of the `functions` service and of that registration. A
+container that merely was absent from the earlier snapshot is never enough. When no
+registration appeared, several appeared, the earlier listing was unavailable, or the
+launcher was refused because another caller already serves the stack, nothing is
+removed and the log says so. A refused launcher whose worker becomes ready is adopted
+without any cleanup duty. Cleanup failure is logged and never hides the startup error.
+The security test prints PID, an allow-listed application name, state, transaction age,
+wait event and a verb-only statement class for concurrent sessions, never query text.
 
 ```sh
 npm run db:reset

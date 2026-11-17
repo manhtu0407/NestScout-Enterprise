@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createKaelSequence, parseKaelConversationSnapshot, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { createKaelHandler } from '../services/kael-core/src/gateway.ts';
@@ -599,6 +599,49 @@ test('agreed changes are decided against the job as it stands at commit and seri
     } finally {
       if (created) query(`set session_replication_role = replica; delete from nestscout_private.service_case_events where case_id in (select id from public.service_cases where job_id in (${jobIds})); delete from nestscout_private.service_case_claims where case_id in (select id from public.service_cases where job_id in (${jobIds})); delete from nestscout_private.service_case_resolutions where case_id in (select id from public.service_cases where job_id in (${jobIds})); delete from public.service_cases where job_id in (${jobIds}); delete from public.service_job_releases where job_id in (${jobIds}); delete from public.job_change_requests where job_id in (${jobIds}); delete from public.service_job_pauses where job_id in (${jobIds}); set session_replication_role = origin; delete from public.service_job_events where job_id in (${jobIds}); delete from public.service_jobs where id in (${jobIds}); delete from public.service_invitations where request_id in (${requestIds}); delete from public.service_quotes where request_id in (${requestIds}); delete from public.notifications where request_id in (${requestIds}); delete from public.service_requests where id in (${requestIds}); delete from nestscout_private.worker_dispatch_eligibility where user_id='${worker}'; delete from public.worker_access_grants where user_id='${worker}'; delete from auth.users where id in ('${customer}','${worker}');`);
     }
+  });
+});
+
+test('a failing security assertion stays actionable and never prints SQL text, literals or application names', { timeout: 120000 }, async () => {
+  await withLocalLock(async () => {
+    const runtime = localRuntime();
+    const stack = runtime.verify();
+    const [database] = execFileSync('docker', ['ps', '--filter', `label=com.supabase.stack=${stack.id}`, '--filter', 'label=com.supabase.service=database', '--format', '{{.ID}}'], { encoding: 'utf8' }).trim().split(/\s+/);
+    const base = ['exec', '-i'];
+    const psql = ['psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-At'];
+    const query = sql => execFileSync('docker', [...base, database, ...psql], { input: sql, encoding: 'utf8' });
+    const suite = readFileSync(path.join(root, 'supabase/tests/database/security.test.sql'), 'utf8');
+    const finding = `zz_sec_diag_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+    const canaries = { literal: `LITERAL_CANARY_${randomUUID()}`, comment: `COMMENT_CANARY_${randomUUID()}`, application: `APP_CANARY_${randomUUID()}` };
+    let created = false;
+    let session = null;
+    try {
+      const clean = execFileSync('docker', [...base, database, 'psql', '-U', 'postgres', '-d', 'postgres', '-At'], { input: suite, encoding: 'utf8' });
+      assert.equal((clean.match(/^ok /gmu) ?? []).length, 13);
+      assert.equal((clean.match(/^not ok/gmu) ?? []).length, 0);
+      assert.doesNotMatch(clean, /Concurrent session|Unexpected committed object/u, 'a passing run prints no diagnostics');
+
+      query(`create table public.${finding} (id integer);`);
+      created = true;
+      session = spawn('docker', [...base, '-e', `PGAPPNAME=${canaries.application}`, database, ...psql, '-c', `select pg_sleep(20), '${canaries.literal}' /* ${canaries.comment} */`]);
+      session.stdout.resume();
+      session.stderr.resume();
+      for (let attempt = 0; attempt < 50 && query(`select count(*) from pg_stat_activity where state = 'active' and wait_event = 'PgSleep';`).trim() === '0'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+      const failing = execFileSync('docker', [...base, database, 'psql', '-U', 'postgres', '-d', 'postgres', '-At'], { input: suite, encoding: 'utf8' });
+      assert.match(failing, /^not ok 1 - Actual local public catalog satisfies the reviewed metadata invariants/mu, 'the security assertion still fails closed');
+      assert.match(failing, new RegExp(`Unexpected committed object: check=rls object=${finding} kind=r owner=postgres`, 'u'));
+      assert.match(failing, /Concurrent session at the time of the failure: pid=\d+ application=\(other\) state=active transaction_age=\S+ wait=Timeout\/PgSleep statement_kind=select/u);
+      for (const canary of Object.values(canaries)) assert.ok(!failing.includes(canary), 'no sensitive test string appears in the diagnostics');
+      assert.ok(!/pg_sleep/iu.test(failing), 'no SQL text appears in the diagnostics');
+    } finally {
+      session?.kill();
+      query(`select pg_terminate_backend(pid) from pg_stat_activity where application_name = '${canaries.application}';`);
+      if (created) query(`drop table if exists public.${finding};`);
+    }
+    const after = execFileSync('docker', [...base, database, 'psql', '-U', 'postgres', '-d', 'postgres', '-At'], { input: suite, encoding: 'utf8' });
+    assert.equal((after.match(/^ok /gmu) ?? []).length, 13);
   });
 });
 

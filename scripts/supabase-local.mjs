@@ -171,6 +171,23 @@ export function safeEndpoints(endpoints) {
   }]));
 }
 
+const kaelInstancePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+export function kaelWorkerInstances(run, stackId) {
+  requireLocal(typeof stackId === 'string' && stackId !== '', 'A verified stack identity is required to inspect Edge workers.');
+  return run('docker', ['ps', '--all', '--filter', `label=com.supabase.stack=${stackId}`, '--filter', 'label=com.supabase.service=functions',
+    '--format', '{{.Label "com.supabase.instance"}}']).split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+}
+
+export function removeKaelWorkerInstance(run, stackId, instance) {
+  requireLocal(typeof stackId === 'string' && stackId !== '', 'A verified stack identity is required to remove an Edge worker.');
+  requireLocal(kaelInstancePattern.test(String(instance)), 'Only an Edge worker registration proven to belong to the caller can be removed.');
+  const ids = run('docker', ['ps', '--all', '--filter', `label=com.supabase.stack=${stackId}`, '--filter', 'label=com.supabase.service=functions',
+    '--filter', `label=com.supabase.instance=${instance}`, '--format', '{{.ID}}']).split(/\s+/u).filter(Boolean);
+  if (ids.length) run('docker', ['rm', '--force', ...ids]);
+  return ids.length;
+}
+
 export function localRuntime() {
   const config = parse(readFileSync(path.join(root, 'supabase/config.toml'), 'utf8'));
   validateLocalConfig(config, existsSync(path.join(root, 'supabase/.temp/project-ref')));
@@ -226,8 +243,6 @@ export function localRuntime() {
     requireLocal(stopped.identity.id === current.identity.id && stopped.lifecycle !== 'running', 'Local owner still reports a running stack after stop.');
     return true;
   };
-  const kaelWorkerIds = current => run('docker', ['ps', '--all', '--filter', `label=com.supabase.stack=${current.id}`,
-    '--filter', 'label=com.supabase.service=functions', '--format', '{{.ID}}']).trim().split(/\s+/).filter(Boolean);
   const spawnKael = (settings = {}) => {
     const current = verify();
     const active = run('docker', ['ps', '--filter', `label=com.supabase.stack=${current.id}`,
@@ -243,13 +258,8 @@ export function localRuntime() {
       cwd: root, env: { ...environment, ...scoped }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
     });
   };
-  const listKaelWorkers = () => kaelWorkerIds(verify());
-  const removeKaelWorker = (keep = []) => {
-    const current = verify();
-    const ids = kaelWorkerIds(current).filter(id => !keep.includes(id));
-    if (ids.length) run('docker', ['rm', '--force', ...ids]);
-    return ids.length;
-  };
+  const workerInstances = () => kaelWorkerInstances(run, verify().id);
+  const removeWorkerInstance = instance => removeKaelWorkerInstance(run, verify().id, instance);
   const serveKael = (settings = {}, onStart = () => {}) => new Promise((resolve, reject) => {
     onStart();
     const child = spawnKael(settings);
@@ -269,7 +279,22 @@ export function localRuntime() {
         : `Kael Edge worker ended (code ${code}, signal ${signal}).`));
     });
   });
-  return { cli, status, verify, branch, stop, serveKael, spawnKael, listKaelWorkers, removeKaelWorker };
+  return { cli, status, verify, branch, stop, serveKael, spawnKael, kaelWorkerInstances: workerInstances, removeKaelWorker: removeWorkerInstance };
+}
+
+const lockActions = new Set(['start', 'status', 'reset', 'test', 'types', 'check-types', 'lint', 'drift', 'history', 'stop', 'serve-kael', 'lock-status',
+  'prepare', 'reauthorize', 'edge', 'preview', 'close', 'arm', 'validate', 'seed', 'benchmark']);
+
+export function lockCommandLabel(script, args) {
+  const name = path.basename(String(script ?? ''));
+  const [action] = args;
+  return [/^[A-Za-z0-9._-]{1,64}$/u.test(name) ? name : 'node', lockActions.has(action) ? action : null].filter(Boolean).join(' ');
+}
+
+function safeLockCommand(value) {
+  if (typeof value !== 'string') return null;
+  const [name, action] = value.split(/\s+/u);
+  return lockCommandLabel(name, [action]);
 }
 
 export function localLockStatus(directory = root) {
@@ -288,7 +313,8 @@ export function localLockStatus(directory = root) {
   } catch (error) {
     alive = error.code !== 'ESRCH';
   }
-  return { state: alive ? 'held' : 'interrupted', pid: record.pid, startedAt: record.startedAt ?? null, command: record.command ?? null };
+  const startedAt = typeof record.startedAt === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/u.test(record.startedAt) ? record.startedAt : null;
+  return { state: alive ? 'held' : 'interrupted', pid: record.pid, startedAt, command: safeLockCommand(record.command) };
 }
 
 function lockHolderLabel(status) {
@@ -309,7 +335,7 @@ export async function withLocalLock(operation, directory = root) {
     throw error;
   }
   try {
-    writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), command: `${path.basename(process.argv[1] ?? 'node')} ${process.argv.slice(2).join(' ')}`.trim().slice(0, 120), lease }));
+    writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), command: lockCommandLabel(process.argv[1], process.argv.slice(2)), lease }));
   } finally { closeSync(descriptor); }
   try { return await operation(); } finally {
     requireLocal(JSON.parse(readFileSync(lock, 'utf8')).lease === lease, 'Local lock ownership changed; inspect active processes before cleanup.');

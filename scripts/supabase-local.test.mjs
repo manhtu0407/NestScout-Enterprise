@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'smol-toml';
-import { validateLocalConfig, scopedLocalPilotEnvironment, validateContainer, liveContainers, settleRunning, validateLocalStatus, validateDockerEndpoint, redactDiagnostic, withLocalLock, validateLocalFiles, localLockStatus, localEnvironment, safeDiagnostic, safeEndpoints, isMissingStack, databaseTestDiagnostic } from './supabase-local.mjs';
+import { validateLocalConfig, scopedLocalPilotEnvironment, validateContainer, liveContainers, settleRunning, validateLocalStatus, validateDockerEndpoint, redactDiagnostic, withLocalLock, validateLocalFiles, localLockStatus, localEnvironment, safeDiagnostic, safeEndpoints, isMissingStack, databaseTestDiagnostic, kaelWorkerInstances, removeKaelWorkerInstance, lockCommandLabel } from './supabase-local.mjs';
 import { localTools, safeToolResult } from './supabase-mcp.mjs';
 
 const config = parse(readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8'));
@@ -199,6 +199,90 @@ test('lock remains held across asynchronous MCP calls and releases after failure
     unlinkSync(lock);
     assert.deepEqual(localLockStatus(directory), { state: 'free' });
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('the lock record and every lock diagnostic carry only a script name and an allow-listed action', async () => {
+  const secretPath = 'C:/Users/someone/private-folder/reauthorize-input.json';
+  const secretSha = 'f'.repeat(40);
+  assert.equal(lockCommandLabel('/repo/scripts/kael-developer-pilot.mjs', ['reauthorize', secretPath, secretSha]), 'kael-developer-pilot.mjs reauthorize');
+  assert.equal(lockCommandLabel('C:\\repo\\scripts\\supabase-local-cli.mjs', ['start']), 'supabase-local-cli.mjs start');
+  assert.equal(lockCommandLabel('/repo/scripts/tool.mjs', [secretPath]), 'tool.mjs');
+  assert.equal(lockCommandLabel('/repo/scripts/tool.mjs', []), 'tool.mjs');
+  assert.equal(lockCommandLabel(undefined, ['start']), 'node start');
+  assert.equal(lockCommandLabel('/repo/scripts/bad name;rm -rf.mjs', ['start']), 'node start');
+
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-lock-label-'));
+  const lock = path.join(directory, '.cache/supabase-local.lock');
+  try {
+    mkdirSync(path.dirname(lock), { recursive: true });
+    const tampered = {
+      pid: 2 ** 22 + 1, startedAt: new Date().toISOString(), lease: 'x',
+      command: `node ${secretPath} --token=${secretSha}`,
+    };
+    writeFileSync(lock, JSON.stringify(tampered));
+    const status = localLockStatus(directory);
+    assert.equal(status.state, 'interrupted');
+    assert.equal(JSON.stringify(status).includes(secretPath), false);
+    assert.equal(JSON.stringify(status).includes(secretSha), false);
+    assert.equal(status.command, 'node');
+    let message = '';
+    await withLocalLock(() => {}, directory).catch(error => { message = error.message; });
+    assert.match(message, /EEXIST/);
+    assert.equal(message.includes(secretPath), false);
+    assert.equal(message.includes(secretSha), false);
+    writeFileSync(lock, JSON.stringify({ ...tampered, startedAt: `secret ${secretSha}`, command: 42 }));
+    const forged = localLockStatus(directory);
+    assert.equal(forged.startedAt, null);
+    assert.equal(forged.command, null);
+    unlinkSync(lock);
+    let recorded = null;
+    await withLocalLock(() => {
+      recorded = JSON.parse(readFileSync(lock, 'utf8')).command;
+    }, directory);
+    assert.equal(recorded, lockCommandLabel(process.argv[1], process.argv.slice(2)));
+    assert.match(recorded, /^[A-Za-z0-9._-]+( [a-z-]+)?$/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('Edge worker inspection and removal are bounded to the verified stack and a proven registration', () => {
+  const stack = 'stack-abc';
+  const registration = '11111111-1111-4111-8111-111111111111';
+  const calls = [];
+  const dockerReturning = output => (command, args) => {
+    calls.push([command, args]);
+    return output;
+  };
+
+  assert.deepEqual(kaelWorkerInstances(dockerReturning(`${registration}\r\n\r\n  \n22222222-2222-4222-8222-222222222222\n`), stack),
+    [registration, '22222222-2222-4222-8222-222222222222']);
+  assert.deepEqual(calls[0][1].filter(argument => argument.startsWith('label=')),
+    [`label=com.supabase.stack=${stack}`, 'label=com.supabase.service=functions']);
+  assert.throws(() => kaelWorkerInstances(dockerReturning(''), ''), /verified stack identity/);
+  assert.throws(() => kaelWorkerInstances(dockerReturning(''), undefined), /verified stack identity/);
+
+  calls.length = 0;
+  assert.equal(removeKaelWorkerInstance(dockerReturning('abc123\ndef456\n'), stack, registration), 2);
+  const [listing, removal] = calls;
+  assert.deepEqual(listing[1].filter(argument => argument.startsWith('label=')), [
+    `label=com.supabase.stack=${stack}`, 'label=com.supabase.service=functions', `label=com.supabase.instance=${registration}`,
+  ]);
+  assert.deepEqual(removal[1], ['rm', '--force', 'abc123', 'def456']);
+
+  calls.length = 0;
+  assert.equal(removeKaelWorkerInstance(dockerReturning('\n'), stack, registration), 0);
+  assert.equal(calls.length, 1, 'nothing is removed when no container carries the proven registration');
+  assert.equal(calls.some(([, args]) => args[0] === 'rm'), false);
+
+  for (const unsafe of ['', undefined, null, '--all', 'abc', 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA', `${registration} `, `${registration}\n--force`, `${registration},other`, 'x'.repeat(5000)]) {
+    calls.length = 0;
+    assert.throws(() => removeKaelWorkerInstance(dockerReturning('abc'), stack, unsafe), /proven to belong to the caller/);
+    assert.equal(calls.length, 0, 'an unverified registration never reaches Docker');
+  }
+  for (const missing of ['', undefined]) {
+    calls.length = 0;
+    assert.throws(() => removeKaelWorkerInstance(dockerReturning('abc'), missing, registration), /verified stack identity/);
+    assert.equal(calls.length, 0, 'an unverified stack never reaches Docker');
+  }
 });
 
 test('reject every dotenv/link override and scrub case-insensitive ambient target selection', () => {
