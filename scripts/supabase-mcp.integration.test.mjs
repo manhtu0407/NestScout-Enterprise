@@ -2709,7 +2709,9 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
         delete from public.service_scope_changes where job_id in (${jobs});
         delete from public.service_submissions where job_id in (${jobs});
         delete from public.service_job_events where job_id in (${jobs});
+        set session_replication_role = replica;
         delete from public.service_job_releases where request_id in (select id from public.service_requests where owner_id in (${ids}));
+        set session_replication_role = origin;
         delete from public.service_jobs where request_id in (select id from public.service_requests where owner_id in (${ids}));
         delete from public.service_invitations where request_id in (select id from public.service_requests where owner_id in (${ids}));
         delete from public.service_quotes where request_id in (select id from public.service_requests where owner_id in (${ids}));

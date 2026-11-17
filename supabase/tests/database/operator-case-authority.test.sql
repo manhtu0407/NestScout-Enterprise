@@ -200,10 +200,20 @@ select throws_ok(format('delete from nestscout_private.service_case_events where
 select is((select count(*)::integer from nestscout_private.service_refunds r join public.service_deposit_intents i on i.id = r.intent_id
   where i.request_id = '95100000-0000-4000-8000-000000000001'), 0, 'A price adjustment moves no money by itself');
 
+create function pg_temp.original_history(p_job uuid) returns text language sql as $f$
+  select md5(
+    coalesce((select to_jsonb(j)::text from public.service_jobs j where j.id = p_job), '')
+    || coalesce((select to_jsonb(s)::text from nestscout_private.job_settlements s where s.job_id = p_job), '')
+    || coalesce((select jsonb_agg(to_jsonb(u) order by u.id)::text from public.service_submissions u where u.job_id = p_job), '')
+    || coalesce((select jsonb_agg(to_jsonb(e) order by e.id)::text from public.service_job_events e where e.job_id = p_job), ''));
+$f$;
+select set_config('test.history2', pg_temp.original_history(current_setting('test.job2')::uuid), true);
 set local role authenticated;
 select public.tst_as('95000000-0000-4000-8000-000000000001');
 select set_config('test.case2', public.open_service_aftercare(current_setting('test.job2')::uuid, gen_random_uuid(), 'Leak returned')::text, true);
 reset role;
+select is(pg_temp.original_history(current_setting('test.job2')::uuid), current_setting('test.history2'),
+  'B16: opening aftercare rewrites neither the work, the submission, the events nor the settlement');
 insert into nestscout_private.operator_grants (user_id, basis, reference, expires_at) values
   ('95000000-0000-4000-8000-000000000001', 'beta_program', 'conflict-fixture', now() + interval '30 days');
 set local role authenticated;
@@ -254,6 +264,10 @@ select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L,
 reset role;
 select is((select status from nestscout_private.service_refunds where id = (current_setting('test.res2')::jsonb ->> 'refund_id')::uuid), 'approved',
   'Approval is not payment: the refund waits for provider evidence');
+
+reset role;
+select throws_ok($$update nestscout_private.service_case_resolutions set note = 'edited'$$, '42501', 'evidence is append-only', 'B14: a case resolution cannot be rewritten');
+select throws_ok($$delete from nestscout_private.service_case_resolutions$$, '42501', 'evidence is append-only', 'B14: a case resolution cannot be deleted');
 
 select * from finish();
 rollback;

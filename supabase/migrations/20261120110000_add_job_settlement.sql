@@ -35,6 +35,7 @@ create table nestscout_private.job_settlements (
 create index job_settlements_owner on nestscout_private.job_settlements (owner_id, created_at desc);
 create index job_settlements_worker on nestscout_private.job_settlements (worker_id, created_at desc);
 create index job_settlements_open on nestscout_private.job_settlements (created_at) where status <> 'closed';
+create index job_settlements_intent on nestscout_private.job_settlements (intent_id);
 revoke all on table nestscout_private.job_settlements from public, anon, authenticated;
 
 alter table nestscout_private.payment_evidence
@@ -205,6 +206,7 @@ begin
   select * into v_settlement from nestscout_private.job_settlements s where s.reference = p_reference;
   if found then
     perform 1 from public.service_requests r where r.id = v_settlement.request_id for update;
+    perform 1 from public.service_deposit_intents i where i.id = v_settlement.intent_id for update;
   end if;
   select * into v_existing from nestscout_private.payment_evidence e where e.provider = p_provider and e.provider_event_id = p_event_id;
   if found then

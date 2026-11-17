@@ -274,6 +274,12 @@ select public.tst_decide(current_setting('test.sub8b')::uuid, 'accepted');
 reset role;
 select is((select count(*)::integer from public.service_submissions where job_id = current_setting('test.job8')::uuid), 2, 'B13: both submissions are preserved');
 select is((select status from nestscout_private.job_settlements where job_id = current_setting('test.job8')::uuid), 'awaiting_balance', 'B13: the corrected submission opens exactly one settlement');
+set local role authenticated;
+select public.tst_as('99000000-0000-4000-8000-000000000004');
+select throws_ok(format('select public.operator_terminate_safety_stop(%L, %L, %L)', current_setting('test.job8'), 'Not a safety matter', '99900000-0000-4000-8000-0000000000f8'),
+  '22023', 'no safety stop', 'B13: an operator cannot terminate a job that has no safety stop');
+reset role;
+select is((select count(*)::integer from public.service_submissions where job_id = current_setting('test.job8')::uuid), 2, 'B13: the refused termination left every submission in place');
 
 set local role authenticated;
 select set_config('test.job9', public.tst_booked(9)::text, true);
@@ -322,6 +328,13 @@ select is((select jsonb_array_length(h.submissions) || '/' || (h.submissions -> 
 select ok(not has_table_privilege('authenticated', 'nestscout_private.service_job_release_history', 'select')
   and not has_table_privilege('anon', 'nestscout_private.service_job_release_history', 'select'),
   'The termination history archive is not readable by clients');
+
+select throws_ok($$update nestscout_private.service_job_release_history set scope_changes = '[]'::jsonb$$, '42501', 'evidence is append-only',
+  'B13: the termination archive cannot be rewritten');
+select throws_ok($$delete from nestscout_private.service_job_release_history$$, '42501', 'evidence is append-only', 'B13: the termination archive cannot be deleted');
+select throws_ok($$update public.service_job_releases set note = 'edited'$$, '42501', 'evidence is append-only', 'B13: a release record cannot be rewritten');
+select throws_ok($$delete from public.service_job_releases$$, '42501', 'evidence is append-only', 'B13: a release record cannot be deleted');
+select throws_ok($$truncate public.service_job_releases$$, '42501', 'evidence is append-only', 'B13: release records cannot be truncated');
 
 select * from finish();
 rollback;

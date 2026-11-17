@@ -27,7 +27,8 @@ select is((select count(*)::integer from public.service_deposit_intents i join p
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
 select set_config('test.fixed', public.submit_service_request('10000000-0000-4000-8000-000000000001', 'Sửa ổ cắm bị cháy', 'Quận 1', 'electric')::text, true);
-select ok(current_setting('test.fixed')::uuid is not null, 'B01: only the Customer resubmitting with the missing information creates the request');
+select is((select r.description || '/' || r.service_id || '/' || r.owner_id::text from public.service_requests r where r.id = current_setting('test.fixed')::uuid),
+  'Sửa ổ cắm bị cháy/electric/00000000-0000-4000-8000-0000000000a1', 'B01: only the Customer resubmitting with the missing information creates the request, with the corrected content');
 select is(public.submit_service_request('10000000-0000-4000-8000-000000000001', 'Sửa ổ cắm bị cháy', 'Quận 1', 'electric')::text, current_setting('test.fixed'),
   'B01: repeating the corrected submission returns the same request');
 select throws_ok($$select public.submit_service_request('10000000-0000-4000-8000-000000000001', 'Sửa ổ cắm khác', 'Quận 1', 'electric')$$,
