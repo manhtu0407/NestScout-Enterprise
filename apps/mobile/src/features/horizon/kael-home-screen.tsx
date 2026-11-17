@@ -29,6 +29,8 @@ import { KaelApprovalCard, KaelRunActivity, KaelTaskList } from './kael-run-pane
 import type { CitationResolver } from './citation-resolver';
 import { isKaelThinking, KaelThinkingRow } from './kael-thinking-row';
 import { KaelStage } from './kael-stage';
+import { contentChanged, dragBegan, initialAnchor, keyboardSettled, keyboardStarted, messageSent, scrolled, sessionRestored, viewportChanged } from './kael-scroll-anchor';
+import type { Transition } from './kael-scroll-anchor';
 
 const metrics = horizonLayout.kaelCompanion;
 const bubbles = horizonLayout.kaelHomeScreen;
@@ -86,30 +88,25 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   const reduceMotion = useReduceMotion();
   const [inset] = useState(() => new Animated.Value(topInset));
   const conversationRef = useRef<ScrollViewInstance>(null);
-  const frame = useRef({ offset: 0, content: 0, viewport: 0 });
-  const following = useRef(false);
+  const anchor = useRef(initialAnchor());
   const lastMessage = messages[messages.length - 1];
   const sentCount = messages.length;
-  useEffect(() => {
-    if (lastMessage?.role === 'user') following.current = true;
-  }, [lastMessage?.role, sentCount]);
-  const settle = (next: Partial<typeof frame.current>) => {
-    const before = frame.current;
-    const after = { ...before, ...next };
-    frame.current = after;
-    const gap = (value: typeof before) => value.content - (value.offset + value.viewport);
-    return Math.min(gap(before), gap(after)) <= metrics.followThreshold;
+  const run = (next: Transition) => {
+    anchor.current = next.state;
+    if (next.command !== null) conversationRef.current?.scrollToEnd(next.command);
   };
+  useEffect(() => {
+    if (lastMessage?.role === 'user') anchor.current = messageSent(anchor.current);
+  }, [lastMessage?.role, sentCount]);
+  useEffect(() => {
+    anchor.current = sessionRestored(anchor.current);
+  }, [conversationKey]);
   const trackScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    frame.current = { offset: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height };
+    anchor.current = scrolled(anchor.current, { offset: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height }, metrics.followThreshold);
   };
-  const followContent = (_width: number, height: number) => {
-    if (settle({ content: height }) || following.current) conversationRef.current?.scrollToEnd({ animated: !reduceMotion });
-  };
-  const followViewport = (event: LayoutChangeEvent) => {
-    if (settle({ viewport: event.nativeEvent.layout.height }) || following.current) conversationRef.current?.scrollToEnd({ animated: false });
-  };
+  const followContent = (_width: number, height: number) => run(contentChanged(anchor.current, height, metrics.followThreshold, reduceMotion));
+  const followViewport = (event: LayoutChangeEvent) => run(viewportChanged(anchor.current, event.nativeEvent.layout.height, metrics.followThreshold));
   useEffect(() => {
     const slide = Animated.timing(inset, { toValue: topInset, duration: reduceMotion ? 0 : metrics.insetDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: false });
     slide.start();
@@ -130,10 +127,13 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     footerRef.current?.measure((_x, _y, _width, height) => { if (height > 0) setFooterHeight(height); });
   }, []);
   useEffect(() => {
+    const settle = () => { remeasure(); run(keyboardSettled(anchor.current)); };
+    const begin = () => { anchor.current = keyboardStarted(anchor.current, metrics.followThreshold); };
     const subscriptions = [
-      Keyboard.addListener('keyboardDidShow', remeasure),
-      Keyboard.addListener('keyboardDidHide', remeasure),
-      AppState.addEventListener('change', state => { if (state === 'active') remeasure(); }),
+      ...(Platform.OS === 'ios' ? [Keyboard.addListener('keyboardWillShow', begin), Keyboard.addListener('keyboardWillHide', begin)] : []),
+      Keyboard.addListener('keyboardDidShow', settle),
+      Keyboard.addListener('keyboardDidHide', settle),
+      AppState.addEventListener('change', state => { if (state === 'active') settle(); }),
     ];
     return () => subscriptions.forEach(subscription => subscription.remove());
   }, [remeasure]);
@@ -224,7 +224,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   return <View ref={rootRef} testID="kael-home-layout" style={styles.root} onLayout={event => setRootHeight(event.nativeEvent.layout.height)}>
     <Animated.View testID="kael-conversation-layer" pointerEvents={chatActive ? 'box-none' : 'none'} style={[styles.layer, { bottom: conversationBottom, opacity: chatOpacity, transform: [{ translateY: chatShift }] }]}>
       <Animated.View testID="kael-conversation-viewport" style={[styles.viewport, { top: Animated.add(inset, metrics.navHeight) }]}>
-      <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { following.current = false; }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={styles.conversationContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { anchor.current = dragBegan(anchor.current); }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={styles.conversationContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {messages.map(m => {
           if (m.role === 'user') return <UserRow key={m.id} message={m}/>;
           const isLast = m.id === lastMessage?.id;

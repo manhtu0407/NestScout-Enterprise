@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { ScrollView, StyleSheet } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KaelHomeScreen } from './kael-home-screen';
 import { kaelIntroSession } from './kael-intro-session';
@@ -200,4 +200,53 @@ test('after scrolling away and back to the end the conversation follows again', 
   await scrollTo(1700, 2000, 300);
   await grow(2050);
   expect(scrollToEnd).toHaveBeenCalledTimes(1);
+});
+
+const keyboardListeners = new Map<string, (() => void)[]>();
+
+function captureKeyboard() {
+  keyboardListeners.clear();
+  jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, listener: () => void) => {
+    keyboardListeners.set(event, [...(keyboardListeners.get(event) ?? []), listener]);
+    return { remove: () => keyboardListeners.set(event, (keyboardListeners.get(event) ?? []).filter(item => item !== listener)) };
+  }) as unknown as typeof Keyboard.addListener);
+}
+
+function keyboardEvent(event: string) {
+  (keyboardListeners.get(event) ?? []).forEach(listener => listener());
+}
+
+test('streamed growth at the end scrolls without animation so commands never overlap', async () => {
+  const scrollToEnd = await openAtBottom();
+  await grow(2060);
+  await grow(2120);
+  expect(scrollToEnd.mock.calls.every(call => (call[0] as { animated: boolean }).animated === false)).toBe(true);
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
+});
+
+test('viewport changes while the keyboard moves are held back and applied once when it settles', async () => {
+  captureKeyboard();
+  const scrollToEnd = await openAtBottom();
+  await act(async () => { keyboardEvent('keyboardWillShow'); });
+  await resize(520);
+  await resize(400);
+  await resize(300);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  await act(async () => { keyboardEvent('keyboardDidShow'); });
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+});
+
+test('a reader is left in place when the keyboard opens and closes', async () => {
+  captureKeyboard();
+  const scrollToEnd = await openAtBottom();
+  await scrollTo(300, 2000, 600);
+  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  await act(async () => { keyboardEvent('keyboardWillShow'); });
+  await resize(300);
+  await act(async () => { keyboardEvent('keyboardDidShow'); });
+  await act(async () => { keyboardEvent('keyboardWillHide'); });
+  await resize(600);
+  await act(async () => { keyboardEvent('keyboardDidHide'); });
+  expect(scrollToEnd).not.toHaveBeenCalled();
 });

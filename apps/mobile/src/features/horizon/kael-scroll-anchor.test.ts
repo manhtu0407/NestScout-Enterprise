@@ -1,0 +1,95 @@
+import { contentChanged, dragBegan, initialAnchor, keyboardSettled, keyboardStarted, messageSent, scrolled, sessionRestored, viewportChanged } from './kael-scroll-anchor';
+import type { AnchorState } from './kael-scroll-anchor';
+
+const threshold = 48;
+
+function atEnd(): AnchorState {
+  const grown = contentChanged(sessionRestored(initialAnchor()), 2000, threshold, false).state;
+  const sized = viewportChanged(grown, 600, threshold).state;
+  return scrolled(sized, { offset: 1400, content: 2000, viewport: 600 }, threshold);
+}
+
+function reading(): AnchorState {
+  return dragBegan(scrolled(atEnd(), { offset: 300, content: 2000, viewport: 600 }, threshold));
+}
+
+test('opening a session scrolls to the end once and without animation', () => {
+  const first = contentChanged(sessionRestored(initialAnchor()), 2000, threshold, false);
+  expect(first.command).toEqual({ animated: false });
+  expect(first.state.mode).toBe('bottom_follow');
+});
+
+test('the same measured size never issues a second scroll command', () => {
+  const first = contentChanged(sessionRestored(initialAnchor()), 2000, threshold, false);
+  expect(contentChanged(first.state, 2000, threshold, false).command).toBeNull();
+});
+
+test('a sent message animates only its first growth and later streamed growth is immediate', () => {
+  const sent = messageSent(atEnd());
+  const first = contentChanged(sent, 2100, threshold, false);
+  expect(first.command).toEqual({ animated: true });
+  const streamed = contentChanged(first.state, 2160, threshold, false);
+  expect(streamed.command).toEqual({ animated: false });
+  expect(contentChanged(streamed.state, 2220, threshold, false).command).toEqual({ animated: false });
+});
+
+test('reduce motion removes the animated send scroll', () => {
+  expect(contentChanged(messageSent(atEnd()), 2100, threshold, true).command).toEqual({ animated: false });
+});
+
+test('a reader away from the end is not pulled by growth or by a resized viewport', () => {
+  const state = reading();
+  expect(state.mode).toBe('user_reading');
+  expect(contentChanged(state, 2400, threshold, false).command).toBeNull();
+  expect(viewportChanged(state, 300, threshold).command).toBeNull();
+});
+
+test('dragging away from a streaming reply stops following it', () => {
+  const streaming = contentChanged(messageSent(atEnd()), 2100, threshold, false).state;
+  const dragged = dragBegan(scrolled(streaming, { offset: 200, content: 2100, viewport: 600 }, threshold));
+  expect(contentChanged(dragged, 2300, threshold, false).command).toBeNull();
+});
+
+test('scrolling back to the end resumes following', () => {
+  const back = scrolled(reading(), { offset: 1700, content: 2000, viewport: 300 }, threshold);
+  expect(back.mode).toBe('bottom_follow');
+  expect(contentChanged(back, 2050, threshold, false).command).toEqual({ animated: false });
+});
+
+test('layout changes during a keyboard transition are deferred into one command at the end', () => {
+  let state = keyboardStarted(atEnd(), threshold);
+  const commands = [viewportChanged(state, 520, threshold), viewportChanged(state, 400, threshold), viewportChanged(state, 300, threshold)].map(step => step.command);
+  expect(commands).toEqual([null, null, null]);
+  state = viewportChanged(state, 300, threshold).state;
+  const settled = keyboardSettled(state);
+  expect(settled.command).toEqual({ animated: false });
+  expect(settled.state.mode).toBe('bottom_follow');
+});
+
+test('a keyboard transition never pulls a reader to the end', () => {
+  const started = keyboardStarted(reading(), threshold);
+  const resized = viewportChanged(started, 300, threshold);
+  expect(resized.command).toBeNull();
+  const settled = keyboardSettled(resized.state);
+  expect(settled.command).toBeNull();
+  expect(settled.state.mode).toBe('user_reading');
+});
+
+test('sending while the keyboard is moving still follows the reply afterwards', () => {
+  const started = keyboardStarted(atEnd(), threshold);
+  const sent = messageSent(started);
+  expect(sent.mode).toBe('keyboard_transition');
+  const settled = keyboardSettled(sent);
+  expect(settled.state.mode).toBe('sending');
+  expect(contentChanged(settled.state, 2300, threshold, false).command).not.toBeNull();
+});
+
+test('settling a keyboard that never started changes nothing', () => {
+  const state = atEnd();
+  expect(keyboardSettled(state)).toEqual({ state, command: null });
+});
+
+test('switching session while reading old messages opens the new session at its end', () => {
+  const restored = sessionRestored(reading());
+  expect(contentChanged(restored, 900, threshold, false).command).toEqual({ animated: false });
+});
