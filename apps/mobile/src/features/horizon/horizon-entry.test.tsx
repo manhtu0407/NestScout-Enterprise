@@ -5,9 +5,10 @@ import type { KaelEvent, KaelTurnOutcome, KaelTurnRequest } from '@/features/sha
 import { loadKaelConversation, streamKaelTurn } from '@/features/shared';
 
 import { HorizonEntry } from './horizon-entry';
+import * as kaelHome from './kael-home-screen';
 
 const mockAccess = {
-  phase: 'client', identity: 'verified', userId: 'customer-a', horizonDraft: null, notice: null, pendingMode: null,
+  phase: 'client', identity: 'verified', userId: 'customer-a', horizonDraft: null, notice: null as 'worker_unavailable' | null, pendingMode: null,
   updateHorizonDraft: jest.fn(), clearHorizonDraft: jest.fn(), dismissNotice: jest.fn(), prepareHorizonDraftTransfer: jest.fn(),
   setIntent: jest.fn(), switchMode: jest.fn(), cancelModeRequest: jest.fn(),
 };
@@ -229,4 +230,37 @@ test('a server consent_required refusal for a client that believed consent was g
   await say('Nhờ Kael giúp tôi');
   expect(mockStream).toHaveBeenCalledTimes(1);
   expect(mockMarkRequired).toHaveBeenCalled();
+});
+
+test('an account notice pushes the conversation down by its measured height instead of covering the first messages', async () => {
+  mockAccess.notice = 'worker_unavailable';
+  const home = jest.spyOn(kaelHome, 'KaelHomeScreen');
+  await renderEntry();
+  await act(async () => { fireEvent(screen.getByTestId('horizon-account-notice'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 56 } } }); });
+  expect(home.mock.lastCall?.[0].topInset).toBe(56);
+  mockAccess.notice = null;
+  home.mockRestore();
+});
+
+test('without a notice or attention banner the conversation starts directly under the navigation', async () => {
+  mockAccess.notice = null;
+  const home = jest.spyOn(kaelHome, 'KaelHomeScreen');
+  await renderEntry();
+  expect(home.mock.lastCall?.[0].topInset).toBe(0);
+  home.mockRestore();
+});
+
+test('the measured notice height is released once the notice has left so the next one starts clean', async () => {
+  mockAccess.notice = 'worker_unavailable';
+  const home = jest.spyOn(kaelHome, 'KaelHomeScreen');
+  const element = <SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>;
+  const view = await render(element);
+  await act(async () => { fireEvent(screen.getByTestId('horizon-account-notice'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 56 } } }); });
+  expect(home.mock.lastCall?.[0].topInset).toBe(56);
+  mockAccess.notice = null;
+  await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
+  expect(home.mock.lastCall?.[0].topInset).toBe(56);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
+  expect(home.mock.lastCall?.[0].topInset).toBe(0);
+  home.mockRestore();
 });

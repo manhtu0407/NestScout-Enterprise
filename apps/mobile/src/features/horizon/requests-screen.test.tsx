@@ -88,9 +88,7 @@ test('a failed cancellation shows the reason and offers the slide again', async 
   await render(<RequestsScreen onBack={jest.fn()} requests={[stuck]} onRetryDispatch={jest.fn()} onCancelRequest={onCancelRequest} />);
   await fireEvent.press(screen.getByLabelText('Hủy yêu cầu Thay ổ cắm'));
   await fireEvent(screen.getByLabelText('Xác nhận hủy yêu cầu Thay ổ cắm'), 'accessibilityAction', activate);
-  await fireEvent(screen.getByLabelText('Xác nhận hủy yêu cầu Thay ổ cắm'), 'accessibilityAction', activate);
   expect(await screen.findByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy();
-  await fireEvent(screen.getByLabelText('Xác nhận hủy yêu cầu Thay ổ cắm'), 'accessibilityAction', activate);
   await fireEvent(screen.getByLabelText('Xác nhận hủy yêu cầu Thay ổ cắm'), 'accessibilityAction', activate);
   await waitFor(() => expect(onCancelRequest).toHaveBeenCalledTimes(2));
 });

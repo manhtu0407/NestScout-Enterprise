@@ -208,6 +208,8 @@ export const horizonLayout = {
       chatGap: 12,
       conversationMinHeight: 96,
       followThreshold: 48,
+      keyboardSettleTimeout: 1000,
+      sendScrollHold: 300,
       introAutoEnterDelay: 2000,
       scrollThrottle: 16,
       conversationTop: 12,

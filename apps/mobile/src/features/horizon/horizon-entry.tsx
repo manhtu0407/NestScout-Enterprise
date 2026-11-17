@@ -104,6 +104,7 @@ export function HorizonEntry() {
   const [clock, setClock] = useState(() => Date.now());
   const [dismissedReceipt, setDismissedReceipt] = useState<string | null>(null);
   const [attentionHeight, setAttentionHeight] = useState(0);
+  const [noticeHeight, setNoticeHeight] = useState(0);
   const approvals = kael.approvals;
   const counting = approvals.some(approval => approval.kind === 'confirm' && approval.expires_at !== null);
   useEffect(() => {
@@ -397,15 +398,15 @@ export function HorizonEntry() {
     <StatusBar style="dark"/>
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Presence visible={accountNoticeVisible} style={styles.noticeSlot}>
-          <View accessibilityLiveRegion="polite" style={styles.notice}>
+        <Presence visible={accountNoticeVisible} style={styles.noticeSlot} onExited={() => setNoticeHeight(0)}>
+          <View testID="horizon-account-notice" accessibilityLiveRegion="polite" onLayout={event => setNoticeHeight(event.nativeEvent.layout.height)} style={styles.notice}>
             <Text style={styles.noticeText}>{noticeMessage}</Text>
             {openFailed && access.notice === null && dataNotice === null && <Pressable accessibilityRole="button" accessibilityLabel="Thử mở lại cuộc trò chuyện" onPress={kael.retryOpen} style={styles.noticeAction}><Text style={styles.noticeText}>Thử lại</Text></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel="Đóng thông báo" onPress={dismissNotice} style={styles.noticeAction}><Icon name="close" size={18}/></Pressable>
           </View>
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
-        <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} activity={kael.activity} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention === null ? 0 : attentionHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? 'Đang mở cuộc trò chuyện…' : kael.notice)} onClearComposerError={() => { setComposerError(null); kael.dismissNotice(); }} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages}/>
+        <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} activity={kael.activity} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? 'Đang mở cuộc trò chuyện…' : kael.notice)} onClearComposerError={() => { setComposerError(null); kael.dismissNotice(); }} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages}/>
       </KeyboardAvoidingView>
     </SafeAreaView>
     {kaelUserId !== null && scope === memoryScope && <KaelMemorySettings key={scope} userId={kaelUserId} mode={kaelMode} onClose={() => setMemoryScope(null)}/>}

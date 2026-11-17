@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { ScrollView, StyleSheet } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KaelHomeScreen } from './kael-home-screen';
 import { kaelIntroSession } from './kael-intro-session';
@@ -150,12 +150,26 @@ function scrollTo(offset: number, content: number, viewport: number) {
   return fireEvent(screen.getByTestId('kael-conversation'), 'scroll', { nativeEvent: { contentOffset: { x: 0, y: offset }, contentSize: { width: 390, height: content }, layoutMeasurement: { width: 390, height: viewport } } });
 }
 
-function resize(viewport: number) {
+function flushFrame() {
+  return act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
+}
+
+function resizeNow(viewport: number) {
   return fireEvent(screen.getByTestId('kael-conversation'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: viewport } } });
 }
 
-function grow(content: number) {
+function growNow(content: number) {
   return fireEvent(screen.getByTestId('kael-conversation'), 'contentSizeChange', 390, content);
+}
+
+async function resize(viewport: number) {
+  await resizeNow(viewport);
+  await flushFrame();
+}
+
+async function grow(content: number) {
+  await growNow(content);
+  await flushFrame();
 }
 
 async function openAtBottom() {
@@ -200,4 +214,149 @@ test('after scrolling away and back to the end the conversation follows again', 
   await scrollTo(1700, 2000, 300);
   await grow(2050);
   expect(scrollToEnd).toHaveBeenCalledTimes(1);
+});
+
+const keyboardListeners = new Map<string, (() => void)[]>();
+
+function captureKeyboard() {
+  keyboardListeners.clear();
+  jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, listener: () => void) => {
+    keyboardListeners.set(event, [...(keyboardListeners.get(event) ?? []), listener]);
+    return { remove: () => keyboardListeners.set(event, (keyboardListeners.get(event) ?? []).filter(item => item !== listener)) };
+  }) as unknown as typeof Keyboard.addListener);
+}
+
+function keyboardEvent(event: string) {
+  (keyboardListeners.get(event) ?? []).forEach(listener => listener());
+}
+
+test('streamed growth at the end scrolls without animation so commands never overlap', async () => {
+  const scrollToEnd = await openAtBottom();
+  await grow(2060);
+  await grow(2120);
+  expect(scrollToEnd.mock.calls.every(call => (call[0] as { animated: boolean }).animated === false)).toBe(true);
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
+});
+
+test('a follower is pinned at most once per frame while the keyboard moves and settles without a jump', async () => {
+  captureKeyboard();
+  const scrollToEnd = await openAtBottom();
+  await act(async () => { keyboardEvent('keyboardWillShow'); });
+  await act(async () => { for (const height of [520, 400, 300]) fireEvent(screen.getByTestId('kael-conversation'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height } } }); });
+  await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+  await act(async () => { keyboardEvent('keyboardDidShow'); });
+  await flushFrame();
+  expect(scrollToEnd.mock.calls.every(call => (call[0] as { animated: boolean }).animated === false)).toBe(true);
+  expect(scrollToEnd.mock.calls.length).toBeLessThanOrEqual(2);
+});
+
+test('a reader is left in place when the keyboard opens and closes', async () => {
+  captureKeyboard();
+  const scrollToEnd = await openAtBottom();
+  await scrollTo(300, 2000, 600);
+  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  await act(async () => { keyboardEvent('keyboardWillShow'); });
+  await resize(300);
+  await act(async () => { keyboardEvent('keyboardDidShow'); });
+  await act(async () => { keyboardEvent('keyboardWillHide'); });
+  await resize(600);
+  await act(async () => { keyboardEvent('keyboardDidHide'); });
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+test('a burst of streamed chunks inside one frame becomes a single scroll command', async () => {
+  const scrollToEnd = await openAtBottom();
+  await act(async () => { for (let step = 1; step <= 10; step++) fireEvent(screen.getByTestId('kael-conversation'), 'contentSizeChange', 390, 2000 + step * 20); });
+  await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+});
+
+test('touching the list cancels a scroll that was queued for the next frame', async () => {
+  const scrollToEnd = await openAtBottom();
+  await act(async () => {
+    fireEvent(screen.getByTestId('kael-conversation'), 'contentSizeChange', 390, 2100);
+    fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  });
+  await flushFrame();
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+test('a keyboard transition whose end event never arrives is settled by the watchdog', async () => {
+  captureKeyboard();
+  const scrollToEnd = await openAtBottom();
+  await act(async () => { keyboardEvent('keyboardWillShow'); });
+  await resize(300);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, horizonLayout.kaelCompanion.keyboardSettleTimeout + 100)); });
+  await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
+});
+
+test('a frame change of the keyboard is treated as a transition and settles on its end event', async () => {
+  captureKeyboard();
+  const scrollToEnd = await openAtBottom();
+  await scrollTo(300, 2000, 600);
+  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  await act(async () => { keyboardEvent('keyboardWillChangeFrame'); });
+  await resize(500);
+  await act(async () => { keyboardEvent('keyboardDidChangeFrame'); });
+  await flushFrame();
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+test('streaming that starts right after a send waits for the animated scroll instead of cutting it short', async () => {
+  const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+  const screenFor = (messages: { id: string; role: 'user' | 'assistant'; text: string }[]) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={messages} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>;
+  const view = await render(screenFor([]));
+  await measureLayout(800, 130);
+  await grow(2000);
+  await resize(600);
+  await scrollTo(1400, 2000, 600);
+  await view.rerender(screenFor([{ id: 'u1', role: 'user', text: 'xin chào' }]));
+  scrollToEnd.mockClear();
+  await grow(2100);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: true });
+  await grow(2160);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, horizonLayout.kaelCompanion.sendScrollHold + 50)); });
+  await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
+  expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+});
+
+test('switching to a session of exactly the same height still scrolls it to the end', async () => {
+  const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+  const screenFor = (key: number) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={history} composerError={null} onClearComposerError={jest.fn()} conversationKey={key}/></SafeAreaProvider>;
+  const view = await render(screenFor(0));
+  await measureLayout(800, 130);
+  await grow(2000);
+  await resize(600);
+  await scrollTo(300, 2000, 600);
+  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  scrollToEnd.mockClear();
+  await view.rerender(screenFor(1));
+  await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+});
+
+test('switching to a session of a different height scrolls again once it is measured', async () => {
+  const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+  const screenFor = (key: number) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={history} composerError={null} onClearComposerError={jest.fn()} conversationKey={key}/></SafeAreaProvider>;
+  const view = await render(screenFor(0));
+  await measureLayout(800, 130);
+  await grow(2000);
+  await resize(600);
+  await scrollTo(300, 2000, 600);
+  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  await view.rerender(screenFor(1));
+  await flushFrame();
+  scrollToEnd.mockClear();
+  await grow(900);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
 });

@@ -1,7 +1,6 @@
-import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { GlassCapsuleButton, GlassIconButton, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { quickServices, sidebarGroups } from './content';
 import type { SidebarItem } from './content';
@@ -94,16 +93,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountCloseRequest, setAccountCloseRequest] = useState(0);
   const [menuSessionId, setMenuSessionId] = useState<string | null>(null);
-  const [systemReduceMotion, setReduceMotion] = useState(true);
-  const preferredReduceMotion = usePreferences().reduceMotion;
-  const reduceMotion = systemReduceMotion || preferredReduceMotion;
-  useEffect(() => {
-    let active = true;
-    let changed = false;
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', value => { changed = true; setReduceMotion(value); });
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active && !changed) setReduceMotion(value); }, () => undefined);
-    return () => { active = false; subscription.remove(); };
-  }, []);
+  const { reduceMotion } = useGlassAccessibility();
   const [mounted, setMounted] = useState(visible);
   const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
   if (visible && !mounted) setMounted(true);
