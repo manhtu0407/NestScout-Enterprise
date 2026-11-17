@@ -342,6 +342,14 @@ counts as a harness-network failure only if the same test then passes when run a
 against the same stack; any other failure is a defect. Hosted CI and a Linux host
 reach the stack directly and do not cross this gateway.
 
+The stack's API port binds to loopback only, so a container can reach it only through a
+host listener that someone starts for the purpose. Bind that listener to the Docker
+gateway address alone and never to all interfaces: a listener on every interface exposes the
+stack's keys to the network. When the container cannot reach the stack without such a
+listener, the local live run is BLOCKED rather than PASS, and the hosted `Supabase local
+verification` job on the exact commit is the evidence. A Linux host runs the same command
+against the stack directly with no gateway in between.
+
 They must run one at a time: every started service runs the reconciler, which adopts
 and purges any run in the shared database, so a parallel test's service would close or
 purge another test's runs, whose files live in a different data directory. The same

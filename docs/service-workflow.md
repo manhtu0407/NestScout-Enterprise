@@ -62,7 +62,7 @@ The database contract below is implemented and exercised by pgTAP and by real mu
 | Worker payout | `operator_payable_settlements` lists closed settlements that have no live payout together with the hold, open-case and policy facts an operator needs; `operator_request_worker_payout`, `approve_worker_payout`, `begin_worker_payout` and `record_worker_payout_outcome` follow requested, approved, processing, then succeeded, failed or unknown; gross is the agreed price less refunds granted after closure, the fee comes only from an approved `worker_payout_policy`, and one live payout exists per settlement | Disabled until the finance and payout policies record an owner approval; the hold window, a closed settlement and no open case are required at request; the closed settlement, the absence of an open case and the gross are checked again at approval and again when the provider payout starts; a payout whose gross no longer matches the agreed price less the refunds requested or granted for case or operator decisions since the settlement opened is voided as `terms_changed` instead of being sent; success needs provider evidence; no provider adapter exists |
 | Cases | `operator_resolve_service_case` resolves a dispute or an aftercare case once, with a note and key, and notifies the participants; an accepted dispute may lower the price and a warranty case may queue a refund request; `operator_claim_service_case`, `operator_release_service_case` and `operator_escalate_service_case` give each case one holder with a lease and a senior-only escalation; every step is written to an append-only audit read through `operator_case_audit` | Money-affecting resolutions need an enabled `operator_finance_policy` (disabled by default, with an owner approval reference, an optional refund ceiling and a second approver for refunds and payouts); operator authority is still the beta operator grant with a standard or senior tier |
 | Recovery and agreed changes | `apply_agreed_reschedule`, an agreed cancellation through `release_job`, and `operator_clear_safety_stop` / `operator_terminate_safety_stop` implement B05, B06 and B12 | An agreed cancellation queues the full verified deposit for refund and invents no fee; neither a proposal nor an agreement is accepted while an uncleared safety stop is open |
-| Read models | `customer_booking_status`, `worker_booking_status`, `customer_settlement_status` and `worker_settlement_status` expose the phase and verified amounts; `payable` is always false | A QR code is never generated |
+| Read models | `customer_booking_status`, `worker_booking_status`, `customer_settlement_status` and `worker_settlement_status` expose the phase and verified amounts; `payable` is always false; `customer_booking_status` also carries the number and time of recorded failed deposit attempts, and `operator_finance_exceptions` lists each as `deposit_payment_failed` until the deposit is confirmed, apart from unmatched, mismatched, refund and balance items | A QR code is never generated; the Customer request and the Worker job show a short "coming soon" notice for QR deposit after acceptance, with no QR, amount request or paid state |
 
 Kael, the app and the operator surfaces may describe a booking, deposit, refund or settlement only from these read models. The phase `confirmed` is the only statement that a booking exists, and a refund counts only for the succeeded amount. Kael reconciles a Worker acceptance through `accept_or_hold_outcome` keyed by the approval, so an acceptance that produced a hold and no job is recognized as done without claiming an assignment.
 
@@ -774,6 +774,33 @@ needs no new confirmation and no phase-level approval, because it can only finis
 the one operation the user already confirmed. A check is refused as `busy` while
 another run is still executing the same approval, and only the run that is
 checking it can record its outcome.
+
+A check that still cannot prove the outcome asks the database to conclude the
+operation with `kael_conclude_effect`, which only the server role can call and only
+from the run that is checking the approval. The database answers from durable state.
+A committed effect is returned and recorded as success. For `job_change_request` and
+`service_aftercare_open` an operation with no committed effect receives an
+append-only fence in `kael_operation_fences`, written under the same per-operation
+lock the keyed command takes, and is recorded as `not_applied`; from then on the
+command refuses that key (`operation concluded`), so a delayed original request can
+never land. The decision tools (`job_change_decision`, `scope_change_decision`,
+`service_dispute_open`) conclude from the monotonic state of their target: a pending
+target stays uncertain and is retried, a target resolved by someone else proves the
+approval did not apply, and a target that shows the user's own decision is success.
+A run still executing the approval gets `busy`; an unreadable target, an unsupported
+tool or any answer the database cannot prove stays uncertain, and missing evidence is
+never read as non-execution. `not_applied` is terminal and durable, is shown as
+"nothing changed", frees the account for a new confirmation and cannot be asserted
+by a client: `kael_complete_approval` downgrades the claim to `uncertain` unless a
+fence or the target state proves it. Tools outside these five return `unsupported`
+and keep the earlier behavior. The Rust and TypeScript runtimes call the conclusion
+only on a check, never on a first attempt.
+
+`request_job_change` authorizes the actor, resolves the operation key, verifies the
+exact payload and returns the committed result before it validates the current job
+state or the requested time, so a lost response replays after the time or the job
+has moved on, while a new write still needs valid conditions and a changed payload
+under the same key is refused.
 
 The reconciliation record is the approval, not the Kael task. Cancelling, failing
 or replacing a Kael task, or starting a new conversation, stops agent work only:

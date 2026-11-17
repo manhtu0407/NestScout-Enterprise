@@ -1,13 +1,13 @@
 import { mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createKaelSequence, parseKaelConversationSnapshot, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
-import { createKaelHandler } from '../services/kael-core/src/gateway.ts';
+import { createKaelHandler as createUnboundedKaelHandler } from '../services/kael-core/src/gateway.ts';
 import { call, lastToolResults, scriptedProvider } from './kael-test-harness.mjs';
 import { applyPilotApproval } from './kael-developer-pilot.mjs';
 import { knowledgeSeedSnapshot, knowledgeSources, knowledgeSnapshot } from '../services/kael-core/src/knowledge-sources.ts';
 import { knowledgeSeedSql, localKnowledgeDatabase, sqlLiteral } from './kael-knowledge.mjs';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync as execFileSyncUnbounded, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { localRuntime, withLocalLock } from './supabase-local.mjs';
 import { ensureKaelEdge } from './kael-edge.mjs';
@@ -16,6 +16,44 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { root } from './tool-path.mjs';
 import { localTools } from './supabase-mcp.mjs';
+
+const databaseCallLimitMs = 120000;
+const kaelTurnLimitMs = 150000;
+const diagnosticLimitMs = 20000;
+
+function databaseStallReport() {
+  try {
+    const containers = execFileSyncUnbounded('docker', ['ps', '--filter', 'label=com.supabase.service=database', '--format', '{{.ID}}'], { encoding: 'utf8', timeout: diagnosticLimitMs, killSignal: 'SIGKILL' }).trim().split(/\s+/).filter(Boolean);
+    const sql = "select coalesce(state, 'none') || '/' || coalesce(wait_event_type, '-') || '/' || coalesce(wait_event, '-') || ' x' || count(*) from pg_stat_activity where datname = 'postgres' group by state, wait_event_type, wait_event order by count(*) desc;"
+      + " select 'ungranted locks ' || count(*) from pg_locks where not granted;"
+      + " select 'oldest transaction seconds ' || coalesce(max(extract(epoch from clock_timestamp() - xact_start))::int, 0) from pg_stat_activity where datname = 'postgres' and state <> 'idle';";
+    return containers.map(id => execFileSyncUnbounded('docker', ['exec', '-i', id, 'psql', '-U', 'postgres', '-d', 'postgres', '-At'], { input: sql, encoding: 'utf8', timeout: diagnosticLimitMs, killSignal: 'SIGKILL' }).trim().replace(/\n+/g, '; ')).join(' | ');
+  } catch (error) {
+    return `diagnostics unavailable (${error?.code ?? 'error'})`;
+  }
+}
+
+function execFileSync(command, args, options = {}) {
+  const database = command === 'docker' && Array.isArray(args) && args[0] === 'exec' && args.includes('psql');
+  if (!database) return execFileSyncUnbounded(command, args, options);
+  try {
+    return execFileSyncUnbounded(command, args, { timeout: databaseCallLimitMs, killSignal: 'SIGKILL', ...options });
+  } catch (error) {
+    if (error?.code === 'ETIMEDOUT') {
+      throw new Error(`A database statement exceeded ${databaseCallLimitMs} ms. Database activity: ${databaseStallReport()}`, { cause: error });
+    }
+    throw error;
+  }
+}
+
+function createKaelHandler(options) {
+  const handle = createUnboundedKaelHandler(options);
+  return request => {
+    const limit = AbortSignal.timeout(kaelTurnLimitMs);
+    limit.addEventListener('abort', () => console.error(`A Kael turn exceeded ${kaelTurnLimitMs} ms and was aborted. Database activity: ${databaseStallReport()}`), { once: true });
+    return handle(new Request(request, { signal: AbortSignal.any([request.signal, limit]) }));
+  };
+}
 
 let kaelEdge;
 
