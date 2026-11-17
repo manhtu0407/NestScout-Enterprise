@@ -14,7 +14,7 @@ the current implementation boundary.
 
 ## BPMN V3 — Worker hold before deposit (approved direction; not yet deployed)
 
-The owner-approved ordering change from the 26 March 2025 reference is **Worker acceptance before customer deposit**. It is a future implementation contract, **not a claim** that reservations, merchant QR collection, refunds or a commercial provider have been integrated. The current `local_fixture` invitation flow still creates an assigned job immediately; it must not be described as a deposit-dependent booking. Preserve historical jobs and fixture paths until a compatible release has been proven.
+The owner-approved ordering change from the 26 March 2025 reference is **Worker acceptance before customer deposit**. It is a future implementation contract, **not a claim** that reservations, merchant QR collection, refunds or a commercial provider have been integrated. While the V3 booking mode is disabled, the `local_fixture` invitation flow still creates an assigned job immediately and must not be described as a deposit-dependent booking; with the mode enabled, a Worker acceptance creates a hold and no job until the deposit evidence confirms the booking. Preserve historical jobs and fixture paths until a compatible release has been proven.
 
 ### Phase gates and authoritative evidence
 
@@ -54,7 +54,7 @@ The database contract below is implemented and exercised by pgTAP and by real mu
 | Capability | Implemented behavior | Limit |
 | --- | --- | --- |
 | Deposit consent | `service_deposit_terms` returns the immutable terms and a terms hash; `consent_to_service_deposit` records consent only for that hash, keyed and idempotent, and moves the intent to `awaiting_payment` | Consent is not payment and confirms nothing |
-| Verified evidence | `record_payment_evidence` (trusted service role only) is unique by provider event and compares the payload hash; it classifies each event as applied, excess, late, unconsented, unmatched or mismatch | No provider webhook, signature check or QR exists; every caller is a test double |
+| Verified evidence | `record_payment_evidence` (trusted service role only) is unique by provider event and compares the payload hash; it classifies each event as applied, excess, late, unconsented, unmatched, mismatch or failure_recorded (a failed provider event, which adds no funds and confirms nothing) | No provider webhook, signature check or QR exists; every caller is a test double |
 | Booking confirmation | Applied deposit evidence plus a live hold and consent confirms the booking in one transaction; a confirmation failure keeps the evidence and records the error | A lapsed hold on arrival is expired in the same transaction and the money enters the refund path |
 | Refund accounting | Refunds follow requested, approved, processing, then succeeded, failed or unknown; the total never exceeds collected funds; final results are idempotent and a contradiction is refused | The sender must use the refund id as the provider idempotency key, because beginning a refund is not an exclusive claim |
 | Expiry | `sweep_expired_booking_holds` is scheduled with `pg_cron`; hold end or unwind closes the deposit and queues the refund | The schedule has not run on a hosted project |
@@ -104,7 +104,7 @@ disabled until their policies and providers are approved.
 | B11 | SCOPE_CHANGE_REQUESTED | Exact revised scope and cost require owner consent |
 | B12 | WORK_UNSAFE_TO_CONTINUE | Safe pause dominates forward progress; only an operator clears or terminates it |
 | B13 | ACCEPTANCE_REJECTED | Preserve evidence and allow correction or dispute |
-| B14 | ACCEPTANCE_DISPUTED | Preserve evidence; resolution requires an authorized operator holding the case; price adjustment needs the finance policy |
+| B14 | ACCEPTANCE_DISPUTED | Preserve evidence; resolution requires an authorized operator and is refused while another operator holds an unexpired claim on the case; price adjustment needs the finance policy |
 | B15 | BALANCE_PAYMENT_FAILED | Work completion does not imply settlement |
 | B16 | AFTERCARE_CLAIM_OPENED | Linked case does not rewrite original history; a refund is only a request until provider evidence |
 

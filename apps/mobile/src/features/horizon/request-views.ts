@@ -163,7 +163,7 @@ function progressByRequest({ requests, quotes, activity, dispatch, holds }: Reco
       return [request.id, {
         step: 3, stage: 'waiting', quoteCount: 0,
         status: 'Thợ đã đồng ý giữ lịch',
-        nextAction: 'Đơn chưa được xác nhận. Chờ Kael hiển thị điều kiện đặt cọc và QR doanh nghiệp được hệ thống xác minh. Không chuyển khoản từ mã QR bên ngoài.',
+        nextAction: 'Đơn chưa được xác nhận. Chờ Kael hiển thị điều kiện đặt cọc được hệ thống xác minh. Không chuyển khoản theo hướng dẫn bên ngoài ứng dụng.',
         dispatch: { canRetry: false, canCancel: true },
       } satisfies RequestProgress] as const;
     }

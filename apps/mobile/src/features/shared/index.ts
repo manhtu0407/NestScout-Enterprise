@@ -14,7 +14,7 @@ export { clearKaelHistory, markNotificationsRead, readAccountPhone, readCustomer
 export { acceptedImageTypes, maxRequestPhotos, readAvatarSource, readRequestPhotos, removeAvatar, toPendingPhoto, uploadAvatar, uploadRequestPhoto, type MediaFile, type PendingPhoto } from './customer-media-repository';
 export { dispatchServiceIds, isDispatchServiceId, type DispatchServiceId } from './dispatch-service-id';
 export {
-  caseNoteLimit, caseOutcomesByKind, claimOperatorServiceCase, escalateOperatorServiceCase, readOperatorCaseAudit, readOperatorServiceCases, releaseOperatorServiceCase, resolveOperatorServiceCase,
+  caseNoteLimit, caseOutcomesByKind, escalationNoteLimit, claimOperatorServiceCase, escalateOperatorServiceCase, readOperatorCaseAudit, readOperatorServiceCases, releaseOperatorServiceCase, resolveOperatorServiceCase,
   type CaseAuditEntry, type CaseResolutionInput, type CaseResolutionOutcome, type OperatorServiceCase, type ServiceCaseKind,
 } from './operator-case-repository';
 export {

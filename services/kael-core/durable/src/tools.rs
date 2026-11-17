@@ -688,6 +688,13 @@ fn one_row(ctx: &RunContext, path: &str) -> Result<Option<Value>, Fail> {
     Ok(rows(ctx.get(path)?).into_iter().next())
 }
 
+const UNREADABLE_REQUEST: &str = "Không xác định";
+const SCOPE_REVIEW_LIMIT: usize = 300;
+
+fn exceeds_review(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| text.chars().count() > SCOPE_REVIEW_LIMIT)
+}
+
 fn job_change_label(kind: &Value) -> &'static str {
     if kind == "cancel" { "Hủy việc" } else { "Đổi lịch" }
 }
@@ -719,17 +726,19 @@ fn plan_job_change_request(ctx: &RunContext, task: &Value, args: &Value, now: i6
     if one_row(ctx, &format!("job_change_requests?select=id&job_id=eq.{job_id}&status=eq.pending"))?.is_some() {
         return Ok(Err("change_already_pending"));
     }
-    let request = one_row(ctx, &format!("service_requests?select=description,preferred_visit_at&id=eq.{}", text_of(&job["request_id"])))?
-        .unwrap_or(Value::Null);
+    let request = one_row(ctx, &format!("service_requests?select=description,preferred_visit_at&id=eq.{}", text_of(&job["request_id"])))?;
     let proposed_iso = proposed.map(iso_from_ms).unwrap_or_default();
     let mut details = json!({
-        "Công việc": clip(&request["description"], 300),
+        "Công việc": request.as_ref().map_or_else(|| UNREADABLE_REQUEST.to_owned(), |row| clip(&row["description"], 300)),
         "Đề nghị": job_change_label(&json!(kind)),
         "Lý do": if reason.is_empty() { "Không nêu".to_owned() } else { reason.clone() },
         "Ai cần đồng ý": "Bên còn lại trong công việc này",
     });
     if proposed.is_some() {
-        details["Lịch hiện tại"] = json!(request["preferred_visit_at"].as_str().map_or_else(|| "Chưa có".to_owned(), vietnam_time));
+        details["Lịch hiện tại"] = json!(match &request {
+            None => UNREADABLE_REQUEST.to_owned(),
+            Some(row) => row["preferred_visit_at"].as_str().map_or_else(|| "Chưa có".to_owned(), vietnam_time),
+        });
         details["Lịch đề nghị"] = json!(vietnam_time(&proposed_iso));
     }
     details["Sau khi xác nhận"] = json!(if proposed.is_some() {
@@ -766,11 +775,11 @@ fn plan_job_change_decision(ctx: &RunContext, task: &Value, args: &Value) -> Pla
     else {
         return Ok(Err("job_changed"));
     };
-    let request = one_row(ctx, &format!("service_requests?select=description&id=eq.{}", text_of(&job["request_id"])))?.unwrap_or(Value::Null);
+    let request = one_row(ctx, &format!("service_requests?select=description&id=eq.{}", text_of(&job["request_id"])))?;
     let proposed_iso = parse_iso_ms(&text_of(&change["proposed_for"])).map(iso_from_ms).unwrap_or_default();
     let reschedule = change["kind"] == "reschedule";
     let mut details = json!({
-        "Công việc": clip(&request["description"], 300),
+        "Công việc": request.as_ref().map_or_else(|| UNREADABLE_REQUEST.to_owned(), |row| clip(&row["description"], 300)),
         "Đề nghị": job_change_label(&change["kind"]),
         "Lý do": clip(&change["reason"], 300),
         "Quyết định của bạn": match decision.as_str() { "agreed" => "Đồng ý", "declined" => "Từ chối", _ => "Rút lại đề nghị" },
@@ -815,6 +824,9 @@ fn plan_scope_change_decision(ctx: &RunContext, task: &Value, args: &Value) -> P
     };
     let (old, new) = (proposal["old_amount_minor"].as_i64().unwrap_or(0), proposal["new_amount_minor"].as_i64().unwrap_or(0));
     let approve = args["decision"] == "approved";
+    if approve && ["old_scope", "new_scope", "rationale"].iter().any(|field| exceeds_review(&proposal[*field])) {
+        return Ok(Err("scope_text_too_long_to_review"));
+    }
     Ok(Ok(Plan {
         summary: if approve { "Đồng ý thay đổi phạm vi và giá" } else { "Từ chối thay đổi phạm vi và giá" }.to_owned(),
         details: json!({

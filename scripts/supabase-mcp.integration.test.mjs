@@ -2578,6 +2578,15 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       assert.equal((await approve(worker, 'worker', consent.approval, consent.conversation)).end.type, 'run_completed');
       assert.equal(one(`select status from public.job_change_requests where id='${changeId}';`), 'agreed', 'replaying the consent changes nothing');
 
+      const workerSide = fixtureJob(customer, worker, 'assigned');
+      const workerAsk = await propose(worker, 'worker', 'worker_jobs', 'Thợ đề nghị đổi lịch', (task, seen) => {
+        const job = seen.jobs.find(row => row.job_id === workerSide.job);
+        return call('job_change_request', { task_id: task, job_id: job.job_id, job_version: job.version, kind: 'reschedule', proposed_for: future, reason: 'Kẹt xe' });
+      });
+      assert.equal(workerAsk.approval.tool, 'job_change_request');
+      assert.equal(workerAsk.approval.details['Công việc'], 'Không xác định', 'a Worker card never shows an empty job as if it were known');
+      assert.equal(workerAsk.approval.details['Lịch hiện tại'], 'Không xác định', 'a Worker card never claims there is no current schedule when it cannot read it');
+
       const racing = fixtureJob(customer, worker, 'assigned');
       const cancelAsk = await propose(customer, 'client', null, 'Đề nghị hủy', task => call('job_change_request', { task_id: task, job_id: racing.job, job_version: 1, kind: 'cancel', proposed_for: '', reason: 'Không cần nữa' }));
       assert.match(text(await approve(customer, 'client', cancelAsk.approval, cancelAsk.conversation)), /CHƯA có hiệu lực/);
@@ -2626,6 +2635,11 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       const projected = await (await rpc(worker, 'worker_jobs')).json();
       assert.equal(projected.find(row => row.job_id === scope.job).amount_minor, 180000, 'the approved price is projected exactly');
       assert.equal(one(`select scope from public.service_quotes where id='${scope.quote}';`), 'Phạm vi gốc', 'the original agreement is not rewritten');
+      const lengthy = await rpc(worker, 'propose_service_scope', { p_job_id: scope.job, p_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), p_key: randomUUID(), p_scope: `Phạm vi ba ${'Chi tiết phát sinh '.repeat(20)}`, p_amount: 190000, p_rationale: 'Phát sinh ba' });
+      assert.equal(lengthy.status, 200, 'the Worker proposes a scope longer than the confirmation card can show');
+      const lengthyAsk = await scopeAsk('Đồng ý phạm vi ba');
+      assert.equal(lengthyAsk.planned.error, 'scope_text_too_long_to_review', 'scope text the Customer cannot read in full is never offered for confirmation');
+      assert.equal(lengthyAsk.approval, undefined);
 
       const disputed = fixtureJob(customer, worker, 'working');
       assert.equal((await rpc(worker, 'submit_service_work', { p_job_id: disputed.job, p_version: 1, p_key: randomUUID(), p_evidence: 'Đã xong' })).status, 200);

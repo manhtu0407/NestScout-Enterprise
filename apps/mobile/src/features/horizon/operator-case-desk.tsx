@@ -4,7 +4,7 @@ import { randomUUID } from 'expo-crypto';
 
 import { useAccess } from '@/features/access';
 import {
-  PressScale, caseNoteLimit, caseOutcomesByKind, claimOperatorServiceCase, escalateOperatorServiceCase, readOperatorCaseAudit, readOperatorServiceCases,
+  PressScale, caseNoteLimit, caseOutcomesByKind, escalationNoteLimit, claimOperatorServiceCase, escalateOperatorServiceCase, readOperatorCaseAudit, readOperatorServiceCases,
   releaseOperatorServiceCase, resolveOperatorServiceCase,
   type CaseAuditEntry, type CaseResolutionInput, type CaseResolutionOutcome, type JobStage, type OperatorServiceCase,
 } from '@/features/shared';
@@ -150,8 +150,8 @@ function CaseCard({ item, now, onClaim, onRelease, onEscalate, onResolve, onAudi
           editable={!busy}
         />
         {escalating ? <>
-          <Text style={styles.caption}>Chuyển hồ sơ lên người vận hành cấp cao? Từ lúc này chỉ cấp cao mới xử lý được hồ sơ. Ghi chú ở trên sẽ được lưu lại.</Text>
-          <SlideToConfirm key={`escalate-${attempt}`} label="Trượt để chuyển cấp cao" accessibilityLabel={`Xác nhận chuyển cấp cao hồ sơ ${item.reason}`} disabled={busy || note.trim() === ''}
+          <Text style={styles.caption}>{`Chuyển hồ sơ lên người vận hành cấp cao? Từ lúc này chỉ cấp cao mới xử lý được hồ sơ. Ghi chú ở trên sẽ được lưu lại và dài tối đa ${escalationNoteLimit} ký tự.`}</Text>
+          <SlideToConfirm key={`escalate-${attempt}`} label="Trượt để chuyển cấp cao" accessibilityLabel={`Xác nhận chuyển cấp cao hồ sơ ${item.reason}`} disabled={busy || note.trim() === '' || note.trim().length > escalationNoteLimit}
             onConfirm={() => run(() => onEscalate(item, note), () => setEscalating(false))} />
           <PressScale accessibilityRole="button" accessibilityLabel="Chưa chuyển cấp cao" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { setEscalating(false); setError(null); }} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>Chưa chuyển</Text>

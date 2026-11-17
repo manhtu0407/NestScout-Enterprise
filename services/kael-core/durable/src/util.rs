@@ -128,10 +128,25 @@ pub fn parse_iso_ms(raw: &str) -> Option<i64> {
             let digits = zone[1..].replace(':', "");
             let hours: i64 = digits.get(0..2)?.parse().ok()?;
             let minutes: i64 = digits.get(2..4).unwrap_or("00").parse().ok()?;
+            if !(0..=23).contains(&hours) || !(0..=59).contains(&minutes) {
+                return None;
+            }
             sign * (hours * 3600 + minutes * 60)
         }
     };
+    if !(1970..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=59).contains(&second)
+    {
+        return None;
+    }
     let days = days_from_civil(year, month, day);
+    if civil_from_days(days) != (year, month as u32, day as u32) {
+        return None;
+    }
     Some(((days * 86_400 + hour * 3600 + minute * 60 + second - offset) * 1000) + millis)
 }
 
@@ -150,4 +165,38 @@ pub fn money(minor: &Value) -> String {
 
 pub fn clip(value: &Value, limit: usize) -> String {
     value.as_str().map(|text| text.chars().take(limit).collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_valid_zoned_instant_is_parsed_to_the_same_millisecond() {
+        assert_eq!(parse_iso_ms("2030-01-02T09:00:00+07:00"), parse_iso_ms("2030-01-02T02:00:00Z"));
+        assert_eq!(parse_iso_ms("2030-01-02T02:00:00.250Z").map(|ms| ms % 1000), Some(250));
+        assert_eq!(parse_iso_ms("2028-02-29T00:00:00Z").map(iso_from_ms).as_deref(), Some("2028-02-29T00:00:00.000Z"));
+    }
+
+    #[test]
+    fn an_impossible_or_overflowing_instant_is_rejected_instead_of_normalised() {
+        for raw in [
+            "2030-13-01T09:00:00Z",
+            "2030-00-10T09:00:00Z",
+            "2030-01-40T09:00:00Z",
+            "2030-02-30T09:00:00Z",
+            "2029-02-29T09:00:00Z",
+            "2030-04-31T09:00:00Z",
+            "2030-01-02T99:00:00Z",
+            "2030-01-02T09:61:00Z",
+            "2030-01-02T09:00:61Z",
+            "2030-01-02T09:00:00+99:00",
+            "2030-01-02T09:00:00+07:75",
+            "999999999999-01-01T00:00:00Z",
+            "1969-12-31T23:00:00Z",
+            "10000-01-01T00:00:00Z",
+        ] {
+            assert_eq!(parse_iso_ms(raw), None, "{raw} must not be accepted");
+        }
+    }
 }

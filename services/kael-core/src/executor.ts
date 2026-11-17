@@ -45,6 +45,13 @@ function clip(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.slice(0, limit) : '';
 }
 
+const unreadableRequestLabel = 'Không xác định';
+const scopeReviewLimit = 300;
+
+function exceedsReview(value: unknown): boolean {
+  return typeof value === 'string' && value.length > scopeReviewLimit;
+}
+
 async function getJson(ctx: ToolContext, path: string, init?: { method: 'POST'; body: Record<string, unknown> }): Promise<unknown> {
   const response = await ctx.rest(path, { ...init, signal: ctx.signal });
   if (!response.ok) {
@@ -311,9 +318,9 @@ async function planJobChangeRequest(ctx: ToolContext, task: TaskRecord, args: Re
   return {
     summary: proposedIso ? 'Đề nghị đổi lịch' : 'Đề nghị hủy việc',
     details: {
-      'Công việc': clip(request?.description, 300), 'Đề nghị': kind === 'cancel' ? 'Hủy việc' : 'Đổi lịch', 'Lý do': reason || 'Không nêu',
+      'Công việc': request ? clip(request.description, 300) : unreadableRequestLabel, 'Đề nghị': kind === 'cancel' ? 'Hủy việc' : 'Đổi lịch', 'Lý do': reason || 'Không nêu',
       'Ai cần đồng ý': 'Bên còn lại trong công việc này',
-      ...(proposedIso ? { 'Lịch hiện tại': request?.preferred_visit_at ? vietnamTime(request.preferred_visit_at) : 'Chưa có', 'Lịch đề nghị': vietnamTime(proposedIso) } : {}),
+      ...(proposedIso ? { 'Lịch hiện tại': !request ? unreadableRequestLabel : request.preferred_visit_at ? vietnamTime(request.preferred_visit_at) : 'Chưa có', 'Lịch đề nghị': vietnamTime(proposedIso) } : {}),
       'Sau khi xác nhận': proposedIso
         ? 'Đề nghị chỉ được gửi đi. Lịch chỉ thay đổi khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định.'
         : 'Đề nghị chỉ được gửi đi. Việc chỉ bị hủy khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định.',
@@ -340,7 +347,7 @@ async function planJobChangeDecision(ctx: ToolContext, task: TaskRecord, args: R
   return {
     summary: decision === 'agreed' ? 'Đồng ý đề nghị thay đổi' : decision === 'declined' ? 'Từ chối đề nghị thay đổi' : 'Rút đề nghị thay đổi',
     details: {
-      'Công việc': clip(request?.description, 300), 'Đề nghị': reschedule ? 'Đổi lịch' : 'Hủy việc', 'Lý do': clip(change.reason, 300),
+      'Công việc': request ? clip(request.description, 300) : unreadableRequestLabel, 'Đề nghị': reschedule ? 'Đổi lịch' : 'Hủy việc', 'Lý do': clip(change.reason, 300),
       'Quyết định của bạn': decision === 'agreed' ? 'Đồng ý' : decision === 'declined' ? 'Từ chối' : 'Rút lại đề nghị',
       ...(reschedule ? { 'Lịch đề nghị': vietnamTime(proposedIso) } : {}),
       'Sau khi xác nhận': outcome,
@@ -359,6 +366,7 @@ async function planScopeChangeDecision(ctx: ToolContext, task: TaskRecord, args:
   const job = await oneRow(ctx, `service_jobs?select=id,stage,version&id=eq.${encodeURIComponent(String(proposal.job_id))}`);
   if (!job || job.stage !== 'working' || job.version !== args.job_version) return { error: 'job_changed' };
   const approve = args.decision === 'approved';
+  if (approve && (exceedsReview(proposal.old_scope) || exceedsReview(proposal.new_scope) || exceedsReview(proposal.rationale))) return { error: 'scope_text_too_long_to_review' };
   return {
     summary: approve ? 'Đồng ý thay đổi phạm vi và giá' : 'Từ chối thay đổi phạm vi và giá',
     details: {

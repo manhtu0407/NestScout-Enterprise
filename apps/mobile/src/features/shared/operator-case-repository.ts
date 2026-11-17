@@ -30,6 +30,7 @@ export const caseOutcomesByKind: Record<ServiceCaseKind, readonly CaseResolution
 };
 
 export const caseNoteLimit = 2000;
+export const escalationNoteLimit = 500;
 
 const kinds: readonly unknown[] = ['dispute', 'aftercare'];
 const auditEvents: readonly unknown[] = ['opened', 'claimed', 'released', 'escalated', 'resolved', 'refund_requested', 'adjustment_recorded'];
@@ -87,7 +88,7 @@ export async function releaseOperatorServiceCase(userId: string, caseId: string,
 
 export async function escalateOperatorServiceCase(userId: string, caseId: string, note: string, key: string, signal: AbortSignal): Promise<void> {
   const trimmed = note.trim();
-  if (trimmed === '' || trimmed.length > caseNoteLimit) throw new Error('Invalid escalation note');
+  if (trimmed === '' || trimmed.length > escalationNoteLimit) throw new Error('Invalid escalation note');
   const result = await callRpc(userId, 'operator_escalate_service_case', { p_case_id: caseId, p_note: trimmed, p_key: key }, signal);
   if (!isRecord(result) || result.case_id !== caseId || result.escalated !== true) throw new Error('Invalid escalation response');
 }

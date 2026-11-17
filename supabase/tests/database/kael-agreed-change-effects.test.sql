@@ -377,5 +377,7 @@ select is((select cancelled_by from public.service_requests where id = '10000000
 select is((select count(*) from nestscout_private.kael_approvals where tool in ('job_change_request', 'job_change_decision', 'scope_change_decision', 'service_dispute_open', 'service_aftercare_open')
   and owner_id = '00000000-0000-4000-8000-0000000000a1' and status = 'consumed' and outcome = 'succeeded')::integer, 4, 'Every verified customer operation left a succeeded approval record');
 
+select is((select provolatile::text from pg_proc where oid = 'nestscout_private.kael_json_timestamptz(jsonb)'::regprocedure), 's', 'Timestamp parsing depends on session settings and is not declared immutable');
+
 select * from finish();
 rollback;

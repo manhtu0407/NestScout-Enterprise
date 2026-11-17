@@ -205,6 +205,18 @@ test('escalation needs a note and a slide confirmation', async () => {
   await waitFor(() => expect(onEscalate).toHaveBeenCalledWith(expect.objectContaining({ caseId: 'c1' }), 'Cần quản lý quyết định'));
 });
 
+test('an escalation note longer than the server accepts cannot be confirmed', async () => {
+  const onEscalate = jest.fn().mockResolvedValue(undefined);
+  await render(screenFor([mine()], { onEscalate }));
+  await fireEvent.press(screen.getByLabelText('Chuyển cấp cao hồ sơ Vẫn còn rò nước'));
+  await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'x'.repeat(501));
+  await fireEvent(screen.getByLabelText('Xác nhận chuyển cấp cao hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
+  expect(onEscalate).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'x'.repeat(500));
+  await fireEvent(screen.getByLabelText('Xác nhận chuyển cấp cao hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
+  await waitFor(() => expect(onEscalate).toHaveBeenCalledTimes(1));
+});
+
 test('a claimed case can be returned to the queue', async () => {
   const onRelease = jest.fn().mockResolvedValue(undefined);
   await render(screenFor([mine()], { onRelease }));

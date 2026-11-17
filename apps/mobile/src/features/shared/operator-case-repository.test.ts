@@ -118,7 +118,7 @@ test('an escalation needs a note and a confirmed escalation', async () => {
   await expect(escalateOperatorServiceCase('operator-a', caseId, '  Cần quản lý quyết định  ', key, signal)).resolves.toBeUndefined();
   expect(sentBody()).toEqual({ p_case_id: caseId, p_note: 'Cần quản lý quyết định', p_key: key });
   await expect(escalateOperatorServiceCase('operator-a', caseId, '   ', key, signal)).rejects.toThrow('Invalid escalation note');
-  await expect(escalateOperatorServiceCase('operator-a', caseId, 'x'.repeat(2001), key, signal)).rejects.toThrow('Invalid escalation note');
+  await expect(escalateOperatorServiceCase('operator-a', caseId, 'x'.repeat(501), key, signal)).rejects.toThrow('Invalid escalation note');
   respond({ case_id: caseId, escalated: false });
   await expect(escalateOperatorServiceCase('operator-a', caseId, 'note', key, signal)).rejects.toThrow('Invalid escalation response');
   expect(global.fetch).toHaveBeenCalledTimes(2);

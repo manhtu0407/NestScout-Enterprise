@@ -51,6 +51,14 @@ test('finance exceptions are read through the operator function and mapped', asy
   expect(global.fetch).toHaveBeenCalledWith('http://127.0.0.1:54321/rest/v1/rpc/operator_finance_exceptions', expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ Authorization: 'Bearer token-a' }) }));
 });
 
+test('a failed balance collection is mapped instead of failing the whole finance read', async () => {
+  respond([exception({ kind: 'balance_failed', intent_id: null, amount_minor: 120000, status: 'balance_failed' }), exception()]);
+  await expect(readFinanceExceptions('operator-a', signal)).resolves.toEqual([
+    { kind: 'balance_failed', subjectId: id, intentId: null, amountMinor: 120000, status: 'balance_failed', createdAt: '2026-11-13T09:00:00.000Z' },
+    { kind: 'refund_requested', subjectId: id, intentId: job, amountMinor: 50000, status: 'requested', createdAt: '2026-11-13T09:00:00.000Z' },
+  ]);
+});
+
 test.each([
   ['a row that is not an object', 'row'],
   ['an unknown kind', exception({ kind: 'refund_succeeded' })],
