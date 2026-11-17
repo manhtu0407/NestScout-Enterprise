@@ -65,10 +65,17 @@ test('data that has not loaded says it is loading', async () => {
 
 test('a failed read explains the failure and offers a reload', async () => {
   const onRefresh = jest.fn();
-  await render(screenFor({ failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }, { onRefresh }));
+  await render(screenFor({ loaded: false, failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }, { onRefresh }));
   expect(screen.getByText('Không mở được dữ liệu tài chính')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Tải lại'));
   expect(onRefresh).toHaveBeenCalledTimes(1);
+});
+
+test('a background refresh failure keeps the loaded finance items and says they are stale', async () => {
+  await render(screenFor({ exceptions: [exception()], failure: 'Mạng không ổn định.' }));
+  expect(screen.getByText('Chưa cập nhật được')).toBeTruthy();
+  expect(screen.getByText('Hoàn tiền chờ duyệt')).toBeTruthy();
+  expect(screen.queryByText('Không mở được dữ liệu tài chính')).toBeNull();
 });
 
 test('a requested refund is approved only after a slide confirmation', async () => {

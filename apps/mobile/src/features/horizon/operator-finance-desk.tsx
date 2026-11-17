@@ -152,13 +152,14 @@ export function OperatorFinanceDeskScreen({ exceptions, payouts, settlements, lo
   const watched = exceptions.filter(item => item.kind !== 'refund_requested');
   const empty = refunds.length === 0 && watched.length === 0 && payouts.length === 0 && settlements.length === 0;
   return <SupportShell title="Tài chính" subtitle="Duyệt hoàn tiền, chi trả cho thợ và theo dõi các khoản cần đối soát." onBack={onBack}>
-    {failure !== null ? <>
+    {failure !== null && !loaded ? <>
       <SupportEmpty icon="clock" title="Không mở được dữ liệu tài chính" body={failure} />
       <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={onRefresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>Tải lại</Text>
       </PressScale>
     </> : !loaded ? <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
       : <>
+        {failure !== null ? <SupportEmpty icon="clock" title="Chưa cập nhật được" body={failure} /> : null}
         {empty ? <SupportEmpty icon="check" title="Không có khoản nào cần xử lý" body="Khi có hoàn tiền, chi trả hoặc khoản cần đối soát, chúng sẽ hiện ở đây." /> : null}
         {refunds.length > 0 ? <SupportSection title="Hoàn tiền chờ duyệt">
           {refunds.map(item => <RefundCard key={item.subjectId} item={item} now={now} onApproveRefund={onApproveRefund} />)}

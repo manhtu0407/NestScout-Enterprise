@@ -24,9 +24,9 @@ export function CustomerJobActivity(props: Props) {
 }
 
 const caseOutcomeCopy: Record<CaseOutcome, string> = {
-  accepted: 'Support reviewed the dispute and recorded the work as complete.',
+  accepted: 'Support reviewed the dispute and recorded the work as complete. A refund appears in your payment status only after the payment provider confirms it.',
   revision_requested: 'Support reviewed the dispute and asked the Worker to revise the work.',
-  resolved: 'Support recorded the warranty request as handled.',
+  resolved: 'Support recorded the warranty request as handled. A refund appears in your payment status only after the payment provider confirms it.',
   declined: 'Support did not accept the warranty request.',
 };
 
@@ -155,7 +155,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
         <Fragment key={item.id}>
           <BodyText>{`Support case (${item.kind}): ${item.reason}`}</BodyText>
           {item.status === 'resolved' && item.outcome
-            ? <BodyText>{`${caseOutcomeCopy[item.outcome]} A refund appears in your payment status only after the payment provider confirms it.`}</BodyText>
+            ? <BodyText>{caseOutcomeCopy[item.outcome]}</BodyText>
             : item.status === 'open' ? <BodyText>A support operator has not resolved this case yet.</BodyText> : null}
         </Fragment>
       ))}

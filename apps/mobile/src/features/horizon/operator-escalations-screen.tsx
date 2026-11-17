@@ -127,13 +127,14 @@ export function OperatorEscalationsScreen({ cases, loaded, failure, now, onBack,
       <SupportRow icon="help" title="Hồ sơ khiếu nại và bảo hành" detail="Nhận hồ sơ, ghi kết quả và xem nhật ký" onPress={() => onOpenDesk('operator-cases')} />
       <SupportRow icon="wallet" title="Tài chính" detail="Duyệt hoàn tiền, chi trả cho thợ, đối soát" onPress={() => onOpenDesk('operator-finance')} />
     </SupportCard> : null}
-    {failure !== null ? <>
+    {failure !== null && !loaded ? <>
       <SupportEmpty icon="clock" title="Không mở được hàng đợi" body={failure} />
       <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={onRefresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>Tải lại</Text>
       </PressScale>
     </> : !loaded ? <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
       : <>
+        {failure !== null ? <SupportEmpty icon="clock" title="Chưa cập nhật được" body={failure} /> : null}
         {cases.length === 0 ? <SupportEmpty icon="check" title="Không có sự cố nào đang chờ" body="Khi khách báo sự cố, báo cáo sẽ hiện ở đây." />
           : cases.map(item => <OperatorCaseCard key={item.escalationId} item={item} now={now} onReview={onReview} onResolve={onResolve} />)}
         <PressScale accessibilityRole="button" accessibilityLabel="Tải lại hàng đợi" onPress={onRefresh} style={supportStyles.secondary}>

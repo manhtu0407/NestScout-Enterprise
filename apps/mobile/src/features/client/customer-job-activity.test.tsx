@@ -254,11 +254,12 @@ test('an open dispute waits for a support operator and applies no automatic outc
 test.each([
   ['dispute', 'accepted', /recorded the work as complete\. A refund appears in your payment status only after the payment provider confirms it/],
   ['dispute', 'revision_requested', /asked the Worker to revise the work/],
-  ['aftercare', 'resolved', /recorded the warranty request as handled/],
+  ['aftercare', 'resolved', /recorded the warranty request as handled\. A refund appears in your payment status only after the payment provider confirms it/],
   ['aftercare', 'declined', /did not accept the warranty request/],
 ] as const)('a resolved %s case reports the recorded %s outcome and no pending dispute', async (kind, outcome, text) => {
   await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'completed' }} submissions={[]} cases={[{ id: 'case', job_id: 'job', kind, reason: 'Still leaking', status: 'resolved', outcome }]} onRefresh={() => undefined} />);
   await screen.findByText(text);
+  expect(screen.queryByText(/A refund appears in your payment status/) !== null).toBe(outcome === 'accepted' || outcome === 'resolved');
   expect(screen.queryByText(/This job is under dispute/)).toBeNull();
   expect(screen.queryByText('A support operator has not resolved this case yet.')).toBeNull();
 });

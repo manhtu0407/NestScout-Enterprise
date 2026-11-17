@@ -59,10 +59,17 @@ test('a queue that has not loaded says it is loading', async () => {
 
 test('a failed read explains the failure and offers a reload', async () => {
   const onRefresh = jest.fn();
-  await render(screenFor([], { onRefresh }, { failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }));
+  await render(screenFor([], { onRefresh }, { loaded: false, failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }));
   expect(screen.getByText('Không mở được hồ sơ')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Tải lại'));
   expect(onRefresh).toHaveBeenCalledTimes(1);
+});
+
+test('a background refresh failure keeps the loaded cases and says the list is stale', async () => {
+  await render(screenFor([openCase()], {}, { failure: 'Mạng không ổn định.' }));
+  expect(screen.getByText('Chưa cập nhật được')).toBeTruthy();
+  expect(screen.getByLabelText('Nhận xử lý hồ sơ Vẫn còn rò nước')).toBeTruthy();
+  expect(screen.queryByText('Không mở được hồ sơ')).toBeNull();
 });
 
 test('an unclaimed case can only be claimed and offers no resolution', async () => {

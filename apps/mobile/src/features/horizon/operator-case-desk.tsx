@@ -213,13 +213,14 @@ type ScreenProps = CaseDeskActions & {
 
 export function OperatorCaseDeskScreen({ cases, loaded, failure, now, onBack, onRefresh, ...actions }: ScreenProps) {
   return <SupportShell title="Hồ sơ khiếu nại và bảo hành" subtitle="Nhận hồ sơ, ghi kết quả và xem nhật ký. Mọi bước được lưu lại." onBack={onBack}>
-    {failure !== null ? <>
+    {failure !== null && !loaded ? <>
       <SupportEmpty icon="clock" title="Không mở được hồ sơ" body={failure} />
       <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={onRefresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>Tải lại</Text>
       </PressScale>
     </> : !loaded ? <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
       : <>
+        {failure !== null ? <SupportEmpty icon="clock" title="Chưa cập nhật được" body={failure} /> : null}
         {cases.length === 0 ? <SupportEmpty icon="check" title="Không có hồ sơ nào đang chờ" body="Khi khách mở khiếu nại hoặc yêu cầu bảo hành, hồ sơ sẽ hiện ở đây." />
           : cases.map(item => <CaseCard key={item.caseId} item={item} now={now} {...actions} />)}
         <PressScale accessibilityRole="button" accessibilityLabel="Tải lại hồ sơ" onPress={onRefresh} style={supportStyles.secondary}>

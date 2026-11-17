@@ -44,9 +44,11 @@ test('booking status rows are read through the customer RPC and validated', asyn
   await expect(readCustomerBookingStatus('customer-a', signal)).rejects.toThrow('Invalid booking status response');
 });
 
-test('a backend without the booking functions yields no rows, any other failure is an error', async () => {
+test('a backend without the booking functions is an error, never an empty booking list', async () => {
   respond({ code: 'PGRST202' }, 404);
-  await expect(readCustomerBookingStatus('customer-a', signal)).resolves.toEqual([]);
+  await expect(readCustomerBookingStatus('customer-a', signal)).rejects.toBeInstanceOf(WorkflowError);
+  respond({ code: 'PGRST202' }, 404);
+  await expect(readCustomerSettlementStatus('customer-a', signal)).rejects.toBeInstanceOf(WorkflowError);
   respond({ code: '42501', message: 'x' }, 403);
   await expect(readCustomerSettlementStatus('customer-a', signal)).rejects.toBeInstanceOf(WorkflowError);
 });

@@ -89,10 +89,7 @@ function validTerms(value: unknown): value is DepositTerms {
 
 async function readList<T>(userId: string, path: string, signal: AbortSignal, valid: (value: unknown) => value is T, label: string): Promise<T[]> {
   const response = await authenticatedRequest(userId, path, { method: 'POST', body: '{}', signal });
-  if (!response.ok) {
-    if (response.status === 404 && record(await response.clone().json().catch(() => null))?.code === 'PGRST202') return [];
-    throw await workflowErrorFrom(response);
-  }
+  if (!response.ok) throw await workflowErrorFrom(response);
   const result: unknown = await response.json();
   if (!Array.isArray(result) || result.length >= 1000 || !result.every(valid)) throw new Error(`Invalid ${label} response`);
   return result;
