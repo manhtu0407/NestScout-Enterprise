@@ -19,13 +19,13 @@ insert into nestscout_private.operator_grants (user_id, basis, reference, expire
   ('99000000-0000-4000-8000-000000000004', 'beta_program', 'branch-fixture', now() + interval '30 days');
 
 insert into public.service_requests (id, owner_id, submission_key, description, location, service_id)
-  select ('99100000-0000-4000-8000-00000000000' || n)::uuid, '99000000-0000-4000-8000-000000000001',
-    ('99200000-0000-4000-8000-00000000000' || n)::uuid, 'Branch request ' || n, 'Quận 1', 'electric'
-  from generate_series(1, 8) n;
+  select ('99100000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, '99000000-0000-4000-8000-000000000001',
+    ('99200000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'Branch request ' || n, 'Quận 1', 'electric'
+  from generate_series(1, 10) n;
 insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
-  select ('99300000-0000-4000-8000-00000000000' || n)::uuid, ('99100000-0000-4000-8000-00000000000' || n)::uuid, 1, 'Scope ' || n,
+  select ('99300000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ('99100000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 1, 'Scope ' || n,
     300000, 'VND', now() + interval '1 day', now(), '99000000-0000-4000-8000-000000000001'
-  from generate_series(1, 8) n;
+  from generate_series(1, 10) n;
 
 update nestscout_private.booking_v3_settings set enabled = true;
 update nestscout_private.auto_dispatch_settings set enabled = true, max_active_jobs_per_worker = 10;
@@ -44,7 +44,7 @@ declare
   v_id uuid;
 begin
   insert into public.service_invitations (request_id, quote_id, worker_id, expires_at)
-    values (('99100000-0000-4000-8000-00000000000' || p_n)::uuid, ('99300000-0000-4000-8000-00000000000' || p_n)::uuid,
+    values (('99100000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid, ('99300000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid,
       ('99000000-0000-4000-8000-00000000000' || p_worker)::uuid, now() + interval '2 hours') returning id into v_id;
   return v_id;
 end;
@@ -57,7 +57,7 @@ declare
   v_reference uuid;
 begin
   perform public.tst_as('99000000-0000-4000-8000-000000000002');
-  v_hold := public.create_booking_hold(v_invitation, ('99300000-0000-4000-8000-00000000000' || p_n)::uuid, 1, gen_random_uuid());
+  v_hold := public.create_booking_hold(v_invitation, ('99300000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid, 1, gen_random_uuid());
   perform public.tst_as('99000000-0000-4000-8000-000000000001');
   v_state := public.prepare_service_deposit(v_hold);
   perform public.consent_to_service_deposit((v_state ->> 'id')::uuid, v_state ->> 'terms_hash', gen_random_uuid());
@@ -65,7 +65,7 @@ begin
   perform public.tst_service();
   perform public.record_payment_evidence('sandbox', 'br-' || p_n, repeat('d', 64), 'payment_received', 'deposit', 'fixture-contract',
     'fixture-merchant', v_reference, (v_state ->> 'amount_minor')::bigint, 'VND', now(), true);
-  return (select j.id from public.service_jobs j where j.request_id = ('99100000-0000-4000-8000-00000000000' || p_n)::uuid);
+  return (select j.id from public.service_jobs j where j.request_id = ('99100000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid);
 end;
 $$;
 create function public.tst_step(p_job uuid, p_next text) returns void language plpgsql as $$
@@ -274,6 +274,54 @@ select public.tst_decide(current_setting('test.sub8b')::uuid, 'accepted');
 reset role;
 select is((select count(*)::integer from public.service_submissions where job_id = current_setting('test.job8')::uuid), 2, 'B13: both submissions are preserved');
 select is((select status from nestscout_private.job_settlements where job_id = current_setting('test.job8')::uuid), 'awaiting_balance', 'B13: the corrected submission opens exactly one settlement');
+
+set local role authenticated;
+select set_config('test.job9', public.tst_booked(9)::text, true);
+select set_config('test.job10', public.tst_booked(10)::text, true);
+select public.tst_step(current_setting('test.job9')::uuid, 'en_route');
+select public.tst_step(current_setting('test.job9')::uuid, 'arrived');
+select public.tst_step(current_setting('test.job9')::uuid, 'working');
+select public.tst_as('99000000-0000-4000-8000-000000000002');
+select set_config('test.scope9', public.propose_service_scope(current_setting('test.job9')::uuid, public.tst_ver(current_setting('test.job9')::uuid), gen_random_uuid(),
+  'Extra wiring found', 400000, 'Hidden damage behind the wall')::text, true);
+select public.tst_as('99000000-0000-4000-8000-000000000001');
+select public.decide_service_scope(current_setting('test.scope9')::uuid, public.tst_ver(current_setting('test.job9')::uuid), 1, 'approved');
+select public.tst_as('99000000-0000-4000-8000-000000000002');
+select public.pause_service_job(current_setting('test.job9')::uuid, public.tst_ver(current_setting('test.job9')::uuid), 'safety_concern');
+select public.tst_as('99000000-0000-4000-8000-000000000004');
+select is(public.operator_terminate_safety_stop(current_setting('test.job9')::uuid, 'Wiring cannot be made safe', '99900000-0000-4000-8000-000000000009') ->> 'terminated', 'true',
+  'B11/B12: a safety stop is terminated even after an approved scope change');
+reset role;
+select is((select count(*)::integer from public.service_jobs where id = current_setting('test.job9')::uuid), 0, 'B11/B12: the job with scope history is removed');
+select is((select count(*)::integer from public.service_scope_changes where job_id = current_setting('test.job9')::uuid), 0, 'B11/B12: no live scope row outlives its job');
+select is((select jsonb_array_length(h.scope_changes) || '/' || jsonb_array_length(h.submissions) || '/' || (h.scope_changes -> 0 ->> 'decision') || '/' || (h.scope_changes -> 0 ->> 'new_amount_minor')
+  from nestscout_private.service_job_release_history h where h.job_id = current_setting('test.job9')::uuid), '1/0/approved/400000',
+  'B11/B12: the approved scope change and price are preserved in the private archive');
+select is((select count(*)::integer from public.service_job_releases where job_id = current_setting('test.job9')::uuid and reason = 'safety_termination'), 1,
+  'B11/B12: the termination is still archived with its reason');
+select is((select r.amount_minor from nestscout_private.service_refunds r join public.service_deposit_intents i on i.id = r.intent_id
+  where i.request_id = '99100000-0000-4000-8000-000000000009' and r.reason = 'booking_released'), 30000::bigint, 'B11/B12: the verified deposit is still queued for refund');
+select is((select cancelled_at is null from public.service_requests where id = '99100000-0000-4000-8000-000000000009'), true,
+  'B11/B12: the request stays open with no automatic dispatch');
+
+set local role authenticated;
+select public.tst_step(current_setting('test.job10')::uuid, 'en_route');
+select public.tst_step(current_setting('test.job10')::uuid, 'arrived');
+select public.tst_step(current_setting('test.job10')::uuid, 'working');
+select set_config('test.sub10', public.tst_submit(current_setting('test.job10')::uuid)::text, true);
+select public.tst_decide(current_setting('test.sub10')::uuid, 'revision_requested');
+select public.tst_as('99000000-0000-4000-8000-000000000002');
+select public.pause_service_job(current_setting('test.job10')::uuid, public.tst_ver(current_setting('test.job10')::uuid), 'safety_concern');
+select public.tst_as('99000000-0000-4000-8000-000000000004');
+select is(public.operator_terminate_safety_stop(current_setting('test.job10')::uuid, 'Site cannot be made safe', '99900000-0000-4000-8000-00000000000a') ->> 'terminated', 'true',
+  'B13/B12: a safety stop is terminated even after a rejected submission');
+reset role;
+select is((select count(*)::integer from public.service_submissions where job_id = current_setting('test.job10')::uuid), 0, 'B13/B12: no live submission outlives its job');
+select is((select jsonb_array_length(h.submissions) || '/' || (h.submissions -> 0 ->> 'decision') from nestscout_private.service_job_release_history h where h.job_id = current_setting('test.job10')::uuid),
+  '1/revision_requested', 'B13/B12: the rejected submission is preserved in the private archive');
+select ok(not has_table_privilege('authenticated', 'nestscout_private.service_job_release_history', 'select')
+  and not has_table_privilege('anon', 'nestscout_private.service_job_release_history', 'select'),
+  'The termination history archive is not readable by clients');
 
 select * from finish();
 rollback;

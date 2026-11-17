@@ -446,7 +446,9 @@ the agreement stale. A safety stop never resumes on the Worker's word alone: an 
 operator must first record a clearance with a note, after which the Worker may
 ask to resume and the Customer must still agree; an operator can instead terminate
 the job, which archives it and queues the verified deposit for refund without
-inviting anyone automatically. A disputed job accepts no further command, and a
+inviting anyone automatically. A termination also succeeds after a scope change or a
+rejected submission: those rows move to a private archive that clients cannot read,
+while every other release path still refuses a job that has such history. A disputed job accepts no further command, and a
 no-answer report blocks the start of work, whatever pause cycle precedes it.
 A customer-absent report blocks the start of work until the visit is rescheduled by agreement, which resolves the report and returns the job to `assigned`; a Worker no-show is recovered by the Customer's reassignment. Neither case applies a fee, refund, penalty or payout.
 
