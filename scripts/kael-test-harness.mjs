@@ -210,6 +210,9 @@ export function memoryStore(db, owner) {
       else touch(task, 'paused', 'Chưa xác định được kết quả gửi; có thể xác nhận lại an toàn');
       return { status: 'ok', outcome: verified, result: clone(approval.result), task: taskJson(task) };
     },
+    async concludeEffect() {
+      return { status: 'unsupported' };
+    },
     async rejectApproval(runId, id, fingerprint) {
       const approval = db.approvals.get(id);
       const run = runningRun(runId);

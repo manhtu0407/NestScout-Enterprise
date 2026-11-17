@@ -716,7 +716,7 @@ export async function executeDecision(decision: Extract<Decision, { kind: 'execu
   }
 }
 
-export type EffectOutcome = { status: 'succeeded'; resourceId: string } | { status: 'failed' | 'uncertain'; reason: string };
+export type EffectOutcome = { status: 'succeeded'; resourceId: string } | { status: 'failed' | 'uncertain' | 'not_applied'; reason: string };
 
 type Evidence = { path: string; body?: Record<string, unknown>; observed: (row: Record<string, unknown>) => string | null };
 

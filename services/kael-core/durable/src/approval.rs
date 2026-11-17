@@ -44,6 +44,7 @@ fn invalid_approval(status: &str) -> &'static str {
 
 const WORKFLOW_REFUSED: &str = "Hệ thống chưa thực hiện thao tác này vì dữ liệu đã thay đổi hoặc không còn hợp lệ. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.";
 const WORKFLOW_UNCERTAIN: &str = "Chưa xác định được thao tác đã được ghi nhận hay chưa, nên Kael chưa báo là đã xong. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng thao tác bạn đã xác nhận. Nếu hệ thống đã ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, chính thao tác đó được hoàn tất. Không có thao tác thứ hai và không cần xác nhận lại.";
+const WORKFLOW_NOT_APPLIED: &str = "Hệ thống đã kiểm tra và xác nhận thao tác này chưa được thực hiện, nên chưa có gì thay đổi. Kael không thử lại thao tác đã xác nhận đó; nếu vẫn muốn, hãy nhờ Kael tạo một xác nhận mới.";
 const SUBMIT_UNCERTAIN: &str = "Chưa xác định được yêu cầu đã được ghi nhận hay chưa, nên Kael chưa báo là đã gửi. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng lần gửi bạn đã xác nhận với cùng mã gửi. Nếu yêu cầu đã được ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, lần gửi đó được hoàn tất. Không có yêu cầu thứ hai và không cần xác nhận lại.";
 
 struct Copy {
@@ -195,6 +196,7 @@ pub enum Effect {
     Succeeded(String),
     Failed(String),
     Uncertain(String),
+    NotApplied(String),
 }
 
 struct Evidence {
@@ -546,6 +548,7 @@ fn reconcilable(status: &str) -> bool {
 enum Verdict {
     Succeeded(String),
     Failed,
+    NotApplied,
     Uncertain,
 }
 
@@ -556,6 +559,9 @@ fn verified_outcome(effect: &Effect, completion: &Value, kind: &str) -> Verdict 
     }
     if completion["outcome"] == "failed" {
         return if matches!(effect, Effect::Failed(_)) { Verdict::Failed } else { Verdict::Uncertain };
+    }
+    if completion["outcome"] == "not_applied" {
+        return if matches!(effect, Effect::NotApplied(_)) { Verdict::NotApplied } else { Verdict::Uncertain };
     }
     if completion["outcome"] != "succeeded" {
         return Verdict::Uncertain;
@@ -578,6 +584,27 @@ fn verified_outcome(effect: &Effect, completion: &Value, kind: &str) -> Verdict 
         return Verdict::Uncertain;
     }
     Verdict::Succeeded(resource.to_owned())
+}
+
+fn conclude_effect(ctx: &RunContext, approval_id: &str, effect: Effect) -> Effect {
+    let Effect::Uncertain(reason) = effect else {
+        return effect;
+    };
+    let conclusion = match ctx.store.call("kael_conclude_effect", json!({"p_run_id": ctx.run_id, "p_approval_id": approval_id})) {
+        Ok(value) => value,
+        Err(error) => {
+            ctx.note_store_error(&error);
+            return Effect::Uncertain(reason);
+        }
+    };
+    match conclusion["status"].as_str() {
+        Some("applied") => match conclusion["resource_id"].as_str() {
+            Some(resource) => Effect::Succeeded(resource.to_owned()),
+            None => Effect::Uncertain(reason),
+        },
+        Some("not_applied") => Effect::NotApplied(conclusion["basis"].as_str().unwrap_or("no_committed_effect").to_owned()),
+        _ => Effect::Uncertain(reason),
+    }
 }
 
 pub struct Resolution<'a> {
@@ -658,6 +685,7 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
                 &mut outcome,
                 &format!("Yêu cầu này đã được gửi trước đó (mã {}). Kael không gửi lại lần nữa.", resource.chars().take(8).collect::<String>()),
             ),
+            _ if consumed["outcome"] == "not_applied" => say(&mut outcome, WORKFLOW_NOT_APPLIED),
             _ => say(&mut outcome, "Xác nhận này đã được xử lý trước đó. Kael không thực hiện lại."),
         }
         return outcome;
@@ -676,11 +704,15 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
         copy.label
     };
     ctx.emit(json!({"type": "tool_started", "call_id": call_id, "tool": tool, "label": label}));
-    let effect = execute_approved_effect(ctx, resolution.approval_id, &consumed);
+    let mut effect = execute_approved_effect(ctx, resolution.approval_id, &consumed);
+    if status == "reconcile" {
+        effect = conclude_effect(ctx, resolution.approval_id, effect);
+    }
     let (effect_status, effect_result) = match &effect {
         Effect::Succeeded(resource) => ("succeeded", json!({"resource_kind": copy.kind, "resource_id": resource})),
         Effect::Failed(reason) => ("failed", json!({"reason": reason})),
         Effect::Uncertain(reason) => ("uncertain", json!({"reason": reason})),
+        Effect::NotApplied(basis) => ("not_applied", json!({"basis": basis})),
     };
     let completion = ctx
         .store
@@ -696,16 +728,19 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
     let (verdict_name, resource_id) = match &verdict {
         Verdict::Succeeded(resource) => ("succeeded", resource.clone()),
         Verdict::Failed => ("failed", String::new()),
+        Verdict::NotApplied => ("failed", String::new()),
         Verdict::Uncertain => ("uncertain", String::new()),
     };
     let record_error = if verdict_name == "succeeded" {
         Value::Null
+    } else if matches!(verdict, Verdict::NotApplied) {
+        json!("not_applied")
     } else if effect_status == "succeeded" {
         json!("unverified_result")
     } else {
         match &effect {
             Effect::Failed(reason) | Effect::Uncertain(reason) => json!(reason.chars().take(120).collect::<String>()),
-            Effect::Succeeded(_) => Value::Null,
+            Effect::Succeeded(_) | Effect::NotApplied(_) => Value::Null,
         }
     };
     if let Err(error) = ctx.store.call(
@@ -746,6 +781,10 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
             say(&mut outcome, message);
             outcome.status = "failed".into();
             outcome.error = Some("internal".into());
+            outcome
+        }
+        Verdict::NotApplied => {
+            say(&mut outcome, WORKFLOW_NOT_APPLIED);
             outcome
         }
         Verdict::Uncertain => {
@@ -937,5 +976,23 @@ mod tests {
         let evidence = call.evidence.expect("aftercare evidence");
         assert!(evidence.path.contains(&format!("operation_key=eq.{APPROVAL}")));
         assert!(evidence.path.contains("kind=eq.aftercare"));
+    }
+
+    #[test]
+    fn a_not_applied_verdict_needs_the_database_to_record_it_as_not_applied() {
+        let recorded = json!({"status": "ok", "outcome": "not_applied", "result": {"reason": "not_applied"}, "task": {"status": "waiting_for_input"}});
+        assert!(matches!(verified_outcome(&Effect::NotApplied("no_committed_effect".into()), &recorded, "job_change_request"), Verdict::NotApplied));
+        assert!(matches!(verified_outcome(&Effect::Uncertain("backend_http_500".into()), &recorded, "job_change_request"), Verdict::Uncertain));
+        let downgraded = json!({"status": "ok", "outcome": "uncertain", "task": {"status": "paused"}});
+        assert!(matches!(verified_outcome(&Effect::NotApplied("no_committed_effect".into()), &downgraded, "job_change_request"), Verdict::Uncertain));
+        let rejected = json!({"status": "invalid"});
+        assert!(matches!(verified_outcome(&Effect::NotApplied("no_committed_effect".into()), &rejected, "job_change_request"), Verdict::Uncertain));
+    }
+
+    #[test]
+    fn a_failed_or_succeeded_claim_is_never_taken_for_not_applied() {
+        let recorded = json!({"status": "ok", "outcome": "not_applied", "task": {"status": "waiting_for_input"}});
+        assert!(matches!(verified_outcome(&Effect::Failed("backend_http_409".into()), &recorded, "job_change_request"), Verdict::Uncertain));
+        assert!(matches!(verified_outcome(&Effect::Succeeded(APPROVAL.into()), &recorded, "job_change_request"), Verdict::Uncertain));
     }
 }

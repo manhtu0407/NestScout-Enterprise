@@ -1044,6 +1044,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   await store.requestApproval({ runId: id, taskId: id, expectedVersion: 1, tool: 'service_request_submit', args: {}, fingerprint: 'a'.repeat(64), summary: 's', details: { 'Mô tả': 'x' }, ttlSeconds: 900 });
   await store.consumeApproval(id, id, 'a'.repeat(64), ['service_request_submit'], 'reconcile');
   await store.completeApproval(id, id, 'failed', { reason: 'x' });
+  await store.concludeEffect(id, id);
   await store.rejectApproval(id, id, 'b'.repeat(64));
   const internal = calls.filter(entry => isServerOperation(entry.path));
   assert.deepEqual(internal.map(entry => entry.path.split('/rpc/')[1]).sort(), [...kaelServerOperations].sort());
@@ -1062,6 +1063,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   assert.equal(internal.find(entry => entry.path.endsWith('kael_consume_approval')).body.p_intent, 'reconcile', 'the store forwards whether the user approved or only asked to reconcile');
   const bodyOf = name => internal.find(entry => entry.path.endsWith(name)).body;
   assert.deepEqual(bodyOf('kael_complete_approval'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id, p_outcome: 'failed', p_result: { reason: 'x' } });
+  assert.deepEqual(bodyOf('kael_conclude_effect'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id }, 'concluding carries only the run and approval, never a caller-chosen outcome');
   assert.deepEqual(bodyOf('kael_reject_approval'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id, p_fingerprint: 'b'.repeat(64) }, 'rejecting carries the run and fingerprint like approving');
   assert.deepEqual(bodyOf('kael_request_approval').p_details, { 'Mô tả': 'x' });
   assert.throws(() => server('service_requests', {}), /HTTP 403/, 'the server credential cannot reach an arbitrary table');

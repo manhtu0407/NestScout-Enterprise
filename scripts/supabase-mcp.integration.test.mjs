@@ -2729,6 +2729,168 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
   });
 });
 
+test('Kael concludes an effect that never reached the database once, fences late replays and settles concurrent retries on real Auth and PostgreSQL', { timeout: 300000 }, async () => {
+  await withLocalLock(async () => {
+    const runtime = localRuntime();
+    const stack = runtime.verify();
+    const status = runtime.status();
+    const origin = stack.endpoints['rest.http'].url.replace(/\/$/, '');
+    const publicKey = status.env.PUBLISHABLE_KEY;
+    const serviceKey = status.env.SERVICE_ROLE_KEY;
+    const containers = execFileSync('docker', ['ps', '--filter', `label=com.supabase.stack=${stack.id}`, '--filter', 'label=com.supabase.service=database', '--format', '{{.ID}}'], { encoding: 'utf8' }).trim().split(/\s+/);
+    assert.equal(containers.length, 1);
+    const query = sql => execFileSync('docker', ['exec', '-i', containers[0], 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-At'], { input: sql, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+    const initialUsers = query('select count(*) from auth.users;');
+    const env = { SUPABASE_URL: `${origin}/`, SUPABASE_ANON_KEY: publicKey, SUPABASE_SERVICE_ROLE_KEY: serviceKey, KAEL_ENABLED_EFFECTS: 'job_change_request' };
+    const accounts = [];
+    const request = (route, token, body, admin = false) => fetch(`${origin}${route}`, {
+      method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(30000),
+      headers: { apikey: admin ? serviceKey : publicKey, ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const newUser = async label => {
+      const email = `${randomUUID()}@example.invalid`;
+      const password = randomUUID();
+      const created = await request('/auth/v1/admin/users', serviceKey, { email, password, email_confirm: true }, true);
+      assert.equal(created.status, 200, `${label} provisioning`);
+      const user = { id: (await created.json()).id, token: null, label };
+      accounts.push(user);
+      const login = await request('/auth/v1/token?grant_type=password', null, { email, password });
+      assert.equal(login.status, 200, `${label} password session`);
+      user.token = (await login.json()).access_token;
+      return user;
+    };
+    const send = async (provider, user, action, conversation, mode, fetcher) => {
+      while (Number(query(`select count(*) from public.kael_runs where owner_id='${user.id}' and started_at > clock_timestamp() - interval '1 minute';`)) >= 10) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      const handle = createKaelHandler({ env, providers: () => (provider ? [provider] : []), log: () => {}, ...(fetcher ? { fetcher } : {}) });
+      const response = await handle(new Request(`${origin}/functions/v1/kael`, {
+        method: 'POST', headers: { authorization: `Bearer ${user.token}`, apikey: publicKey, 'content-type': 'application/json' },
+        body: JSON.stringify({ request_id: randomUUID(), conversation_id: conversation, mode, action }),
+      }));
+      assert.equal(response.status, 200, `${user.label} turn is accepted`);
+      const events = (await response.text()).trim().split('\n').map(line => parseKaelEvent(line));
+      const sequence = createKaelSequence();
+      for (const event of events) {
+        assert.ok(event, 'every gateway event satisfies the mobile parser');
+        assert.equal(sequence(event), 'accept');
+      }
+      return { events, conversation: events[0].conversation_id, end: events.at(-1) };
+    };
+    const approve = (user, approval, conversation, type = 'approve', fetcher) => send(null, user, { type, approval_id: approval.id, fingerprint: approval.fingerprint }, conversation, 'client', fetcher);
+    const approvalOf = result => result.events.find(event => event.type === 'approval_required')?.approval;
+    const text = result => result.events.filter(event => event.type === 'message_delta').map(event => event.text).join('');
+    const one = sql => query(sql);
+    const dropsRpc = name => async (url, init) => {
+      if (String(url).includes(`/rpc/${name}`)) throw new TypeError('connection reset before the request left');
+      return fetch(url, init);
+    };
+    const propose = async (user, job, version, kind, reason) => {
+      const create = call('task_create', { title: 'Đổi thỏa thuận', kind: 'workflow_action', status: 'running', note: '' });
+      const steps = [{ tools: [create] },
+        request => ({ tools: [call('job_change_request', { task_id: lastToolResults(request)[0].task.id, job_id: job, job_version: version, kind, proposed_for: kind === 'reschedule' ? new Date(Date.now() + 36 * 3600 * 1000).toISOString() : '', reason })] }),
+        () => ({ text: ['Mời bạn xác nhận trong ứng dụng.'] })];
+      const turn = await send(scriptedProvider('anthropic', steps), user, { type: 'message', text: 'Synthetic conclusion message' }, null, 'client');
+      return { approval: approvalOf(turn), conversation: turn.conversation };
+    };
+    const fixtureJob = (customer, worker) => {
+      const ids = { request: randomUUID(), quote: randomUUID(), invitation: randomUUID(), job: randomUUID() };
+      query(`insert into public.service_requests (id, owner_id, submission_key, description) values ('${ids.request}', '${customer.id}', '${randomUUID()}', 'Việc thử nghiệm kết luận thao tác');
+        insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by) values
+          ('${ids.quote}', '${ids.request}', 1, 'Phạm vi gốc', 100000, 'VND', now() + interval '1 day', now(), '${customer.id}');
+        insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at, state) values
+          ('${ids.invitation}', '${ids.request}', '${ids.quote}', '${worker.id}', now() + interval '1 day', 'accepted');
+        insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage, version) values
+          ('${ids.job}', '${ids.request}', '${ids.quote}', '${ids.invitation}', '${worker.id}', 'assigned', 1);`);
+      return ids;
+    };
+    try {
+      const customer = await newUser('Customer');
+      const worker = await newUser('Worker');
+      query(`insert into public.consent_events (user_id, purpose, granted, policy_version) values
+          ('${customer.id}', 'ai_sharing', true, '2026-11-09'), ('${worker.id}', 'ai_sharing', true, '2026-11-09');
+        insert into public.worker_access_grants (user_id) values ('${worker.id}');
+        insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active) values ('${worker.id}', 'local_fixture', true);`);
+
+      const lostJob = fixtureJob(customer, worker);
+      const asked = await propose(customer, lostJob.job, 1, 'cancel', 'Khách đổi ý');
+      assert.equal(asked.approval.tool, 'job_change_request');
+      const dropped = await approve(customer, asked.approval, asked.conversation, 'approve', dropsRpc('request_job_change'));
+      assert.match(text(dropped), /Chưa xác định/, 'a request that never left is not reported as done');
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${lostJob.job}';`), '0');
+      assert.equal(one(`select count(*) from nestscout_private.kael_operation_fences where owner_id='${customer.id}';`), '0', 'a first attempt never concludes anything');
+      const stillOpen = await approve(customer, asked.approval, asked.conversation, 'reconcile', dropsRpc('request_job_change'));
+      assert.match(text(stillOpen), /chưa được thực hiện/, 'a reconcile that finds no committed effect says so plainly');
+      assert.equal(stillOpen.events.some(event => event.type === 'approval_required'), false, 'a concluded operation offers no further retry');
+      assert.equal(one(`select outcome from nestscout_private.kael_approvals where id='${asked.approval.id}';`), 'not_applied');
+      assert.equal(one(`select count(*) from nestscout_private.kael_operation_fences where operation_key='${asked.approval.id}' and owner_id='${customer.id}';`), '1');
+      assert.equal(one(`select status from public.kael_tasks where id='${asked.approval.task_id}';`), 'waiting_for_input');
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${lostJob.job}';`), '0');
+      const late = await request('/rest/v1/rpc/request_job_change', customer.token, { p_job_id: lostJob.job, p_kind: 'cancel', p_proposed_for: null, p_reason: 'Khách đổi ý', p_expected_version: 1, p_operation_key: asked.approval.id });
+      assert.equal(late.status, 400, 'a delayed original request carrying the concluded key is refused');
+      assert.match(await late.text(), /operation concluded/);
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${lostJob.job}';`), '0', 'the late replay changed nothing');
+      const repeated = await approve(customer, asked.approval, asked.conversation, 'approve');
+      assert.match(text(repeated), /chưa được thực hiện|xử lý trước đó/);
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${lostJob.job}';`), '0', 'a repeated confirmation executes nothing');
+      const direct = await request('/rest/v1/rpc/kael_conclude_effect', customer.token, { p_actor: customer.id, p_run_id: randomUUID(), p_approval_id: asked.approval.id });
+      assert.ok([401, 403, 404].includes(direct.status), `a signed-in user cannot conclude an effect (HTTP ${direct.status})`);
+      const fresh = await propose(customer, lostJob.job, 1, 'cancel', 'Khách đổi ý lần hai');
+      assert.ok(fresh.approval, 'a concluded approval no longer blocks a new one for the same tool');
+
+      const racedJob = fixtureJob(customer, worker);
+      const racing = await propose(customer, racedJob.job, 1, 'cancel', 'Chạy đua kiểm tra lại');
+      await approve(customer, racing.approval, racing.conversation, 'approve', dropsRpc('request_job_change'));
+      const otherChat = (await send(scriptedProvider('anthropic', [{ text: ['Xin chào.'] }]), customer, { type: 'message', text: 'Xin chào' }, null, 'client')).conversation;
+      const [first, second] = await Promise.all([
+        approve(customer, racing.approval, racing.conversation, 'reconcile'),
+        approve(customer, racing.approval, otherChat, 'reconcile'),
+      ]);
+      assert.equal(one(`select count(*) from public.job_change_requests where job_id='${racedJob.job}';`), '1', 'two simultaneous retries produce exactly one change request');
+      const outcomes = [first, second].map(turn => text(turn));
+      assert.equal(outcomes.filter(value => /Đã gửi đề nghị tới bên kia/.test(value)).length, 1, 'exactly one retry reports the done effect');
+      assert.equal(one(`select count(*) from nestscout_private.kael_operation_fences where operation_key='${racing.approval.id}';`), '0', 'a committed operation is never fenced');
+      assert.equal(one(`select outcome from nestscout_private.kael_approvals where id='${racing.approval.id}';`), 'succeeded');
+    } finally {
+      assert.equal(runtime.verify().id, stack.id);
+      const ids = accounts.map(user => `'${user.id}'`).join(',') || 'null';
+      const jobs = `select j.id from public.service_jobs j join public.service_requests r on r.id = j.request_id where r.owner_id in (${ids})`;
+      query(`begin;
+        set session_replication_role = replica;
+        delete from nestscout_private.kael_operation_fences where owner_id in (${ids});
+        set session_replication_role = origin;
+        delete from nestscout_private.kael_approvals where owner_id in (${ids});
+        delete from nestscout_private.kael_tool_executions where owner_id in (${ids});
+        delete from nestscout_private.kael_tool_audit where actor_id in (${ids});
+        delete from public.kael_task_events where owner_id in (${ids});
+        delete from public.kael_tasks where owner_id in (${ids});
+        delete from public.kael_messages where owner_id in (${ids});
+        delete from public.kael_runs where owner_id in (${ids});
+        delete from public.kael_conversations where owner_id in (${ids});
+        delete from public.notifications where recipient_id in (${ids}) or request_id in (select id from public.service_requests where owner_id in (${ids}));
+        delete from public.job_change_requests where job_id in (${jobs});
+        delete from public.service_job_events where job_id in (${jobs});
+        set session_replication_role = replica;
+        delete from public.service_job_releases where request_id in (select id from public.service_requests where owner_id in (${ids}));
+        set session_replication_role = origin;
+        delete from public.service_jobs where request_id in (select id from public.service_requests where owner_id in (${ids}));
+        delete from public.service_invitations where request_id in (select id from public.service_requests where owner_id in (${ids}));
+        delete from public.service_quotes where request_id in (select id from public.service_requests where owner_id in (${ids}));
+        delete from public.service_requests where owner_id in (${ids});
+        delete from nestscout_private.worker_dispatch_eligibility where user_id in (${ids});
+        delete from public.worker_access_grants where user_id in (${ids});
+        delete from public.consent_events where user_id in (${ids});
+        commit;`);
+      for (const user of accounts) {
+        const removed = await fetch(`${origin}/auth/v1/admin/users/${user.id}`, { method: 'DELETE', headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` } });
+        assert.equal(removed.status, 200, 'remove only this test-created identity');
+      }
+      assert.equal(query('select count(*) from auth.users;'), initialUsers);
+    }
+  });
+});
+
 const barrierNamespace = 1638597420;
 const uuidPattern = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));

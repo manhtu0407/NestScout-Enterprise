@@ -7,7 +7,7 @@ import { completeWithFallback, ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider, ProviderId, ToolResult, TranscriptItem } from './model.ts';
 import { confirmableTools, evaluateCall, fingerprint, selectTools } from './policy.ts';
 import type { Actor } from './policy.ts';
-import type { ApprovalCompletion, KaelStore, Rest } from './store.ts';
+import type { ApprovalCompletion, EffectConclusion, KaelStore, Rest } from './store.ts';
 import { toTaskView } from './tasks.ts';
 import type { TaskRecord } from './tasks.ts';
 import { findTool, toDefinition } from './tools.ts';
@@ -345,6 +345,21 @@ function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
   };
 }
 
+const notApplied = 'Hệ thống đã kiểm tra và xác nhận thao tác này chưa được thực hiện, nên chưa có gì thay đổi. Kael không thử lại thao tác đã xác nhận đó; nếu vẫn muốn, hãy nhờ Kael tạo một xác nhận mới.';
+
+async function concludeEffect(input: ApprovalInput, effect: EffectOutcome): Promise<EffectOutcome> {
+  if (effect.status !== 'uncertain') return effect;
+  let conclusion: EffectConclusion;
+  try {
+    conclusion = await input.store.concludeEffect(input.runId, input.approvalId);
+  } catch {
+    return effect;
+  }
+  if (conclusion.status === 'applied' && typeof conclusion.resource_id === 'string') return { status: 'succeeded', resourceId: conclusion.resource_id };
+  if (conclusion.status === 'not_applied') return { status: 'not_applied', reason: conclusion.basis };
+  return effect;
+}
+
 const closedTaskStatuses: readonly string[] = ['cancelled', 'failed'];
 const reconcilableStatuses: readonly string[] = ['running', 'paused', 'waiting_for_input', ...closedTaskStatuses];
 
@@ -374,6 +389,7 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
     const submitted = consumed.result?.resource_kind === 'service_request';
     say(consumed.outcome === 'succeeded' && resource && submitted
       ? `Yêu cầu này đã được gửi trước đó (mã ${resource.slice(0, 8)}). Kael không gửi lại lần nữa.`
+      : consumed.outcome === 'not_applied' ? notApplied
       : 'Xác nhận này đã được xử lý trước đó. Kael không thực hiện lại.');
     return outcome;
   }
@@ -386,24 +402,27 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
     ? (submit ? 'Đang kiểm tra lại yêu cầu đã xác nhận' : 'Đang kiểm tra lại thao tác đã xác nhận')
     : copy.label;
   input.emit({ type: 'tool_started', call_id: callId, tool: consumed.tool, label });
-  const effect = await executeApprovedEffect(input.approvalId, consumed, input.rest, input.signal);
+  let effect = await executeApprovedEffect(input.approvalId, consumed, input.rest, input.signal);
+  if (consumed.status === 'reconcile') effect = await concludeEffect(input, effect);
   let completion: ApprovalCompletion;
   try {
     completion = await input.store.completeApproval(
       input.runId,
       input.approvalId,
       effect.status,
-      effect.status === 'succeeded' ? { resource_kind: copy.kind, resource_id: effect.resourceId } : { reason: effect.reason },
+      effect.status === 'succeeded' ? { resource_kind: copy.kind, resource_id: effect.resourceId }
+        : effect.status === 'not_applied' ? { basis: effect.reason } : { reason: effect.reason },
     );
   } catch {
     completion = { status: 'invalid' };
   }
   const verdict = verifiedOutcome(effect, completion, copy.kind);
   await input.store.recordTool({
-    runId: input.runId, callId, taskId: consumed.task_id, tool: consumed.tool, sideEffect: 'consequential', outcome: verdict.outcome,
-    fingerprint: input.fingerprint, error: verdict.outcome === 'succeeded' ? null : effect.status === 'succeeded' ? 'unverified_result' : effect.reason,
+    runId: input.runId, callId, taskId: consumed.task_id, tool: consumed.tool, sideEffect: 'consequential', outcome: verdict.outcome === 'not_applied' ? 'failed' : verdict.outcome,
+    fingerprint: input.fingerprint,
+    error: verdict.outcome === 'succeeded' ? null : verdict.outcome === 'not_applied' ? 'not_applied' : effect.status === 'succeeded' ? 'unverified_result' : effect.reason,
   });
-  input.emit({ type: 'tool_completed', call_id: callId, tool: consumed.tool, outcome: verdict.outcome, label });
+  input.emit({ type: 'tool_completed', call_id: callId, tool: consumed.tool, outcome: verdict.outcome === 'not_applied' ? 'failed' : verdict.outcome, label });
   if (completion.status !== 'invalid' && (verdict.outcome === 'succeeded' || completion.task.status !== 'completed')) publish(completion.task);
   const closed = completion.status !== 'invalid' && closedTaskStatuses.includes(completion.task.status);
   if (verdict.outcome === 'succeeded') {
@@ -418,6 +437,10 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
       : copy.refused);
     outcome.status = 'failed';
     outcome.error = 'internal';
+    return outcome;
+  }
+  if (verdict.outcome === 'not_applied') {
+    say(notApplied);
     return outcome;
   }
   const reconcilable = completion.status === 'invalid' || (completion.outcome === 'uncertain' && reconcilableStatuses.includes(completion.task.status));
@@ -438,11 +461,12 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
   return outcome;
 }
 
-type Verdict = { outcome: 'succeeded'; resourceId: string } | { outcome: 'failed' | 'uncertain' };
+type Verdict = { outcome: 'succeeded'; resourceId: string } | { outcome: 'failed' | 'uncertain' | 'not_applied' };
 
 function verifiedOutcome(effect: EffectOutcome, completion: ApprovalCompletion, kind: string): Verdict {
   if (completion.status !== 'ok' && completion.status !== 'final') return { outcome: 'uncertain' };
   if (completion.outcome === 'failed') return { outcome: effect.status === 'failed' ? 'failed' : 'uncertain' };
+  if (completion.outcome === 'not_applied') return { outcome: effect.status === 'not_applied' ? 'not_applied' : 'uncertain' };
   if (completion.outcome !== 'succeeded') return { outcome: 'uncertain' };
   const resource = completion.result?.resource_id;
   if (typeof resource !== 'string' || completion.result?.resource_kind !== kind) return { outcome: 'uncertain' };

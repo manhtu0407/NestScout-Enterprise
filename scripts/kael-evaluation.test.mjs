@@ -1436,3 +1436,96 @@ test('evaluation preserves historical upstream scope without freezing later code
   assert.equal(originalProbes.length, 72);
   assert.deepEqual(loadFixture('kael-retrieval-probes'), originalProbes);
 });
+
+function concludingHarness(conclusion, options = {}) {
+  const calls = [];
+  const primary = scriptedProvider('anthropic', submitFlow());
+  const h = harness({
+    env: effects, providers: () => [primary],
+    wrapStore: store => ({
+      ...store,
+      concludeEffect: async (runId, id) => {
+        calls.push(id);
+        if (conclusion instanceof Error) throw conclusion;
+        return conclusion;
+      },
+      completeApproval: async (runId, id, outcome, result) => {
+        if (outcome !== 'not_applied') return store.completeApproval(runId, id, outcome, result);
+        const approval = h.db.approvals.get(id);
+        const task = [...h.db.tasks.values()][0];
+        if (options.downgrade) {
+          approval.outcome = 'uncertain';
+          approval.result = { reason: 'unverified_result' };
+          return { status: 'ok', outcome: 'uncertain', result: approval.result, task: { ...task } };
+        }
+        approval.outcome = 'not_applied';
+        approval.result = { reason: 'not_applied' };
+        task.status = 'waiting_for_input';
+        task.version += 1;
+        return { status: 'ok', outcome: 'not_applied', result: approval.result, task: { ...task } };
+      },
+    }),
+  });
+  return { h, calls };
+}
+
+async function lostThenReconcile(h) {
+  const { conversation, approval } = await pendingApproval(h);
+  h.service.fixtures.submitFailure = () => new Response('{}', { status: 503 });
+  const first = await h.decide(users.customer, conversation, approval);
+  return { conversation, approval, first };
+}
+
+test('a first confirmation never asks the database to conclude that nothing was applied', async () => {
+  const { h, calls } = concludingHarness({ status: 'not_applied', basis: 'no_committed_effect' });
+  const { first } = await lostThenReconcile(h);
+  assertNoSuccess(first, 'lost response');
+  assert.deepEqual(calls, [], 'only a reconcile attempt may conclude');
+  assert.equal(reconcileCards(first).length, 1);
+  assert.deepEqual(toolOutcomes(first), ['service_request_submit:uncertain']);
+});
+
+test('a reconcile that the database concludes as not applied reports it plainly and offers no retry', async () => {
+  const { h, calls } = concludingHarness({ status: 'not_applied', basis: 'no_committed_effect' });
+  const { conversation, approval } = await lostThenReconcile(h);
+  const settled = await h.decide(users.customer, conversation, approval);
+  assertNoSuccess(settled, 'not applied');
+  assert.deepEqual(calls, [approval.id]);
+  assert.match(streamedText(settled), /chưa được thực hiện/);
+  assert.equal(reconcileCards(settled).length, 0, 'a concluded operation offers no further reconcile');
+  assert.deepEqual(toolOutcomes(settled), ['service_request_submit:failed']);
+  assert.equal(h.db.approvals.get(approval.id).outcome, 'not_applied');
+  assert.equal(tasksOf(h.db)[0].status, 'waiting_for_input');
+  assert.equal(effectsCount(h.db), 0);
+  const again = await h.decide(users.customer, conversation, approval);
+  assert.match(streamedText(again), /chưa được thực hiện|xử lý trước đó/);
+  assert.equal(effectsCount(h.db), 0, 'repeating the confirmation never executes anything');
+});
+
+test('a conclusion that is busy, unresolved, unsupported, invalid, failing or contradicted stays uncertain', async () => {
+  const cases = {
+    busy: { conclusion: { status: 'busy' } },
+    unresolved: { conclusion: { status: 'unresolved', reason: 'target_still_pending' } },
+    unsupported: { conclusion: { status: 'unsupported' } },
+    invalid: { conclusion: { status: 'invalid' } },
+    'the call throws': { conclusion: new Error('store down') },
+    'the database downgrades the claim': { conclusion: { status: 'not_applied', basis: 'no_committed_effect' }, downgrade: true },
+  };
+  for (const [label, { conclusion, downgrade }] of Object.entries(cases)) {
+    const { h } = concludingHarness(conclusion, { downgrade });
+    const { conversation, approval } = await lostThenReconcile(h);
+    const settled = await h.decide(users.customer, conversation, approval);
+    assertNoSuccess(settled, label);
+    assert.doesNotMatch(streamedText(settled), /chưa được thực hiện/, `${label}: never reported as not applied`);
+    assert.deepEqual(toolOutcomes(settled), ['service_request_submit:uncertain'], label);
+    assert.equal(reconcileCards(settled).length, 1, `${label}: the user can still reconcile`);
+  }
+});
+
+test('a conclusion that finds the operation applied reports it as done through verification only', async () => {
+  const { h } = concludingHarness({ status: 'applied', resource_id: randomUUID() });
+  const { conversation, approval } = await lostThenReconcile(h);
+  const settled = await h.decide(users.customer, conversation, approval);
+  assertNoSuccess(settled, 'unverified applied claim');
+  assert.deepEqual(toolOutcomes(settled), ['service_request_submit:uncertain'], 'a resource the ledger cannot verify is never success');
+});

@@ -28,7 +28,7 @@ export function createRest(config: KaelConfig, accessToken: string, fetcher: Fet
 
 export const kaelServerOperations = [
   'kael_start_run', 'kael_finish_run', 'kael_save_task', 'kael_record_tool',
-  'kael_request_approval', 'kael_consume_approval', 'kael_complete_approval', 'kael_reject_approval',
+  'kael_request_approval', 'kael_consume_approval', 'kael_complete_approval', 'kael_reject_approval', 'kael_conclude_effect',
 ] as const;
 
 export type KaelServerOperation = typeof kaelServerOperations[number] | 'kael_runtime_ready' | 'kael_claim_provider_probe';
@@ -130,8 +130,15 @@ export type ApprovalConsume =
   | { status: 'expired' | 'mismatch' | 'invalid' | 'stale' | 'rejected' | 'unavailable' | 'unconfirmed' | 'unresolved' | 'busy' };
 
 export type ApprovalCompletion =
-  | { status: 'ok' | 'final' | 'conflict'; outcome: 'succeeded' | 'failed' | 'uncertain'; result: Record<string, unknown> | null; task: TaskRecord }
+  | { status: 'ok' | 'final' | 'conflict'; outcome: 'succeeded' | 'failed' | 'uncertain' | 'not_applied'; result: Record<string, unknown> | null; task: TaskRecord }
   | { status: 'invalid' };
+
+export type EffectConclusion =
+  | { status: 'applied'; resource_id: string }
+  | { status: 'not_applied'; basis: string }
+  | { status: 'unresolved'; reason: string }
+  | { status: 'busy' | 'unsupported' | 'invalid' }
+  | { status: 'final'; outcome: string };
 
 export type ApprovalRejection =
   | { status: 'ok'; task: TaskRecord }
@@ -148,7 +155,8 @@ export type KaelStore = {
   recordTool(input: ToolRecord): Promise<void>;
   requestApproval(input: ApprovalRequest): Promise<ApprovalRequestResult>;
   consumeApproval(runId: string, approvalId: string, fingerprint: string, allowedTools: readonly string[], intent: ApprovalIntent): Promise<ApprovalConsume>;
-  completeApproval(runId: string, approvalId: string, outcome: 'succeeded' | 'failed' | 'uncertain', result: Record<string, unknown>): Promise<ApprovalCompletion>;
+  completeApproval(runId: string, approvalId: string, outcome: 'succeeded' | 'failed' | 'uncertain' | 'not_applied', result: Record<string, unknown>): Promise<ApprovalCompletion>;
+  concludeEffect(runId: string, approvalId: string): Promise<EffectConclusion>;
   rejectApproval(runId: string, approvalId: string, fingerprint: string): Promise<ApprovalRejection>;
 };
 
@@ -255,6 +263,9 @@ export function createSupabaseStore(rest: Rest, server: ServerRpc, actorId: stri
     },
     completeApproval(runId, approvalId, outcome, result) {
       return internal<ApprovalCompletion>('kael_complete_approval', { p_run_id: runId, p_approval_id: approvalId, p_outcome: outcome, p_result: result });
+    },
+    concludeEffect(runId, approvalId) {
+      return internal<EffectConclusion>('kael_conclude_effect', { p_run_id: runId, p_approval_id: approvalId });
     },
     rejectApproval(runId, approvalId, fingerprintValue) {
       return internal<ApprovalRejection>('kael_reject_approval', { p_run_id: runId, p_approval_id: approvalId, p_fingerprint: fingerprintValue });
