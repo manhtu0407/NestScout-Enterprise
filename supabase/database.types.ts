@@ -940,7 +940,7 @@ isOneToOne: false
                            },
 "customer_booking_status":
 { Args: Record<PropertyKey, never>; Returns: {
-              "amount_minor": number,"collected_minor": number,"consented_at": string,"currency": string,"deposit_minor": number,"hold_expires_at": string,"hold_id": string,"hold_state": string,"intent_id": string,"intent_status": string,"phase": string,"quote_id": string,"quote_version": number,"refund_requested_minor": number,"refund_succeeded_minor": number,"request_id": string,"updated_at": string
+              "amount_minor": number,"collected_minor": number,"consented_at": string,"currency": string,"deposit_minor": number,"hold_expires_at": string,"hold_id": string,"hold_state": string,"intent_id": string,"intent_status": string,"last_payment_failure_at": string,"payment_failure_count": number,"phase": string,"quote_id": string,"quote_version": number,"refund_requested_minor": number,"refund_succeeded_minor": number,"request_id": string,"updated_at": string
             }[]
                            },
 "customer_pauses":
@@ -1011,6 +1011,9 @@ isOneToOne: false
                            },
 "kael_complete_approval":
 { Args: { "p_actor": string,"p_approval_id": string,"p_outcome": string,"p_result": Json,"p_run_id": string }; Returns: Json
+                           },
+"kael_conclude_effect":
+{ Args: { "p_actor": string,"p_approval_id": string,"p_run_id": string }; Returns: Json
                            },
 "kael_consume_approval":
 { Args: { "p_actor": string,"p_allowed_tools": (string)[],"p_approval_id": string,"p_fingerprint": string,"p_intent"?: string,"p_run_id": string }; Returns: Json

@@ -19,7 +19,7 @@ function status(overrides: Record<string, unknown> = {}) {
   return {
     request_id: 'r1', hold_id: 'h1', hold_state: 'held', quote_version: 1, amount_minor: 600000, currency: 'VND', hold_expires_at: '2026-11-16T12:00:00.000Z',
     intent_id: null, intent_status: null, deposit_minor: null, consented_at: null, collected_minor: 0, refund_requested_minor: 0, refund_succeeded_minor: 0,
-    phase: 'awaiting_deposit_terms', ...overrides,
+    phase: 'awaiting_deposit_terms', payment_failure_count: 0, last_payment_failure_at: null, ...overrides,
   };
 }
 
@@ -41,6 +41,15 @@ test('booking status rows are read through the customer RPC and validated', asyn
   respond([status({ phase: 'paid_in_full' })]);
   await expect(readCustomerBookingStatus('customer-a', signal)).rejects.toThrow('Invalid booking status response');
   respond([status({ collected_minor: -1 })]);
+  await expect(readCustomerBookingStatus('customer-a', signal)).rejects.toThrow('Invalid booking status response');
+  respond([status({ payment_failure_count: -1 })]);
+  await expect(readCustomerBookingStatus('customer-a', signal)).rejects.toThrow('Invalid booking status response');
+  respond([status({ payment_failure_count: 1.5 })]);
+  await expect(readCustomerBookingStatus('customer-a', signal)).rejects.toThrow('Invalid booking status response');
+  respond([status({ last_payment_failure_at: 'not a time' })]);
+  await expect(readCustomerBookingStatus('customer-a', signal)).rejects.toThrow('Invalid booking status response');
+  const withoutCount = Object.fromEntries(Object.entries(status()).filter(([key]) => key !== 'payment_failure_count'));
+  respond([withoutCount]);
   await expect(readCustomerBookingStatus('customer-a', signal)).rejects.toThrow('Invalid booking status response');
 });
 

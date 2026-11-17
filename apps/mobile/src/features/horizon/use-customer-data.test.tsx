@@ -105,6 +105,7 @@ test('an expiring booking phase refreshes Customer status at its hold deadline',
     request_id: 'r1', hold_id: 'hold-1', hold_state: 'held', quote_version: 1, amount_minor: 300000, currency: 'VND',
     hold_expires_at: '2026-11-13T10:02:00.000Z', intent_id: null, intent_status: null, deposit_minor: null, consented_at: null,
     collected_minor: 0, refund_requested_minor: 0, refund_succeeded_minor: 0, phase: 'awaiting_deposit_terms',
+    payment_failure_count: 0, last_payment_failure_at: null,
   };
   jest.mocked(readCustomerBookingStatus)
     .mockResolvedValueOnce([booking] as never)

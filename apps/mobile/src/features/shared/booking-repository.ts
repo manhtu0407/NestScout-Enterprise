@@ -21,6 +21,8 @@ export type CustomerBookingStatus = {
   refund_requested_minor: number;
   refund_succeeded_minor: number;
   phase: BookingPhase;
+  payment_failure_count: number;
+  last_payment_failure_at: string | null;
 };
 
 export type CustomerSettlementStatus = {
@@ -68,7 +70,9 @@ function validBooking(value: unknown): value is CustomerBookingStatus {
     && (item.intent_id === null || text(item.intent_id)) && (item.intent_status === null || text(item.intent_status))
     && (item.deposit_minor === null || money(item.deposit_minor)) && (item.consented_at === null || instant(item.consented_at))
     && money(item.collected_minor) && money(item.refund_requested_minor) && money(item.refund_succeeded_minor)
-    && typeof item.phase === 'string' && phases.includes(item.phase);
+    && typeof item.phase === 'string' && phases.includes(item.phase)
+    && Number.isSafeInteger(item.payment_failure_count) && (item.payment_failure_count as number) >= 0
+    && (item.last_payment_failure_at === null || instant(item.last_payment_failure_at));
 }
 
 function validSettlement(value: unknown): value is CustomerSettlementStatus {

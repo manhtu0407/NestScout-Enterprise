@@ -8,7 +8,8 @@ function booking(overrides: Partial<CustomerBookingStatus> = {}): CustomerBookin
   return {
     request_id: 'r1', hold_id: 'h1', hold_state: 'held', quote_version: 1, amount_minor: 600000, currency: 'VND',
     hold_expires_at: '2026-11-16T12:00:00.000Z', intent_id: null, intent_status: null, deposit_minor: null, consented_at: null,
-    collected_minor: 0, refund_requested_minor: 0, refund_succeeded_minor: 0, phase: 'awaiting_deposit_terms', ...overrides,
+    collected_minor: 0, refund_requested_minor: 0, refund_succeeded_minor: 0, phase: 'awaiting_deposit_terms',
+    payment_failure_count: 0, last_payment_failure_at: null, ...overrides,
   };
 }
 
@@ -18,6 +19,30 @@ test('a hold with no deposit terms offers the terms and claims neither payment n
   expect(view.body).toMatch(/Chưa có khoản cọc nào/);
   expect(view.title).not.toBe('Lịch hẹn đã được xác nhận');
   expect(view.holdExpiresAt).toBe('2026-11-16T12:00:00.000Z');
+});
+
+test('a recorded failed payment is shown as failed, never as paid, confirmed or pending forever', () => {
+  const one = toBookingView(booking({ phase: 'awaiting_payment', intent_id: 'i1', payment_failure_count: 1, last_payment_failure_at: '2026-11-16T09:30:00.000Z' }), now);
+  expect(one.title).toBe('Thanh toán cọc chưa thành công');
+  expect(one.body).toMatch(/một lần thanh toán chưa thành công/);
+  expect(one.body).toMatch(/Khoản cọc vẫn chưa được thu/);
+  expect(one.body).toMatch(/lịch hẹn chưa được xác nhận/);
+  expect(one.body).not.toMatch(/đã thanh toán|đã xác nhận lịch/i);
+  expect(one.action).toBeNull();
+  expect(one.collectedMinor).toBe(0);
+  const several = toBookingView(booking({ phase: 'awaiting_payment', intent_id: 'i1', payment_failure_count: 3 }), now);
+  expect(several.body).toMatch(/3 lần thanh toán chưa thành công/);
+});
+
+test('failure copy appears only while the deposit is still awaiting payment and never replaces other states', () => {
+  const pending = toBookingView(booking({ phase: 'awaiting_payment', intent_id: 'i1' }), now);
+  expect(pending.title).toBe('Chờ khoản cọc được xác minh');
+  expect(pending.body).not.toMatch(/chưa thành công/);
+  for (const phase of ['confirmed', 'confirming', 'payment_unconfirmed', 'hold_expired', 'hold_released', 'unwound', 'awaiting_consent', 'awaiting_deposit_terms'] as const) {
+    const view = toBookingView(booking({ phase, intent_id: 'i1', payment_failure_count: 2 }), now);
+    expect(view.title).not.toBe('Thanh toán cọc chưa thành công');
+    expect(view.body).not.toMatch(/chưa thành công/);
+  }
 });
 
 test('consent is offered only while the hold is live', () => {

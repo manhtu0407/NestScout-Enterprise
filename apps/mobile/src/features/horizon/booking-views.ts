@@ -45,6 +45,9 @@ const copy: Record<BookingPhase, { title: string; body: string; action: BookingA
   unwound: { title: 'Lịch hẹn đã được hoàn tác', body: 'Lịch hẹn không còn hiệu lực.', action: null },
 };
 
+const failedAttempt = 'Hệ thống đã ghi nhận một lần thanh toán chưa thành công. Khoản cọc vẫn chưa được thu và lịch hẹn chưa được xác nhận.';
+const failedAttempts = (count: number) => `Hệ thống đã ghi nhận ${count} lần thanh toán chưa thành công. Khoản cọc vẫn chưa được thu và lịch hẹn chưa được xác nhận.`;
+
 const ended: ReadonlySet<BookingPhase> = new Set(['hold_expired', 'hold_released', 'unwound']);
 const open: ReadonlySet<BookingPhase> = new Set(['awaiting_deposit_terms', 'awaiting_consent', 'awaiting_payment']);
 
@@ -60,12 +63,15 @@ export function toBookingView(status: CustomerBookingStatus, now: Date): Booking
   const base = copy[status.phase];
   const live = open.has(status.phase) && Date.parse(status.hold_expires_at) > now.getTime();
   const refund = ended.has(status.phase) ? refundSummary(status.refund_requested_minor, status.refund_succeeded_minor, status.collected_minor) : null;
+  const failure = status.phase === 'awaiting_payment' && status.payment_failure_count > 0
+    ? (status.payment_failure_count === 1 ? failedAttempt : failedAttempts(status.payment_failure_count))
+    : null;
   return {
     phase: status.phase,
     holdId: status.hold_id,
     intentId: status.intent_id,
-    title: base.title,
-    body: refund ? `${base.body} ${refund}` : base.body,
+    title: failure ? 'Thanh toán cọc chưa thành công' : base.title,
+    body: refund ? `${base.body} ${refund}` : failure ? `${failure} ${base.body}` : base.body,
     action: live ? base.action : null,
     agreedAmountMinor: status.amount_minor,
     depositMinor: status.deposit_minor,
