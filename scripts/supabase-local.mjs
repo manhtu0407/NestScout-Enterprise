@@ -286,7 +286,7 @@ const lockActions = new Set(['start', 'status', 'reset', 'test', 'types', 'check
   'prepare', 'reauthorize', 'edge', 'preview', 'close', 'arm', 'validate', 'seed', 'benchmark']);
 
 export function lockCommandLabel(script, args) {
-  const name = path.basename(String(script ?? ''));
+  const name = path.win32.basename(String(script ?? ''));
   const [action] = args;
   return [/^[A-Za-z0-9._-]{1,64}$/u.test(name) ? name : 'node', lockActions.has(action) ? action : null].filter(Boolean).join(' ');
 }
