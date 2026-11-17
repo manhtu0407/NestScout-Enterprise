@@ -327,8 +327,8 @@ literal, and that name must resolve to IPv4 only (`--add-host`), since the proxy
 listens there.
 
 That container route crosses the Docker Desktop host gateway and is the only place the
-suite has been seen to fail with a network signature. In 6 full runs on Docker Desktop
-for Windows, 3 passed 20 of 20 and 3 failed with one or two tests stopped by a single
+suite has been seen to fail with a network signature. In 8 full runs on Docker Desktop
+for Windows, 3 passed 20 of 20 and 5 failed with one or two tests stopped by a single
 new connection to the gateway that did not complete. The failure is logged as
 `transport: Connect("...:<port>: connection timed out")` or `Network is unreachable`
 after about 30 seconds, which matches the per-address connect limit of the pinned
