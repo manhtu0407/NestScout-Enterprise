@@ -62,7 +62,7 @@ test('a Kael question appears after the last reply and its answer is sent back',
   const question = { id: '77777777-7777-4777-8777-777777777777', prompt: 'Thợ nên đến khi nào?', options: ['Sáng mai', 'Chiều mai'], date: false };
   await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[{ id: 'a1', role: 'assistant', text: 'Bạn chọn giúp Kael nhé.', runId: 'r1' }]} question={question} onAnswer={onAnswer} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
   expect(screen.getByText('Thợ nên đến khi nào?')).toBeTruthy();
-  expect(screen.queryByText('Coming Soon')).toBeNull();
+  expect(screen.queryByText('Sắp ra mắt')).toBeNull();
   await fireEvent.press(screen.getByText('Chiều mai'));
   await fireEvent.press(screen.getByText('Trả lời'));
   expect(onAnswer).toHaveBeenCalledWith('Chiều mai');

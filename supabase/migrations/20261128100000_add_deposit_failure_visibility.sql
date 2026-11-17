@@ -61,7 +61,9 @@ begin
     select 'deposit_payment_failed', e.id, e.intent_id, e.amount_minor, e.disposition, e.received_at
       from nestscout_private.payment_evidence e
       join public.service_deposit_intents i on i.id = e.intent_id
+      join public.service_booking_holds h on h.id = i.hold_id
       where e.disposition = 'failure_recorded' and e.kind = 'payment_failed' and e.purpose = 'deposit' and i.confirmed_at is null
+        and i.status = 'awaiting_payment' and h.state = 'held' and h.expires_at > clock_timestamp()
     union all
     select 'refund_' || r.status, r.id, r.intent_id, r.amount_minor, r.status, r.created_at
       from nestscout_private.service_refunds r where r.status in ('requested', 'approved', 'processing', 'unknown', 'failed')

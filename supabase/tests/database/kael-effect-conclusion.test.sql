@@ -249,5 +249,37 @@ select throws_ok($$select public.request_job_change('50000000-0000-4000-8000-000
   '22023', 'invalid change request', 'Q11: a reschedule without a time is still refused');
 reset role;
 
+select set_config('test.cf', public.tst_ctx('00000000-0000-4000-8000-0000000000a1', 'client', 7)::text, true);
+select set_config('test.af', public.tst_propose('00000000-0000-4000-8000-0000000000a1', current_setting('test.cf')::jsonb, 'job_change_request',
+  jsonb_build_object('job_id', '50000000-0000-4000-8000-000000000006', 'job_version', 1, 'kind', 'cancel', 'proposed_for', '', 'reason', 'Đổi ý'), 'f')::text, true);
+select set_config('test.rf1', public.tst_next_run('00000000-0000-4000-8000-0000000000a1', current_setting('test.cf')::jsonb, 7)::text, true);
+select is(public.kael_consume_approval('00000000-0000-4000-8000-0000000000a1', current_setting('test.rf1')::uuid,
+  (current_setting('test.af')::jsonb ->> 'approval_id')::uuid, repeat('f', 64), array['job_change_request']) ->> 'status', 'ok', 'F: the approval is consumed');
+insert into public.service_job_releases (job_id, request_id, quote_id, invitation_id, worker_id, stage, job_version, released_by, released_by_role, reason, change_requests, operation_key)
+values ('50000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000006', '30000000-0000-4000-8000-000000000006', '40000000-0000-4000-8000-000000000006',
+  '00000000-0000-4000-8000-0000000000b2', 'assigned', 1, '00000000-0000-4000-8000-0000000000b2', 'worker', 'agreed_cancellation',
+  jsonb_build_array(jsonb_build_object('id', '77000000-0000-4000-8000-000000000001', 'job_id', '50000000-0000-4000-8000-000000000006', 'kind', 'cancel', 'status', 'agreed',
+    'requested_by', '00000000-0000-4000-8000-0000000000a1', 'operation_key', current_setting('test.af')::jsonb ->> 'approval_id')),
+  '78000000-0000-4000-8000-000000000001');
+select is(public.kael_conclude_effect('00000000-0000-4000-8000-0000000000a1', current_setting('test.rf1')::uuid,
+  (current_setting('test.af')::jsonb ->> 'approval_id')::uuid) ->> 'status', 'applied', 'F: a change request archived with its job is found as committed');
+select is(public.kael_complete_approval('00000000-0000-4000-8000-0000000000a1', current_setting('test.rf1')::uuid,
+  (current_setting('test.af')::jsonb ->> 'approval_id')::uuid, 'succeeded', jsonb_build_object('resource_id', '77000000-0000-4000-8000-000000000001')) ->> 'outcome', 'succeeded',
+  'F: the archived effect is recorded as success and not downgraded to uncertain');
+select is((select count(*)::int from nestscout_private.kael_operation_fences where approval_id = (current_setting('test.af')::jsonb ->> 'approval_id')::uuid), 0, 'F: a committed effect is never fenced');
+
+select public.kael_finish_run('00000000-0000-4000-8000-0000000000a1', current_setting('test.ra2')::uuid, 'completed', 'Xong', true, null, null, 0, 0, 0, null);
+update public.kael_runs set status = 'completed', finished_at = coalesce(finished_at, now()) where owner_id = '00000000-0000-4000-8000-0000000000a1' and status = 'running' and conversation_id = (select t.conversation_id from nestscout_private.kael_operation_fences f join nestscout_private.kael_approvals a on a.id = f.approval_id join public.kael_tasks t on t.id = a.task_id limit 1);
+select set_config('test.fenced', (select t.conversation_id::text from nestscout_private.kael_operation_fences f
+  join nestscout_private.kael_approvals a on a.id = f.approval_id join public.kael_tasks t on t.id = a.task_id limit 1), true);
+set local role authenticated;
+select public.tst_as('00000000-0000-4000-8000-0000000000a1');
+select is(public.kael_delete_conversation(current_setting('test.fenced')::uuid) ->> 'deleted', 'true',
+  'G: deleting the session of a fenced operation is allowed');
+reset role;
+select public.tst_svc();
+select is((select count(*)::int from nestscout_private.kael_operation_fences), 1, 'G: the fence outlives the deleted approval');
+select is((select count(*)::int from nestscout_private.kael_approvals a where a.id = (select approval_id from nestscout_private.kael_operation_fences limit 1)), 0, 'G: the approval is gone while the fence remains');
+
 select * from finish();
 rollback;

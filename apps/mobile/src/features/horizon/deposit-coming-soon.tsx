@@ -5,11 +5,11 @@ export type DepositAudience = 'customer' | 'worker';
 export const depositComingSoon: Readonly<Record<DepositAudience, { title: string; hint: string }>> = {
   customer: {
     title: 'Đặt cọc bằng mã QR',
-    hint: 'Tính năng này sắp ra mắt. Hiện chưa có khoản cọc nào được yêu cầu và không có mã QR để chuyển tiền; thợ đã nhận việc không phụ thuộc vào khoản cọc.',
+    hint: 'Tính năng này sắp ra mắt. Hiện chưa hỗ trợ đặt cọc bằng mã QR, nên không có mã nào để chuyển tiền.',
   },
   worker: {
     title: 'Đặt cọc bằng mã QR',
-    hint: 'Tính năng này sắp ra mắt. Hiện khách chưa phải đặt cọc, nên không có khoản cọc nào để chờ xác minh.',
+    hint: 'Tính năng này sắp ra mắt. Hiện chưa hỗ trợ đặt cọc bằng mã QR.',
   },
 };
 

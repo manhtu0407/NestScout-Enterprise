@@ -6,7 +6,7 @@ create table nestscout_private.kael_operation_fences (
   owner_id uuid not null references auth.users (id),
   operation_key uuid not null,
   tool text not null check (tool in ('job_change_request', 'service_aftercare_open')),
-  approval_id uuid not null unique references nestscout_private.kael_approvals (id),
+  approval_id uuid not null unique,
   basis text not null check (basis = 'no_committed_effect'),
   concluded_at timestamptz not null default clock_timestamp(),
   primary key (owner_id, operation_key),
@@ -179,9 +179,6 @@ begin
   end if;
   if v_approval.outcome in ('succeeded', 'failed', 'not_applied') then
     return jsonb_build_object('status', 'final', 'outcome', v_approval.outcome);
-  end if;
-  if nestscout_private.kael_effect_in_flight(v_approval.effect_run_id, v_run.id) then
-    return jsonb_build_object('status', 'busy');
   end if;
   if v_approval.tool in ('job_change_request', 'service_aftercare_open') then
     perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('kael-operation:' || v_actor::text || ':' || v_approval.id::text, 0));
@@ -422,5 +419,97 @@ begin
   insert into public.kael_task_events (task_id, owner_id, run_id, event, from_status, to_status, version)
     values (v_task.id, v_actor, v_run.id, 'effect_' || v_outcome, v_from, v_task.status, v_task.version);
   return jsonb_build_object('status', 'ok', 'outcome', v_outcome, 'result', v_result, 'task', nestscout_private.kael_task_json(v_task));
+end;
+$$;
+
+create or replace function nestscout_private.kael_effect_observed(p_actor uuid, p_approval nestscout_private.kael_approvals, p_resource uuid)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_args jsonb := p_approval.args;
+begin
+  if p_resource is null then
+    return null;
+  end if;
+  if p_approval.tool = 'service_request_submit' then
+    return case when exists (select 1 from public.service_requests r
+      where r.id = p_resource and r.owner_id = p_actor and r.submission_key = p_approval.id) then 'service_request' end;
+  elsif p_approval.tool = 'service_quote_decision' then
+    return case when exists (select 1 from public.service_quotes q
+      where q.id = p_resource and q.id = nestscout_private.kael_json_uuid(v_args -> 'quote_id')
+        and ((v_args ->> 'decision' = 'accepted' and q.accepted_by = p_actor) or (v_args ->> 'decision' = 'rejected' and q.rejected_by = p_actor)))
+      then 'service_quote' end;
+  elsif p_approval.tool = 'worker_offer_decision' then
+    if v_args ->> 'decision' = 'accept' then
+      return case when p_resource = nestscout_private.kael_json_uuid(v_args -> 'invitation_id')
+        and (exists (select 1 from public.service_jobs j
+            where j.invitation_id = p_resource and j.worker_id = p_actor)
+          or exists (select 1 from public.service_booking_holds h
+            where h.invitation_id = p_resource and h.worker_id = p_actor
+              and h.hold_key = p_approval.id and h.state = 'held' and h.expires_at > clock_timestamp()))
+        then 'service_invitation' end;
+    end if;
+    return case when exists (select 1 from public.service_invitations i
+      where i.id = p_resource and i.id = nestscout_private.kael_json_uuid(v_args -> 'invitation_id') and i.worker_id = p_actor and i.state = 'declined')
+      then 'service_invitation' end;
+  elsif p_approval.tool = 'worker_job_advance' then
+    return case when exists (select 1 from public.service_job_events e
+      where e.job_id = p_resource and e.job_id = nestscout_private.kael_json_uuid(v_args -> 'job_id') and e.actor_id = p_actor
+        and e.version = nestscout_private.kael_json_int(v_args -> 'version') + 1 and e.event = v_args ->> 'next')
+      then 'service_job' end;
+  elsif p_approval.tool = 'work_submission_decision' then
+    return case when exists (select 1 from public.service_submissions s
+      where s.id = p_resource and s.id = nestscout_private.kael_json_uuid(v_args -> 'submission_id')
+        and s.decided_by = p_actor and s.decision = v_args ->> 'decision')
+      then 'service_submission' end;
+  elsif p_approval.tool = 'service_request_redispatch' then
+    return case when exists (select 1 from public.service_dispatch_rounds d
+      join public.service_requests r on r.id = d.request_id
+      where r.id = p_resource and r.owner_id = p_actor and r.id = nestscout_private.kael_json_uuid(v_args -> 'request_id')
+        and d.round = nestscout_private.kael_json_int(v_args -> 'rounds') + 1 and d.outcome = 'invited')
+      then 'dispatch_round' end;
+  elsif p_approval.tool = 'service_request_cancel' then
+    return case when exists (select 1 from public.service_requests r
+      where r.id = p_resource and r.id = nestscout_private.kael_json_uuid(v_args -> 'request_id')
+        and r.owner_id = p_actor and r.cancelled_by = p_actor)
+      then 'service_request' end;
+  elsif p_approval.tool = 'job_change_request' then
+    return case when exists (select 1 from public.job_change_requests c
+      where c.id = p_resource and c.job_id = nestscout_private.kael_json_uuid(v_args -> 'job_id') and c.requested_by = p_actor
+        and c.kind = v_args ->> 'kind' and c.created_at >= p_approval.decided_at)
+      or exists (select 1 from public.service_job_releases r
+        cross join lateral jsonb_array_elements(r.change_requests) e(value)
+        where r.job_id = nestscout_private.kael_json_uuid(v_args -> 'job_id') and e.value ->> 'id' = p_resource::text
+          and e.value ->> 'operation_key' = p_approval.id::text and e.value ->> 'requested_by' = p_actor::text)
+      then 'job_change_request' end;
+  elsif p_approval.tool = 'job_change_decision' then
+    return case when exists (select 1 from public.job_change_requests c
+      where c.id = p_resource and c.id = nestscout_private.kael_json_uuid(v_args -> 'change_id')
+        and ((v_args ->> 'decision' <> 'withdrawn' and c.status = v_args ->> 'decision' and c.decided_by = p_actor)
+          or (v_args ->> 'decision' = 'withdrawn' and c.status = 'withdrawn' and c.requested_by = p_actor)))
+        or (v_args ->> 'decision' = 'agreed' and p_resource = nestscout_private.kael_json_uuid(v_args -> 'change_id') and exists (select 1 from public.service_job_releases r
+          where r.reason = 'agreed_cancellation' and r.change_requests @> jsonb_build_array(jsonb_build_object('id', p_resource::text, 'status', 'agreed', 'decided_by', p_actor::text))))
+      then 'job_change_request' end;
+  elsif p_approval.tool = 'scope_change_decision' then
+    return case when exists (select 1 from public.service_scope_changes s
+      where s.id = p_resource and s.id = nestscout_private.kael_json_uuid(v_args -> 'proposal_id')
+        and s.decided_by = p_actor and s.decision = v_args ->> 'decision')
+      then 'service_scope_change' end;
+  elsif p_approval.tool = 'service_dispute_open' then
+    return case when exists (select 1 from public.service_cases c
+      where c.id = p_resource and c.kind = 'dispute' and c.opened_by = p_actor
+        and c.submission_id = nestscout_private.kael_json_uuid(v_args -> 'submission_id'))
+      then 'service_case' end;
+  elsif p_approval.tool = 'service_aftercare_open' then
+    return case when exists (select 1 from public.service_cases c
+      where c.id = p_resource and c.kind = 'aftercare' and c.opened_by = p_actor and c.operation_key = p_approval.id
+        and c.job_id = nestscout_private.kael_json_uuid(v_args -> 'job_id'))
+      then 'service_case' end;
+  end if;
+  return null;
 end;
 $$;

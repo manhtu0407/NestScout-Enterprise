@@ -787,7 +787,7 @@ never land. The decision tools (`job_change_decision`, `scope_change_decision`,
 `service_dispute_open`) conclude from the monotonic state of their target: a pending
 target stays uncertain and is retried, a target resolved by someone else proves the
 approval did not apply, and a target that shows the user's own decision is success.
-A run still executing the approval gets `busy`; an unreadable target, an unsupported
+An unreadable target, an unsupported
 tool or any answer the database cannot prove stays uncertain, and missing evidence is
 never read as non-execution. `not_applied` is terminal and durable, is shown as
 "nothing changed", frees the account for a new confirmation and cannot be asserted

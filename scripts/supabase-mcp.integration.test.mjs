@@ -37,7 +37,8 @@ function execFileSync(command, args, options = {}) {
   const database = command === 'docker' && Array.isArray(args) && args[0] === 'exec' && args.includes('psql');
   if (!database) return execFileSyncUnbounded(command, args, options);
   try {
-    return execFileSyncUnbounded(command, args, { timeout: databaseCallLimitMs, killSignal: 'SIGKILL', ...options });
+    const bounded = ['exec', '-e', `PGOPTIONS=-c statement_timeout=${databaseCallLimitMs - 5000} -c lock_timeout=${databaseCallLimitMs - 10000}`, ...args.slice(1)];
+    return execFileSyncUnbounded(command, bounded, { timeout: databaseCallLimitMs, killSignal: 'SIGKILL', ...options });
   } catch (error) {
     if (error?.code === 'ETIMEDOUT') {
       throw new Error(`A database statement exceeded ${databaseCallLimitMs} ms. Database activity: ${databaseStallReport()}`, { cause: error });
@@ -2890,6 +2891,39 @@ test('Kael concludes an effect that never reached the database once, fences late
       assert.equal(outcomes.filter(value => /Đã gửi đề nghị tới bên kia/.test(value)).length, 1, 'exactly one retry reports the done effect');
       assert.equal(one(`select count(*) from nestscout_private.kael_operation_fences where operation_key='${racing.approval.id}';`), '0', 'a committed operation is never fenced');
       assert.equal(one(`select outcome from nestscout_private.kael_approvals where id='${racing.approval.id}';`), 'succeeded');
+
+      const session = sql => new Promise((resolve, reject) => {
+        const child = spawn('docker', ['exec', '-i', containers[0], 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-At']);
+        let errors = '';
+        child.stderr.on('data', chunk => { errors += chunk; });
+        child.on('error', reject);
+        child.on('close', code => resolve({ code, errors }));
+        child.stdin.end(sql);
+      });
+      for (const writeFirst of [true, false]) {
+        const contested = fixtureJob(customer, worker);
+        const contest = await propose(customer, contested.job, 1, 'cancel', writeFirst ? 'Viết trước' : 'Kiểm tra trước');
+        await approve(customer, contest.approval, contest.conversation, 'approve', dropsRpc('request_job_change'));
+        const holder = session(`begin; select pg_advisory_xact_lock(hashtextextended('kael-operation:${customer.id}:${contest.approval.id}', 0)); select pg_sleep(4); commit;`);
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        const write = () => session(`begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${customer.id}","role":"authenticated"}', true);
+          select public.request_job_change('${contested.job}', 'cancel', null, '${writeFirst ? 'Viết trước' : 'Kiểm tra trước'}', 1, '${contest.approval.id}'); commit;`);
+        const reconcile = () => approve(customer, contest.approval, contest.conversation, 'reconcile');
+        const started = [];
+        started.push(writeFirst ? write() : reconcile());
+        await new Promise(resolve => setTimeout(resolve, 500));
+        started.push(writeFirst ? reconcile() : write());
+        await holder;
+        const finished = await Promise.all(started);
+        const written = finished.find(value => value && typeof value.code === 'number');
+        const rows = Number(one(`select count(*) from public.job_change_requests where job_id='${contested.job}';`));
+        const fences = Number(one(`select count(*) from nestscout_private.kael_operation_fences where operation_key='${contest.approval.id}';`));
+        const outcome = one(`select outcome from nestscout_private.kael_approvals where id='${contest.approval.id}';`);
+        assert.equal(rows + fences, 1, 'an operation either committed or was fenced, never both and never neither');
+        assert.equal(written.code === 0, rows === 1, 'the late write succeeds only when no fence was written');
+        assert.equal(outcome, rows === 1 ? 'succeeded' : 'not_applied', 'the recorded outcome matches what the database holds');
+        if (rows === 0) assert.match(written.errors, /operation concluded/);
+      }
     } finally {
       assert.equal(runtime.verify().id, stack.id);
       const ids = accounts.map(user => `'${user.id}'`).join(',') || 'null';

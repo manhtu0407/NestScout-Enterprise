@@ -146,5 +146,19 @@ select is((select payment_failure_count from public.customer_booking_status() wh
 select is((select phase from public.customer_booking_status() where request_id = '97100000-0000-4000-8000-000000000001'), 'confirmed', 'Only verified payment confirms the booking');
 reset role;
 
+select public.tst_service();
+select set_config('test.ref2', (select reference::text from public.service_deposit_intents where hold_id = current_setting('test.hold2')::uuid), true);
+select is((public.tst_pay('f9', 'payment_failed', current_setting('test.ref2')::uuid, 20000) ->> 'disposition'), 'failure_recorded', 'A failure on a second live hold is recorded');
+set local role authenticated;
+select public.tst_as('97000000-0000-4000-8000-000000000005');
+select is((select count(*)::integer from public.operator_finance_exceptions() where kind = 'deposit_payment_failed'), 1, 'The live hold failure is in the exception queue');
+reset role;
+select public.tst_service();
+update public.service_booking_holds set state = 'expired', resolved_at = clock_timestamp() where id = current_setting('test.hold2')::uuid;
+set local role authenticated;
+select public.tst_as('97000000-0000-4000-8000-000000000005');
+select is((select count(*)::integer from public.operator_finance_exceptions() where kind = 'deposit_payment_failed'), 0, 'A failure on a hold that is no longer live leaves the exception queue');
+reset role;
+
 select * from finish();
 rollback;

@@ -34,6 +34,14 @@ test('a recorded failed payment is shown as failed, never as paid, confirmed or 
   expect(several.body).toMatch(/3 lần thanh toán chưa thành công/);
 });
 
+test('a failed attempt after a partial payment never claims that nothing was collected', () => {
+  const view = toBookingView(booking({ phase: 'awaiting_payment', intent_id: 'i1', collected_minor: 100000, payment_failure_count: 1 }), now);
+  expect(view.title).toBe('Thanh toán cọc chưa thành công');
+  expect(view.body).toMatch(/Khoản đã thu được xác minh riêng/);
+  expect(view.body).not.toMatch(/vẫn chưa được thu/);
+  expect(view.collectedMinor).toBe(100000);
+});
+
 test('failure copy appears only while the deposit is still awaiting payment and never replaces other states', () => {
   const pending = toBookingView(booking({ phase: 'awaiting_payment', intent_id: 'i1' }), now);
   expect(pending.title).toBe('Chờ khoản cọc được xác minh');

@@ -2,13 +2,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 
 import { MessageActions } from './message-actions';
 
-test('only connected actions are shown and nothing is labelled Coming Soon', async () => {
+test('only connected actions are shown and nothing is labelled Sắp ra mắt', async () => {
   await render(<MessageActions text="Xin chào" onCopy={jest.fn()} />);
   expect(screen.getByLabelText('Sao chép')).toBeTruthy();
   expect(screen.queryByLabelText('Tạo lại câu trả lời')).toBeNull();
   expect(screen.queryByLabelText('Câu trả lời tốt')).toBeNull();
   expect(screen.queryByLabelText('Đọc to')).toBeNull();
-  expect(screen.queryByText('Coming Soon')).toBeNull();
+  expect(screen.queryByText('Sắp ra mắt')).toBeNull();
 });
 
 test('a negative rating saves the chosen reason and a failed save is reported and reverted', async () => {
