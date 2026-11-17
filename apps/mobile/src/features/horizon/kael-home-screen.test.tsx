@@ -150,12 +150,26 @@ function scrollTo(offset: number, content: number, viewport: number) {
   return fireEvent(screen.getByTestId('kael-conversation'), 'scroll', { nativeEvent: { contentOffset: { x: 0, y: offset }, contentSize: { width: 390, height: content }, layoutMeasurement: { width: 390, height: viewport } } });
 }
 
-function resize(viewport: number) {
+function flushFrame() {
+  return act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
+}
+
+function resizeNow(viewport: number) {
   return fireEvent(screen.getByTestId('kael-conversation'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: viewport } } });
 }
 
-function grow(content: number) {
+function growNow(content: number) {
   return fireEvent(screen.getByTestId('kael-conversation'), 'contentSizeChange', 390, content);
+}
+
+async function resize(viewport: number) {
+  await resizeNow(viewport);
+  await flushFrame();
+}
+
+async function grow(content: number) {
+  await growNow(content);
+  await flushFrame();
 }
 
 async function openAtBottom() {
@@ -233,6 +247,7 @@ test('viewport changes while the keyboard moves are held back and applied once w
   await resize(300);
   expect(scrollToEnd).not.toHaveBeenCalled();
   await act(async () => { keyboardEvent('keyboardDidShow'); });
+  await flushFrame();
   expect(scrollToEnd).toHaveBeenCalledTimes(1);
   expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
 });
@@ -249,4 +264,33 @@ test('a reader is left in place when the keyboard opens and closes', async () =>
   await resize(600);
   await act(async () => { keyboardEvent('keyboardDidHide'); });
   expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+test('a burst of streamed chunks inside one frame becomes a single scroll command', async () => {
+  const scrollToEnd = await openAtBottom();
+  await act(async () => { for (let step = 1; step <= 10; step++) fireEvent(screen.getByTestId('kael-conversation'), 'contentSizeChange', 390, 2000 + step * 20); });
+  await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+});
+
+test('touching the list cancels a scroll that was queued for the next frame', async () => {
+  const scrollToEnd = await openAtBottom();
+  await act(async () => {
+    fireEvent(screen.getByTestId('kael-conversation'), 'contentSizeChange', 390, 2100);
+    fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  });
+  await flushFrame();
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+test('a keyboard transition whose end event never arrives is settled by the watchdog', async () => {
+  captureKeyboard();
+  const scrollToEnd = await openAtBottom();
+  await act(async () => { keyboardEvent('keyboardWillShow'); });
+  await resize(300);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, horizonLayout.kaelCompanion.keyboardSettleTimeout + 100)); });
+  await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
 });
