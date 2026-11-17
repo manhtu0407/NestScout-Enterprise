@@ -327,3 +327,36 @@ test('streaming that starts right after a send waits for the animated scroll ins
   expect(scrollToEnd).toHaveBeenCalledTimes(2);
   expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
 });
+
+test('switching to a session of exactly the same height still scrolls it to the end', async () => {
+  const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+  const screenFor = (key: number) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={history} composerError={null} onClearComposerError={jest.fn()} conversationKey={key}/></SafeAreaProvider>;
+  const view = await render(screenFor(0));
+  await measureLayout(800, 130);
+  await grow(2000);
+  await resize(600);
+  await scrollTo(300, 2000, 600);
+  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  scrollToEnd.mockClear();
+  await view.rerender(screenFor(1));
+  await flushFrame();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+});
+
+test('switching to a session of a different height scrolls again once it is measured', async () => {
+  const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+  const screenFor = (key: number) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={history} composerError={null} onClearComposerError={jest.fn()} conversationKey={key}/></SafeAreaProvider>;
+  const view = await render(screenFor(0));
+  await measureLayout(800, 130);
+  await grow(2000);
+  await resize(600);
+  await scrollTo(300, 2000, 600);
+  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
+  await view.rerender(screenFor(1));
+  await flushFrame();
+  scrollToEnd.mockClear();
+  await grow(900);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+});

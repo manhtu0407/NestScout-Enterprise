@@ -4,7 +4,7 @@ import type { AnchorState } from './kael-scroll-anchor';
 const threshold = 48;
 
 function atEnd(): AnchorState {
-  const grown = contentChanged(sessionRestored(initialAnchor()), 2000, threshold, false).state;
+  const grown = contentChanged(sessionRestored(initialAnchor()).state, 2000, threshold, false).state;
   const sized = viewportChanged(grown, 600, threshold).state;
   return scrolled(sized, { offset: 1400, content: 2000, viewport: 600 }, threshold);
 }
@@ -14,13 +14,13 @@ function reading(): AnchorState {
 }
 
 test('opening a session scrolls to the end once and without animation', () => {
-  const first = contentChanged(sessionRestored(initialAnchor()), 2000, threshold, false);
+  const first = contentChanged(sessionRestored(initialAnchor()).state, 2000, threshold, false);
   expect(first.command).toEqual({ animated: false });
   expect(first.state.mode).toBe('bottom_follow');
 });
 
 test('the same measured size never issues a second scroll command', () => {
-  const first = contentChanged(sessionRestored(initialAnchor()), 2000, threshold, false);
+  const first = contentChanged(sessionRestored(initialAnchor()).state, 2000, threshold, false);
   expect(contentChanged(first.state, 2000, threshold, false).command).toBeNull();
 });
 
@@ -92,7 +92,7 @@ test('settling a keyboard that never started changes nothing', () => {
 });
 
 test('switching session while reading old messages opens the new session at its end', () => {
-  const restored = sessionRestored(reading());
+  const restored = sessionRestored(reading()).state;
   expect(contentChanged(restored, 900, threshold, false).command).toEqual({ animated: false });
 });
 
@@ -103,4 +103,37 @@ test('a sticky sending state survives a keyboard transition without a reader bei
 
 test('a reader away from the end resumes as a reader after the keyboard', () => {
   expect(keyboardStarted(reading(), threshold).resume).toBe('user_reading');
+});
+
+test('opening a session with the same height as the previous one still scrolls to its end', () => {
+  const restored = sessionRestored(reading());
+  expect(restored.command).toEqual({ animated: false });
+  expect(restored.state.mode).toBe('bottom_follow');
+  expect(contentChanged(restored.state, 2000, threshold, false).command).toBeNull();
+});
+
+test('restoring before anything was measured waits for the first size', () => {
+  expect(sessionRestored(initialAnchor()).command).toBeNull();
+});
+
+test('a stale scroll event with an older content size cannot overwrite the measured size', () => {
+  const grown = contentChanged(atEnd(), 2400, threshold, false).state;
+  const stale = scrolled(grown, { offset: 1400, content: 2000, viewport: 600 }, threshold);
+  expect(stale).toEqual(grown);
+  expect(contentChanged(stale, 2400, threshold, false).command).toBeNull();
+});
+
+test('a real shrink followed by a native scroll event at the new size keeps the state consistent', () => {
+  const shrunk = contentChanged(atEnd(), 1500, threshold, false).state;
+  const after = scrolled(shrunk, { offset: 900, content: 1500, viewport: 600 }, threshold);
+  expect(after.content).toBe(1500);
+  expect(after.offset).toBe(900);
+});
+
+test('staged growth after a session switch keeps following the end', () => {
+  const restored = sessionRestored(reading()).state;
+  const first = contentChanged(restored, 900, threshold, false);
+  expect(first.command).toEqual({ animated: false });
+  const second = contentChanged(first.state, 1700, threshold, false);
+  expect(second.command).toEqual({ animated: false });
 });

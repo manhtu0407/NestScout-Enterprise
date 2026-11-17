@@ -57,6 +57,7 @@ export function viewportChanged(state: AnchorState, height: number, threshold: n
 }
 
 export function scrolled(state: AnchorState, frame: Frame, threshold: number): AnchorState {
+  if (frame.content < state.content) return state;
   const after = { ...state, ...frame };
   const near = gap(frame) <= threshold;
   if (state.mode === 'user_reading' && near) return { ...after, mode: 'bottom_follow' };
@@ -73,8 +74,10 @@ export function messageSent(state: AnchorState): AnchorState {
   return { ...state, mode: 'sending', issuedContent: -1, issuedViewport: -1 };
 }
 
-export function sessionRestored(state: AnchorState): AnchorState {
-  return { ...state, mode: 'restoring', resume: 'restoring', offset: 0, content: 0, issuedContent: -1, issuedViewport: -1 };
+export function sessionRestored(state: AnchorState): Transition {
+  const restoring: AnchorState = { ...state, mode: 'restoring', resume: 'restoring', offset: 0, issuedContent: -1, issuedViewport: -1 };
+  if (restoring.content === 0) return { state: restoring, command: null };
+  return issue(restoring, false);
 }
 
 export function keyboardStarted(state: AnchorState, threshold: number): AnchorState {

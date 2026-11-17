@@ -135,8 +135,8 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     if (lastMessage?.role === 'user') anchor.current = messageSent(anchor.current);
   }, [lastMessage?.role, sentCount]);
   useEffect(() => {
-    anchor.current = sessionRestored(anchor.current);
-  }, [conversationKey]);
+    run(sessionRestored(anchor.current));
+  }, [conversationKey, run]);
   const trackScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     anchor.current = scrolled(anchor.current, { offset: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height }, metrics.followThreshold);
