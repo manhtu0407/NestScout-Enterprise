@@ -326,6 +326,22 @@ the stack through a TCP proxy to the host. The gateway URL must keep the hostnam
 literal, and that name must resolve to IPv4 only (`--add-host`), since the proxy
 listens there.
 
+That container route crosses the Docker Desktop host gateway and is the only place the
+suite has been seen to fail with a network signature. In 6 full runs on Docker Desktop
+for Windows, 3 passed 20 of 20 and 3 failed with one or two tests stopped by a single
+new connection to the gateway that did not complete. The failure is logged as
+`transport: Connect("...:<port>: connection timed out")` or `Network is unreachable`
+after about 30 seconds, which matches the per-address connect limit of the pinned
+`pi-durable` HTTP client (the log shows only the last address tried, so an unreachable
+IPv6 entry can hide a timed-out IPv4 one). Observed with it: forcing IPv4 in the
+container did not remove the stalls, a probe container opening 240 concurrent
+connections to the same gateway saw none, the failing test passes alone, and the
+service has no reconnect loop that could repeat an effect. That is consistent with a
+stall in the container-to-host path, not proof of it. A failure with this signature
+counts as a harness-network failure only if the same test then passes when run alone
+against the same stack; any other failure is a defect. Hosted CI and a Linux host
+reach the stack directly and do not cross this gateway.
+
 They must run one at a time: every started service runs the reconciler, which adopts
 and purges any run in the shared database, so a parallel test's service would close or
 purge another test's runs, whose files live in a different data directory. The same
