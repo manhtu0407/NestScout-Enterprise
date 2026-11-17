@@ -5,6 +5,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { Chip, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type IconName, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor } from '@/features/shared';
 import { BookingPanel, type DepositActions } from './booking-panel';
+import { DepositComingSoon } from './deposit-coming-soon';
 import type { BookingView, SettlementView } from './booking-views';
 import { ScreenHeader } from './support-shell';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
@@ -166,6 +167,11 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
               <Info label="Giá dịch vụ đã thỏa thuận" value={`${request.bookingHold.agreedAmountMinor.toLocaleString('vi-VN')} ₫`} />
               <Info label="Giữ chỗ đến" value={formatVisit(request.bookingHold.expiresAt)} />
               <Text style={styles.note}>Đây không phải số tiền cọc. Chưa có QR doanh nghiệp hoặc khoản thanh toán được xác minh; không tự chuyển tiền.</Text>
+            </View>
+          ) : request.worker && !request.closed && request.stage !== 'done' ? (
+            <View style={styles.detail}>
+              <Text style={styles.detailTitle}>Đặt lịch và thanh toán</Text>
+              <DepositComingSoon audience="customer" />
             </View>
           ) : null}
           {request.photoCount !== undefined ? <Info label="Ảnh đính kèm" value={request.photoCount > 0 ? `${request.photoCount} ảnh` : 'Không có'} /> : null}

@@ -16,6 +16,7 @@ import { ActionButton } from './worker-action-button';
 import { workerJobStages, workerJobStepActions, workerJobSteps, type WorkerCommand, type WorkerJob, type WorkerJobStage, type WorkerPerform } from './worker-jobs';
 import { workflowMessage } from './workflow-messages';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
+import { DepositComingSoon } from './deposit-coming-soon';
 
 const webField = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 const metrics = horizonLayout.workerJobs;
@@ -295,7 +296,7 @@ function tagOf(job: WorkerJob): Tag | null {
 
 function noteOf(job: WorkerJob): string | null {
   switch (job.stage) {
-    case 'offer': return 'Khách đã chấp nhận giá này trước khi mời bạn. Khi cần đặt cọc, việc chỉ được giao chính thức sau khi hệ thống xác minh tiền.';
+    case 'offer': return 'Khách đã chấp nhận giá này trước khi mời bạn. Việc chỉ được giao chính thức sau khi hệ thống xác nhận.';
     case 'holding': return 'Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.';
     case 'active': return job.pause === 'safety' ? 'Việc đã tạm dừng vì lo ngại an toàn. Chỉ nhân viên hỗ trợ mới có thể gỡ dừng hoặc chấm dứt việc này.' : job.pause === 'cleared' ? 'Nhân viên hỗ trợ đã xác nhận có thể làm tiếp. Bạn vẫn cần xin làm tiếp và khách phải đồng ý.' : job.pause ? 'Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.' : null;
     case 'review': return job.correctionNote ? null : 'Kết quả đã nộp. Khách sẽ nghiệm thu hoặc yêu cầu chỉnh sửa. Nếu có tranh chấp, hồ sơ được chuyển cho người vận hành xem xét.';
@@ -426,6 +427,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
           <Text style={styles.correctionText}>{`Khách yêu cầu chỉnh sửa: ${job.correctionNote}`}</Text>
         </View>
       ) : null}
+      {stage === 'assigned' ? <DepositComingSoon audience="worker" /> : null}
       {note ? <Text style={styles.footnoteInline}>{note}</Text> : null}
       {form ? <JobForm key={form.key} job={job} form={form} busy={busy} error={error} onCancel={onCancelForm} onRun={onRun} onInvalid={onInvalid} /> : <JobActions job={job} actions={actions} />}
     </View>
