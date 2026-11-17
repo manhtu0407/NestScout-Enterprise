@@ -21,14 +21,14 @@ insert into nestscout_private.operator_grants (user_id, basis, reference, expire
 insert into public.service_requests (id, owner_id, submission_key, description, location, service_id)
   select ('99100000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, '99000000-0000-4000-8000-000000000001',
     ('99200000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'Branch request ' || n, 'Quận 1', 'electric'
-  from generate_series(1, 10) n;
+  from generate_series(1, 11) n;
 insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
   select ('99300000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ('99100000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 1, 'Scope ' || n,
     300000, 'VND', now() + interval '1 day', now(), '99000000-0000-4000-8000-000000000001'
-  from generate_series(1, 10) n;
+  from generate_series(1, 11) n;
 
 update nestscout_private.booking_v3_settings set enabled = true;
-update nestscout_private.auto_dispatch_settings set enabled = true, max_active_jobs_per_worker = 10;
+update nestscout_private.auto_dispatch_settings set enabled = true, max_active_jobs_per_worker = 12;
 update nestscout_private.booking_merchant_policy set enabled = true, deposit_rate_bps = 1000,
   processor_contract_id = 'fixture-contract', verified_merchant_id = 'fixture-merchant', sandbox = true,
   refund_terms_version = 'fixture-refund-v1', refund_terms = 'Fixture refund terms';
@@ -335,6 +335,27 @@ select throws_ok($$delete from nestscout_private.service_job_release_history$$, 
 select throws_ok($$update public.service_job_releases set note = 'edited'$$, '42501', 'evidence is append-only', 'B13: a release record cannot be rewritten');
 select throws_ok($$delete from public.service_job_releases$$, '42501', 'evidence is append-only', 'B13: a release record cannot be deleted');
 select throws_ok($$truncate public.service_job_releases$$, '42501', 'evidence is append-only', 'B13: release records cannot be truncated');
+
+set local role authenticated;
+select set_config('test.job11', public.tst_booked(11)::text, true);
+select public.tst_step(current_setting('test.job11')::uuid, 'en_route');
+select public.tst_step(current_setting('test.job11')::uuid, 'arrived');
+select public.tst_as('99000000-0000-4000-8000-000000000002');
+select ok(public.report_service_job(current_setting('test.job11')::uuid, public.tst_ver(current_setting('test.job11')::uuid), gen_random_uuid(), 'customer_absent', 'Nobody answered') is not null,
+  'B06: a second absence is reported');
+select set_config('test.change11', public.request_job_change(current_setting('test.job11')::uuid, 'reschedule', now() + interval '1 day', 'Customer back tomorrow')::text, true);
+select public.tst_as('99000000-0000-4000-8000-000000000001');
+select is(public.decide_job_change(current_setting('test.change11')::uuid, 'declined'), 'declined', 'B06: the Customer declines the proposed time');
+reset role;
+select is((select status from public.job_change_requests where id = current_setting('test.change11')::uuid), 'declined', 'B06: the declined proposal is kept as declined');
+select is((select stage from public.service_jobs where id = current_setting('test.job11')::uuid), 'arrived', 'B06: a declined reschedule leaves the job where it was');
+select is((select count(*)::integer from public.service_job_events where job_id = current_setting('test.job11')::uuid and event = 'rescheduled'), 0, 'B06: a declined reschedule records no move');
+select ok((select resolved_at is null from public.service_job_reports where job_id = current_setting('test.job11')::uuid and kind = 'customer_absent'), 'B06: the absence stays unresolved after a declined reschedule');
+set local role authenticated;
+select public.tst_as('99000000-0000-4000-8000-000000000002');
+select throws_ok(format('select public.advance_service_job(%L, %s, %L)', current_setting('test.job11'), public.tst_ver(current_setting('test.job11')::uuid), 'working'),
+  '22023', 'absence recovery policy required', 'B06: work still cannot start after a declined reschedule');
+reset role;
 
 select * from finish();
 rollback;
