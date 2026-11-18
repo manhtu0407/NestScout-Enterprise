@@ -18,7 +18,7 @@ import { legalDocument, type LegalDocumentId } from './legal-content';
 import { LiquidSwitch } from './liquid-switch';
 import { ProfileAvatar } from './profile-avatar';
 import { settingsStrings, type SettingsStrings } from './settings-strings';
-import { SupportCard, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
+import { createScrollMemory, SupportCard, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 
 const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
@@ -139,6 +139,7 @@ export function SettingsScreen({ onBack, profile, onEditProfile, settings, onCha
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [view, setView] = useState<ScreenView>('main');
+  const [mainMemory] = useState(createScrollMemory);
   const [locationError, setLocationError] = useState(false);
   const syncedMotion = settings?.reduce_motion;
   const { update, resolvedAppearance } = preferences;
@@ -204,7 +205,7 @@ export function SettingsScreen({ onBack, profile, onEditProfile, settings, onCha
   }
 
   return (
-    <SupportShell backLabel={strings.back} title={strings.title} onBack={onBack}>
+    <SupportShell backLabel={strings.back} title={strings.title} onBack={onBack} memory={mainMemory}>
       {profile && onEditProfile ? (
         <SupportSection>
           <SupportCard>

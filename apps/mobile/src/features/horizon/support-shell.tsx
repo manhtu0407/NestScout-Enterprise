@@ -1,5 +1,6 @@
 import { Children, Fragment, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
 import { GlassIconButton, Icon, type IconName, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -8,7 +9,14 @@ import { horizonColors } from '@/theme/palette';
 const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
 
-type ShellProps = { title: string; subtitle?: string; onBack: () => void; backLabel?: string; headerAction?: ReactNode; children: ReactNode };
+export function createScrollMemory() {
+  let offset = 0;
+  return { read: () => offset, write: (next: number) => { offset = next; } };
+}
+
+export type ScrollMemory = ReturnType<typeof createScrollMemory>;
+
+type ShellProps = { title: string; subtitle?: string; onBack: () => void; backLabel?: string; headerAction?: ReactNode; memory?: ScrollMemory; children: ReactNode };
 
 export function ScreenHeader({ title, onBack, action, backLabel = 'Quay về' }: { title: string; onBack: () => void; action?: ReactNode; backLabel?: string }) {
   return (
@@ -22,12 +30,14 @@ export function ScreenHeader({ title, onBack, action, backLabel = 'Quay về' }:
   );
 }
 
-export function SupportShell({ title, subtitle, onBack, backLabel, headerAction, children }: ShellProps) {
+export function SupportShell({ title, subtitle, onBack, backLabel, headerAction, memory, children }: ShellProps) {
+  const remember = memory ? (event: NativeSyntheticEvent<NativeScrollEvent>) => memory.write(event.nativeEvent.contentOffset.y) : undefined;
+  const initialOffset = memory?.read() ?? 0;
   return (
     <View style={styles.root}>
       <ScreenHeader title={title} onBack={onBack} action={headerAction} backLabel={backLabel} />
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView testID="support-scroll" style={styles.scroll} contentContainerStyle={styles.content} contentOffset={initialOffset ? { x: 0, y: initialOffset } : undefined} onScroll={remember} scrollEventThrottle={64} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
     </View>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated } from 'react-native';
 import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
@@ -7,21 +7,47 @@ const metrics = horizonLayout.glass;
 
 type TransparencyAccessibility = typeof AccessibilityInfo & { isReduceTransparencyEnabled?: () => Promise<boolean> };
 
+type SystemAccessibility = { systemReduceMotion: boolean; reduceTransparency: boolean; motionKnown: boolean };
+
+const initialAccessibility: SystemAccessibility = { systemReduceMotion: false, reduceTransparency: false, motionKnown: false };
+
+let current = initialAccessibility;
+let disconnect: (() => void) | null = null;
+const listeners = new Set<() => void>();
+
+function publish(change: Partial<SystemAccessibility>) {
+  const next = { ...current, ...change };
+  if (next.systemReduceMotion === current.systemReduceMotion && next.reduceTransparency === current.reduceTransparency && next.motionKnown === current.motionKnown) return;
+  current = next;
+  listeners.forEach(listener => listener());
+}
+
+function connect(): () => void {
+  const info: TransparencyAccessibility = AccessibilityInfo;
+  let live = true;
+  const changed = { motion: false, transparency: false };
+  info.isReduceMotionEnabled().then(value => { if (live && !changed.motion) publish({ systemReduceMotion: value, motionKnown: true }); }).catch(() => { if (live) publish({ systemReduceMotion: true, motionKnown: true }); });
+  info.isReduceTransparencyEnabled?.().then(value => { if (live && !changed.transparency) publish({ reduceTransparency: value }); }).catch(() => undefined);
+  const motion = info.addEventListener('reduceMotionChanged', value => { changed.motion = true; publish({ systemReduceMotion: value, motionKnown: true }); });
+  const transparency = info.addEventListener('reduceTransparencyChanged', value => { changed.transparency = true; publish({ reduceTransparency: value }); });
+  return () => { live = false; motion.remove(); transparency.remove(); };
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  if (listeners.size === 1) disconnect = connect();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
+    disconnect?.();
+    disconnect = null;
+  };
+}
+
 export function useGlassAccessibility() {
-  const [systemReduceMotion, setReduceMotion] = useState(false);
+  const system = useSyncExternalStore(subscribe, () => current, () => initialAccessibility);
   const preferredReduceMotion = usePreferences().reduceMotion;
-  const reduceMotion = systemReduceMotion || preferredReduceMotion;
-  const [reduceTransparency, setReduceTransparency] = useState(false);
-  useEffect(() => {
-    let live = true;
-    const info: TransparencyAccessibility = AccessibilityInfo;
-    info.isReduceMotionEnabled().then(value => { if (live) setReduceMotion(value); }).catch(() => undefined);
-    info.isReduceTransparencyEnabled?.().then(value => { if (live) setReduceTransparency(value); }).catch(() => undefined);
-    const motion = info.addEventListener('reduceMotionChanged', setReduceMotion);
-    const transparency = info.addEventListener('reduceTransparencyChanged', setReduceTransparency);
-    return () => { live = false; motion.remove(); transparency.remove(); };
-  }, []);
-  return { reduceMotion, reduceTransparency };
+  return { reduceMotion: !system.motionKnown || system.systemReduceMotion || preferredReduceMotion, reduceTransparency: system.reduceTransparency };
 }
 
 export function usePressFeedback(reduceMotion: boolean) {
