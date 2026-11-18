@@ -1485,6 +1485,44 @@ test('an Auth outage is a retryable 503 and only a definitive rejection is a 401
   }
 });
 
+test('an Auth error response whose body stream fails keeps its classification without an unhandled rejection', async () => {
+  const erroredBody = () => new ReadableStream({ start(controller) { controller.error(new TypeError('connection reset')); } });
+  const unhandled = [];
+  const onUnhandled = reason => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const requests = [['turn', durableRoutingRequest], ['readiness', readinessRequest]];
+    for (const [path, request] of requests) {
+      for (const status of [500, 503, 429]) {
+        const logs = [];
+        const fetcher = async () => new Response(erroredBody(), { status });
+        const response = await createKaelHandler({ env: baseEnv, fetcher, log: event => logs.push(event) })(request());
+        assert.equal(response.status, 503, `${path} ${status}`);
+        const body = await response.json();
+        assert.equal(body.error.code, 'internal', `${path} ${status}`);
+        assert.equal(body.error.retryable, true, `${path} ${status}`);
+        const events = logs.filter(event => event.event === 'kael_auth_unavailable');
+        assert.equal(events.length, 1, `${path} ${status}`);
+        assert.equal(events[0].reason, `http_${status}_body_TypeError`, `${path} ${status}`);
+        assert.ok(!JSON.stringify(logs).includes(users.customer.token), `${path} ${status}`);
+      }
+      for (const status of [401, 403, 400]) {
+        const logs = [];
+        const fetcher = async () => new Response(erroredBody(), { status });
+        const response = await createKaelHandler({ env: baseEnv, fetcher, log: event => logs.push(event) })(request());
+        assert.equal(response.status, 401, `${path} ${status}`);
+        assert.equal((await response.json()).error.code, 'unauthenticated', `${path} ${status}`);
+        assert.equal(logs.length, 0, `${path} ${status}`);
+      }
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
 test('a transient Auth failure leaves no state behind and the next attempt is verified afresh', async () => {
   const urls = [];
   let attempt = 0;

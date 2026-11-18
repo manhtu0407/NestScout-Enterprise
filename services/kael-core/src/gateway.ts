@@ -81,6 +81,15 @@ function transientAuthStatus(status: number): boolean {
   return status >= 500 || status === 408 || status === 425 || status === 429;
 }
 
+async function discardBody(response: Response): Promise<string | null> {
+  try {
+    await response.body?.cancel();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.name : 'unknown';
+  }
+}
+
 async function verifyUser(config: KaelConfig, token: string, fetcher: Fetcher): Promise<UserVerdict> {
   let response: Response;
   try {
@@ -93,8 +102,9 @@ async function verifyUser(config: KaelConfig, token: string, fetcher: Fetcher): 
     return { kind: 'unavailable', reason: error instanceof Error ? error.name : 'unknown' };
   }
   if (!response.ok) {
-    await response.body?.cancel();
-    return transientAuthStatus(response.status) ? { kind: 'unavailable', reason: `http_${response.status}` } : { kind: 'rejected' };
+    const bodyFault = await discardBody(response);
+    if (!transientAuthStatus(response.status)) return { kind: 'rejected' };
+    return { kind: 'unavailable', reason: bodyFault ? `http_${response.status}_body_${bodyFault}` : `http_${response.status}` };
   }
   let user: { id?: unknown; is_anonymous?: unknown };
   try {
