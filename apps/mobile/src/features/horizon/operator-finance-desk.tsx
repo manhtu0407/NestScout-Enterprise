@@ -26,6 +26,7 @@ const queueRefreshMs = 60000;
 
 const exceptionLabels: Record<FinanceExceptionKind, string> = {
   unmatched_payment: 'Khoản tiền chưa khớp với yêu cầu nào',
+  deposit_payment_failed: 'Thanh toán cọc không thành công, khách có thể thử lại',
   paid_unconfirmed: 'Đã thu tiền nhưng chưa xác nhận đặt lịch',
   balance_failed: 'Thu phần còn lại không thành công, cần xử lý',
   refund_requested: 'Hoàn tiền chờ duyệt',

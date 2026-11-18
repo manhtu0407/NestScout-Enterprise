@@ -97,6 +97,7 @@ test('a refused refund approval shows a plain message and stays actionable', asy
 
 test.each([
   ['unmatched_payment', 'Khoản tiền chưa khớp với yêu cầu nào'],
+  ['deposit_payment_failed', 'Thanh toán cọc không thành công, khách có thể thử lại'],
   ['paid_unconfirmed', 'Đã thu tiền nhưng chưa xác nhận đặt lịch'],
   ['balance_failed', 'Thu phần còn lại không thành công, cần xử lý'],
   ['refund_approved', 'Hoàn tiền đã duyệt, chờ nhà cung cấp thanh toán'],

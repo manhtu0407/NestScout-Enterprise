@@ -270,6 +270,19 @@ select is((select count(*)::integer from public.service_jobs where request_id = 
 select is((select count(*)::integer from nestscout_private.service_refunds where reason = 'unconsented_payment'), 1, 'An unconsented payment queues a refund');
 set local role authenticated;
 select public.tst_as('96000000-0000-4000-8000-000000000001');
+select public.consent_to_service_deposit((current_setting('test.intent4')::jsonb ->> 'id')::uuid, current_setting('test.intent4')::jsonb ->> 'terms_hash', gen_random_uuid());
+reset role;
+set local role service_role;
+select public.tst_service();
+select public.reconcile_deposit_intent((current_setting('test.intent4')::jsonb ->> 'id')::uuid);
+reset role;
+select is((select confirmed_at is null from public.service_deposit_intents where id = (current_setting('test.intent4')::jsonb ->> 'id')::uuid), true,
+  'Money already queued for refund never confirms a booking after the customer consents');
+select is((select status from public.service_deposit_intents where id = (current_setting('test.intent4')::jsonb ->> 'id')::uuid), 'awaiting_payment',
+  'Reconciliation leaves the deposit awaiting a payment that can be applied');
+select is((select count(*)::integer from public.service_jobs where request_id = '96100000-0000-4000-8000-000000000004'), 0, 'No job follows money that is queued for refund');
+set local role authenticated;
+select public.tst_as('96000000-0000-4000-8000-000000000001');
 select public.cancel_service_request('96100000-0000-4000-8000-000000000004');
 reset role;
 select is((select state from public.service_booking_holds where id = current_setting('test.hold4')::uuid), 'released', 'Cancelling the request releases the hold');

@@ -59,6 +59,12 @@ test('a failed balance collection is mapped instead of failing the whole finance
   ]);
 });
 
+test('a failed deposit payment is a known exception kind and does not break the desk', async () => {
+  respond([exception({ kind: 'deposit_payment_failed', status: 'failure_recorded' }), exception({ kind: 'unmatched_payment', intent_id: null, status: 'unmatched' })]);
+  const rows = await readFinanceExceptions('operator-a', signal);
+  expect(rows.map(row => row.kind)).toEqual(['deposit_payment_failed', 'unmatched_payment']);
+});
+
 test.each([
   ['a row that is not an object', 'row'],
   ['an unknown kind', exception({ kind: 'refund_succeeded' })],
