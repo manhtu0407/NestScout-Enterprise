@@ -269,5 +269,53 @@ reset role;
 select throws_ok($$update nestscout_private.service_case_resolutions set note = 'edited'$$, '42501', 'evidence is append-only', 'B14: a case resolution cannot be rewritten');
 select throws_ok($$delete from nestscout_private.service_case_resolutions$$, '42501', 'evidence is append-only', 'B14: a case resolution cannot be deleted');
 
+reset role;
+select set_config('test.intent2', (select i.id::text from public.service_deposit_intents i where i.request_id = '95100000-0000-4000-8000-000000000002'), true);
+update nestscout_private.operator_finance_policy set enabled = true;
+insert into nestscout_private.operator_grants (user_id, basis, reference, expires_at, tier) values
+  ('95000000-0000-4000-8000-000000000001', 'beta_program', 'authority-fixture', now() + interval '30 days', 'standard'),
+  ('95000000-0000-4000-8000-000000000002', 'beta_program', 'authority-fixture', now() + interval '30 days', 'standard')
+  on conflict (user_id) do update set revoked_at = null, expires_at = excluded.expires_at, tier = excluded.tier;
+
+set local role authenticated;
+select public.tst_as('95000000-0000-4000-8000-000000000001');
+select throws_ok(format('select public.operator_request_service_refund(%L, 1000, gen_random_uuid(), %L)', current_setting('test.intent2'), 'self'),
+  '42501', 'operator unavailable', 'An operator cannot request a refund on their own deposit');
+select public.tst_as('95000000-0000-4000-8000-000000000002');
+select throws_ok(format('select public.operator_request_service_refund(%L, 1000, gen_random_uuid(), %L)', current_setting('test.intent2'), 'self'),
+  '42501', 'operator unavailable', 'An operator cannot request a refund on a job they work');
+select public.tst_as('95000000-0000-4000-8000-000000000004');
+select set_config('test.selfrefund', public.operator_request_service_refund(current_setting('test.intent2')::uuid, 1000,
+  '95900000-0000-4000-8000-000000000009', 'goodwill') ->> 'id', true);
+select public.tst_as('95000000-0000-4000-8000-000000000001');
+select throws_ok(format('select public.approve_service_refund(%L)', current_setting('test.selfrefund')), '42501', 'operator unavailable',
+  'An operator cannot approve a refund of their own deposit');
+select public.tst_as('95000000-0000-4000-8000-000000000002');
+select throws_ok(format('select public.approve_service_refund(%L)', current_setting('test.selfrefund')), '42501', 'operator unavailable',
+  'An operator cannot approve a refund on a job they work');
+select public.tst_as('95000000-0000-4000-8000-000000000005');
+select is(public.approve_service_refund(current_setting('test.selfrefund')::uuid) ->> 'status', 'approved', 'An uninvolved second operator still approves');
+
+reset role;
+select is((select count(*)::integer from nestscout_private.worker_payouts), 0, 'No payout exists before the clawback fixture');
+insert into nestscout_private.worker_payouts (settlement_id, worker_id, gross_minor, fee_minor, amount_minor, request_key, requested_by)
+  select s.id, s.worker_id, 300000, 30000, 270000, '95900000-0000-4000-8000-000000000010', '95000000-0000-4000-8000-000000000004'
+  from nestscout_private.job_settlements s where s.job_id = current_setting('test.job2')::uuid;
+update nestscout_private.worker_payouts set status = 'approved', approved_by = '95000000-0000-4000-8000-000000000005', approved_at = clock_timestamp();
+update nestscout_private.worker_payouts set status = 'processing';
+select nestscout_private.request_booking_refund(current_setting('test.intent2')::uuid, null, 3000, 'operator_decision', 'operator:inflight');
+update nestscout_private.worker_payouts set status = 'succeeded', provider_payout_ref = 'fixture-payout-ref';
+
+set local role authenticated;
+select public.tst_as('95000000-0000-4000-8000-000000000004');
+select is((select count(*)::integer from public.operator_finance_exceptions() where kind = 'worker_clawback_required' and amount_minor in (1000, 20000)), 0,
+  'A refund requested before the payout was requested is not a clawback exception');
+select is((select count(*)::integer from public.operator_finance_exceptions() where kind = 'worker_clawback_required' and amount_minor = 3000), 1,
+  'A refund created while the payout was processing surfaces as a clawback exception');
+select public.operator_request_service_refund(current_setting('test.intent2')::uuid, 2000, '95900000-0000-4000-8000-000000000011', 'after payout');
+select is((select count(*)::integer from public.operator_finance_exceptions() where kind = 'worker_clawback_required' and amount_minor = 2000), 1,
+  'A refund requested after a successful payout surfaces as a clawback exception');
+reset role;
+
 select * from finish();
 rollback;

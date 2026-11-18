@@ -34,6 +34,7 @@ const exceptionLabels: Record<FinanceExceptionKind, string> = {
   refund_processing: 'Hoàn tiền đang được nhà cung cấp xử lý',
   refund_unknown: 'Chưa rõ kết quả hoàn tiền, cần đối soát',
   refund_failed: 'Hoàn tiền thất bại',
+  worker_clawback_required: 'Hoàn tiền sau khi đã chi trả cho thợ, cần xử lý thu hồi',
 };
 
 const payoutStatusLabels: Record<PendingWorkerPayout['status'], string> = {
@@ -68,7 +69,7 @@ function useAction() {
 function RefundCard({ item, now, onApproveRefund }: { item: FinanceException; now: Date } & Pick<FinanceDeskActions, 'onApproveRefund'>) {
   const { busy, attempt, error, run } = useAction();
   return <SupportCard>
-    <SupportRow icon="receipt" title={`${exceptionLabels[item.kind]} · ${vnd(item.amountMinor)}`} detail={relativeTimeLabel(item.createdAt, now)} danger={item.kind === 'refund_failed' || item.kind === 'refund_unknown'} />
+    <SupportRow icon="receipt" title={`${exceptionLabels[item.kind]} · ${vnd(item.amountMinor)}`} detail={relativeTimeLabel(item.createdAt, now)} danger={item.kind === 'refund_failed' || item.kind === 'refund_unknown' || item.kind === 'worker_clawback_required'} />
     {item.kind === 'refund_requested' ? <View style={styles.actions}>
       <Text style={styles.caption}>Người yêu cầu hoàn tiền không thể tự duyệt. Tiền chỉ được ghi nhận là đã hoàn khi nhà cung cấp thanh toán xác nhận.</Text>
       <SlideToConfirm key={`refund-${attempt}`} label="Trượt để duyệt hoàn tiền" accessibilityLabel={`Duyệt hoàn tiền ${vnd(item.amountMinor)}`} disabled={busy}

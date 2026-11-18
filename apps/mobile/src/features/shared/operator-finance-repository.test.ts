@@ -65,6 +65,12 @@ test('a failed deposit payment is a known exception kind and does not break the 
   expect(rows.map(row => row.kind)).toEqual(['deposit_payment_failed', 'unmatched_payment']);
 });
 
+test('a refund created after a successful payout is a known exception kind', async () => {
+  respond([exception({ kind: 'worker_clawback_required', status: 'requested' })]);
+  const rows = await readFinanceExceptions('operator-a', signal);
+  expect(rows.map(row => row.kind)).toEqual(['worker_clawback_required']);
+});
+
 test.each([
   ['a row that is not an object', 'row'],
   ['an unknown kind', exception({ kind: 'refund_succeeded' })],

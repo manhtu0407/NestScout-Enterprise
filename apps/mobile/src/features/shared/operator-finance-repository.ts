@@ -2,7 +2,7 @@ import { callRpc } from './customer-data-repository';
 
 export type FinanceExceptionKind =
   | 'unmatched_payment' | 'deposit_payment_failed' | 'paid_unconfirmed' | 'balance_failed'
-  | 'refund_requested' | 'refund_approved' | 'refund_processing' | 'refund_unknown' | 'refund_failed';
+  | 'refund_requested' | 'refund_approved' | 'refund_processing' | 'refund_unknown' | 'refund_failed' | 'worker_clawback_required';
 
 export type FinanceException = {
   kind: FinanceExceptionKind;
@@ -39,7 +39,7 @@ export type PayableSettlement = {
 
 export const payoutNoteLimit = 500;
 
-const exceptionKinds: readonly unknown[] = ['unmatched_payment', 'deposit_payment_failed', 'paid_unconfirmed', 'balance_failed', 'refund_requested', 'refund_approved', 'refund_processing', 'refund_unknown', 'refund_failed'];
+const exceptionKinds: readonly unknown[] = ['unmatched_payment', 'deposit_payment_failed', 'paid_unconfirmed', 'balance_failed', 'refund_requested', 'refund_approved', 'refund_processing', 'refund_unknown', 'refund_failed', 'worker_clawback_required'];
 const payoutStatuses: readonly unknown[] = ['requested', 'approved', 'processing', 'unknown'];
 const rowLimit = 500;
 
