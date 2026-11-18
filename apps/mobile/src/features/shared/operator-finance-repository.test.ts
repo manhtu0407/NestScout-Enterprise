@@ -96,6 +96,13 @@ test.each([
   await expect(readPendingWorkerPayouts('operator-a', signal)).rejects.toThrow('Invalid payout response');
 });
 
+test('a settlement whose payout timing is not configured is mapped as not elapsed instead of failing the list', async () => {
+  respond([payable({ eligible_at: null, hold_elapsed: null, payout_enabled: false })]);
+  const rows = await readPayableSettlements('operator-a', signal);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ eligibleAt: null, holdElapsed: false, payoutEnabled: false });
+});
+
 test('payable settlements are mapped with their eligibility facts', async () => {
   respond([payable(), payable({ hold_elapsed: false, open_case: true, payout_enabled: false, clawback_minor: 20000 })]);
   const rows = await readPayableSettlements('operator-a', signal);
@@ -104,7 +111,7 @@ test('payable settlements are mapped with their eligibility facts', async () => 
 });
 
 test.each([
-  ['a missing eligibility time', payable({ eligible_at: null })],
+  ['an invalid eligibility time', payable({ eligible_at: 'x' })],
   ['a missing hold flag', payable({ hold_elapsed: undefined })],
   ['a negative clawback', payable({ clawback_minor: -5 })],
   ['an invalid close time', payable({ closed_at: 'x' })],

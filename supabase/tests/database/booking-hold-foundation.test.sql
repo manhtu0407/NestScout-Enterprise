@@ -54,6 +54,24 @@ select set_config('test.hold_alpha', public.create_booking_hold(
 select is(public.create_booking_hold(
   '95400000-0000-4000-8000-000000000001', '95300000-0000-4000-8000-000000000001', 1,
   '95500000-0000-4000-8000-000000000001')::text, current_setting('test.hold_alpha'), 'A duplicate exact Worker request is idempotent');
+reset role;
+select set_config('test.req_alpha', (select request_id::text from public.service_booking_holds where id = current_setting('test.hold_alpha')::uuid), true);
+select set_config('test.owner_alpha', (select owner_id::text from public.service_booking_holds where id = current_setting('test.hold_alpha')::uuid), true);
+set local role authenticated;
+select set_config('request.jwt.claims', format('{"sub":"%s","role":"authenticated"}', current_setting('test.owner_alpha')), true);
+select throws_ok($$select public.set_request_preferred_visit(current_setting('test.req_alpha')::uuid, now() + interval '2 days')$$, '22023', 'step unavailable',
+  'The visit time cannot be changed while a live hold reserves it');
+reset role;
+savepoint ended_hold;
+update public.service_booking_holds set state = 'expired', resolved_at = clock_timestamp() where id = current_setting('test.hold_alpha')::uuid;
+set local role authenticated;
+select set_config('request.jwt.claims', format('{"sub":"%s","role":"authenticated"}', current_setting('test.owner_alpha')), true);
+select lives_ok($$select public.set_request_preferred_visit(current_setting('test.req_alpha')::uuid, now() + interval '2 days')$$,
+  'The visit time can be changed again once the hold has ended');
+reset role;
+rollback to savepoint ended_hold;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
 
 select throws_ok($$select public.create_booking_hold(
   '95400000-0000-4000-8000-000000000001', '95300000-0000-4000-8000-000000000001', 2,

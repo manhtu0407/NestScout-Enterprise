@@ -187,7 +187,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
             <WorkerReviewPanel worker={request.worker} finished={request.stage === 'done'} onToggleSave={onToggleSaveWorker} onReview={onReviewWorker} />
           ) : null}
           {request.worker && jobChanges && request.stage !== 'done' ? <JobChangePanel jobId={request.worker.jobId} userId={jobChanges.userId} api={jobChanges.api} /> : null}
-          {request.stage === 'waiting' && !request.worker && onSetPreferredVisit
+          {request.stage === 'waiting' && !request.worker && !request.bookingHold && !request.booking && onSetPreferredVisit
             ? <PreferredVisitPicker value={request.preferredVisitAt ?? null} onSave={at => onSetPreferredVisit(request, at)} />
             : request.preferredVisitAt ? <Info label="Thời gian bạn mong muốn" value={`${formatVisit(request.preferredVisitAt)} · chưa phải lịch hẹn đã xác nhận`} /> : null}
           {request.closed ? null : <Text style={styles.detailTitle}>Tiến trình</Text>}

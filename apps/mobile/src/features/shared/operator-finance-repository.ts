@@ -31,7 +31,7 @@ export type PayableSettlement = {
   agreedMinor: number;
   clawbackMinor: number;
   closedAt: string;
-  eligibleAt: string;
+  eligibleAt: string | null;
   holdElapsed: boolean;
   openCase: boolean;
   payoutEnabled: boolean;
@@ -72,13 +72,13 @@ function toPayout(row: unknown): PendingWorkerPayout {
 
 function toPayable(row: unknown): PayableSettlement {
   if (!isRecord(row) || !isId(row.settlement_id) || !isId(row.job_id) || !isMinor(row.agreed_minor) || !isMinor(row.clawback_minor)
-    || !isInstant(row.closed_at) || !isInstant(row.eligible_at) || typeof row.hold_elapsed !== 'boolean' || typeof row.open_case !== 'boolean'
+    || !isInstant(row.closed_at) || (row.eligible_at !== null && !isInstant(row.eligible_at)) || (row.hold_elapsed !== null && typeof row.hold_elapsed !== 'boolean') || typeof row.open_case !== 'boolean'
     || typeof row.payout_enabled !== 'boolean') {
     throw new Error('Invalid settlement response');
   }
   return {
     settlementId: row.settlement_id, jobId: row.job_id, agreedMinor: row.agreed_minor, clawbackMinor: row.clawback_minor,
-    closedAt: row.closed_at, eligibleAt: row.eligible_at, holdElapsed: row.hold_elapsed, openCase: row.open_case, payoutEnabled: row.payout_enabled,
+    closedAt: row.closed_at, eligibleAt: row.eligible_at, holdElapsed: row.hold_elapsed === true, openCase: row.open_case, payoutEnabled: row.payout_enabled,
   };
 }
 

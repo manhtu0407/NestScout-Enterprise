@@ -105,6 +105,7 @@ function remainingLabel(iso: string, now: Date): string {
 function blockedReason(item: PayableSettlement, now: Date): string | null {
   if (!item.payoutEnabled) return 'Chi trả cho thợ chưa được NestScout bật.';
   if (item.openCase) return 'Còn hồ sơ khiếu nại hoặc bảo hành chưa giải quyết.';
+  if (item.eligibleAt === null) return 'Thời gian giữ tiền chưa được NestScout cấu hình.';
   if (!item.holdElapsed) return `Chưa hết thời gian giữ tiền. Đủ điều kiện ${remainingLabel(item.eligibleAt, now)}.`;
   return null;
 }

@@ -155,6 +155,7 @@ test('a settlement shows the refunds already deducted', async () => {
 test.each([
   ['payouts are not enabled', settlement({ payoutEnabled: false }), 'Chi trả cho thợ chưa được NestScout bật.'],
   ['a case is still open', settlement({ openCase: true }), 'Còn hồ sơ khiếu nại hoặc bảo hành chưa giải quyết.'],
+  ['the payout timing is not configured', settlement({ eligibleAt: null, holdElapsed: false }), 'Thời gian giữ tiền chưa được NestScout cấu hình.'],
   ['the hold has not elapsed', settlement({ holdElapsed: false, eligibleAt: '2026-11-13T13:10:00.000Z' }), 'Chưa hết thời gian giữ tiền. Đủ điều kiện sau khoảng 4 giờ.'],
 ])('no payout can be requested while %s', async (_label, item, message) => {
   await render(screenFor({ settlements: [item] }));
