@@ -188,7 +188,7 @@ select is(public.operator_request_worker_payout(current_setting('test.settle1'):
   'A repeated payout request is idempotent');
 select is((select count(*)::integer from public.operator_payable_settlements() p where p.settlement_id = current_setting('test.settle1')::uuid), 0,
   'A settlement with a live payout is no longer listed');
-select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle1'), 'Again'), '40001', 'payout already requested',
+select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle1'), 'Again'), 'PGRST', nestscout_private.conflict_body('payout already requested'),
   'A settlement cannot be paid out twice');
 select throws_ok(format('select public.operator_request_worker_payout(%L, %L, %L)', current_setting('test.settle4'), '94900000-0000-4000-8000-000000000001', 'Reuse'), '22023', 'payout key conflict',
   'A payout key cannot be reused for another settlement');
@@ -232,7 +232,7 @@ select is((select count(*)::integer from public.notifications where recipient_id
 
 set local role authenticated;
 select public.tst_as('94000000-0000-4000-8000-000000000004');
-select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle1'), 'Again'), '40001', 'payout already requested',
+select throws_ok(format('select public.operator_request_worker_payout(%L, gen_random_uuid(), %L)', current_setting('test.settle1'), 'Again'), 'PGRST', nestscout_private.conflict_body('payout already requested'),
   'A paid settlement cannot be paid again');
 select public.tst_as('94000000-0000-4000-8000-000000000002');
 select is((select w.payout_status || '/' || w.payout_amount_minor || '/' || w.payout_fee_minor || '/' || w.payout_enabled::text

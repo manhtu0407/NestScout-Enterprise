@@ -75,22 +75,44 @@ export function parseTurnRequest(raw: string, maxInputChars: number): TurnReques
   return null;
 }
 
-async function verifyUser(config: KaelConfig, token: string, fetcher: Fetcher): Promise<string | null> {
+type UserVerdict = { kind: 'verified'; userId: string } | { kind: 'rejected' } | { kind: 'unavailable'; reason: string };
+
+function transientAuthStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 425 || status === 429;
+}
+
+async function discardBody(response: Response): Promise<string | null> {
   try {
-    const response = await fetcher(`${config.supabaseUrl}/auth/v1/user`, {
+    await response.body?.cancel();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.name : 'unknown';
+  }
+}
+
+async function verifyUser(config: KaelConfig, token: string, fetcher: Fetcher): Promise<UserVerdict> {
+  let response: Response;
+  try {
+    response = await fetcher(`${config.supabaseUrl}/auth/v1/user`, {
       method: 'GET',
       headers: { apikey: config.supabaseAnonKey, authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) {
-      await response.body?.cancel();
-      return null;
-    }
-    const user = await response.json() as { id?: unknown; is_anonymous?: unknown };
-    return typeof user.id === 'string' && uuidPattern.test(user.id) && user.is_anonymous !== true ? user.id : null;
-  } catch {
-    return null;
+  } catch (error) {
+    return { kind: 'unavailable', reason: error instanceof Error ? error.name : 'unknown' };
   }
+  if (!response.ok) {
+    const bodyFault = await discardBody(response);
+    if (!transientAuthStatus(response.status)) return { kind: 'rejected' };
+    return { kind: 'unavailable', reason: bodyFault ? `http_${response.status}_body_${bodyFault}` : `http_${response.status}` };
+  }
+  let user: { id?: unknown; is_anonymous?: unknown };
+  try {
+    user = await response.json() as { id?: unknown; is_anonymous?: unknown };
+  } catch (error) {
+    return { kind: 'unavailable', reason: error instanceof Error ? error.name : 'unknown' };
+  }
+  return typeof user?.id === 'string' && uuidPattern.test(user.id) && user.is_anonymous !== true ? { kind: 'verified', userId: user.id } : { kind: 'rejected' };
 }
 
 export function configuredProviders(config: KaelConfig, fetcher: Fetcher): ModelProvider[] {
@@ -203,8 +225,12 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const token = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/.exec(request.headers.get('authorization') ?? '')?.[1];
     if (!token) return failure(401, 'unauthenticated');
     if (readiness) {
-      const actorId = await verifyUser(config, token, fetcher);
-      if (!actorId) return failure(401, 'unauthenticated');
+      const verdict = await verifyUser(config, token, fetcher);
+      if (verdict.kind === 'unavailable') {
+        log({ event: 'kael_auth_unavailable', deployment, reason: verdict.reason });
+        return failure(503, 'internal');
+      }
+      if (verdict.kind !== 'verified') return failure(401, 'unauthenticated');
       let database = 'unavailable';
       try {
         const probe = await createServerRpc(config, fetcher)('kael_runtime_ready', {}, AbortSignal.timeout(4000));
@@ -254,8 +280,13 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
       const proxied = await proxyDurableTurn(durableUrl, request, token, raw, fetcher, log);
       if (proxied) return proxied;
     }
-    const userId = await verifyUser(config, token, fetcher);
-    if (!userId) return failure(401, 'unauthenticated');
+    const verdict = await verifyUser(config, token, fetcher);
+    if (verdict.kind === 'unavailable') {
+      log({ event: 'kael_auth_unavailable', deployment, request_id: turn.request_id, reason: verdict.reason });
+      return failure(503, 'internal');
+    }
+    if (verdict.kind !== 'verified') return failure(401, 'unauthenticated');
+    const userId = verdict.userId;
     if (config.developerPilotId && (turn.action.type !== 'message'
       || (request.headers.has('origin') && !/^http:\/\/(?:localhost|127\.0\.0\.1):8085$/.test(request.headers.get('origin') ?? '')))) {
       return failure(403, 'invalid_request');

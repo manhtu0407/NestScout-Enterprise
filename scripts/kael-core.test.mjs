@@ -1435,6 +1435,114 @@ test('turns stay on the legacy runtime without a safe durable address and malfor
   assert.deepEqual(urls, []);
 });
 
+const readinessRequest = () => new Request('https://edge.test/functions/v1/kael', { method: 'GET', headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-readiness': '1' } });
+
+test('an Auth outage is a retryable 503 and only a definitive rejection is a 401, on the turn and readiness paths', async () => {
+  const outages = [
+    ['transport failure', () => { throw new TypeError('fetch failed'); }],
+    ['timeout', () => { throw new DOMException('The operation timed out.', 'TimeoutError'); }],
+    ['HTTP 500', () => Response.json({ message: 'boom' }, { status: 500 })],
+    ['HTTP 502', () => new Response('bad gateway', { status: 502 })],
+    ['HTTP 503', () => Response.json({ message: 'unavailable' }, { status: 503 })],
+    ['HTTP 504', () => new Response('gateway timeout', { status: 504 })],
+    ['HTTP 429', () => Response.json({ message: 'slow down' }, { status: 429 })],
+    ['HTTP 408', () => new Response('timeout', { status: 408 })],
+    ['truncated success body', () => new Response('{"id":', { status: 200 })],
+  ];
+  const rejections = [
+    ['HTTP 401', () => Response.json({ message: 'invalid JWT' }, { status: 401 })],
+    ['HTTP 403', () => Response.json({ message: 'session_not_found' }, { status: 403 })],
+    ['HTTP 400', () => Response.json({ message: 'bad token' }, { status: 400 })],
+    ['anonymous account', () => Response.json({ id: users.customer.id, is_anonymous: true })],
+    ['malformed identifier', () => Response.json({ id: 'not-a-uuid', is_anonymous: false })],
+    ['missing identifier', () => Response.json({})],
+  ];
+  const requests = [['turn', durableRoutingRequest], ['readiness', readinessRequest]];
+  for (const [path, request] of requests) {
+    for (const [name, answer] of outages) {
+      const logs = [];
+      const urls = [];
+      const fetcher = async url => { urls.push(new URL(String(url)).pathname); return answer(); };
+      const response = await createKaelHandler({ env: baseEnv, fetcher, log: event => logs.push(event) })(request());
+      assert.equal(response.status, 503, `${path} ${name}`);
+      const body = await response.json();
+      assert.equal(body.error.code, 'internal', `${path} ${name}`);
+      assert.equal(body.error.retryable, true, `${path} ${name}`);
+      assert.deepEqual(urls, ['/auth/v1/user'], `${path} ${name}`);
+      assert.equal(logs.filter(event => event.event === 'kael_auth_unavailable').length, 1, `${path} ${name}`);
+      assert.ok(!JSON.stringify(logs).includes(users.customer.token), `${path} ${name}`);
+    }
+    for (const [name, answer] of rejections) {
+      const logs = [];
+      const urls = [];
+      const fetcher = async url => { urls.push(new URL(String(url)).pathname); return answer(); };
+      const response = await createKaelHandler({ env: baseEnv, fetcher, log: event => logs.push(event) })(request());
+      assert.equal(response.status, 401, `${path} ${name}`);
+      assert.equal((await response.json()).error.code, 'unauthenticated', `${path} ${name}`);
+      assert.deepEqual(urls, ['/auth/v1/user'], `${path} ${name}`);
+      assert.equal(logs.length, 0, `${path} ${name}`);
+    }
+  }
+});
+
+test('an Auth error response whose body stream fails keeps its classification without an unhandled rejection', async () => {
+  const erroredBody = () => new ReadableStream({ start(controller) { controller.error(new TypeError('connection reset')); } });
+  const unhandled = [];
+  const onUnhandled = reason => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const requests = [['turn', durableRoutingRequest], ['readiness', readinessRequest]];
+    for (const [path, request] of requests) {
+      for (const status of [500, 503, 429]) {
+        const logs = [];
+        const fetcher = async () => new Response(erroredBody(), { status });
+        const response = await createKaelHandler({ env: baseEnv, fetcher, log: event => logs.push(event) })(request());
+        assert.equal(response.status, 503, `${path} ${status}`);
+        const body = await response.json();
+        assert.equal(body.error.code, 'internal', `${path} ${status}`);
+        assert.equal(body.error.retryable, true, `${path} ${status}`);
+        const events = logs.filter(event => event.event === 'kael_auth_unavailable');
+        assert.equal(events.length, 1, `${path} ${status}`);
+        assert.equal(events[0].reason, `http_${status}_body_TypeError`, `${path} ${status}`);
+        assert.ok(!JSON.stringify(logs).includes(users.customer.token), `${path} ${status}`);
+      }
+      for (const status of [401, 403, 400]) {
+        const logs = [];
+        const fetcher = async () => new Response(erroredBody(), { status });
+        const response = await createKaelHandler({ env: baseEnv, fetcher, log: event => logs.push(event) })(request());
+        assert.equal(response.status, 401, `${path} ${status}`);
+        assert.equal((await response.json()).error.code, 'unauthenticated', `${path} ${status}`);
+        assert.equal(logs.length, 0, `${path} ${status}`);
+      }
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('a transient Auth failure leaves no state behind and the next attempt is verified afresh', async () => {
+  const urls = [];
+  let attempt = 0;
+  const fetcher = async (url, init = {}) => {
+    const path = new URL(String(url)).pathname;
+    urls.push(path);
+    if (path === '/auth/v1/user') {
+      attempt += 1;
+      if (attempt === 1) throw new TypeError('fetch failed');
+      return Response.json({ id: users.customer.id, is_anonymous: false });
+    }
+    return Response.json({ message: 'stop here' }, { status: 500 });
+  };
+  const handle = createKaelHandler({ env: baseEnv, fetcher, log: () => {} });
+  assert.equal((await handle(durableRoutingRequest())).status, 503);
+  assert.deepEqual(urls, ['/auth/v1/user']);
+  assert.equal((await handle(durableRoutingRequest())).status, 503);
+  assert.deepEqual(urls, ['/auth/v1/user', '/auth/v1/user', '/rest/v1/rpc/kael_actor_capabilities']);
+});
+
 test('live provider probe reports status, HTTP status and latency without leaking secrets', async () => {
   const signal = new AbortController().signal;
   const ok = await probeProvider(scriptedProvider('deepseek', [{ text: ['ok'] }]), signal);

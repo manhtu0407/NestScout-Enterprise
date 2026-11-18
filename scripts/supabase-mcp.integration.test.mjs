@@ -2164,6 +2164,9 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       const lateB = await rpc(workerB, 'accept_service_invitation', { p_invitation_id: invitationB, p_quote_id: quoteV2, p_quote_version: 2 });
       assert.equal(lateB.status, 409, 'The REST layer reports a version conflict as HTTP 409 so the gateway does not retry it');
       assert.deepEqual(await lateB.json(), { code: '40001', details: null, hint: null, message: 'already assigned' }, 'Worker B loses the race for an assigned request');
+      const staleOffer = await rpc(workerB, 'accept_or_hold_service_invitation', { p_invitation_id: invitationB, p_quote_id: quoteV2, p_quote_version: 9, p_key: randomUUID() });
+      assert.equal(staleOffer.status, 409, 'A stale offer is a REST conflict, never a server error the client retries');
+      assert.equal((await staleOffer.json()).code, '40001');
       const lostRace = await approve(workerB, 'worker', raceApproval, raceTurn.conversation);
       assert.equal(lostRace.end.type, 'run_failed');
       assert.match(text(lostRace), /đã có thợ khác nhận trước/, 'Kael reports the lost race as a definitive refusal, not an uncertain result');
@@ -2993,7 +2996,7 @@ const lastUuid = output => output.match(uuidPattern)?.at(-1);
 const list = ids => ids.map(id => `'${id}'`).join(',');
 
 async function waitForRaceBarrier(query, key) {
-  const deadline = Date.now() + 15000;
+  const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
     if (query(`select pg_try_advisory_lock(${barrierNamespace}, ${key});`).trim() === 'f') return;
     await pause(100);
@@ -3001,47 +3004,43 @@ async function waitForRaceBarrier(query, key) {
   throw new Error('The lock holder did not acquire its barrier');
 }
 
-async function holdingRequestLock(db, request, seconds, contenders) {
+async function waitForQueuedContender(query, finished) {
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    const running = finished.filter(done => !done).length;
+    if (running === 0) return;
+    const waiting = Number(query(`select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock';`).trim());
+    if (waiting >= running) return;
+    await pause(100);
+  }
+  throw new Error('A contender neither queued on the held lock nor finished');
+}
+
+async function holdingLock(db, lockStatement, contenders, minimumSeconds = 0) {
   const key = barrierKey();
-  const holder = db.run(`begin; select id from public.service_requests where id='${request}' for update; select pg_advisory_xact_lock(${barrierNamespace}, ${key}); select pg_sleep(${seconds}); commit;`);
+  const gateKey = key + 1;
+  const holder = db.run(`begin; ${lockStatement} select pg_advisory_xact_lock(${barrierNamespace}, ${key}); do $$ declare deadline timestamptz := clock_timestamp() + interval '300 seconds'; earliest timestamptz := clock_timestamp() + interval '${minimumSeconds} seconds'; begin while clock_timestamp() < deadline and (clock_timestamp() < earliest or not exists (select 1 from pg_locks where locktype = 'advisory' and classid = ${barrierNamespace} and objid = ${gateKey} and granted)) loop perform pg_sleep(0.05); end loop; end $$; commit;`);
   await waitForRaceBarrier(db.query, key);
   const running = [];
-  for (const contender of contenders) {
-    running.push(db.run(contender));
-    await pause(500);
+  const finished = [];
+  for (const [index, contender] of contenders.entries()) {
+    finished.push(false);
+    const run = db.run(contender);
+    run.then(() => { finished[index] = true; }, () => { finished[index] = true; });
+    running.push(run);
+    await waitForQueuedContender(db.query, finished);
   }
+  const release = db.run(`select pg_advisory_lock(${barrierNamespace}, ${gateKey}); select pg_sleep(60);`);
   const held = await holder;
+  db.query(`select pg_terminate_backend(pid) from pg_locks where locktype = 'advisory' and classid = ${barrierNamespace} and objid = ${gateKey} and granted;`);
+  await release;
   assert.equal(held.code, 0);
   return Promise.all(running);
 }
 
-async function holdingEscalationLock(db, escalation, seconds, contenders) {
-  const key = barrierKey();
-  const holder = db.run(`begin; select id from public.service_job_escalations where id='${escalation}' for update; select pg_advisory_xact_lock(${barrierNamespace}, ${key}); select pg_sleep(${seconds}); commit;`);
-  await waitForRaceBarrier(db.query, key);
-  const running = [];
-  for (const contender of contenders) {
-    running.push(db.run(contender));
-    await pause(500);
-  }
-  const held = await holder;
-  assert.equal(held.code, 0);
-  return Promise.all(running);
-}
-
-async function holdingJobLock(db, job, seconds, contenders) {
-  const key = barrierKey();
-  const holder = db.run(`begin; select id from public.service_jobs where id='${job}' for update; select pg_advisory_xact_lock(${barrierNamespace}, ${key}); select pg_sleep(${seconds}); commit;`);
-  await waitForRaceBarrier(db.query, key);
-  const running = [];
-  for (const contender of contenders) {
-    running.push(db.run(contender));
-    await pause(500);
-  }
-  const held = await holder;
-  assert.equal(held.code, 0);
-  return Promise.all(running);
-}
+const holdingRequestLock = (db, request, contenders, minimumSeconds) => holdingLock(db, `select id from public.service_requests where id='${request}' for update;`, contenders, minimumSeconds);
+const holdingEscalationLock = (db, escalation, contenders) => holdingLock(db, `select id from public.service_job_escalations where id='${escalation}' for update;`, contenders);
+const holdingJobLock = (db, job, contenders) => holdingLock(db, `select id from public.service_jobs where id='${job}' for update;`, contenders);
 
 function world(db, options) {
   const settings = JSON.parse(db.query('select row_to_json(s) from nestscout_private.auto_dispatch_settings s;').trim());
@@ -3160,7 +3159,7 @@ test('cancelling while a worker accepts leaves exactly one consistent outcome', 
         const invitation = env.invitation(request, worker);
         const acceptSql = asUser(worker, `select 'RESULT:ok:' || public.accept_service_invitation('${invitation}', '${request.quote}', 1);`);
         const cancelSql = asUser(customer, `select 'RESULT:ok:' || public.cancel_service_request('${request.id}');`);
-        const [first, second] = await holdingRequestLock(db, request.id, 4, cancelFirst ? [cancelSql, acceptSql] : [acceptSql, cancelSql]);
+        const [first, second] = await holdingRequestLock(db, request.id, cancelFirst ? [cancelSql, acceptSql] : [acceptSql, cancelSql]);
         const accept = cancelFirst ? second : first;
         const cancel = cancelFirst ? first : second;
         const jobs = env.count(`select 1 from public.service_jobs where request_id='${request.id}'`);
@@ -3195,7 +3194,7 @@ test('cancelling while a retry runs leaves no live invitation', { timeout: 24000
         const worker = env.worker();
         const retrySql = asUser(customer, `select 'RESULT:' || (public.retry_service_dispatch('${request.id}') ->> 'outcome');`);
         const cancelSql = asUser(customer, `select 'RESULT:' || public.cancel_service_request('${request.id}');`);
-        const [first, second] = await holdingRequestLock(db, request.id, 4, cancelFirst ? [cancelSql, retrySql] : [retrySql, cancelSql]);
+        const [first, second] = await holdingRequestLock(db, request.id, cancelFirst ? [cancelSql, retrySql] : [retrySql, cancelSql]);
         const retry = cancelFirst ? second : first;
         const cancel = cancelFirst ? first : second;
         assert.equal(cancel.code, 0, 'Cancelling an unassigned request always succeeds');
@@ -3225,7 +3224,7 @@ test('two simultaneous retries produce one search, one round and one invitation'
       env.worker();
       env.worker();
       const retrySql = asUser(customer, `select 'RESULT:' || (public.retry_service_dispatch('${request.id}') ->> 'outcome');`);
-      const [first, second] = await holdingRequestLock(db, request.id, 4, [retrySql, retrySql]);
+      const [first, second] = await holdingRequestLock(db, request.id, [retrySql, retrySql]);
       const seen = [result(first.output), result(second.output)].sort();
       assert.deepEqual(seen, ['already_searching', 'invited']);
       assert.equal(env.count(`select 1 from public.service_invitations where request_id='${request.id}'`), 1);
@@ -3254,7 +3253,7 @@ test('declining and accepting the same offer at once never redispatches an assig
         const invitation = env.invitation(request, firstInvited);
         const acceptSql = asUser(firstInvited, `select 'RESULT:' || public.accept_service_invitation('${invitation}', '${request.quote}', 1);`);
         const declineSql = asUser(firstInvited, `select 'RESULT:' || public.decline_service_invitation('${invitation}', '${request.quote}', 1);`);
-        const [first, second] = await holdingRequestLock(db, request.id, 4, declineFirst ? [declineSql, acceptSql] : [acceptSql, declineSql]);
+        const [first, second] = await holdingRequestLock(db, request.id, declineFirst ? [declineSql, acceptSql] : [acceptSql, declineSql]);
         const decline = declineFirst ? first : second;
         const accept = declineFirst ? second : first;
         assert.notEqual(accept.code === 0, decline.code === 0, 'Exactly one of accept and decline may win');
@@ -3290,7 +3289,7 @@ test('an offer that lapses while acceptance waits is refused and swept exactly o
       db.query(`update public.service_invitations set expires_at = clock_timestamp() + interval '2 seconds' where id='${invitation}';`);
       const acceptSql = asUser(first, `select 'RESULT:' || public.accept_service_invitation('${invitation}', '${request.quote}', 1);`);
       const autoSql = `select 'RESULT:' || coalesce(nestscout_private.auto_accept_invitation('${invitation}')::text, 'none');`;
-      const [accept, auto] = await holdingRequestLock(db, request.id, 4, [acceptSql, autoSql]);
+      const [accept, auto] = await holdingRequestLock(db, request.id, [acceptSql, autoSql], 3);
       assert.notEqual(accept.code, 0);
       assert.match(accept.errors, /invitation expired/);
       assert.equal(result(auto.output), 'none', 'A lapsed offer is never auto-accepted');
@@ -3356,7 +3355,7 @@ test('a worker releasing and the customer reassigning at once end in exactly one
         const job = JSON.parse(db.query(`select row_to_json(j) from (select id, version from public.service_jobs where request_id='${request.id}') j;`).trim());
         const releaseSql = asUser(holder, `select 'RESULT:' || (public.release_service_job('${job.id}', ${job.version}, '${randomUUID()}', 'unavailable') ->> 'outcome');`);
         const reassignSql = asUser(customer, `select 'RESULT:' || (public.request_service_reassignment('${request.id}', '${randomUUID()}') ->> 'outcome');`);
-        const outcomes = await holdingRequestLock(db, request.id, 4, releaseFirst ? [releaseSql, reassignSql] : [reassignSql, releaseSql]);
+        const outcomes = await holdingRequestLock(db, request.id, releaseFirst ? [releaseSql, reassignSql] : [reassignSql, releaseSql]);
         const succeeded = outcomes.filter(outcome => outcome.code === 0);
         assert.equal(succeeded.length, 1, 'Exactly one of release and reassignment may win');
         assert.equal(result(succeeded[0].output), 'released');
@@ -3503,7 +3502,7 @@ test('two workers holding one request at once reserve it exactly once', { timeou
           assert.ok(invitationA && invitationB, 'Both workers hold an open offer');
           const holdA = asUser(workerA, `select 'RESULT:' || public.create_booking_hold('${invitationA}', '${request.quote}', 1, '${randomUUID()}');`);
           const holdB = asUser(workerB, `select 'RESULT:' || public.create_booking_hold('${invitationB}', '${request.quote}', 1, '${randomUUID()}');`);
-          const outcomes = await holdingRequestLock(db, request.id, 4, swap ? [holdB, holdA] : [holdA, holdB]);
+          const outcomes = await holdingRequestLock(db, request.id, swap ? [holdB, holdA] : [holdA, holdB]);
           assert.equal(outcomes.filter(outcome => outcome.code === 0).length, 1, 'Exactly one worker may reserve the request');
           assert.match(outcomes.find(outcome => outcome.code !== 0).errors, /request already reserved/);
           assert.equal(env.count(`select 1 from public.service_booking_holds where request_id='${request.id}' and state='held'`), 1);
@@ -3528,7 +3527,7 @@ test('five identical payment callbacks at once record one payment and confirm on
       const book = bookings(db, env);
       const { request, intent } = book.booked();
       const callback = book.pay(intent, `dup-${randomUUID()}`);
-      const outcomes = await holdingRequestLock(db, request.id, 4, Array.from({ length: 5 }, () => callback));
+      const outcomes = await holdingRequestLock(db, request.id, Array.from({ length: 5 }, () => callback));
       assert.ok(outcomes.every(outcome => outcome.code === 0), outcomes.map(outcome => outcome.errors).join('|'));
       const replies = outcomes.map(outcome => JSON.parse(result(outcome.output)));
       assert.equal(replies.filter(reply => reply.duplicate === false).length, 1, 'One callback is the first');
@@ -3559,7 +3558,7 @@ test('a payment racing a lapsing hold never assigns a worker and refunds exactly
           db.query(`update public.service_booking_holds set expires_at = clock_timestamp() + interval '2 seconds' where id = '${intent.hold}';`);
           const payment = book.pay(intent, `lapse-${randomUUID()}`);
           const sweep = `select 'RESULT:' || nestscout_private.sweep_expired_booking_holds();`;
-          const outcomes = await holdingRequestLock(db, request.id, 4, sweepFirst ? [sweep, payment] : [payment, sweep]);
+          const outcomes = await holdingRequestLock(db, request.id, sweepFirst ? [sweep, payment] : [payment, sweep], 3);
           assert.ok(outcomes.every(outcome => outcome.code === 0), outcomes.map(outcome => outcome.errors).join('|'));
           db.query(sweep);
           assert.equal(env.count(`select 1 from public.service_jobs where request_id='${request.id}'`), 0, 'Late funds never assign a worker');
@@ -3590,7 +3589,7 @@ test('a payment and a customer cancellation at once end in a booking or a refund
           const { customer, request, intent } = book.booked();
           const payment = book.pay(intent, `cancel-${randomUUID()}`);
           const cancel = asUser(customer, `select 'RESULT:ok:' || public.cancel_service_request('${request.id}');`);
-          const outcomes = await holdingRequestLock(db, request.id, 4, cancelFirst ? [cancel, payment] : [payment, cancel]);
+          const outcomes = await holdingRequestLock(db, request.id, cancelFirst ? [cancel, payment] : [payment, cancel]);
           const paid = cancelFirst ? outcomes[1] : outcomes[0];
           const cancelled = cancelFirst ? outcomes[0] : outcomes[1];
           assert.equal(paid.code, 0, paid.errors);
@@ -3631,15 +3630,15 @@ test('simultaneous refund requests never exceed collected funds and repeated app
       const operatorA = env.operator();
       const operatorB = env.operator();
       const ask = (operator, key) => asUser(operator, `select 'RESULT:' || public.operator_request_service_refund('${intent.id}', ${intent.amount}, '${key}', 'race refund')::text;`);
-      const asks = await holdingRequestLock(db, request.id, 4, [ask(operatorA, randomUUID()), ask(operatorB, randomUUID())]);
+      const asks = await holdingRequestLock(db, request.id, [ask(operatorA, randomUUID()), ask(operatorB, randomUUID())]);
       assert.equal(asks.filter(outcome => outcome.code === 0).length, 1, 'Only one full refund may be requested for the collected funds');
       assert.match(asks.find(outcome => outcome.code !== 0).errors, /refund exceeds collected funds/);
       const refund = JSON.parse(result(asks.find(outcome => outcome.code === 0).output)).id;
-      const approvals = await holdingRequestLock(db, request.id, 3, [asUser(operatorA, `select public.approve_service_refund('${refund}');`), asUser(operatorB, `select public.approve_service_refund('${refund}');`)]);
+      const approvals = await holdingRequestLock(db, request.id, [asUser(operatorA, `select public.approve_service_refund('${refund}');`), asUser(operatorB, `select public.approve_service_refund('${refund}');`)]);
       assert.ok(approvals.every(outcome => outcome.code === 0), approvals.map(outcome => outcome.errors).join('|'));
       assert.equal(env.count(`select 1 from nestscout_private.service_refunds where id='${refund}' and status='approved' and approved_by is not null`), 1);
       const sameKey = randomUUID();
-      const retries = await holdingRequestLock(db, request.id, 3, [ask(operatorA, sameKey), ask(operatorA, sameKey)]);
+      const retries = await holdingRequestLock(db, request.id, [ask(operatorA, sameKey), ask(operatorA, sameKey)]);
       assert.ok(retries.every(outcome => outcome.code !== 0), 'The collected funds are already fully committed');
       assert.equal(env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}'`), 1);
       raceOutcomes.push('refund_requests committed=1 approvals=1');
@@ -3662,15 +3661,15 @@ test('refund outcomes that race or repeat settle on one final state and one noti
       assert.ok(first.intent.amount >= 3);
       const half = Math.floor(first.intent.amount / 2);
       const refundA = book.refundInFlight(operator, first.intent, half);
-      const ambiguous = await holdingRequestLock(db, first.request.id, 3, [book.refundEvent(refundA, `unknown-${randomUUID()}`, 'unknown', 'd'), book.refundEvent(refundA, `done-${randomUUID()}`, 'succeeded', 'e')]);
+      const ambiguous = await holdingRequestLock(db, first.request.id, [book.refundEvent(refundA, `unknown-${randomUUID()}`, 'unknown', 'd'), book.refundEvent(refundA, `done-${randomUUID()}`, 'succeeded', 'e')]);
       assert.ok(ambiguous.some(outcome => outcome.code === 0));
       assert.equal(env.count(`select 1 from nestscout_private.service_refunds where id='${refundA}' and status='succeeded'`), 1, 'An ambiguous report never regresses a confirmed refund');
-      const repeated = await holdingRequestLock(db, first.request.id, 3, [book.refundEvent(refundA, `again-${randomUUID()}`, 'succeeded', 'f'), book.refundEvent(refundA, `again-${randomUUID()}`, 'succeeded', 'f')]);
+      const repeated = await holdingRequestLock(db, first.request.id, [book.refundEvent(refundA, `again-${randomUUID()}`, 'succeeded', 'f'), book.refundEvent(refundA, `again-${randomUUID()}`, 'succeeded', 'f')]);
       assert.ok(repeated.every(outcome => outcome.code === 0), repeated.map(outcome => outcome.errors).join('|'));
       assert.equal(env.count(`select 1 from public.notifications where recipient_id='${first.customer}' and kind='refund_update' and title like 'Khoản hoàn tiền đã được xác nhận%'`), 1, 'The customer is told once');
       const second = book.booked({ pay: true });
       const refundB = book.refundInFlight(operator, second.intent, half);
-      const contradictory = await holdingRequestLock(db, second.request.id, 3, [book.refundEvent(refundB, `ok-${randomUUID()}`, 'succeeded', '1'), book.refundEvent(refundB, `no-${randomUUID()}`, 'failed', '2')]);
+      const contradictory = await holdingRequestLock(db, second.request.id, [book.refundEvent(refundB, `ok-${randomUUID()}`, 'succeeded', '1'), book.refundEvent(refundB, `no-${randomUUID()}`, 'failed', '2')]);
       assert.equal(contradictory.filter(outcome => outcome.code === 0).length, 1, 'Exactly one contradictory result may become final');
       assert.match(contradictory.find(outcome => outcome.code !== 0).errors, /refund already final/);
       assert.equal(env.count(`select 1 from nestscout_private.service_refunds where id='${refundB}' and status in ('succeeded', 'failed')`), 1);
@@ -3696,7 +3695,7 @@ test('three simultaneous balance callbacks close the settlement once and queue e
       const due = Number(settlement.balance_due_minor);
       assert.ok(due > 0);
       const callbacks = ['one', 'two', 'three'].map(name => book.payBalance(settlement.reference, `${name}-${randomUUID()}`, due));
-      const outcomes = await holdingRequestLock(db, booked.request.id, 4, callbacks);
+      const outcomes = await holdingRequestLock(db, booked.request.id, callbacks);
       assert.ok(outcomes.every(outcome => outcome.code === 0), outcomes.map(outcome => outcome.errors).join('|'));
       const dispositions = outcomes.map(outcome => JSON.parse(result(outcome.output)).disposition).sort();
       assert.deepEqual(dispositions, ['applied', 'excess', 'excess'], 'Exactly one callback settles the balance');
@@ -3728,7 +3727,7 @@ test('two operators resolving one dispute differently produce exactly one outcom
           const resolve = (operator, outcome) => asUser(operator, `select 'RESULT:' || public.operator_resolve_service_case('${dispute}', '${outcome}', 'Race resolution', '${randomUUID()}')::text;`);
           const accept = resolve(operatorA, 'accepted');
           const revise = resolve(operatorB, 'revision_requested');
-          const outcomes = await holdingJobLock(db, job, 4, acceptFirst ? [accept, revise] : [revise, accept]);
+          const outcomes = await holdingJobLock(db, job, acceptFirst ? [accept, revise] : [revise, accept]);
           assert.equal(outcomes.filter(outcome => outcome.code === 0).length, 1, 'Exactly one resolution may win');
           assert.match(outcomes.find(outcome => outcome.code !== 0).errors, /case already resolved/);
           const winner = db.query(`select outcome from nestscout_private.service_case_resolutions where case_id='${dispute}';`).trim();
@@ -3905,7 +3904,7 @@ test('replacing an en route worker and the worker arriving at once leave exactly
         const { request, holder, job } = stagedJob(db, env, customer, ['en_route']);
         const reassignSql = asUser(customer, `select 'RESULT:' || (public.request_service_reassignment('${request.id}', '${randomUUID()}') ->> 'outcome');`);
         const arriveSql = asUser(holder, `select 'RESULT:' || public.advance_service_job('${job.id}', 2, 'arrived');`);
-        const outcomes = await holdingJobLock(db, job.id, 4, reassignFirst ? [reassignSql, arriveSql] : [arriveSql, reassignSql]);
+        const outcomes = await holdingJobLock(db, job.id, reassignFirst ? [reassignSql, arriveSql] : [arriveSql, reassignSql]);
         const reassign = reassignFirst ? outcomes[0] : outcomes[1];
         const arrive = reassignFirst ? outcomes[1] : outcomes[0];
         assert.notEqual(reassign.code === 0, arrive.code === 0, 'Exactly one of the handover and the arrival may win');
@@ -3935,7 +3934,7 @@ test('three simultaneous escalations of a worker on site record one report and t
       const customer = env.customer();
       const { request, job } = stagedJob(db, env, customer, ['en_route', 'arrived']);
       const escalateSql = () => asUser(customer, `select 'RESULT:' || (public.escalate_service_job('${request.id}', '${randomUUID()}') ->> 'outcome');`);
-      const outcomes = await holdingRequestLock(db, request.id, 4, [escalateSql(), escalateSql(), escalateSql()]);
+      const outcomes = await holdingRequestLock(db, request.id, [escalateSql(), escalateSql(), escalateSql()]);
       assert.ok(outcomes.every(outcome => outcome.code === 0));
       const results = outcomes.map(outcome => result(outcome.output)).sort();
       assert.deepEqual(results, ['already_escalated', 'already_escalated', 'escalated'], 'One escalation wins and the others report it');
@@ -3959,7 +3958,7 @@ test('an escalation and the worker starting the job at once never lose the job o
         const { request, holder, job } = stagedJob(db, env, customer, ['en_route', 'arrived']);
         const escalateSql = asUser(customer, `select 'RESULT:' || (public.escalate_service_job('${request.id}', '${randomUUID()}') ->> 'outcome');`);
         const startSql = asUser(holder, `select 'RESULT:' || public.advance_service_job('${job.id}', 3, 'working');`);
-        const outcomes = await holdingJobLock(db, job.id, 4, escalateFirst ? [escalateSql, startSql] : [startSql, escalateSql]);
+        const outcomes = await holdingJobLock(db, job.id, escalateFirst ? [escalateSql, startSql] : [startSql, escalateSql]);
         const escalate = escalateFirst ? outcomes[0] : outcomes[1];
         const start = escalateFirst ? outcomes[1] : outcomes[0];
         assert.equal(start.code, 0, 'Starting the job always succeeds');
@@ -3998,7 +3997,7 @@ test('two operators reviewing the same case at once record one reviewer', { time
       const { escalation } = stagedEscalation(db, env, customer);
       const first = env.operator();
       const second = env.operator();
-      const outcomes = await holdingEscalationLock(db, escalation, 4, [reviewSql(first, escalation), reviewSql(second, escalation)]);
+      const outcomes = await holdingEscalationLock(db, escalation, [reviewSql(first, escalation), reviewSql(second, escalation)]);
       assert.ok(outcomes.every(outcome => outcome.code === 0));
       const results = outcomes.map(outcome => result(outcome.output)).sort();
       assert.deepEqual(results, ['already_reviewing', 'reviewing'], 'One operator takes the case and the other is told it is taken');
@@ -4024,7 +4023,7 @@ test('two operators racing to take over a timed out review record exactly one ta
       const second = env.operator();
       db.query(reviewSql(holder, escalation));
       db.query(staleSql(escalation));
-      const outcomes = await holdingEscalationLock(db, escalation, 4, [reviewSql(first, escalation), reviewSql(second, escalation)]);
+      const outcomes = await holdingEscalationLock(db, escalation, [reviewSql(first, escalation), reviewSql(second, escalation)]);
       assert.ok(outcomes.every(outcome => outcome.code === 0));
       const results = outcomes.map(outcome => result(outcome.output)).sort();
       assert.deepEqual(results, ['already_reviewing', 'taken_over'], 'One operator takes over and the other finds a fresh review');
@@ -4051,7 +4050,7 @@ test('the operator who lost a review and the one who took it over resolve at onc
         assert.equal(result(db.query(reviewSql(holder, escalation))), 'taken_over');
         const lost = resolveSql(former, escalation, 'dismiss');
         const kept = resolveSql(holder, escalation, 'proceed');
-        const outcomes = await holdingEscalationLock(db, escalation, 4, formerFirst ? [lost, kept] : [kept, lost]);
+        const outcomes = await holdingEscalationLock(db, escalation, formerFirst ? [lost, kept] : [kept, lost]);
         const lostOutcome = formerFirst ? outcomes[0] : outcomes[1];
         const keptOutcome = formerFirst ? outcomes[1] : outcomes[0];
         assert.equal(keptOutcome.code, 0, 'The holder always decides');
@@ -4086,7 +4085,7 @@ test('resolving with a replacement and with a continue at once end in exactly on
         db.query(reviewSql(first, escalation));
         const replace = resolveSql(first, escalation, 'replace_worker');
         const proceed = resolveSql(first, escalation, 'proceed');
-        const outcomes = await holdingEscalationLock(db, escalation, 4, replaceFirst ? [replace, proceed] : [proceed, replace]);
+        const outcomes = await holdingEscalationLock(db, escalation, replaceFirst ? [replace, proceed] : [proceed, replace]);
         assert.ok(outcomes.every(outcome => outcome.code === 0));
         const results = outcomes.map(outcome => result(outcome.output)).sort();
         assert.deepEqual(results, ['already_resolved', 'resolved']);
@@ -4119,7 +4118,7 @@ test('the same replacement sent three times at once releases the worker once', {
       const operator = env.operator();
       db.query(reviewSql(operator, escalation));
       const key = randomUUID();
-      const outcomes = await holdingEscalationLock(db, escalation, 4, [resolveSql(operator, escalation, 'replace_worker', key), resolveSql(operator, escalation, 'replace_worker', key), resolveSql(operator, escalation, 'replace_worker', key)]);
+      const outcomes = await holdingEscalationLock(db, escalation, [resolveSql(operator, escalation, 'replace_worker', key), resolveSql(operator, escalation, 'replace_worker', key), resolveSql(operator, escalation, 'replace_worker', key)]);
       assert.ok(outcomes.every(outcome => outcome.code === 0));
       const results = outcomes.map(outcome => result(outcome.output)).sort();
       assert.deepEqual(results, ['already_resolved', 'already_resolved', 'resolved']);
@@ -4145,7 +4144,7 @@ test('an operator replacing the worker and the worker starting the job at once n
         db.query(reviewSql(operator, escalation));
         const replace = resolveSql(operator, escalation, 'replace_worker');
         const start = asUser(holder, `select 'RESULT:' || public.advance_service_job('${job.id}', 3, 'working');`);
-        const outcomes = await holdingJobLock(db, job.id, 4, replaceFirst ? [replace, start] : [start, replace]);
+        const outcomes = await holdingJobLock(db, job.id, replaceFirst ? [replace, start] : [start, replace]);
         const replaceOutcome = replaceFirst ? outcomes[0] : outcomes[1];
         const startOutcome = replaceFirst ? outcomes[1] : outcomes[0];
         assert.notEqual(replaceOutcome.code === 0, startOutcome.code === 0, 'Exactly one of the replacement and the start may win');

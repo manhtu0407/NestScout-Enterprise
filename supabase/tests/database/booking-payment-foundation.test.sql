@@ -91,7 +91,7 @@ select is(current_setting('test.intent1')::jsonb ->> 'consented', 'false', 'Prep
 select is((select phase from public.customer_booking_status() where request_id = '96100000-0000-4000-8000-000000000001'),
   'awaiting_consent', 'Customer sees that exact deposit terms still need consent');
 select throws_ok(format('select public.consent_to_service_deposit(%L, %L, gen_random_uuid())',
-  current_setting('test.intent1')::jsonb ->> 'id', repeat('0', 64)), '40001', 'stale terms', 'Consent to different terms is refused');
+  current_setting('test.intent1')::jsonb ->> 'id', repeat('0', 64)), 'PGRST', nestscout_private.conflict_body('stale terms'), 'Consent to different terms is refused');
 select public.tst_as('96000000-0000-4000-8000-000000000004');
 select throws_ok(format('select public.consent_to_service_deposit(%L, %L, gen_random_uuid())',
   current_setting('test.intent1')::jsonb ->> 'id', current_setting('test.intent1')::jsonb ->> 'terms_hash'),

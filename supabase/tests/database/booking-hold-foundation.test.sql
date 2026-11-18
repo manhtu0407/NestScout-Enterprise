@@ -88,7 +88,7 @@ select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-0000000
 select throws_ok($$select public.create_booking_hold(
   '95400000-0000-4000-8000-000000000002', '95300000-0000-4000-8000-000000000001', 1,
   '95500000-0000-4000-8000-000000000002')$$,
-  '40001', 'request already reserved', 'Two Workers cannot hold the same request at once');
+  'PGRST', nestscout_private.conflict_body('request already reserved'), 'Two Workers cannot hold the same request at once');
 select is((select count(*)::integer from public.service_booking_holds), 0, 'Another Worker cannot read the held request');
 
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000004","role":"authenticated"}', true);

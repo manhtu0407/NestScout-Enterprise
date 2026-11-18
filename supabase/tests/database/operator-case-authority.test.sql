@@ -135,10 +135,10 @@ select is(public.operator_claim_service_case(current_setting('test.case1')::uuid
 select is((select c.claimed_by_me from public.operator_open_service_cases() c where c.case_id = current_setting('test.case1')::uuid), true,
   'The queue shows the operator their own claim');
 select public.tst_as('95000000-0000-4000-8000-000000000005');
-select throws_ok(format('select public.operator_claim_service_case(%L, gen_random_uuid())', current_setting('test.case1')), '40001', 'case claimed',
+select throws_ok(format('select public.operator_claim_service_case(%L, gen_random_uuid())', current_setting('test.case1')), 'PGRST', nestscout_private.conflict_body('case claimed'),
   'A second operator cannot claim a held case');
 select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L, gen_random_uuid())', current_setting('test.case1'), 'accepted', 'x'),
-  '40001', 'case claimed', 'A second operator cannot resolve a held case');
+  'PGRST', nestscout_private.conflict_body('case claimed'), 'A second operator cannot resolve a held case');
 select is((select c.claimed_by_other from public.operator_open_service_cases() c where c.case_id = current_setting('test.case1')::uuid), true,
   'The queue shows other operators that the case is held');
 select is(public.operator_release_service_case(current_setting('test.case1')::uuid), false, 'An operator cannot release another operator''s claim');
@@ -183,9 +183,9 @@ select is(public.operator_resolve_service_case(current_setting('test.case1')::uu
 select is(public.operator_resolve_service_case(current_setting('test.case1')::uuid, 'accepted', 'Partial defect confirmed',
   '95900000-0000-4000-8000-000000000005', 0, 50000) ->> 'duplicate', 'true', 'A repeated resolution is idempotent');
 select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L, %L, 0, 60000)', current_setting('test.case1'), 'accepted', 'Partial defect confirmed',
-  '95900000-0000-4000-8000-000000000005'), '40001', 'case already resolved', 'A different adjustment under the same key is refused');
+  '95900000-0000-4000-8000-000000000005'), 'PGRST', nestscout_private.conflict_body('case already resolved'), 'A different adjustment under the same key is refused');
 select public.tst_as('95000000-0000-4000-8000-000000000004');
-select throws_ok(format('select public.operator_claim_service_case(%L, gen_random_uuid())', current_setting('test.case1')), '40001', 'case already resolved',
+select throws_ok(format('select public.operator_claim_service_case(%L, gen_random_uuid())', current_setting('test.case1')), 'PGRST', nestscout_private.conflict_body('case already resolved'),
   'A resolved case cannot be claimed');
 select is((select count(*)::integer from public.operator_case_audit(current_setting('test.case1')::uuid)), 8, 'The case audit holds every authority step');
 reset role;
@@ -260,7 +260,7 @@ update nestscout_private.operator_finance_policy set enabled = false;
 set local role authenticated;
 select public.tst_as('95000000-0000-4000-8000-000000000005');
 select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L, gen_random_uuid(), 1000, 0)', current_setting('test.case2'), 'resolved', 'x'),
-  '40001', 'case already resolved', 'A resolved case stays final when authority changes');
+  'PGRST', nestscout_private.conflict_body('case already resolved'), 'A resolved case stays final when authority changes');
 reset role;
 select is((select status from nestscout_private.service_refunds where id = (current_setting('test.res2')::jsonb ->> 'refund_id')::uuid), 'approved',
   'Approval is not payment: the refund waits for provider evidence');

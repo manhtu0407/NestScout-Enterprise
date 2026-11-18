@@ -232,7 +232,7 @@ select is(public.operator_resolve_service_case(current_setting('test.case3')::uu
 select is(public.operator_resolve_service_case(current_setting('test.case3')::uuid, 'accepted', 'Evidence reviewed',
   '97900000-0000-4000-8000-000000000003') ->> 'duplicate', 'true', 'A repeated resolution is idempotent');
 select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L, gen_random_uuid())', current_setting('test.case3'), 'revision_requested', 'Other'),
-  '40001', 'case already resolved', 'A resolved case cannot be resolved differently');
+  'PGRST', nestscout_private.conflict_body('case already resolved'), 'A resolved case cannot be resolved differently');
 select is((select count(*)::integer from public.operator_open_service_cases() where case_id = current_setting('test.case3')::uuid), 0,
   'A resolved case leaves the operator queue');
 reset role;
