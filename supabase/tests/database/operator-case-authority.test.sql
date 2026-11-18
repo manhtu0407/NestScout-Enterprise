@@ -303,12 +303,15 @@ insert into nestscout_private.worker_payouts (settlement_id, worker_id, gross_mi
   from nestscout_private.job_settlements s where s.job_id = current_setting('test.job2')::uuid;
 update nestscout_private.worker_payouts set status = 'approved', approved_by = '95000000-0000-4000-8000-000000000005', approved_at = clock_timestamp();
 update nestscout_private.worker_payouts set status = 'processing';
+select nestscout_private.request_booking_refund(current_setting('test.intent2')::uuid, null, 3000, 'operator_decision', 'operator:inflight');
 update nestscout_private.worker_payouts set status = 'succeeded', provider_payout_ref = 'fixture-payout-ref';
 
 set local role authenticated;
 select public.tst_as('95000000-0000-4000-8000-000000000004');
-select is((select count(*)::integer from public.operator_finance_exceptions() where kind = 'worker_clawback_required'), 0,
-  'A refund requested before the payout succeeded is not a clawback exception');
+select is((select count(*)::integer from public.operator_finance_exceptions() where kind = 'worker_clawback_required' and amount_minor in (1000, 20000)), 0,
+  'A refund requested before the payout was requested is not a clawback exception');
+select is((select count(*)::integer from public.operator_finance_exceptions() where kind = 'worker_clawback_required' and amount_minor = 3000), 1,
+  'A refund created while the payout was processing surfaces as a clawback exception');
 select public.operator_request_service_refund(current_setting('test.intent2')::uuid, 2000, '95900000-0000-4000-8000-000000000011', 'after payout');
 select is((select count(*)::integer from public.operator_finance_exceptions() where kind = 'worker_clawback_required' and amount_minor = 2000), 1,
   'A refund requested after a successful payout surfaces as a clawback exception');

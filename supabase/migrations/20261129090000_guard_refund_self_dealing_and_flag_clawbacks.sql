@@ -109,7 +109,7 @@ begin
       from nestscout_private.service_refunds r
       join nestscout_private.job_settlements s on s.intent_id = r.intent_id
       join nestscout_private.worker_payouts p on p.settlement_id = s.id and p.status = 'succeeded'
-      where r.status <> 'failed' and r.reason in ('case_resolution', 'operator_decision') and r.created_at >= p.updated_at
+      where r.status <> 'failed' and r.reason in ('case_resolution', 'operator_decision') and r.created_at >= p.created_at
     union all
     select 'paid_unconfirmed', i.id, i.id, i.amount_minor, i.status, i.created_at
       from public.service_deposit_intents i where i.status = 'paid' and i.confirmed_at is null
