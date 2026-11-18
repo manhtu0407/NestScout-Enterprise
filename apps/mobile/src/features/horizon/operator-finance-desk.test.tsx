@@ -104,6 +104,7 @@ test.each([
   ['refund_processing', 'Hoàn tiền đang được nhà cung cấp xử lý'],
   ['refund_unknown', 'Chưa rõ kết quả hoàn tiền, cần đối soát'],
   ['refund_failed', 'Hoàn tiền thất bại'],
+  ['worker_clawback_required', 'Hoàn tiền sau khi đã chi trả cho thợ, cần xử lý thu hồi'],
 ] as const)('a %s exception is shown for follow-up with no action', async (kind, label) => {
   await render(screenFor({ exceptions: [exception({ kind, subjectId: `x-${kind}` })] }));
   expect(screen.getByText(new RegExp(label))).toBeTruthy();
