@@ -189,7 +189,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "worker_offer_decision",
-            description: "Ask the worker to confirm accepting or declining one open offer returned by worker_jobs, inside an open workflow_action task. Nothing changes until the worker confirms in the app; only one worker can win an assignment.",
+            description: "Ask the worker to confirm accepting or declining one open offer returned by worker_jobs, inside an open workflow_action task. Nothing changes until the worker confirms in the app. Acceptance can reserve a temporary Worker hold pending the Customer's deposit, NOT an assigned job; an offer whose basis is booking_hold is already held and must not be accepted again.",
             schema: schema(vec![
                 ("task_id", uuid()), ("invitation_id", uuid()), ("quote_id", uuid()),
                 ("quote_version", json!({"type": "integer", "minimum": 1, "maximum": 1000})),
@@ -210,8 +210,66 @@ pub fn registry() -> Vec<Tool> {
             effect: Some("worker_job_advance"), needs_web: false, label: "Đang chuẩn bị bước cập nhật tiến độ",
         }),
         tool(Spec {
+            id: "job_change_request",
+            description: "Ask the signed-in customer or worker to confirm sending a reschedule or cancellation proposal for one job returned by customer_requests or worker_jobs, inside an open workflow_action task. Use the job version returned. A reschedule needs proposed_for as an ISO 8601 time with its UTC offset; a cancellation takes an empty proposed_for. Nothing changes until the user confirms in the app, and even then the proposal only takes effect after the other party agrees. No fee, penalty or refund is decided.",
+            schema: schema(vec![
+                ("task_id", uuid()), ("job_id", uuid()),
+                ("job_version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),
+                ("kind", json!({"type": "string", "enum": ["reschedule", "cancel"]})),
+                ("proposed_for", json!({"type": "string", "maxLength": 40})),
+                ("reason", json!({"type": "string", "maxLength": 500})),
+            ]),
+            side_effect: "consequential", class: Class::Confirm, requires: None, modes: BOTH,
+            effect: Some("job_change_request"), needs_web: false, label: "Đang chuẩn bị đề nghị thay đổi",
+        }),
+        tool(Spec {
+            id: "job_change_decision",
+            description: "Ask the signed-in customer or worker to confirm agreeing to, declining, or withdrawing one pending change proposal returned as job_change by customer_requests or worker_jobs, inside an open workflow_action task. Only the other party can agree or decline; only the proposer can withdraw. Nothing changes until the user confirms in the app.",
+            schema: schema(vec![
+                ("task_id", uuid()), ("change_id", uuid()),
+                ("job_version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),
+                ("decision", json!({"type": "string", "enum": ["agreed", "declined", "withdrawn"]})),
+            ]),
+            side_effect: "consequential", class: Class::Confirm, requires: None, modes: BOTH,
+            effect: Some("job_change_decision"), needs_web: false, label: "Đang chuẩn bị phản hồi đề nghị thay đổi",
+        }),
+        tool(Spec {
+            id: "scope_change_decision",
+            description: "Ask the customer to confirm approving or rejecting one pending scope and price change proposed by the worker, returned as scope_proposal by customer_requests, inside an open workflow_action task. Pass the job version and proposal sequence returned. Only the customer decides; nothing changes until the customer confirms in the app. Approval is not a payment.",
+            schema: schema(vec![
+                ("task_id", uuid()), ("proposal_id", uuid()),
+                ("job_version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),
+                ("sequence", json!({"type": "integer", "minimum": 1, "maximum": 1000})),
+                ("decision", json!({"type": "string", "enum": ["approved", "rejected"]})),
+            ]),
+            side_effect: "consequential", class: Class::Confirm, requires: Some("customer"), modes: CLIENT,
+            effect: Some("scope_change_decision"), needs_web: false, label: "Đang chuẩn bị bước duyệt thay đổi phạm vi",
+        }),
+        tool(Spec {
+            id: "service_dispute_open",
+            description: "Ask the customer to confirm opening a dispute about one pending work submission returned by customer_requests, using the job version returned and a short reason in the customer's own words, inside an open workflow_action task. Opening a dispute only records the disagreement for human review: Kael never decides it, grants a refund or sanctions a worker. Nothing changes until the customer confirms in the app.",
+            schema: schema(vec![
+                ("task_id", uuid()), ("submission_id", uuid()),
+                ("job_version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),
+                ("reason", json!({"type": "string", "minLength": 1, "maxLength": 1000})),
+            ]),
+            side_effect: "consequential", class: Class::Confirm, requires: Some("customer"), modes: CLIENT,
+            effect: Some("service_dispute_open"), needs_web: false, label: "Đang chuẩn bị bước khiếu nại",
+        }),
+        tool(Spec {
+            id: "service_aftercare_open",
+            description: "Ask the customer to confirm opening an aftercare request for one completed job returned by customer_requests, using the job version returned and a short description of the problem in the customer's own words, inside an open workflow_action task. This only files a request for human review: it is not a warranty decision, a promise of free work or a refund. The completed job is never changed. Nothing is filed until the customer confirms in the app.",
+            schema: schema(vec![
+                ("task_id", uuid()), ("job_id", uuid()),
+                ("job_version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),
+                ("reason", json!({"type": "string", "minLength": 1, "maxLength": 1000})),
+            ]),
+            side_effect: "consequential", class: Class::Confirm, requires: Some("customer"), modes: CLIENT,
+            effect: Some("service_aftercare_open"), needs_web: false, label: "Đang chuẩn bị yêu cầu bảo hành",
+        }),
+        tool(Spec {
             id: "customer_requests",
-            description: "Read the signed-in customer's own recent service requests with the current quote, assigned job stage and any work submission waiting for acceptance. Returns authoritative backend state.",
+            description: "Read the signed-in customer's own recent service requests with the current quote, Worker holds pending deposit, assigned job stage and any work submission waiting for acceptance. A booking_hold does not prove any payment or assignment. Returns authoritative backend state.",
             schema: schema(vec![("limit", json!({"type": "integer", "minimum": 1, "maximum": 10}))]),
             side_effect: "read", class: Class::Read, requires: Some("customer"), modes: CLIENT, effect: None, needs_web: false,
             label: "Đang xem yêu cầu của bạn",

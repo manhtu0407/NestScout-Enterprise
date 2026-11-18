@@ -11,7 +11,7 @@ const card = (kind: WorkerJobCard['kind'], ref: string, extra: Partial<WorkerJob
   kind, ref_id: ref, title: `Tiêu đề ${ref}`, description: `Tiêu đề ${ref}\nChi tiết`, photo_count: 2, location: '12 Lê Lợi', customer_label: 'Lan', updated_at: '2026-11-02T08:00:00Z', ...extra,
 });
 const empty: WorkerSnapshot = { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] };
-const pause = (jobId: string, category: Pause['category'], resume = false): Pause => ({ job_id: jobId, category, prior_stage: 'working', paused_from_version: 1, resume_requested: resume });
+const pause = (jobId: string, category: Pause['category'], resume = false): Pause => ({ job_id: jobId, category, prior_stage: 'working', paused_from_version: 1, resume_requested: resume, safety_cleared: false });
 
 test('an offer shows its terms and the time left without the address or the customer name', () => {
   const [view] = toWorkerJobs({ ...empty, offers: [offer] }, [card('offer', 'invite-1', { location: '', customer_label: '' })], now);
@@ -63,6 +63,14 @@ test('paused jobs report whether the worker can ask to resume, is waiting or is 
   const views = toWorkerJobs({ ...empty, jobs: [job('a', 'paused'), job('b', 'paused'), job('c', 'paused')], pauses }, [], now);
   expect(views.map(view => view.pause)).toEqual(['paused', 'resume', 'safety']);
   expect(views.every(view => view.stage === 'active')).toBe(true);
+});
+
+test('a cleared safety stop lets the worker ask to resume, and a requested resume waits for the customer', () => {
+  const cleared = { ...pause('a', 'safety_concern'), safety_cleared: true };
+  const requested = { ...pause('b', 'safety_concern', true), safety_cleared: true };
+  const views = toWorkerJobs({ ...empty, jobs: [job('a', 'paused'), job('b', 'paused')], pauses: [cleared, requested] }, [], now);
+  expect(views.map(view => view.pause)).toEqual(['cleared', 'resume']);
+  expect(views.map(view => view.canRelease)).toEqual([false, false]);
 });
 
 test('submitted jobs wait for the customer and completed jobs go to history', () => {
@@ -152,4 +160,11 @@ test('worker incident and withdrawal notices open the list where the worker can 
   ], now);
   expect(items.map(item => item.target)).toEqual(['worker-assigned', 'worker-assigned', 'worker-offers']);
   expect(items.map(item => item.icon)).toEqual(['help', 'check', 'briefcase']);
+});
+
+test('a held Worker invitation is not a booked job and waits for Customer deposit', () => {
+  const pending = { ...offer, basis: 'booking_hold' };
+  const [view] = toWorkerJobs({ ...empty, offers: [pending] }, [], now);
+  expect(view).toMatchObject({ stage: 'holding', id: 'invite-1', area: '', address: '', clientName: '', stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' });
+  expect(workerBadgesFor([view!])['worker-holding']).toBe(1);
 });

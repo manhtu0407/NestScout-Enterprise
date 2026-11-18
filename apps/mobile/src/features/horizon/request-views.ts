@@ -1,5 +1,6 @@
-import type { CustomerActivity, CustomerJob, CustomerNotification, DispatchSummary, EscalationResolution, EscalationStatus, IconName, JobWorkerCard, NotificationKind, SavedWorkerRecord, ServiceQuote, ServiceRequest as RequestRecord } from '@/features/shared';
+import type { CustomerActivity, CustomerBookingHold, CustomerBookingStatus, CustomerSettlementStatus, CustomerJob, CustomerNotification, DispatchSummary, EscalationResolution, EscalationStatus, IconName, JobWorkerCard, NotificationKind, SavedWorkerRecord, ServiceQuote, ServiceRequest as RequestRecord } from '@/features/shared';
 
+import { toBookingView, toSettlementView } from './booking-views';
 import type { NotificationItem, QuoteItem, QuoteStatus, SavedWorker } from './content';
 import { clockLabel } from './dispatch-copy';
 import { workflowSteps, type PhotoSource, type RequestStage, type ServiceRequest } from './requests-screen';
@@ -143,15 +144,31 @@ type Records = {
   requests: readonly RequestRecord[];
   quotes: readonly ServiceQuote[];
   activity: CustomerActivity;
+  holds?: readonly CustomerBookingHold[];
+  bookings?: readonly CustomerBookingStatus[];
+  settlements?: readonly CustomerSettlementStatus[];
   workers?: readonly JobWorkerCard[];
   photos?: ReadonlyMap<string, readonly PhotoSource[]>;
   dispatch?: ReadonlyMap<string, DispatchSummary>;
 };
 
-function progressByRequest({ requests, quotes, activity, dispatch }: Records, now: Date): Map<string, RequestProgress> {
+function progressByRequest({ requests, quotes, activity, dispatch, holds }: Records, now: Date): Map<string, RequestProgress> {
   const quotesByRequest = groupBy(quotes, quote => quote.request_id);
   const jobByRequest = new Map(activity.jobs.map(job => [job.request_id, job]));
-  return new Map(requests.map(request => [request.id, deriveRequestProgress(quotesByRequest.get(request.id) ?? [], jobByRequest.get(request.id), now, dispatch?.get(request.id))]));
+  const holdByRequest = new Map((holds ?? []).map(hold => [hold.request_id, hold]));
+  return new Map(requests.map(request => {
+    const hold = holdByRequest.get(request.id);
+    const job = jobByRequest.get(request.id);
+    if (hold && !job && Date.parse(hold.expires_at) > now.getTime()) {
+      return [request.id, {
+        step: 3, stage: 'waiting', quoteCount: 0,
+        status: 'Thợ đã đồng ý giữ lịch',
+        nextAction: 'Đơn chưa được xác nhận. Chờ Kael hiển thị điều kiện đặt cọc được hệ thống xác minh. Không chuyển khoản theo hướng dẫn bên ngoài ứng dụng.',
+        dispatch: { canRetry: false, canCancel: true },
+      } satisfies RequestProgress] as const;
+    }
+    return [request.id, deriveRequestProgress(quotesByRequest.get(request.id) ?? [], job, now, dispatch?.get(request.id))] as const;
+  }));
 }
 
 function pendingSubmissionFor(activity: Records['activity'], requestId: string): { id: string; evidence: string; jobVersion: number } | undefined {
@@ -163,10 +180,17 @@ function pendingSubmissionFor(activity: Records['activity'], requestId: string):
 export function toRequestViews(records: Records, now: Date): ServiceRequest[] {
   const progress = progressByRequest(records, now);
   const workerByRequest = new Map((records.workers ?? []).map(card => [card.request_id, card]));
+  const holdByRequest = new Map((records.holds ?? []).filter(hold => Date.parse(hold.expires_at) > now.getTime()).map(hold => [hold.request_id, hold]));
+  const bookingByRequest = new Map((records.bookings ?? []).map(booking => [booking.request_id, booking]));
+  const settlementByJob = new Map((records.settlements ?? []).map(settlement => [settlement.job_id, settlement]));
   return records.requests.map(request => {
     const current = progress.get(request.id) as RequestProgress;
     const sent = relativeTimeLabel(request.created_at, now);
     const card = workerByRequest.get(request.id);
+    const hold = holdByRequest.get(request.id);
+    const job = records.activity.jobs.find(item => item.request_id === request.id);
+    const booking = bookingByRequest.get(request.id);
+    const settlement = job ? settlementByJob.get(job.id) : undefined;
     return {
       id: request.id,
       title: requestTitle(request.description),
@@ -187,6 +211,9 @@ export function toRequestViews(records: Records, now: Date): ServiceRequest[] {
       preferredVisitAt: request.preferred_visit_at ?? null,
       worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed } : undefined,
       pendingSubmission: pendingSubmissionFor(records.activity, request.id),
+      ...(booking ? { booking: toBookingView(booking, now) } : hold && !job
+        ? { bookingHold: { expiresAt: hold.expires_at, agreedAmountMinor: hold.amount_minor, currency: hold.currency } } : {}),
+      ...(settlement ? { settlement: toSettlementView(settlement) } : {}),
     };
   });
 }

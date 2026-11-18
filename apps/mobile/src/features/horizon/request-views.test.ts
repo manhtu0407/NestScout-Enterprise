@@ -272,3 +272,13 @@ test('the operator notice opens the incident queue and customer resolution notic
   expect(items[1]).toMatchObject({ requestId: 'r1', icon: 'check' });
   expect(items[1]?.target).toBeUndefined();
 });
+
+test('Customer sees the held Worker before payment, without falsely showing an assigned job', () => {
+  const hold = { id: 'hold-1', request_id: 'r1', quote_id: 'q1', quote_version: 1, worker_id: 'worker-1',
+    scope: 'Thay vòi', amount_minor: 450000, currency: 'VND' as const, expires_at: hoursAhead(1) };
+  const [view] = toRequestViews({ requests: [request], quotes: [quote({ accepted_at: hoursAgo(1) })], activity: emptyActivity, holds: [hold] }, now);
+  expect(view).toMatchObject({ stage: 'waiting', status: 'Thợ đã đồng ý giữ lịch', step: 3 });
+  expect(view?.nextAction).toContain('Đơn chưa được xác nhận');
+  expect(view?.nextAction).not.toContain('Đã thanh toán');
+  expect(view?.bookingHold).toEqual({ expiresAt: hoursAhead(1), agreedAmountMinor: 450000, currency: 'VND' });
+});

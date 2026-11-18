@@ -35,6 +35,23 @@ $checks$;
 select is_empty($$select * from pg_temp.security_findings()$$,
   'Actual local public catalog satisfies the reviewed metadata invariants; not hosted or business authorization coverage');
 
+select diag(format('Unexpected committed object: check=%s object=%s kind=%s owner=%s catalog_xmin=%s age_in_transactions=%s own_xid=%s',
+  f.check_name, f.object_name, coalesce(c.relkind::text, 'function'), coalesce(pg_get_userbyid(c.relowner), pg_get_userbyid(p.proowner)),
+  coalesce(c.xmin::text, p.xmin::text), coalesce(age(c.xmin), age(p.xmin)), txid_current()))
+from pg_temp.security_findings() f
+left join pg_class c on c.relnamespace = 'public'::regnamespace and c.relname = f.object_name and f.check_name in ('rls', 'view_security', 'non_rls_relation')
+left join pg_proc p on p.pronamespace = 'public'::regnamespace and p.proname = f.object_name and f.check_name in ('hook_execute', 'rpc_execute', 'search_path');
+
+select diag(format('Concurrent session at the time of the failure: pid=%s application=%s state=%s transaction_age=%s wait=%s/%s statement_kind=%s',
+  a.pid,
+  case when a.application_name ~ '^(psql|PostgREST [0-9.]+|pg_dump|supabase[a-z_-]*)$' then a.application_name
+       when a.application_name = '' then '(none)' else '(other)' end,
+  a.state, coalesce(date_trunc('second', clock_timestamp() - a.xact_start)::text, 'none'), coalesce(a.wait_event_type, 'none'), coalesce(a.wait_event, 'none'),
+  coalesce((regexp_match(lower(a.query), '^\s*(select|insert|update|delete|with|begin|commit|rollback|set|create|alter|drop|listen|notify|show|call|copy|truncate)\M'))[1], 'other')))
+from pg_stat_activity a
+where a.datname = current_database() and a.pid <> pg_backend_pid() and a.backend_type = 'client backend'
+  and exists (select 1 from pg_temp.security_findings());
+
 create table public.__audit_table (id integer);
 select results_eq($$select check_name from pg_temp.security_findings() where object_name = '__audit_table'$$,
   array['rls'], 'Detect a real table without RLS');

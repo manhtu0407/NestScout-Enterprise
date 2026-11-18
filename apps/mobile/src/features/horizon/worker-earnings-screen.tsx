@@ -9,6 +9,7 @@ import { EarningsChartCard } from './earnings-chart-card';
 import { EarningsContributionsCard } from './earnings-contributions-card';
 import { ScreenHeader, SupportCard, SupportRow, SupportSection } from './support-shell';
 import { ActionButton } from './worker-action-button';
+import { WorkerSettlements, type WorkerSettlementsState } from './worker-settlements';
 import { WorkerPayoutSection } from './worker-payout-section';
 import type { WorkerPayoutPerform, WorkerPayoutView } from './worker-payout';
 import type { EarningsView } from './worker-earnings';
@@ -24,6 +25,7 @@ type Props = {
   initialMode: EarningsMode;
   earnings: EarningsView;
   payout: WorkerPayoutView | null;
+  settlements?: WorkerSettlementsState;
   performPayout: WorkerPayoutPerform;
   loadQr?: (path: string, version: string, signal: AbortSignal) => Promise<StorageSource>;
   sample?: boolean;
@@ -32,16 +34,17 @@ type Props = {
 
 type PayoutStep = { icon: 'receipt' | 'wallet' | 'help'; title: string; detail: string; state: string; done: boolean };
 
-function payoutSteps(payout: WorkerPayoutView | null): readonly PayoutStep[] {
+function payoutSteps(payout: WorkerPayoutView | null, approved: boolean): readonly PayoutStep[] {
   return [
     { icon: 'receipt', title: 'Xác nhận thanh toán', detail: 'Khách thanh toán và hệ thống ghi nhận', state: 'Chưa kết nối', done: false },
     { icon: 'wallet', title: 'Tài khoản ngân hàng', detail: payout === null ? 'Nơi nhận tiền khi rút' : `${payout.bankName} · ${payout.accountHolder}`, state: payout === null ? 'Chưa liên kết' : payout.statusLabel, done: payout?.status === 'verified' },
-    { icon: 'help', title: 'Quy trình chi trả', detail: 'Được NestScout phê duyệt', state: 'Chưa duyệt', done: false },
+    { icon: 'help', title: 'Quy trình chi trả', detail: 'Được NestScout phê duyệt', state: approved ? 'Đã duyệt' : 'Chưa duyệt', done: approved },
   ];
 }
 
-export function WorkerEarningsScreen({ initialMode, earnings, payout, performPayout, loadQr, onBack }: Props) {
+export function WorkerEarningsScreen({ initialMode, earnings, payout, settlements, performPayout, loadQr, onBack }: Props) {
   const entries = earnings.entries.month;
+  const approved = settlements?.status === 'ready' && settlements.items.some(item => item.payoutEnabled);
   const payoutMode = initialMode === 'payout';
 
   return (
@@ -58,12 +61,13 @@ export function WorkerEarningsScreen({ initialMode, earnings, payout, performPay
               <Text style={styles.balanceMeta}>Việc được khách nghiệm thu chưa tạo ra số dư. Số dư chỉ có khi thanh toán được xác nhận.</Text>
               <ActionButton disabled label="Rút về ngân hàng" accessibilityLabel="Rút về ngân hàng, chưa mở" onPress={() => undefined} />
             </View>
+            {settlements === undefined ? null : <WorkerSettlements state={settlements} />}
             <SupportSection title="Tài khoản nhận tiền">
               <WorkerPayoutSection payout={payout} perform={performPayout} loadQr={loadQr} />
             </SupportSection>
             <SupportSection title="Điều kiện để rút tiền">
               <SupportCard>
-                {payoutSteps(payout).map(step => (
+                {payoutSteps(payout, approved).map(step => (
                   <SupportRow key={step.title} icon={step.icon} title={step.title} detail={step.detail} trailing={<View style={[styles.state, step.done && styles.stateDone]}><Text style={[styles.stateText, step.done && styles.stateDoneText]}>{step.state}</Text></View>} />
                 ))}
               </SupportCard>

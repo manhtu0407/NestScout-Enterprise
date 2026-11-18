@@ -93,6 +93,19 @@ pub fn vietnam_time(iso: &str) -> String {
     }
 }
 
+pub fn iso_from_ms(ms: i64) -> String {
+    let seconds = ms.div_euclid(1000);
+    let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
+    let clock = seconds.rem_euclid(86_400);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        clock / 3600,
+        clock % 3600 / 60,
+        clock % 60,
+        ms.rem_euclid(1000)
+    )
+}
+
 pub fn parse_iso_ms(raw: &str) -> Option<i64> {
     let (date, rest) = raw.split_once(['T', ' '])?;
     let mut date_parts = date.split('-');
@@ -115,11 +128,77 @@ pub fn parse_iso_ms(raw: &str) -> Option<i64> {
             let digits = zone[1..].replace(':', "");
             let hours: i64 = digits.get(0..2)?.parse().ok()?;
             let minutes: i64 = digits.get(2..4).unwrap_or("00").parse().ok()?;
+            if !(0..=23).contains(&hours) || !(0..=59).contains(&minutes) {
+                return None;
+            }
             sign * (hours * 3600 + minutes * 60)
         }
     };
+    if !(1970..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=59).contains(&second)
+    {
+        return None;
+    }
     let days = days_from_civil(year, month, day);
+    if civil_from_days(days) != (year, month as u32, day as u32) {
+        return None;
+    }
     Some(((days * 86_400 + hour * 3600 + minute * 60 + second - offset) * 1000) + millis)
+}
+
+pub fn parse_user_instant_ms(raw: &str) -> Option<i64> {
+    let bytes = raw.as_bytes();
+    let digits = |from: usize, count: usize| bytes.get(from..from + count).is_some_and(|run| run.iter().all(u8::is_ascii_digit));
+    let byte_is = |at: usize, expected: u8| bytes.get(at) == Some(&expected);
+    let well_shaped_head = digits(0, 4)
+        && byte_is(4, b'-')
+        && digits(5, 2)
+        && byte_is(7, b'-')
+        && digits(8, 2)
+        && byte_is(10, b'T')
+        && digits(11, 2)
+        && byte_is(13, b':')
+        && digits(14, 2);
+    if !well_shaped_head {
+        return None;
+    }
+    let mut at = 16;
+    if byte_is(at, b':') {
+        if !digits(at + 1, 2) {
+            return None;
+        }
+        at += 3;
+        if byte_is(at, b'.') {
+            let fraction_start = at + 1;
+            let mut end = fraction_start;
+            while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+                end += 1;
+            }
+            if end == fraction_start {
+                return None;
+            }
+            at = end;
+        }
+    }
+    let zone = raw.get(at..)?;
+    let zone_ok = match zone.as_bytes() {
+        [b'Z'] => true,
+        [b'+' | b'-', rest @ ..] => match rest {
+            [h1, h2] => h1.is_ascii_digit() && h2.is_ascii_digit(),
+            [h1, h2, m1, m2] => [h1, h2, m1, m2].iter().all(|digit| digit.is_ascii_digit()),
+            [h1, h2, b':', m1, m2] => [h1, h2, m1, m2].iter().all(|digit| digit.is_ascii_digit()),
+            _ => false,
+        },
+        _ => false,
+    };
+    if !zone_ok {
+        return None;
+    }
+    parse_iso_ms(raw)
 }
 
 pub fn money(minor: &Value) -> String {
@@ -137,4 +216,74 @@ pub fn money(minor: &Value) -> String {
 
 pub fn clip(value: &Value, limit: usize) -> String {
     value.as_str().map(|text| text.chars().take(limit).collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_valid_zoned_instant_is_parsed_to_the_same_millisecond() {
+        assert_eq!(parse_iso_ms("2030-01-02T09:00:00+07:00"), parse_iso_ms("2030-01-02T02:00:00Z"));
+        assert_eq!(parse_iso_ms("2030-01-02T09:00+07"), parse_iso_ms("2030-01-02T02:00:00Z"));
+        assert_eq!(parse_iso_ms("2030-01-02T02:00:00.250Z").map(|ms| ms % 1000), Some(250));
+        assert_eq!(parse_iso_ms("2028-02-29T00:00:00Z").map(iso_from_ms).as_deref(), Some("2028-02-29T00:00:00.000Z"));
+    }
+
+    #[test]
+    fn a_user_instant_must_have_exactly_the_shape_the_typescript_runtime_accepts() {
+        for raw in [
+            "2030-01-02T09:00:00+07:00",
+            "2030-01-02T09:00+07",
+            "2030-01-02T09:00:00.250Z",
+            "2030-01-02T09:00:00+0700",
+            "2030-01-02T02:00Z",
+        ] {
+            assert!(parse_user_instant_ms(raw).is_some(), "{raw} must be accepted");
+        }
+        for raw in [
+            "2030-01-02T09:00:00Z+05:00",
+            "2030-01-02T09:00:00+07:00Z",
+            "2030-01-02T09:00:00+07:0",
+            "2030-01-02T09:00:00+7:00",
+            "2030-1-2T9:5Z",
+            "2030-01-02T09:00:00.Z",
+            "2030-01-02T09:00:00",
+            "2030-01-02 09:00:00Z",
+            "2030-01-02t09:00:00z",
+            "2030-01-02T09:00:00:00Z",
+            "2030-01-02T09:00:00Zjunk",
+            "２０３０-01-02T09:00:00Z",
+            "",
+        ] {
+            assert_eq!(parse_user_instant_ms(raw), None, "{raw} must be refused");
+        }
+    }
+
+    #[test]
+    fn an_impossible_or_overflowing_instant_is_rejected_instead_of_normalised() {
+        for raw in [
+            "2030-13-01T09:00:00Z",
+            "2030-00-10T09:00:00Z",
+            "2030-01-40T09:00:00Z",
+            "2030-02-30T09:00:00Z",
+            "2029-02-29T09:00:00Z",
+            "2030-04-31T09:00:00Z",
+            "2030-01-02T24:00:00Z",
+            "2030-01-02T09:60:00Z",
+            "2030-01-02T09:00:60Z",
+            "2030-01-02T09:00:00+24:00",
+            "2030-01-02T09:00:00+07:60",
+            "2030-01-02T99:00:00Z",
+            "2030-01-02T09:61:00Z",
+            "2030-01-02T09:00:61Z",
+            "2030-01-02T09:00:00+99:00",
+            "2030-01-02T09:00:00+07:75",
+            "999999999999-01-01T00:00:00Z",
+            "1969-12-31T23:00:00Z",
+            "10000-01-01T00:00:00Z",
+        ] {
+            assert_eq!(parse_iso_ms(raw), None, "{raw} must not be accepted");
+        }
+    }
 }

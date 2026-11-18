@@ -16,6 +16,35 @@ export type ServiceQuote = {
   rejected_at: string | null;
 };
 
+export type CustomerBookingHold = {
+  id: string;
+  request_id: string;
+  quote_id: string;
+  quote_version: number;
+  worker_id: string;
+  scope: string;
+  amount_minor: number;
+  currency: 'VND';
+  expires_at: string;
+};
+
+export async function readCustomerBookingHolds(userId: string, signal: AbortSignal): Promise<CustomerBookingHold[]> {
+  const response = await authenticatedRequest(userId, 'rpc/customer_booking_holds', {
+    method: 'POST', body: '{}', signal,
+  });
+  if (!response.ok) throw await workflowErrorFrom(response);
+  const result: unknown = await response.json();
+  if (!Array.isArray(result) || result.length >= 1000 || !result.every((value: unknown) => {
+    if (typeof value !== 'object' || value === null) return false;
+    const item = value as Record<string, unknown>;
+    return typeof item.id === 'string' && typeof item.request_id === 'string' && typeof item.quote_id === 'string'
+      && typeof item.worker_id === 'string' && Number.isSafeInteger(item.quote_version)
+      && typeof item.scope === 'string' && Number.isSafeInteger(item.amount_minor)
+      && item.currency === 'VND' && typeof item.expires_at === 'string' && !Number.isNaN(Date.parse(item.expires_at));
+  })) throw new Error('Invalid booking hold response');
+  return result as CustomerBookingHold[];
+}
+
 export async function readRequests(userId: string, signal: AbortSignal): Promise<ServiceRequest[]> {
   const response = await authenticatedRequest(userId, 'service_requests?select=id,description,location,created_at,preferred_visit_at&order=created_at.desc', { signal });
   if (!response.ok) throw new Error('Could not read requests');

@@ -7,7 +7,7 @@ import { completeWithFallback, ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider, ProviderId, ToolResult, TranscriptItem } from './model.ts';
 import { confirmableTools, evaluateCall, fingerprint, selectTools } from './policy.ts';
 import type { Actor } from './policy.ts';
-import type { ApprovalCompletion, KaelStore, Rest } from './store.ts';
+import type { ApprovalCompletion, EffectConclusion, KaelStore, Rest } from './store.ts';
 import { toTaskView } from './tasks.ts';
 import type { TaskRecord } from './tasks.ts';
 import { findTool, toDefinition } from './tools.ts';
@@ -286,8 +286,8 @@ function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
   }
   if (tool === 'worker_offer_decision') {
     return args.decision === 'accept'
-      ? { label: 'Đang nhận việc', kind: 'service_job', refused: 'Hệ thống chưa giao việc này cho bạn: lời mời đã hết hạn, đã thay đổi hoặc đã có thợ khác nhận trước. Chưa có gì thay đổi.', uncertain: workflowUncertain,
-        done: () => 'Bạn đã nhận việc; công việc đã được giao cho bạn. Lịch đến nhà khách chưa được hệ thống xác nhận, hãy cập nhật tiến độ khi bắt đầu đi.' }
+      ? { label: 'Đang xác nhận đồng ý nhận việc', kind: 'service_invitation', refused: 'Chưa thể giữ chỗ hoặc giao việc vì lời mời hết hạn, thay đổi hoặc đã có thợ khác nhận trước.', uncertain: workflowUncertain,
+        done: () => 'Đã ghi nhận bạn đồng ý nhận việc. Nếu đơn cần đặt cọc, đây mới là bước giữ chỗ; công việc CHƯA được giao. Hãy xem trạng thái Chờ khách cọc hoặc Đã nhận trong mục Công việc trước khi di chuyển.' }
       : { label: 'Đang từ chối lời mời', kind: 'service_invitation', refused: workflowRefused, uncertain: workflowUncertain,
         done: () => 'Đã từ chối lời mời này.' };
   }
@@ -305,12 +305,59 @@ function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
       refused: 'Hệ thống chưa hủy yêu cầu này vì đã có thợ nhận việc hoặc yêu cầu đã thay đổi. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.',
       done: () => 'Đã hủy yêu cầu. Các lời mời đang mở cho thợ đã được đóng.' };
   }
+  if (tool === 'job_change_request') {
+    return { label: 'Đang gửi đề nghị thay đổi', kind: 'job_change_request', uncertain: workflowUncertain,
+      refused: 'Hệ thống chưa gửi đề nghị vì công việc đã thay đổi, đang có đề nghị khác hoặc không cho phép thay đổi lúc này. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.',
+      done: () => 'Đã gửi đề nghị tới bên kia. Đề nghị CHƯA có hiệu lực: lịch hoặc công việc chỉ thay đổi khi bên kia đồng ý. Chưa có phí, hoàn tiền hay khoản phạt nào được quyết định.' };
+  }
+  if (tool === 'job_change_decision') {
+    const label = args.decision === 'agreed' ? 'Đang ghi nhận việc đồng ý đề nghị' : args.decision === 'declined' ? 'Đang ghi nhận việc từ chối đề nghị' : 'Đang rút đề nghị';
+    const done = args.decision === 'agreed' && args.kind === 'cancel'
+      ? 'Đã đồng ý hủy việc. Việc hoàn tiền, nếu có, chỉ được ghi nhận khi hệ thống xác nhận; chưa có khoản phạt nào được áp dụng.'
+      : args.decision === 'agreed' ? 'Đã đồng ý đổi lịch. Hệ thống đã cập nhật lịch hẹn theo đề nghị.'
+      : args.decision === 'declined' ? 'Đã từ chối đề nghị. Thỏa thuận hiện tại được giữ nguyên.'
+      : 'Đã rút đề nghị. Thỏa thuận hiện tại được giữ nguyên.';
+    return { label, kind: 'job_change_request', uncertain: workflowUncertain, done: () => done,
+      refused: 'Hệ thống chưa ghi nhận phản hồi vì đề nghị đã đóng, công việc đã thay đổi hoặc không còn thực hiện được. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.' };
+  }
+  if (tool === 'scope_change_decision') {
+    return { label: 'Đang ghi nhận quyết định về phạm vi và giá', kind: 'service_scope_change', uncertain: workflowUncertain,
+      refused: 'Hệ thống chưa ghi nhận quyết định vì đề nghị hoặc công việc đã thay đổi. Phạm vi và giá hiện tại được giữ nguyên; hãy xem lại trạng thái mới nhất.',
+      done: () => args.decision === 'approved'
+        ? 'Đã đồng ý thay đổi phạm vi và giá. Việc này chưa phải là thanh toán; thanh toán chỉ được ghi nhận khi hệ thống xác minh.'
+        : 'Đã từ chối đề nghị. Phạm vi và giá hiện tại được giữ nguyên.' };
+  }
+  if (tool === 'service_dispute_open') {
+    return { label: 'Đang gửi khiếu nại', kind: 'service_case', uncertain: workflowUncertain,
+      refused: 'Hệ thống chưa nhận khiếu nại vì công việc đã thay đổi hoặc không còn chờ nghiệm thu. Chưa có khiếu nại nào được tạo; hãy xem lại trạng thái mới nhất.',
+      done: resourceId => `Đã ghi nhận khiếu nại (mã ${resourceId.slice(0, 8)}). Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào.` };
+  }
+  if (tool === 'service_aftercare_open') {
+    return { label: 'Đang gửi yêu cầu bảo hành', kind: 'service_case', uncertain: workflowUncertain,
+      refused: 'Hệ thống chưa nhận yêu cầu bảo hành vì công việc chưa hoàn tất, đã có yêu cầu đang xử lý hoặc đã thay đổi. Chưa có yêu cầu nào được tạo; hãy xem lại trạng thái mới nhất.',
+      done: resourceId => `Đã ghi nhận yêu cầu bảo hành (mã ${resourceId.slice(0, 8)}). Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi.` };
+  }
   return {
     label: 'Đang gửi yêu cầu dịch vụ', kind: 'service_request',
     refused: 'Hệ thống chưa nhận yêu cầu này. Bản nháp vẫn được giữ; chưa có yêu cầu nào được gửi.',
     uncertain: 'Chưa xác định được yêu cầu đã được ghi nhận hay chưa, nên Kael chưa báo là đã gửi. Bạn có thể bấm "Kiểm tra lại": Kael dùng lại đúng lần gửi bạn đã xác nhận với cùng mã gửi. Nếu yêu cầu đã được ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, lần gửi đó được hoàn tất. Không có yêu cầu thứ hai và không cần xác nhận lại.',
     done: resourceId => `Đã gửi yêu cầu dịch vụ (mã ${resourceId.slice(0, 8)}). Chưa có thợ hay lịch hẹn nào được xác nhận. Khi có báo giá, bạn xem và chấp nhận trong mục Báo giá; Kael chỉ tìm thợ sau khi bạn chấp nhận.`,
   };
+}
+
+const notApplied = 'Hệ thống đã kiểm tra và xác nhận thao tác này chưa được thực hiện, nên chưa có gì thay đổi. Kael không thử lại thao tác đã xác nhận đó; nếu vẫn muốn, hãy nhờ Kael tạo một xác nhận mới.';
+
+async function concludeEffect(input: ApprovalInput, effect: EffectOutcome): Promise<EffectOutcome> {
+  if (effect.status !== 'uncertain') return effect;
+  let conclusion: EffectConclusion;
+  try {
+    conclusion = await input.store.concludeEffect(input.runId, input.approvalId);
+  } catch {
+    return effect;
+  }
+  if (conclusion.status === 'applied' && typeof conclusion.resource_id === 'string') return { status: 'succeeded', resourceId: conclusion.resource_id };
+  if (conclusion.status === 'not_applied') return { status: 'not_applied', reason: conclusion.basis };
+  return effect;
 }
 
 const closedTaskStatuses: readonly string[] = ['cancelled', 'failed'];
@@ -342,6 +389,7 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
     const submitted = consumed.result?.resource_kind === 'service_request';
     say(consumed.outcome === 'succeeded' && resource && submitted
       ? `Yêu cầu này đã được gửi trước đó (mã ${resource.slice(0, 8)}). Kael không gửi lại lần nữa.`
+      : consumed.outcome === 'not_applied' ? notApplied
       : 'Xác nhận này đã được xử lý trước đó. Kael không thực hiện lại.');
     return outcome;
   }
@@ -354,24 +402,27 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
     ? (submit ? 'Đang kiểm tra lại yêu cầu đã xác nhận' : 'Đang kiểm tra lại thao tác đã xác nhận')
     : copy.label;
   input.emit({ type: 'tool_started', call_id: callId, tool: consumed.tool, label });
-  const effect = await executeApprovedEffect(input.approvalId, consumed, input.rest, input.signal);
+  let effect = await executeApprovedEffect(input.approvalId, consumed, input.rest, input.signal);
+  if (consumed.status === 'reconcile') effect = await concludeEffect(input, effect);
   let completion: ApprovalCompletion;
   try {
     completion = await input.store.completeApproval(
       input.runId,
       input.approvalId,
       effect.status,
-      effect.status === 'succeeded' ? { resource_kind: copy.kind, resource_id: effect.resourceId } : { reason: effect.reason },
+      effect.status === 'succeeded' ? { resource_kind: copy.kind, resource_id: effect.resourceId }
+        : effect.status === 'not_applied' ? { basis: effect.reason } : { reason: effect.reason },
     );
   } catch {
     completion = { status: 'invalid' };
   }
   const verdict = verifiedOutcome(effect, completion, copy.kind);
   await input.store.recordTool({
-    runId: input.runId, callId, taskId: consumed.task_id, tool: consumed.tool, sideEffect: 'consequential', outcome: verdict.outcome,
-    fingerprint: input.fingerprint, error: verdict.outcome === 'succeeded' ? null : effect.status === 'succeeded' ? 'unverified_result' : effect.reason,
+    runId: input.runId, callId, taskId: consumed.task_id, tool: consumed.tool, sideEffect: 'consequential', outcome: verdict.outcome === 'not_applied' ? 'failed' : verdict.outcome,
+    fingerprint: input.fingerprint,
+    error: verdict.outcome === 'succeeded' ? null : verdict.outcome === 'not_applied' ? 'not_applied' : effect.status === 'succeeded' ? 'unverified_result' : effect.reason,
   });
-  input.emit({ type: 'tool_completed', call_id: callId, tool: consumed.tool, outcome: verdict.outcome, label });
+  input.emit({ type: 'tool_completed', call_id: callId, tool: consumed.tool, outcome: verdict.outcome === 'not_applied' ? 'failed' : verdict.outcome, label });
   if (completion.status !== 'invalid' && (verdict.outcome === 'succeeded' || completion.task.status !== 'completed')) publish(completion.task);
   const closed = completion.status !== 'invalid' && closedTaskStatuses.includes(completion.task.status);
   if (verdict.outcome === 'succeeded') {
@@ -386,6 +437,10 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
       : copy.refused);
     outcome.status = 'failed';
     outcome.error = 'internal';
+    return outcome;
+  }
+  if (verdict.outcome === 'not_applied') {
+    say(notApplied);
     return outcome;
   }
   const reconcilable = completion.status === 'invalid' || (completion.outcome === 'uncertain' && reconcilableStatuses.includes(completion.task.status));
@@ -406,11 +461,12 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
   return outcome;
 }
 
-type Verdict = { outcome: 'succeeded'; resourceId: string } | { outcome: 'failed' | 'uncertain' };
+type Verdict = { outcome: 'succeeded'; resourceId: string } | { outcome: 'failed' | 'uncertain' | 'not_applied' };
 
 function verifiedOutcome(effect: EffectOutcome, completion: ApprovalCompletion, kind: string): Verdict {
   if (completion.status !== 'ok' && completion.status !== 'final') return { outcome: 'uncertain' };
   if (completion.outcome === 'failed') return { outcome: effect.status === 'failed' ? 'failed' : 'uncertain' };
+  if (completion.outcome === 'not_applied') return { outcome: effect.status === 'not_applied' ? 'not_applied' : 'uncertain' };
   if (completion.outcome !== 'succeeded') return { outcome: 'uncertain' };
   const resource = completion.result?.resource_id;
   if (typeof resource !== 'string' || completion.result?.resource_kind !== kind) return { outcome: 'uncertain' };

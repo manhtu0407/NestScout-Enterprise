@@ -59,11 +59,20 @@ function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly Too
     if (has('service_quote_decision') || has('work_submission_decision')) {
       notes.push('To act on a quote or on submitted work, read customer_requests, create a workflow_action task, then call service_quote_decision or work_submission_decision with the exact ids and versions returned; the app shows a confirmation control. Never decide for the user.');
     }
+    notes.push('Report booking, deposit, refund and settlement only from customer_requests booking.phase, settlement.status and the verified amounts. A Worker hold, an accepted quote, a QR code or a customer saying they transferred money never proves payment; say a refund happened only when refund_succeeded_minor covers it. Kael cannot create a payment link, confirm a payment or issue a refund.');
+    if (has('job_change_request') || has('job_change_decision') || has('scope_change_decision') || has('service_dispute_open') || has('service_aftercare_open')) {
+      notes.push("To propose a reschedule or cancellation, answer a change proposal, decide a worker's scope and price proposal, open a dispute about submitted work, or file an aftercare request for a completed job, read customer_requests, create a workflow_action task, then call job_change_request, job_change_decision, scope_change_decision, service_dispute_open or service_aftercare_open with the exact ids, versions and amounts returned; the app shows a confirmation control. A change proposal has no effect until the other party agrees. A dispute or aftercare request only asks for human review: it is not a refund, a warranty promise or a ruling. Approving a scope change is not a payment. Kael never decides for the user, never resolves a case and cannot clear a safety stop.");
+    }
     if (has('service_request_redispatch') || has('service_request_cancel')) {
       notes.push("When customer_requests shows dispatch can_retry true, you may ask to invite more workers with service_request_redispatch using request_id and the rounds value returned; when can_cancel is true the user may ask to cancel with service_request_cancel. Both need a workflow_action task and the user's confirmation in the app. State only what dispatch shows: an invitation is not an assignment, and never promise a worker will accept.");
     }
   } else {
     notes.push('Help workers draft quotes or messages as text only; nothing is sent on their behalf.');
+    notes.push('Accepting a Worker offer can create an expiring hold while a Customer deposit is pending; do not report an assigned job or permission to travel without a verified job record.');
+    notes.push('Report a customer deposit, a confirmed booking or a customer settlement only from worker_jobs holds[].phase and settlements[]. A hold is never an assigned job, and a Worker payout is paid only when settlements[].payout.status is succeeded.');
+    if (has('job_change_request') || has('job_change_decision')) {
+      notes.push("To propose a reschedule or cancellation of an assigned job, or to answer or withdraw a change proposal, read worker_jobs, create a workflow_action task, then call job_change_request or job_change_decision with the exact ids and versions returned; the app shows a confirmation control. A proposal has no effect until the customer agrees, and Kael decides no fee, penalty or refund. Kael cannot clear a safety stop.");
+    }
     if (has('worker_offer_decision') || has('worker_job_advance')) {
       notes.push('To accept or decline an offer or report progress, read worker_jobs, create a workflow_action task, then call worker_offer_decision or worker_job_advance with the exact ids and versions returned; the app shows a confirmation control.');
     }

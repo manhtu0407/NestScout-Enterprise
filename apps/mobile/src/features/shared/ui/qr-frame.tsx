@@ -10,12 +10,12 @@ const colors = horizonColors.designKit;
 type Props = { title: string; hint: string };
 
 export function QrFrame({ title, hint }: Props) {
-  return <View accessibilityLabel={`${title}. Coming Soon`} style={styles.root}>
+  return <View accessibilityLabel={`${title}. Sắp ra mắt`} style={styles.root}>
     <View style={styles.frame}>
       <QrCode size={metrics.qrGlyph} color={colors.faint}/>
     </View>
     <View style={styles.copy}>
-      <Badge label="Coming Soon" tone="warning" size="sm"/>
+      <Badge label="Sắp ra mắt" tone="warning" size="sm"/>
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.hint}>{hint}</Text>
     </View>

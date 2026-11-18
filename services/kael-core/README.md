@@ -203,7 +203,7 @@ state, not open connections.
 | `KAEL_MODEL_ROUTE` | Provider order; defaults to DeepSeek followed by Anthropic when configured. Unknown or duplicate entries fail closed |
 | `PERPLEXITY_API_KEY` + `KAEL_WEB_SEARCH=enabled` | Enables the `web_search` tool |
 | `KAEL_ANTHROPIC_SERVER_FALLBACK` | Enables Anthropic's provider-side fallback for supported configured models |
-| `KAEL_ENABLED_EFFECTS` | Owner opt-in for explicit-confirmation actions: `service_request_submit`, `service_quote_decision`, `service_request_redispatch`, `service_request_cancel`, `work_submission_decision`, `worker_offer_decision` and `worker_job_advance`; omitted actions stay unavailable |
+| `KAEL_ENABLED_EFFECTS` | Owner opt-in for explicit-confirmation actions: `service_request_submit`, `service_quote_decision`, `service_request_redispatch`, `service_request_cancel`, `work_submission_decision`, `worker_offer_decision`, `worker_job_advance`, `job_change_request`, `job_change_decision`, `scope_change_decision`, `service_dispute_open` and `service_aftercare_open`; omitted actions stay unavailable |
 | `KAEL_KNOWLEDGE=disabled` | Removes both Intelligence tools; general conversation stays available |
 | `KAEL_ESTIMATE_PREVIEW=local_only` | Enables numeric synthetic preview only when the configured Supabase target is loopback; default disabled |
 
@@ -212,8 +212,9 @@ provider is unavailable. The gateway will not replay an interrupted stream.
 
 ## Local integration verification
 
-Run `npm run db:start`, then `npm run kael:serve` in another terminal in the
-same worktree and branch. Local Kael runs offline for provider traffic. JWT
+Run `npm run db:start`. For interactive use, run `npm run kael:serve` in another
+terminal in the same worktree and branch; `npm run db:mcp:test` supervises its
+own worker and needs no second terminal. Local Kael runs offline for provider traffic. JWT
 verification remains in place. `db:start` excludes Functions. Serving Functions
 activates them on that same managed stack. Obtain the assigned loopback API URL from
 `npm run db:status`; never reuse another worktree's ports.
@@ -324,6 +325,30 @@ the stack through a TCP proxy to the host. The gateway URL must keep the hostnam
 `host.docker.internal`, because the service rejects non-local plain HTTP addresses by IP
 literal, and that name must resolve to IPv4 only (`--add-host`), since the proxy
 listens there.
+
+That container route crosses the Docker Desktop host gateway and is the only place the
+suite has been seen to fail with a network signature. In 8 full runs on Docker Desktop
+for Windows, 3 passed 20 of 20 and 5 failed with one or two tests stopped by a single
+new connection to the gateway that did not complete. The failure is logged as
+`transport: Connect("...:<port>: connection timed out")` or `Network is unreachable`
+after about 30 seconds, which matches the per-address connect limit of the pinned
+`pi-durable` HTTP client (the log shows only the last address tried, so an unreachable
+IPv6 entry can hide a timed-out IPv4 one). Observed with it: forcing IPv4 in the
+container did not remove the stalls, a probe container opening 240 concurrent
+connections to the same gateway saw none, the failing test passes alone, and the
+service has no reconnect loop that could repeat an effect. That is consistent with a
+stall in the container-to-host path, not proof of it. A failure with this signature
+counts as a harness-network failure only if the same test then passes when run alone
+against the same stack; any other failure is a defect. Hosted CI and a Linux host
+reach the stack directly and do not cross this gateway.
+
+The stack's API port binds to loopback only, so a container can reach it only through a
+host listener that someone starts for the purpose. Bind that listener to the Docker
+gateway address alone and never to all interfaces: a listener on every interface exposes the
+stack's keys to the network. When the container cannot reach the stack without such a
+listener, the local live run is BLOCKED rather than PASS, and the hosted `Supabase local
+verification` job on the exact commit is the evidence. A Linux host runs the same command
+against the stack directly with no gateway in between.
 
 They must run one at a time: every started service runs the reconciler, which adopts
 and purges any run in the shared database, so a parallel test's service would close or

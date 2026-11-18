@@ -13,7 +13,9 @@ import { screenTitles } from './content';
 import { CustomerSection, isCustomerSection, type CustomerSectionId } from './customer-sections';
 import { WorkerSection, isWorkerSection } from './worker-sections';
 import { handOffToKael } from './kael-handoff';
+import { OperatorCaseDeskSection } from './operator-case-desk';
 import { OperatorEscalationsSection } from './operator-escalations-screen';
+import { OperatorFinanceDeskSection } from './operator-finance-desk';
 
 export function useAskKael(): (prompt: string, options?: { fresh?: boolean }) => void {
   const router = useRouter();
@@ -33,6 +35,8 @@ function useReplayOnboarding(): () => void {
 
 const metrics = horizonLayout.horizonEntry;
 const operatorEscalationsSectionId = 'operator-escalations';
+const operatorCasesSectionId = 'operator-cases';
+const operatorFinanceSectionId = 'operator-finance';
 
 function useCustomerNavigation() {
   const router = useRouter();
@@ -82,7 +86,23 @@ export function SectionRoute() {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <StatusBar style="dark" />
-        <OperatorEscalationsSection onBack={() => router.back()} />
+        <OperatorEscalationsSection onBack={() => router.back()} onOpenDesk={desk => router.push({ pathname: '/section', params: { id: desk } })} />
+      </SafeAreaView>
+    );
+  }
+  if (id === operatorCasesSectionId) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <StatusBar style="dark" />
+        <OperatorCaseDeskSection onBack={() => router.back()} />
+      </SafeAreaView>
+    );
+  }
+  if (id === operatorFinanceSectionId) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <StatusBar style="dark" />
+        <OperatorFinanceDeskSection onBack={() => router.back()} />
       </SafeAreaView>
     );
   }

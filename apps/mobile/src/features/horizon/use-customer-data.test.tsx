@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 import {
   readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards, readNotifications, readPinnedRequestIds,
-  readQuotes, readRequestPhotos, readRequests, readSavedWorkers, type DispatchSummary,
+  readCustomerBookingHolds, readCustomerBookingStatus, readCustomerSettlementStatus, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, type DispatchSummary,
 } from '@/features/shared';
 
 import { useCustomerData } from './use-customer-data';
@@ -21,6 +21,9 @@ jest.mock('@/features/shared', () => ({
   readJobWorkerCards: jest.fn(),
   readRequestPhotos: jest.fn(),
   readDispatchSummaries: jest.fn(),
+  readCustomerBookingHolds: jest.fn(),
+  readCustomerBookingStatus: jest.fn(),
+  readCustomerSettlementStatus: jest.fn(),
 }));
 
 const start = new Date('2026-11-13T10:00:00.000Z');
@@ -38,6 +41,9 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.setSystemTime(start);
   jest.mocked(readRequests).mockResolvedValue([{ id: 'r1' }] as never);
+  jest.mocked(readCustomerBookingHolds).mockResolvedValue([]);
+  jest.mocked(readCustomerBookingStatus).mockResolvedValue([]);
+  jest.mocked(readCustomerSettlementStatus).mockResolvedValue([]);
   jest.mocked(readQuotes).mockResolvedValue([] as never);
   jest.mocked(readCustomerActivity).mockResolvedValue({ jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } as never);
   jest.mocked(readPinnedRequestIds).mockResolvedValue([] as never);
@@ -75,4 +81,39 @@ test('a deadline already in the past schedules no refresh', async () => {
   await waitFor(() => expect(result.current.status).toBe('ready'));
   await act(async () => { await jest.advanceTimersByTimeAsync(10 * 60 * 1000); });
   expect(readDispatchSummaries).toHaveBeenCalledTimes(1);
+});
+
+test('an expiring Worker hold refreshes Customer status without manual reload', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readCustomerBookingHolds)
+    .mockResolvedValueOnce([{
+      id: 'hold-1', request_id: 'r1', quote_id: 'quote-1', quote_version: 1, worker_id: 'worker-1',
+      scope: 'Sửa vòi', amount_minor: 300000, currency: 'VND', expires_at: '2026-11-13T10:02:00.000Z',
+    }])
+    .mockResolvedValue([]);
+  const { result } = await renderHook(() => useCustomerData('customer-1'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.data.holds).toHaveLength(1);
+  await act(async () => { await jest.advanceTimersByTimeAsync(121000); });
+  await waitFor(() => expect(readCustomerBookingHolds).toHaveBeenCalledTimes(2));
+  expect(result.current.data.holds).toBeUndefined();
+});
+
+test('an expiring booking phase refreshes Customer status at its hold deadline', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  const booking = {
+    request_id: 'r1', hold_id: 'hold-1', hold_state: 'held', quote_version: 1, amount_minor: 300000, currency: 'VND',
+    hold_expires_at: '2026-11-13T10:02:00.000Z', intent_id: null, intent_status: null, deposit_minor: null, consented_at: null,
+    collected_minor: 0, refund_requested_minor: 0, refund_succeeded_minor: 0, phase: 'awaiting_deposit_terms',
+    payment_failure_count: 0, last_payment_failure_at: null,
+  };
+  jest.mocked(readCustomerBookingStatus)
+    .mockResolvedValueOnce([booking] as never)
+    .mockResolvedValue([{ ...booking, hold_state: 'expired', phase: 'hold_expired' }] as never);
+  const { result } = await renderHook(() => useCustomerData('customer-1'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.data.bookings?.[0]?.phase).toBe('awaiting_deposit_terms');
+  await act(async () => { await jest.advanceTimersByTimeAsync(121000); });
+  await waitFor(() => expect(readCustomerBookingStatus).toHaveBeenCalledTimes(2));
+  expect(result.current.data.bookings?.[0]?.phase).toBe('hold_expired');
 });

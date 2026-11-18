@@ -1,11 +1,12 @@
+import { randomUUID } from 'expo-crypto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
-  WorkflowError, acceptQuote, cancelRequest, clearKaelHistory, markNotificationsRead, readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards,
-  readAvatarSource, readNotifications, readPinnedRequestIds, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, rejectQuote, removeAvatar, escalateJob, requestReassignment, retryDispatchRequest, setRequestService,
+  WorkflowError, acceptQuote, cancelRequest, consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, clearKaelHistory, markNotificationsRead, readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards,
+  readAvatarSource, readCustomerBookingHolds, readNotifications, readPinnedRequestIds, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, rejectQuote, removeAvatar, escalateJob, requestReassignment, retryDispatchRequest, setRequestService,
   reviewJobWorker, saveCustomerProfile, uploadAvatar,
   saveCustomerSettings, saveWorker, setRequestPinned, unsaveWorker,
-  type CustomerActivity, type CustomerNotification, type CustomerProfile, type CustomerSettings, type DispatchServiceId, type DispatchSummary, type JobReview, type JobWorkerCard, type MediaFile, type RetryResult,
+  type CustomerActivity, type CustomerBookingHold, type CustomerBookingStatus, type CustomerSettlementStatus, type DepositTerms, type CustomerNotification, type CustomerProfile, type CustomerSettings, type DispatchServiceId, type DispatchSummary, type JobReview, type JobWorkerCard, type MediaFile, type RetryResult,
   type SavedWorkerRecord, type ServiceQuote, type ServiceRequest, type StorageSource, type StoredCustomerProfile,
 } from '@/features/shared';
 
@@ -13,6 +14,9 @@ export type CustomerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export type CustomerData = {
   requests: readonly ServiceRequest[];
+  holds?: readonly CustomerBookingHold[];
+  bookings?: readonly CustomerBookingStatus[];
+  settlements?: readonly CustomerSettlementStatus[];
   quotes: readonly ServiceQuote[];
   activity: CustomerActivity;
   pinnedIds: ReadonlySet<string>;
@@ -52,11 +56,14 @@ export type CustomerDataController = {
   escalateRequest: (requestId: string) => Promise<void>;
   classifyRequest: (requestId: string, serviceId: DispatchServiceId) => Promise<void>;
   cancelServiceRequest: (requestId: string) => Promise<void>;
+  prepareDeposit: (holdId: string) => Promise<string>;
+  loadDepositTerms: (intentId: string) => Promise<DepositTerms>;
+  consentDeposit: (intentId: string, termsHash: string) => Promise<void>;
 };
 
 async function loadAll(userId: string, signal: AbortSignal): Promise<CustomerData> {
   const requests = await readRequests(userId, signal);
-  const [quotes, activity, pinned, notifications, profile, savedWorkers, settings, phone, jobWorkers, photos, summaries] = await Promise.all([
+  const [quotes, activity, pinned, notifications, profile, savedWorkers, settings, phone, jobWorkers, photos, summaries, holds, bookings, settlements] = await Promise.all([
     readQuotes(userId, signal),
     readCustomerActivity(userId, requests.map(request => request.id), signal),
     readPinnedRequestIds(userId, signal),
@@ -68,10 +75,13 @@ async function loadAll(userId: string, signal: AbortSignal): Promise<CustomerDat
     readJobWorkerCards(userId, signal),
     readRequestPhotos(userId, signal),
     readDispatchSummaries(userId, requests.map(request => request.id), signal),
+    readCustomerBookingHolds(userId, signal),
+    readCustomerBookingStatus(userId, signal),
+    readCustomerSettlementStatus(userId, signal),
   ]);
   const avatar = profile && profile.avatar_path ? await readAvatarSource(userId, profile.avatar_path, profile.updated_at, signal) : null;
   const dispatch = new Map(summaries.map(summary => [summary.requestId, summary]));
-  return { requests, quotes, activity, pinnedIds: new Set(pinned), notifications, profile, avatar, photos, savedWorkers, settings, phone, jobWorkers, dispatch };
+  return { requests, quotes, activity, pinnedIds: new Set(pinned), notifications, profile, avatar, photos, savedWorkers, settings, phone, jobWorkers, dispatch, ...(holds.length > 0 ? { holds } : {}), ...(bookings.length > 0 ? { bookings } : {}), ...(settlements.length > 0 ? { settlements } : {}) };
 }
 
 const dispatchRefreshSlackMs = 1000;
@@ -131,11 +141,20 @@ export function useCustomerData(userId: string | null): CustomerDataController {
   }, [userId, reloadKey]);
 
   useEffect(() => {
-    const deadline = nextDispatchDeadline(data.dispatch, Date.now());
+    const now = Date.now();
+    const dispatchDeadline = nextDispatchDeadline(data.dispatch, now);
+    const openPhases: readonly string[] = ['awaiting_deposit_terms', 'awaiting_consent', 'awaiting_payment'];
+    const holdExpiries = [
+      ...(data.holds ?? []).map(hold => Date.parse(hold.expires_at)),
+      ...(data.bookings ?? []).filter(booking => openPhases.includes(booking.phase)).map(booking => Date.parse(booking.hold_expires_at)),
+    ].filter(time => Number.isFinite(time) && time > now);
+    const holdDeadline = holdExpiries.length > 0 ? Math.min(...holdExpiries) : null;
+    const deadline = dispatchDeadline === null ? holdDeadline
+      : holdDeadline === null ? dispatchDeadline : Math.min(dispatchDeadline, holdDeadline);
     if (deadline === null) return undefined;
     const timer = setTimeout(refresh, Math.min(Math.max(deadline - Date.now(), 0) + dispatchRefreshSlackMs, maxTimerMs));
     return () => clearTimeout(timer);
-  }, [data.dispatch, refresh]);
+  }, [data.dispatch, data.holds, data.bookings, refresh]);
 
   const requireOwner = useCallback((): string => {
     if (userId === null) throw new WorkflowError('forbidden');
@@ -302,7 +321,27 @@ export function useCustomerData(userId: string | null): CustomerDataController {
     }
   }, [refresh, requireOwner]);
 
+  const prepareDeposit = useCallback(async (holdId: string) => {
+    const id = requireOwner();
+    try {
+      return await prepareServiceDeposit(id, holdId, new AbortController().signal);
+    } finally {
+      refresh();
+    }
+  }, [refresh, requireOwner]);
+
+  const loadDepositTerms = useCallback((intentId: string) => readDepositTerms(requireOwner(), intentId, new AbortController().signal), [requireOwner]);
+
+  const consentDeposit = useCallback(async (intentId: string, termsHash: string) => {
+    const id = requireOwner();
+    try {
+      await consentToServiceDeposit(id, intentId, termsHash, randomUUID(), new AbortController().signal);
+    } finally {
+      refresh();
+    }
+  }, [refresh, requireOwner]);
+
   return {
-    data, status, loaded: current.loaded, refresh, togglePin, decideQuote, markRead, saveProfile, removeSavedWorker, saveSettings, clearChatHistory, changeAvatar, clearAvatar, setWorkerSaved, reviewJob, retryDispatch, reassignRequest, escalateRequest, classifyRequest, cancelServiceRequest,
+    data, status, loaded: current.loaded, refresh, togglePin, decideQuote, markRead, saveProfile, removeSavedWorker, saveSettings, clearChatHistory, changeAvatar, clearAvatar, setWorkerSaved, reviewJob, retryDispatch, reassignRequest, escalateRequest, classifyRequest, cancelServiceRequest, prepareDeposit, loadDepositTerms, consentDeposit,
   };
 }

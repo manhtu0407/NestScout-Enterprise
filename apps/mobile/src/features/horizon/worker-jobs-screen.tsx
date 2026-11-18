@@ -16,6 +16,7 @@ import { ActionButton } from './worker-action-button';
 import { workerJobStages, workerJobStepActions, workerJobSteps, type WorkerCommand, type WorkerJob, type WorkerJobStage, type WorkerPerform } from './worker-jobs';
 import { workflowMessage } from './workflow-messages';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
+import { DepositComingSoon } from './deposit-coming-soon';
 
 const webField = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 const metrics = horizonLayout.workerJobs;
@@ -42,6 +43,7 @@ type Actions = {
   refusals: number;
   onAccept: () => void;
   onDecline: () => void;
+  onReleaseHold: () => void;
   onAdvance: () => void;
   onResume: () => void;
   onOpen: (kind: FormKind) => void;
@@ -118,6 +120,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, onBa
       void run(job.id, { type: 'accept' });
     },
     onDecline: () => void run(job.id, { type: 'decline' }),
+    onReleaseHold: () => void run(job.id, { type: 'releaseHold' }),
     onAdvance: () => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       void run(job.id, { type: 'advance' });
@@ -275,8 +278,9 @@ type Tag = { label: string; waiting: boolean };
 function statusOf(job: WorkerJob): string {
   switch (job.stage) {
     case 'offer': return job.expiresLabel ?? '';
+    case 'holding': return job.expiresLabel ?? 'Đang giữ chỗ';
     case 'assigned': return workerJobSteps[job.step ?? 0] ?? '';
-    case 'active': return job.pause === 'paused' ? 'Đang tạm dừng' : job.pause === 'resume' ? 'Chờ khách đồng ý làm tiếp' : job.pause === 'safety' ? 'Đã tạm dừng vì an toàn' : job.stageLabel ?? 'Đang thực hiện';
+    case 'active': return job.pause === 'paused' ? 'Đang tạm dừng' : job.pause === 'cleared' ? 'Hỗ trợ đã gỡ dừng an toàn' : job.pause === 'resume' ? 'Chờ khách đồng ý làm tiếp' : job.pause === 'safety' ? 'Đã tạm dừng vì an toàn' : job.stageLabel ?? 'Đang thực hiện';
     case 'review': return job.stageLabel ?? 'Chờ khách duyệt';
     default: return `Hoàn tất · ${job.stageLabel ?? ''}`.trim();
   }
@@ -292,9 +296,10 @@ function tagOf(job: WorkerJob): Tag | null {
 
 function noteOf(job: WorkerJob): string | null {
   switch (job.stage) {
-    case 'offer': return 'Khách đã chấp nhận giá này trước khi mời bạn. Nhận việc nghĩa là nhận đúng phạm vi và giá đó.';
-    case 'active': return job.pause === 'safety' ? 'Việc đã tạm dừng vì lo ngại an toàn và không thể làm tiếp. Hãy liên hệ hỗ trợ nếu cần.' : job.pause ? 'Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.' : null;
-    case 'review': return job.correctionNote ? null : 'Kết quả đã nộp. Khách sẽ nghiệm thu hoặc yêu cầu chỉnh sửa. Nếu có tranh chấp, việc được xử lý ngoài ứng dụng.';
+    case 'offer': return 'Khách đã chấp nhận giá này trước khi mời bạn. Việc chỉ được giao chính thức sau khi hệ thống xác nhận.';
+    case 'holding': return 'Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.';
+    case 'active': return job.pause === 'safety' ? 'Việc đã tạm dừng vì lo ngại an toàn. Chỉ nhân viên hỗ trợ mới có thể gỡ dừng hoặc chấm dứt việc này.' : job.pause === 'cleared' ? 'Nhân viên hỗ trợ đã xác nhận có thể làm tiếp. Bạn vẫn cần xin làm tiếp và khách phải đồng ý.' : job.pause ? 'Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.' : null;
+    case 'review': return job.correctionNote ? null : 'Kết quả đã nộp. Khách sẽ nghiệm thu hoặc yêu cầu chỉnh sửa. Nếu có tranh chấp, hồ sơ được chuyển cho người vận hành xem xét.';
     case 'done': return 'Thanh toán chưa được kết nối nên chưa có khoản thu thật.';
     default: return null;
   }
@@ -309,8 +314,14 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
     case 'offer':
       return (
         <View style={styles.offerActions}>
-          <SlideToConfirm key={actions.refusals} label="Trượt để nhận việc" accessibilityLabel={`Nhận việc ${title}`} disabled={busy} onConfirm={actions.onAccept} />
+          <SlideToConfirm key={actions.refusals} label="Trượt để đồng ý nhận" accessibilityLabel={`Nhận việc ${title}` } disabled={busy} onConfirm={actions.onAccept} />
           <ActionButton secondary disabled={busy} label="Từ chối" accessibilityLabel={`Từ chối ${title}`} onPress={actions.onDecline} />
+        </View>
+      );
+    case 'holding':
+      return (
+        <View style={styles.actions}>
+          <ActionButton secondary disabled={busy} label="Hủy giữ chỗ" accessibilityLabel={`Hủy giữ chỗ ${title}`} onPress={actions.onReleaseHold} />
         </View>
       );
     case 'assigned':
@@ -322,7 +333,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
         </View>
       );
     case 'active':
-      if (job.pause === 'paused') {
+      if (job.pause === 'paused' || job.pause === 'cleared') {
         return (
           <View style={styles.actions}>
             <ActionButton disabled={busy} label="Xin làm tiếp" accessibilityLabel={`Xin làm tiếp ${title}`} onPress={actions.onResume} />
@@ -416,6 +427,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
           <Text style={styles.correctionText}>{`Khách yêu cầu chỉnh sửa: ${job.correctionNote}`}</Text>
         </View>
       ) : null}
+      {stage === 'assigned' ? <DepositComingSoon audience="worker" /> : null}
       {note ? <Text style={styles.footnoteInline}>{note}</Text> : null}
       {form ? <JobForm key={form.key} job={job} form={form} busy={busy} error={error} onCancel={onCancelForm} onRun={onRun} onInvalid={onInvalid} /> : <JobActions job={job} actions={actions} />}
     </View>

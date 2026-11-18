@@ -83,14 +83,14 @@ isOneToOne: false
                   ]
                 },"job_change_requests": {
                   Row: {
-                    "created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"job_id": string,"kind": string,"proposed_for": string | null,"reason": string | null,"requested_by": string,"status": string
+                    "created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"job_id": string,"kind": string,"operation_key": string | null,"proposed_for": string | null,"reason": string | null,"requested_by": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"job_id": string,"kind": string,"proposed_for"?: string | null,"reason"?: string | null,"requested_by"?: string,"status"?: string
+                    "created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"job_id": string,"kind": string,"operation_key"?: string | null,"proposed_for"?: string | null,"reason"?: string | null,"requested_by"?: string,"status"?: string
                   }
                   Update: {
-                    "created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"job_id"?: string,"kind"?: string,"proposed_for"?: string | null,"reason"?: string | null,"requested_by"?: string,"status"?: string
+                    "created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"job_id"?: string,"kind"?: string,"operation_key"?: string | null,"proposed_for"?: string | null,"reason"?: string | null,"requested_by"?: string,"status"?: string
                   }
                   Relationships: [
                     {
@@ -383,16 +383,48 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"service_cases": {
+                },"service_booking_holds": {
                   Row: {
-                    "created_at": string,"id": string,"job_id": string,"kind": string,"opened_by": string,"operation_key": string,"reason": string,"submission_id": string | null
+                    "created_at": string,"expires_at": string,"hold_key": string,"id": string,"invitation_id": string,"owner_id": string,"quote_id": string,"quote_version": number,"request_id": string,"resolved_at": string | null,"state": string,"worker_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"job_id": string,"kind": string,"opened_by": string,"operation_key": string,"reason": string,"submission_id"?: string | null
+                    "created_at"?: string,"expires_at": string,"hold_key": string,"id"?: string,"invitation_id": string,"owner_id": string,"quote_id": string,"quote_version": number,"request_id": string,"resolved_at"?: string | null,"state"?: string,"worker_id": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"job_id"?: string,"kind"?: string,"opened_by"?: string,"operation_key"?: string,"reason"?: string,"submission_id"?: string | null
+                    "created_at"?: string,"expires_at"?: string,"hold_key"?: string,"id"?: string,"invitation_id"?: string,"owner_id"?: string,"quote_id"?: string,"quote_version"?: number,"request_id"?: string,"resolved_at"?: string | null,"state"?: string,"worker_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_booking_holds_invitation_id_fkey"
+      columns: ["invitation_id"]
+isOneToOne: false
+      referencedRelation: "service_invitations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_booking_holds_quote_id_fkey"
+      columns: ["quote_id"]
+isOneToOne: false
+      referencedRelation: "service_quotes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_booking_holds_request_id_fkey"
+      columns: ["request_id"]
+isOneToOne: false
+      referencedRelation: "service_requests"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"service_cases": {
+                  Row: {
+                    "created_at": string,"escalated_at": string | null,"escalated_by": string | null,"id": string,"job_id": string,"kind": string,"opened_by": string,"operation_key": string,"reason": string,"submission_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"escalated_at"?: string | null,"escalated_by"?: string | null,"id"?: string,"job_id": string,"kind": string,"opened_by": string,"operation_key": string,"reason": string,"submission_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"escalated_at"?: string | null,"escalated_by"?: string | null,"id"?: string,"job_id"?: string,"kind"?: string,"opened_by"?: string,"operation_key"?: string,"reason"?: string,"submission_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -406,6 +438,38 @@ isOneToOne: false
       columns: ["submission_id"]
 isOneToOne: false
       referencedRelation: "service_submissions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"service_deposit_intents": {
+                  Row: {
+                    "amount_minor": number,"confirmation_error": string | null,"confirmed_at": string | null,"consented_at": string | null,"created_at": string,"currency": string,"expires_at": string,"hold_id": string,"id": string,"merchant_id": string,"owner_id": string,"processor_contract_id": string,"quote_id": string,"quote_version": number,"reference": string,"refund_terms": string | null,"refund_terms_version": string | null,"request_id": string,"sandbox": boolean,"status": string,"worker_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_minor": number,"confirmation_error"?: string | null,"confirmed_at"?: string | null,"consented_at"?: string | null,"created_at"?: string,"currency"?: string,"expires_at": string,"hold_id": string,"id"?: string,"merchant_id": string,"owner_id": string,"processor_contract_id": string,"quote_id": string,"quote_version": number,"reference"?: string,"refund_terms"?: string | null,"refund_terms_version"?: string | null,"request_id": string,"sandbox"?: boolean,"status"?: string,"worker_id": string
+                  }
+                  Update: {
+                    "amount_minor"?: number,"confirmation_error"?: string | null,"confirmed_at"?: string | null,"consented_at"?: string | null,"created_at"?: string,"currency"?: string,"expires_at"?: string,"hold_id"?: string,"id"?: string,"merchant_id"?: string,"owner_id"?: string,"processor_contract_id"?: string,"quote_id"?: string,"quote_version"?: number,"reference"?: string,"refund_terms"?: string | null,"refund_terms_version"?: string | null,"request_id"?: string,"sandbox"?: boolean,"status"?: string,"worker_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_deposit_intents_hold_id_fkey"
+      columns: ["hold_id"]
+isOneToOne: true
+      referencedRelation: "service_booking_holds"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_deposit_intents_quote_id_fkey"
+      columns: ["quote_id"]
+isOneToOne: false
+      referencedRelation: "service_quotes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_deposit_intents_request_id_fkey"
+      columns: ["request_id"]
+isOneToOne: false
+      referencedRelation: "service_requests"
       referencedColumns: ["id"]
     }
                   ]
@@ -437,14 +501,14 @@ isOneToOne: false
                   ]
                 },"service_invitations": {
                   Row: {
-                    "basis": string,"created_at": string,"expires_at": string,"id": string,"invited_by": string | null,"quote_id": string,"request_id": string,"resolved_at": string | null,"state": string,"worker_id": string
+                    "basis": string,"closed_reason": string | null,"created_at": string,"expires_at": string,"id": string,"invited_by": string | null,"quote_id": string,"request_id": string,"resolved_at": string | null,"state": string,"worker_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "basis"?: string,"created_at"?: string,"expires_at": string,"id"?: string,"invited_by"?: string | null,"quote_id": string,"request_id": string,"resolved_at"?: string | null,"state"?: string,"worker_id": string
+                    "basis"?: string,"closed_reason"?: string | null,"created_at"?: string,"expires_at": string,"id"?: string,"invited_by"?: string | null,"quote_id": string,"request_id": string,"resolved_at"?: string | null,"state"?: string,"worker_id": string
                   }
                   Update: {
-                    "basis"?: string,"created_at"?: string,"expires_at"?: string,"id"?: string,"invited_by"?: string | null,"quote_id"?: string,"request_id"?: string,"resolved_at"?: string | null,"state"?: string,"worker_id"?: string
+                    "basis"?: string,"closed_reason"?: string | null,"created_at"?: string,"expires_at"?: string,"id"?: string,"invited_by"?: string | null,"quote_id"?: string,"request_id"?: string,"resolved_at"?: string | null,"state"?: string,"worker_id"?: string
                   }
                   Relationships: [
                     {
@@ -503,14 +567,14 @@ isOneToOne: false
                   ]
                 },"service_job_pauses": {
                   Row: {
-                    "category": string,"created_at": string,"escalated_at": string | null,"escalated_from_version": number | null,"id": string,"job_id": string,"paused_by": string,"paused_from_version": number,"prior_stage": string,"resume_requested_at": string | null,"resume_requested_by": string | null,"resume_requested_from_version": number | null,"resumed_at": string | null,"resumed_by": string | null,"resumed_from_version": number | null
+                    "category": string,"clearance_key": string | null,"clearance_note": string | null,"cleared_at": string | null,"cleared_by": string | null,"created_at": string,"escalated_at": string | null,"escalated_from_version": number | null,"id": string,"job_id": string,"paused_by": string,"paused_from_version": number,"prior_stage": string,"resume_requested_at": string | null,"resume_requested_by": string | null,"resume_requested_from_version": number | null,"resumed_at": string | null,"resumed_by": string | null,"resumed_from_version": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category": string,"created_at"?: string,"escalated_at"?: string | null,"escalated_from_version"?: number | null,"id"?: string,"job_id": string,"paused_by": string,"paused_from_version": number,"prior_stage": string,"resume_requested_at"?: string | null,"resume_requested_by"?: string | null,"resume_requested_from_version"?: number | null,"resumed_at"?: string | null,"resumed_by"?: string | null,"resumed_from_version"?: number | null
+                    "category": string,"clearance_key"?: string | null,"clearance_note"?: string | null,"cleared_at"?: string | null,"cleared_by"?: string | null,"created_at"?: string,"escalated_at"?: string | null,"escalated_from_version"?: number | null,"id"?: string,"job_id": string,"paused_by": string,"paused_from_version": number,"prior_stage": string,"resume_requested_at"?: string | null,"resume_requested_by"?: string | null,"resume_requested_from_version"?: number | null,"resumed_at"?: string | null,"resumed_by"?: string | null,"resumed_from_version"?: number | null
                   }
                   Update: {
-                    "category"?: string,"created_at"?: string,"escalated_at"?: string | null,"escalated_from_version"?: number | null,"id"?: string,"job_id"?: string,"paused_by"?: string,"paused_from_version"?: number,"prior_stage"?: string,"resume_requested_at"?: string | null,"resume_requested_by"?: string | null,"resume_requested_from_version"?: number | null,"resumed_at"?: string | null,"resumed_by"?: string | null,"resumed_from_version"?: number | null
+                    "category"?: string,"clearance_key"?: string | null,"clearance_note"?: string | null,"cleared_at"?: string | null,"cleared_by"?: string | null,"created_at"?: string,"escalated_at"?: string | null,"escalated_from_version"?: number | null,"id"?: string,"job_id"?: string,"paused_by"?: string,"paused_from_version"?: number,"prior_stage"?: string,"resume_requested_at"?: string | null,"resume_requested_by"?: string | null,"resume_requested_from_version"?: number | null,"resumed_at"?: string | null,"resumed_by"?: string | null,"resumed_from_version"?: number | null
                   }
                   Relationships: [
                     {
@@ -549,14 +613,14 @@ isOneToOne: false
                   ]
                 },"service_job_reports": {
                   Row: {
-                    "actor_id": string,"created_at": string,"details": string,"id": string,"job_id": string,"kind": string,"report_key": string,"reported_from_version": number
+                    "actor_id": string,"created_at": string,"details": string,"id": string,"job_id": string,"kind": string,"report_key": string,"reported_from_version": number,"resolved_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id": string,"created_at"?: string,"details": string,"id"?: string,"job_id": string,"kind": string,"report_key": string,"reported_from_version": number
+                    "actor_id": string,"created_at"?: string,"details": string,"id"?: string,"job_id": string,"kind": string,"report_key": string,"reported_from_version": number,"resolved_at"?: string | null
                   }
                   Update: {
-                    "actor_id"?: string,"created_at"?: string,"details"?: string,"id"?: string,"job_id"?: string,"kind"?: string,"report_key"?: string,"reported_from_version"?: number
+                    "actor_id"?: string,"created_at"?: string,"details"?: string,"id"?: string,"job_id"?: string,"kind"?: string,"report_key"?: string,"reported_from_version"?: number,"resolved_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -803,7 +867,13 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "accept_service_invitation":
+            "accept_or_hold_outcome":
+{ Args: { "p_invitation_id": string,"p_key": string }; Returns: Json
+                           },
+"accept_or_hold_service_invitation":
+{ Args: { "p_invitation_id": string,"p_key": string,"p_quote_id": string,"p_quote_version": number }; Returns: Json
+                           },
+"accept_service_invitation":
 { Args: { "p_invitation_id": string,"p_quote_id": string,"p_quote_version": number }; Returns: string
                            },
 "accept_service_quote":
@@ -827,6 +897,21 @@ isOneToOne: false
 "advance_service_job":
 { Args: { "p_job_id": string,"p_next": string,"p_version": number }; Returns: number
                            },
+"approve_service_refund":
+{ Args: { "p_refund_id": string }; Returns: Json
+                           },
+"approve_worker_payout":
+{ Args: { "p_payout_id": string }; Returns: Json
+                           },
+"begin_service_refund":
+{ Args: { "p_refund_id": string }; Returns: Json
+                           },
+"begin_worker_payout":
+{ Args: { "p_payout_id": string }; Returns: Json
+                           },
+"booking_v3_mode":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "cancel_account_deletion":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -842,13 +927,34 @@ isOneToOne: false
 "consent_service_resume":
 { Args: { "p_job_id": string,"p_version": number }; Returns: number
                            },
+"consent_to_service_deposit":
+{ Args: { "p_intent_id": string,"p_key": string,"p_terms_hash": string }; Returns: Json
+                           },
+"create_booking_hold":
+{ Args: { "p_invitation_id": string,"p_key": string,"p_quote_id": string,"p_quote_version": number }; Returns: string
+                           },
+"customer_booking_holds":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"currency": string,"expires_at": string,"id": string,"quote_id": string,"quote_version": number,"request_id": string,"scope": string,"worker_id": string
+            }[]
+                           },
+"customer_booking_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"collected_minor": number,"consented_at": string,"currency": string,"deposit_minor": number,"hold_expires_at": string,"hold_id": string,"hold_state": string,"intent_id": string,"intent_status": string,"last_payment_failure_at": string,"payment_failure_count": number,"phase": string,"quote_id": string,"quote_version": number,"refund_requested_minor": number,"refund_succeeded_minor": number,"request_id": string,"updated_at": string
+            }[]
+                           },
 "customer_pauses":
 { Args: Record<PropertyKey, never>; Returns: {
-              "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean
+              "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean,"safety_cleared": boolean
+            }[]
+                           },
+"customer_settlement_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "agreed_minor": number,"balance_collected_minor": number,"balance_due_minor": number,"closed_at": string,"created_at": string,"currency": string,"deposit_credit_minor": number,"job_id": string,"payable": boolean,"refund_requested_minor": number,"refund_succeeded_minor": number,"request_id": string,"settlement_id": string,"status": string
             }[]
                            },
 "decide_job_change":
-{ Args: { "p_change_id": string,"p_decision": string }; Returns: string
+{ Args: { "p_change_id": string,"p_decision": string,"p_expected_version"?: number }; Returns: string
                            },
 "decide_service_scope":
 { Args: { "p_decision": string,"p_job_version": number,"p_proposal_id": string,"p_sequence": number }; Returns: string
@@ -889,6 +995,9 @@ isOneToOne: false
 "issue_fixture_quote":
 { Args: { "p_amount_minor": number,"p_key": string,"p_request_id": string,"p_scope": string,"p_valid_minutes": number }; Returns: string
                            },
+"job_change_outcome":
+{ Args: { "p_change_id"?: string,"p_operation_key"?: string }; Returns: Json
+                           },
 "job_worker_cards":
 { Args: Record<PropertyKey, never>; Returns: {
               "display_name": string,"job_id": string,"listed": boolean,"profile_id": string,"request_id": string,"review_rating": number,"saved": boolean
@@ -902,6 +1011,9 @@ isOneToOne: false
                            },
 "kael_complete_approval":
 { Args: { "p_actor": string,"p_approval_id": string,"p_outcome": string,"p_result": Json,"p_run_id": string }; Returns: Json
+                           },
+"kael_conclude_effect":
+{ Args: { "p_actor": string,"p_approval_id": string,"p_run_id": string }; Returns: Json
                            },
 "kael_consume_approval":
 { Args: { "p_actor": string,"p_allowed_tools": (string)[],"p_approval_id": string,"p_fingerprint": string,"p_intent"?: string,"p_run_id": string }; Returns: Json
@@ -1002,6 +1114,11 @@ isOneToOne: false
 "mark_notifications_read":
 { Args: { "p_ids": (string)[] }; Returns: number
                            },
+"my_service_cases":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "case_id": string,"job_id": string,"kind": string,"opened_at": string,"outcome": string,"reason": string,"request_id": string,"resolved_at": string,"status": string
+            }[]
+                           },
 "my_worker_payout_account":
 { Args: Record<PropertyKey, never>; Returns: {
               "account_holder": string,"account_number": string,"bank_code": string,"bank_name": string,"qr_path": string,"status": string,"updated_at": string
@@ -1020,13 +1137,65 @@ isOneToOne: false
               "expires_at": string,"open_cases": number
             }[]
                            },
+"operator_case_audit":
+{ Args: { "p_case_id": string }; Returns: {
+              "actor_id": string,"created_at": string,"detail": Json,"event": string
+            }[]
+                           },
+"operator_claim_service_case":
+{ Args: { "p_case_id": string,"p_key": string }; Returns: Json
+                           },
+"operator_clear_safety_stop":
+{ Args: { "p_job_id": string,"p_key": string,"p_note": string }; Returns: Json
+                           },
+"operator_escalate_service_case":
+{ Args: { "p_case_id": string,"p_key": string,"p_note": string }; Returns: Json
+                           },
 "operator_escalation_queue":
 { Args: Record<PropertyKey, never>; Returns: {
               "created_at": string,"description": string,"escalation_id": string,"job_id": string,"job_stage": string,"kind": string,"location": string,"note": string,"request_id": string,"review_expires_at": string,"review_state": string,"reviewed_at": string,"status": string,"takeover_count": number,"worker_name": string
             }[]
                            },
+"operator_finance_exceptions":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"created_at": string,"intent_id": string,"kind": string,"status": string,"subject_id": string
+            }[]
+                           },
+"operator_open_service_cases":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "case_id": string,"claim_expires_at": string,"claimed_by_me": boolean,"claimed_by_other": boolean,"escalated_at": string,"job_id": string,"job_stage": string,"kind": string,"opened_at": string,"reason": string
+            }[]
+                           },
+"operator_payable_settlements":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "agreed_minor": number,"clawback_minor": number,"closed_at": string,"eligible_at": string,"hold_elapsed": boolean,"job_id": string,"open_case": boolean,"payout_enabled": boolean,"settlement_id": string
+            }[]
+                           },
+"operator_pending_worker_payouts":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"created_at": string,"fee_minor": number,"gross_minor": number,"job_id": string,"payout_id": string,"requested_by_me": boolean,"settlement_id": string,"status": string
+            }[]
+                           },
+"operator_release_service_case":
+{ Args: { "p_case_id": string }; Returns: boolean
+                           },
+"operator_request_service_refund":
+{ Args: { "p_amount_minor": number,"p_intent_id": string,"p_key": string,"p_note": string }; Returns: Json
+                           },
+"operator_request_worker_payout":
+{ Args: { "p_key": string,"p_note": string,"p_settlement_id": string }; Returns: Json
+                           },
+"operator_resolve_service_case":
+{ Args: { "p_adjustment_minor"?: number,"p_case_id": string,"p_key": string,"p_note": string,"p_outcome": string,"p_refund_minor"?: number }; Returns: Json
+                           },
+"operator_terminate_safety_stop":
+{ Args: { "p_job_id": string,"p_key": string,"p_note": string }; Returns: Json
+                           },
 "pause_service_job":
 { Args: { "p_category": string,"p_job_id": string,"p_version": number }; Returns: number
+                           },
+"prepare_service_deposit":
+{ Args: { "p_hold_id": string }; Returns: Json
                            },
 "process_account_deletions":
 { Args: { "p_grace": string }; Returns: number
@@ -1037,6 +1206,21 @@ isOneToOne: false
 "purge_expired_data":
 { Args: { "p_kael_messages_older_than": string,"p_read_notifications_older_than": string }; Returns: Json
                            },
+"reconcile_deposit_intent":
+{ Args: { "p_intent_id": string }; Returns: Json
+                           },
+"reconcile_job_settlement":
+{ Args: { "p_job_id": string }; Returns: Json
+                           },
+"record_payment_evidence":
+{ Args: { "p_amount_minor": number,"p_contract_id": string,"p_currency": string,"p_event_id": string,"p_kind": string,"p_merchant_id": string,"p_occurred_at": string,"p_payload_hash": string,"p_provider": string,"p_purpose": string,"p_reference": string,"p_sandbox": boolean }; Returns: Json
+                           },
+"record_service_refund_outcome":
+{ Args: { "p_event_id": string,"p_outcome": string,"p_payload_hash": string,"p_provider": string,"p_provider_ref": string,"p_refund_id": string }; Returns: Json
+                           },
+"record_worker_payout_outcome":
+{ Args: { "p_event_id": string,"p_outcome": string,"p_payload_hash": string,"p_payout_id": string,"p_provider": string,"p_provider_ref": string }; Returns: Json
+                           },
 "redispatch_service_request":
 { Args: { "p_expected_round"?: number,"p_request_id": string }; Returns: number
                            },
@@ -1045,6 +1229,12 @@ isOneToOne: false
                            },
 "reject_service_quote":
 { Args: { "p_quote_id": string,"p_version": number }; Returns: string
+                           },
+"release_booking_hold":
+{ Args: { "p_hold_id": string }; Returns: boolean
+                           },
+"release_booking_invitation_hold":
+{ Args: { "p_invitation_id": string }; Returns: boolean
                            },
 "release_service_job":
 { Args: { "p_job_id": string,"p_key": string,"p_note"?: string,"p_reason": string,"p_version": number }; Returns: Json
@@ -1065,7 +1255,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: string
                            },
 "request_job_change":
-{ Args: { "p_job_id": string,"p_kind": string,"p_proposed_for": string,"p_reason": string }; Returns: string
+{ Args: { "p_expected_version"?: number,"p_job_id": string,"p_kind": string,"p_operation_key"?: string,"p_proposed_for": string,"p_reason": string }; Returns: string
                            },
 "request_service_reassignment":
 { Args: { "p_key": string,"p_note"?: string,"p_request_id": string }; Returns: Json
@@ -1109,6 +1299,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "area": string,"basis": string,"completed_jobs": number,"display_name": string,"experience_years": number,"profile_id": string,"rating_average": number,"review_count": number,"reviews": Json,"saved_at": string,"service_areas": (string)[],"skills": (string)[],"strengths": Json,"trade": string
             }[]
+                           },
+"service_deposit_terms":
+{ Args: { "p_intent_id": string }; Returns: Json
                            },
 "set_consent":
 { Args: { "p_granted": boolean,"p_purpose": string,"p_version": string }; Returns: string
@@ -1155,6 +1348,16 @@ isOneToOne: false
 "unsave_worker":
 { Args: { "p_profile_id": string }; Returns: string
                            },
+"worker_booking_holds":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"currency": string,"expires_at": string,"id": string,"invitation_id": string,"quote_id": string,"quote_version": number,"request_id": string,"scope": string
+            }[]
+                           },
+"worker_booking_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"currency": string,"hold_expires_at": string,"hold_id": string,"hold_state": string,"invitation_id": string,"phase": string,"quote_id": string,"quote_version": number,"request_id": string,"updated_at": string
+            }[]
+                           },
 "worker_corrections":
 { Args: Record<PropertyKey, never>; Returns: {
               "job_id": string,"note": string,"submitted_from_version": number
@@ -1182,7 +1385,12 @@ isOneToOne: false
                            },
 "worker_pauses":
 { Args: Record<PropertyKey, never>; Returns: {
-              "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean
+              "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean,"safety_cleared": boolean
+            }[]
+                           },
+"worker_settlement_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "agreed_minor": number,"closed_at": string,"created_at": string,"currency": string,"customer_settled": boolean,"job_id": string,"payout_amount_minor": number,"payout_enabled": boolean,"payout_fee_minor": number,"payout_status": string,"request_id": string,"status": string
             }[]
                            }
           }

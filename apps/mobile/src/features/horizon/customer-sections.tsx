@@ -112,8 +112,9 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (id === 'requests') {
     return <RequestsScreen
-      requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now)}
+      requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, bookings: data.bookings, settlements: data.settlements, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now)}
       focusId={focusId}
+      deposit={{ onPrepare: customer.prepareDeposit, onLoadTerms: customer.loadDepositTerms, onConsent: customer.consentDeposit }}
       jobChanges={jobChanges}
       onBack={onBack}
       onViewQuotes={() => onNavigate('quotes')}

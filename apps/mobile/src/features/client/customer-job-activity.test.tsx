@@ -176,7 +176,7 @@ test.each(switches)('the draft of the previous %s does not carry over', async (_
 });
 
 const pausedJob: CustomerJob = { id: 'job', request_id: 'request', stage: 'paused', version: 6 };
-const ordinary: JobPause = { job_id: 'job', category: 'ordinary_interruption', resume_requested: true };
+const ordinary: JobPause = { job_id: 'job', category: 'ordinary_interruption', resume_requested: true, safety_cleared: false };
 
 test('the Customer agrees to the displayed job version when the Worker asks to resume', async () => {
   jest.mocked(consentResume).mockResolvedValue();
@@ -195,8 +195,26 @@ test('an ordinary pause without a Worker request offers no consent', async () =>
 
 test('a safety stop offers no consent and says that support is needed', async () => {
   await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={{ ...ordinary, category: 'safety_concern', resume_requested: false }} onRefresh={() => undefined} />);
-  await screen.findByText(/Work was stopped for a safety concern\. No safety clearance process is configured/);
+  await screen.findByText(/Work was stopped for a safety concern\. Only a support operator can clear this stop/);
   expect(screen.queryByRole('button', { name: 'Agree to resume work' })).toBeNull();
+});
+
+test('a cleared safety stop asks for consent only after the Worker requests to resume', async () => {
+  jest.mocked(consentResume).mockResolvedValue();
+  const cleared: JobPause = { ...ordinary, category: 'safety_concern', safety_cleared: true, resume_requested: false };
+  await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={cleared} onRefresh={() => undefined} />);
+  await screen.findByText(/Support cleared the safety stop\. Work resumes only if the Worker asks and you agree/);
+  expect(screen.queryByRole('button', { name: 'Agree to resume work' })).toBeNull();
+});
+
+test('a cleared safety stop with a Worker request offers the Customer consent', async () => {
+  jest.mocked(consentResume).mockResolvedValue();
+  const requested: JobPause = { ...ordinary, category: 'safety_concern', safety_cleared: true, resume_requested: true };
+  await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={requested} onRefresh={() => undefined} />);
+  await screen.findByText(/after support cleared the safety stop/);
+  await fireEvent.press(screen.getByRole('button', { name: 'Agree to resume work' }));
+  await screen.findByText('Resume agreed. Refreshing the current state.');
+  expect(consentResume).toHaveBeenCalledWith('customer-a', pausedJob, expect.anything());
 });
 
 test('a paused job whose pause cannot be identified offers no consent', async () => {
@@ -225,11 +243,25 @@ test.each([
   expect(screen.queryByText('Resume agreed. Refreshing the current state.')).toBeNull();
 });
 
-test('a dispute is shown as a manual process with no automatic outcome', async () => {
-  await render(<CustomerJobActivity userId="customer-a" job={submitted} submissions={[{ ...evidence, decision: 'disputed' }]} cases={[{ id: 'case', job_id: 'job', kind: 'dispute', reason: 'Still leaking' }]} onRefresh={() => undefined} />);
-  await screen.findByText('This job is under dispute. No automatic refund, fee or resolution applies; a manual review outside this app is required.');
+test('an open dispute waits for a support operator and applies no automatic outcome', async () => {
+  await render(<CustomerJobActivity userId="customer-a" job={submitted} submissions={[{ ...evidence, decision: 'disputed' }]} cases={[{ id: 'case', job_id: 'job', kind: 'dispute', reason: 'Still leaking', status: 'open', outcome: null }]} onRefresh={() => undefined} />);
+  await screen.findByText('This job is under dispute. A support operator reviews it; no refund, fee or price change applies until a resolution is recorded.');
+  await screen.findByText('A support operator has not resolved this case yet.');
   expect(screen.queryByRole('button', { name: 'Accept submitted work' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Open dispute' })).toBeNull();
+});
+
+test.each([
+  ['dispute', 'accepted', /recorded the work as complete\. A refund appears in your payment status only after the payment provider confirms it/],
+  ['dispute', 'revision_requested', /asked the Worker to revise the work/],
+  ['aftercare', 'resolved', /recorded the warranty request as handled\. A refund appears in your payment status only after the payment provider confirms it/],
+  ['aftercare', 'declined', /did not accept the warranty request/],
+] as const)('a resolved %s case reports the recorded %s outcome and no pending dispute', async (kind, outcome, text) => {
+  await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'completed' }} submissions={[]} cases={[{ id: 'case', job_id: 'job', kind, reason: 'Still leaking', status: 'resolved', outcome }]} onRefresh={() => undefined} />);
+  await screen.findByText(text);
+  expect(screen.queryByText(/A refund appears in your payment status/) !== null).toBe(outcome === 'accepted' || outcome === 'resolved');
+  expect(screen.queryByText(/This job is under dispute/)).toBeNull();
+  expect(screen.queryByText('A support operator has not resolved this case yet.')).toBeNull();
 });
 
 test('a no-answer report is shown as a manual recovery with no fee', async () => {

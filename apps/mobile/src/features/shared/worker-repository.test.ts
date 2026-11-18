@@ -3,7 +3,7 @@ import { readJobReports } from './job-reports';
 import { readScopeChanges } from './scope-changes';
 import { WorkflowError } from './workflow-error';
 
-import { advanceJob, pauseJob, readJobs, readOffers, readWorkerJobCards, readWorkerCorrections, readWorkerPauses, readWorkerSnapshot, releaseJob, requestResume, type Job } from './worker-repository';
+import { acceptOffer, advanceJob, pauseJob, readJobs, readOffers, readWorkerJobCards, readWorkerCorrections, readWorkerPauses, readWorkerSnapshot, releaseJob, releaseOfferHold, requestResume, type Job } from './worker-repository';
 
 jest.mock('@/lib/authenticated-rest', () => ({ authenticatedRequest: jest.fn() }));
 jest.mock('./job-reports', () => ({ readJobReports: jest.fn() }));
@@ -12,7 +12,7 @@ jest.mock('./scope-changes', () => ({ readScopeChanges: jest.fn() }));
 const job = { job_id: '50000000-0000-4000-8000-000000000001', stage: 'working', version: 3, scope: 'Fixture', amount_minor: 100, currency: 'VND' };
 const otherJobId = '50000000-0000-4000-8000-000000000002';
 const jobs: Job[] = [{ ...job, stage: 'working', currency: 'VND' }, { ...job, job_id: otherJobId, stage: 'working', currency: 'VND' }];
-const fixtureOffer = { invitation_id: 'invite', quote_id: 'quote', quote_version: 1, scope: 'Fixture', amount_minor: 100, currency: 'VND', expires_at: '2027-01-01', basis: 'local_fixture' };
+const fixtureOffer = { invitation_id: 'invite', quote_id: 'quote', quote_version: 1, scope: 'Fixture', amount_minor: 100, currency: 'VND' as const, expires_at: '2027-01-01', basis: 'local_fixture' };
 
 const answer = (body: unknown) => jest.mocked(authenticatedRequest).mockResolvedValue({ ok: true, json: async () => body } as Response);
 
@@ -175,15 +175,22 @@ test('a full page of corrections is refused as possibly truncated', async () => 
 
 const pausedJob: Job = { ...job, stage: 'paused', currency: 'VND', version: 5 };
 const pauseRow = (overrides: Record<string, unknown> = {}) => ({
-  job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, created_at: '2026-10-28T10:00:00Z', ...overrides,
+  job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, safety_cleared: false, created_at: '2026-10-28T10:00:00Z', ...overrides,
 });
 
 test('open pauses are requested without any job identifier and mapped', async () => {
   answer([pauseRow({ resume_requested: true })]);
   await expect(readWorkerPauses('worker-a', [pausedJob], new AbortController().signal)).resolves.toEqual([
-    { job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: true },
+    { job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: true, safety_cleared: false },
   ]);
   expect(requestedPath()).toBe('rpc/worker_pauses');
+});
+
+test('a cleared safety stop may carry a resume request', async () => {
+  answer([pauseRow({ category: 'safety_concern', safety_cleared: true, resume_requested: true })]);
+  await expect(readWorkerPauses('worker-a', [pausedJob], new AbortController().signal)).resolves.toEqual([
+    { job_id: job.job_id, category: 'safety_concern', prior_stage: 'working', paused_from_version: 4, resume_requested: true, safety_cleared: true },
+  ]);
 });
 
 test('no pause request is made when the Worker has no jobs', async () => {
@@ -205,7 +212,10 @@ test.each([
   ['a version below one', pauseRow({ paused_from_version: 0 })],
   ['a version sent as text', pauseRow({ paused_from_version: '4' })],
   ['a request flag that is not a boolean', pauseRow({ resume_requested: 'yes' })],
-  ['a safety stop that claims a resume request', pauseRow({ category: 'safety_concern', resume_requested: true })],
+  ['a safety stop that claims a resume request before it was cleared', pauseRow({ category: 'safety_concern', resume_requested: true })],
+  ['an ordinary pause that claims a safety clearance', pauseRow({ safety_cleared: true })],
+  ['a clearance flag that is not a boolean', pauseRow({ safety_cleared: 'yes' })],
+  ['a missing clearance flag', pauseRow({ safety_cleared: undefined })],
   ['a job that is not in the snapshot', pauseRow({ job_id: '50000000-0000-4000-8000-0000000000ff' })],
   ['a job that is not paused', pauseRow({ job_id: otherJobId })],
 ])('%s is rejected as invalid', async (_label, bad) => {
@@ -240,7 +250,7 @@ test('the snapshot carries the open pauses', async () => {
     ok: true, json: async () => path === 'rpc/worker_jobs' ? [{ ...pausedJob }] : path === 'rpc/worker_pauses' ? [pauseRow()] : [],
   } as Response));
   const result = await readWorkerSnapshot('worker-a', new AbortController().signal);
-  expect(result.pauses).toEqual([{ job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false }]);
+  expect(result.pauses).toEqual([{ job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, safety_cleared: false }]);
 });
 
 test('the pause, resume and advance commands send the exact job version', async () => {
@@ -316,4 +326,28 @@ test('an unknown release reason is refused before any request', async () => {
 test('a release refused after arrival keeps its classification', async () => {
   jest.mocked(authenticatedRequest).mockResolvedValue({ ok: false, status: 400, json: async () => ({ code: '22023', message: 'release not allowed at this stage' }) } as Response);
   await expect(releaseJob('worker-a', pausedJob, 'unavailable', 'key-1', new AbortController().signal)).rejects.toMatchObject({ failure: 'rejected' });
+});
+
+test('accepting a V3 invitation creates a hold rather than reporting an assigned job', async () => {
+  answer({ kind: 'hold', id: 'hold-1', expires_at: '2027-01-01T10:00:00.000Z' });
+  const result = await acceptOffer('worker-a', fixtureOffer, new AbortController().signal);
+  expect(result).toBe('hold');
+  expect(requestedPath()).toBe('rpc/accept_or_hold_service_invitation');
+  expect(JSON.parse(String(jest.mocked(authenticatedRequest).mock.calls[0]?.[2]?.body))).toMatchObject({
+    p_invitation_id: 'invite', p_quote_id: 'quote', p_quote_version: 1,
+  });
+});
+
+test('legacy acceptance still reports assigned job and rejects unverified server outcomes', async () => {
+  answer({ kind: 'job', id: 'job-1' });
+  await expect(acceptOffer('worker-a', fixtureOffer, new AbortController().signal)).resolves.toBe('job');
+  answer({ kind: 'hold', id: 'hold-1', expires_at: 'bad-date' });
+  await expect(acceptOffer('worker-a', fixtureOffer, new AbortController().signal)).rejects.toThrow('Invalid assignment');
+});
+
+test('Worker can release a pending deposit hold using the current invitation', async () => {
+  answer(true);
+  await releaseOfferHold('worker-a', 'invite', new AbortController().signal);
+  expect(requestedPath()).toBe('rpc/release_booking_invitation_hold');
+  expect(JSON.parse(String(jest.mocked(authenticatedRequest).mock.calls[0]?.[2]?.body))).toEqual({ p_invitation_id: 'invite' });
 });

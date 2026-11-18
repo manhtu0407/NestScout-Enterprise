@@ -17,6 +17,9 @@ export function useSampleWorkerJobs(initial: readonly WorkerJob[] = sampleWorker
     };
     switch (command.type) {
       case 'accept': return move({ stage: 'assigned', step: 0 }, 'Đã nhận việc. Xem trong mục Đã nhận.');
+      case 'releaseHold':
+        setDismissed(existing => [...existing, id]);
+        return 'Đã hủy giữ chỗ. Khách chưa được yêu cầu thanh toán.';
       case 'decline':
         setDismissed(existing => [...existing, id]);
         return 'Đã từ chối lời mời này.';

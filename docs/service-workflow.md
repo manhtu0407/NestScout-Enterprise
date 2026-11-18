@@ -12,6 +12,68 @@ remaining rows are proposed contracts, not shipped capabilities; see the
 [mobile application guide](mobile-application.md) and the feature SQL tests for
 the current implementation boundary.
 
+## BPMN V3 — Worker hold before deposit (approved direction; not yet deployed)
+
+The owner-approved ordering change from the 26 March 2025 reference is **Worker acceptance before customer deposit**. It is a future implementation contract, **not a claim** that reservations, merchant QR collection, refunds or a commercial provider have been integrated. While the V3 booking mode is disabled, the `local_fixture` invitation flow still creates an assigned job immediately and must not be described as a deposit-dependent booking; with the mode enabled, a Worker acceptance creates a hold and no job until the deposit evidence confirms the booking. Preserve historical jobs and fixture paths until a compatible release has been proven.
+
+### Phase gates and authoritative evidence
+
+| Gate | Required persisted evidence | Failure or recovery |
+| --- | --- | --- |
+| Customer request and quote | Owner-scoped request; immutable current quote with authority, amount, currency, terms and expiry | B01 missing details, B02 unsupported service; no payment |
+| Worker eligibility and acceptance | Current, eligible invitation; exclusive, versioned temporary Worker hold with expiry and capacity accounted for | B03 decline; B04 no worker; no payment |
+| Customer deposit consent | Exact quote, hold and merchant/amount/refund terms presented and explicitly approved by the Customer | Refusal/timeout releases hold; no automatic collection |
+| Deposit verification | Authenticated provider or bank evidence matched to merchant, amount, currency, intent and unique transaction reference | B5 failed, pending or unknown; never infer success from QR, a screenshot or Kael text |
+| Booking confirmation | Same transaction rechecks verified funds and an unexpired Worker hold before creating one assigned job | Late funds or withdrawn hold enter an explicit exception/refund path, never silently assign a Worker |
+| Work acceptance and financial closure | Separate work submission, Customer acceptance and settlement records | B13 revision, B14 dispute and B15 balance failure remain distinct |
+| Aftercare | A linked independent case with actor, review, resolution and close evidence | B16 never rewrites the original work or payment history |
+
+A QR must be generated from a trusted business merchant configuration and a server-created, immutable payment intent. A visible QR or initiated transfer is never a payment receipt. The hold duration, deposit amount and applicability, refund terms, merchant provider, grace periods and human resolution authority require owner-approved commercial policies. Until then, keep deposit-related features OFF for hosted users.
+
+### Cross-object states
+
+A Worker invitation can be accepted into a time-bounded hold without creating a `service_jobs` assignment. The proposed persisted objects are: reservation (`held`, `confirmed`, `expired`, `withdrawn`), deposit intent (`awaiting_payment`, `verifying`, `paid`, `failed`, `expired`, `unknown`, `late_received`), refund (`requested`, `approved`, `processing`, `succeeded`, `failed`, `unknown`) and an independent finance reconciliation record. These names are design candidates, not tables, RPCs or provider behavior known to exist.
+
+The off-by-default reservation slice records Worker holds and non-payable deposit
+intents. An existing hold key remains bound to its original invitation and quote
+when V3 is disabled; a released or expired key cannot be reused to create a legacy
+job. A request with hold history cannot fall back to legacy assignment, including
+after expiry or release. Recovery is explicit: an expired or released hold leaves
+the quote and the open invitations intact, so the same Customer request can be held
+again by the same Worker or by another invited Worker without re-entering any Customer
+data, and `dispatch_request` can re-invite a Worker whose earlier invitation was only
+superseded. The legacy assignment path stays closed after hold history. No no-deposit
+policy exists or is invented.
+
+The database remains the sole source of business truth. Kael may propose a permitted command, but a model reply, client-supplied status or form submission must not set money to paid, make a hold permanent, override safety or adjudicate a dispute. Hold confirmation, payment evidence and refund execution each require actor/resource checks, locks, version guards, unique operation keys and reconciliation on ambiguous outcomes. Concurrent Worker accepts cannot establish two valid holds; concurrently approved refunds cannot exceed funds verified as collected.
+
+### Implemented local payment foundation (flag off; no provider)
+
+The database contract below is implemented and exercised by pgTAP and by real multi-session tests on the isolated local stack. It is disabled by default (`booking_v3_settings.enabled`), needs an owner-approved `booking_merchant_policy` before any intent can be prepared, and has not been applied to a hosted project.
+
+| Capability | Implemented behavior | Limit |
+| --- | --- | --- |
+| Deposit consent | `service_deposit_terms` returns the immutable terms and a terms hash; `consent_to_service_deposit` records consent only for that hash, keyed and idempotent, and moves the intent to `awaiting_payment` | Consent is not payment and confirms nothing |
+| Verified evidence | `record_payment_evidence` (trusted service role only) is unique by provider event and compares the payload hash; it classifies each event as applied, excess, late, unconsented, unmatched, mismatch or failure_recorded (a failed provider event, which adds no funds and confirms nothing) | No provider webhook, signature check or QR exists; every caller is a test double |
+| Booking confirmation | Applied deposit evidence plus a live hold and consent confirms the booking in one transaction; a confirmation failure keeps the evidence and records the error | A lapsed hold on arrival is expired in the same transaction and the money enters the refund path |
+| Refund accounting | Refunds follow requested, approved, processing, then succeeded, failed or unknown; the total never exceeds collected funds; final results are idempotent and a contradiction is refused | The sender must use the refund id as the provider idempotency key, because beginning a refund is not an exclusive claim |
+| Expiry | `sweep_expired_booking_holds` is scheduled with `pg_cron`; hold end or unwind closes the deposit and queues the refund | The schedule has not run on a hosted project |
+| Settlement | Completing a job opens one settlement that credits the confirmed deposit, requires verified balance evidence, queues excess for refund and closes only on verified funds; an accepted dispute adjustment lowers the agreed price before the settlement opens | A job without a confirmed deposit opens no settlement |
+| Worker payout | `operator_payable_settlements` lists closed settlements that have no live payout together with the hold, open-case and policy facts an operator needs; `operator_request_worker_payout`, `approve_worker_payout`, `begin_worker_payout` and `record_worker_payout_outcome` follow requested, approved, processing, then succeeded, failed or unknown; gross is the agreed price less refunds granted after closure, the fee comes only from an approved `worker_payout_policy`, and one live payout exists per settlement | Disabled until the finance and payout policies record an owner approval; the hold window, a closed settlement and no open case are required at request; the closed settlement, the absence of an open case and the gross are checked again at approval and again when the provider payout starts; a payout whose gross no longer matches the agreed price less the refunds requested or granted for case or operator decisions since the settlement opened is voided as `terms_changed` instead of being sent; success needs provider evidence; no provider adapter exists |
+| Cases | `operator_resolve_service_case` resolves a dispute or an aftercare case once, with a note and key, and notifies the participants; an accepted dispute may lower the price and a warranty case may queue a refund request; `operator_claim_service_case`, `operator_release_service_case` and `operator_escalate_service_case` give each case one holder with a lease and a senior-only escalation; every step is written to an append-only audit read through `operator_case_audit` | Money-affecting resolutions need an enabled `operator_finance_policy` (disabled by default, with an owner approval reference, an optional refund ceiling and a second approver for refunds and payouts); operator authority is still the beta operator grant with a standard or senior tier |
+| Recovery and agreed changes | `apply_agreed_reschedule`, an agreed cancellation through `release_job`, and `operator_clear_safety_stop` / `operator_terminate_safety_stop` implement B05, B06 and B12 | An agreed cancellation queues the full verified deposit for refund and invents no fee; neither a proposal nor an agreement is accepted while an uncleared safety stop is open |
+| Read models | `customer_booking_status`, `worker_booking_status`, `customer_settlement_status` and `worker_settlement_status` expose the phase and verified amounts; `payable` is always false; `customer_booking_status` also carries the number and time of recorded failed deposit attempts, and `operator_finance_exceptions` lists each as `deposit_payment_failed` until the deposit is confirmed, apart from unmatched, mismatched, refund and balance items | A QR code is never generated; the Customer request and the Worker job show a short "coming soon" notice for QR deposit after acceptance, with no QR, amount request or paid state |
+
+Kael, the app and the operator surfaces may describe a booking, deposit, refund or settlement only from these read models. The phase `confirmed` is the only statement that a booking exists, and a refund counts only for the succeeded amount. Kael reconciles a Worker acceptance through `accept_or_hold_outcome` keyed by the approval, so an acceptance that produced a hold and no job is recognized as done without claiming an assignment.
+
+### Original exception mapping under V3
+
+B01/B02/B03/B04 exit **before** any deposit is created. B5 means a failed or unresolved **deposit attempt**, not merely a QR displayed; it is different from B05 Worker delay. B05/B06 require evidence and an agreed cancellation or rescheduling policy. B11 requires exact Customer consent to scope and price changes. B12 imposes a safety hold with no autonomous override. B13 permits correction and a fresh work submission; B14 requires a separately authorized dispute decision; B15 must never convert job acceptance into settlement; B16 is a linked aftercare case.
+
+### Required release proof
+
+First establish additive schema contracts and local tests for duplicate, expired, out-of-order and late transfers without accepting real money. Then prove reservation uniqueness under concurrent database sessions, Worker capacity including holds, old-job compatibility, cross-account RLS denial, provider-authenticated payment reconciliation, exactly-once assignment, refund bounds, human dispute routes, Rust and legacy runtime behavior, and device-level Customer/Worker UX. Real QR and refunds require an independently verified merchant/provider contract and explicit release authorization. A passing fixture test or CI check is not a verified financial transfer.
+
 ## Ownership and dependencies
 
 | Owner | Responsibility and consumer | Dependency |
@@ -37,14 +99,14 @@ disabled until their policies and providers are approved.
 | B03 | WORKER_DECLINED | Rematching requires approved dispatch policy |
 | B04 | MATCHING_UNAVAILABLE | No fabricated availability |
 | B5 | DEPOSIT_PAYMENT_FAILED | Failure is not settlement |
-| B05 | WORKER_DELAYED | ETA is an estimate; no invented penalty |
-| B06 | CUSTOMER_NO_SHOW | Evidence and policy precede any fee or cancellation |
+| B05 | WORKER_DELAYED | ETA is an estimate; no invented penalty; delay report, agreed reschedule or agreed cancellation, no-show reassignment |
+| B06 | CUSTOMER_NO_SHOW | Evidence and policy precede any fee or cancellation; absence blocks start until an agreed reschedule resolves it |
 | B11 | SCOPE_CHANGE_REQUESTED | Exact revised scope and cost require owner consent |
-| B12 | WORK_UNSAFE_TO_CONTINUE | Safe pause dominates forward progress |
+| B12 | WORK_UNSAFE_TO_CONTINUE | Safe pause dominates forward progress; only an operator clears or terminates it |
 | B13 | ACCEPTANCE_REJECTED | Preserve evidence and allow correction or dispute |
-| B14 | ACCEPTANCE_DISPUTED | Preserve evidence; resolution requires authorized human policy |
+| B14 | ACCEPTANCE_DISPUTED | Preserve evidence; resolution requires an authorized operator and is refused while another operator holds an unexpired claim on the case; price adjustment needs the finance policy |
 | B15 | BALANCE_PAYMENT_FAILED | Work completion does not imply settlement |
-| B16 | AFTERCARE_CLAIM_OPENED | Linked case does not rewrite original history |
+| B16 | AFTERCARE_CLAIM_OPENED | Linked case does not rewrite original history; a refund is only a request until provider evidence |
 
 The image uses both B5 and B05 for different branches; neither raw label is a
 safe unique machine identifier. Its 2.1 customer confirmation, 2.2 worker
@@ -380,12 +442,15 @@ A pause carries its category, the stage it interrupted and the job version it
 was made from. An ordinary interruption can be resumed only when the Worker
 asks and the owner then agrees to the exact job version produced by that
 request, so a scope decision, a second pause or a revocation in between makes
-the agreement stale. A safety stop never resumes in this local foundation: no
-clearance authority, operator role or override exists, and the database refuses
-to record a resume for it. A disputed job accepts no further command, and a
+the agreement stale. A safety stop never resumes on the Worker's word alone: an authorized
+operator must first record a clearance with a note, after which the Worker may
+ask to resume and the Customer must still agree; an operator can instead terminate
+the job, which archives it and queues the verified deposit for refund without
+inviting anyone automatically. A termination also succeeds after a scope change or a
+rejected submission: those rows move to a private archive that clients cannot read,
+while every other release path still refuses a job that has such history. A disputed job accepts no further command, and a
 no-answer report blocks the start of work, whatever pause cycle precedes it.
-Neither case applies a fee, refund, penalty or payout; both screens say that a
-manual process outside the application is required.
+A customer-absent report blocks the start of work until the visit is rescheduled by agreement, which resolves the report and returns the job to `assigned`; a Worker no-show is recovered by the Customer's reassignment. Neither case applies a fee, refund, penalty or payout.
 
 The Worker correction note comes from `worker_corrections()`, which returns at
 most one row for each job of the caller: the newest submission, chosen by the
@@ -557,6 +622,28 @@ effect bound to the request and, for a retry, the round count read, validated ag
 by the database at request and at consumption. The migration must be applied
 before the mobile client or the `kael` function that reads it is deployed.
 
+Kael agrees schedule changes, scope decisions, disputes and aftercare through
+five more confirmed effects: `job_change_request`, `job_change_decision`,
+`scope_change_decision`, `service_dispute_open` and `service_aftercare_open`.
+Each runs the existing owner command with the signed-in user's own session, so the
+request, the consent and the audit trail belong to that user and never to Kael or
+a service role. The database validates the exact resource, job version and, for a
+scope decision, the proposed price and a digest of the proposed wording at request
+and again at consumption; a changed resource marks the approval stale. Both change
+commands also take the approved job version and re-check it under the job lock at
+commit, so a job that moved between consumption and execution is refused with a
+version conflict instead of being changed. A change
+proposal takes effect only when the other party agrees, a dispute and an aftercare
+request only create a case, and none of them decides a fee, penalty, refund,
+resolution or worker action. A proposal cannot be made, and an agreement cannot be
+recorded, while an uncleared safety stop is open on the job: the same rule applies
+to a person using the app, because only an operator clears or terminates a safety
+stop. A decline or a withdrawal stays possible. An agreed cancellation archives the proposal with the
+released job, so its success is verified from the archived release record and the
+cancelled request. The migration must be applied before the mobile client or the
+`kael` function that offers them is deployed, and each action stays unavailable
+until `KAEL_ENABLED_EFFECTS` lists it.
+
 No endpoint confirms payment. A quote, work submission, acceptance, support case
 or status explanation cannot establish settlement. No model provider,
 notification delivery, automatic dispute resolution, real dispatch or Worker
@@ -566,7 +653,15 @@ status tool is unavailable.
 The operator queue and candidate lists are read-only calls, so they check the operator
 without taking a lock and work inside PostgREST's read-only transactions; the issue and
 invite commands keep the locking check. Quotes and invitations are created only by the fixture operator commands above,
-for local and test use. There is no operator screen, no pricing model and no
+for local and test use. The operator screens cover the escalation queue, the
+dispute and aftercare case desk (claim, release, escalate, resolve and the audit
+trail) and the finance desk (refund approval, Worker payout request and approval,
+reconciliation exceptions); each shows only what the backend returns, asks for a
+slide confirmation before any consequential step, reuses its idempotency key
+after an uncertain failure and never reports money as moved before provider
+evidence exists. The Customer sees the status and outcome of a dispute or
+aftercare case and the Worker sees each settlement with its payout status, both
+read from backend views. There is no pricing model and no
 automatic dispatch; a commercial pricing or dispatch policy is still an owner
 decision. The database raises SQLSTATE `40001` for a stale version or an
 already-assigned request, and in-database callers rely on it. PostgREST would turn
@@ -611,10 +706,15 @@ negative tests, not by this table.
 | `service_request_redispatch` | explicit_confirmation | service_request | Customer capability; client mode; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `redispatch_service_request` with the dispatch rounds returned by `get_dispatch_summary`, after reads of `service_requests` and `get_dispatch_summary`, with `service_dispatch_rounds` as the evidence | B dispatch: retryDispatch | Only the account's own uncancelled request that the dispatch summary reports as retryable; a changed round count, an active search, the cooldown, the retry budget or a missing eligible worker refuses the step before and after confirmation; success is recorded only when the next `invited` dispatch round is observed, and an invitation is never reported as an assignment |
 | `service_request_cancel` | explicit_confirmation | service_request | Customer capability; client mode; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `cancel_service_request`, after a read of `service_requests` and `get_dispatch_summary` | B intake: cancelRequest | Only the account's own request with no assigned job; open invitations are closed in the same transaction; success is recorded only when the request row shows its cancellation |
 | `work_submission_decision` | explicit_confirmation | service_submission | Customer capability; client mode; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `decide_service_submission` with the exact job version, after reads of `service_submissions` and `service_jobs` | D acceptance: acceptWork, requestCorrection | Only a pending submission of the account's own submitted job; a correction needs the user's reason; acceptance is reported without implying payment |
-| `worker_offer_decision` | explicit_confirmation | worker_offer | Worker capability (grant and eligibility); worker mode; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `accept_service_invitation` or `decline_service_invitation` with the exact quote version, after a read of `worker_offers` | C assignment: acceptInvitation, declineInvitation | An expired, changed or already assigned offer is refused; success is recorded only when this Worker's job or declined invitation is observed |
+| `worker_offer_decision` | explicit_confirmation | worker_offer | Worker capability (grant and eligibility); worker mode; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `accept_or_hold_service_invitation` or `decline_service_invitation` with the exact quote version and approval idempotency key, after a read of `worker_offers`, with `accept_or_hold_outcome` keyed by the approval as the reconciliation evidence | C assignment: acceptInvitation, declineInvitation | An expired, changed or already assigned offer is refused; acceptance may create a temporary hold rather than a job, and its approval is verified against the Worker's invitation and current hold or job |
 | `worker_job_advance` | explicit_confirmation | worker_job | Worker capability (grant and eligibility); worker mode; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `advance_service_job` with the exact job version, after a read of `worker_jobs` | D execution: markEnRoute, confirmArrival, startWork | Only the next legal stage of the Worker's own job; pauses, scope and submission stay in the Jobs screen; success is recorded only when the versioned job event is observed |
-| `customer_requests` | authorized_read | service_request | Customer capability; client mode; row-level security | Reads of `service_requests`, `service_quotes`, `service_jobs` and `service_submissions`, and `get_dispatch_summary` | B–E: own request, quote, dispatch outcome, job stage and pending submission | Backend error is reported; other accounts' rows are never returned |
-| `worker_jobs` | authorized_read | worker_job | Worker capability (grant and eligibility); worker mode | `worker_job_cards`, `worker_offers` and `worker_jobs` | C–D: Worker offers and assigned jobs with versions | Empty for an account without Worker access |
+| `job_change_request` | explicit_confirmation | job_change | Signed-in account that is the Customer or the assigned Worker of the job; both modes; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `request_job_change` with the exact job version and the approval id as its operation key, after a read of the customer requests or `worker_jobs`, with `job_change_outcome` read by that key as the evidence | D execution: proposeReschedule, proposeCancellation | A proposal only: nothing changes until the other party agrees. A stale job version, a completed job, an existing pending proposal, a past time or an open safety pause is refused before and after confirmation; a replay of the same key returns the same proposal and a different payload under the key is refused; success is recorded only when the outcome read by the key shows this account as the requester, including after the other party agreed and the job was archived; no fee, refund or penalty is decided |
+| `job_change_decision` | explicit_confirmation | job_change | Signed-in account that is a party to the job; both modes; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `decide_job_change` with the exact proposal and job version, after a read of the customer requests or `worker_jobs`, with `job_change_outcome` as the evidence | D execution: agreeChange, declineChange, withdrawChange | Only the other party may agree or decline and only the requester may withdraw; an already decided proposal or a changed job is refused before and after confirmation; success is recorded only when the participant-readable outcome shows the decision by this account, also for an agreed cancellation whose proposal left with the archived job, so a Worker never needs to read the Customer request; an agreed cancellation never states a refund before the backend verifies it |
+| `scope_change_decision` | explicit_confirmation | scope_change | Customer capability; client mode; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `decide_service_scope` with the exact proposal, sequence, job version and price terms, after a read of the customer requests with `service_scope_changes` as the evidence | D execution: approveScopeChange, rejectScopeChange | Only the owner of a pending proposal on a job still in work; a changed scope, price, currency, sequence or job version is refused before and after confirmation; approval is reported without implying payment |
+| `service_dispute_open` | explicit_confirmation | service_submission | Customer capability; client mode; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `decide_service_submission` with the decision disputed and the exact job version, after a read of the customer requests, with `service_cases` as the evidence | D acceptance: openDispute | Creates a case only; resolution, refund and worker action stay with operators. Only a pending submission of the account's own submitted job with a stated reason; success is recorded only when the dispute case row for that submission is observed |
+| `service_aftercare_open` | explicit_confirmation | service_case | Customer capability; client mode; `KAEL_ENABLED_EFFECTS` lists it at request and at execution | `open_service_aftercare` with the approval id as the key, after a read of the customer requests, with `service_cases` as the evidence | E aftercare: openAftercare | Creates a case only and never changes the completed job. Only a completed job of the account with a stated reason and no unresolved aftercare case of its own; a replay of the same approval returns the same case; no warranty, rework or refund is promised |
+| `customer_requests` | authorized_read | service_request | Customer capability; client mode; row-level security | Reads of `service_requests`, `service_quotes`, `service_jobs`, `service_submissions`, `customer_booking_status`, `customer_settlement_status`, and `get_dispatch_summary`, `job_change_requests`, `service_scope_changes`, `service_cases`, and `my_service_cases` | B–E: own request, quote, dispatch outcome, booking phase, deposit and refund amounts, job stage, settlement status and pending submission | Backend error is reported; other accounts' rows are never returned; a booking, payment, refund or settlement is described only from the backend phase and verified amounts, never from a QR code or a hold |
+| `worker_jobs` | authorized_read | worker_job | Worker capability (grant and eligibility); worker mode | `worker_job_cards`, `worker_offers`, `worker_jobs`, `worker_booking_status`, `worker_settlement_status` and `job_change_requests` | C–D: Worker offers, holds with their booking phase, assigned jobs with versions and customer settlement status | Empty for an account without Worker access; payouts are never enabled |
 | `worker_earnings` | authorized_read | worker_earnings | Worker capability; worker mode | `worker_earnings` | F: recorded earnings, not settlement | Empty for an account without Worker access |
 | `worker_job_status` | authorized_read | worker_job | Worker capability; worker mode; assigned job | `kael_read_context` | D: kaelReadContext | Unavailable or rate limited; no other Worker's job |
 | `web_search` | authorized_read | public_web | Owner enabled `KAEL_WEB_SEARCH` with a key | Perplexity Search API, query only | Any phase: research | Unavailable; Kael says the answer may be outdated |
@@ -675,6 +775,33 @@ the one operation the user already confirmed. A check is refused as `busy` while
 another run is still executing the same approval, and only the run that is
 checking it can record its outcome.
 
+A check that still cannot prove the outcome asks the database to conclude the
+operation with `kael_conclude_effect`, which only the server role can call and only
+from the run that is checking the approval. The database answers from durable state.
+A committed effect is returned and recorded as success. For `job_change_request` and
+`service_aftercare_open` an operation with no committed effect receives an
+append-only fence in `kael_operation_fences`, written under the same per-operation
+lock the keyed command takes, and is recorded as `not_applied`; from then on the
+command refuses that key (`operation concluded`), so a delayed original request can
+never land. The decision tools (`job_change_decision`, `scope_change_decision`,
+`service_dispute_open`) conclude from the monotonic state of their target: a pending
+target stays uncertain and is retried, a target resolved by someone else proves the
+approval did not apply, and a target that shows the user's own decision is success.
+An unreadable target, an unsupported
+tool or any answer the database cannot prove stays uncertain, and missing evidence is
+never read as non-execution. `not_applied` is terminal and durable, is shown as
+"nothing changed", frees the account for a new confirmation and cannot be asserted
+by a client: `kael_complete_approval` downgrades the claim to `uncertain` unless a
+fence or the target state proves it. Tools outside these five return `unsupported`
+and keep the earlier behavior. The Rust and TypeScript runtimes call the conclusion
+only on a check, never on a first attempt.
+
+`request_job_change` authorizes the actor, resolves the operation key, verifies the
+exact payload and returns the committed result before it validates the current job
+state or the requested time, so a lost response replays after the time or the job
+has moved on, while a new write still needs valid conditions and a changed payload
+under the same key is refused.
+
 The reconciliation record is the approval, not the Kael task. Cancelling, failing
 or replacing a Kael task, or starting a new conversation, stops agent work only:
 it never changes the approval, its outcome or its submission key, and Kael has no
@@ -734,10 +861,11 @@ against the hosted gateway. Supabase states that legacy keys keep working until 
 end of 2026, so moving to secret keys is a release prerequisite.
 
 No operation uses the `bounded_self_service` or `privileged_or_financial`
-classes. En-route, arrival, delay and scope commands stay manual Worker actions,
-and quote acceptance, scope approval, payment, refund, dispute and assignment have
-no Kael operation. Adding one needs an owner-approved policy, a registry entry, a
-row here and its own allow and deny tests. Guest conversation is not offered: the
+classes. The explicit-confirmation operations above include quote decisions, Worker
+offer decisions and selected job progress updates. Scope approval, payment, refund
+and dispute adjudication have no Kael operation. New operations need an owner-approved
+policy, a registry entry, a row here and their own allow and deny tests. Guest
+conversation is not offered: the
 gateway requires a verified account before any billed model call, and offering
 it to guests is an open product and cost decision.
 
@@ -780,3 +908,25 @@ successful provider behavior.
 A no-answer report is an unverified Worker statement. It does not cancel the
 job or impose a fee, but it prevents starting work until an approved recovery
 process exists. No recovery command is configured by this local foundation.
+
+## Release-point safeguards and evidence integrity
+
+Settlement, case and refund rows serialise on the settlement. `approve_worker_payout` and `begin_worker_payout`
+lock the settlement before the payout, recheck that it is closed, that no case on the job is open and that the
+gross still equals the agreed price less the refunds requested or granted for case or operator decisions since the settlement opened, and only then move the payout
+forward. Opening a case or recording a refund takes a share lock on the settlement, so it either lands before the
+recheck or waits for the release to finish. A blocked recheck leaves the payout where it was, so it can resume once the
+case is resolved; changed terms void the payout as failed with the reason `terms_changed` and the settlement can be
+requested again. A payout that is already processing or unknown is not rechecked, so the provider result can still be
+reconciled after a later policy change. `begin_worker_payout` and `begin_service_refund` also refuse to start while the finance
+policy (and, for payouts, the payout policy) is not enabled.
+
+The release record, the safety-termination archive and the case resolution are append-only: updates, deletes and
+truncation raise `evidence is append-only`. Nothing in the repository sets a retention or deletion period for these
+records; that remains an owner decision, and a deletion procedure has to be designed together with the append-only guard.
+
+Owner decisions that remain open and keep the related behavior disabled: the finance and payout policies (fee,
+hold, second approver, refund ceiling), whether a refund granted after a payout has been sent is recovered from the Worker
+or absorbed, whether balance payments are refundable through the deposit refund path (the refund guard counts collected
+deposit funds only and refuses larger refunds with `refund exceeds collected funds`), and the retention period for the
+evidence above.

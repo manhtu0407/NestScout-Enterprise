@@ -64,6 +64,22 @@ select is_empty($$
     and a.attname <> 'id'
     and has_column_privilege('authenticated', c.oid, a.attnum, 'select')
 $$, 'No table readable by both parties exposes an account id column');
+select ok(not has_column_privilege('authenticated', 'public.service_cases', 'escalated_by', 'select')
+  and not has_column_privilege('authenticated', 'public.service_cases', 'escalated_at', 'select')
+  and not has_table_privilege('authenticated', 'public.service_cases', 'select'),
+  'Operator escalation identity and triage state are not client-readable on cases');
+select ok(has_column_privilege('authenticated', 'public.service_cases', 'id', 'select')
+  and has_column_privilege('authenticated', 'public.service_cases', 'job_id', 'select')
+  and has_column_privilege('authenticated', 'public.service_cases', 'kind', 'select')
+  and has_column_privilege('authenticated', 'public.service_cases', 'reason', 'select'),
+  'The case columns the app reads stay client-readable');
+select is_empty($$
+  select a.attname
+  from pg_attribute a
+  where a.attrelid = 'public.service_cases'::regclass and a.attnum > 0 and not a.attisdropped
+    and a.attname in ('escalated_by', 'escalated_at')
+    and has_column_privilege('authenticated', a.attrelid, a.attnum, 'select')
+$$, 'No operator-only case column is granted to clients');
 select is_empty($$
   select format('%I.%I', c.relname, a.attname)
   from pg_attribute a join pg_class c on c.oid = a.attrelid

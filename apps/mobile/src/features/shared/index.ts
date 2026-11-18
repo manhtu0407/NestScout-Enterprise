@@ -5,7 +5,7 @@ export { Screen } from './ui/screen';
 export { AppText, BodyText, ErrorText, Heading, type TextVariant } from './ui/text';
 export { readScopeChanges, type ScopeChange } from './scope-changes';
 export { readJobReports, type JobReport } from './job-reports';
-export { acceptOffer, advanceJob, declineOffer, pauseJob, proposeScope, readJobs, readOffers, readWorkerChanges, readWorkerCorrections, readWorkerPauses, readWorkerJobCards, readWorkerReports, readWorkerSnapshot, releaseJob, releaseReasons, reportJob, requestResume, submitWork, type Correction, type Job, type Offer, type Pause, type ReleaseReason, type WorkerJobCard } from './worker-repository';
+export { acceptOffer, advanceJob, declineOffer, pauseJob, proposeScope, readJobs, readOffers, readWorkerChanges, readWorkerCorrections, readWorkerPauses, readWorkerJobCards, readWorkerReports, readWorkerSnapshot, releaseJob, releaseOfferHold, releaseReasons, reportJob, requestResume, submitWork, type Correction, type Job, type Offer, type Pause, type ReleaseReason, type WorkerJobCard } from './worker-repository';
 export { readPayoutQrSource, readWorkerPayout, removeWorkerPayout, saveWorkerPayout, type WorkerPayoutInput, type WorkerPayoutRecord, type WorkerPayoutStatus } from './worker-payout-repository';
 export { addWorkerCertificate, readWorkerProfile, removeWorkerCertificate, removeWorkerDocument, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, uploadWorkerDocument, type WorkerCertificateRecord, type WorkerCertificateStatus, type WorkerDocumentKind, type WorkerDocumentRecord, type WorkerMissingItem, type WorkerProfileInput, type WorkerProfileRecord } from './worker-profile-repository';
 export { readWorkerEarnings, type WorkerEarningRecord } from './worker-earnings-repository';
@@ -13,11 +13,21 @@ export { cancelAccountDeletion, readDeletionRequest, requestAccountDeletion, con
 export { clearKaelHistory, markNotificationsRead, readAccountPhone, readCustomerProfile, readCustomerSettings, readJobWorkerCards, readNotifications, readPinnedRequestIds, readSavedWorkers, reviewJobWorker, saveCustomerProfile, saveCustomerSettings, saveWorker, setRequestPinned, submitSupportRequest, unsaveWorker, type CustomerNotification, type CustomerProfile, type CustomerSettings, type StoredCustomerProfile, type JobReview, type JobWorkerCard, type NotificationAudience, type NotificationKind, type SavedWorkerRecord, type WorkerNotificationKind } from './customer-data-repository';
 export { acceptedImageTypes, maxRequestPhotos, readAvatarSource, readRequestPhotos, removeAvatar, toPendingPhoto, uploadAvatar, uploadRequestPhoto, type MediaFile, type PendingPhoto } from './customer-media-repository';
 export { dispatchServiceIds, isDispatchServiceId, type DispatchServiceId } from './dispatch-service-id';
+export {
+  caseNoteLimit, caseOutcomesByKind, escalationNoteLimit, claimOperatorServiceCase, escalateOperatorServiceCase, readOperatorCaseAudit, readOperatorServiceCases, releaseOperatorServiceCase, resolveOperatorServiceCase,
+  type CaseAuditEntry, type CaseResolutionInput, type CaseResolutionOutcome, type OperatorServiceCase, type ServiceCaseKind,
+} from './operator-case-repository';
+export {
+  approveServiceRefund, approveWorkerPayout, payoutNoteLimit, readFinanceExceptions, readPayableSettlements, readPendingWorkerPayouts, requestWorkerPayout,
+  type FinanceException, type FinanceExceptionKind, type PayableSettlement, type PendingWorkerPayout,
+} from './operator-finance-repository';
+export { readWorkerSettlements, type WorkerPayoutTransferStatus, type WorkerSettlement, type WorkerSettlementStatus } from './worker-settlement-repository';
 export { operatorNoteLimit, readOperatorAccess, readOperatorCases, resolveOperatorCase, reviewOperatorCase, type OperatorAccess, type OperatorCase, type OperatorReviewState } from './operator-repository';
 export { cancelRequest, dispatchStates, escalateJob, escalationResolutions, escalationStatuses, jobStages, readDispatchSummaries, requestReassignment, retryDispatchRequest, retryOutcomes, setRequestService, type DispatchState, type DispatchSummary, type EscalationResolution, type EscalationStatus, type JobStage, type RetryOutcome, type RetryResult } from './dispatch-repository';
 export { clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest } from './pending-request-store';
-export { acceptQuote, readQuotes, readRequests, rejectQuote, setPreferredVisit, submitRequest, type ServiceQuote, type ServiceRequest } from './service-request-repository';
-export { consentResume, decideScope, decideSubmission, openAftercare, readCustomerActivity, type CustomerActivity, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
+export { acceptQuote, readCustomerBookingHolds, readQuotes, readRequests, rejectQuote, setPreferredVisit, submitRequest, type CustomerBookingHold, type ServiceQuote, type ServiceRequest } from './service-request-repository';
+export { consentResume, decideScope, decideSubmission, openAftercare, readCustomerActivity, type CaseOutcome, type CustomerActivity, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
+export { consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, type BookingPhase, type CustomerBookingStatus, type CustomerSettlementStatus, type DepositTerms } from './booking-repository';
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
 export { FIXTURE_BASIS, isFixtureBasis } from './fixture-basis';

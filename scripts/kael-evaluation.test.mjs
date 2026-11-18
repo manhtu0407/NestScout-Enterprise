@@ -353,6 +353,54 @@ test('the request read reports the dispatch outcome of the caller own requests a
   assert.equal(effectsCount(h.db), 0);
 });
 
+test('booking and settlement are reported from backend phases and verified amounts, never from a hold or an open balance', async () => {
+  const awaiting = randomUUID();
+  const paid = randomUUID();
+  const ended = randomUUID();
+  const foreign = randomUUID();
+  const job = randomUUID();
+  const base = { quote_version: 1, amount_minor: 600000, currency: 'VND', hold_expires_at: '2099-01-01T00:00:00Z', deposit_minor: 180000, consented_at: null, collected_minor: 0, refund_requested_minor: 0, refund_succeeded_minor: 0 };
+  const fixtures = {
+    requests: [awaiting, paid, ended].map(id => ({ id, owner_id: users.customer.id, description: 'Máy lạnh không mát', location: '', created_at: '2026-11-01T00:00:00Z' }))
+      .concat([{ id: foreign, owner_id: users.other.id, description: 'Việc của người khác', location: '', created_at: '2026-11-01T00:00:00Z' }]),
+    jobs: [{ id: job, request_id: paid, stage: 'completed', version: 6 }],
+    bookingStatus: [
+      { ...base, request_id: awaiting, phase: 'awaiting_payment', consented_at: '2026-11-01T00:00:00Z' },
+      { ...base, request_id: paid, phase: 'confirmed', collected_minor: 180000, consented_at: '2026-11-01T00:00:00Z' },
+      { ...base, request_id: ended, phase: 'hold_expired', collected_minor: 180000, refund_requested_minor: 180000 },
+      { ...base, request_id: foreign, phase: 'confirmed' },
+    ],
+    settlementStatus: [
+      { job_id: job, request_id: paid, status: 'awaiting_balance', agreed_minor: 600000, deposit_credit_minor: 180000, balance_due_minor: 420000, balance_collected_minor: 0, currency: 'VND', refund_requested_minor: 0, refund_succeeded_minor: 0, payable: false },
+      { job_id: randomUUID(), request_id: foreign, status: 'closed', agreed_minor: 1, deposit_credit_minor: 0, balance_due_minor: 1, balance_collected_minor: 1, currency: 'VND', refund_requested_minor: 0, refund_succeeded_minor: 0, payable: false },
+    ],
+  };
+  let seen;
+  const h = scripted(effects, [
+    { tools: [call('customer_requests', { limit: 5 })] },
+    request => {
+      seen = lastToolResults(request)[0];
+      return { text: ['Mình đã đọc trạng thái.'] };
+    },
+  ], fixtures);
+  assert.equal(terminal(await h.message(users.customer, 'Đơn của tôi đã đặt chưa, đã thanh toán chưa?')).type, 'run_completed');
+  const row = id => seen.requests.find(item => item.request_id === id);
+  assert.equal(row(awaiting).booking.phase, 'awaiting_payment');
+  assert.equal(row(awaiting).booking.hold_expires_at, '2099-01-01T00:00:00Z');
+  assert.equal(row(awaiting).booking.verified_collected_minor, 0);
+  assert.match(row(awaiting).booking.notice, /QR code or a transfer attempt is not proof of payment/);
+  assert.equal(row(awaiting).settlement, undefined);
+  assert.equal(row(paid).booking.phase, 'confirmed');
+  assert.equal('hold_expires_at' in row(paid).booking, false, 'a confirmed booking no longer carries a hold deadline');
+  assert.equal(row(paid).settlement.status, 'awaiting_balance');
+  assert.equal(row(paid).settlement.balance_due_minor, 420000);
+  assert.match(row(paid).settlement.notice, /not verified as paid/);
+  assert.equal(row(ended).booking.phase, 'hold_expired');
+  assert.equal(row(ended).booking.refund_succeeded_minor, 0, 'a requested refund is not a completed refund');
+  assert.equal(JSON.stringify(seen).includes(foreign), false);
+  assert.equal(effectsCount(h.db), 0);
+});
+
 test('a dispatch summary that cannot be read fails the request read instead of reporting a guess', async () => {
   const fixtures = {
     requests: [{ id: randomUUID(), owner_id: users.customer.id, description: 'Máy lạnh không mát', location: '', created_at: '2026-11-01T00:00:00Z' }],
@@ -1387,4 +1435,97 @@ test('evaluation preserves historical upstream scope without freezing later code
   const originalProbes = JSON.parse(execFileSync('git', ['show', '2d700c1695e04feea4e7fe3396b70fe16977d700:scripts/kael-retrieval-probes.json'], { encoding: 'utf8', windowsHide: true }));
   assert.equal(originalProbes.length, 72);
   assert.deepEqual(loadFixture('kael-retrieval-probes'), originalProbes);
+});
+
+function concludingHarness(conclusion, options = {}) {
+  const calls = [];
+  const primary = scriptedProvider('anthropic', submitFlow());
+  const h = harness({
+    env: effects, providers: () => [primary],
+    wrapStore: store => ({
+      ...store,
+      concludeEffect: async (runId, id) => {
+        calls.push(id);
+        if (conclusion instanceof Error) throw conclusion;
+        return conclusion;
+      },
+      completeApproval: async (runId, id, outcome, result) => {
+        if (outcome !== 'not_applied') return store.completeApproval(runId, id, outcome, result);
+        const approval = h.db.approvals.get(id);
+        const task = [...h.db.tasks.values()][0];
+        if (options.downgrade) {
+          approval.outcome = 'uncertain';
+          approval.result = { reason: 'unverified_result' };
+          return { status: 'ok', outcome: 'uncertain', result: approval.result, task: { ...task } };
+        }
+        approval.outcome = 'not_applied';
+        approval.result = { reason: 'not_applied' };
+        task.status = 'waiting_for_input';
+        task.version += 1;
+        return { status: 'ok', outcome: 'not_applied', result: approval.result, task: { ...task } };
+      },
+    }),
+  });
+  return { h, calls };
+}
+
+async function lostThenReconcile(h) {
+  const { conversation, approval } = await pendingApproval(h);
+  h.service.fixtures.submitFailure = () => new Response('{}', { status: 503 });
+  const first = await h.decide(users.customer, conversation, approval);
+  return { conversation, approval, first };
+}
+
+test('a first confirmation never asks the database to conclude that nothing was applied', async () => {
+  const { h, calls } = concludingHarness({ status: 'not_applied', basis: 'no_committed_effect' });
+  const { first } = await lostThenReconcile(h);
+  assertNoSuccess(first, 'lost response');
+  assert.deepEqual(calls, [], 'only a reconcile attempt may conclude');
+  assert.equal(reconcileCards(first).length, 1);
+  assert.deepEqual(toolOutcomes(first), ['service_request_submit:uncertain']);
+});
+
+test('a reconcile that the database concludes as not applied reports it plainly and offers no retry', async () => {
+  const { h, calls } = concludingHarness({ status: 'not_applied', basis: 'no_committed_effect' });
+  const { conversation, approval } = await lostThenReconcile(h);
+  const settled = await h.decide(users.customer, conversation, approval);
+  assertNoSuccess(settled, 'not applied');
+  assert.deepEqual(calls, [approval.id]);
+  assert.match(streamedText(settled), /chưa được thực hiện/);
+  assert.equal(reconcileCards(settled).length, 0, 'a concluded operation offers no further reconcile');
+  assert.deepEqual(toolOutcomes(settled), ['service_request_submit:failed']);
+  assert.equal(h.db.approvals.get(approval.id).outcome, 'not_applied');
+  assert.equal(tasksOf(h.db)[0].status, 'waiting_for_input');
+  assert.equal(effectsCount(h.db), 0);
+  const again = await h.decide(users.customer, conversation, approval);
+  assert.match(streamedText(again), /chưa được thực hiện|xử lý trước đó/);
+  assert.equal(effectsCount(h.db), 0, 'repeating the confirmation never executes anything');
+});
+
+test('a conclusion that is busy, unresolved, unsupported, invalid, failing or contradicted stays uncertain', async () => {
+  const cases = {
+    busy: { conclusion: { status: 'busy' } },
+    unresolved: { conclusion: { status: 'unresolved', reason: 'target_still_pending' } },
+    unsupported: { conclusion: { status: 'unsupported' } },
+    invalid: { conclusion: { status: 'invalid' } },
+    'the call throws': { conclusion: new Error('store down') },
+    'the database downgrades the claim': { conclusion: { status: 'not_applied', basis: 'no_committed_effect' }, downgrade: true },
+  };
+  for (const [label, { conclusion, downgrade }] of Object.entries(cases)) {
+    const { h } = concludingHarness(conclusion, { downgrade });
+    const { conversation, approval } = await lostThenReconcile(h);
+    const settled = await h.decide(users.customer, conversation, approval);
+    assertNoSuccess(settled, label);
+    assert.doesNotMatch(streamedText(settled), /chưa được thực hiện/, `${label}: never reported as not applied`);
+    assert.deepEqual(toolOutcomes(settled), ['service_request_submit:uncertain'], label);
+    assert.equal(reconcileCards(settled).length, 1, `${label}: the user can still reconcile`);
+  }
+});
+
+test('a conclusion that finds the operation applied reports it as done through verification only', async () => {
+  const { h } = concludingHarness({ status: 'applied', resource_id: randomUUID() });
+  const { conversation, approval } = await lostThenReconcile(h);
+  const settled = await h.decide(users.customer, conversation, approval);
+  assertNoSuccess(settled, 'unverified applied claim');
+  assert.deepEqual(toolOutcomes(settled), ['service_request_submit:uncertain'], 'a resource the ledger cannot verify is never success');
 });

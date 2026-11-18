@@ -34,14 +34,16 @@ SQL mode uses the existing worktree/branch-owned, loopback-only Supabase stack
 and authenticated PostgreSQL knowledge RPC with synthetic identities, rolled
 back per query. It runs the same runtime with in-memory task/trace persistence;
 it does not claim real REST or persistent-runtime integration. Existing
-`db:mcp:test` supplies the separate Auth/REST and transaction regressions; start
-`npm run kael:serve` in a separate terminal before running that suite. The
+`db:mcp:test` supplies the separate Auth/REST and transaction regressions. That
+suite starts and supervises its own Edge worker when none is serving and removes
+it afterwards, so a plain `npm run db:mcp:test` needs no second terminal. The
 stack is started without an Edge worker, so the gateway answers 404 for
-`/functions/v1/kael` until `kael:serve` has run, and again after `db:stop` and
+`/functions/v1/kael` until a worker is registered, and again after `db:stop` and
 `db:start`; an unauthenticated POST answering 401 means a worker is registered.
-Running `kael:serve` while one is registered reports that it is already serving
-and never needs a second launch. The suite fails fast with that instruction
-rather than with unrelated errors. PR #94's
+A worker already started with `npm run kael:serve` is adopted and left running.
+When the worker stops answering the supervisor waits up to two minutes for the
+stack owner to wake it, restarts it at most three times if it stays unavailable and
+then fails the run with the last output instead of continuing against a dead worker. PR #94's
 real Edge test must report `provider_unavailable`, with no provider credentials.
 Do not target a hosted database or seed an unrelated stack. `db:stop` stops only
 this branch's owned stack when finished.

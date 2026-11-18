@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, openSync, closeSync, readFileSync, writeFileSync, renameSync, unlinkSync, realpathSync, readdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -29,6 +29,11 @@ export function databaseTestDiagnostic(error, tests) {
     assertion: Number(match[1]),
     description: descriptions.has(match[2].trim()) ? match[2].trim() : 'Description withheld; not a static repository test label.',
   }));
+  const outputLines = output.split('\n');
+  const fileFailures = tests.filter(test => outputLines.some(line =>
+    line.includes(test.file) && /(?:Dubious|Failed\s+[1-9]|Wstat:.*Failed:\s*[1-9])/i.test(line)))
+    .map(test => ({ assertion: 0, description: `Database file failed: ${test.file}` }));
+  failures.push(...fileFailures);
   const files = tests.filter(test => output.includes(test.file)).map(test => test.file);
   const categories = [
     ['connection_refused', /connection refused|ECONNREFUSED/i],
@@ -166,6 +171,23 @@ export function safeEndpoints(endpoints) {
   }]));
 }
 
+const kaelInstancePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+export function kaelWorkerInstances(run, stackId) {
+  requireLocal(typeof stackId === 'string' && stackId !== '', 'A verified stack identity is required to inspect Edge workers.');
+  return run('docker', ['ps', '--all', '--filter', `label=com.supabase.stack=${stackId}`, '--filter', 'label=com.supabase.service=functions',
+    '--format', '{{.Label "com.supabase.instance"}}']).split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+}
+
+export function removeKaelWorkerInstance(run, stackId, instance) {
+  requireLocal(typeof stackId === 'string' && stackId !== '', 'A verified stack identity is required to remove an Edge worker.');
+  requireLocal(kaelInstancePattern.test(String(instance)), 'Only an Edge worker registration proven to belong to the caller can be removed.');
+  const ids = run('docker', ['ps', '--all', '--filter', `label=com.supabase.stack=${stackId}`, '--filter', 'label=com.supabase.service=functions',
+    '--filter', `label=com.supabase.instance=${instance}`, '--format', '{{.ID}}']).split(/\s+/u).filter(Boolean);
+  if (ids.length) run('docker', ['rm', '--force', ...ids]);
+  return ids.length;
+}
+
 export function localRuntime() {
   const config = parse(readFileSync(path.join(root, 'supabase/config.toml'), 'utf8'));
   validateLocalConfig(config, existsSync(path.join(root, 'supabase/.temp/project-ref')));
@@ -221,7 +243,7 @@ export function localRuntime() {
     requireLocal(stopped.identity.id === current.identity.id && stopped.lifecycle !== 'running', 'Local owner still reports a running stack after stop.');
     return true;
   };
-  const serveKael = (settings = {}, onStart = () => {}) => {
+  const spawnKael = (settings = {}) => {
     const current = verify();
     const active = run('docker', ['ps', '--filter', `label=com.supabase.stack=${current.id}`,
       '--filter', 'label=com.supabase.service=functions', '--format', '{{.ID}}']).trim();
@@ -231,16 +253,72 @@ export function localRuntime() {
         'Remove the shared or Kael functions dotenv override before starting the isolated Kael runtime.');
     }
     const scoped = scopedLocalPilotEnvironment(parse(readFileSync(path.join(root, 'supabase/config.toml'), 'utf8')), settings);
-    onStart();
-    try {
-      runCli(['functions', 'serve', 'kael'], { ...environment, ...scoped });
-    } catch (error) {
-      requireLocal(!/Standalone Functions instance \S+ is already active/.test(`${error?.stderr ?? ''}${error?.stdout ?? ''}`),
-        'A Kael Edge worker is already registered for this stack and is serving. An unauthenticated POST to /functions/v1/kael answering 401 means it is ready; stop the stack to replace it.');
-      throw error;
-    }
+    validateLocalFiles(root);
+    return spawn(process.execPath, [path.join(root, 'node_modules/supabase/dist/supabase.js'), '--workdir', root, '--agent', 'no', 'functions', 'serve', 'kael'], {
+      cwd: root, env: { ...environment, ...scoped }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    });
   };
-  return { cli, status, verify, branch, stop, serveKael };
+  const workerInstances = () => kaelWorkerInstances(run, verify().id);
+  const removeWorkerInstance = instance => removeKaelWorkerInstance(run, verify().id, instance);
+  const serveKael = (settings = {}, onStart = () => {}) => new Promise((resolve, reject) => {
+    onStart();
+    const child = spawnKael(settings);
+    let tail = '';
+    for (const [stream, sink] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
+      stream.on('data', chunk => {
+        sink.write(chunk);
+        tail = (tail + chunk.toString()).slice(-4096);
+      });
+    }
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      if (code === 0) return resolve();
+      const conflict = /Standalone Functions instance \S+ is already active/.test(tail);
+      reject(new Error(conflict
+        ? 'A Kael Edge worker is already registered for this stack and is serving. An unauthenticated POST to /functions/v1/kael answering 401 means it is ready; stop the stack to replace it.'
+        : `Kael Edge worker ended (code ${code}, signal ${signal}).`));
+    });
+  });
+  return { cli, status, verify, branch, stop, serveKael, spawnKael, kaelWorkerInstances: workerInstances, removeKaelWorker: removeWorkerInstance };
+}
+
+const lockActions = new Set(['start', 'status', 'reset', 'test', 'types', 'check-types', 'lint', 'drift', 'history', 'stop', 'serve-kael', 'lock-status',
+  'prepare', 'reauthorize', 'edge', 'preview', 'close', 'arm', 'validate', 'seed', 'benchmark']);
+
+export function lockCommandLabel(script, args) {
+  const name = path.win32.basename(String(script ?? ''));
+  const [action] = args;
+  return [/^[A-Za-z0-9._-]{1,64}$/u.test(name) ? name : 'node', lockActions.has(action) ? action : null].filter(Boolean).join(' ');
+}
+
+function safeLockCommand(value) {
+  if (typeof value !== 'string') return null;
+  const [name, action] = value.split(/\s+/u);
+  return lockCommandLabel(name, [action]);
+}
+
+export function localLockStatus(directory = root) {
+  let text;
+  try {
+    text = readFileSync(path.join(directory, '.cache', 'supabase-local.lock'), 'utf8');
+  } catch (error) {
+    return error.code === 'ENOENT' ? { state: 'free' } : { state: 'unreadable', reason: error.code };
+  }
+  let record;
+  try { record = JSON.parse(text); } catch { return { state: 'unreadable', reason: 'invalid JSON' }; }
+  if (!Number.isInteger(record?.pid)) return { state: 'unreadable', reason: 'no process id' };
+  let alive = true;
+  try {
+    process.kill(record.pid, 0);
+  } catch (error) {
+    alive = error.code !== 'ESRCH';
+  }
+  const startedAt = typeof record.startedAt === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/u.test(record.startedAt) ? record.startedAt : null;
+  return { state: alive ? 'held' : 'interrupted', pid: record.pid, startedAt, command: safeLockCommand(record.command) };
+}
+
+function lockHolderLabel(status) {
+  return [`process ${status.pid}`, status.startedAt && `started ${status.startedAt}`, status.command && `running ${status.command}`].filter(Boolean).join(', ');
 }
 
 export async function withLocalLock(operation, directory = root) {
@@ -248,9 +326,16 @@ export async function withLocalLock(operation, directory = root) {
   mkdirSync(cache, { recursive: true });
   const lock = path.join(cache, 'supabase-local.lock');
   const lease = randomUUID();
-  const descriptor = openSync(lock, 'wx', 0o600);
+  let descriptor;
   try {
-    writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), lease }));
+    descriptor = openSync(lock, 'wx', 0o600);
+  } catch (error) {
+    const holder = error.code === 'EEXIST' ? localLockStatus(directory) : null;
+    requireLocal(holder?.state !== 'interrupted', `EEXIST: the local operation that held .cache/supabase-local.lock (${lockHolderLabel(holder)}) was interrupted. Run npm run db:lock, confirm that no other local process uses this stack, then remove that file.`);
+    throw error;
+  }
+  try {
+    writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), command: lockCommandLabel(process.argv[1], process.argv.slice(2)), lease }));
   } finally { closeSync(descriptor); }
   try { return await operation(); } finally {
     requireLocal(JSON.parse(readFileSync(lock, 'utf8')).lease === lease, 'Local lock ownership changed; inspect active processes before cleanup.');
@@ -259,18 +344,24 @@ export async function withLocalLock(operation, directory = root) {
 }
 
 async function main(action) {
-  const actions = ['start', 'status', 'reset', 'test', 'types', 'check-types', 'lint', 'drift', 'history', 'stop', 'serve-kael'];
+  const actions = ['start', 'status', 'reset', 'test', 'types', 'check-types', 'lint', 'drift', 'history', 'stop', 'serve-kael', 'lock-status'];
   requireLocal(actions.includes(action), `Use one of: ${actions.join(', ')}`);
+  if (action === 'lock-status') {
+    const holder = localLockStatus();
+    console.log(JSON.stringify(holder));
+    process.exitCode = holder.state === 'free' ? 0 : 1;
+    return;
+  }
   const runtime = localRuntime();
   if (action === 'serve-kael') {
-    runtime.serveKael({}, () => console.log('Starting offline Kael Edge. Live provider secrets are available only to hosted Supabase Edge.'));
+    await runtime.serveKael({}, () => console.log('Starting offline Kael Edge. Live provider secrets are available only to hosted Supabase Edge.'));
     return;
   }
   await withLocalLock(() => {
     if (action === 'start') {
       const before = runtime.status(true);
       if (before) validateLocalStatus(before, realpathSync(root), runtime.branch, false);
-      runtime.cli(['stack', 'start', '--runtime', 'docker', '--preparation', 'on-demand', '--frozen',
+      runtime.cli(['stack', 'start', '--runtime', 'docker', '--preparation', 'on-demand', '--frozen', '--eager',
         '--exclude', 'realtime,functions,mail,analytics,pooler', '--output-format', 'json']);
       const current = runtime.verify();
       requireLocal(!before || current.id === before.identity.id, 'Stack identity changed during startup.');

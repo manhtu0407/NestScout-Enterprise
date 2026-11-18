@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 
 test('the job and profile entries are worker data sections', () => {
-  for (const id of ['worker-offers', 'worker-assigned', 'worker-active', 'worker-review', 'worker-history', 'worker-profile', 'worker-areas', 'worker-reviews', 'worker-earnings', 'worker-payout', 'worker-notifications']) expect(isWorkerSection(id)).toBe(true);
+  for (const id of ['worker-offers', 'worker-holding', 'worker-assigned', 'worker-active', 'worker-review', 'worker-history', 'worker-profile', 'worker-areas', 'worker-reviews', 'worker-earnings', 'worker-payout', 'worker-notifications']) expect(isWorkerSection(id)).toBe(true);
   for (const id of ['worker-kael', 'requests', undefined]) expect(isWorkerSection(id)).toBe(false);
 });
 

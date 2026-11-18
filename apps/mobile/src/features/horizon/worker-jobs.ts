@@ -1,8 +1,8 @@
 import type { IconName } from '@/features/shared';
 
-export type WorkerJobStage = 'offer' | 'assigned' | 'active' | 'review' | 'done';
+export type WorkerJobStage = 'offer' | 'holding' | 'assigned' | 'active' | 'review' | 'done';
 
-export type WorkerJobPause = 'paused' | 'resume' | 'safety';
+export type WorkerJobPause = 'paused' | 'resume' | 'safety' | 'cleared';
 
 export type WorkerJob = {
   id: string;
@@ -37,6 +37,7 @@ export type WorkerJobStageInfo = {
 
 export const workerJobStages: readonly WorkerJobStageInfo[] = [
   { stage: 'offer', sidebarId: 'worker-offers', label: 'Việc mới', emptyIcon: 'bolt', emptyTitle: 'Chưa có lời mời nhận việc', emptyBody: 'Khi hệ thống mời bạn một việc phù hợp với khu vực và dịch vụ bạn nhận, lời mời sẽ hiện ở đây.' },
+  { stage: 'holding', sidebarId: 'worker-holding', label: 'Chờ khách cọc', emptyIcon: 'clock', emptyTitle: 'Chưa có lịch đang giữ', emptyBody: 'Khi bạn đồng ý nhận một việc cần đặt cọc, lịch giữ chỗ xuất hiện tại đây cho đến lúc khách thanh toán hoặc hết hạn.' },
   { stage: 'assigned', sidebarId: 'worker-assigned', label: 'Đã nhận', emptyIcon: 'pin', emptyTitle: 'Chưa có việc đã nhận', emptyBody: 'Việc bạn nhận sẽ hiện ở đây cho đến khi bạn bắt đầu làm.' },
   { stage: 'active', sidebarId: 'worker-active', label: 'Đang làm', emptyIcon: 'briefcase', emptyTitle: 'Chưa có việc đang làm', emptyBody: 'Việc bạn đã bắt đầu sẽ hiện ở đây cho đến khi bạn nộp kết quả.' },
   { stage: 'review', sidebarId: 'worker-review', label: 'Chờ duyệt', emptyIcon: 'check', emptyTitle: 'Chưa có việc chờ khách duyệt', emptyBody: 'Kết quả bạn đã nộp sẽ hiện ở đây cho đến khi khách nghiệm thu hoặc yêu cầu chỉnh sửa.' },
@@ -57,6 +58,7 @@ export const sampleWorkerJobs: readonly WorkerJob[] = [
   { id: 'job-o3', stage: 'offer', title: 'Vệ sinh máy lạnh', icon: 'wrench', area: 'Quận 4', expiresLabel: 'Hết hạn sau 1 giờ', description: 'Vệ sinh 2 máy lạnh treo tường, máy chạy yếu và có mùi ẩm.', clientName: 'Chị Thu', photoCount: 1, address: 'Quận 4, TP. Hồ Chí Minh', amountMinor: 500000 },
   { id: 'job-o4', stage: 'offer', title: 'Vệ sinh sofa 3 chỗ', icon: 'sofa', area: 'Quận 4', expiresLabel: 'Hết hạn sau 2 giờ', description: 'Sofa vải 3 chỗ có vết ố ở tay vịn, cần giặt khô.', clientName: 'Anh Khoa', photoCount: 3, address: 'Quận 4, TP. Hồ Chí Minh', amountMinor: 450000 },
   { id: 'job-o5', stage: 'offer', title: 'Thay ổ khoá cửa chính', icon: 'wrench', area: 'Quận 7', expiresLabel: 'Hết hạn sau 3 giờ', description: 'Ổ khoá cũ bị kẹt chìa, cần tháo và lắp ổ mới khách đã mua.', clientName: 'Chị Mai', photoCount: 1, address: 'Quận 7, TP. Hồ Chí Minh', amountMinor: 350000 },
+  { id: 'hold-h1', stage: 'holding', title: 'Vệ sinh máy lạnh chờ cọc', icon: 'wrench', area: '', stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc', expiresLabel: 'Giữ chỗ còn 12 phút', description: 'Khách đã đồng ý báo giá; thợ giữ lịch tạm thời và chưa được yêu cầu di chuyển.', clientName: '', photoCount: 0, address: '', amountMinor: 500000 },
   { id: 'job-s1', stage: 'assigned', title: 'Sửa ống thoát nước nhà tắm', icon: 'drop', area: 'Quận 3', step: 1, description: 'Ống thoát sàn nhà tắm thoát chậm, có mùi.', clientName: 'Anh Tuấn', photoCount: 2, address: 'Quận 3, TP. Hồ Chí Minh', amountMinor: 520000 },
   { id: 'job-s2', stage: 'assigned', title: 'Lắp quạt trần phòng ngủ', icon: 'bolt', area: 'Quận 4', step: 0, description: 'Lắp quạt trần có sẵn, đã có chân đế và dây điện.', clientName: 'Chị Hà', photoCount: 0, address: 'Quận 4, TP. Hồ Chí Minh', amountMinor: 350000 },
   { id: 'job-a1', stage: 'active', title: 'Thay ổ khoá cửa chính', icon: 'wrench', area: 'Quận 1', stageLabel: 'Bắt đầu 10:20', description: 'Thay ổ khoá cửa chính, khoá cũ bị kẹt chìa.', clientName: 'Anh Phát', photoCount: 1, address: 'Quận 1, TP. Hồ Chí Minh', amountMinor: 650000 },
@@ -71,6 +73,7 @@ export const sampleWorkerJobs: readonly WorkerJob[] = [
 export type WorkerCommand =
   | { type: 'accept' }
   | { type: 'decline' }
+  | { type: 'releaseHold' }
   | { type: 'advance' }
   | { type: 'pause'; category: 'ordinary_interruption' | 'safety_concern' }
   | { type: 'resume' }
@@ -84,6 +87,7 @@ export type WorkerPerform = (jobId: string, command: WorkerCommand) => Promise<s
 export function workerBadgesFor(jobs: readonly WorkerJob[]): Readonly<Record<string, number>> {
   return {
     'worker-offers': jobs.filter(job => job.stage === 'offer').length,
+    ...(jobs.some(job => job.stage === 'holding') ? { 'worker-holding': jobs.filter(job => job.stage === 'holding').length } : {}),
     'worker-assigned': jobs.filter(job => job.stage === 'assigned').length,
     'worker-review': jobs.filter(job => job.correctionNote !== undefined).length,
   };

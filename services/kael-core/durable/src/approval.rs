@@ -44,6 +44,7 @@ fn invalid_approval(status: &str) -> &'static str {
 
 const WORKFLOW_REFUSED: &str = "Hệ thống chưa thực hiện thao tác này vì dữ liệu đã thay đổi hoặc không còn hợp lệ. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.";
 const WORKFLOW_UNCERTAIN: &str = "Chưa xác định được thao tác đã được ghi nhận hay chưa, nên Kael chưa báo là đã xong. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng thao tác bạn đã xác nhận. Nếu hệ thống đã ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, chính thao tác đó được hoàn tất. Không có thao tác thứ hai và không cần xác nhận lại.";
+const WORKFLOW_NOT_APPLIED: &str = "Hệ thống đã kiểm tra và xác nhận thao tác này chưa được thực hiện, nên chưa có gì thay đổi. Kael không thử lại thao tác đã xác nhận đó; nếu vẫn muốn, hãy nhờ Kael tạo một xác nhận mới.";
 const SUBMIT_UNCERTAIN: &str = "Chưa xác định được yêu cầu đã được ghi nhận hay chưa, nên Kael chưa báo là đã gửi. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng lần gửi bạn đã xác nhận với cùng mã gửi. Nếu yêu cầu đã được ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, lần gửi đó được hoàn tất. Không có yêu cầu thứ hai và không cần xác nhận lại.";
 
 struct Copy {
@@ -65,9 +66,9 @@ fn effect_copy(tool: &str, args: &Value) -> Copy {
         "worker_offer_decision" => {
             if args["decision"] == "accept" {
                 Copy {
-                    label: "Đang nhận việc",
-                    kind: "service_job",
-                    refused: "Hệ thống chưa giao việc này cho bạn: lời mời đã hết hạn, đã thay đổi hoặc đã có thợ khác nhận trước. Chưa có gì thay đổi.",
+                    label: "Đang xác nhận đồng ý nhận việc",
+                    kind: "service_invitation",
+                    refused: "Chưa thể giữ chỗ hoặc giao việc vì lời mời hết hạn, thay đổi hoặc đã có thợ khác nhận trước.",
                     uncertain: WORKFLOW_UNCERTAIN,
                 }
             } else {
@@ -75,6 +76,40 @@ fn effect_copy(tool: &str, args: &Value) -> Copy {
             }
         }
         "worker_job_advance" => flow("Đang cập nhật tiến độ", "service_job"),
+        "job_change_request" => Copy {
+            label: "Đang gửi đề nghị thay đổi",
+            kind: "job_change_request",
+            refused: "Hệ thống chưa gửi đề nghị vì công việc đã thay đổi, đang có đề nghị khác hoặc không cho phép thay đổi lúc này. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.",
+            uncertain: WORKFLOW_UNCERTAIN,
+        },
+        "job_change_decision" => Copy {
+            label: match args["decision"].as_str() {
+                Some("agreed") => "Đang ghi nhận việc đồng ý đề nghị",
+                Some("declined") => "Đang ghi nhận việc từ chối đề nghị",
+                _ => "Đang rút đề nghị",
+            },
+            kind: "job_change_request",
+            refused: "Hệ thống chưa ghi nhận phản hồi vì đề nghị đã đóng, công việc đã thay đổi hoặc không còn thực hiện được. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.",
+            uncertain: WORKFLOW_UNCERTAIN,
+        },
+        "scope_change_decision" => Copy {
+            label: "Đang ghi nhận quyết định về phạm vi và giá",
+            kind: "service_scope_change",
+            refused: "Hệ thống chưa ghi nhận quyết định vì đề nghị hoặc công việc đã thay đổi. Phạm vi và giá hiện tại được giữ nguyên; hãy xem lại trạng thái mới nhất.",
+            uncertain: WORKFLOW_UNCERTAIN,
+        },
+        "service_dispute_open" => Copy {
+            label: "Đang gửi khiếu nại",
+            kind: "service_case",
+            refused: "Hệ thống chưa nhận khiếu nại vì công việc đã thay đổi hoặc không còn chờ nghiệm thu. Chưa có khiếu nại nào được tạo; hãy xem lại trạng thái mới nhất.",
+            uncertain: WORKFLOW_UNCERTAIN,
+        },
+        "service_aftercare_open" => Copy {
+            label: "Đang gửi yêu cầu bảo hành",
+            kind: "service_case",
+            refused: "Hệ thống chưa nhận yêu cầu bảo hành vì công việc chưa hoàn tất, đã có yêu cầu đang xử lý hoặc đã thay đổi. Chưa có yêu cầu nào được tạo; hãy xem lại trạng thái mới nhất.",
+            uncertain: WORKFLOW_UNCERTAIN,
+        },
         "service_request_redispatch" => Copy {
             label: "Đang mời thêm thợ",
             kind: "dispatch_round",
@@ -114,7 +149,7 @@ fn effect_done(tool: &str, args: &Value, resource_id: &str) -> String {
         }
         "worker_offer_decision" => {
             if args["decision"] == "accept" {
-                "Bạn đã nhận việc; công việc đã được giao cho bạn. Lịch đến nhà khách chưa được hệ thống xác nhận, hãy cập nhật tiến độ khi bắt đầu đi.".to_owned()
+                "Đã ghi nhận bạn đồng ý nhận việc. Nếu đơn cần đặt cọc, đây mới là bước giữ chỗ; công việc CHƯA được giao. Hãy xem trạng thái Chờ khách cọc hoặc Đã nhận trong mục Công việc trước khi di chuyển.".to_owned()
             } else {
                 "Đã từ chối lời mời này.".to_owned()
             }
@@ -126,6 +161,27 @@ fn effect_done(tool: &str, args: &Value, resource_id: &str) -> String {
             _ => "Đã cập nhật tiến độ.",
         }
         .to_owned(),
+        "job_change_request" => "Đã gửi đề nghị tới bên kia. Đề nghị CHƯA có hiệu lực: lịch hoặc công việc chỉ thay đổi khi bên kia đồng ý. Chưa có phí, hoàn tiền hay khoản phạt nào được quyết định.".to_owned(),
+        "job_change_decision" => match (args["decision"].as_str(), args["kind"].as_str()) {
+            (Some("agreed"), Some("cancel")) => "Đã đồng ý hủy việc. Việc hoàn tiền, nếu có, chỉ được ghi nhận khi hệ thống xác nhận; chưa có khoản phạt nào được áp dụng.",
+            (Some("agreed"), _) => "Đã đồng ý đổi lịch. Hệ thống đã cập nhật lịch hẹn theo đề nghị.",
+            (Some("declined"), _) => "Đã từ chối đề nghị. Thỏa thuận hiện tại được giữ nguyên.",
+            _ => "Đã rút đề nghị. Thỏa thuận hiện tại được giữ nguyên.",
+        }
+        .to_owned(),
+        "scope_change_decision" => if args["decision"] == "approved" {
+            "Đã đồng ý thay đổi phạm vi và giá. Việc này chưa phải là thanh toán; thanh toán chỉ được ghi nhận khi hệ thống xác minh.".to_owned()
+        } else {
+            "Đã từ chối đề nghị. Phạm vi và giá hiện tại được giữ nguyên.".to_owned()
+        },
+        "service_dispute_open" => format!(
+            "Đã ghi nhận khiếu nại (mã {}). Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào.",
+            resource_id.chars().take(8).collect::<String>()
+        ),
+        "service_aftercare_open" => format!(
+            "Đã ghi nhận yêu cầu bảo hành (mã {}). Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi.",
+            resource_id.chars().take(8).collect::<String>()
+        ),
         "service_request_redispatch" => "Đã mời thêm thợ cho yêu cầu này. Chưa có thợ nhận việc: yêu cầu chỉ được giao khi một thợ xác nhận.".to_owned(),
         "service_request_cancel" => "Đã hủy yêu cầu. Các lời mời đang mở cho thợ đã được đóng.".to_owned(),
         _ => format!(
@@ -140,10 +196,12 @@ pub enum Effect {
     Succeeded(String),
     Failed(String),
     Uncertain(String),
+    NotApplied(String),
 }
 
 struct Evidence {
     path: String,
+    body: Option<Value>,
     observed: Box<dyn Fn(&Value) -> Option<String>>,
 }
 
@@ -155,6 +213,8 @@ struct EffectCall {
     integer_resource_job: Option<String>,
     unsuccessful_at_zero: Option<&'static str>,
     evidence: Option<Evidence>,
+    readback: bool,
+    text_result: Option<(String, String)>,
 }
 
 fn row_read(table: &str, columns: &str, key: &str, value: &Value) -> String {
@@ -184,6 +244,8 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
             integer_resource_job: None,
             unsuccessful_at_zero: None,
             evidence: None,
+            readback: false,
+            text_result: None,
         });
     }
     let refusals: &'static [u16] = &[400, 403, 409, 422];
@@ -195,6 +257,8 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
         integer_resource_job: job,
         unsuccessful_at_zero: None,
         evidence,
+        readback: false,
+        text_result: None,
     };
     match tool {
         "service_quote_decision" => {
@@ -205,6 +269,7 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
                 json!({"p_quote_id": args["quote_id"], "p_version": args["quote_version"]}),
                 Some(Evidence {
                     path: row_read("service_quotes", "id,accepted_at,rejected_at", "id", &args["quote_id"]),
+                    body: None,
                     observed: Box::new(move |row| row[column].is_string().then(|| text_id(&row["id"])).flatten()),
                 }),
                 None,
@@ -220,6 +285,7 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
                 }),
                 Some(Evidence {
                     path: row_read("service_submissions", "id,decision", "id", &args["submission_id"]),
+                    body: None,
                     observed: Box::new(move |row| (row["decision"] == decision).then(|| text_id(&row["id"])).flatten()),
                 }),
                 None,
@@ -228,19 +294,28 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
         "worker_offer_decision" => {
             let accepting = args["decision"] == "accept";
             let evidence = if accepting {
+                let invitation = text_of(&args["invitation_id"]);
                 Evidence {
-                    path: row_read("service_jobs", "id", "invitation_id", &args["invitation_id"]),
-                    observed: Box::new(|row| text_id(&row["id"])),
+                    path: "rpc/accept_or_hold_outcome".to_owned(),
+                    body: Some(json!({"p_invitation_id": args["invitation_id"], "p_key": approval_id})),
+                    observed: Box::new(move |row| {
+                        (matches!(row["kind"].as_str(), Some("job" | "hold")) && row["id"].as_str().is_some()).then(|| invitation.clone())
+                    }),
                 }
             } else {
                 Evidence {
                     path: row_read("service_invitations", "id,state", "id", &args["invitation_id"]),
+                    body: None,
                     observed: Box::new(|row| (row["state"] == "declined").then(|| text_id(&row["id"])).flatten()),
                 }
             };
             Some(build(
-                if accepting { "rpc/accept_service_invitation" } else { "rpc/decline_service_invitation" },
-                json!({"p_invitation_id": args["invitation_id"], "p_quote_id": args["quote_id"], "p_quote_version": args["quote_version"]}),
+                if accepting { "rpc/accept_or_hold_service_invitation" } else { "rpc/decline_service_invitation" },
+                if accepting {
+                    json!({"p_invitation_id": args["invitation_id"], "p_quote_id": args["quote_id"], "p_quote_version": args["quote_version"], "p_key": approval_id})
+                } else {
+                    json!({"p_invitation_id": args["invitation_id"], "p_quote_id": args["quote_id"], "p_quote_version": args["quote_version"]})
+                },
                 Some(evidence),
                 None,
             ))
@@ -253,6 +328,7 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
                 json!({"p_job_id": args["job_id"], "p_version": args["version"], "p_next": args["next"]}),
                 Some(Evidence {
                     path: row_read("service_jobs", "id,stage,version", "id", &args["job_id"]),
+                    body: None,
                     observed: Box::new(move |row| {
                         (row["stage"] == next && row["version"].as_i64().is_some_and(|current| current > version))
                             .then(|| text_id(&row["id"]))
@@ -272,6 +348,7 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
                     path: format!(
                         "service_dispatch_rounds?select=request_id,round,outcome&request_id=eq.{target}&round=eq.{next_round}&outcome=eq.invited"
                     ),
+                    body: None,
                     observed: Box::new(|row| text_id(&row["request_id"])),
                 }),
                 Some(target),
@@ -279,11 +356,88 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
             call.unsuccessful_at_zero = Some("no_eligible_worker");
             Some(call)
         }
+        "job_change_request" => {
+            let proposed = args["proposed_for"].as_str().filter(|value| !value.is_empty());
+            Some(build(
+                "rpc/request_job_change",
+                json!({
+                    "p_job_id": args["job_id"], "p_kind": args["kind"], "p_proposed_for": proposed, "p_reason": args["reason"],
+                    "p_expected_version": args["job_version"], "p_operation_key": approval_id,
+                }),
+                Some(Evidence {
+                    path: "rpc/job_change_outcome".to_owned(),
+                    body: Some(json!({"p_operation_key": approval_id})),
+                    observed: Box::new(|row| (row["requested_by_me"] == true).then(|| text_id(&row["id"])).flatten()),
+                }),
+                None,
+            ))
+        }
+        "job_change_decision" => {
+            let decision = text_of(&args["decision"]);
+            let expected = decision.clone();
+            let evidence = Evidence {
+                path: "rpc/job_change_outcome".to_owned(),
+                body: Some(json!({"p_change_id": args["change_id"]})),
+                observed: Box::new(move |row| {
+                    let by_actor = if expected == "withdrawn" { row["requested_by_me"] == true } else { row["decided_by_me"] == true };
+                    (row["status"] == expected.as_str() && by_actor).then(|| text_id(&row["id"])).flatten()
+                }),
+            };
+            let mut call = build(
+                "rpc/decide_job_change",
+                json!({"p_change_id": args["change_id"], "p_decision": args["decision"], "p_expected_version": args["job_version"]}),
+                Some(evidence),
+                None,
+            );
+            call.text_result = Some((decision, text_of(&args["change_id"])));
+            Some(call)
+        }
+        "scope_change_decision" => {
+            let decision = args["decision"].clone();
+            Some(build(
+                "rpc/decide_service_scope",
+                json!({
+                    "p_proposal_id": args["proposal_id"], "p_job_version": args["job_version"],
+                    "p_sequence": args["sequence"], "p_decision": args["decision"],
+                }),
+                Some(Evidence {
+                    path: row_read("service_scope_changes", "id,decision", "id", &args["proposal_id"]),
+                    body: None,
+                    observed: Box::new(move |row| (row["decision"] == decision).then(|| text_id(&row["id"])).flatten()),
+                }),
+                None,
+            ))
+        }
+        "service_dispute_open" => {
+            let mut call = build(
+                "rpc/decide_service_submission",
+                json!({"p_submission_id": args["submission_id"], "p_version": args["job_version"], "p_decision": "disputed", "p_reason": args["reason"]}),
+                Some(Evidence {
+                    path: format!("service_cases?select=id&submission_id=eq.{}&kind=eq.dispute", text_of(&args["submission_id"])),
+                    body: None,
+                    observed: Box::new(|row| text_id(&row["id"])),
+                }),
+                None,
+            );
+            call.readback = true;
+            Some(call)
+        }
+        "service_aftercare_open" => Some(build(
+            "rpc/open_service_aftercare",
+            json!({"p_job_id": args["job_id"], "p_key": approval_id, "p_reason": args["reason"]}),
+            Some(Evidence {
+                path: format!("service_cases?select=id&operation_key=eq.{approval_id}&kind=eq.aftercare"),
+                body: None,
+                observed: Box::new(|row| text_id(&row["id"])),
+            }),
+            None,
+        )),
         "service_request_cancel" => Some(build(
             "rpc/cancel_service_request",
             json!({"p_request_id": args["request_id"]}),
             Some(Evidence {
                 path: row_read("service_requests", "id,cancelled_at", "id", &args["request_id"]),
+                body: None,
                 observed: Box::new(|row| row["cancelled_at"].is_string().then(|| text_id(&row["id"])).flatten()),
             }),
             None,
@@ -293,6 +447,9 @@ fn effect_call(approval_id: &str, tool: &str, args: &Value) -> Option<EffectCall
 }
 
 fn observed_effect(ctx: &RunContext, evidence: &Evidence) -> Option<String> {
+    if let Some(body) = &evidence.body {
+        return (evidence.observed)(&ctx.post(&evidence.path, body).ok()?);
+    }
     let rows = ctx.get(&evidence.path).ok()?;
     let rows = rows.as_array()?;
     if rows.len() != 1 {
@@ -335,6 +492,12 @@ pub fn execute_approved_effect(ctx: &RunContext, approval_id: &str, approval: &V
         }
         return if database_refused(&reply.body) { Effect::Failed(reason) } else { Effect::Uncertain(reason) };
     }
+    if call.readback {
+        return match call.evidence.as_ref().and_then(|evidence| observed_effect(ctx, evidence)) {
+            Some(resource) if text_id(&reply.body).is_some() => Effect::Succeeded(resource),
+            _ => Effect::Uncertain("unverified_result".into()),
+        };
+    }
     settle_success(&call, &reply)
 }
 
@@ -344,9 +507,28 @@ fn settle_success(call: &EffectCall, reply: &Reply) -> Effect {
             return Effect::Failed(reason.into());
         }
     }
+    if let Some((expected, resource)) = &call.text_result {
+        return if reply.body.as_str() == Some(expected.as_str()) {
+            Effect::Succeeded(resource.clone())
+        } else {
+            Effect::Uncertain("invalid_backend_response".into())
+        };
+    }
     match &call.integer_resource_job {
         Some(job) => {
             if reply.body.as_i64().is_some() { Effect::Succeeded(job.clone()) } else { Effect::Uncertain("invalid_backend_response".into()) }
+        }
+        None if call.path == "rpc/accept_or_hold_service_invitation" => {
+            if matches!(reply.body["kind"].as_str(), Some("job" | "hold"))
+                && reply.body["id"].as_str().is_some()
+            {
+                match text_id(&call.body["p_invitation_id"]) {
+                    Some(resource) => Effect::Succeeded(resource),
+                    None => Effect::Uncertain("invalid_backend_response".into()),
+                }
+            } else {
+                Effect::Uncertain("invalid_backend_response".into())
+            }
         }
         None => match text_id(&reply.body) {
             Some(resource) => Effect::Succeeded(resource),
@@ -366,6 +548,7 @@ fn reconcilable(status: &str) -> bool {
 enum Verdict {
     Succeeded(String),
     Failed,
+    NotApplied,
     Uncertain,
 }
 
@@ -376,6 +559,9 @@ fn verified_outcome(effect: &Effect, completion: &Value, kind: &str) -> Verdict 
     }
     if completion["outcome"] == "failed" {
         return if matches!(effect, Effect::Failed(_)) { Verdict::Failed } else { Verdict::Uncertain };
+    }
+    if completion["outcome"] == "not_applied" {
+        return if matches!(effect, Effect::NotApplied(_)) { Verdict::NotApplied } else { Verdict::Uncertain };
     }
     if completion["outcome"] != "succeeded" {
         return Verdict::Uncertain;
@@ -398,6 +584,27 @@ fn verified_outcome(effect: &Effect, completion: &Value, kind: &str) -> Verdict 
         return Verdict::Uncertain;
     }
     Verdict::Succeeded(resource.to_owned())
+}
+
+fn conclude_effect(ctx: &RunContext, approval_id: &str, effect: Effect) -> Effect {
+    let Effect::Uncertain(reason) = effect else {
+        return effect;
+    };
+    let conclusion = match ctx.store.call("kael_conclude_effect", json!({"p_run_id": ctx.run_id, "p_approval_id": approval_id})) {
+        Ok(value) => value,
+        Err(error) => {
+            ctx.note_store_error(&error);
+            return Effect::Uncertain(reason);
+        }
+    };
+    match conclusion["status"].as_str() {
+        Some("applied") => match conclusion["resource_id"].as_str() {
+            Some(resource) => Effect::Succeeded(resource.to_owned()),
+            None => Effect::Uncertain(reason),
+        },
+        Some("not_applied") => Effect::NotApplied(conclusion["basis"].as_str().unwrap_or("no_committed_effect").to_owned()),
+        _ => Effect::Uncertain(reason),
+    }
 }
 
 pub struct Resolution<'a> {
@@ -478,6 +685,7 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
                 &mut outcome,
                 &format!("Yêu cầu này đã được gửi trước đó (mã {}). Kael không gửi lại lần nữa.", resource.chars().take(8).collect::<String>()),
             ),
+            _ if consumed["outcome"] == "not_applied" => say(&mut outcome, WORKFLOW_NOT_APPLIED),
             _ => say(&mut outcome, "Xác nhận này đã được xử lý trước đó. Kael không thực hiện lại."),
         }
         return outcome;
@@ -496,11 +704,15 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
         copy.label
     };
     ctx.emit(json!({"type": "tool_started", "call_id": call_id, "tool": tool, "label": label}));
-    let effect = execute_approved_effect(ctx, resolution.approval_id, &consumed);
+    let mut effect = execute_approved_effect(ctx, resolution.approval_id, &consumed);
+    if status == "reconcile" {
+        effect = conclude_effect(ctx, resolution.approval_id, effect);
+    }
     let (effect_status, effect_result) = match &effect {
         Effect::Succeeded(resource) => ("succeeded", json!({"resource_kind": copy.kind, "resource_id": resource})),
         Effect::Failed(reason) => ("failed", json!({"reason": reason})),
         Effect::Uncertain(reason) => ("uncertain", json!({"reason": reason})),
+        Effect::NotApplied(basis) => ("not_applied", json!({"basis": basis})),
     };
     let completion = ctx
         .store
@@ -516,16 +728,19 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
     let (verdict_name, resource_id) = match &verdict {
         Verdict::Succeeded(resource) => ("succeeded", resource.clone()),
         Verdict::Failed => ("failed", String::new()),
+        Verdict::NotApplied => ("failed", String::new()),
         Verdict::Uncertain => ("uncertain", String::new()),
     };
     let record_error = if verdict_name == "succeeded" {
         Value::Null
+    } else if matches!(verdict, Verdict::NotApplied) {
+        json!("not_applied")
     } else if effect_status == "succeeded" {
         json!("unverified_result")
     } else {
         match &effect {
             Effect::Failed(reason) | Effect::Uncertain(reason) => json!(reason.chars().take(120).collect::<String>()),
-            Effect::Succeeded(_) => Value::Null,
+            Effect::Succeeded(_) | Effect::NotApplied(_) => Value::Null,
         }
     };
     if let Err(error) = ctx.store.call(
@@ -566,6 +781,10 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
             say(&mut outcome, message);
             outcome.status = "failed".into();
             outcome.error = Some("internal".into());
+            outcome
+        }
+        Verdict::NotApplied => {
+            say(&mut outcome, WORKFLOW_NOT_APPLIED);
             outcome
         }
         Verdict::Uncertain => {
@@ -617,6 +836,35 @@ mod tests {
     }
 
     #[test]
+    fn worker_acceptance_is_keyed_to_approval_and_never_claims_assignment_from_hold() {
+        let args = json!({"invitation_id": "33333333-3333-4333-8333-333333333333", "quote_id": "44444444-4444-4444-8444-444444444444", "quote_version": 2, "decision": "accept"});
+        let call = effect_call(APPROVAL, "worker_offer_decision", &args).expect("worker acceptance");
+        assert_eq!(call.path, "rpc/accept_or_hold_service_invitation");
+        assert_eq!(call.body["p_key"], json!(APPROVAL));
+        assert_eq!(effect_copy("worker_offer_decision", &args).kind, "service_invitation");
+        assert!(effect_done("worker_offer_decision", &args, APPROVAL).contains("CHƯA được giao"));
+        assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"hold", "id":APPROVAL}) }), Effect::Succeeded(_)));
+        assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"job", "id":APPROVAL}) }), Effect::Succeeded(_)));
+        assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"payment", "id":APPROVAL}) }), Effect::Uncertain(_)));
+    }
+
+    #[test]
+    fn a_reconciled_worker_acceptance_is_read_from_the_keyed_hold_outcome() {
+        let invitation = "33333333-3333-4333-8333-333333333333";
+        let args = json!({"invitation_id": invitation, "quote_id": "44444444-4444-4444-8444-444444444444", "quote_version": 2, "decision": "accept"});
+        let call = effect_call(APPROVAL, "worker_offer_decision", &args).expect("worker acceptance");
+        let evidence = call.evidence.expect("acceptance evidence");
+        assert_eq!(evidence.path, "rpc/accept_or_hold_outcome");
+        assert_eq!(evidence.body, Some(json!({"p_invitation_id": invitation, "p_key": APPROVAL})));
+        for kind in ["hold", "job"] {
+            assert_eq!((evidence.observed)(&json!({"kind": kind, "id": APPROVAL})), Some(invitation.to_owned()), "{kind}");
+        }
+        for unobserved in [json!({"kind": "none"}), json!({"kind": "payment", "id": APPROVAL}), json!({"kind": "hold"}), json!([])] {
+            assert_eq!((evidence.observed)(&unobserved), None, "{unobserved}");
+        }
+    }
+
+    #[test]
     fn a_redispatch_is_bound_to_the_next_round() {
         let args = json!({"request_id": "33333333-3333-4333-8333-333333333333", "rounds": 4});
         let call = effect_call(APPROVAL, "service_request_redispatch", &args).expect("redispatch call");
@@ -631,5 +879,120 @@ mod tests {
         assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!(0) }), Effect::Failed(reason) if reason == "no_eligible_worker"));
         assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!(2) }), Effect::Succeeded(_)));
         assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!("x") }), Effect::Uncertain(_)));
+    }
+
+    const JOB: &str = "33333333-3333-4333-8333-333333333333";
+    const CHANGE: &str = "44444444-4444-4444-8444-444444444444";
+
+    #[test]
+    fn an_agreed_change_proposal_is_exact_and_never_claims_the_change_happened() {
+        let args = json!({"job_id": JOB, "job_version": 3, "kind": "reschedule", "proposed_for": "2030-01-02T09:00:00+07:00", "reason": "Bận việc"});
+        let call = effect_call(APPROVAL, "job_change_request", &args).expect("proposal call");
+        assert_eq!(call.path, "rpc/request_job_change");
+        assert_eq!(call.body, json!({"p_job_id": JOB, "p_kind": "reschedule", "p_proposed_for": "2030-01-02T09:00:00+07:00", "p_reason": "Bận việc", "p_expected_version": 3, "p_operation_key": APPROVAL}));
+        assert!(effect_done("job_change_request", &args, CHANGE).contains("CHƯA có hiệu lực"));
+        let evidence = call.evidence.expect("proposal evidence");
+        assert_eq!(evidence.path, "rpc/job_change_outcome");
+        assert_eq!(evidence.body, Some(json!({"p_operation_key": APPROVAL})));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "pending", "requested_by_me": true})), Some(CHANGE.to_owned()));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "pending", "requested_by_me": false})), None);
+        assert_eq!((evidence.observed)(&json!({"status": "none"})), None);
+    }
+
+    #[test]
+    fn a_cancellation_proposal_sends_no_time() {
+        let args = json!({"job_id": JOB, "job_version": 3, "kind": "cancel", "proposed_for": "", "reason": "Không cần nữa"});
+        let call = effect_call(APPROVAL, "job_change_request", &args).expect("proposal call");
+        assert_eq!(call.body["p_proposed_for"], Value::Null);
+        assert_eq!(call.body["p_operation_key"], json!(APPROVAL));
+    }
+
+    #[test]
+    fn a_change_decision_succeeds_only_when_the_backend_returns_that_decision() {
+        let args = json!({"change_id": CHANGE, "job_version": 3, "decision": "agreed"});
+        let call = effect_call(APPROVAL, "job_change_decision", &args).expect("decision call");
+        assert_eq!(call.path, "rpc/decide_job_change");
+        assert_eq!(call.body, json!({"p_change_id": CHANGE, "p_decision": "agreed", "p_expected_version": 3}));
+        assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!("agreed") }), Effect::Succeeded(id) if id == CHANGE));
+        for other in [json!("declined"), json!("withdrawn"), json!(null), json!({"status": "agreed"})] {
+            assert!(matches!(settle_success(&call, &Reply { status: 200, body: other.clone() }), Effect::Uncertain(_)), "{other}");
+        }
+        let evidence = call.evidence.expect("decision evidence");
+        assert_eq!(evidence.path, "rpc/job_change_outcome");
+        assert_eq!(evidence.body, Some(json!({"p_change_id": CHANGE})));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "agreed", "decided_by_me": true})), Some(CHANGE.to_owned()));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "agreed", "decided_by_me": false, "requested_by_me": true})), None);
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "pending", "decided_by_me": false})), None);
+        assert_eq!((evidence.observed)(&json!({"status": "none"})), None);
+    }
+
+    #[test]
+    fn an_agreed_cancellation_is_observed_from_the_participant_outcome_because_the_proposal_is_archived_with_the_job() {
+        let request = "55555555-5555-4555-8555-555555555555";
+        let args = json!({"change_id": CHANGE, "job_id": JOB, "request_id": request, "job_version": 3, "kind": "cancel", "decision": "agreed"});
+        let evidence = effect_call(APPROVAL, "job_change_decision", &args).expect("decision call").evidence.expect("cancellation evidence");
+        assert_eq!(evidence.path, "rpc/job_change_outcome");
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "agreed", "released": true, "decided_by_me": true})), Some(CHANGE.to_owned()));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "agreed", "released": true, "decided_by_me": false})), None);
+        let withdraw = json!({"change_id": CHANGE, "job_id": JOB, "request_id": request, "job_version": 3, "kind": "cancel", "decision": "withdrawn"});
+        let evidence = effect_call(APPROVAL, "job_change_decision", &withdraw).expect("decision call").evidence.expect("evidence");
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "withdrawn", "requested_by_me": true})), Some(CHANGE.to_owned()));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "status": "withdrawn", "requested_by_me": false})), None);
+    }
+
+    #[test]
+    fn a_scope_decision_binds_the_proposal_sequence_and_job_version() {
+        let args = json!({"proposal_id": CHANGE, "job_version": 5, "sequence": 2, "decision": "approved"});
+        let call = effect_call(APPROVAL, "scope_change_decision", &args).expect("scope call");
+        assert_eq!(call.path, "rpc/decide_service_scope");
+        assert_eq!(call.body, json!({"p_proposal_id": CHANGE, "p_job_version": 5, "p_sequence": 2, "p_decision": "approved"}));
+        assert!(effect_done("scope_change_decision", &args, CHANGE).contains("chưa phải là thanh toán"));
+        let evidence = call.evidence.expect("scope evidence");
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "decision": "approved"})), Some(CHANGE.to_owned()));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE, "decision": "rejected"})), None);
+    }
+
+    #[test]
+    fn a_dispute_is_created_only_and_its_case_must_be_read_back() {
+        let args = json!({"submission_id": CHANGE, "job_version": 4, "reason": "Máy vẫn chảy nước"});
+        let call = effect_call(APPROVAL, "service_dispute_open", &args).expect("dispute call");
+        assert_eq!(call.path, "rpc/decide_service_submission");
+        assert_eq!(call.body["p_decision"], json!("disputed"));
+        assert_eq!(call.body["p_version"], json!(4));
+        assert!(call.readback);
+        assert!(effect_done("service_dispute_open", &args, CHANGE).contains("chưa có kết luận"));
+        let evidence = call.evidence.expect("dispute evidence");
+        assert!(evidence.path.contains("kind=eq.dispute"));
+        assert_eq!((evidence.observed)(&json!({"id": CHANGE})), Some(CHANGE.to_owned()));
+    }
+
+    #[test]
+    fn aftercare_is_keyed_to_the_approval_and_leaves_the_job_untouched() {
+        let args = json!({"job_id": JOB, "job_version": 5, "reason": "Lỗi tái phát"});
+        let call = effect_call(APPROVAL, "service_aftercare_open", &args).expect("aftercare call");
+        assert_eq!(call.path, "rpc/open_service_aftercare");
+        assert_eq!(call.body, json!({"p_job_id": JOB, "p_key": APPROVAL, "p_reason": "Lỗi tái phát"}));
+        assert!(effect_done("service_aftercare_open", &args, CHANGE).contains("công việc đã hoàn tất không bị thay đổi"));
+        let evidence = call.evidence.expect("aftercare evidence");
+        assert!(evidence.path.contains(&format!("operation_key=eq.{APPROVAL}")));
+        assert!(evidence.path.contains("kind=eq.aftercare"));
+    }
+
+    #[test]
+    fn a_not_applied_verdict_needs_the_database_to_record_it_as_not_applied() {
+        let recorded = json!({"status": "ok", "outcome": "not_applied", "result": {"reason": "not_applied"}, "task": {"status": "waiting_for_input"}});
+        assert!(matches!(verified_outcome(&Effect::NotApplied("no_committed_effect".into()), &recorded, "job_change_request"), Verdict::NotApplied));
+        assert!(matches!(verified_outcome(&Effect::Uncertain("backend_http_500".into()), &recorded, "job_change_request"), Verdict::Uncertain));
+        let downgraded = json!({"status": "ok", "outcome": "uncertain", "task": {"status": "paused"}});
+        assert!(matches!(verified_outcome(&Effect::NotApplied("no_committed_effect".into()), &downgraded, "job_change_request"), Verdict::Uncertain));
+        let rejected = json!({"status": "invalid"});
+        assert!(matches!(verified_outcome(&Effect::NotApplied("no_committed_effect".into()), &rejected, "job_change_request"), Verdict::Uncertain));
+    }
+
+    #[test]
+    fn a_failed_or_succeeded_claim_is_never_taken_for_not_applied() {
+        let recorded = json!({"status": "ok", "outcome": "not_applied", "task": {"status": "waiting_for_input"}});
+        assert!(matches!(verified_outcome(&Effect::Failed("backend_http_409".into()), &recorded, "job_change_request"), Verdict::Uncertain));
+        assert!(matches!(verified_outcome(&Effect::Succeeded(APPROVAL.into()), &recorded, "job_change_request"), Verdict::Uncertain));
     }
 }

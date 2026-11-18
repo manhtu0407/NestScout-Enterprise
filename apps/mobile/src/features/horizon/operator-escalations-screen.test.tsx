@@ -52,11 +52,18 @@ test('a queue that has not loaded yet says it is loading', async () => {
 
 test('a failed queue read explains the failure and offers a reload', async () => {
   const onRefresh = jest.fn();
-  await render(screenFor([], { onRefresh }, { failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }));
+  await render(screenFor([], { onRefresh }, { loaded: false, failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }));
   expect(screen.getByText('Không mở được hàng đợi')).toBeTruthy();
   expect(screen.getByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Tải lại'));
   expect(onRefresh).toHaveBeenCalledTimes(1);
+});
+
+test('a background refresh failure keeps the loaded cases and says the queue is stale', async () => {
+  await render(screenFor([openCase()], {}, { failure: 'Mạng không ổn định.' }));
+  expect(screen.getByText('Chưa cập nhật được')).toBeTruthy();
+  expect(screen.getByText('Chập điện phòng khách')).toBeTruthy();
+  expect(screen.queryByText('Không mở được hàng đợi')).toBeNull();
 });
 
 test('an open case shows the report, the worker and the place, and only offers to take it into review', async () => {
@@ -187,4 +194,20 @@ test('the queue refreshes by itself so a lapsed review becomes available for tak
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('the queue offers the case and finance desks only when navigation is provided', async () => {
+  await render(screenFor([]));
+  expect(screen.queryByLabelText(/Tài chính/)).toBeNull();
+});
+
+test.each([
+  ['Hồ sơ khiếu nại và bảo hành', 'operator-cases'],
+  ['Tài chính', 'operator-finance'],
+])('opening %s navigates to its desk', async (label, desk) => {
+  const onOpenDesk = jest.fn();
+  await render(<OperatorEscalationsScreen cases={[]} loaded failure={null} now={now} onBack={() => undefined} onRefresh={jest.fn()}
+    onReview={jest.fn()} onResolve={jest.fn()} onOpenDesk={onOpenDesk} />);
+  await fireEvent.press(screen.getByLabelText(new RegExp(label)));
+  expect(onOpenDesk).toHaveBeenCalledWith(desk);
 });

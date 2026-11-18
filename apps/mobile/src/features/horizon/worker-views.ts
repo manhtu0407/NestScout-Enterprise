@@ -35,7 +35,7 @@ function offerView(offer: Offer, card: WorkerJobCard | undefined, now: Date): Wo
   const description = card?.description ?? offer.scope;
   return {
     id: offer.invitation_id,
-    stage: 'offer',
+    stage: offer.basis === 'booking_hold' ? 'holding' : 'offer',
     title: card?.title || offer.scope,
     icon: requestIcon(description),
     area: '',
@@ -45,6 +45,7 @@ function offerView(offer: Offer, card: WorkerJobCard | undefined, now: Date): Wo
     address: '',
     amountMinor: offer.amount_minor,
     expiresLabel: expiryLabel(offer.expires_at, now),
+    ...(offer.basis === 'booking_hold' ? { stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' } : {}),
     ...visitLabel(card),
   };
 }
@@ -88,7 +89,7 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
         ...base,
         stage: 'active',
         stageLabel: stamped ? `Tạm dừng ${stamped.toLocaleLowerCase('vi')}` : 'Đang tạm dừng',
-        pause: pause?.category === 'safety_concern' ? 'safety' : pause?.resume_requested ? 'resume' : 'paused',
+        pause: pause?.category === 'safety_concern' && !pause.safety_cleared ? 'safety' : pause?.resume_requested ? 'resume' : pause?.safety_cleared ? 'cleared' : 'paused',
         canRelease: pause?.category === 'ordinary_interruption' && (pause.prior_stage === 'assigned' || pause.prior_stage === 'en_route'),
       };
     case 'working':

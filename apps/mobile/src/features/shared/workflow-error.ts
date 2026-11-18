@@ -31,6 +31,11 @@ const byDomainMessage: Record<string, WorkflowFailure> = {
   'invalid pause': 'invalid',
   'certificate limit': 'invalid',
   'profile required': 'invalid',
+  'booking V3 unavailable': 'unavailable',
+  'deposit provider not configured': 'unavailable',
+  'hold unavailable': 'unavailable',
+  'deposit intent unavailable': 'unavailable',
+  'request unavailable': 'unavailable',
 };
 
 function classify(code: unknown, message: unknown): WorkflowFailure {

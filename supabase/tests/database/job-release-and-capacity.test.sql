@@ -24,7 +24,7 @@ update nestscout_private.auto_dispatch_settings set enabled = true, max_invites 
   reinvite_declined_after_minutes = 1440, reinvite_expired_after_minutes = 60, offer_minutes = 30,
   max_active_jobs_per_worker = 2, visit_conflict_minutes = 120;
 
-select ok(not has_function_privilege('authenticated', 'nestscout_private.release_job(uuid, uuid, text, text, text, uuid, integer)', 'execute'), 'Clients cannot call the release core');
+select ok(not has_function_privilege('authenticated', 'nestscout_private.release_job(uuid, uuid, text, text, text, uuid, integer, boolean)', 'execute'), 'Clients cannot call the release core');
 select ok(not has_function_privilege('authenticated', 'nestscout_private.worker_unavailable_reason(uuid, uuid)', 'execute'), 'Clients cannot probe worker capacity');
 select ok(has_function_privilege('authenticated', 'public.release_service_job(uuid, integer, uuid, text, text)', 'execute'), 'Signed-in workers can release a job');
 select ok(has_function_privilege('authenticated', 'public.request_service_reassignment(uuid, uuid, text)', 'execute'), 'Signed-in customers can ask for another worker');

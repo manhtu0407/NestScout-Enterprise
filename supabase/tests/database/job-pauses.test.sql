@@ -316,5 +316,12 @@ select throws_ok($$select * from public.worker_pauses()$$, '42501', null, 'An un
 select throws_ok($$select * from public.customer_pauses()$$, '42501', null, 'An unauthenticated client cannot read Customer pauses');
 reset role;
 
+select is(nestscout_private.job_has_dispute('50000000-0000-4000-8000-000000000008'), true, 'An unresolved dispute holds the job');
+insert into nestscout_private.service_case_resolutions (case_id, resolved_by, outcome, note, resolution_key)
+select c.id, '00000000-0000-4000-8000-0000000000a1', 'revision_requested', 'Operator asked for rework', gen_random_uuid()
+from public.service_cases c where c.job_id = '50000000-0000-4000-8000-000000000008' and c.kind = 'dispute';
+select is(nestscout_private.job_has_dispute('50000000-0000-4000-8000-000000000008'), false, 'A dispute the operator resolved no longer holds the job');
+select is(nestscout_private.job_has_dispute('50000000-0000-4000-8000-000000000013'), true, 'A different unresolved dispute still holds its own job');
+
 select * from finish();
 rollback;

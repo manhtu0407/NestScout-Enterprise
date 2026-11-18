@@ -137,10 +137,10 @@ select set_config('request.headers', '{}', true);
 
 select is(public.kael_durable_known(array[current_setting('test.run')::uuid, gen_random_uuid()]) -> 0 ->> 'run_status', 'completed', 'The reconciler can look up known runs');
 select is(jsonb_array_length(public.kael_durable_known(array[current_setting('test.run')::uuid, gen_random_uuid()])), 1, 'Unknown ids are absent so their files can be removed');
-select is(jsonb_array_length(public.kael_durable_purge_queue(10)), 1, 'A finished run queues its journal for purge');
+select is((select count(*)::integer from jsonb_array_elements(public.kael_durable_purge_queue(500)) queued where queued ->> 'owner_id' = '00000000-0000-4000-8000-0000000000a1'), 1, 'A finished run queues its journal for purge');
 select is(public.kael_durable_mark_purged(current_setting('test.run')::uuid), true, 'The journal purge is recorded');
 select is(public.kael_durable_mark_purged(current_setting('test.run')::uuid), false, 'A purge is recorded once');
-select is(jsonb_array_length(public.kael_durable_purge_queue(10)), 0, 'A purged journal leaves the queue');
+select is((select count(*)::integer from jsonb_array_elements(public.kael_durable_purge_queue(500)) queued where queued ->> 'owner_id' = '00000000-0000-4000-8000-0000000000a1'), 0, 'A purged journal leaves the queue');
 
 select is((select provolatile::text from pg_proc where oid = 'nestscout_private.kael_lease_ok(uuid)'::regprocedure), 'v',
   'The lease check locks the lease row so a takeover cannot interleave with a write');
@@ -187,7 +187,7 @@ select nestscout_private.erase_account_data('00000000-0000-4000-8000-0000000000a
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select is((select status from public.kael_runs where id = (current_setting('test.second')::jsonb ->> 'run_id')::uuid), 'interrupted', 'Erasure stops a running run');
-select is(jsonb_array_length(public.kael_durable_purge_queue(10)), 2, 'Erasure queues every journal for purge');
+select is((select count(*)::integer from jsonb_array_elements(public.kael_durable_purge_queue(500)) queued where queued ->> 'owner_id' = '00000000-0000-4000-8000-0000000000a1'), 2, 'Erasure queues every journal for purge');
 select is(public.kael_durable_erasure_pending('00000000-0000-4000-8000-0000000000a1'), 2, 'Erasure is not complete until the journals are purged');
 select is(public.kael_durable_mark_purged((current_setting('test.second')::jsonb ->> 'run_id')::uuid), true, 'The journal purge after erasure is recorded');
 select is(public.kael_durable_erasure_pending('00000000-0000-4000-8000-0000000000a1'), 1, 'Erasure verification reports the remaining journal');
@@ -221,7 +221,7 @@ select is((select journal_state from nestscout_private.kael_durable_runs where r
 
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
-select ok(exists (select 1 from jsonb_array_elements(public.kael_durable_purge_queue(10)) q where q ->> 'run_id' = current_setting('test.session')::jsonb ->> 'run_id'),
+select ok(exists (select 1 from jsonb_array_elements(public.kael_durable_purge_queue(500)) q where q ->> 'run_id' = current_setting('test.session')::jsonb ->> 'run_id'),
   'The purge queue lists the deleted conversation journal');
 select is(public.kael_durable_start_run('00000000-0000-4000-8000-0000000000b2', '30000000-0000-4000-8000-000000000006',
   (current_setting('test.session')::jsonb ->> 'conversation_id')::uuid, 'client', 'Còn đó không', 'holder-g', 60) ->> 'status', 'invalid',

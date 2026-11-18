@@ -203,7 +203,7 @@ export async function developerPilotCommand(args) {
       writeFileSync(edgeFile, JSON.stringify({ worker }), { flag: 'wx', mode: 0o600 });
     });
     try {
-      runtime.serveKael({
+      await runtime.serveKael({
         KAEL_DEVELOPER_PILOT: 'local_8085', KAEL_DEVELOPER_PILOT_ID: value.id,
         KAEL_PILOT_GENERATION: budget?.generation ?? '', KAEL_PILOT_WORKER_ID: worker,
       }, () => console.log('EDGE_STARTING_OFFLINE: provider credentials are hosted only.'));

@@ -45,6 +45,13 @@ function clip(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.slice(0, limit) : '';
 }
 
+const unreadableRequestLabel = 'Không xác định';
+const scopeReviewLimit = 300;
+
+function exceedsReview(value: unknown): boolean {
+  return typeof value === 'string' && value.length > scopeReviewLimit;
+}
+
 async function getJson(ctx: ToolContext, path: string, init?: { method: 'POST'; body: Record<string, unknown> }): Promise<unknown> {
   const response = await ctx.rest(path, { ...init, signal: ctx.signal });
   if (!response.ok) {
@@ -79,6 +86,63 @@ function knownTask(ctx: ToolContext, id: unknown): TaskRecord | null {
 const fixtureNotice = 'A quote or offer whose basis is local_fixture is controlled test data, never a real commercial price or dispatch.';
 const dispatchNotice = "dispatch.state is the backend view of the worker search for an accepted quote. Invited workers are not an assignment. When can_retry is true you may offer service_request_redispatch with the returned rounds; when can_cancel is true you may offer service_request_cancel; needs_service means the request has no service category yet and the app must set it first. Both actions need the customer's confirmation.";
 
+const bookingNotices: Record<string, string> = {
+  awaiting_deposit_terms: 'A Worker is holding the slot. Deposit terms are not prepared yet; no payment, booking or confirmed appointment exists.',
+  awaiting_consent: 'A Worker is holding the slot. The customer has not yet consented to the deposit terms; no payment or booking exists.',
+  awaiting_payment: 'The customer consented to the deposit terms. No verified payment evidence exists yet, so there is no booking. A QR code or a transfer attempt is not proof of payment.',
+  payment_unconfirmed: 'Verified payment evidence was recorded but the booking is not confirmed yet. Do not tell the customer the booking or the Worker is confirmed.',
+  confirming: 'The hold is being confirmed. Do not tell the customer the booking is confirmed until the phase is confirmed.',
+  confirmed: 'The backend confirmed the booking after verified deposit evidence.',
+  hold_expired: 'The hold expired and no booking exists. Money counts as refunded only for refund_succeeded_minor.',
+  hold_released: 'The hold was released and no booking exists. Money counts as refunded only for refund_succeeded_minor.',
+  unwound: 'The booking was unwound. Money counts as refunded only for refund_succeeded_minor.',
+};
+
+function customerBookingView(row: Record<string, unknown>): Record<string, unknown> {
+  const phase = String(row.phase);
+  const open = ['awaiting_deposit_terms', 'awaiting_consent', 'awaiting_payment'].includes(phase);
+  return {
+    phase, quote_version: row.quote_version, agreed_amount_minor: row.amount_minor, currency: row.currency,
+    ...(open ? { hold_expires_at: row.hold_expires_at } : {}),
+    deposit_minor: row.deposit_minor ?? null, deposit_consented: typeof row.consented_at === 'string',
+    verified_collected_minor: row.collected_minor, refund_requested_minor: row.refund_requested_minor, refund_succeeded_minor: row.refund_succeeded_minor,
+    notice: bookingNotices[phase] ?? 'Unknown booking phase; make no claim about payment or booking.',
+  };
+}
+
+function customerSettlementView(row: Record<string, unknown>): Record<string, unknown> {
+  const closed = row.status === 'closed';
+  return {
+    status: row.status, agreed_minor: row.agreed_minor, deposit_credit_minor: row.deposit_credit_minor, balance_due_minor: row.balance_due_minor,
+    balance_collected_minor: row.balance_collected_minor, currency: row.currency, refund_requested_minor: row.refund_requested_minor, refund_succeeded_minor: row.refund_succeeded_minor,
+    notice: closed
+      ? 'The backend closed the financial settlement after verified payment evidence.'
+      : 'The balance is not verified as paid. Do not say the job is paid or settled; there is no payment link or QR code in this app yet.',
+  };
+}
+
+function jobChangeView(change: Record<string, unknown>, actor: string): Record<string, unknown> {
+  return {
+    change_id: change.id, kind: change.kind, proposed_for: change.proposed_for, reason: clip(change.reason, 300), proposed_by_you: change.requested_by === actor,
+    notice: 'A change proposal is not in effect until the other party agrees. It decides no fee, penalty or refund.',
+  };
+}
+
+function scopeProposalView(proposal: Record<string, unknown>): Record<string, unknown> {
+  return {
+    proposal_id: proposal.id, sequence: proposal.sequence, old_amount_minor: proposal.old_amount_minor, new_amount_minor: proposal.new_amount_minor,
+    currency: proposal.currency, proposed_scope: clip(proposal.new_scope, 300), rationale: clip(proposal.rationale, 300),
+    notice: 'Only the customer decides this proposal. Approving it is not a payment.',
+  };
+}
+
+function caseView(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    case_id: row.case_id, kind: row.kind, status: row.status, outcome: row.outcome,
+    notice: 'A case is a request for human review. Only an operator decides its outcome; a refund is real only when refund_succeeded_minor says so.',
+  };
+}
+
 async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolExecution> {
   const requests = await getJson(ctx, `service_requests?select=id,description,location,created_at,preferred_visit_at&order=created_at.desc&limit=${limit}`) as Record<string, unknown>[];
   if (requests.length === 0) return ok({ requests: [], notice: dataNotice });
@@ -88,6 +152,13 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
   const jobIds = jobs.map(row => String(row.id)).join(',');
   const submissions = jobIds ? await getJson(ctx, `service_submissions?select=id,job_id,evidence,decision&job_id=in.(${jobIds})`) as Record<string, unknown>[] : [];
   const dispatch = await getJson(ctx, 'rpc/get_dispatch_summary', { method: 'POST', body: { p_request_ids: requests.map(row => String(row.id)) } }) as Record<string, unknown>[];
+  const [bookings, settlements] = await Promise.all([
+    getJson(ctx, 'rpc/customer_booking_status', { method: 'POST', body: {} }),
+    getJson(ctx, 'rpc/customer_settlement_status', { method: 'POST', body: {} }),
+  ]) as [Record<string, unknown>[], Record<string, unknown>[]];
+  const changes = jobIds ? await getJson(ctx, `job_change_requests?select=id,job_id,kind,proposed_for,reason,requested_by&job_id=in.(${jobIds})&status=eq.pending`) as Record<string, unknown>[] : [];
+  const scopes = jobIds ? await getJson(ctx, `service_scope_changes?select=id,job_id,sequence,old_amount_minor,new_amount_minor,currency,new_scope,rationale&job_id=in.(${jobIds})&decision=eq.pending`) as Record<string, unknown>[] : [];
+  const cases = await getJson(ctx, 'rpc/my_service_cases', { method: 'POST', body: {} }) as Record<string, unknown>[];
   const now = Date.now();
   return ok({
     notice: `${dataNotice} ${fixtureNotice} ${dispatchNotice} A preferred visit time is the customer's wish, not a confirmed appointment.`,
@@ -95,6 +166,8 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
       const quote = quotes.find(row => row.request_id === request.id);
       const job = jobs.find(row => row.request_id === request.id);
       const summary = dispatch.find(row => row.request_id === request.id);
+      const booking = bookings.find(row => row.request_id === request.id);
+      const settlement = job ? settlements.find(row => row.job_id === job.id) : undefined;
       const jobSubmissions = job ? submissions.filter(row => row.job_id === job.id) : [];
       const submission = jobSubmissions.find(row => row.decision === 'pending');
       const quoteStatus = !quote ? 'no_quote'
@@ -108,6 +181,8 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
         created_at: request.created_at,
         preferred_visit_at: request.preferred_visit_at ?? null,
         quote_status: quoteStatus,
+        ...(booking ? { booking: customerBookingView(booking) } : {}),
+        ...(settlement ? { settlement: customerSettlementView(settlement) } : {}),
         quote: quote ? {
           quote_id: quote.id, version: quote.version, scope: clip(quote.scope, 300), amount_minor: quote.amount_minor, currency: quote.currency,
           expires_at: quote.expires_at, basis: quote.basis,
@@ -119,17 +194,56 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
         } : null,
         job: job ? { job_id: job.id, stage: job.stage, version: job.version, work_accepted: jobSubmissions.some(row => row.decision === 'accepted') } : null,
         pending_submission: submission ? { submission_id: submission.id, evidence: clip(submission.evidence, 300) } : null,
+        ...(job && changes.some(row => row.job_id === job.id) ? { job_change: jobChangeView(changes.find(row => row.job_id === job.id) as Record<string, unknown>, ctx.actor.userId) } : {}),
+        ...(job && scopes.some(row => row.job_id === job.id) ? { scope_proposal: scopeProposalView(scopes.find(row => row.job_id === job.id) as Record<string, unknown>) } : {}),
+        ...(job && cases.some(row => row.job_id === job.id) ? { cases: cases.filter(row => row.job_id === job.id).slice(0, 3).map(caseView) } : {}),
       };
     }),
   });
 }
 
+const workerBookingNotices: Record<string, string> = {
+  awaiting_deposit_terms: 'You are holding the slot. The customer has not paid; this is not an assigned job and you must not travel.',
+  awaiting_consent: 'You are holding the slot. The customer has not consented to the deposit; this is not an assigned job and you must not travel.',
+  awaiting_payment: 'You are holding the slot. No verified deposit exists; this is not an assigned job and you must not travel.',
+  payment_unconfirmed: 'A deposit was recorded but the booking is not confirmed; this is not an assigned job and you must not travel.',
+  confirming: 'The booking is being confirmed; wait for the job to appear before travelling.',
+  confirmed: 'The booking is confirmed; the job appears under jobs.',
+  hold_expired: 'The hold expired. There is no booking and no job.',
+  hold_released: 'The hold was released. There is no booking and no job.',
+  unwound: 'The booking was unwound. There is no job.',
+};
+
+function workerBookingView(row: Record<string, unknown>): Record<string, unknown> {
+  const phase = String(row.phase);
+  return {
+    invitation_id: row.invitation_id, phase, quote_version: row.quote_version, agreed_amount_minor: row.amount_minor, currency: row.currency,
+    ...(['awaiting_deposit_terms', 'awaiting_consent', 'awaiting_payment'].includes(phase) ? { hold_expires_at: row.hold_expires_at } : {}),
+    notice: workerBookingNotices[phase] ?? 'Unknown booking phase; do not travel and make no claim about payment.',
+  };
+}
+
+function workerSettlementView(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    job_id: row.job_id, status: row.status, agreed_minor: row.agreed_minor, currency: row.currency,
+    customer_settled: row.customer_settled === true, payout_enabled: row.payout_enabled === true,
+    payout: typeof row.payout_status === 'string'
+      ? { status: row.payout_status, amount_minor: row.payout_amount_minor ?? null, fee_minor: row.payout_fee_minor ?? null }
+      : null,
+    notice: 'customer_settled only reports the customer financial closure. A payout is paid only when payout.status is succeeded; any other status, or no payout, means money has not reached the Worker.',
+  };
+}
+
 async function workerJobs(ctx: ToolContext): Promise<ToolExecution> {
-  const [cards, offers, jobs] = await Promise.all([
+  const [cards, offers, jobs, holds, settlements] = await Promise.all([
     getJson(ctx, 'rpc/worker_job_cards', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_offers', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_jobs', { method: 'POST', body: {} }),
-  ]) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]];
+    getJson(ctx, 'rpc/worker_booking_status', { method: 'POST', body: {} }),
+    getJson(ctx, 'rpc/worker_settlement_status', { method: 'POST', body: {} }),
+  ]) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]];
+  const workerJobIds = jobs.map(row => String(row.job_id)).join(',');
+  const changes = workerJobIds ? await getJson(ctx, `job_change_requests?select=id,job_id,kind,proposed_for,reason,requested_by&job_id=in.(${workerJobIds})&status=eq.pending`) as Record<string, unknown>[] : [];
   const card = (kind: string, id: unknown) => cards.find(row => row.kind === kind && row.ref_id === id);
   return ok({
     notice: `${dataNotice} ${fixtureNotice} A preferred visit time is the customer's wish, not a confirmed appointment.`,
@@ -142,7 +256,10 @@ async function workerJobs(ctx: ToolContext): Promise<ToolExecution> {
       amount_minor: row.amount_minor, currency: row.currency, expires_at: row.expires_at, basis: row.basis,
       title: clip(card('offer', row.invitation_id)?.title, 80), preferred_visit_at: card('offer', row.invitation_id)?.preferred_visit_at ?? null,
     })),
+    holds: holds.slice(0, 20).map(row => workerBookingView(row)),
+    settlements: settlements.slice(0, 20).map(row => workerSettlementView(row)),
     jobs: jobs.slice(0, 20).map(row => ({
+      job_change: changes.some(change => change.job_id === row.job_id) ? jobChangeView(changes.find(change => change.job_id === row.job_id) as Record<string, unknown>, ctx.actor.userId) : null,
       job_id: row.job_id, stage: row.stage, version: row.version, scope: clip(row.scope, 300),
       title: clip(card('job', row.job_id)?.title, 80), location: clip(card('job', row.job_id)?.location, 200),
       customer_label: clip(card('job', row.job_id)?.customer_label, 40), preferred_visit_at: card('job', row.job_id)?.preferred_visit_at ?? null,
@@ -168,6 +285,160 @@ const nextStage: Record<string, string> = { assigned: 'en_route', en_route: 'arr
 const advanceSummaries: Record<string, string> = { en_route: 'Báo đang đi tới nhà khách', arrived: 'Báo đã đến nơi', working: 'Bắt đầu làm việc' };
 
 type WorkflowPlan = { summary: string; details: Record<string, string>; approvalArgs: Record<string, unknown> } | { error: string };
+
+async function oneRow(ctx: ToolContext, path: string): Promise<Record<string, unknown> | undefined> {
+  return (await getJson(ctx, path) as Record<string, unknown>[])[0];
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const zonedTime = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}(?::?\d{2})?)$/;
+
+export function parseZonedInstant(raw: string): number {
+  const match = zonedTime.exec(raw);
+  if (!match) return Number.NaN;
+  const [, yearText = '', monthText = '', dayText = '', hourText = '', minuteText = '', secondText = '0', fractionText = '', zone = ''] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const digits = zone === 'Z' ? '0000' : zone.slice(1).replace(':', '').padEnd(4, '0');
+  const offsetHours = Number(digits.slice(0, 2));
+  const offsetMinutes = Number(digits.slice(2, 4));
+  if (year < 1970 || month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59 || second > 59 || offsetHours > 23 || offsetMinutes > 59) return Number.NaN;
+  const local = Date.UTC(year, month - 1, day, hour, minute, second);
+  const check = new Date(local);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return Number.NaN;
+  const sign = zone.startsWith('-') ? -1 : 1;
+  return local + Number(`${fractionText}000`.slice(0, 3)) - sign * (offsetHours * 3600 + offsetMinutes * 60) * 1000;
+}
+
+async function planJobChangeRequest(ctx: ToolContext, task: TaskRecord, args: Record<string, unknown>): Promise<WorkflowPlan> {
+  const kind = String(args.kind);
+  const reason = String(args.reason).trim();
+  const rawTime = String(args.proposed_for).trim();
+  let proposedIso = '';
+  if (kind === 'reschedule') {
+    const parsed = parseZonedInstant(rawTime);
+    if (Number.isNaN(parsed) || parsed <= Date.now()) return { error: 'proposed_time_invalid' };
+    proposedIso = new Date(parsed).toISOString();
+  } else if (rawTime !== '') {
+    return { error: 'cancellation_takes_no_time' };
+  }
+  const jobId = String(args.job_id);
+  const job = await oneRow(ctx, `service_jobs?select=id,request_id,stage,version&id=eq.${encodeURIComponent(jobId)}`);
+  if (!job || job.version !== args.job_version || job.stage === 'completed') return { error: 'job_changed' };
+  if (proposedIso && !['assigned', 'en_route', 'arrived'].includes(String(job.stage))) return { error: 'reschedule_not_allowed_at_stage' };
+  if (await oneRow(ctx, `job_change_requests?select=id&job_id=eq.${encodeURIComponent(jobId)}&status=eq.pending`)) return { error: 'change_already_pending' };
+  const request = await oneRow(ctx, `service_requests?select=description,preferred_visit_at&id=eq.${encodeURIComponent(String(job.request_id))}`);
+  return {
+    summary: proposedIso ? 'Đề nghị đổi lịch' : 'Đề nghị hủy việc',
+    details: {
+      'Công việc': request ? clip(request.description, 300) : unreadableRequestLabel, 'Đề nghị': kind === 'cancel' ? 'Hủy việc' : 'Đổi lịch', 'Lý do': reason || 'Không nêu',
+      'Ai cần đồng ý': 'Bên còn lại trong công việc này',
+      ...(proposedIso ? { 'Lịch hiện tại': !request ? unreadableRequestLabel : request.preferred_visit_at ? vietnamTime(request.preferred_visit_at) : 'Chưa có', 'Lịch đề nghị': vietnamTime(proposedIso) } : {}),
+      'Sau khi xác nhận': proposedIso
+        ? 'Đề nghị chỉ được gửi đi. Lịch chỉ thay đổi khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định.'
+        : 'Đề nghị chỉ được gửi đi. Việc chỉ bị hủy khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định.',
+    },
+    approvalArgs: { task_id: task.id, job_id: job.id, job_version: job.version, kind, proposed_for: proposedIso, reason },
+  };
+}
+
+async function planJobChangeDecision(ctx: ToolContext, task: TaskRecord, args: Record<string, unknown>): Promise<WorkflowPlan> {
+  const change = await oneRow(ctx, `job_change_requests?select=id,job_id,requested_by,kind,proposed_for,reason,status&id=eq.${encodeURIComponent(String(args.change_id))}`);
+  if (!change || change.status !== 'pending') return { error: 'change_not_pending' };
+  const decision = String(args.decision);
+  if ((decision === 'withdrawn') !== (change.requested_by === ctx.actor.userId)) return { error: 'wrong_party' };
+  const job = await oneRow(ctx, `service_jobs?select=id,request_id,version&id=eq.${encodeURIComponent(String(change.job_id))}`);
+  if (!job || job.version !== args.job_version) return { error: 'job_changed' };
+  const request = await oneRow(ctx, `service_requests?select=description&id=eq.${encodeURIComponent(String(job.request_id))}`);
+  const reschedule = change.kind === 'reschedule';
+  const parsed = Date.parse(String(change.proposed_for));
+  const proposedIso = Number.isNaN(parsed) ? '' : new Date(parsed).toISOString();
+  const outcome = decision === 'agreed'
+    ? (reschedule ? 'Lịch hẹn đổi sang thời gian đề nghị. Hệ thống có thể từ chối nếu lịch bị trùng hoặc công việc đã sang bước khác.'
+      : 'Việc bị hủy và bên kia được thông báo. Việc hoàn tiền, nếu có, chỉ được ghi nhận khi hệ thống xác nhận; chưa có khoản phạt nào được áp dụng.')
+    : decision === 'declined' ? 'Giữ nguyên thỏa thuận hiện tại.' : 'Đề nghị của bạn được rút lại; thỏa thuận hiện tại giữ nguyên.';
+  return {
+    summary: decision === 'agreed' ? 'Đồng ý đề nghị thay đổi' : decision === 'declined' ? 'Từ chối đề nghị thay đổi' : 'Rút đề nghị thay đổi',
+    details: {
+      'Công việc': request ? clip(request.description, 300) : unreadableRequestLabel, 'Đề nghị': reschedule ? 'Đổi lịch' : 'Hủy việc', 'Lý do': clip(change.reason, 300),
+      'Quyết định của bạn': decision === 'agreed' ? 'Đồng ý' : decision === 'declined' ? 'Từ chối' : 'Rút lại đề nghị',
+      ...(reschedule ? { 'Lịch đề nghị': vietnamTime(proposedIso) } : {}),
+      'Sau khi xác nhận': outcome,
+    },
+    approvalArgs: { task_id: task.id, change_id: change.id, job_id: change.job_id, request_id: job.request_id, job_version: job.version, kind: change.kind, proposed_for: proposedIso, decision },
+  };
+}
+
+async function scopeTermsDigest(proposal: Record<string, unknown>): Promise<string> {
+  return await sha256Hex(`${String(proposal.old_scope)}\n${String(proposal.new_scope)}\n${String(proposal.rationale)}`);
+}
+
+async function planScopeChangeDecision(ctx: ToolContext, task: TaskRecord, args: Record<string, unknown>): Promise<WorkflowPlan> {
+  const proposal = await oneRow(ctx, `service_scope_changes?select=id,job_id,sequence,old_scope,old_amount_minor,new_scope,new_amount_minor,currency,rationale,decision&id=eq.${encodeURIComponent(String(args.proposal_id))}`);
+  if (!proposal || proposal.decision !== 'pending' || proposal.sequence !== args.sequence) return { error: 'scope_proposal_not_pending' };
+  const job = await oneRow(ctx, `service_jobs?select=id,stage,version&id=eq.${encodeURIComponent(String(proposal.job_id))}`);
+  if (!job || job.stage !== 'working' || job.version !== args.job_version) return { error: 'job_changed' };
+  const approve = args.decision === 'approved';
+  if (approve && (exceedsReview(proposal.old_scope) || exceedsReview(proposal.new_scope) || exceedsReview(proposal.rationale))) return { error: 'scope_text_too_long_to_review' };
+  return {
+    summary: approve ? 'Đồng ý thay đổi phạm vi và giá' : 'Từ chối thay đổi phạm vi và giá',
+    details: {
+      'Phạm vi hiện tại': clip(proposal.old_scope, 300), 'Phạm vi thợ đề nghị': clip(proposal.new_scope, 300),
+      'Giá hiện tại': money(proposal.old_amount_minor), 'Giá đề nghị': money(proposal.new_amount_minor),
+      'Chênh lệch': money(Number(proposal.new_amount_minor) - Number(proposal.old_amount_minor)), 'Lý do của thợ': clip(proposal.rationale, 300),
+      'Sau khi xác nhận': approve
+        ? 'Phạm vi và giá thỏa thuận được cập nhật theo đề nghị. Đồng ý không có nghĩa là đã thanh toán; thanh toán chỉ được ghi nhận khi hệ thống xác minh.'
+        : 'Giữ nguyên phạm vi và giá hiện tại; đề nghị của thợ không có hiệu lực.',
+    },
+    approvalArgs: {
+      task_id: task.id, proposal_id: proposal.id, job_id: job.id, job_version: job.version, sequence: proposal.sequence, decision: args.decision,
+      old_amount_minor: proposal.old_amount_minor, new_amount_minor: proposal.new_amount_minor, currency: proposal.currency, terms_digest: await scopeTermsDigest(proposal),
+    },
+  };
+}
+
+async function planDisputeOpen(ctx: ToolContext, task: TaskRecord, args: Record<string, unknown>): Promise<WorkflowPlan> {
+  const reason = String(args.reason).trim();
+  if (reason === '') return { error: 'dispute_needs_reason' };
+  const submission = await oneRow(ctx, `service_submissions?select=id,job_id,evidence,decision&id=eq.${encodeURIComponent(String(args.submission_id))}`);
+  if (!submission || submission.decision !== 'pending') return { error: 'submission_not_pending' };
+  const job = await oneRow(ctx, `service_jobs?select=id,stage,version&id=eq.${encodeURIComponent(String(submission.job_id))}`);
+  if (!job || job.stage !== 'submitted' || job.version !== args.job_version) return { error: 'job_changed' };
+  return {
+    summary: 'Gửi khiếu nại về công việc',
+    details: {
+      'Kết quả thợ gửi': clip(submission.evidence, 300), 'Lý do khiếu nại': reason,
+      'Sau khi xác nhận': 'Khiếu nại chỉ ghi nhận bất đồng của bạn để bộ phận hỗ trợ xem xét. Chưa có kết luận, hoàn tiền hay xử lý thợ nào được đưa ra.',
+    },
+    approvalArgs: { task_id: task.id, submission_id: submission.id, job_version: job.version, reason },
+  };
+}
+
+async function planAftercareOpen(ctx: ToolContext, task: TaskRecord, args: Record<string, unknown>): Promise<WorkflowPlan> {
+  const reason = String(args.reason).trim();
+  if (reason === '') return { error: 'aftercare_needs_reason' };
+  const job = await oneRow(ctx, `service_jobs?select=id,request_id,stage,version&id=eq.${encodeURIComponent(String(args.job_id))}`);
+  if (!job || job.stage !== 'completed' || job.version !== args.job_version) return { error: 'job_changed' };
+  const cases = await getJson(ctx, 'rpc/my_service_cases', { method: 'POST', body: {} }) as Record<string, unknown>[];
+  if (cases.some(row => row.job_id === job.id && row.kind === 'aftercare' && row.status === 'open')) return { error: 'aftercare_already_open' };
+  const request = await oneRow(ctx, `service_requests?select=description&id=eq.${encodeURIComponent(String(job.request_id))}`);
+  return {
+    summary: 'Gửi yêu cầu bảo hành',
+    details: {
+      'Công việc': clip(request?.description, 300), 'Nội dung yêu cầu': reason,
+      'Sau khi xác nhận': 'Yêu cầu chỉ được ghi nhận để bộ phận hỗ trợ xem xét. Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi.',
+    },
+    approvalArgs: { task_id: task.id, job_id: job.id, job_version: job.version, reason },
+  };
+}
 
 async function planWorkflowApproval(ctx: ToolContext, tool: string, task: TaskRecord, args: Record<string, unknown>): Promise<WorkflowPlan> {
   if (tool === 'service_request_redispatch' || tool === 'service_request_cancel') {
@@ -235,17 +506,23 @@ async function planWorkflowApproval(ctx: ToolContext, tool: string, task: TaskRe
       approvalArgs: { task_id: task.id, submission_id: submission.id, job_version: job.version, decision: args.decision, reason: accept ? '' : reason },
     };
   }
+  if (tool === 'job_change_request') return await planJobChangeRequest(ctx, task, args);
+  if (tool === 'job_change_decision') return await planJobChangeDecision(ctx, task, args);
+  if (tool === 'scope_change_decision') return await planScopeChangeDecision(ctx, task, args);
+  if (tool === 'service_dispute_open') return await planDisputeOpen(ctx, task, args);
+  if (tool === 'service_aftercare_open') return await planAftercareOpen(ctx, task, args);
   if (tool === 'worker_offer_decision') {
     const offers = await getJson(ctx, 'rpc/worker_offers', { method: 'POST', body: {} }) as Record<string, unknown>[];
     const offer = offers.find(row => row.invitation_id === args.invitation_id);
-    if (!offer || offer.quote_id !== args.quote_id || offer.quote_version !== args.quote_version) return { error: 'offer_not_open' };
+    if (!offer || offer.quote_id !== args.quote_id || offer.quote_version !== args.quote_version
+      || (args.decision === 'accept' && offer.basis === 'booking_hold')) return { error: 'offer_not_open' };
     const accept = args.decision === 'accept';
     return {
       summary: accept ? 'Nhận việc' : 'Từ chối lời mời',
       details: {
         'Phạm vi': clip(offer.scope, 300), 'Giá đã thỏa thuận': money(offer.amount_minor), 'Lời mời hết hạn': vietnamTime(offer.expires_at),
         'Cơ sở báo giá': basisLabel(offer.basis),
-        ...(accept ? { 'Sau khi xác nhận': 'Công việc được giao cho bạn nếu chưa có thợ khác nhận trước.' } : {}),
+        ...(accept ? { 'Sau khi xác nhận': 'Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh.' } : {}),
       },
       approvalArgs: { task_id: task.id, invitation_id: offer.invitation_id, quote_id: offer.quote_id, quote_version: offer.quote_version, decision: args.decision },
     };
@@ -398,6 +675,11 @@ export async function executeDecision(decision: Extract<Decision, { kind: 'execu
       case 'worker_job_advance':
       case 'service_request_redispatch':
       case 'service_request_cancel':
+      case 'job_change_request':
+      case 'job_change_decision':
+      case 'scope_change_decision':
+      case 'service_dispute_open':
+      case 'service_aftercare_open':
         return await requestWorkflowApproval(ctx, args, tool.id);
       case 'ask_user_choice':
         return askUserChoice(ctx, args);
@@ -434,23 +716,23 @@ export async function executeDecision(decision: Extract<Decision, { kind: 'execu
   }
 }
 
-export type EffectOutcome = { status: 'succeeded'; resourceId: string } | { status: 'failed' | 'uncertain'; reason: string };
+export type EffectOutcome = { status: 'succeeded'; resourceId: string } | { status: 'failed' | 'uncertain' | 'not_applied'; reason: string };
 
-type Evidence = { path: string; observed: (row: Record<string, unknown>) => string | null };
+type Evidence = { path: string; body?: Record<string, unknown>; observed: (row: Record<string, unknown>) => string | null };
 
-type EffectCall = { path: string; body: Record<string, unknown>; refusals: readonly number[]; sqlstateRefuses: boolean; resource: (value: unknown) => string | null; evidence: Evidence | null; unsuccessful?: (value: unknown) => string | null };
+type EffectCall = { readback?: boolean; path: string; body: Record<string, unknown>; refusals: readonly number[]; sqlstateRefuses: boolean; resource: (value: unknown) => string | null; evidence: Evidence | null; unsuccessful?: (value: unknown) => string | null };
 
 const rowRead = (table: string, columns: string, key: string, value: unknown): string => `${table}?select=${columns}&${key}=eq.${encodeURIComponent(String(value))}`;
 
 async function observedEffect(evidence: Evidence, rest: Rest, signal: AbortSignal): Promise<string | null> {
   try {
-    const response = await rest(evidence.path, { signal });
+    const response = await rest(evidence.path, evidence.body ? { method: 'POST', body: evidence.body, signal } : { signal });
     if (!response.ok) {
       await response.body?.cancel();
       return null;
     }
     const rows: unknown = await response.json();
-    const row = Array.isArray(rows) && rows.length === 1 ? rows[0] as unknown : null;
+    const row = evidence.body ? rows : Array.isArray(rows) && rows.length === 1 ? rows[0] as unknown : null;
     return typeof row === 'object' && row !== null ? evidence.observed(row as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -492,11 +774,18 @@ function effectCall(approvalId: string, tool: string, args: Record<string, unkno
   }
   if (tool === 'worker_offer_decision') {
     const accepting = args.decision === 'accept';
-    return { path: accepting ? 'rpc/accept_service_invitation' : 'rpc/decline_service_invitation', refusals, sqlstateRefuses, resource: textId,
+    return { path: accepting ? 'rpc/accept_or_hold_service_invitation' : 'rpc/decline_service_invitation', refusals, sqlstateRefuses,
+      resource: accepting
+        ? value => typeof value === 'object' && value !== null
+          && ['hold', 'job'].includes(String((value as Record<string, unknown>).kind))
+          && typeof (value as Record<string, unknown>).id === 'string'
+          ? textId(args.invitation_id) : null
+        : textId,
       evidence: accepting
-        ? { path: rowRead('service_jobs', 'id', 'invitation_id', args.invitation_id), observed: row => textId(row.id) }
+        ? { path: 'rpc/accept_or_hold_outcome', body: { p_invitation_id: args.invitation_id, p_key: approvalId },
+            observed: row => ['hold', 'job'].includes(String(row.kind)) && typeof row.id === 'string' ? textId(args.invitation_id) : null }
         : { path: rowRead('service_invitations', 'id,state', 'id', args.invitation_id), observed: row => row.state === 'declined' ? textId(row.id) : null },
-      body: { p_invitation_id: args.invitation_id, p_quote_id: args.quote_id, p_quote_version: args.quote_version } };
+      body: { p_invitation_id: args.invitation_id, p_quote_id: args.quote_id, p_quote_version: args.quote_version, ...(accepting ? { p_key: approvalId } : {}) } };
   }
   if (tool === 'worker_job_advance') {
     return { path: 'rpc/advance_service_job', refusals, sqlstateRefuses, resource: value => Number.isSafeInteger(value) ? String(args.job_id) : null,
@@ -509,6 +798,33 @@ function effectCall(approvalId: string, tool: string, args: Record<string, unkno
       unsuccessful: value => value === 0 ? 'no_eligible_worker' : null,
       evidence: { path: `service_dispatch_rounds?select=request_id,round,outcome&request_id=eq.${encodeURIComponent(String(args.request_id))}&round=eq.${nextRound}&outcome=eq.invited`, observed: row => textId(row.request_id) },
       body: { p_request_id: args.request_id, p_expected_round: nextRound } };
+  }
+  if (tool === 'job_change_request') {
+    return { path: 'rpc/request_job_change', refusals, sqlstateRefuses, resource: textId,
+      evidence: { path: 'rpc/job_change_outcome', body: { p_operation_key: approvalId }, observed: row => row.requested_by_me === true ? textId(row.id) : null },
+      body: { p_job_id: args.job_id, p_kind: args.kind, p_proposed_for: typeof args.proposed_for === 'string' && args.proposed_for !== '' ? args.proposed_for : null, p_reason: args.reason, p_expected_version: args.job_version, p_operation_key: approvalId } };
+  }
+  if (tool === 'job_change_decision') {
+    const withdrawing = args.decision === 'withdrawn';
+    return { path: 'rpc/decide_job_change', refusals, sqlstateRefuses, resource: value => value === args.decision ? textId(args.change_id) : null,
+      evidence: { path: 'rpc/job_change_outcome', body: { p_change_id: args.change_id },
+        observed: row => row.status === args.decision && (withdrawing ? row.requested_by_me === true : row.decided_by_me === true) ? textId(row.id) : null },
+      body: { p_change_id: args.change_id, p_decision: args.decision, p_expected_version: args.job_version } };
+  }
+  if (tool === 'scope_change_decision') {
+    return { path: 'rpc/decide_service_scope', refusals, sqlstateRefuses, resource: textId,
+      evidence: { path: rowRead('service_scope_changes', 'id,decision', 'id', args.proposal_id), observed: row => row.decision === args.decision ? textId(row.id) : null },
+      body: { p_proposal_id: args.proposal_id, p_job_version: args.job_version, p_sequence: args.sequence, p_decision: args.decision } };
+  }
+  if (tool === 'service_dispute_open') {
+    return { path: 'rpc/decide_service_submission', refusals, sqlstateRefuses, resource: textId, readback: true,
+      evidence: { path: `service_cases?select=id&submission_id=eq.${encodeURIComponent(String(args.submission_id))}&kind=eq.dispute`, observed: row => textId(row.id) },
+      body: { p_submission_id: args.submission_id, p_version: args.job_version, p_decision: 'disputed', p_reason: args.reason } };
+  }
+  if (tool === 'service_aftercare_open') {
+    return { path: 'rpc/open_service_aftercare', refusals, sqlstateRefuses, resource: textId,
+      evidence: { path: `service_cases?select=id&operation_key=eq.${encodeURIComponent(approvalId)}&kind=eq.aftercare`, observed: row => textId(row.id) },
+      body: { p_job_id: args.job_id, p_key: approvalId, p_reason: args.reason } };
   }
   if (tool === 'service_request_cancel') {
     return { path: 'rpc/cancel_service_request', refusals, sqlstateRefuses, resource: textId,
@@ -548,6 +864,10 @@ export async function executeApprovedEffect(approvalId: string, approval: Extrac
     const unsuccessful = call.unsuccessful?.(body);
     if (unsuccessful) return { status: 'failed', reason: unsuccessful };
     const resource = call.resource(body);
+    if (resource && call.readback && call.evidence) {
+      const observed = await observedEffect(call.evidence, rest, signal);
+      return observed ? { status: 'succeeded', resourceId: observed } : { status: 'uncertain', reason: 'unverified_result' };
+    }
     return resource ? { status: 'succeeded', resourceId: resource } : { status: 'uncertain', reason: 'invalid_backend_response' };
   } catch {
     return { status: 'uncertain', reason: 'invalid_backend_response' };

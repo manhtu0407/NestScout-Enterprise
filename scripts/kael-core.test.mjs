@@ -13,7 +13,7 @@ import { readSse } from '../services/kael-core/src/sse.ts';
 import { checkModelTransition, taskTransitions } from '../services/kael-core/src/tasks.ts';
 import { findTool, toolRegistry, validateArguments } from '../services/kael-core/src/tools.ts';
 import { configuredProviders, createKaelHandler, probeProvider } from '../services/kael-core/src/gateway.ts';
-import { executeApprovedEffect, executeDecision } from '../services/kael-core/src/executor.ts';
+import { executeApprovedEffect, executeDecision, parseZonedInstant } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, createDb, harness, scriptedProvider, users } from './kael-test-harness.mjs';
 import { developerPilotProviders, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
@@ -765,9 +765,9 @@ test('capability selection depends on mode, verified capability and owner-enable
   assert.deepEqual(names({ ...customer, mode: 'worker' }), ['task_create', 'task_update', 'ask_user_choice', 'knowledge_search', 'price_estimate_preview'], 'worker mode without worker capability exposes no worker data');
   assert.deepEqual(names({ ...customer, mode: 'worker', capabilities: new Set(['customer', 'worker']) }), ['task_create', 'task_update', 'ask_user_choice', 'worker_jobs', 'worker_earnings', 'worker_job_status', 'knowledge_search', 'price_estimate_preview']);
   const every = config({ enabledEffects: new Set(consequentialEffects) });
-  assert.deepEqual(names(customer, every).filter(name => findTool(name).effect !== null), ['service_request_submit', 'service_quote_decision', 'service_request_redispatch', 'service_request_cancel', 'work_submission_decision'], 'a customer is offered only customer effects');
-  assert.deepEqual(names({ ...customer, mode: 'worker' }, every).filter(name => findTool(name).effect !== null), [], 'worker mode without worker capability is offered no effect');
-  assert.deepEqual(names({ ...customer, mode: 'worker', capabilities: new Set(['customer', 'worker']) }, every).filter(name => findTool(name).effect !== null), ['worker_offer_decision', 'worker_job_advance'], 'a verified worker is offered only worker effects');
+  assert.deepEqual(names(customer, every).filter(name => findTool(name).effect !== null), ['service_request_submit', 'service_quote_decision', 'service_request_redispatch', 'service_request_cancel', 'work_submission_decision', 'job_change_request', 'job_change_decision', 'scope_change_decision', 'service_dispute_open', 'service_aftercare_open'], 'a customer is offered only customer effects');
+  assert.deepEqual(names({ ...customer, mode: 'worker' }, every).filter(name => findTool(name).effect !== null), ['job_change_request', 'job_change_decision'], 'worker mode without worker capability is offered no worker effect, only the participant-validated agreed-change pair');
+  assert.deepEqual(names({ ...customer, mode: 'worker', capabilities: new Set(['customer', 'worker']) }, every).filter(name => findTool(name).effect !== null), ['worker_offer_decision', 'worker_job_advance', 'job_change_request', 'job_change_decision'], 'a verified worker is offered only worker effects');
   assert.deepEqual(names(customer, config({ enabledEffects: new Set(['service_request_submit']) })).filter(name => findTool(name).effect !== null), ['service_request_submit'], 'each workflow effect needs its own owner gate');
 
   const offered = selectTools(customer, config());
@@ -956,6 +956,11 @@ const validInputs = {
   work_submission_decision: { task_id: users.customer.id, submission_id: users.other.id, job_version: 4, decision: 'revision_requested', reason: 'Máy vẫn chảy nước' },
   worker_offer_decision: { task_id: users.customer.id, invitation_id: users.other.id, quote_id: users.other.id, quote_version: 1, decision: 'accept' },
   worker_job_advance: { task_id: users.customer.id, job_id: users.other.id, version: 1, next: 'en_route' },
+  job_change_request: { task_id: users.customer.id, job_id: users.other.id, job_version: 3, kind: 'reschedule', proposed_for: '2030-01-02T09:00:00+07:00', reason: 'Bận việc đột xuất' },
+  job_change_decision: { task_id: users.customer.id, change_id: users.other.id, job_version: 3, decision: 'agreed' },
+  scope_change_decision: { task_id: users.customer.id, proposal_id: users.other.id, job_version: 3, sequence: 1, decision: 'approved' },
+  service_dispute_open: { task_id: users.customer.id, submission_id: users.other.id, job_version: 4, reason: 'Máy vẫn chảy nước' },
+  service_aftercare_open: { task_id: users.customer.id, job_id: users.other.id, job_version: 5, reason: 'Lỗi tái phát sau khi hoàn tất' },
   customer_requests: { limit: 3 },
   worker_jobs: {},
   worker_earnings: {},
@@ -1039,6 +1044,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   await store.requestApproval({ runId: id, taskId: id, expectedVersion: 1, tool: 'service_request_submit', args: {}, fingerprint: 'a'.repeat(64), summary: 's', details: { 'Mô tả': 'x' }, ttlSeconds: 900 });
   await store.consumeApproval(id, id, 'a'.repeat(64), ['service_request_submit'], 'reconcile');
   await store.completeApproval(id, id, 'failed', { reason: 'x' });
+  await store.concludeEffect(id, id);
   await store.rejectApproval(id, id, 'b'.repeat(64));
   const internal = calls.filter(entry => isServerOperation(entry.path));
   assert.deepEqual(internal.map(entry => entry.path.split('/rpc/')[1]).sort(), [...kaelServerOperations].sort());
@@ -1057,6 +1063,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   assert.equal(internal.find(entry => entry.path.endsWith('kael_consume_approval')).body.p_intent, 'reconcile', 'the store forwards whether the user approved or only asked to reconcile');
   const bodyOf = name => internal.find(entry => entry.path.endsWith(name)).body;
   assert.deepEqual(bodyOf('kael_complete_approval'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id, p_outcome: 'failed', p_result: { reason: 'x' } });
+  assert.deepEqual(bodyOf('kael_conclude_effect'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id }, 'concluding carries only the run and approval, never a caller-chosen outcome');
   assert.deepEqual(bodyOf('kael_reject_approval'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id, p_fingerprint: 'b'.repeat(64) }, 'rejecting carries the run and fingerprint like approving');
   assert.deepEqual(bodyOf('kael_request_approval').p_details, { 'Mô tả': 'x' });
   assert.throws(() => server('service_requests', {}), /HTTP 403/, 'the server credential cannot reach an arbitrary table');
@@ -1197,8 +1204,9 @@ const acceptedQuote = { tool: 'service_quote_decision', args: { decision: 'accep
 function effectRest(postResponse, readResponse) {
   const calls = [];
   const rest = async (path, init = {}) => {
-    calls.push({ path, method: init.method ?? 'GET' });
-    return (init.method === 'POST' ? postResponse : readResponse)();
+    const first = calls.length === 0;
+    calls.push({ path, method: init.method ?? 'GET', body: init.body });
+    return (first ? postResponse : readResponse)();
   };
   return { rest, calls };
 }
@@ -1234,23 +1242,88 @@ test('a reconciliation refused by the database stays uncertain when the effect i
   }
 });
 
+test('Worker acceptance yields a verified invitation without pretending a hold is an assigned job', async () => {
+  const invitation = '44444444-4444-4444-8444-444444444444';
+  const args = { invitation_id: invitation, quote_id: quoteId, quote_version: 1, decision: 'accept' };
+  const hold = effectRest(rows({ kind: 'hold', id: '55555555-5555-4555-8555-555555555555', expires_at: '2026-11-15T20:00:00Z' }), rows([]));
+  const result = await executeApprovedEffect('66666666-6666-4666-8666-666666666666',
+    { status: 'ok', tool: 'worker_offer_decision', args }, hold.rest, new AbortController().signal);
+  assert.deepEqual(result, { status: 'succeeded', resourceId: invitation });
+  assert.equal(hold.calls[0].path, 'rpc/accept_or_hold_service_invitation');
+  const invalid = effectRest(rows({ kind: 'paid', id: invitation }), rows([]));
+  assert.equal((await executeApprovedEffect('66666666-6666-4666-8666-666666666666',
+    { status: 'ok', tool: 'worker_offer_decision', args }, invalid.rest, new AbortController().signal)).status, 'uncertain');
+});
+
+test('a reconciled Worker acceptance is recognised from the keyed hold outcome and never from a missing job', async () => {
+  const invitation = '44444444-4444-4444-8444-444444444444';
+  const approval = '66666666-6666-4666-8666-666666666666';
+  const effect = { tool: 'worker_offer_decision', args: { invitation_id: invitation, quote_id: quoteId, quote_version: 1, decision: 'accept' } };
+  for (const outcome of [{ kind: 'hold', id: quoteId, hold_state: 'held', live: true }, { kind: 'hold', id: quoteId, hold_state: 'expired', live: false }, { kind: 'job', id: quoteId }]) {
+    const seen = effectRest(databaseError(500, '40001'), rows(outcome));
+    assert.deepEqual(await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal), { status: 'succeeded', resourceId: invitation }, outcome.kind);
+    assert.equal(seen.calls[1].path, 'rpc/accept_or_hold_outcome');
+    assert.equal(seen.calls[1].method, 'POST');
+    assert.deepEqual(seen.calls[1].body, { p_invitation_id: invitation, p_key: approval });
+  }
+  for (const unobserved of [rows({ kind: 'none' }), rows([]), databaseError(403, '42501'), () => Promise.reject(new Error('offline'))]) {
+    const seen = effectRest(databaseError(500, '40001'), unobserved);
+    assert.equal((await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal)).status, 'uncertain');
+  }
+});
+
 test('each workflow effect is recognised from the row it leaves behind', async () => {
   const id = '44444444-4444-4444-8444-444444444444';
   const cases = [
     [{ tool: 'work_submission_decision', args: { submission_id: id, job_version: 3, decision: 'revision_requested', reason: 'x' } }, [{ id, decision: 'revision_requested' }], [{ id, decision: 'pending' }], /^service_submissions[?]/],
-    [{ tool: 'worker_offer_decision', args: { decision: 'accept', invitation_id: id, quote_id: quoteId, quote_version: 1 } }, [{ id }], [], /^service_jobs[?]select=id&invitation_id=eq[.]/],
+    [{ tool: 'worker_offer_decision', args: { decision: 'accept', invitation_id: id, quote_id: quoteId, quote_version: 1 } }, { kind: 'hold', id: quoteId }, { kind: 'none' }, /^rpc[/]accept_or_hold_outcome$/],
     [{ tool: 'worker_offer_decision', args: { decision: 'decline', invitation_id: id, quote_id: quoteId, quote_version: 1 } }, [{ id, state: 'declined' }], [{ id, state: 'open' }], /^service_invitations[?]/],
     [{ tool: 'service_request_redispatch', args: { request_id: id, rounds: 1 } }, [{ request_id: id, round: 2, outcome: 'invited' }], [], /^service_dispatch_rounds[?]select=request_id,round,outcome&request_id=eq[.][^&]+&round=eq[.]2&outcome=eq[.]invited$/],
     [{ tool: 'service_request_cancel', args: { request_id: id } }, [{ id, cancelled_at: '2026-11-12T01:00:00Z' }], [{ id, cancelled_at: null }], /^service_requests[?]select=id,cancelled_at&id=eq[.]/],
     [{ tool: 'worker_job_advance', args: { job_id: id, version: 4, next: 'arrived' } }, [{ id, stage: 'arrived', version: 5 }], [{ id, stage: 'en_route', version: 4 }], /^service_jobs[?]select=id,stage,version/],
+    [{ tool: 'job_change_request', args: { job_id: id, job_version: 3, kind: 'cancel', reason: 'x' } }, { id, status: 'pending', requested_by_me: true }, { status: 'none' }, /^rpc[/]job_change_outcome$/],
+    [{ tool: 'job_change_decision', args: { change_id: id, job_version: 3, decision: 'agreed' } }, { id, status: 'agreed', decided_by_me: true }, { id, status: 'agreed', decided_by_me: false }, /^rpc[/]job_change_outcome$/],
+    [{ tool: 'job_change_decision', args: { change_id: id, request_id: quoteId, job_version: 3, kind: 'cancel', decision: 'agreed' } }, { id, status: 'agreed', released: true, decided_by_me: true }, { status: 'none' }, /^rpc[/]job_change_outcome$/],
+    [{ tool: 'job_change_decision', args: { change_id: id, job_version: 3, decision: 'withdrawn' } }, { id, status: 'withdrawn', requested_by_me: true }, { id, status: 'withdrawn', requested_by_me: false }, /^rpc[/]job_change_outcome$/],
+    [{ tool: 'scope_change_decision', args: { proposal_id: id, job_version: 3, sequence: 1, decision: 'approved' } }, [{ id, decision: 'approved' }], [{ id, decision: 'pending' }], /^service_scope_changes[?]select=id,decision&id=eq[.]/],
+    [{ tool: 'service_dispute_open', args: { submission_id: id, job_version: 4, reason: 'x' } }, [{ id }], [], /^service_cases[?]select=id&submission_id=eq[.][^&]+&kind=eq[.]dispute$/],
+    [{ tool: 'service_aftercare_open', args: { job_id: id, job_version: 5, reason: 'x' } }, [{ id }], [], /^service_cases[?]select=id&operation_key=eq[.]approval-1&kind=eq[.]aftercare$/],
   ];
   for (const [effect, applied, pending, path] of cases) {
     const seen = effectRest(databaseError(500, '40001'), rows(applied));
     assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal), { status: 'succeeded', resourceId: id }, effect.tool);
     assert.match(seen.calls[1].path, path);
+    if (effect.tool === 'job_change_request') assert.deepEqual(seen.calls[1].body, { p_operation_key: 'approval-1' }, effect.tool);
+    if (effect.tool === 'job_change_decision') assert.deepEqual(seen.calls[1].body, { p_change_id: id }, effect.tool);
     const open = effectRest(databaseError(500, '40001'), rows(pending));
     assert.equal((await executeApprovedEffect('approval-1', { status: 'reconcile', ...effect }, open.rest, new AbortController().signal)).status, 'uncertain', effect.tool);
   }
+});
+
+test('a proposed time is accepted only when it names a real instant with an explicit zone, exactly as the Rust runtime decides', () => {
+  assert.equal(parseZonedInstant('2030-01-02T09:00:00+07:00'), Date.UTC(2030, 0, 2, 2, 0, 0));
+  assert.equal(parseZonedInstant('2030-01-02T09:00+07'), Date.UTC(2030, 0, 2, 2, 0, 0));
+  assert.equal(parseZonedInstant('2030-01-02T02:00:00.250Z'), Date.UTC(2030, 0, 2, 2, 0, 0, 250));
+  assert.equal(parseZonedInstant('2028-02-29T00:00:00Z'), Date.UTC(2028, 1, 29));
+  for (const refused of ['2030-02-31T09:00:00Z', '2029-02-29T09:00:00Z', '2030-01-02T24:00:00Z', '2030-13-01T09:00:00Z', '2030-00-10T09:00:00Z', '2030-01-02T09:60:00Z',
+    '2030-01-02T09:00:60Z', '2030-01-02T09:00:00', '2030-01-02T09:00:00+24:00', '2030-01-02T09:00:00+07:60', '1969-12-31T23:00:00Z', 'tomorrow 9am']) {
+    assert.ok(Number.isNaN(parseZonedInstant(refused)), refused);
+  }
+});
+
+test('an agreed-change proposal carries its approval as the operation key and is reconciled from the keyed outcome', async () => {
+  const change = '44444444-4444-4444-8444-444444444444';
+  const approval = '77777777-7777-4777-8777-777777777777';
+  const effect = { tool: 'job_change_request', args: { job_id: quoteId, job_version: 3, kind: 'cancel', proposed_for: '', reason: 'x' } };
+  const sent = effectRest(rows(change), rows([]));
+  assert.deepEqual(await executeApprovedEffect(approval, { status: 'ok', ...effect }, sent.rest, new AbortController().signal), { status: 'succeeded', resourceId: change });
+  assert.deepEqual(sent.calls[0].body, { p_job_id: quoteId, p_kind: 'cancel', p_proposed_for: null, p_reason: 'x', p_expected_version: 3, p_operation_key: approval });
+  const lost = effectRest(databaseError(500, '57014'), rows({ id: change, status: 'agreed', released: true, requested_by_me: true }));
+  assert.deepEqual(await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, lost.rest, new AbortController().signal), { status: 'succeeded', resourceId: change });
+  assert.equal(lost.calls[1].path, 'rpc/job_change_outcome');
+  assert.deepEqual(lost.calls[1].body, { p_operation_key: approval });
+  const foreign = effectRest(databaseError(500, '57014'), rows({ id: change, status: 'pending', requested_by_me: false }));
+  assert.equal((await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, foreign.rest, new AbortController().signal)).status, 'uncertain');
 });
 
 const durableRoutingBody = JSON.stringify({ request_id: '30000000-0000-4000-8000-000000000001', conversation_id: null, mode: 'client', action: { type: 'message', text: 'Xin chào' } });
@@ -1566,4 +1639,29 @@ test('service request confirmation displays the category bound into the submitte
     assert.equal(approvedArgs.service_id, serviceId);
     assert.equal(events.find(event => event.type === 'approval_required').approval.details['Danh mục dịch vụ'], expected);
   }
+});
+
+test('Worker settlements report a payout only from backend payout status and never from customer closure', async () => {
+  const jobId = '77777777-7777-4777-8777-777777777777';
+  const answers = new Map([
+    ['rpc/worker_settlement_status', [
+      { job_id: jobId, status: 'closed', agreed_minor: 900000, currency: 'VND', customer_settled: true, payout_enabled: true, payout_status: 'succeeded', payout_amount_minor: 810000, payout_fee_minor: 90000 },
+      { job_id: users.other.id, status: 'closed', agreed_minor: 500000, currency: 'VND', customer_settled: true, payout_enabled: false, payout_status: null },
+    ]],
+  ]);
+  const context = {
+    actor: { userId: users.worker.id, capabilities: new Set(['worker']), mode: 'worker', autonomy: 'ask' },
+    config: { limits: { approvalTtlSeconds: 900 } }, store: {},
+    rest: async path => new Response(JSON.stringify(answers.get(path) ?? []), { status: 200, headers: { 'content-type': 'application/json' } }),
+    runId: users.worker.id, conversationId: users.worker.id, tasks: new Map(), emit: () => undefined, fetcher: fetch, signal: new AbortController().signal,
+  };
+  const result = await executeDecision({ kind: 'execute', tool: findTool('worker_jobs'), args: {} }, context);
+  assert.equal(result.outcome, 'succeeded');
+  const [paid, unpaid] = result.content.settlements;
+  assert.deepEqual(paid.payout, { status: 'succeeded', amount_minor: 810000, fee_minor: 90000 });
+  assert.equal(paid.payout_enabled, true);
+  assert.equal(unpaid.payout, null);
+  assert.equal(unpaid.payout_enabled, false);
+  assert.equal(unpaid.customer_settled, true);
+  assert.match(unpaid.notice, /no payout, means money has not reached the Worker/);
 });

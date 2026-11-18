@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use support::{DISPATCH_EFFECTS, Gateway, MockModel, Service, Stack, Step, assert_contiguous, cancel_step, dispatch_script, redispatch_step, scratch, task_id_from, turn_body, types};
+use support::{AGREED_EFFECTS, DISPATCH_EFFECTS, Gateway, MockModel, Service, Stack, Step, aftercare_step, agreed_script, assert_contiguous, cancel_step, dispatch_script, dispute_step, job_change_step, redispatch_step, scope_step, scratch, task_id_from, turn_body, types};
 
 fn draft_step(request: &Value) -> Step {
     Step::Tool {
@@ -645,6 +645,127 @@ fn a_redispatch_proposal_is_refused_while_the_dispatch_cannot_be_retried() {
     assert_eq!(after["rounds"], before["rounds"], "no dispatch round was recorded");
     assert_eq!(after["state"], before["state"]);
     assert_eq!(stack.rows(&user, &format!("service_requests?select=cancelled_at&id=eq.{request_id}"))[0]["cancelled_at"], Value::Null);
+}
+
+fn confirm_once(service: &Service, owner: &support::User, stranger: &support::User, wording: &str, unchanged: &dyn Fn() -> bool) -> (Value, Vec<Value>) {
+    let mut reply = service.turn(owner, &turn_body(&kael_durable::util::random_uuid(), wording));
+    assert_eq!(reply.status, 200);
+    let events = reply.drain(Duration::from_secs(90));
+    let approval = events.iter().find(|event| event["type"] == "approval_required").unwrap_or_else(|| panic!("no approval requested: {events:?}"))["approval"].clone();
+    let conversation_id = events[0]["conversation_id"].as_str().expect("conversation").to_owned();
+    assert!(unchanged(), "proposing the approval changes nothing");
+    let decision = |request: &str| {
+        json!({
+            "request_id": request, "conversation_id": conversation_id, "mode": "client",
+            "action": {"type": "approve", "approval_id": approval["id"], "fingerprint": approval["fingerprint"]},
+        })
+    };
+    let mut foreign = service.turn(stranger, &decision(&kael_durable::util::random_uuid()));
+    let refusal = foreign.drain(Duration::from_secs(60));
+    assert!(unchanged(), "another account cannot apply the approval: {refusal:?}");
+    let mut forged = service.turn(owner, &json!({
+        "request_id": kael_durable::util::random_uuid(), "conversation_id": conversation_id, "mode": "client",
+        "action": {"type": "approve", "approval_id": approval["id"], "fingerprint": "f".repeat(64)},
+    }));
+    forged.drain(Duration::from_secs(60));
+    assert!(unchanged(), "a forged fingerprint cannot apply the approval");
+    let mut approved = service.turn(owner, &decision(&kael_durable::util::random_uuid()));
+    assert_eq!(approved.status, 200);
+    let applied = approved.drain(Duration::from_secs(90));
+    assert_eq!(applied.last().expect("terminal")["type"], json!("run_completed"), "events: {applied:?}");
+    let mut repeated = service.turn(owner, &decision(&kael_durable::util::random_uuid()));
+    let again = repeated.drain(Duration::from_secs(90));
+    assert!(again.iter().all(|event| event["type"] != "tool_completed" || event["outcome"] != json!("succeeded")), "a consumed approval cannot apply twice: {again:?}");
+    (approval, applied)
+}
+
+#[test]
+#[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
+fn a_confirmed_schedule_proposal_waits_for_the_other_party_and_creates_one_proposal() {
+    let stack = Stack::from_env();
+    let model = MockModel::start(agreed_script(job_change_step));
+    let data = scratch("agreed-reschedule");
+    let service = Service::spawn_with(&stack, &data, "holder-agreed-reschedule", model.port, 120, &AGREED_EFFECTS);
+    let (customer, worker, stranger) = (stack.signup(), stack.signup(), stack.signup());
+    let job = stack.seed_job(&customer, &worker, "assigned", 1);
+    let proposals = || stack.rows(&customer, &format!("job_change_requests?select=id,status,requested_by,operation_key&job_id=eq.{}", job.job_id));
+    let (approval, _) = confirm_once(&service, &customer, &stranger, "Đổi lịch hẹn sang ngày kia giúp mình", &|| proposals().is_empty());
+    assert_eq!(approval["tool"], json!("job_change_request"));
+    let rows = proposals();
+    assert_eq!(rows.len(), 1, "exactly one proposal exists");
+    assert_eq!(rows[0]["status"], json!("pending"));
+    assert_eq!(rows[0]["requested_by"], json!(customer.id), "the proposal belongs to the signed-in customer, not to Kael");
+    assert_eq!(rows[0]["operation_key"], approval["id"], "the proposal is keyed by the approval");
+    let outcome = stack.rpc(&customer, "job_change_outcome", &json!({"p_operation_key": approval["id"]}));
+    assert!(outcome.ok() && outcome.body["id"] == rows[0]["id"] && outcome.body["requested_by_me"] == json!(true), "the keyed outcome names the proposal: {}", outcome.body);
+    let counterparty = stack.rpc(&worker, "job_change_outcome", &json!({"p_operation_key": approval["id"]}));
+    assert!(counterparty.ok() && counterparty.body["status"] == json!("none"), "the counterparty cannot resolve the requester key: {}", counterparty.body);
+    let job_row = &stack.rows(&customer, &format!("service_jobs?select=stage,version&id=eq.{}", job.job_id))[0];
+    assert_eq!((job_row["stage"].as_str(), job_row["version"].as_i64()), (Some("assigned"), Some(1)), "nothing changed before the other party agrees");
+    let change_id = rows[0]["id"].as_str().expect("change id").to_owned();
+    let own = stack.rpc(&customer, "decide_job_change", &json!({"p_change_id": change_id, "p_decision": "agreed"}));
+    assert!(!own.ok(), "the requester cannot agree on behalf of the other party");
+    let agreed = stack.rpc(&worker, "decide_job_change", &json!({"p_change_id": change_id, "p_decision": "agreed"}));
+    assert!(agreed.ok(), "the counterparty agrees with their own session: {}", agreed.body);
+    assert_eq!(stack.rows(&customer, &format!("job_change_requests?select=status,decided_by&id=eq.{change_id}"))[0]["decided_by"], json!(worker.id));
+}
+
+#[test]
+#[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
+fn a_confirmed_scope_decision_binds_the_exact_proposal_and_is_attributed_to_the_customer() {
+    let stack = Stack::from_env();
+    let model = MockModel::start(agreed_script(scope_step));
+    let data = scratch("agreed-scope");
+    let service = Service::spawn_with(&stack, &data, "holder-agreed-scope", model.port, 120, &AGREED_EFFECTS);
+    let (customer, worker, stranger) = (stack.signup(), stack.signup(), stack.signup());
+    let job = stack.scoped_job(&customer, &worker);
+    let decision = || stack.service_rows(&format!("service_scope_changes?select=id,decision,decided_by&job_id=eq.{}", job.job_id));
+    let (approval, _) = confirm_once(&service, &customer, &stranger, "Mình đồng ý phạm vi và giá mới", &|| decision().iter().all(|row| row["decision"] == json!("pending")));
+    assert_eq!(approval["tool"], json!("scope_change_decision"));
+    let rows = decision();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0]["decision"].as_str(), rows[0]["decided_by"].as_str()), (Some("approved"), Some(customer.id.as_str())));
+    let quote = stack.rows(&customer, &format!("service_quotes?select=scope&request_id=eq.{}", job.request_id));
+    assert_eq!(quote[0]["scope"], json!("Phạm vi gốc"), "the original agreement is not rewritten");
+}
+
+#[test]
+#[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
+fn a_confirmed_dispute_opens_one_case_and_decides_nothing() {
+    let stack = Stack::from_env();
+    let model = MockModel::start(agreed_script(dispute_step));
+    let data = scratch("agreed-dispute");
+    let service = Service::spawn_with(&stack, &data, "holder-agreed-dispute", model.port, 120, &AGREED_EFFECTS);
+    let (customer, worker, stranger) = (stack.signup(), stack.signup(), stack.signup());
+    let job = stack.submitted_job(&customer, &worker);
+    let cases = || stack.rows(&customer, &format!("service_cases?select=id,kind,opened_by&job_id=eq.{}", job.job_id));
+    let (approval, _) = confirm_once(&service, &customer, &stranger, "Mình muốn khiếu nại kết quả này", &|| cases().is_empty());
+    assert_eq!(approval["tool"], json!("service_dispute_open"));
+    let rows = cases();
+    assert_eq!(rows.len(), 1, "exactly one dispute case exists");
+    assert_eq!((rows[0]["kind"].as_str(), rows[0]["opened_by"].as_str()), (Some("dispute"), Some(customer.id.as_str())));
+    let submission = &stack.rows(&customer, &format!("service_submissions?select=decision&job_id=eq.{}", job.job_id))[0];
+    assert_eq!(submission["decision"], json!("disputed"));
+}
+
+#[test]
+#[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
+fn a_confirmed_aftercare_request_is_keyed_by_the_approval_and_leaves_the_completed_job_untouched() {
+    let stack = Stack::from_env();
+    let model = MockModel::start(agreed_script(aftercare_step));
+    let data = scratch("agreed-aftercare");
+    let service = Service::spawn_with(&stack, &data, "holder-agreed-aftercare", model.port, 120, &AGREED_EFFECTS);
+    let (customer, worker, stranger) = (stack.signup(), stack.signup(), stack.signup());
+    let job = stack.closed_job(&customer, &worker);
+    let job_state = || stack.rows(&customer, &format!("service_jobs?select=stage,version&id=eq.{}", job.job_id));
+    let before = job_state();
+    let cases = || stack.rows(&customer, &format!("service_cases?select=id,kind,operation_key&job_id=eq.{}&kind=eq.aftercare", job.job_id));
+    let (approval, _) = confirm_once(&service, &customer, &stranger, "Mình muốn yêu cầu bảo hành cho việc này", &|| cases().is_empty());
+    assert_eq!(approval["tool"], json!("service_aftercare_open"));
+    let rows = cases();
+    assert_eq!(rows.len(), 1, "exactly one aftercare case exists");
+    assert_eq!(rows[0]["operation_key"], approval["id"], "the case is keyed by the approval");
+    assert_eq!(job_state(), before, "the completed job is immutable");
 }
 
 #[cfg(feature = "dispatch-fixture")]
