@@ -45,11 +45,24 @@ const copy: Record<BookingPhase, { title: string; body: string; action: BookingA
   unwound: { title: 'Lịch hẹn đã được hoàn tác', body: 'Lịch hẹn không còn hiệu lực.', action: null },
 };
 
-const failedAttempts = (count: number, collected: number) => {
+const pad = (value: number) => String(value).padStart(2, '0');
+
+export function vietnamTime(iso: string): string {
+  const local = new Date(Date.parse(iso) + 7 * 3600000);
+  return `${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())} ${pad(local.getUTCDate())}/${pad(local.getUTCMonth() + 1)}/${local.getUTCFullYear()}`;
+}
+
+const attemptsText = (count: number, last: string | null) => {
   const attempts = count === 1 ? 'một lần' : `${count} lần`;
-  const outcome = collected > 0 ? 'Khoản đã thu được xác minh riêng' : 'Khoản cọc vẫn chưa được thu';
-  return `Hệ thống đã ghi nhận ${attempts} thanh toán chưa thành công. ${outcome} và lịch hẹn chưa được xác nhận.`;
+  return `${attempts} thanh toán chưa thành công${last ? ` (gần nhất lúc ${vietnamTime(last)})` : ''}`;
 };
+
+const failedAttempts = (count: number, collected: number, last: string | null) => {
+  const outcome = collected > 0 ? 'Khoản đã thu được xác minh riêng' : 'Khoản cọc vẫn chưa được thu';
+  return `Hệ thống đã ghi nhận ${attemptsText(count, last)}. ${outcome} và lịch hẹn chưa được xác nhận.`;
+};
+
+const failureHistory = (count: number, last: string | null) => `Trước đó hệ thống đã ghi nhận ${attemptsText(count, last)}.`;
 
 const ended: ReadonlySet<BookingPhase> = new Set(['hold_expired', 'hold_released', 'unwound']);
 const open: ReadonlySet<BookingPhase> = new Set(['awaiting_deposit_terms', 'awaiting_consent', 'awaiting_payment']);
@@ -67,14 +80,18 @@ export function toBookingView(status: CustomerBookingStatus, now: Date): Booking
   const live = open.has(status.phase) && Date.parse(status.hold_expires_at) > now.getTime();
   const refund = ended.has(status.phase) ? refundSummary(status.refund_requested_minor, status.refund_succeeded_minor, status.collected_minor) : null;
   const failure = status.phase === 'awaiting_payment' && status.payment_failure_count > 0
-    ? failedAttempts(status.payment_failure_count, status.collected_minor)
+    ? failedAttempts(status.payment_failure_count, status.collected_minor, status.last_payment_failure_at)
     : null;
+  const history = ended.has(status.phase) && status.payment_failure_count > 0
+    ? failureHistory(status.payment_failure_count, status.last_payment_failure_at)
+    : null;
+  const closing = [refund, history].filter(Boolean).join(' ');
   return {
     phase: status.phase,
     holdId: status.hold_id,
     intentId: status.intent_id,
     title: failure ? 'Thanh toán cọc chưa thành công' : base.title,
-    body: refund ? `${base.body} ${refund}` : failure ? `${failure} ${base.body}` : base.body,
+    body: closing ? `${base.body} ${closing}` : failure ? `${failure} ${base.body}` : base.body,
     action: live ? base.action : null,
     agreedAmountMinor: status.amount_minor,
     depositMinor: status.deposit_minor,

@@ -24,7 +24,7 @@ test('a hold with no deposit terms offers the terms and claims neither payment n
 test('a recorded failed payment is shown as failed, never as paid, confirmed or pending forever', () => {
   const one = toBookingView(booking({ phase: 'awaiting_payment', intent_id: 'i1', payment_failure_count: 1, last_payment_failure_at: '2026-11-16T09:30:00.000Z' }), now);
   expect(one.title).toBe('Thanh toán cọc chưa thành công');
-  expect(one.body).toMatch(/một lần thanh toán chưa thành công/);
+  expect(one.body).toMatch(/một lần thanh toán chưa thành công \(gần nhất lúc 16:30 16\/11\/2026\)/);
   expect(one.body).toMatch(/Khoản cọc vẫn chưa được thu/);
   expect(one.body).toMatch(/lịch hẹn chưa được xác nhận/);
   expect(one.body).not.toMatch(/đã thanh toán|đã xác nhận lịch/i);
@@ -49,7 +49,14 @@ test('failure copy appears only while the deposit is still awaiting payment and 
   for (const phase of ['confirmed', 'confirming', 'payment_unconfirmed', 'hold_expired', 'hold_released', 'unwound', 'awaiting_consent', 'awaiting_deposit_terms'] as const) {
     const view = toBookingView(booking({ phase, intent_id: 'i1', payment_failure_count: 2 }), now);
     expect(view.title).not.toBe('Thanh toán cọc chưa thành công');
+    if (['hold_expired', 'hold_released', 'unwound'].includes(phase)) continue;
     expect(view.body).not.toMatch(/chưa thành công/);
+  }
+  for (const phase of ['hold_expired', 'hold_released', 'unwound'] as const) {
+    const view = toBookingView(booking({ phase, intent_id: 'i1', payment_failure_count: 2, last_payment_failure_at: '2026-11-16T09:30:00.000Z' }), now);
+    expect(view.title).not.toBe('Thanh toán cọc chưa thành công');
+    expect(view.body).toMatch(/Trước đó hệ thống đã ghi nhận 2 lần thanh toán chưa thành công \(gần nhất lúc 16:30 16\/11\/2026\)/);
+    expect(view.body).not.toMatch(/Khoản cọc vẫn chưa được thu|đã thanh toán/);
   }
 });
 
