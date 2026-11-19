@@ -30,6 +30,7 @@ type Props = {
   onOpenMenu: () => void;
   onOpenPrivacy: () => void;
   onOpenProfile: () => void;
+  onOpenHelp: () => void;
 };
 
 type Shown = { index: number; box: SpotlightBox | null };
@@ -44,7 +45,7 @@ function cardStyle(placement: CardPlacement, width: number): ViewStyle {
   return placement.kind === 'above' ? { ...base, bottom: placement.bottom } : { ...base, top: placement.top };
 }
 
-export function OnboardingTour({ controller, role, language, consentNeeded, profileIncomplete, hidden, onOpenMenu, onOpenPrivacy, onOpenProfile }: Props) {
+export function OnboardingTour({ controller, role, language, consentNeeded, profileIncomplete, hidden, onOpenMenu, onOpenPrivacy, onOpenProfile, onOpenHelp }: Props) {
   const targets = useOnboardingTargets();
   const dimensions = useWindowDimensions();
   const { reduceMotion } = useGlassAccessibility();
@@ -184,8 +185,9 @@ export function OnboardingTour({ controller, role, language, consentNeeded, prof
     else if (action === 'finish') close('completed');
     else if (action === 'openMenu') close('completed', onOpenMenu);
     else if (action === 'openPrivacy') close('completed', onOpenPrivacy);
+    else if (action === 'openHelp') close('completed', onOpenHelp);
     else close('completed', onOpenProfile);
-  }, [advance, close, onOpenMenu, onOpenPrivacy, onOpenProfile]);
+  }, [advance, close, onOpenHelp, onOpenMenu, onOpenPrivacy, onOpenProfile]);
 
   useEffect(() => {
     if (!visible) return undefined;

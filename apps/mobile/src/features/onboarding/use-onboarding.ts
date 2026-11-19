@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 
 import { getDefaultOnboardingService } from './default-onboarding-service';
-import type { OnboardingOutcome } from './onboarding-record';
+import { guideKey, type GuideRef, type OnboardingOutcome } from './onboarding-record';
 import type { OnboardingService } from './onboarding-service';
 
 export type OnboardingStatus = 'checking' | 'off' | 'eligible' | 'running';
@@ -12,29 +12,33 @@ type Phase =
   | { status: 'eligible'; step: number; replay: boolean }
   | { status: 'running'; step: number; replay: boolean };
 
-type State = { userId: string | null; phase: Phase };
+type State = { scope: string | null; phase: Phase };
 
 type Action =
-  | { type: 'scope'; userId: string | null }
-  | { type: 'decided'; userId: string; show: boolean; step: number }
-  | { type: 'replay'; userId: string }
+  | { type: 'scope'; scope: string | null }
+  | { type: 'decided'; scope: string; show: boolean; step: number }
+  | { type: 'replay'; scope: string }
   | { type: 'begin' }
   | { type: 'go'; step: number }
   | { type: 'end' };
 
-function phaseFor(userId: string | null): Phase {
-  return userId === null ? { status: 'off' } : { status: 'checking' };
+function phaseFor(scope: string | null): Phase {
+  return scope === null ? { status: 'off' } : { status: 'checking' };
+}
+
+function scopeOf(userId: string | null, guide: GuideRef | null): string | null {
+  return userId === null || guide === null ? null : `${userId}|${guideKey(guide)}`;
 }
 
 function reduce(state: State, action: Action): State {
   switch (action.type) {
     case 'scope':
-      return state.userId === action.userId ? state : { userId: action.userId, phase: phaseFor(action.userId) };
+      return state.scope === action.scope ? state : { scope: action.scope, phase: phaseFor(action.scope) };
     case 'decided':
-      if (state.userId !== action.userId || state.phase.status !== 'checking') return state;
+      if (state.scope !== action.scope || state.phase.status !== 'checking') return state;
       return { ...state, phase: action.show ? { status: 'eligible', step: action.step, replay: false } : { status: 'off' } };
     case 'replay':
-      if (state.userId !== action.userId || (state.phase.status !== 'off' && state.phase.status !== 'checking')) return state;
+      if (state.scope !== action.scope || (state.phase.status !== 'off' && state.phase.status !== 'checking')) return state;
       return { ...state, phase: { status: 'eligible', step: 0, replay: true } };
     case 'begin':
       return state.phase.status === 'eligible' ? { ...state, phase: { ...state.phase, status: 'running' } } : state;
@@ -55,9 +59,10 @@ export type OnboardingController = Readonly<{
   requestReplay: () => void;
 }>;
 
-export function useOnboarding(userId: string | null, service?: OnboardingService): OnboardingController {
-  const [state, dispatch] = useReducer(reduce, userId, (initial): State => ({ userId: initial, phase: phaseFor(initial) }));
-  const phase = state.userId === userId ? state.phase : phaseFor(userId);
+export function useOnboarding(userId: string | null, guide: GuideRef | null, service?: OnboardingService): OnboardingController {
+  const scope = scopeOf(userId, guide);
+  const [state, dispatch] = useReducer(reduce, scope, (initial): State => ({ scope: initial, phase: phaseFor(initial) }));
+  const phase = state.scope === scope ? state.phase : phaseFor(scope);
   const replay = phase.status === 'eligible' || phase.status === 'running' ? phase.replay : false;
 
   const resolve = useCallback((): OnboardingService | null => {
@@ -69,38 +74,38 @@ export function useOnboarding(userId: string | null, service?: OnboardingService
   }, [service]);
 
   useEffect(() => {
-    dispatch({ type: 'scope', userId });
-    if (userId === null) return undefined;
+    dispatch({ type: 'scope', scope });
+    if (userId === null || guide === null || scope === null) return undefined;
     const resolved = resolve();
     if (resolved === null) {
-      dispatch({ type: 'decided', userId, show: false, step: 0 });
+      dispatch({ type: 'decided', scope, show: false, step: 0 });
       return undefined;
     }
     const controller = new AbortController();
-    resolved.evaluate(userId, controller.signal).then(
-      decision => { if (!controller.signal.aborted) dispatch({ type: 'decided', userId, show: decision.show, step: decision.show ? decision.step : 0 }); },
-      () => { if (!controller.signal.aborted) dispatch({ type: 'decided', userId, show: false, step: 0 }); },
+    resolved.evaluate(userId, guide, controller.signal).then(
+      decision => { if (!controller.signal.aborted) dispatch({ type: 'decided', scope, show: decision.show, step: decision.show ? decision.step : 0 }); },
+      () => { if (!controller.signal.aborted) dispatch({ type: 'decided', scope, show: false, step: 0 }); },
     );
     return () => controller.abort();
-  }, [resolve, userId]);
+  }, [guide, resolve, scope, userId]);
 
   const begin = useCallback(() => dispatch({ type: 'begin' }), []);
 
   const go = useCallback((step: number) => {
     dispatch({ type: 'go', step });
-    if (userId === null || replay) return;
-    void resolve()?.progress(userId, step).catch(() => undefined);
-  }, [replay, resolve, userId]);
+    if (userId === null || guide === null || replay) return;
+    void resolve()?.progress(userId, guide, step).catch(() => undefined);
+  }, [guide, replay, resolve, userId]);
 
   const conclude = useCallback((outcome: OnboardingOutcome) => {
     dispatch({ type: 'end' });
-    if (userId === null || replay) return;
-    void resolve()?.conclude(userId, outcome).catch(() => undefined);
-  }, [replay, resolve, userId]);
+    if (userId === null || guide === null || replay) return;
+    void resolve()?.conclude(userId, guide, outcome).catch(() => undefined);
+  }, [guide, replay, resolve, userId]);
 
   const requestReplay = useCallback(() => {
-    if (userId !== null) dispatch({ type: 'replay', userId });
-  }, [userId]);
+    if (scope !== null) dispatch({ type: 'replay', scope });
+  }, [scope]);
 
   return useMemo<OnboardingController>(() => ({
     status: phase.status,

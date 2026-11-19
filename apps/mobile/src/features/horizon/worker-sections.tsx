@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 
 import { useAccess } from '@/features/access';
+import { WithGuide, sectionGuide } from '@/features/onboarding';
 import { PressScale, readPayoutQrSource } from '@/features/shared';
 
 import { NotificationsScreen } from './notifications-screen';
@@ -69,9 +70,11 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
     </StateShell>;
   }
 
+  const guided = (screen: ReactNode) => <WithGuide guide={sectionGuide('worker', id)} ready={worker.loaded} onOpenSection={target => onNavigate?.(target)}>{screen}</WithGuide>;
+
   if (notices) return <NotificationsScreen items={notificationItems} onBack={onBack} onMarkRead={worker.markRead} onOpenTarget={onNavigate} />;
-  if (earningsMode !== null) return <WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} earnings={earnings} payout={payout} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />;
-  if (profileTab !== null) return <WorkerProfileScreen key={profileTab} initialTab={profileTab} profile={profile} fallbackName="" perform={worker.performProfile} onBack={onBack} />;
+  if (earningsMode !== null) return guided(<WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} earnings={earnings} payout={payout} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />);
+  if (profileTab !== null) return guided(<WorkerProfileScreen key={profileTab} initialTab={profileTab} profile={profile} fallbackName="" perform={worker.performProfile} onBack={onBack} />);
   if (stage === null) return null;
-  return <WorkerJobsScreen key={stage} initialStage={stage} jobs={jobs} perform={worker.perform} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />;
+  return guided(<WorkerJobsScreen key={stage} initialStage={stage} jobs={jobs} perform={worker.perform} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />);
 }

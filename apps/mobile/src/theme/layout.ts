@@ -518,6 +518,11 @@ export const horizonLayout = {
       cardOffset: 8, cardScaleFrom: 0.96, startDelay: 900, replayDelay: 350, swipeDistance: 40, swipeStart: 8, swipeBias: 1.5, layer: 10,
       easeOut: [0.23, 1, 0.32, 1], easeInOut: [0.77, 0, 0.175, 1],
     },
+    onboardingGuide: {
+      tileSize: 44, tileRadius: 14, tileIconSize: 22, tileIconStroke: 1.9, headGap: 12,
+      badgeHeight: 22, badgePaddingHorizontal: 9, badgeRadius: 11, badgeSize: 12, badgeWeight: '600', badgeTracking: 0.2,
+      dockGap: 12, dockMaxHeightRatio: 0.62, playerMaxHeightRatio: 0.82, revealDelay: 700,
+    },
     popoverAnchor: { keyboardSettleTimeout: 700 },
     chatHistory: {
       menuWidth: 296, menuMaxHeight: 320, menuPadding: 6, menuGap: 2, menuRadius: 22, edgeGap: 16, fallbackBottom: 72, anchorGap: 8, triggerHitSlop: 6,

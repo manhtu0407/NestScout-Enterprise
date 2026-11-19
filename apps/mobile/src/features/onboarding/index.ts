@@ -2,4 +2,7 @@ export { OnboardingTargetsProvider, useOnboardingTarget } from './onboarding-tar
 export { OnboardingTour } from './onboarding-tour';
 export { requestOnboardingReplay, takeOnboardingReplay } from './onboarding-replay';
 export { useOnboarding, type OnboardingController } from './use-onboarding';
-export type { OnboardingRole } from './onboarding-steps';
+export { WithGuide } from './with-guide';
+export { GuidePlayer } from './guide-player';
+export { contextualGuides, journeyGuideIds, journeyGuides, sectionGuide, welcomeGuides, type GuideDefinition, type JourneyGuideId } from './onboarding-guides';
+export type { GuideRef, OnboardingRole } from './onboarding-record';

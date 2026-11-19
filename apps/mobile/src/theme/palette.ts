@@ -259,6 +259,10 @@ export const horizonColors = {
     primaryFill: '#91E5D6', primaryText: '#0B0F14', ghostFill: 'rgba(118,118,128,0.12)', ghostText: '#0B0F14', link: '#0A6F64',
     dot: 'rgba(60,60,67,0.18)', dotActive: '#0B0F14',
   },
+  onboardingGuide: {
+    tileFill: 'rgba(14,158,142,0.14)', tileIcon: '#0A6F64', tileFillUpcoming: 'rgba(118,118,128,0.14)', tileIconUpcoming: '#4A525C',
+    badgeFill: 'rgba(118,118,128,0.14)', badgeText: '#4A525C', scrim: 'rgba(11,15,20,0.42)',
+  },
   chatHistory: {
     scrim: 'rgba(0,0,0,0.06)', menuSurface: '#FFFFFF', menuBorder: 'rgba(60,60,67,0.12)', menuShadow: '0 10px 30px rgba(11,15,20,0.16)',
     rowActive: 'rgba(118,118,128,0.12)', iconSurface: '#EEEFF1', icon: '#1C2127', header: '#6B7078', text: '#0B0F14', time: '#8A8A90',

@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 
 import { formatNational, toNationalDigits, useAccess } from '@/features/access';
+import { WithGuide, sectionGuide } from '@/features/onboarding';
 import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, readDeletionRequest, readReviewReactions, toggleReviewReaction, recordConsent, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
 
 import type { UserProfile } from './content';
@@ -84,9 +85,16 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     await customer.saveSettings(next);
   };
 
+  const openGuideTarget = (target: string) => {
+    if (onOpenTarget) onOpenTarget(target);
+    else if (isCustomerSection(target)) onNavigate(target);
+  };
+  const guided = (screen: ReactNode) => <WithGuide guide={sectionGuide('client', id)} ready={customer.loaded} onOpenSection={openGuideTarget}>{screen}</WithGuide>;
+
   if (id === 'help') {
     const submitSupport = userId === null ? undefined : (key: string, subject: string, body: string) => submitSupportRequest(userId, key, subject, body, new AbortController().signal).then(() => undefined);
-    return <HelpScreen onBack={onBack} onSubmitSupport={submitSupport} onReplayTour={userId === null ? undefined : onReplayTour} />;
+    const guides = { role: access.phase === 'worker' ? 'worker' as const : 'client' as const, workerAccess: access.workerStatus === 'authorized', onOpenSection: openGuideTarget };
+    return <HelpScreen onBack={onBack} onSubmitSupport={submitSupport} onReplayTour={userId === null ? undefined : onReplayTour} guides={guides} />;
   }
 
   if (userId === null) {
@@ -111,7 +119,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   }
 
   if (id === 'requests') {
-    return <RequestsScreen
+    return guided(<RequestsScreen
       requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, bookings: data.bookings, settlements: data.settlements, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now)}
       focusId={focusId}
       deposit={{ onPrepare: customer.prepareDeposit, onLoadTerms: customer.loadDepositTerms, onConsent: customer.consentDeposit }}
@@ -136,36 +144,36 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
       onReassign={request => customer.reassignRequest(request.id)}
       onEscalate={request => customer.escalateRequest(request.id)}
       onCancelRequest={request => customer.cancelServiceRequest(request.id)}
-    />;
+    />);
   }
 
   if (id === 'quotes') {
-    return <QuotesScreen
+    return guided(<QuotesScreen
       items={toQuoteItems(data.requests, data.quotes, now)}
       onBack={onBack}
       onAskKael={onAskKael ? quote => onAskKael(quotePrompt(quote)) : undefined}
       onDecide={(quote, decision) => customer.decideQuote({ id: quote.id, version: quote.version }, decision)}
-    />;
+    />);
   }
 
   if (id === 'saved') {
-    return <SavedWorkersScreen
+    return guided(<SavedWorkersScreen
       items={toSavedWorkers(data.savedWorkers, now)}
       onBack={onBack}
       onAskKael={onAskKael ? worker => onAskKael(savedWorkerPrompt(worker)) : undefined}
       onRemove={worker => customer.removeSavedWorker(worker.id)}
       reactions={reviewReactions}
-    />;
+    />);
   }
 
   if (id === 'notifications') {
-    return <NotificationsScreen
+    return guided(<NotificationsScreen
       items={toNotificationItems(data.notifications, now)}
       onBack={onBack}
       onMarkRead={customer.markRead}
       onOpenRequest={requestId => onNavigate('requests', requestId)}
       onOpenTarget={onOpenTarget}
-    />;
+    />);
   }
 
   if (editing) {

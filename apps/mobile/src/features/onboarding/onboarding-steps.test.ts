@@ -54,25 +54,25 @@ describe('onboarding steps', () => {
   test('a missing AI sharing consent adds a note to the composer step and a Privacy link to the sidebar step', () => {
     const steps = onboardingSteps('client', context({ consentNeeded: true }));
     expect(steps.find(step => step.id === 'composer')?.note).toEqual(expect.stringContaining('Quyền riêng tư'));
-    expect(steps.find(step => step.id === 'menu')?.links.map(link => link.action)).toEqual(['openMenu', 'openPrivacy']);
+    expect(steps.find(step => step.id === 'menu')?.links.map(link => link.action)).toEqual(['openMenu', 'openHelp', 'openPrivacy']);
   });
 
   test('without the consent gap there is no note and no Privacy link', () => {
     const steps = onboardingSteps('client', context());
     expect(steps.some(step => step.note !== undefined)).toBe(false);
-    expect(steps.find(step => step.id === 'menu')?.links.map(link => link.action)).toEqual(['openMenu']);
+    expect(steps.find(step => step.id === 'menu')?.links.map(link => link.action)).toEqual(['openMenu', 'openHelp']);
   });
 
   test('an incomplete worker profile changes the sidebar step and offers the profile', () => {
     const plain = onboardingSteps('worker', context()).find(step => step.id === 'menu');
     const incomplete = onboardingSteps('worker', context({ profileIncomplete: true })).find(step => step.id === 'menu');
     expect(incomplete?.body).not.toBe(plain?.body);
-    expect(incomplete?.links.map(link => link.action)).toEqual(['openMenu', 'openProfile']);
+    expect(incomplete?.links.map(link => link.action)).toEqual(['openMenu', 'openHelp', 'openProfile']);
   });
 
   test('a client never sees worker profile prompts', () => {
     const menu = onboardingSteps('client', context({ profileIncomplete: true })).find(step => step.id === 'menu');
-    expect(menu?.links.map(link => link.action)).toEqual(['openMenu']);
+    expect(menu?.links.map(link => link.action)).toEqual(['openMenu', 'openHelp']);
   });
 
   test('worker and client copy differ', () => {

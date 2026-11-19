@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import type { Language } from '@/lib/preferences';
 
+import { welcomeGuides } from './onboarding-guides';
 import { OnboardingTargetsProvider, useOnboardingTarget } from './onboarding-targets';
 import { OnboardingTour } from './onboarding-tour';
 import type { OnboardingService } from './onboarding-service';
@@ -38,14 +39,15 @@ type HarnessProps = {
   onOpenMenu?: () => void;
   onOpenPrivacy?: () => void;
   onOpenProfile?: () => void;
+  onOpenHelp?: () => void;
 };
 
-function Harness({ service, userId = 'user-a', language = 'vi', role = 'client', consentNeeded = false, profileIncomplete = false, hidden = false, targets, onController, onOpenMenu = jest.fn(), onOpenPrivacy = jest.fn(), onOpenProfile = jest.fn() }: HarnessProps) {
-  const controller = useOnboarding(userId, service);
+function Harness({ service, userId = 'user-a', language = 'vi', role = 'client', consentNeeded = false, profileIncomplete = false, hidden = false, targets, onController, onOpenMenu = jest.fn(), onOpenPrivacy = jest.fn(), onOpenProfile = jest.fn(), onOpenHelp = jest.fn() }: HarnessProps) {
+  const controller = useOnboarding(userId, welcomeGuides[role], service);
   onController?.(controller);
   return <OnboardingTargetsProvider>
     <Targets {...targets}/>
-    <OnboardingTour controller={controller} role={role} language={language} consentNeeded={consentNeeded} profileIncomplete={profileIncomplete} hidden={hidden} onOpenMenu={onOpenMenu} onOpenPrivacy={onOpenPrivacy} onOpenProfile={onOpenProfile}/>
+    <OnboardingTour controller={controller} role={role} language={language} consentNeeded={consentNeeded} profileIncomplete={profileIncomplete} hidden={hidden} onOpenMenu={onOpenMenu} onOpenPrivacy={onOpenPrivacy} onOpenProfile={onOpenProfile} onOpenHelp={onOpenHelp}/>
   </OnboardingTargetsProvider>;
 }
 
@@ -134,15 +136,15 @@ describe('onboarding tour', () => {
     await fireEvent.press(screen.getByLabelText('Bắt đầu'));
     await elapse(400);
     expect(screen.getByText('Kể cho Kael việc cần làm')).toBeTruthy();
-    expect(service.progress).toHaveBeenLastCalledWith('user-a', 1);
+    expect(service.progress).toHaveBeenLastCalledWith('user-a', welcomeGuides.client, 1);
     await fireEvent.press(screen.getByLabelText('Tiếp'));
     await elapse(400);
     expect(screen.getByText('Chọn cách Kael làm việc')).toBeTruthy();
-    expect(service.progress).toHaveBeenLastCalledWith('user-a', 2);
+    expect(service.progress).toHaveBeenLastCalledWith('user-a', welcomeGuides.client, 2);
     await fireEvent.press(screen.getByLabelText('Tiếp'));
     await elapse(400);
     expect(screen.getByText('Mọi thứ trong menu')).toBeTruthy();
-    expect(service.progress).toHaveBeenLastCalledWith('user-a', 3);
+    expect(service.progress).toHaveBeenLastCalledWith('user-a', welcomeGuides.client, 3);
     expect(service.conclude).not.toHaveBeenCalled();
   });
 
@@ -152,7 +154,7 @@ describe('onboarding tour', () => {
     await fireEvent.press(screen.getByLabelText('Bắt đầu với Kael'));
     await elapse(400);
     expect(service.conclude).toHaveBeenCalledTimes(1);
-    expect(service.conclude).toHaveBeenCalledWith('user-a', 'completed');
+    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'completed');
     expect(screen.queryByText('Mọi thứ trong menu')).toBeNull();
   });
 
@@ -164,7 +166,7 @@ describe('onboarding tour', () => {
     await fireEvent.press(screen.getByLabelText('Bỏ qua'));
     await elapse(400);
     expect(service.conclude).toHaveBeenCalledTimes(1);
-    expect(service.conclude).toHaveBeenCalledWith('user-a', 'skipped');
+    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'skipped');
     expect(screen.queryByText('Kể cho Kael việc cần làm')).toBeNull();
   });
 
@@ -184,7 +186,7 @@ describe('onboarding tour', () => {
     await fireEvent.press(screen.getByLabelText('Quay lại'));
     await elapse(400);
     expect(screen.getByText('Kể cho Kael việc cần làm')).toBeTruthy();
-    expect(service.progress).toHaveBeenLastCalledWith('user-a', 1);
+    expect(service.progress).toHaveBeenLastCalledWith('user-a', welcomeGuides.client, 1);
   });
 
   test('the first step has no back button', async () => {
@@ -198,7 +200,7 @@ describe('onboarding tour', () => {
     await fireEvent.press(screen.getAllByLabelText('3/4')[0]!);
     await elapse(400);
     expect(screen.getByText('Chọn cách Kael làm việc')).toBeTruthy();
-    expect(service.progress).toHaveBeenLastCalledWith('user-a', 2);
+    expect(service.progress).toHaveBeenLastCalledWith('user-a', welcomeGuides.client, 2);
   });
 
   test('an interrupted tour resumes on the step the account stopped at', async () => {
@@ -223,7 +225,7 @@ describe('onboarding tour', () => {
     await fireEvent.press(screen.getByLabelText('Mở menu'));
     await elapse(400);
     expect(onOpenMenu).toHaveBeenCalledTimes(1);
-    expect(service.conclude).toHaveBeenCalledWith('user-a', 'completed');
+    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'completed');
   });
 
   test('a missing AI sharing consent is explained and leads to Privacy without granting anything', async () => {
@@ -238,7 +240,7 @@ describe('onboarding tour', () => {
     await fireEvent.press(screen.getByLabelText('Mở Quyền riêng tư'));
     await elapse(400);
     expect(onOpenPrivacy).toHaveBeenCalledTimes(1);
-    expect(service.conclude).toHaveBeenCalledWith('user-a', 'completed');
+    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'completed');
   });
 
   test('a worker with an incomplete profile is offered the profile', async () => {
@@ -297,7 +299,48 @@ describe('onboarding tour', () => {
     await view.rerender(<Harness service={service} userId="user-b"/>);
     await elapse(1500);
     await settle();
-    expect(service.evaluate).toHaveBeenLastCalledWith('user-b', expect.any(AbortSignal));
+    expect(service.evaluate).toHaveBeenLastCalledWith('user-b', welcomeGuides.client, expect.any(AbortSignal));
     expect(screen.getByText('Chào mừng đến NestScout')).toBeTruthy();
+  });
+
+  test('the sidebar step can open the detailed guides and ends the tour as completed', async () => {
+    const service = fakeService({ show: true, step: 3 });
+    const onOpenHelp = jest.fn();
+    await open({ service, onOpenHelp });
+    await fireEvent.press(screen.getByLabelText('Xem hướng dẫn chi tiết'));
+    await elapse(400);
+    expect(onOpenHelp).toHaveBeenCalledTimes(1);
+    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'completed');
+  });
+
+  test('the service pro tour is judged and stored under its own guide, apart from the customer tour', async () => {
+    const service = fakeService({ show: true, step: 3 });
+    await open({ service, role: 'worker' });
+    expect(service.evaluate).toHaveBeenCalledWith('user-a', welcomeGuides.worker, expect.any(AbortSignal));
+    await fireEvent.press(screen.getByLabelText('Bỏ qua'));
+    await elapse(400);
+    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.worker, 'skipped');
+    expect(service.conclude).not.toHaveBeenCalledWith('user-a', welcomeGuides.client, expect.anything());
+  });
+
+  test('switching role re-judges the tour for the other role guide', async () => {
+    const service = fakeService({ show: false });
+    const view = await render(<Harness service={service} role="client"/>);
+    await elapse(1200);
+    expect(service.evaluate).toHaveBeenLastCalledWith('user-a', welcomeGuides.client, expect.any(AbortSignal));
+    service.evaluate.mockResolvedValueOnce({ show: true, step: 0 });
+    await view.rerender(<Harness service={service} role="worker"/>);
+    await elapse(1500);
+    await settle();
+    expect(service.evaluate).toHaveBeenLastCalledWith('user-a', welcomeGuides.worker, expect.any(AbortSignal));
+    expect(screen.getByLabelText('Hướng dẫn làm quen NestScout')).toBeTruthy();
+  });
+
+  test('a step whose control is missing never blocks finishing the tour', async () => {
+    const service = fakeService({ show: true, step: 0 });
+    await open({ service, targets: { autonomy: false, menu: true } });
+    await fireEvent.press(screen.getByLabelText('Bỏ qua'));
+    await elapse(400);
+    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'skipped');
   });
 });
