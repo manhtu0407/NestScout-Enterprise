@@ -4,8 +4,8 @@ import type { GuideRef } from './onboarding-record';
 import type { OnboardingDecision, OnboardingService } from './onboarding-service';
 import { useOnboarding } from './use-onboarding';
 
-const clientWelcome: GuideRef = { role: 'client', id: 'welcome', version: 1, inheritsLegacy: true, skipsExisting: true };
-const workerWelcome: GuideRef = { role: 'worker', id: 'welcome', version: 1, inheritsLegacy: true, skipsExisting: true };
+const clientWelcome: GuideRef = { role: 'client', id: 'welcome', version: 1, gated: true };
+const workerWelcome: GuideRef = { role: 'worker', id: 'welcome', version: 1, gated: true };
 const clientWelcomeV2: GuideRef = { ...clientWelcome, version: 2 };
 
 function fakeService(decide: (userId: string, guide: GuideRef) => Promise<OnboardingDecision> = async () => ({ show: true, step: 0 })) {

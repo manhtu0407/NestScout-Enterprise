@@ -8,7 +8,7 @@ import { horizonLayout } from '@/theme/layout';
 
 import { GuideCard } from './guide-card';
 import { cardWidthFor } from './onboarding-geometry';
-import { guideActionTargets, guideChrome, type GuideActionKind, type GuideDefinition } from './onboarding-guides';
+import { guideActionTargets, guideChrome, unavailableCapabilities, type GuideActionKind, type GuideCapabilities, type GuideDefinition } from './onboarding-guides';
 import type { OnboardingOutcome } from './onboarding-record';
 import { useOnboarding } from './use-onboarding';
 
@@ -20,11 +20,12 @@ const easeOut = Easing.bezier(easeX1, easeY1, easeX2, easeY2);
 type Props = {
   guide: GuideDefinition | null;
   ready: boolean;
+  capabilities?: GuideCapabilities | undefined;
   onOpenSection: (sectionId: string) => void;
   children: ReactNode;
 };
 
-export function WithGuide({ guide, ready, onOpenSection, children }: Props) {
+export function WithGuide({ guide, ready, capabilities = unavailableCapabilities, onOpenSection, children }: Props) {
   const access = useAccess();
   const { language } = usePreferences();
   const { reduceMotion } = useGlassAccessibility();
@@ -91,7 +92,7 @@ export function WithGuide({ guide, ready, onOpenSection, children }: Props) {
         style={{ width, opacity: motion, transform: reduceMotion ? [] : [{ translateY: motion.interpolate({ inputRange: [0, 1], outputRange: [lift, 0] }) }] }}
       >
         <ScrollView bounces={false} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ maxHeight: dimensions.height * guideMetrics.dockMaxHeightRatio }}>
-          <GuideCard guide={guide} language={language} index={index} closeLabel="later" modal={false} actionsEnabled onIndex={go} onAction={open} onFinish={() => close('completed')} onDismiss={() => close('skipped')}/>
+          <GuideCard guide={guide} language={language} index={index} closeLabel="later" modal={false} actionsEnabled capabilities={capabilities} onIndex={go} onAction={open} onFinish={() => close('completed')} onDismiss={() => close('skipped')}/>
         </ScrollView>
       </Animated.View>
     </View>}

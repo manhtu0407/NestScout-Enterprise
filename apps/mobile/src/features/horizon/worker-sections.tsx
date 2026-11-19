@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 
 import { useAccess } from '@/features/access';
-import { WithGuide, sectionGuide } from '@/features/onboarding';
+import { WithGuide, sectionGuide, unavailableCapabilities } from '@/features/onboarding';
 import { PressScale, readPayoutQrSource } from '@/features/shared';
 
 import { NotificationsScreen } from './notifications-screen';
@@ -70,7 +70,9 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
     </StateShell>;
   }
 
-  const guided = (screen: ReactNode) => <WithGuide guide={sectionGuide('worker', id)} ready={worker.loaded} onOpenSection={target => onNavigate?.(target)}>{screen}</WithGuide>;
+  const payoutEnabled = settlements?.status === 'ready' && settlements.items.some(item => item.payoutEnabled);
+  const guideCapabilities = { ...unavailableCapabilities, payout: payoutEnabled === true };
+  const guided = (screen: ReactNode) => <WithGuide guide={sectionGuide('worker', id)} ready={worker.loaded} capabilities={guideCapabilities} onOpenSection={target => onNavigate?.(target)}>{screen}</WithGuide>;
 
   if (notices) return <NotificationsScreen items={notificationItems} onBack={onBack} onMarkRead={worker.markRead} onOpenTarget={onNavigate} />;
   if (earningsMode !== null) return guided(<WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} earnings={earnings} payout={payout} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />);

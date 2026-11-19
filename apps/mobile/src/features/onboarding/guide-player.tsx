@@ -8,7 +8,7 @@ import { horizonColors } from '@/theme/palette';
 
 import { GuideCard } from './guide-card';
 import { cardWidthFor } from './onboarding-geometry';
-import { guideActionTargets, guideChrome, type GuideActionKind, type GuideDefinition } from './onboarding-guides';
+import { guideActionTargets, guideChrome, unavailableCapabilities, type GuideActionKind, type GuideCapabilities, type GuideDefinition } from './onboarding-guides';
 
 const metrics = horizonLayout.onboarding;
 const guideMetrics = horizonLayout.onboardingGuide;
@@ -18,11 +18,12 @@ type Props = {
   guide: GuideDefinition | null;
   language: Language;
   actionsEnabled: boolean;
+  capabilities?: GuideCapabilities | undefined;
   onClose: () => void;
   onOpenSection: (sectionId: string) => void;
 };
 
-export function GuidePlayer({ guide, language, actionsEnabled, onClose, onOpenSection }: Props) {
+export function GuidePlayer({ guide, language, actionsEnabled, capabilities = unavailableCapabilities, onClose, onOpenSection }: Props) {
   const dimensions = useWindowDimensions();
   const [position, setPosition] = useState({ id: guide?.ref.id ?? '', role: guide?.ref.role ?? 'client', index: 0 });
   const identity = guide === null ? null : `${guide.ref.role}.${guide.ref.id}`;
@@ -40,7 +41,7 @@ export function GuidePlayer({ guide, language, actionsEnabled, onClose, onOpenSe
       <SafeAreaView pointerEvents="box-none" style={styles.safe}>
         {guide !== null && <View style={{ width }}>
           <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={{ maxHeight: dimensions.height * guideMetrics.playerMaxHeightRatio }}>
-            <GuideCard guide={guide} language={language} index={index} closeLabel="close" modal actionsEnabled={actionsEnabled} onIndex={next => setPosition({ id: guide.ref.id, role: guide.ref.role, index: next })} onAction={open} onFinish={onClose} onDismiss={onClose}/>
+            <GuideCard guide={guide} language={language} index={index} closeLabel="close" modal actionsEnabled={actionsEnabled} capabilities={capabilities} onIndex={next => setPosition({ id: guide.ref.id, role: guide.ref.role, index: next })} onAction={open} onFinish={onClose} onDismiss={onClose}/>
           </ScrollView>
         </View>}
       </SafeAreaView>

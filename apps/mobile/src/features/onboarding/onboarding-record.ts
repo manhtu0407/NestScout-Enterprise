@@ -15,8 +15,7 @@ export type GuideRef = Readonly<{
   role: OnboardingRole;
   id: string;
   version: number;
-  inheritsLegacy: boolean;
-  skipsExisting: boolean;
+  gated: boolean;
 }>;
 
 export type OnboardingMarks = Readonly<{ legacy: OnboardingMark | null; guides: Readonly<Record<string, OnboardingMark>> }>;
@@ -25,6 +24,12 @@ export const metadataKey = 'onboarding';
 export const recordVersion = 1;
 export const guidesMetadataKey = 'onboarding_guides';
 export const guidesRecordVersion = 2;
+export const baselineId = 'baseline';
+
+export function baselineKey(role: OnboardingRole): string {
+  return guideKey({ role, id: baselineId, version: 1 });
+}
+
 export const guideCapacity = 64;
 
 const guideKeyPattern = /^(client|worker)\.[a-z][a-z0-9-]{0,39}@[1-9][0-9]{0,3}$/;

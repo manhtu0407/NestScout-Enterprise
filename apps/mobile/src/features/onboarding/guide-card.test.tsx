@@ -1,14 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { GuideCard } from './guide-card';
-import { journeyGuides, type GuideDefinition } from './onboarding-guides';
+import { journeyGuides, unavailableCapabilities, type GuideDefinition } from './onboarding-guides';
 
 type Overrides = Partial<Parameters<typeof GuideCard>[0]>;
 
 async function setup(overrides: Overrides = {}) {
   const handlers = { onIndex: jest.fn(), onAction: jest.fn(), onFinish: jest.fn(), onDismiss: jest.fn() };
   const guide: GuideDefinition = overrides.guide ?? journeyGuides.client;
-  const view = await render(<GuideCard guide={guide} language="vi" index={0} closeLabel="later" modal={false} actionsEnabled {...handlers} {...overrides}/>);
+  const view = await render(<GuideCard guide={guide} language="vi" index={0} closeLabel="later" modal={false} actionsEnabled capabilities={unavailableCapabilities} {...handlers} {...overrides}/>);
   return { view, ...handlers };
 }
 
@@ -79,6 +79,21 @@ describe('guide card', () => {
     await upcoming.view.unmount();
     await setup({ index: indexOf('track') });
     expect(screen.queryByText('Sắp có')).toBeNull();
+  });
+
+  test('shows the available wording and drops the badge once the capability is switched on', async () => {
+    const deposit = journeyGuides.client.steps.find(step => step.id === 'deposit')!;
+    await setup({ index: indexOf('deposit'), capabilities: { ...unavailableCapabilities, deposit: true } });
+    expect(screen.queryByText('Sắp có')).toBeNull();
+    expect(screen.getByText(deposit.readyCopy!.vi.body)).toBeTruthy();
+    expect(screen.queryByText(deposit.copy.vi.body)).toBeNull();
+  });
+
+  test('keeps the upcoming wording while the capability is off', async () => {
+    const deposit = journeyGuides.client.steps.find(step => step.id === 'deposit')!;
+    await setup({ index: indexOf('deposit') });
+    expect(screen.getByText('Sắp có')).toBeTruthy();
+    expect(screen.getByText(deposit.copy.vi.body)).toBeTruthy();
   });
 
   test('renders a note when the step has one', async () => {

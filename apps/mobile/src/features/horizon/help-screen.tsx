@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { GuidePlayer, journeyGuideIds, journeyGuides, type JourneyGuideId, type OnboardingRole } from '@/features/onboarding';
+import { GuidePlayer, journeyGuideIds, journeyGuides, type GuideCapabilities, type JourneyGuideId, type OnboardingRole } from '@/features/onboarding';
 import { Icon, PressScale } from '@/features/shared';
 import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
@@ -17,7 +17,7 @@ const webInputStyle = { outlineStyle: 'solid', outlineWidth: 0 } as const;
 
 type SupportOutcome = 'idle' | 'sending' | 'sent' | 'failed';
 
-export type HelpGuides = { role: OnboardingRole; workerAccess: boolean; onOpenSection: (sectionId: string) => void };
+export type HelpGuides = { role: OnboardingRole; workerAccess: boolean; capabilities?: GuideCapabilities; onOpenSection: (sectionId: string) => void };
 
 type Props = { onBack: () => void; onAskKael?: () => void; onReplayTour?: () => void; onSubmitSupport?: (key: string, subject: string, body: string) => Promise<void>; guides?: HelpGuides };
 
@@ -156,7 +156,7 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
         )}
       </SupportSection>
     </SupportShell>
-    <GuidePlayer guide={playingGuide} language={language} actionsEnabled={actionsEnabled} onClose={() => setPlaying(null)} onOpenSection={target => guides?.onOpenSection(target)} />
+    <GuidePlayer guide={playingGuide} language={language} actionsEnabled={actionsEnabled} capabilities={guides?.capabilities} onClose={() => setPlaying(null)} onOpenSection={target => guides?.onOpenSection(target)} />
     </>
   );
 }

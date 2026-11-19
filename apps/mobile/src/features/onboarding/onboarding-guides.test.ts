@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import {
   contextualGuides,
   guideActionTargets,
@@ -5,6 +8,9 @@ import {
   journeyGuideIds,
   journeyGuides,
   sectionGuide,
+  stepCopy,
+  stepStatus,
+  unavailableCapabilities,
   welcomeGuides,
   type GuideActionKind,
   type GuideDefinition,
@@ -22,17 +28,15 @@ describe('guide catalog identity', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  test('welcome tours are per role and may inherit the pre-role completion record', () => {
-    expect(welcomeGuides.client).toMatchObject({ role: 'client', id: 'welcome', version: 1, inheritsLegacy: true, skipsExisting: true });
-    expect(welcomeGuides.worker).toMatchObject({ role: 'worker', id: 'welcome', version: 1, inheritsLegacy: true, skipsExisting: true });
+  test('welcome tours are per role and gated by the role baseline', () => {
+    expect(welcomeGuides.client).toMatchObject({ role: 'client', id: 'welcome', version: 1, gated: true });
+    expect(welcomeGuides.worker).toMatchObject({ role: 'worker', id: 'welcome', version: 1, gated: true });
   });
 
-  test('contextual and journey guides never inherit the legacy record and never skip on history', () => {
-    for (const guide of everyGuide) {
-      expect(guide.ref.inheritsLegacy).toBe(false);
-      expect(guide.ref.skipsExisting).toBe(false);
-      expect(guide.ref.version).toBeGreaterThanOrEqual(1);
-    }
+  test('every automatic guide is gated and the replay-only journeys are not', () => {
+    for (const guide of Object.values(contextualGuides)) expect(guide.ref.gated).toBe(true);
+    for (const guide of Object.values(journeyGuides)) expect(guide.ref.gated).toBe(false);
+    for (const guide of everyGuide) expect(guide.ref.version).toBeGreaterThanOrEqual(1);
   });
 
   test('the journey list names exactly the three independent guides', () => {
@@ -82,30 +86,92 @@ describe('guide catalog copy', () => {
 });
 
 describe('upcoming versus active functionality', () => {
-  const statusOf = (guide: GuideDefinition, id: string) => guide.steps.find(step => step.id === id)?.status;
+  const find = (guide: GuideDefinition, id: string) => guide.steps.find(step => step.id === id)!;
+  const on = { deposit: true, paymentConfirmation: true, payout: true };
 
-  test('payment-dependent customer steps are marked upcoming', () => {
-    expect(statusOf(journeyGuides.client, 'deposit')).toBe('upcoming');
-    expect(statusOf(journeyGuides.client, 'quotes')).toBe('active');
-    expect(statusOf(journeyGuides.client, 'track')).toBe('active');
-    expect(statusOf(journeyGuides.client, 'accept')).toBe('active');
+  test('with nothing switched on, the payment-dependent steps are upcoming and the rest are active', () => {
+    for (const id of ['deposit']) expect(stepStatus(find(journeyGuides.client, id), unavailableCapabilities)).toBe('upcoming');
+    for (const id of ['hold', 'earnings', 'payout']) expect(stepStatus(find(journeyGuides.worker, id), unavailableCapabilities)).toBe('upcoming');
+    for (const guide of everyGuide) {
+      for (const step of guide.steps.filter(item => item.capability === undefined)) expect(stepStatus(step, unavailableCapabilities)).toBe('active');
+    }
   });
 
-  test('payment-dependent service pro steps are marked upcoming and the job flow stays active', () => {
-    for (const id of ['hold', 'earnings', 'payout']) expect(statusOf(journeyGuides.worker, id)).toBe('upcoming');
-    for (const id of ['profile', 'areas', 'online', 'offers', 'progress', 'submit']) expect(statusOf(journeyGuides.worker, id)).toBe('active');
+  test('the status follows the capability rather than the step', () => {
+    expect(stepStatus(find(journeyGuides.client, 'deposit'), on)).toBe('active');
+    expect(stepStatus(find(journeyGuides.worker, 'payout'), { ...unavailableCapabilities, payout: true })).toBe('active');
+    expect(stepStatus(find(journeyGuides.worker, 'payout'), { ...unavailableCapabilities, deposit: true })).toBe('upcoming');
+    expect(stepStatus(find(journeyGuides.worker, 'earnings'), { ...unavailableCapabilities, paymentConfirmation: true })).toBe('active');
   });
 
-  test('the Kael guide flags what is not available yet and keeps the control steps active', () => {
-    expect(statusOf(journeyGuides.kael, 'limits')).toBe('upcoming');
-    for (const id of ['what', 'consent', 'confirm', 'autonomy', 'memory', 'attention']) expect(statusOf(journeyGuides.kael, id)).toBe('active');
+  test('every gated step carries its own wording for when the capability is on', () => {
+    const gated = everyGuide.flatMap(guide => guide.steps.filter(step => step.capability !== undefined));
+    expect(gated.length).toBeGreaterThanOrEqual(4);
+    for (const step of gated) {
+      expect(step.readyCopy).toBeDefined();
+      for (const language of languages) {
+        expect(stepCopy(step, language, on)).toBe(step.readyCopy![language]);
+        expect(stepCopy(step, language, unavailableCapabilities)).toBe(step.copy[language]);
+        expect(step.readyCopy![language].body).not.toBe(step.copy[language].body);
+      }
+    }
   });
 
-  test('upcoming deposit and payout copy says that nothing is charged or paid yet', () => {
-    const deposit = journeyGuides.client.steps.find(step => step.id === 'deposit');
-    const payout = journeyGuides.worker.steps.find(step => step.id === 'earnings');
-    expect(deposit?.copy.en.body).toMatch(/does not take any payment/i);
-    expect(payout?.copy.en.body).toMatch(/not connected/i);
+  test('the upcoming wording says that nothing is charged or paid yet and the available wording does not', () => {
+    const deposit = find(journeyGuides.client, 'deposit');
+    const earnings = find(journeyGuides.worker, 'earnings');
+    expect(deposit.copy.en.body).toMatch(/does not take any payment/i);
+    expect(earnings.copy.en.body).toMatch(/not connected/i);
+    expect(deposit.readyCopy!.en.body).not.toMatch(/coming soon|does not take/i);
+    expect(earnings.readyCopy!.en.body).not.toMatch(/not connected/i);
+  });
+
+  test('the available wording still makes no payment promise', () => {
+    for (const guide of everyGuide) {
+      for (const step of guide.steps) {
+        if (step.readyCopy === undefined) continue;
+        for (const language of languages) for (const claim of forbiddenClaims) expect(step.readyCopy[language].body).not.toMatch(claim);
+      }
+    }
+  });
+
+  test('the Kael limits step is informational and is never labelled upcoming', () => {
+    expect(find(journeyGuides.kael, 'limits').capability).toBeUndefined();
+    expect(stepStatus(find(journeyGuides.kael, 'limits'), unavailableCapabilities)).toBe('active');
+  });
+
+  test('the Kael guide does not promise that Kael accepts jobs on its own', () => {
+    for (const step of journeyGuides.kael.steps) {
+      for (const language of languages) {
+        const text = `${step.copy[language].title} ${step.copy[language].body} ${step.copy[language].note ?? ''}`;
+        expect(text).not.toMatch(/tự nhận việc|accepts jobs for you|automatically accepts|will accept jobs/i);
+      }
+    }
+  });
+});
+
+describe('capability defaults match the gates the app really has', () => {
+  const features = path.resolve(__dirname, '..');
+  const source = (file: string) => readFileSync(path.join(features, file), 'utf8');
+
+  test('every capability is off by default', () => {
+    expect(Object.values(unavailableCapabilities).every(value => value === false)).toBe(true);
+    expect(Object.keys(unavailableCapabilities).sort()).toEqual(['deposit', 'paymentConfirmation', 'payout']);
+  });
+
+  test('deposit stays upcoming while both deposit screens still render the coming-soon notice', () => {
+    expect(source('horizon/requests-screen.tsx')).toContain('<DepositComingSoon audience="customer"');
+    expect(source('horizon/worker-jobs-screen.tsx')).toContain('<DepositComingSoon audience="worker"');
+  });
+
+  test('payment confirmation stays upcoming while the earnings screen reports it as not connected', () => {
+    expect(source('horizon/worker-earnings-screen.tsx')).toMatch(/title: 'Xác nhận thanh toán'.*state: 'Chưa kết nối', done: false/);
+  });
+
+  test('payout follows the per-account payoutEnabled gate that the earnings screen itself uses', () => {
+    expect(source('horizon/worker-earnings-screen.tsx')).toContain('item.payoutEnabled');
+    expect(source('horizon/worker-sections.tsx')).toContain('item.payoutEnabled');
+    expect(source('horizon/worker-sections.tsx')).toContain('unavailableCapabilities');
   });
 });
 

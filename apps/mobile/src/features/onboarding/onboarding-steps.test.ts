@@ -11,6 +11,13 @@ function context(overrides: Partial<OnboardingContext> = {}): OnboardingContext 
 const roles: readonly OnboardingRole[] = ['client', 'worker'];
 const languages: readonly Language[] = ['vi', 'en'];
 
+describe('onboarding steps copy', () => {
+  test.each(roles.flatMap(role => languages.map(language => [role, language] as const)))('the %s %s tour never promises that Kael accepts jobs, pays or guarantees an outcome', (role, language) => {
+    const text = onboardingSteps(role, context({ language, consentNeeded: true, profileIncomplete: true })).map(step => `${step.title} ${step.body} ${step.note ?? ''}`).join(' ');
+    expect(text).not.toMatch(/tự nhận|nhận việc phù hợp|accept jobs that fit|accepts jobs for you|automatically accept|đảm bảo|guarantee/i);
+  });
+});
+
 describe('onboarding steps', () => {
   test.each(roles)('the %s tour walks welcome, composer, autonomy, then the sidebar', role => {
     const steps = onboardingSteps(role, context());

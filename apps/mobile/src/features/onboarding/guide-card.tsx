@@ -5,7 +5,7 @@ import type { Language } from '@/lib/preferences';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { guideChrome, type GuideActionKind, type GuideDefinition } from './onboarding-guides';
+import { guideChrome, stepCopy, stepStatus, type GuideActionKind, type GuideCapabilities, type GuideDefinition } from './onboarding-guides';
 
 const metrics = horizonLayout.onboarding;
 const guideMetrics = horizonLayout.onboardingGuide;
@@ -19,21 +19,22 @@ type Props = {
   closeLabel: 'later' | 'close';
   modal: boolean;
   actionsEnabled: boolean;
+  capabilities: GuideCapabilities;
   onIndex: (index: number) => void;
   onAction: (kind: GuideActionKind) => void;
   onFinish: () => void;
   onDismiss: () => void;
 };
 
-export function GuideCard({ guide, language, index, closeLabel, modal, actionsEnabled, onIndex, onAction, onFinish, onDismiss }: Props) {
+export function GuideCard({ guide, language, index, closeLabel, modal, actionsEnabled, capabilities, onIndex, onAction, onFinish, onDismiss }: Props) {
   const chrome = guideChrome(language);
   const total = guide.steps.length;
   const current = guide.steps[Math.max(0, Math.min(index, total - 1))];
   if (current === undefined) return null;
   const position = guide.steps.indexOf(current);
-  const copy = current.copy[language];
+  const copy = stepCopy(current, language, capabilities);
   const action = actionsEnabled ? current.action : undefined;
-  const upcoming = current.status === 'upcoming';
+  const upcoming = stepStatus(current, capabilities) === 'upcoming';
   const last = position === total - 1;
   const title = guide.title[language];
   const dismissLabel = closeLabel === 'later' ? chrome.later : chrome.close;

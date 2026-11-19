@@ -1,5 +1,5 @@
 import type { OnboardingLocalStore } from './onboarding-local-store';
-import { guideKey, type GuideRef, type OnboardingMark, type OnboardingOutcome } from './onboarding-record';
+import { baselineKey, guideKey, type GuideRef, type OnboardingMark, type OnboardingMarks, type OnboardingOutcome, type OnboardingRole } from './onboarding-record';
 import type { OnboardingRemote } from './onboarding-remote';
 
 export type OnboardingDecision = Readonly<{ show: false } | { show: true; step: number }>;
@@ -17,6 +17,8 @@ export class OnboardingPersistError extends Error {
   }
 }
 
+type RoleStatus = 'new' | 'existing' | 'unknown';
+
 const hidden: OnboardingDecision = { show: false };
 
 export function createOnboardingService(local: OnboardingLocalStore, remote: OnboardingRemote, now: () => Date = () => new Date()): OnboardingService {
@@ -31,10 +33,36 @@ export function createOnboardingService(local: OnboardingLocalStore, remote: Onb
     }
   }
 
-  async function inheritedFromLegacy(userId: string, guide: GuideRef): Promise<boolean> {
-    if (!guide.inheritsLegacy) return false;
-    const legacy = await local.readLegacy(userId);
-    return legacy?.state === 'done' || legacy?.state === 'existing';
+  async function settle(userId: string, role: OnboardingRole, status: 'new' | 'existing'): Promise<void> {
+    const key = baselineKey(role);
+    const at = now().toISOString();
+    await local.write(userId, key, status === 'new' ? { state: 'done', outcome: 'completed', at } : { state: 'existing' }).catch(() => undefined);
+    await remote.writeMark(userId, key, { outcome: status === 'new' ? 'completed' : 'skipped', at }).catch(() => undefined);
+  }
+
+  async function roleStatus(userId: string, role: OnboardingRole, marks: OnboardingMarks, signal: AbortSignal): Promise<RoleStatus> {
+    const key = baselineKey(role);
+    const entry = await local.read(userId, key);
+    if (entry?.state === 'existing') return 'existing';
+    if (entry?.state === 'done') return 'new';
+    const remoteBaseline = marks.guides[key];
+    if (remoteBaseline !== undefined) {
+      const status = remoteBaseline.outcome === 'completed' ? 'new' : 'existing';
+      await local.write(userId, key, status === 'new' ? { state: 'done', outcome: 'completed', at: remoteBaseline.at } : { state: 'existing' }).catch(() => undefined);
+      return status;
+    }
+    if (role === 'client') {
+      const legacy = await local.readLegacy(userId);
+      if (legacy?.state === 'done' || legacy?.state === 'existing' || marks.legacy !== null) {
+        await settle(userId, role, 'existing');
+        return 'existing';
+      }
+    }
+    const used = await remote.hasHistory(userId, role, signal);
+    if (signal.aborted) return 'unknown';
+    const status = used ? 'existing' : 'new';
+    await settle(userId, role, status);
+    return status;
   }
 
   return {
@@ -47,22 +75,19 @@ export function createOnboardingService(local: OnboardingLocalStore, remote: Onb
         return hidden;
       }
       if (entry?.state === 'existing') return hidden;
-      if (await inheritedFromLegacy(userId, guide)) return hidden;
 
       const marks = await remote.freshMarks(userId);
       if (signal.aborted) return hidden;
-      const mark = marks.guides[key] ?? (guide.inheritsLegacy ? marks.legacy : null);
-      if (mark !== null && mark !== undefined) {
+      if (guide.gated && await roleStatus(userId, guide.role, marks, signal) !== 'new') return hidden;
+      if (signal.aborted) return hidden;
+
+      const mark = marks.guides[key];
+      if (mark !== undefined) {
         await local.write(userId, key, { state: 'done', outcome: mark.outcome, at: mark.at }).catch(() => undefined);
         return hidden;
       }
       if (entry?.state === 'progress') return { show: true, step: entry.step };
-
-      if (guide.skipsExisting && await remote.hasHistory(userId, guide.role, signal)) {
-        await local.write(userId, key, { state: 'existing' }).catch(() => undefined);
-        return hidden;
-      }
-      return signal.aborted || concluded.has(scopeOf(userId, key)) ? hidden : { show: true, step: 0 };
+      return concluded.has(scopeOf(userId, key)) ? hidden : { show: true, step: 0 };
     },
 
     progress(userId, guide, step) {
