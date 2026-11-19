@@ -29,6 +29,7 @@ export function GuidePlayer({ guide, language, actionsEnabled, capabilities = de
   const identity = guide === null ? null : `${guide.ref.role}.${guide.ref.id}`;
   const current = `${position.role}.${position.id}`;
   if (identity !== null && identity !== current) setPosition({ id: guide?.ref.id ?? '', role: guide?.ref.role ?? 'client', index: 0 });
+  if (identity === null && position.index !== 0) setPosition({ ...position, index: 0 });
   const index = identity === current ? position.index : 0;
   const width = cardWidthFor({ width: dimensions.width, height: dimensions.height }, metrics.cardMaxWidth, metrics.gutter);
   const open = (kind: GuideActionKind) => {

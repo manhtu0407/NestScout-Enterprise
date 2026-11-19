@@ -76,4 +76,12 @@ describe('guide player', () => {
     await advance(journeyGuides.client.steps.length - 1);
     expect(onOpenSection).not.toHaveBeenCalled();
   });
+
+  test('replaying a finished guide starts again from its first step', async () => {
+    const { view, onClose, onOpenSection } = await setup();
+    await advance(journeyGuides.client.steps.length - 1);
+    await view.rerender(<GuidePlayer guide={null} language="vi" actionsEnabled onClose={onClose} onOpenSection={onOpenSection}/>);
+    await view.rerender(<GuidePlayer guide={journeyGuides.client} language="vi" actionsEnabled onClose={onClose} onOpenSection={onOpenSection}/>);
+    expect(screen.getByText(journeyGuides.client.steps[0]!.copy.vi.title)).toBeTruthy();
+  });
 });

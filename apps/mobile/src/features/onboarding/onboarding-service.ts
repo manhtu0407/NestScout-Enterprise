@@ -43,8 +43,14 @@ export function createOnboardingService(local: OnboardingLocalStore, remote: Onb
   async function roleStatus(userId: string, role: OnboardingRole, marks: OnboardingMarks, signal: AbortSignal): Promise<RoleStatus> {
     const key = baselineKey(role);
     const entry = await local.read(userId, key);
-    if (entry?.state === 'existing') return 'existing';
-    if (entry?.state === 'done') return 'new';
+    if (entry?.state === 'existing') {
+      void syncRemote(userId, key, { outcome: 'skipped', at: now().toISOString() });
+      return 'existing';
+    }
+    if (entry?.state === 'done') {
+      void syncRemote(userId, key, { outcome: 'completed', at: entry.at });
+      return 'new';
+    }
     const remoteBaseline = marks.guides[key];
     if (remoteBaseline !== undefined) {
       const status = remoteBaseline.outcome === 'completed' ? 'new' : 'existing';

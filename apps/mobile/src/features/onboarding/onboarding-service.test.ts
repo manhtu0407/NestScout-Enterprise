@@ -374,3 +374,30 @@ describe('onboarding service writes', () => {
     expect(clientBaseline).not.toBe(workerBaseline);
   });
 });
+
+describe('onboarding service baseline synchronisation', () => {
+  test('a baseline stored only on this device is sent again on the next evaluation', async () => {
+    const { local, remote, service } = setup();
+    await local.write('u1', clientBaseline, { state: 'done', outcome: 'completed', at: stamp.toISOString() });
+    await service.evaluate('u1', clientWelcome, live);
+    await settle();
+    expect(remote.writeMark).toHaveBeenCalledWith('u1', clientBaseline, { outcome: 'completed', at: stamp.toISOString() });
+  });
+
+  test('an existing-account baseline is also sent again', async () => {
+    const { local, remote, service } = setup();
+    await local.write('u1', clientBaseline, { state: 'existing' });
+    await service.evaluate('u1', clientQuotes, live);
+    await settle();
+    expect(remote.writeMark).toHaveBeenCalledWith('u1', clientBaseline, { outcome: 'skipped', at: stamp.toISOString() });
+  });
+
+  test('a baseline already stored remotely is not written again', async () => {
+    const guides = { [clientBaseline]: mark };
+    const { local, remote, service } = setup({ cached: { legacy: null, guides } });
+    await local.write('u1', clientBaseline, { state: 'done', outcome: 'completed', at: mark.at });
+    await service.evaluate('u1', clientWelcome, live);
+    await settle();
+    expect(remote.writeMark).not.toHaveBeenCalled();
+  });
+});
