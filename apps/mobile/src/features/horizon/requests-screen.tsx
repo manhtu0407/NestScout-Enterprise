@@ -7,6 +7,7 @@ import { Chip, type DispatchServiceId, type EscalationResolution, type Escalatio
 import { BookingPanel, type DepositActions } from './booking-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
 import type { BookingView, SettlementView } from './booking-views';
+import { GuideTarget, useOnboardingTarget } from '@/features/onboarding';
 import { ScreenHeader } from './support-shell';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
 import { formatVisit, PreferredVisitPicker } from './preferred-visit-picker';
@@ -285,6 +286,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
   const tabWidth = trackWidth / tabs.length;
   const current = tabs[index] ?? tabs[0];
   const visible = requests.filter(request => request.stage === current?.stage);
+  const tabsTarget = useOnboardingTarget('requests-tabs');
   const handleLayout = (event: LayoutChangeEvent) =>
     setTrackWidth(event.nativeEvent.layout.width - metrics.tabsPadding * 2);
 
@@ -292,7 +294,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
     <View style={styles.root}>
       <ScreenHeader title="Yêu cầu của tôi" onBack={onBack} />
       <View style={styles.headerGap} />
-      <View accessibilityRole="tablist" onLayout={handleLayout} style={styles.tabs}>
+      <View {...tabsTarget} accessibilityRole="tablist" onLayout={handleLayout} style={styles.tabs}>
         {trackWidth > 0 && (
           <Animated.View
             pointerEvents="none"
@@ -330,9 +332,9 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
       </View>
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
         {visible.length > 0 ? (
-          visible.map(request => (
+          visible.map((request, position) => (
+            <GuideTarget key={request.id} id="requests-first" active={position === 0}>
             <RequestCard
-              key={request.id}
               request={request}
               expanded={expandedIds.includes(request.id)}
               onToggle={() => setExpandedIds(current => (current.includes(request.id) ? current.filter(id => id !== request.id) : [...current, request.id]))}
@@ -350,6 +352,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
               jobChanges={jobChanges}
               deposit={deposit}
             />
+            </GuideTarget>
           ))
         ) : (
           <View accessibilityLiveRegion="polite" style={styles.empty}>

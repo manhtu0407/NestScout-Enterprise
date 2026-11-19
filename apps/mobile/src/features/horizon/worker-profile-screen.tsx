@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { useOnboardingTarget } from '@/features/onboarding';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 
@@ -45,6 +46,7 @@ type Run = (command: WorkerProfileCommand) => Promise<boolean>;
 type Coverage = { radiusKm: number; serviceIds: readonly string[] };
 
 export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform, onBack, sample = false }: Props) {
+  const tabsTarget = useOnboardingTarget('profile-tabs');
   const [tab, setTab] = useState(initialTab);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +94,7 @@ export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform
       <View style={styles.header}>
         <ScreenHeader title="Hồ sơ nghề" onBack={onBack} />
       </View>
-      <View style={styles.tabs}>
+      <View {...tabsTarget} style={styles.tabs}>
         <SlidingChips items={workerProfileTabs.map(item => ({ key: item.tab, label: item.label }))} selectedKey={tab} onSelect={key => { const next = workerProfileTabs.find(item => item.tab === key); if (next) select(next.tab); }} />
       </View>
       <ScrollView ref={scroller} style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">

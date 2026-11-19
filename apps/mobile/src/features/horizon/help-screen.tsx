@@ -2,7 +2,9 @@ import { randomUUID } from 'expo-crypto';
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { GuidePlayer, journeyGuideIds, journeyGuides, type GuideCapabilities, type JourneyGuideId, type OnboardingRole } from '@/features/onboarding';
 import { Icon, PressScale } from '@/features/shared';
+import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -15,9 +17,20 @@ const webInputStyle = { outlineStyle: 'solid', outlineWidth: 0 } as const;
 
 type SupportOutcome = 'idle' | 'sending' | 'sent' | 'failed';
 
-type Props = { onBack: () => void; onAskKael?: () => void; onReplayTour?: () => void; onSubmitSupport?: (key: string, subject: string, body: string) => Promise<void> };
+export type HelpGuides = { role: OnboardingRole; workerAccess: boolean; capabilities?: GuideCapabilities; onOpenSection: (sectionId: string) => void };
 
-export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport }: Props) {
+type Props = { onBack: () => void; onAskKael?: () => void; onReplayTour?: () => void; onSubmitSupport?: (key: string, subject: string, body: string) => Promise<void>; guides?: HelpGuides };
+
+const guideStrings = {
+  vi: { section: 'Hướng dẫn chi tiết', needsAccess: 'Cần quyền Thợ để dùng' },
+  en: { section: 'Detailed guides', needsAccess: 'Needs service pro access to use' },
+} as const;
+
+export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, guides }: Props) {
+  const { language } = usePreferences();
+  const [playing, setPlaying] = useState<JourneyGuideId | null>(null);
+  const playingGuide = playing === null ? null : journeyGuides[playing];
+  const actionsEnabled = guides !== undefined && playing !== null && (playing === 'kael' || playing === guides.role);
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [subject, setSubject] = useState('');
@@ -47,6 +60,7 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport }:
   const needle = query.trim().toLocaleLowerCase('vi');
   const topics = needle ? helpTopics.filter(topic => `${topic.question} ${topic.answer}`.toLocaleLowerCase('vi').includes(needle)) : helpTopics;
   return (
+    <>
     <SupportShell title="Trợ giúp" onBack={onBack}>
       <View style={styles.search}>
         <Icon name="search" size={metrics.searchIconSize} color={colors.searchIcon} />
@@ -86,6 +100,18 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport }:
           })}
         </View>
       </SupportSection>
+      {guides ? (
+        <SupportSection title={guideStrings[language].section}>
+          <SupportCard>
+            {journeyGuideIds.map(id => {
+              const guide = journeyGuides[id];
+              const locked = id === 'worker' && !guides.workerAccess;
+              const detail = locked ? `${guide.summary[language]} · ${guideStrings[language].needsAccess}` : guide.summary[language];
+              return <SupportRow key={id} icon={id === 'kael' ? 'chat' : id === 'worker' ? 'briefcase' : 'requests'} title={guide.title[language]} detail={detail} onPress={() => setPlaying(id)} />;
+            })}
+          </SupportCard>
+        </SupportSection>
+      ) : null}
       {onReplayTour ? (
         <SupportSection title="Làm quen">
           <SupportCard>
@@ -130,6 +156,8 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport }:
         )}
       </SupportSection>
     </SupportShell>
+    <GuidePlayer guide={playingGuide} language={language} actionsEnabled={actionsEnabled} capabilities={guides?.capabilities} onClose={() => setPlaying(null)} onOpenSection={target => guides?.onOpenSection(target)} />
+    </>
   );
 }
 

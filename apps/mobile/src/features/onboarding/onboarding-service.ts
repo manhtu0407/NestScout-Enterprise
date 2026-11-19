@@ -1,13 +1,13 @@
 import type { OnboardingLocalStore } from './onboarding-local-store';
-import type { OnboardingMark, OnboardingOutcome } from './onboarding-record';
+import { baselineKey, guideKey, type GuideRef, type OnboardingMark, type OnboardingMarks, type OnboardingOutcome, type OnboardingRole } from './onboarding-record';
 import type { OnboardingRemote } from './onboarding-remote';
 
 export type OnboardingDecision = Readonly<{ show: false } | { show: true; step: number }>;
 
 export type OnboardingService = {
-  evaluate(userId: string, signal: AbortSignal): Promise<OnboardingDecision>;
-  progress(userId: string, step: number): Promise<void>;
-  conclude(userId: string, outcome: OnboardingOutcome): Promise<void>;
+  evaluate(userId: string, guide: GuideRef, signal: AbortSignal): Promise<OnboardingDecision>;
+  progress(userId: string, guide: GuideRef, step: number): Promise<void>;
+  conclude(userId: string, guide: GuideRef, outcome: OnboardingOutcome): Promise<void>;
 };
 
 export class OnboardingPersistError extends Error {
@@ -17,54 +17,96 @@ export class OnboardingPersistError extends Error {
   }
 }
 
+type RoleStatus = 'new' | 'existing' | 'unknown';
+
 const hidden: OnboardingDecision = { show: false };
 
 export function createOnboardingService(local: OnboardingLocalStore, remote: OnboardingRemote, now: () => Date = () => new Date()): OnboardingService {
   const concluded = new Set<string>();
+  const scopeOf = (userId: string, key: string) => `${userId}|${key}`;
 
-  async function syncRemote(userId: string, mark: OnboardingMark): Promise<void> {
+  async function syncRemote(userId: string, key: string, mark: OnboardingMark): Promise<void> {
     try {
-      if ((await remote.cachedMark(userId)) === null) await remote.writeMark(userId, mark);
+      if ((await remote.cachedMarks(userId)).guides[key] === undefined) await remote.writeMark(userId, key, mark);
     } catch {
       return;
     }
   }
 
+  async function settle(userId: string, role: OnboardingRole, status: 'new' | 'existing'): Promise<void> {
+    const key = baselineKey(role);
+    const at = now().toISOString();
+    await local.write(userId, key, status === 'new' ? { state: 'done', outcome: 'completed', at } : { state: 'existing' }).catch(() => undefined);
+    await remote.writeMark(userId, key, { outcome: status === 'new' ? 'completed' : 'skipped', at }).catch(() => undefined);
+  }
+
+  async function roleStatus(userId: string, role: OnboardingRole, marks: OnboardingMarks, signal: AbortSignal): Promise<RoleStatus> {
+    const key = baselineKey(role);
+    const entry = await local.read(userId, key);
+    if (entry?.state === 'existing') {
+      void syncRemote(userId, key, { outcome: 'skipped', at: now().toISOString() });
+      return 'existing';
+    }
+    if (entry?.state === 'done') {
+      void syncRemote(userId, key, { outcome: 'completed', at: entry.at });
+      return 'new';
+    }
+    const remoteBaseline = marks.guides[key];
+    if (remoteBaseline !== undefined) {
+      const status = remoteBaseline.outcome === 'completed' ? 'new' : 'existing';
+      await local.write(userId, key, status === 'new' ? { state: 'done', outcome: 'completed', at: remoteBaseline.at } : { state: 'existing' }).catch(() => undefined);
+      return status;
+    }
+    if (role === 'client') {
+      const legacy = await local.readLegacy(userId);
+      if (legacy?.state === 'done' || legacy?.state === 'existing' || marks.legacy !== null) {
+        await settle(userId, role, 'existing');
+        return 'existing';
+      }
+    }
+    const used = await remote.hasHistory(userId, role, signal);
+    if (signal.aborted) return 'unknown';
+    const status = used ? 'existing' : 'new';
+    await settle(userId, role, status);
+    return status;
+  }
+
   return {
-    async evaluate(userId, signal) {
-      if (concluded.has(userId)) return hidden;
-      const entry = await local.read(userId);
+    async evaluate(userId, guide, signal) {
+      const key = guideKey(guide);
+      if (concluded.has(scopeOf(userId, key))) return hidden;
+      const entry = await local.read(userId, key);
       if (entry?.state === 'done') {
-        void syncRemote(userId, { outcome: entry.outcome, at: entry.at });
+        void syncRemote(userId, key, { outcome: entry.outcome, at: entry.at });
         return hidden;
       }
       if (entry?.state === 'existing') return hidden;
 
-      const mark = await remote.freshMark(userId);
+      const marks = await remote.freshMarks(userId);
       if (signal.aborted) return hidden;
-      if (mark !== null) {
-        await local.write(userId, { state: 'done', outcome: mark.outcome, at: mark.at }).catch(() => undefined);
+      if (guide.gated && await roleStatus(userId, guide.role, marks, signal) !== 'new') return hidden;
+      if (signal.aborted) return hidden;
+
+      const mark = marks.guides[key];
+      if (mark !== undefined) {
+        await local.write(userId, key, { state: 'done', outcome: mark.outcome, at: mark.at }).catch(() => undefined);
         return hidden;
       }
       if (entry?.state === 'progress') return { show: true, step: entry.step };
-
-      if (await remote.hasHistory(userId, signal)) {
-        await local.write(userId, { state: 'existing' }).catch(() => undefined);
-        return hidden;
-      }
-      return signal.aborted || concluded.has(userId) ? hidden : { show: true, step: 0 };
+      return concluded.has(scopeOf(userId, key)) ? hidden : { show: true, step: 0 };
     },
 
-    progress(userId, step) {
-      return local.write(userId, { state: 'progress', step });
+    progress(userId, guide, step) {
+      return local.write(userId, guideKey(guide), { state: 'progress', step });
     },
 
-    async conclude(userId, outcome) {
-      concluded.add(userId);
+    async conclude(userId, guide, outcome) {
+      const key = guideKey(guide);
+      concluded.add(scopeOf(userId, key));
       const mark: OnboardingMark = { outcome, at: now().toISOString() };
       const stored = await Promise.allSettled([
-        local.write(userId, { state: 'done', outcome: mark.outcome, at: mark.at }),
-        remote.writeMark(userId, mark),
+        local.write(userId, key, { state: 'done', outcome: mark.outcome, at: mark.at }),
+        remote.writeMark(userId, key, mark),
       ]);
       if (stored.every(result => result.status === 'rejected')) throw new OnboardingPersistError();
     },

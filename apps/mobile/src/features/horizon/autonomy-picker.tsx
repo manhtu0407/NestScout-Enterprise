@@ -18,7 +18,7 @@ const customerOptions: readonly Option[] = [
 
 const workerOptions: readonly Option[] = [
   { id: 'ask', title: 'Hỏi từng bước', detail: 'Kael sẽ hỏi bạn từng bước. Bạn tự quyết định có nhận từng việc hay không.', icon: 'help' },
-  { id: 'auto', title: 'Tự động', detail: 'Kael tự nhận việc phù hợp với hồ sơ của bạn và báo qua thông báo.', icon: 'bolt' },
+  { id: 'auto', title: 'Tự động', detail: 'Kael có thể tự xử lý lời mời phù hợp với hồ sơ của bạn khi hệ thống cho phép, và báo qua thông báo. Việc nhận có được áp dụng hay không còn tùy trạng thái hiện tại.', icon: 'bolt' },
 ];
 
 type Props = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; disabled?: boolean; failed?: boolean };

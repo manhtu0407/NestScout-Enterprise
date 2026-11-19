@@ -1,4 +1,61 @@
-import { cardWidthFor, clampStep, placeCard, spotlightBox } from './onboarding-geometry';
+import { cardWidthFor, chooseDock, clampStep, classifyTarget, noTarget, placeCard, sameView, spotlightBox } from './onboarding-geometry';
+
+describe('guide target classification', () => {
+  const area = { width: 400, height: 800 };
+  const classify = (rect: Parameters<typeof classifyTarget>[0]) => classifyTarget(rect, area, 4, 24, 0.5);
+
+  test('a control that is not registered is missing', () => {
+    expect(classify(null)).toEqual({ status: 'missing' });
+  });
+
+  test('a control fully on screen is highlighted with the padding', () => {
+    expect(classify({ x: 20, y: 100, width: 300, height: 80 })).toEqual({ status: 'visible', box: { x: 16, y: 96, width: 308, height: 88, radius: 24 } });
+  });
+
+  test('a control mostly on screen is highlighted only where it is visible', () => {
+    expect(classify({ x: 20, y: 740, width: 300, height: 100 })).toMatchObject({ status: 'visible', box: { y: 736, height: 64 } });
+  });
+
+  test('a control that is mostly or wholly outside the screen is off screen', () => {
+    expect(classify({ x: 20, y: 770, width: 300, height: 100 })).toEqual({ status: 'offscreen' });
+    expect(classify({ x: 20, y: 2000, width: 300, height: 80 })).toEqual({ status: 'offscreen' });
+    expect(classify({ x: -500, y: 100, width: 300, height: 80 })).toEqual({ status: 'offscreen' });
+  });
+
+  test('two views are the same only when status and box agree', () => {
+    const view = classify({ x: 20, y: 100, width: 300, height: 80 });
+    expect(sameView(view, classify({ x: 20, y: 100, width: 300, height: 80 }))).toBe(true);
+    expect(sameView(view, classify({ x: 20, y: 101, width: 300, height: 80 }))).toBe(false);
+    expect(sameView(noTarget, { status: 'missing' })).toBe(false);
+    expect(sameView({ status: 'missing' }, { status: 'missing' })).toBe(true);
+  });
+});
+
+describe('guide card dock', () => {
+  const area = { width: 400, height: 800 };
+  const box = (y: number, height: number) => ({ x: 0, y, width: 100, height, radius: 8 });
+
+  test('stays at the bottom without a target or before the card is measured', () => {
+    expect(chooseDock(null, area, 300, 12, 56)).toBe('bottom');
+    expect(chooseDock(box(700, 50), area, 0, 12, 56)).toBe('bottom');
+  });
+
+  test('stays at the bottom when the target is above the card', () => {
+    expect(chooseDock(box(100, 80), area, 300, 12, 56)).toBe('bottom');
+  });
+
+  test('moves to the top when the target sits where the bottom card would be', () => {
+    expect(chooseDock(box(600, 100), area, 300, 12, 56)).toBe('top');
+  });
+
+  test('never docks at the top when the header position is unknown', () => {
+    expect(chooseDock(box(600, 100), area, 300, 12, null)).toBe('covered');
+  });
+
+  test('reports the card as covering the target when neither side is clear', () => {
+    expect(chooseDock(box(100, 600), area, 300, 12, 56)).toBe('covered');
+  });
+});
 
 const screen = { width: 400, height: 800 };
 

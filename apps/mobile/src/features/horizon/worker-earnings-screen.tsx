@@ -1,5 +1,6 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useOnboardingTarget } from '@/features/onboarding';
 import type { StorageSource } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -46,6 +47,7 @@ export function WorkerEarningsScreen({ initialMode, earnings, payout, settlement
   const entries = earnings.entries.month;
   const approved = settlements?.status === 'ready' && settlements.items.some(item => item.payoutEnabled);
   const payoutMode = initialMode === 'payout';
+  const summaryTarget = useOnboardingTarget('earnings-summary');
 
   return (
     <View style={styles.root}>
@@ -55,7 +57,7 @@ export function WorkerEarningsScreen({ initialMode, earnings, payout, settlement
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {payoutMode ? (
           <>
-            <View style={styles.balance}>
+            <View {...summaryTarget} style={styles.balance}>
               <Text style={styles.balanceLabel}>Số dư có thể rút</Text>
               <Text accessibilityLabel={`Số dư có thể rút ${formatMoney(0, 'VND')}`} style={styles.balanceAmount}>{formatMoney(0, 'VND')}</Text>
               <Text style={styles.balanceMeta}>Việc được khách nghiệm thu chưa tạo ra số dư. Số dư chỉ có khi thanh toán được xác nhận.</Text>
@@ -75,7 +77,7 @@ export function WorkerEarningsScreen({ initialMode, earnings, payout, settlement
           </>
         ) : (
           <>
-            <EarningsChartCard earnings={earnings} />
+            <View {...summaryTarget}><EarningsChartCard earnings={earnings} /></View>
             <EarningsContributionsCard earnings={earnings} />
             {entries.length > 0 ? (
               <SupportSection title="Việc khách đã nghiệm thu trong tháng">

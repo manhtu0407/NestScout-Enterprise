@@ -8,7 +8,7 @@ import { EntryRedirect, useAccess } from '@/features/access';
 import { Sidebar } from './sidebar';
 import { createDraftSync } from './composer-draft-sync';
 import { Icon, loadPendingRequest } from '@/features/shared';
-import { OnboardingTargetsProvider, OnboardingTour, takeOnboardingReplay, useOnboarding } from '@/features/onboarding';
+import { OnboardingTargetsProvider, OnboardingTour, takeOnboardingReplay, useOnboarding, welcomeGuides } from '@/features/onboarding';
 import { createCitationResolver } from './citation-resolver';
 import { useKaelAutonomy } from './kael-autonomy';
 import { KaelHomeScreen } from './kael-home-screen';
@@ -94,7 +94,7 @@ export function HorizonEntry() {
   const aiConsent = useAiConsent(kaelUserId);
   const { language } = usePreferences();
   const consentStrings = settingsStrings(language);
-  const onboarding = useOnboarding(kaelUserId);
+  const onboarding = useOnboarding(kaelUserId, welcomeGuides[kaelMode]);
   const scope = kaelUserId === null ? null : `${kaelUserId}:${kaelMode}`;
   const [previousScope, setPreviousScope] = useState(scope);
   if (previousScope !== scope) {
@@ -176,6 +176,7 @@ export function HorizonEntry() {
   useEffect(() => { replayOnboardingRef.current = onboarding.requestReplay; });
   const openSettings = useCallback(() => router.push({ pathname: '/section', params: { id: 'settings' } }), [router]);
   const openWorkerProfile = useCallback(() => router.push({ pathname: '/section', params: { id: 'worker-profile' } }), [router]);
+  const openHelp = useCallback(() => router.push({ pathname: '/section', params: { id: 'help' } }), [router]);
   const profileIncomplete = workerProfile === null || (workerProfile !== undefined && workerProfile !== 'loading' && workerProfile.missing.length > 0);
   const tourHidden = drawerOpen || memoryScope !== null || aiConsent.status === 'loading' || workerProfile === 'loading';
   const newConversationRef = useRef<() => void>(() => undefined);
@@ -421,7 +422,7 @@ export function HorizonEntry() {
       } else access.switchMode(mode);
     }} onModeCancel={access.cancelModeRequest} onDismissModeNotice={access.dismissNotice}/>
     <NotificationBanner notice={bannerNotice} onOpen={openBanner} onDismiss={dismissBanner} onHold={holdBanner}/>
-    <OnboardingTour controller={onboarding} role={kaelMode} language={language} consentNeeded={aiConsent.status === 'ready' && !aiConsent.granted} profileIncomplete={profileIncomplete} hidden={tourHidden} onOpenMenu={openMenu} onOpenPrivacy={openSettings} onOpenProfile={openWorkerProfile}/>
+    <OnboardingTour controller={onboarding} role={kaelMode} language={language} consentNeeded={aiConsent.status === 'ready' && !aiConsent.granted} profileIncomplete={profileIncomplete} hidden={tourHidden} onOpenMenu={openMenu} onOpenPrivacy={openSettings} onOpenProfile={openWorkerProfile} onOpenHelp={openHelp}/>
   </OnboardingTargetsProvider>;
 }
 

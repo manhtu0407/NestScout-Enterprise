@@ -1,4 +1,5 @@
 import { randomUUID } from 'expo-crypto';
+import { GuideTarget } from '@/features/onboarding';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -155,9 +156,9 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, onBa
           </View>
         ) : null}
         {visible.length > 0 ? (
-          visible.map(job => (
+          visible.map((job, position) => (
+            <GuideTarget key={job.id} id="jobs-first" active={position === 0}>
             <JobCard
-              key={job.id}
               job={job}
               actions={actionsFor(job)}
               form={form !== null && form.jobId === job.id ? form : null}
@@ -168,6 +169,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, onBa
               onInvalid={setError}
               jobChanges={jobChanges}
             />
+            </GuideTarget>
           ))
         ) : (
           <View accessibilityLiveRegion="polite" style={styles.empty}>
