@@ -8,7 +8,7 @@ import { horizonColors } from '@/theme/palette';
 
 import { GuideCard } from './guide-card';
 import { cardWidthFor } from './onboarding-geometry';
-import { guideActionTargets, guideChrome, unavailableCapabilities, type GuideActionKind, type GuideCapabilities, type GuideDefinition } from './onboarding-guides';
+import { guideActionTargets, guideChrome, defaultCapabilities, type GuideActionKind, type GuideCapabilities, type GuideDefinition } from './onboarding-guides';
 
 const metrics = horizonLayout.onboarding;
 const guideMetrics = horizonLayout.onboardingGuide;
@@ -23,7 +23,7 @@ type Props = {
   onOpenSection: (sectionId: string) => void;
 };
 
-export function GuidePlayer({ guide, language, actionsEnabled, capabilities = unavailableCapabilities, onClose, onOpenSection }: Props) {
+export function GuidePlayer({ guide, language, actionsEnabled, capabilities = defaultCapabilities, onClose, onOpenSection }: Props) {
   const dimensions = useWindowDimensions();
   const [position, setPosition] = useState({ id: guide?.ref.id ?? '', role: guide?.ref.role ?? 'client', index: 0 });
   const identity = guide === null ? null : `${guide.ref.role}.${guide.ref.id}`;

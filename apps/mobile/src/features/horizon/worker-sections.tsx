@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 
 import { useAccess } from '@/features/access';
-import { WithGuide, sectionGuide, unavailableCapabilities } from '@/features/onboarding';
+import { WithGuide, sectionGuide } from '@/features/onboarding';
 import { PressScale, readPayoutQrSource } from '@/features/shared';
 
 import { NotificationsScreen } from './notifications-screen';
@@ -14,6 +14,7 @@ import { workerJobStageForSidebarId } from './worker-jobs';
 import { WorkerJobsScreen } from './worker-jobs-screen';
 import { jobChangesApiFor } from './job-changes-api';
 import { toWorkerPayoutView } from './worker-payout';
+import { guideCapabilitiesFrom } from './use-guide-capabilities';
 import { useWorkerSettlements } from './worker-settlements';
 import { workerJobPrompt } from './kael-handoff';
 import { workerProfileTabForSidebarId } from './worker-profile';
@@ -44,7 +45,8 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   const earnings = useMemo(() => toEarningsView(data.earnings, now), [data.earnings, now]);
   const payout = useMemo(() => toWorkerPayoutView(data.payout), [data.payout]);
   const loadQr = useCallback((path: string, version: string, signal: AbortSignal) => readPayoutQrSource(userId ?? '', path, version, signal), [userId]);
-  const settlements = useWorkerSettlements(userId, earningsMode === 'payout');
+  const settlements = useWorkerSettlements(userId, earningsMode !== null);
+  const guideCapabilities = guideCapabilitiesFrom(earningsMode === null ? undefined : settlements);
   const notices = id === 'worker-notifications';
   const notificationItems = useMemo(() => toWorkerNotificationItems(data.notifications, now), [data.notifications, now]);
   const title = notices ? 'Thông báo' : earningsMode === 'payout' ? 'Rút tiền' : earningsMode !== null ? 'Thu nhập' : profileTab === null ? 'Công việc' : 'Hồ sơ nghề';
@@ -70,8 +72,6 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
     </StateShell>;
   }
 
-  const payoutEnabled = settlements?.status === 'ready' && settlements.items.some(item => item.payoutEnabled);
-  const guideCapabilities = { ...unavailableCapabilities, payout: payoutEnabled === true };
   const guided = (screen: ReactNode) => <WithGuide guide={sectionGuide('worker', id)} ready={worker.loaded} capabilities={guideCapabilities} onOpenSection={target => onNavigate?.(target)}>{screen}</WithGuide>;
 
   if (notices) return <NotificationsScreen items={notificationItems} onBack={onBack} onMarkRead={worker.markRead} onOpenTarget={onNavigate} />;

@@ -22,10 +22,11 @@ test('choosing the current mode only closes the menu', async () => {
   expect(onChange).not.toHaveBeenCalled();
 });
 
-test('the worker menu describes automatic acceptance and a failed save is shown', async () => {
+test('the worker menu hedges automatic handling and a failed save is shown', async () => {
   await render(<AutonomyPicker mode="worker" value="ask" onChange={jest.fn()} failed/>);
   await fireEvent.press(screen.getByLabelText('Chế độ Kael: Hỏi từng bước'));
-  expect(screen.getByText('Kael tự nhận việc phù hợp với hồ sơ của bạn và báo qua thông báo.')).toBeTruthy();
+  expect(screen.getByText(/khi hệ thống cho phép/)).toBeTruthy();
+  expect(screen.queryByText(/Kael tự nhận việc/)).toBeNull();
   expect(screen.getByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeTruthy();
 });
 

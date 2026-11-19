@@ -19,7 +19,7 @@ const legacyLocal = (entry: unknown, userId = 'user-a') => JSON.stringify({ v: 1
 
 type Server = {
   metadata: Map<string, Record<string, unknown>>;
-  history: Map<string, { client: boolean; worker: boolean }>;
+  history: Map<string, { client: boolean; worker: boolean; workerWork?: boolean }>;
   offline: boolean;
   signedIn: string;
 };
@@ -57,7 +57,7 @@ function appOn(server: Server, storage: AsyncStringStorage) {
     if (server.offline) throw new Error('offline');
     const history = server.history.get(userId) ?? { client: false, worker: false };
     const clientMode = path.includes('mode=eq.client') || path.startsWith('service_requests');
-    const found = clientMode ? history.client : history.worker;
+    const found = path.startsWith('rpc/') ? history.workerWork === true : clientMode ? history.client : history.worker;
     return { ok: true, status: 200, json: async () => (found ? [{ id: 'x' }] : []) } as Response;
   };
   const remote = createSupabaseOnboardingRemote({ auth } as unknown as SupabaseClient, request as never);
@@ -168,6 +168,23 @@ describe('legacy accounts', () => {
     expect(await service.evaluate('user-a', welcomeWorker, live)).toEqual({ show: false });
     expect(await service.evaluate('user-a', offers, live)).toEqual({ show: false });
     expect(await service.evaluate('user-a', jobs, live)).toEqual({ show: false });
+  });
+
+  test('are not interrupted in the service pro role when only job or offer records prove earlier use', async () => {
+    const server = newServer();
+    server.metadata.set('user-a', legacyMetadata);
+    server.history.set('user-a', { client: true, worker: false, workerWork: true });
+    const { storage } = memoryStorage({ [onboardingStorageKey]: legacyLocal({ state: 'done', outcome: 'completed', at }) });
+    const service = appOn(server, storage);
+    expect(await service.evaluate('user-a', welcomeWorker, live)).toEqual({ show: false });
+    expect(await service.evaluate('user-a', offers, live)).toEqual({ show: false });
+  });
+
+  test('a genuinely new service pro with no conversation, offer or job still gets the role tour', async () => {
+    const server = newServer();
+    const { storage } = memoryStorage();
+    const service = appOn(server, storage);
+    expect(await service.evaluate('user-a', welcomeWorker, live)).toEqual({ show: true, step: 0 });
   });
 
   test('are shown nothing for the service pro role when its first-time status cannot be established', async () => {

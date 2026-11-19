@@ -10,7 +10,7 @@ import {
   sectionGuide,
   stepCopy,
   stepStatus,
-  unavailableCapabilities,
+  defaultCapabilities,
   welcomeGuides,
   type GuideActionKind,
   type GuideDefinition,
@@ -90,18 +90,21 @@ describe('upcoming versus active functionality', () => {
   const on = { deposit: true, paymentConfirmation: true, payout: true };
 
   test('with nothing switched on, the payment-dependent steps are upcoming and the rest are active', () => {
-    for (const id of ['deposit']) expect(stepStatus(find(journeyGuides.client, id), unavailableCapabilities)).toBe('upcoming');
-    for (const id of ['hold', 'earnings', 'payout']) expect(stepStatus(find(journeyGuides.worker, id), unavailableCapabilities)).toBe('upcoming');
+    for (const id of ['deposit']) expect(stepStatus(find(journeyGuides.client, id), defaultCapabilities)).toBe('upcoming');
+    for (const id of ['hold', 'earnings']) expect(stepStatus(find(journeyGuides.worker, id), defaultCapabilities)).toBe('upcoming');
+    expect(stepStatus(find(journeyGuides.worker, 'payout'), defaultCapabilities)).toBe('unconfirmed');
     for (const guide of everyGuide) {
-      for (const step of guide.steps.filter(item => item.capability === undefined)) expect(stepStatus(step, unavailableCapabilities)).toBe('active');
+      for (const step of guide.steps.filter(item => item.capability === undefined)) expect(stepStatus(step, defaultCapabilities)).toBe('active');
     }
   });
 
   test('the status follows the capability rather than the step', () => {
     expect(stepStatus(find(journeyGuides.client, 'deposit'), on)).toBe('active');
-    expect(stepStatus(find(journeyGuides.worker, 'payout'), { ...unavailableCapabilities, payout: true })).toBe('active');
-    expect(stepStatus(find(journeyGuides.worker, 'payout'), { ...unavailableCapabilities, deposit: true })).toBe('upcoming');
-    expect(stepStatus(find(journeyGuides.worker, 'earnings'), { ...unavailableCapabilities, paymentConfirmation: true })).toBe('active');
+    expect(stepStatus(find(journeyGuides.worker, 'payout'), { ...defaultCapabilities, payout: true })).toBe('active');
+    expect(stepStatus(find(journeyGuides.worker, 'payout'), { ...defaultCapabilities, deposit: true })).toBe('unconfirmed');
+    expect(stepStatus(find(journeyGuides.worker, 'payout'), { ...defaultCapabilities, payout: false })).toBe('upcoming');
+    expect(stepCopy(find(journeyGuides.worker, 'payout'), 'vi', defaultCapabilities)).toEqual(find(journeyGuides.worker, 'payout').copy.vi);
+    expect(stepStatus(find(journeyGuides.worker, 'earnings'), { ...defaultCapabilities, paymentConfirmation: true })).toBe('active');
   });
 
   test('every gated step carries its own wording for when the capability is on', () => {
@@ -111,7 +114,7 @@ describe('upcoming versus active functionality', () => {
       expect(step.readyCopy).toBeDefined();
       for (const language of languages) {
         expect(stepCopy(step, language, on)).toBe(step.readyCopy![language]);
-        expect(stepCopy(step, language, unavailableCapabilities)).toBe(step.copy[language]);
+        expect(stepCopy(step, language, defaultCapabilities)).toBe(step.copy[language]);
         expect(step.readyCopy![language].body).not.toBe(step.copy[language].body);
       }
     }
@@ -137,7 +140,7 @@ describe('upcoming versus active functionality', () => {
 
   test('the Kael limits step is informational and is never labelled upcoming', () => {
     expect(find(journeyGuides.kael, 'limits').capability).toBeUndefined();
-    expect(stepStatus(find(journeyGuides.kael, 'limits'), unavailableCapabilities)).toBe('active');
+    expect(stepStatus(find(journeyGuides.kael, 'limits'), defaultCapabilities)).toBe('active');
   });
 
   test('the Kael guide does not promise that Kael accepts jobs on its own', () => {
@@ -154,9 +157,9 @@ describe('capability defaults match the gates the app really has', () => {
   const features = path.resolve(__dirname, '..');
   const source = (file: string) => readFileSync(path.join(features, file), 'utf8');
 
-  test('every capability is off by default', () => {
-    expect(Object.values(unavailableCapabilities).every(value => value === false)).toBe(true);
-    expect(Object.keys(unavailableCapabilities).sort()).toEqual(['deposit', 'paymentConfirmation', 'payout']);
+  test('only the known gates are off by default and the per-account gate is unconfirmed', () => {
+    expect(defaultCapabilities).toEqual({ deposit: false, paymentConfirmation: false, payout: null });
+    expect(Object.keys(defaultCapabilities).sort()).toEqual(['deposit', 'paymentConfirmation', 'payout']);
   });
 
   test('deposit stays upcoming while both deposit screens still render the coming-soon notice', () => {
@@ -170,8 +173,9 @@ describe('capability defaults match the gates the app really has', () => {
 
   test('payout follows the per-account payoutEnabled gate that the earnings screen itself uses', () => {
     expect(source('horizon/worker-earnings-screen.tsx')).toContain('item.payoutEnabled');
-    expect(source('horizon/worker-sections.tsx')).toContain('item.payoutEnabled');
-    expect(source('horizon/worker-sections.tsx')).toContain('unavailableCapabilities');
+        expect(source('horizon/use-guide-capabilities.ts')).toContain('item.payoutEnabled');
+    expect(source('horizon/worker-sections.tsx')).toContain('guideCapabilitiesFrom');
+    expect(source('horizon/customer-sections.tsx')).toContain('useGuideCapabilities');
   });
 });
 

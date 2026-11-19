@@ -1,14 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { GuideCard } from './guide-card';
-import { journeyGuides, unavailableCapabilities, type GuideDefinition } from './onboarding-guides';
+import { journeyGuides, defaultCapabilities, type GuideDefinition } from './onboarding-guides';
 
 type Overrides = Partial<Parameters<typeof GuideCard>[0]>;
 
 async function setup(overrides: Overrides = {}) {
   const handlers = { onIndex: jest.fn(), onAction: jest.fn(), onFinish: jest.fn(), onDismiss: jest.fn() };
   const guide: GuideDefinition = overrides.guide ?? journeyGuides.client;
-  const view = await render(<GuideCard guide={guide} language="vi" index={0} closeLabel="later" modal={false} actionsEnabled capabilities={unavailableCapabilities} {...handlers} {...overrides}/>);
+  const view = await render(<GuideCard guide={guide} language="vi" index={0} closeLabel="later" modal={false} actionsEnabled capabilities={defaultCapabilities} {...handlers} {...overrides}/>);
   return { view, ...handlers };
 }
 
@@ -83,7 +83,7 @@ describe('guide card', () => {
 
   test('shows the available wording and drops the badge once the capability is switched on', async () => {
     const deposit = journeyGuides.client.steps.find(step => step.id === 'deposit')!;
-    await setup({ index: indexOf('deposit'), capabilities: { ...unavailableCapabilities, deposit: true } });
+    await setup({ index: indexOf('deposit'), capabilities: { ...defaultCapabilities, deposit: true } });
     expect(screen.queryByText('Sắp có')).toBeNull();
     expect(screen.getByText(deposit.readyCopy!.vi.body)).toBeTruthy();
     expect(screen.queryByText(deposit.copy.vi.body)).toBeNull();
@@ -94,6 +94,21 @@ describe('guide card', () => {
     await setup({ index: indexOf('deposit') });
     expect(screen.getByText('Sắp có')).toBeTruthy();
     expect(screen.getByText(deposit.copy.vi.body)).toBeTruthy();
+  });
+
+  test('an unconfirmed capability is neither badged as upcoming nor described as ready', async () => {
+    const guide = journeyGuides.worker;
+    const payout = guide.steps.find(step => step.id === 'payout')!;
+    await setup({ guide, index: indexOf('payout', guide), capabilities: defaultCapabilities });
+    expect(screen.queryByText('Sắp có')).toBeNull();
+    expect(screen.getByText(payout.copy.vi.body)).toBeTruthy();
+    expect(screen.queryByText(payout.readyCopy!.vi.body)).toBeNull();
+  });
+
+  test('a payout judged unavailable for the account is badged upcoming', async () => {
+    const guide = journeyGuides.worker;
+    await setup({ guide, index: indexOf('payout', guide), capabilities: { ...defaultCapabilities, payout: false } });
+    expect(screen.getByText('Sắp có')).toBeTruthy();
   });
 
   test('renders a note when the step has one', async () => {

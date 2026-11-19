@@ -8,7 +8,7 @@ import { horizonLayout } from '@/theme/layout';
 
 import { GuideCard } from './guide-card';
 import { cardWidthFor } from './onboarding-geometry';
-import { guideActionTargets, guideChrome, unavailableCapabilities, type GuideActionKind, type GuideCapabilities, type GuideDefinition } from './onboarding-guides';
+import { guideActionTargets, guideChrome, defaultCapabilities, type GuideActionKind, type GuideCapabilities, type GuideDefinition } from './onboarding-guides';
 import type { OnboardingOutcome } from './onboarding-record';
 import { useOnboarding } from './use-onboarding';
 
@@ -25,7 +25,7 @@ type Props = {
   children: ReactNode;
 };
 
-export function WithGuide({ guide, ready, capabilities = unavailableCapabilities, onOpenSection, children }: Props) {
+export function WithGuide({ guide, ready, capabilities = defaultCapabilities, onOpenSection, children }: Props) {
   const access = useAccess();
   const { language } = usePreferences();
   const { reduceMotion } = useGlassAccessibility();

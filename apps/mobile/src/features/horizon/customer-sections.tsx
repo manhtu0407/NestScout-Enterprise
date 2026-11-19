@@ -7,6 +7,7 @@ import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, ca
 
 import type { UserProfile } from './content';
 import { HelpScreen } from './help-screen';
+import { useGuideCapabilities } from './use-guide-capabilities';
 import { jobChangesApiFor } from './job-changes-api';
 import { legalDocument } from './legal-content';
 import { useAiConsent } from './use-ai-consent';
@@ -89,11 +90,12 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     if (onOpenTarget) onOpenTarget(target);
     else if (isCustomerSection(target)) onNavigate(target);
   };
+  const helpCapabilities = useGuideCapabilities(userId, id === 'help' && access.workerStatus === 'authorized');
   const guided = (screen: ReactNode) => <WithGuide guide={sectionGuide('client', id)} ready={customer.loaded} onOpenSection={openGuideTarget}>{screen}</WithGuide>;
 
   if (id === 'help') {
     const submitSupport = userId === null ? undefined : (key: string, subject: string, body: string) => submitSupportRequest(userId, key, subject, body, new AbortController().signal).then(() => undefined);
-    const guides = { role: access.phase === 'worker' ? 'worker' as const : 'client' as const, workerAccess: access.workerStatus === 'authorized', onOpenSection: openGuideTarget };
+    const guides = { role: access.phase === 'worker' ? 'worker' as const : 'client' as const, workerAccess: access.workerStatus === 'authorized', capabilities: helpCapabilities, onOpenSection: openGuideTarget };
     return <HelpScreen onBack={onBack} onSubmitSupport={submitSupport} onReplayTour={userId === null ? undefined : onReplayTour} guides={guides} />;
   }
 

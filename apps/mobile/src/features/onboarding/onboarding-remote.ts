@@ -20,9 +20,14 @@ export class OnboardingUnavailableError extends Error {
 type RestRequest = typeof authenticatedRequest;
 type SupabaseClient = ReturnType<typeof getSupabaseClient>;
 
-const historyQueries: Readonly<Record<OnboardingRole, readonly string[]>> = {
-  client: ['kael_conversations?select=id&mode=eq.client&limit=1', 'service_requests?select=id&limit=1'],
-  worker: ['kael_conversations?select=id&mode=eq.worker&limit=1'],
+type HistoryQuery = Readonly<{ path: string; post: boolean }>;
+
+const read = (path: string): HistoryQuery => ({ path, post: false });
+const call = (name: string): HistoryQuery => ({ path: `rpc/${name}`, post: true });
+
+const historyQueries: Readonly<Record<OnboardingRole, readonly HistoryQuery[]>> = {
+  client: [read('kael_conversations?select=id&mode=eq.client&limit=1'), read('service_requests?select=id&limit=1')],
+  worker: [read('kael_conversations?select=id&mode=eq.worker&limit=1'), call('worker_job_cards'), call('worker_jobs'), call('worker_offers')],
 };
 
 export function createSupabaseOnboardingRemote(client: SupabaseClient, request: RestRequest = authenticatedRequest): OnboardingRemote {
@@ -60,7 +65,7 @@ export function createSupabaseOnboardingRemote(client: SupabaseClient, request: 
 
     async hasHistory(userId, role, signal) {
       const found = await Promise.all(historyQueries[role].map(async query => {
-        const response = await request(userId, query, { method: 'GET', signal });
+        const response = await request(userId, query.path, query.post ? { method: 'POST', signal, body: '{}' } : { method: 'GET', signal });
         if (!response.ok) throw new OnboardingUnavailableError(`history ${response.status}`);
         const body: unknown = await response.json();
         if (!Array.isArray(body)) throw new OnboardingUnavailableError('history body');

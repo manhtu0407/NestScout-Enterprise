@@ -4,5 +4,5 @@ export { requestOnboardingReplay, takeOnboardingReplay } from './onboarding-repl
 export { useOnboarding, type OnboardingController } from './use-onboarding';
 export { WithGuide } from './with-guide';
 export { GuidePlayer } from './guide-player';
-export { contextualGuides, unavailableCapabilities, journeyGuideIds, journeyGuides, sectionGuide, welcomeGuides, type GuideCapabilities, type GuideDefinition, type JourneyGuideId } from './onboarding-guides';
+export { contextualGuides, defaultCapabilities, journeyGuideIds, journeyGuides, sectionGuide, welcomeGuides, type GuideCapabilities, type GuideDefinition, type JourneyGuideId } from './onboarding-guides';
 export type { GuideRef, OnboardingRole } from './onboarding-record';

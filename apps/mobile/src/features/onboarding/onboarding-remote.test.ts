@@ -142,18 +142,35 @@ describe('onboarding remote history', () => {
     expect(request).not.toHaveBeenCalledWith('user-a', workerConversations, expect.anything());
   });
 
-  test('judges the worker role only by worker conversations', async () => {
+  test('judges the worker role by worker evidence and never by customer records', async () => {
     const { client: supabase } = fakeClient();
     const request = fakeRequest({ [clientConversations]: { ok: true, body: [{ id: 'c1' }] }, [requests]: { ok: true, body: [{ id: 'r1' }] } });
     expect(await createSupabaseOnboardingRemote(supabase, request).hasHistory('user-a', 'worker', signal)).toBe(false);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(4);
     expect(request).toHaveBeenCalledWith('user-a', workerConversations, { method: 'GET', signal });
+    for (const name of ['worker_job_cards', 'worker_jobs', 'worker_offers']) {
+      expect(request).toHaveBeenCalledWith('user-a', `rpc/${name}`, { method: 'POST', signal, body: '{}' });
+    }
+    expect(request).not.toHaveBeenCalledWith('user-a', clientConversations, expect.anything());
+    expect(request).not.toHaveBeenCalledWith('user-a', requests, expect.anything());
   });
 
   test('finds worker history from a worker conversation', async () => {
     const { client: supabase } = fakeClient();
     const request = fakeRequest({ [workerConversations]: { ok: true, body: [{ id: 'c1' }] } });
     expect(await createSupabaseOnboardingRemote(supabase, request).hasHistory('user-a', 'worker', signal)).toBe(true);
+  });
+
+  test.each(['worker_job_cards', 'worker_jobs', 'worker_offers'])('finds worker history from %s alone, without any Kael conversation', async name => {
+    const { client: supabase } = fakeClient();
+    const request = fakeRequest({ [`rpc/${name}`]: { ok: true, body: [{ id: 'x1' }] } });
+    expect(await createSupabaseOnboardingRemote(supabase, request).hasHistory('user-a', 'worker', signal)).toBe(true);
+  });
+
+  test('refuses to guess worker history when a worker lookup fails', async () => {
+    const { client: supabase } = fakeClient();
+    const request = fakeRequest({ 'rpc/worker_jobs': { ok: false, status: 403, body: {} } });
+    await expect(createSupabaseOnboardingRemote(supabase, request).hasHistory('user-a', 'worker', signal)).rejects.toBeInstanceOf(OnboardingUnavailableError);
   });
 
   test('finds customer history from a conversation alone', async () => {

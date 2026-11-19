@@ -3,13 +3,13 @@ import type { Language } from '@/lib/preferences';
 
 import type { GuideRef, OnboardingRole } from './onboarding-record';
 
-export type GuideStatus = 'active' | 'upcoming';
+export type GuideStatus = 'active' | 'upcoming' | 'unconfirmed';
 
 export type GuideCapability = 'deposit' | 'paymentConfirmation' | 'payout';
 
-export type GuideCapabilities = Readonly<Record<GuideCapability, boolean>>;
+export type GuideCapabilities = Readonly<Record<GuideCapability, boolean | null>>;
 
-export const unavailableCapabilities: GuideCapabilities = { deposit: false, paymentConfirmation: false, payout: false };
+export const defaultCapabilities: GuideCapabilities = { deposit: false, paymentConfirmation: false, payout: null };
 
 export type GuideActionKind =
   | 'openRequests'
@@ -52,7 +52,9 @@ export type GuideStep = Readonly<{
 }>;
 
 export function stepStatus(step: GuideStep, capabilities: GuideCapabilities): GuideStatus {
-  return step.capability !== undefined && !capabilities[step.capability] ? 'upcoming' : 'active';
+  if (step.capability === undefined) return 'active';
+  const state = capabilities[step.capability];
+  return state === null ? 'unconfirmed' : state ? 'active' : 'upcoming';
 }
 
 export function stepCopy(step: GuideStep, language: Language, capabilities: GuideCapabilities): StepCopy[Language] {
