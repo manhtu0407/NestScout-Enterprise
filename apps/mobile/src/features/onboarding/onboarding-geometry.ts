@@ -62,10 +62,10 @@ export function sameView(a: TargetView, b: TargetView): boolean {
 
 export type DockSide = 'bottom' | 'top' | 'covered';
 
-export function chooseDock(box: SpotlightBox | null, area: OverlaySize, cardHeight: number, bottomGap: number, topOffset: number): DockSide {
+export function chooseDock(box: SpotlightBox | null, area: OverlaySize, cardHeight: number, bottomGap: number, topOffset: number | null): DockSide {
   if (box === null || cardHeight <= 0) return 'bottom';
   const bottomEdge = area.height - bottomGap - cardHeight;
   if (box.y + box.height <= bottomEdge) return 'bottom';
-  if (box.y >= topOffset + cardHeight) return 'top';
+  if (topOffset !== null && box.y >= topOffset + cardHeight) return 'top';
   return 'covered';
 }

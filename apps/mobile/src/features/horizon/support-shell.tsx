@@ -2,6 +2,7 @@ import { Children, Fragment, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
+import { useOnboardingTarget } from '@/features/onboarding';
 import { GlassIconButton, Icon, type IconName, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -19,8 +20,9 @@ export type ScrollMemory = ReturnType<typeof createScrollMemory>;
 type ShellProps = { title: string; subtitle?: string; onBack: () => void; backLabel?: string; headerAction?: ReactNode; memory?: ScrollMemory; children: ReactNode };
 
 export function ScreenHeader({ title, onBack, action, backLabel = 'Quay về' }: { title: string; onBack: () => void; action?: ReactNode; backLabel?: string }) {
+  const headerTarget = useOnboardingTarget('screen-header');
   return (
-    <View style={styles.topBar}>
+    <View {...headerTarget} style={styles.topBar}>
       <GlassIconButton label={backLabel} onPress={onBack} style={styles.back}>
         <Icon name="back" size={horizonLayout.glass.iconSize} />
       </GlassIconButton>

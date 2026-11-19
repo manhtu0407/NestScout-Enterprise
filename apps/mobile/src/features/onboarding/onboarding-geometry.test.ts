@@ -48,6 +48,10 @@ describe('guide card dock', () => {
     expect(chooseDock(box(600, 100), area, 300, 12, 56)).toBe('top');
   });
 
+  test('never docks at the top when the header position is unknown', () => {
+    expect(chooseDock(box(600, 100), area, 300, 12, null)).toBe('covered');
+  });
+
   test('reports the card as covering the target when neither side is clear', () => {
     expect(chooseDock(box(100, 600), area, 300, 12, 56)).toBe('covered');
   });

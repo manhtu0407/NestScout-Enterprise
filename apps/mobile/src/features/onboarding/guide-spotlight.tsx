@@ -22,7 +22,7 @@ export function useSpotlight(target: OnboardingTargetId | undefined, active: boo
   const targets = useOnboardingTargets();
   const [node, setNode] = useState<HostInstance | null>(null);
   const [size, setSize] = useState<OverlaySize | null>(null);
-  const [measured, setMeasured] = useState<{ target: OnboardingTargetId; view: TargetView } | null>(null);
+  const [measured, setMeasured] = useState<{ target: OnboardingTargetId; view: TargetView; headerBottom: number | null } | null>(null);
 
   useEffect(() => {
     if (!active || target === undefined || targets === null || size === null) return undefined;
@@ -33,10 +33,12 @@ export function useSpotlight(target: OnboardingTargetId | undefined, active: boo
         else node.measureInWindow((x, y) => resolve({ x, y }));
       });
       const rect = await targets.measure(target);
+      const header = await targets.measure('screen-header');
       if (!live) return;
       const local = rect === null ? null : { ...rect, x: rect.x - origin.x, y: rect.y - origin.y };
       const next = classifyTarget(local, size, guideMetrics.ringPadding, guideMetrics.ringMaxRadius, guideMetrics.minVisibleRatio);
-      setMeasured(previous => (previous !== null && previous.target === target && sameView(previous.view, next) ? previous : { target, view: next }));
+      const headerBottom = header === null ? null : header.y + header.height - origin.y;
+      setMeasured(previous => (previous !== null && previous.target === target && previous.headerBottom === headerBottom && sameView(previous.view, next) ? previous : { target, view: next, headerBottom }));
     };
     void measure();
     const timer = setInterval(() => void measure(), guideMetrics.pollInterval);
@@ -51,7 +53,8 @@ export function useSpotlight(target: OnboardingTargetId | undefined, active: boo
     setSize(previous => (previous !== null && previous.width === width && previous.height === height ? previous : { width, height }));
   };
   const view = active && target !== undefined && measured?.target === target ? measured.view : noTarget;
-  return { view, size, attach: setNode, onLayout };
+  const headerBottom = active && target !== undefined && measured?.target === target ? measured.headerBottom : null;
+  return { view, headerBottom, size, attach: setNode, onLayout };
 }
 
 type RingProps = {

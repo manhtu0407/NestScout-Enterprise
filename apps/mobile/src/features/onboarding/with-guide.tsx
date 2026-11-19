@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, Keyboard, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
-import { initialWindowMetrics } from 'react-native-safe-area-context';
 
 import { useAccess } from '@/features/access';
 import { useGlassAccessibility } from '@/features/shared';
@@ -51,9 +50,9 @@ function GuidedScreen({ guide, ready, capabilities = defaultCapabilities, onOpen
   const total = guide?.steps.length ?? 0;
   const index = Math.max(0, Math.min(step, total - 1));
   const current = guide?.steps[index];
-  const { view: targetView, size: areaSize, attach, onLayout: onAreaLayout } = useSpotlight(current?.target, visible);
+  const { view: targetView, headerBottom, size: areaSize, attach, onLayout: onAreaLayout } = useSpotlight(current?.target, visible);
   const chrome = guideChrome(language);
-  const topOffset = (initialWindowMetrics?.insets.top ?? 0) + guideMetrics.topClearance;
+  const topOffset = headerBottom === null ? null : headerBottom + guideMetrics.dockGap;
   const dock = chooseDock(targetView.status === 'visible' ? targetView.box : null, areaSize ?? { width: dimensions.width, height: dimensions.height }, cardHeight, guideMetrics.dockGap, topOffset);
   const targetNote = current?.target === undefined ? null
     : targetView.status === 'missing' ? chrome.targetMissing
@@ -107,7 +106,7 @@ function GuidedScreen({ guide, ready, capabilities = defaultCapabilities, onOpen
     <View ref={attach} testID="guide-spotlight-area" collapsable={false} pointerEvents="none" onLayout={onAreaLayout} style={styles.overlay}>
       <SpotlightRing view={targetView} show={visible && dock !== 'covered'} opacity={motion}/>
     </View>
-    {rendered && guide !== null && <View pointerEvents="box-none" style={[styles.dock, atTop && { top: topOffset, bottom: undefined }]}>
+    {rendered && guide !== null && <View pointerEvents="box-none" style={[styles.dock, atTop && topOffset !== null && { top: topOffset, bottom: undefined }]}>
       <Animated.View
         pointerEvents={visible ? 'auto' : 'none'}
         testID="screen-guide"

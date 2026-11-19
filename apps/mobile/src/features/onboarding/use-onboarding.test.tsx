@@ -60,7 +60,7 @@ describe('useOnboarding', () => {
   });
 
   test('a failed check hides the guide for now but is asked again on the next mount', async () => {
-    const decisions: Array<() => Promise<OnboardingDecision>> = [async () => { throw new Error('offline'); }, async () => ({ show: true, step: 0 })];
+    const decisions: (() => Promise<OnboardingDecision>)[] = [async () => { throw new Error('offline'); }, async () => ({ show: true, step: 0 })];
     const service = fakeService(() => decisions.shift()!());
     const first = await renderHook(() => useOnboarding('user-a', workerWelcome, service));
     await flush();
