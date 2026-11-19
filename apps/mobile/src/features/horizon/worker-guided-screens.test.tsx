@@ -135,6 +135,26 @@ describe('Worker offers and jobs', () => {
   });
 });
 
+describe('Worker holding', () => {
+  const held = { ...offer, basis: 'booking_hold' };
+
+  test('a held slot rings the first hold and its deposit step is labelled coming soon', async () => {
+    await open('worker-holding', controller({ snapshot: { ...empty.snapshot, offers: [held] }, cards: [offerCard] }));
+    expect(mockService.evaluate).toHaveBeenCalledWith('worker-1', contextualGuides.offers.ref, expect.any(AbortSignal));
+    expect(ring()).not.toBeNull();
+    const hold = contextualGuides.offers.steps.findIndex(step => step.id === 'hold');
+    for (let press = 0; press < hold; press += 1) await next();
+    expect(screen.getByText(chrome.upcoming)).toBeTruthy();
+    expect(ring()).not.toBeNull();
+  });
+
+  test('with nothing held the screen explains and the guide does not pretend to highlight', async () => {
+    await open('worker-holding', controller());
+    expect(ring()).toBeNull();
+    expect(screen.getByText(chrome.targetMissing)).toBeTruthy();
+  });
+});
+
 describe('Worker earnings and payout', () => {
   test.each(['worker-earnings', 'worker-payout'])('%s rings the summary with and without data', async id => {
     await open(id, controller());
