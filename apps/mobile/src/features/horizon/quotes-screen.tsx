@@ -5,6 +5,7 @@ import { Badge, Icon, isFixtureBasis, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { GuideTarget } from '@/features/onboarding';
 import { formatMoney, type QuoteItem, type QuoteStatus } from './content';
 import { workflowMessage } from './workflow-messages';
 import { SlideToConfirm } from './slide-to-confirm';
@@ -60,9 +61,10 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
       setBusyId(null);
     }
   };
+  const first = waiting[0] ?? expired[0] ?? answered[0];
   const render = (entry: Entry) => (
+    <GuideTarget key={entry.quote.id} id="quotes-first" active={entry === first}>
     <QuoteCard
-      key={entry.quote.id}
       entry={entry}
       confirming={confirming === entry.quote.id}
       busy={busyId === entry.quote.id}
@@ -72,6 +74,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
       onDecide={decide}
       onAskKael={onAskKael}
     />
+    </GuideTarget>
   );
   return (
     <SupportShell title="Báo giá" onBack={onBack}>

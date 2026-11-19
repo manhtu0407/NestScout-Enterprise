@@ -187,6 +187,29 @@ describe('legacy accounts', () => {
     expect(await service.evaluate('user-a', welcomeWorker, live)).toEqual({ show: true, step: 0 });
   });
 
+  test('a failed worker history lookup is not remembered and a later attempt still shows the tour to a new service pro', async () => {
+    const server = newServer();
+    const { storage, data } = memoryStorage();
+    const service = appOn(server, storage);
+    server.offline = true;
+    await expect(service.evaluate('user-a', welcomeWorker, live)).rejects.toThrow();
+    expect([...data.values()].join('')).not.toContain('worker.baseline');
+    expect(server.metadata.get('user-a')).toBeUndefined();
+    server.offline = false;
+    expect(await service.evaluate('user-a', welcomeWorker, live)).toEqual({ show: true, step: 0 });
+  });
+
+  test('a failed worker history lookup never marks an established service pro as new either', async () => {
+    const server = newServer();
+    server.history.set('user-a', { client: false, worker: false, workerWork: true });
+    const { storage } = memoryStorage();
+    const service = appOn(server, storage);
+    server.offline = true;
+    await expect(service.evaluate('user-a', welcomeWorker, live)).rejects.toThrow();
+    server.offline = false;
+    expect(await service.evaluate('user-a', welcomeWorker, live)).toEqual({ show: false });
+  });
+
   test('are shown nothing for the service pro role when its first-time status cannot be established', async () => {
     const server = newServer();
     server.metadata.set('user-a', legacyMetadata);

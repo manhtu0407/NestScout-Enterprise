@@ -522,6 +522,7 @@ export const horizonLayout = {
       tileSize: 44, tileRadius: 14, tileIconSize: 22, tileIconStroke: 1.9, headGap: 12,
       badgeHeight: 22, badgePaddingHorizontal: 9, badgeRadius: 11, badgeSize: 12, badgeWeight: '600', badgeTracking: 0.2,
       dockGap: 12, dockMaxHeightRatio: 0.62, playerMaxHeightRatio: 0.82, revealDelay: 700,
+      ringPadding: 4, ringBorder: 2, ringGlowSpread: 4, ringMaxRadius: 24, minVisibleRatio: 0.5, pollInterval: 400, topClearance: 56,
     },
     popoverAnchor: { keyboardSettleTimeout: 700 },
     chatHistory: {

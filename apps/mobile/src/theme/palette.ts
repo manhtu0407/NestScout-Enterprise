@@ -262,6 +262,7 @@ export const horizonColors = {
   onboardingGuide: {
     tileFill: 'rgba(14,158,142,0.14)', tileIcon: '#0A6F64', tileFillUpcoming: 'rgba(118,118,128,0.14)', tileIconUpcoming: '#4A525C',
     badgeFill: 'rgba(118,118,128,0.14)', badgeText: '#4A525C', scrim: 'rgba(11,15,20,0.42)',
+    ringBorder: '#0E9E8E', ringGlow: 'rgba(14,158,142,0.22)',
   },
   chatHistory: {
     scrim: 'rgba(0,0,0,0.06)', menuSurface: '#FFFFFF', menuBorder: 'rgba(60,60,67,0.12)', menuShadow: '0 10px 30px rgba(11,15,20,0.16)',

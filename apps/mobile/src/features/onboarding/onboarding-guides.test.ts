@@ -171,6 +171,15 @@ describe('capability defaults match the gates the app really has', () => {
     expect(source('horizon/worker-earnings-screen.tsx')).toMatch(/title: 'Xác nhận thanh toán'.*state: 'Chưa kết nối', done: false/);
   });
 
+  test('the payout wording never promises a withdrawal the app cannot start yet', () => {
+    const payout = journeyGuides.worker.steps.find(step => step.id === 'payout')!;
+    expect(source('horizon/worker-earnings-screen.tsx')).toContain('disabled label="Rút về ngân hàng"');
+    expect(payout.readyCopy!.vi.body).not.toMatch(/Bạn có thể yêu cầu rút/);
+    expect(payout.readyCopy!.en.body).not.toMatch(/You can request a withdrawal/);
+    expect(payout.readyCopy!.vi.body).toContain('chưa mở');
+    expect(payout.readyCopy!.en.body).toContain('not open');
+  });
+
   test('payout follows the per-account payoutEnabled gate that the earnings screen itself uses', () => {
     expect(source('horizon/worker-earnings-screen.tsx')).toContain('item.payoutEnabled');
         expect(source('horizon/use-guide-capabilities.ts')).toContain('item.payoutEnabled');

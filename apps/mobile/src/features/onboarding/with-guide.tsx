@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Easing, Keyboard, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Keyboard, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { initialWindowMetrics } from 'react-native-safe-area-context';
 
 import { useAccess } from '@/features/access';
 import { useGlassAccessibility } from '@/features/shared';
@@ -7,9 +8,11 @@ import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 
 import { GuideCard } from './guide-card';
-import { cardWidthFor } from './onboarding-geometry';
+import { SpotlightRing, useSpotlight } from './guide-spotlight';
+import { cardWidthFor, chooseDock } from './onboarding-geometry';
 import { guideActionTargets, guideChrome, defaultCapabilities, type GuideActionKind, type GuideCapabilities, type GuideDefinition } from './onboarding-guides';
 import type { OnboardingOutcome } from './onboarding-record';
+import { OnboardingTargetsProvider } from './onboarding-targets';
 import { useOnboarding } from './use-onboarding';
 
 const metrics = horizonLayout.onboarding;
@@ -25,7 +28,11 @@ type Props = {
   children: ReactNode;
 };
 
-export function WithGuide({ guide, ready, capabilities = defaultCapabilities, onOpenSection, children }: Props) {
+export function WithGuide(props: Props) {
+  return <OnboardingTargetsProvider><GuidedScreen {...props}/></OnboardingTargetsProvider>;
+}
+
+function GuidedScreen({ guide, ready, capabilities = defaultCapabilities, onOpenSection, children }: Props) {
   const access = useAccess();
   const { language } = usePreferences();
   const { reduceMotion } = useGlassAccessibility();
@@ -37,11 +44,21 @@ export function WithGuide({ guide, ready, capabilities = defaultCapabilities, on
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [motion] = useState(() => new Animated.Value(0));
+  const [cardHeight, setCardHeight] = useState(0);
   const running = status === 'running';
   const rendered = guide !== null && running;
   const visible = rendered && !keyboardOpen && !closing;
   const total = guide?.steps.length ?? 0;
   const index = Math.max(0, Math.min(step, total - 1));
+  const current = guide?.steps[index];
+  const { view: targetView, size: areaSize, attach, onLayout: onAreaLayout } = useSpotlight(current?.target, visible);
+  const chrome = guideChrome(language);
+  const topOffset = (initialWindowMetrics?.insets.top ?? 0) + guideMetrics.topClearance;
+  const dock = chooseDock(targetView.status === 'visible' ? targetView.box : null, areaSize ?? { width: dimensions.width, height: dimensions.height }, cardHeight, guideMetrics.dockGap, topOffset);
+  const targetNote = current?.target === undefined ? null
+    : targetView.status === 'missing' ? chrome.targetMissing
+      : targetView.status === 'offscreen' ? chrome.targetOffscreen
+        : dock === 'covered' ? chrome.targetCovered : null;
   const announcement = useMemo(() => (guide === null ? null : guideChrome(language).dialog(guide.title[language])), [guide, language]);
 
   if (!running && closing) setClosing(false);
@@ -83,16 +100,22 @@ export function WithGuide({ guide, ready, capabilities = defaultCapabilities, on
 
   const lift = reduceMotion ? 0 : metrics.cardOffset;
   const width = cardWidthFor({ width: dimensions.width, height: dimensions.height }, metrics.cardMaxWidth, metrics.gutter);
+  const atTop = dock === 'top';
+  const onCardLayout = (event: LayoutChangeEvent) => setCardHeight(event.nativeEvent.layout.height);
   return <View style={styles.fill}>
     {children}
-    {rendered && guide !== null && <View pointerEvents="box-none" style={styles.dock}>
+    <View ref={attach} testID="guide-spotlight-area" collapsable={false} pointerEvents="none" onLayout={onAreaLayout} style={styles.overlay}>
+      <SpotlightRing view={targetView} show={visible && dock !== 'covered'} opacity={motion}/>
+    </View>
+    {rendered && guide !== null && <View pointerEvents="box-none" style={[styles.dock, atTop && { top: topOffset, bottom: undefined }]}>
       <Animated.View
         pointerEvents={visible ? 'auto' : 'none'}
         testID="screen-guide"
-        style={{ width, opacity: motion, transform: reduceMotion ? [] : [{ translateY: motion.interpolate({ inputRange: [0, 1], outputRange: [lift, 0] }) }] }}
+        onLayout={onCardLayout}
+        style={{ width, opacity: motion, transform: reduceMotion ? [] : [{ translateY: motion.interpolate({ inputRange: [0, 1], outputRange: [atTop ? -lift : lift, 0] }) }] }}
       >
         <ScrollView bounces={false} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ maxHeight: dimensions.height * guideMetrics.dockMaxHeightRatio }}>
-          <GuideCard guide={guide} language={language} index={index} closeLabel="later" modal={false} actionsEnabled capabilities={capabilities} onIndex={go} onAction={open} onFinish={() => close('completed')} onDismiss={() => close('skipped')}/>
+          <GuideCard guide={guide} language={language} index={index} closeLabel="later" modal={false} actionsEnabled capabilities={capabilities} targetNote={targetNote} onIndex={go} onAction={open} onFinish={() => close('completed')} onDismiss={() => close('skipped')}/>
         </ScrollView>
       </Animated.View>
     </View>}
@@ -101,5 +124,6 @@ export function WithGuide({ guide, ready, capabilities = defaultCapabilities, on
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  overlay: StyleSheet.absoluteFill,
   dock: { position: 'absolute', left: 0, right: 0, bottom: guideMetrics.dockGap, alignItems: 'center', zIndex: metrics.layer },
 });

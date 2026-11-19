@@ -5,6 +5,7 @@ import { Icon, PressScale, isFixtureBasis } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { GuideTarget } from '@/features/onboarding';
 import { Rating } from './rating';
 import { Reactions } from './reactions';
 import { useReviewReactions, type ReviewReactionsApi, type ReviewReactionsState } from './use-review-reactions';
@@ -47,9 +48,9 @@ export function SavedWorkersScreen({ items = [], onBack, onAskKael, onRemove, re
         <SupportEmpty icon="heart" title="Chưa lưu thợ nào" body="Nhấn biểu tượng trái tim ở hồ sơ thợ để lưu lại." />
       ) : (
         <View style={styles.list}>
-          {visible.map(item => (
+          {visible.map((item, position) => (
+            <GuideTarget key={item.id} id="saved-first" active={position === 0}>
             <WorkerCard
-              key={item.id}
               worker={item}
               expanded={expandedIds.includes(item.id)}
               onToggle={() => toggle(item.id)}
@@ -60,6 +61,7 @@ export function SavedWorkersScreen({ items = [], onBack, onAskKael, onRemove, re
               onAskKael={onAskKael}
               reactionState={reactionState}
             />
+            </GuideTarget>
           ))}
           {showNote ? (
             <Text style={styles.footnote}>

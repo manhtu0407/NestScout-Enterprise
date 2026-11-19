@@ -5,6 +5,16 @@ import type { GuideRef, OnboardingRole } from './onboarding-record';
 
 export type GuideStatus = 'active' | 'upcoming' | 'unconfirmed';
 
+export type GuideTargetId =
+  | 'requests-tabs'
+  | 'requests-first'
+  | 'quotes-first'
+  | 'saved-first'
+  | 'notifications-list'
+  | 'profile-tabs'
+  | 'jobs-first'
+  | 'earnings-summary';
+
 export type GuideCapability = 'deposit' | 'paymentConfirmation' | 'payout';
 
 export type GuideCapabilities = Readonly<Record<GuideCapability, boolean | null>>;
@@ -46,6 +56,7 @@ export type GuideStep = Readonly<{
   id: string;
   icon: IconName;
   capability?: GuideCapability;
+  target?: GuideTargetId;
   copy: StepCopy;
   readyCopy?: StepCopy;
   action?: Readonly<{ kind: GuideActionKind; label: Localized<string> }>;
@@ -78,6 +89,9 @@ export type GuideChrome = Readonly<{
   done: string;
   close: string;
   upcoming: string;
+  targetMissing: string;
+  targetOffscreen: string;
+  targetCovered: string;
   stepOf: (step: number, total: number) => string;
   dialog: (title: string) => string;
 }>;
@@ -90,6 +104,9 @@ const chromeByLanguage: Localized<GuideChrome> = {
     done: 'Đã hiểu',
     close: 'Đóng',
     upcoming: 'Sắp có',
+    targetMissing: 'Phần được nhắc tới chưa hiển thị lúc này, ví dụ khi chưa có mục nào để xem.',
+    targetOffscreen: 'Phần được nhắc tới đang nằm ngoài màn hình. Hãy cuộn để xem.',
+    targetCovered: 'Thẻ hướng dẫn đang che phần được nhắc tới. Hãy cuộn để đưa nó ra chỗ trống.',
     stepOf: (step, total) => `${step}/${total}`,
     dialog: title => `Hướng dẫn: ${title}`,
   },
@@ -100,6 +117,9 @@ const chromeByLanguage: Localized<GuideChrome> = {
     done: 'Got it',
     close: 'Close',
     upcoming: 'Coming soon',
+    targetMissing: 'The part mentioned is not on screen right now, for example when there is nothing to show yet.',
+    targetOffscreen: 'The part mentioned is off screen. Scroll to see it.',
+    targetCovered: 'This card is covering the part mentioned. Scroll to bring it into a clear spot.',
     stepOf: (step, total) => `${step}/${total}`,
     dialog: title => `Guide: ${title}`,
   },
@@ -120,7 +140,14 @@ function step(id: string, icon: IconName, capability: GuideCapability | null, vi
   };
 }
 
-const customer = {
+function aim<T extends Readonly<Record<string, GuideStep>>>(steps: T, targets: Readonly<Partial<Record<keyof T, GuideTargetId>>>): T {
+  return Object.fromEntries(Object.entries(steps).map(([key, value]) => {
+    const target = targets[key as keyof T];
+    return [key, target === undefined ? value : { ...value, target }];
+  })) as T;
+}
+
+const customerSteps = {
   ask: step('ask', 'chat', null,
     { title: 'Kể việc cần làm cho Kael', body: 'Mô tả bằng lời của bạn, ví dụ “vòi nước bếp bị rò”. Kael hỏi lại những gì còn thiếu rồi chuẩn bị bản nháp yêu cầu. Chọn một dịch vụ trong menu cũng điền sẵn phần mở đầu cho bạn.' },
     { title: 'Tell Kael what needs doing', body: 'Describe it in your own words, like “the kitchen tap is leaking”. Kael asks about anything missing, then prepares a draft request. Picking a service in the menu also fills in an opening line for you.' }),
@@ -162,7 +189,7 @@ const customer = {
     { title: 'Notifications keep you in the loop', body: 'New quotes, status changes and reminders appear here and as a badge on the menu. Tap a notification to open the matching request.' }),
 };
 
-const worker = {
+const workerSteps = {
   access: step('access', 'user', null,
     { title: 'Quyền Thợ', body: 'Vai trò Thợ chỉ mở khi tài khoản đã được NestScout cấp quyền. Nếu chưa có quyền, bạn vẫn dùng đầy đủ vai trò Khách hàng.' },
     { title: 'Service pro access', body: 'The Service pro role only opens once NestScout has granted your account access. Without it you can still use the Customer role in full.' }),
@@ -209,10 +236,14 @@ const worker = {
     { title: 'Payout', body: 'You can save your own bank account with a QR code for verification. Withdrawals only open once NestScout approves the payout process and you have a balance.' },
     { kind: 'openPayout', vi: 'Mở Rút tiền', en: 'Open Payout' },
     {
-      vi: { title: 'Rút tiền', body: 'Quy trình chi trả đã được NestScout bật cho tài khoản của bạn. Bạn có thể yêu cầu rút phần số dư đã xác nhận về tài khoản ngân hàng chính chủ đã lưu.' },
-      en: { title: 'Payout', body: 'NestScout has enabled the payout process for your account. You can request a withdrawal of your confirmed balance to the bank account in your name that you saved.' },
+      vi: { title: 'Rút tiền', body: 'NestScout đã bật quy trình chi trả. Với việc khách trả đủ tiền, sẽ có một thời gian chờ quy định, rồi mới được yêu cầu chi trả và cần người vận hành thứ hai duyệt. Trạng thái từng việc hiện ở phần Quyết toán; nút rút tiền trong ứng dụng vẫn chưa mở.' },
+      en: { title: 'Payout', body: 'NestScout has enabled the payout process. A job the customer paid in full waits for a set period, then a payout is requested and a second operator must approve it. Each job shows its status under Settlement; the withdraw button in the app is still not open.' },
     }),
 };
+
+const customer = aim(customerSteps, { dispatch: 'requests-tabs', track: 'requests-tabs', accept: 'requests-first', quotes: 'quotes-first', review: 'saved-first', notify: 'notifications-list' });
+
+const worker = aim(workerSteps, { profile: 'profile-tabs', areas: 'profile-tabs', offers: 'jobs-first', hold: 'jobs-first', progress: 'jobs-first', submit: 'jobs-first', earnings: 'earnings-summary', payout: 'earnings-summary' });
 
 const kael = {
   what: step('what', 'chat', null,

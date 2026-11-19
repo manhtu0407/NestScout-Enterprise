@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { GuideTarget } from '@/features/onboarding';
 import { PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -32,9 +33,10 @@ export function NotificationsScreen({ items = [], onBack, onMarkRead, onOpenRequ
   const unreadCount = items.filter(isUnread).length;
   const today = items.filter(item => item.today);
   const earlier = items.filter(item => !item.today);
+  const first = today[0] ?? earlier[0];
   const renderRow = (item: NotificationItem) => (
+    <GuideTarget key={item.id} id="notifications-list" active={item === first}>
     <SupportRow
-      key={item.id}
       icon={item.icon}
       leading={<NotificationGlyph still look={lookFor(item.kind, item.body)} />}
       title={item.title}
@@ -47,6 +49,7 @@ export function NotificationsScreen({ items = [], onBack, onMarkRead, onOpenRequ
       }}
       trailing={isUnread(item) ? <View accessibilityLabel="Chưa đọc" style={styles.dot} /> : <View style={styles.dotSpace} />}
     />
+    </GuideTarget>
   );
   return (
     <SupportShell

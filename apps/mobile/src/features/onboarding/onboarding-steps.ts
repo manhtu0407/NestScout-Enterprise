@@ -1,9 +1,10 @@
 import type { Language } from '@/lib/preferences';
 
+import type { GuideTargetId } from './onboarding-guides';
 import type { OnboardingRole } from './onboarding-record';
 
 export type { OnboardingRole };
-export type OnboardingTargetId = 'composer' | 'autonomy' | 'menu';
+export type OnboardingTargetId = 'composer' | 'autonomy' | 'menu' | GuideTargetId;
 export type OnboardingAction = 'next' | 'finish' | 'openMenu' | 'openPrivacy' | 'openProfile' | 'openHelp';
 
 export type OnboardingStepAction = Readonly<{ label: string; action: OnboardingAction }>;

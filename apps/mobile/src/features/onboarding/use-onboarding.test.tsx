@@ -59,6 +59,19 @@ describe('useOnboarding', () => {
     expect(result.current.status).toBe('off');
   });
 
+  test('a failed check hides the guide for now but is asked again on the next mount', async () => {
+    const decisions: Array<() => Promise<OnboardingDecision>> = [async () => { throw new Error('offline'); }, async () => ({ show: true, step: 0 })];
+    const service = fakeService(() => decisions.shift()!());
+    const first = await renderHook(() => useOnboarding('user-a', workerWelcome, service));
+    await flush();
+    expect(first.result.current.status).toBe('off');
+    await first.unmount();
+    const second = await renderHook(() => useOnboarding('user-a', workerWelcome, service));
+    await flush();
+    expect(second.result.current.status).toBe('eligible');
+    expect(service.evaluate).toHaveBeenCalledTimes(2);
+  });
+
   test('begin, go and conclude walk the guide and record each stage against that guide', async () => {
     const service = fakeService();
     const { result } = await renderHook(() => useOnboarding('user-a', workerWelcome, service));

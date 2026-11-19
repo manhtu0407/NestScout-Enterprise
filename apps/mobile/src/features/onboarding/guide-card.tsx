@@ -20,13 +20,14 @@ type Props = {
   modal: boolean;
   actionsEnabled: boolean;
   capabilities: GuideCapabilities;
+  targetNote?: string | null | undefined;
   onIndex: (index: number) => void;
   onAction: (kind: GuideActionKind) => void;
   onFinish: () => void;
   onDismiss: () => void;
 };
 
-export function GuideCard({ guide, language, index, closeLabel, modal, actionsEnabled, capabilities, onIndex, onAction, onFinish, onDismiss }: Props) {
+export function GuideCard({ guide, language, index, closeLabel, modal, actionsEnabled, capabilities, targetNote = null, onIndex, onAction, onFinish, onDismiss }: Props) {
   const chrome = guideChrome(language);
   const total = guide.steps.length;
   const current = guide.steps[Math.max(0, Math.min(index, total - 1))];
@@ -63,6 +64,7 @@ export function GuideCard({ guide, language, index, closeLabel, modal, actionsEn
     </View>
     <Text style={styles.body}>{copy.body}</Text>
     {copy.note !== undefined && <View style={styles.note}><Text style={styles.noteText}>{copy.note}</Text></View>}
+    {targetNote !== null && <View testID="guide-target-note" accessibilityLiveRegion="polite" style={styles.note}><Text style={styles.noteText}>{targetNote}</Text></View>}
     {action !== undefined && <PressScale accessibilityRole="button" accessibilityLabel={action.label[language]} onPress={() => onAction(action.kind)} style={styles.link}>
       <Text style={styles.linkLabel}>{action.label[language]}</Text>
     </PressScale>}
