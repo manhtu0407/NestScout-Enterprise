@@ -17,6 +17,8 @@ export type CustomerData = {
   holds?: readonly CustomerBookingHold[];
   bookings?: readonly CustomerBookingStatus[];
   settlements?: readonly CustomerSettlementStatus[];
+  bookingStatusUnavailable?: boolean;
+  settlementStatusUnavailable?: boolean;
   quotes: readonly ServiceQuote[];
   activity: CustomerActivity;
   pinnedIds: ReadonlySet<string>;
@@ -76,12 +78,15 @@ async function loadAll(userId: string, signal: AbortSignal): Promise<CustomerDat
     readRequestPhotos(userId, signal),
     readDispatchSummaries(userId, requests.map(request => request.id), signal),
     readCustomerBookingHolds(userId, signal),
-    readCustomerBookingStatus(userId, signal),
-    readCustomerSettlementStatus(userId, signal),
+    readCustomerBookingStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
+    readCustomerSettlementStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
   ]);
   const avatar = profile && profile.avatar_path ? await readAvatarSource(userId, profile.avatar_path, profile.updated_at, signal) : null;
   const dispatch = new Map(summaries.map(summary => [summary.requestId, summary]));
-  return { requests, quotes, activity, pinnedIds: new Set(pinned), notifications, profile, avatar, photos, savedWorkers, settings, phone, jobWorkers, dispatch, ...(holds.length > 0 ? { holds } : {}), ...(bookings.length > 0 ? { bookings } : {}), ...(settlements.length > 0 ? { settlements } : {}) };
+  return { requests, quotes, activity, pinnedIds: new Set(pinned), notifications, profile, avatar, photos, savedWorkers, settings, phone, jobWorkers, dispatch,
+    ...(holds.length > 0 ? { holds } : {}), ...(bookings.ok && bookings.value.length > 0 ? { bookings: bookings.value } : {}),
+    ...(settlements.ok && settlements.value.length > 0 ? { settlements: settlements.value } : {}),
+    ...(!bookings.ok ? { bookingStatusUnavailable: true } : {}), ...(!settlements.ok ? { settlementStatusUnavailable: true } : {}) };
 }
 
 const dispatchRefreshSlackMs = 1000;

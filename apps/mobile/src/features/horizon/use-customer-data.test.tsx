@@ -60,6 +60,19 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+test('booking and settlement read failures do not hide the other customer data', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readCustomerBookingStatus).mockRejectedValue(new Error('booking unavailable'));
+  jest.mocked(readCustomerSettlementStatus).mockRejectedValue(new Error('settlement unavailable'));
+  const { result } = await renderHook(() => useCustomerData('customer-1'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.data.requests).toHaveLength(1);
+  expect(result.current.data.bookingStatusUnavailable).toBe(true);
+  expect(result.current.data.settlementStatusUnavailable).toBe(true);
+  expect(result.current.data.bookings).toBeUndefined();
+  expect(result.current.data.settlements).toBeUndefined();
+});
+
 test('the dispatch summary is read again once a retry deadline passes so the control can open', async () => {
   jest.mocked(readDispatchSummaries)
     .mockResolvedValueOnce([summary({ nextRetryAt: '2026-11-13T10:05:00.000Z' })])

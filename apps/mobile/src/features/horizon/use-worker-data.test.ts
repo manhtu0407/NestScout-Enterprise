@@ -70,6 +70,19 @@ test('a load failure is reported until a refresh succeeds', async () => {
   await waitFor(() => expect(view.result.current.status).toBe('ready'));
 });
 
+test('an unavailable payout account does not hide the worker jobs', async () => {
+  jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot());
+  jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
+  jest.mocked(shared.readWorkerEarnings).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerPayout).mockRejectedValue(new Error('unavailable'));
+  jest.mocked(shared.readNotifications).mockResolvedValue([]);
+  const view = await renderHook(() => useWorkerData('worker-1'));
+  await waitFor(() => expect(view.result.current.status).toBe('ready'));
+  expect(view.result.current.data.snapshot.jobs).toHaveLength(1);
+  expect(view.result.current.data.payoutUnavailable).toBe(true);
+});
+
 test('accepting passes the invitation terms the worker saw and reloads', async () => {
   jest.mocked(shared.acceptOffer).mockResolvedValue('job');
   const view = await mount();

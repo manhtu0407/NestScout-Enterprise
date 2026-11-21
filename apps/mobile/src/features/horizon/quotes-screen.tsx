@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { Badge, Icon, isFixtureBasis, PressScale } from '@/features/shared';
+import { Badge, Icon, isDefinitiveFailure, isFixtureBasis, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -30,13 +30,12 @@ function latestPerRequest(items: readonly QuoteItem[]): QuoteItem[] {
 }
 
 export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props) {
-  const [decisions, setDecisions] = useState<Readonly<Record<string, Decision>>>({});
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
   const entries: Entry[] = latestPerRequest(items).map(quote => ({
     quote,
-    status: decisions[quote.id] ?? quote.status,
+    status: quote.status,
     earlier: items.filter(item => item.requestId === quote.requestId && item.version < quote.version).sort((a, b) => b.version - a.version)[0],
   }));
   const actionable = (entry: Entry) => entry.status === 'pending' && !entry.quote.expired;
@@ -46,8 +45,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
   const decide = async (id: string, status: Decision) => {
     const quote = items.find(item => item.id === id);
     if (!onDecide || !quote) {
-      setDecisions(current => ({ ...current, [id]: status }));
-      setConfirming(null);
+      setFailure({ id, message: 'Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.' });
       return;
     }
     setBusyId(id);
@@ -57,6 +55,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
       setConfirming(null);
     } catch (error) {
       setFailure({ id, message: workflowMessage(error) });
+      if (isDefinitiveFailure(error)) setConfirming(null);
     } finally {
       setBusyId(null);
     }
@@ -68,6 +67,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
       entry={entry}
       confirming={confirming === entry.quote.id}
       busy={busyId === entry.quote.id}
+      canDecide={onDecide !== undefined}
       failure={failure?.id === entry.quote.id ? failure.message : null}
       onReview={() => setConfirming(entry.quote.id)}
       onCancelReview={() => setConfirming(null)}
@@ -95,6 +95,7 @@ type CardProps = {
   entry: Entry;
   confirming: boolean;
   busy: boolean;
+  canDecide: boolean;
   failure: string | null;
   onReview: () => void;
   onCancelReview: () => void;
@@ -102,7 +103,7 @@ type CardProps = {
   onAskKael?: (quote: QuoteItem) => void;
 };
 
-function QuoteCard({ entry, confirming, busy, failure, onReview, onCancelReview, onDecide, onAskKael }: CardProps) {
+function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCancelReview, onDecide, onAskKael }: CardProps) {
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
   const amount = formatMoney(quote.amountMinor, quote.currency);
@@ -132,10 +133,11 @@ function QuoteCard({ entry, confirming, busy, failure, onReview, onCancelReview,
       </View>
       <Text style={styles.changeNote}>Nếu phát sinh thêm việc hoặc đổi giá, bạn sẽ được hỏi và phải đồng ý trước.</Text>
       {failure ? <Text accessibilityLiveRegion="polite" style={[styles.changeNote, styles.expiryExpired]}>{failure}</Text> : null}
+      {!canDecide && status === 'pending' ? <Text style={styles.changeNote}>Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.</Text> : null}
       {status === 'accepted' ? (
         <View style={styles.resultBlock}>
           <Badge label="Đã chấp nhận" tone="success" dot />
-          <Text style={styles.changeNote}>Chưa thu tiền. Sau khi bạn chấp nhận, Kael sẽ tìm thợ phù hợp và báo khi có thợ nhận việc.</Text>
+          <Text style={styles.changeNote}>Chấp nhận báo giá chưa thu tiền. Xem trạng thái yêu cầu để biết bước ghép thợ tiếp theo.</Text>
         </View>
       ) : null}
       {status === 'rejected' ? (
@@ -148,10 +150,10 @@ function QuoteCard({ entry, confirming, busy, failure, onReview, onCancelReview,
       ) : null}
       {status === 'pending' && !quote.expired && !confirming ? (
         <View style={styles.actions}>
-          <PressScale accessibilityRole="button" accessibilityLabel={`Từ chối báo giá phiên bản ${quote.version}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => onDecide(quote.id, 'rejected')} style={supportStyles.secondary} wrapperStyle={styles.action}>
+          <PressScale accessibilityRole="button" accessibilityLabel={`Từ chối báo giá phiên bản ${quote.version}`} accessibilityState={{ disabled: busy || !canDecide }} disabled={busy || !canDecide} onPress={() => onDecide(quote.id, 'rejected')} style={supportStyles.secondary} wrapperStyle={styles.action}>
             <Text style={supportStyles.secondaryLabel}>Từ chối</Text>
           </PressScale>
-          <PressScale accessibilityRole="button" accessibilityLabel={`Xem và chấp nhận báo giá phiên bản ${quote.version}`} accessibilityState={{ disabled: !recognised || busy }} disabled={!recognised || busy} onPress={onReview} style={[supportStyles.primary, !recognised && styles.disabled]} wrapperStyle={styles.action}>
+          <PressScale accessibilityRole="button" accessibilityLabel={`Xem và chấp nhận báo giá phiên bản ${quote.version}`} accessibilityState={{ disabled: !recognised || busy || !canDecide }} disabled={!recognised || busy || !canDecide} onPress={onReview} style={[supportStyles.primary, (!recognised || !canDecide) && styles.disabled]} wrapperStyle={styles.action}>
             <Text style={supportStyles.primaryLabel}>Xem và chấp nhận</Text>
           </PressScale>
         </View>
@@ -160,8 +162,8 @@ function QuoteCard({ entry, confirming, busy, failure, onReview, onCancelReview,
         <View style={styles.consent}>
           <Text style={styles.consentTitle}>Trước khi chấp nhận</Text>
           <Text style={styles.consentLine}>• Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
-          <Text style={styles.consentLine}>• Chấp nhận chưa thu tiền. Thanh toán chưa được kết nối.</Text>
-          <Text style={styles.consentLine}>• Chưa có thợ được giao. Sau khi chấp nhận, Kael sẽ tìm thợ phù hợp và báo khi có thợ nhận việc.</Text>
+          <Text style={styles.consentLine}>• Chấp nhận chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.</Text>
+          <Text style={styles.consentLine}>• Chưa có thợ được giao. Việc ghép thợ phụ thuộc vào trạng thái điều phối của yêu cầu.</Text>
           <SlideToConfirm label="Trượt để chấp nhận" accessibilityLabel={`Xác nhận chấp nhận báo giá ${amount}`} disabled={busy} onConfirm={() => onDecide(quote.id, 'accepted')} />
           <PressScale accessibilityRole="button" accessibilityLabel="Quay lại, chưa chấp nhận" accessibilityState={{ disabled: busy }} disabled={busy} onPress={onCancelReview} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>Quay lại</Text>

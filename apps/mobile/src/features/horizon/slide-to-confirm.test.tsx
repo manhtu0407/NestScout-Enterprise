@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { PanResponder, type GestureResponderEvent, type PanResponderGestureState } from 'react-native';
 
 import { SlideToConfirm } from './slide-to-confirm';
 
@@ -27,4 +28,28 @@ test('a plain tap does not confirm', async () => {
   await render(<SlideToConfirm label="Trượt" accessibilityLabel="Xác nhận" onConfirm={onConfirm} />);
   await fireEvent.press(screen.getByLabelText('Xác nhận'));
   expect(onConfirm).not.toHaveBeenCalled();
+});
+
+test('only a deliberate rightward movement claims the thumb and confirms once', async () => {
+  jest.useFakeTimers();
+  const create = jest.spyOn(PanResponder, 'create');
+  const onConfirm = jest.fn();
+  const view = await render(<SlideToConfirm label="Trượt" accessibilityLabel="Xác nhận" onConfirm={onConfirm} />);
+  await fireEvent(screen.getByLabelText('Xác nhận'), 'layout', { nativeEvent: { layout: { width: 300 } } });
+  const responder = create.mock.calls.at(-1)?.[0];
+  if (!responder) throw new Error('Missing pan responder');
+  const event = {} as GestureResponderEvent;
+  const gesture = (dx: number, dy: number) => ({ dx, dy }) as PanResponderGestureState;
+  expect(responder.onMoveShouldSetPanResponder?.(event, gesture(4, 0))).toBe(false);
+  expect(responder.onMoveShouldSetPanResponder?.(event, gesture(15, 30))).toBe(false);
+  expect(responder.onMoveShouldSetPanResponder?.(event, gesture(-30, 0))).toBe(false);
+  expect(responder.onMoveShouldSetPanResponder?.(event, gesture(30, 3))).toBe(true);
+  await act(() => { responder.onPanResponderGrant?.(event, gesture(0, 0)); responder.onPanResponderRelease?.(event, gesture(5, 0)); });
+  expect(onConfirm).not.toHaveBeenCalled();
+  await act(() => { responder.onPanResponderGrant?.(event, gesture(0, 0)); responder.onPanResponderRelease?.(event, gesture(1000, 0)); });
+  await fireEvent(screen.getByLabelText('Xác nhận'), 'accessibilityAction', activate);
+  expect(onConfirm).toHaveBeenCalledTimes(1);
+  await view.unmount();
+  create.mockRestore();
+  jest.useRealTimers();
 });

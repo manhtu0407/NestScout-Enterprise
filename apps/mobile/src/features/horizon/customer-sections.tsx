@@ -124,6 +124,8 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     return guided(<RequestsScreen
       requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, bookings: data.bookings, settlements: data.settlements, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now)}
       focusId={focusId}
+      bookingStatusUnavailable={data.bookingStatusUnavailable}
+      settlementStatusUnavailable={data.settlementStatusUnavailable}
       deposit={{ onPrepare: customer.prepareDeposit, onLoadTerms: customer.loadDepositTerms, onConsent: customer.consentDeposit }}
       jobChanges={jobChanges}
       onBack={onBack}

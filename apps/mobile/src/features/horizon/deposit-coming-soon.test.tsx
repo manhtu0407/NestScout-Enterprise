@@ -29,6 +29,22 @@ test('an assigned request tells the Customer the QR deposit is coming soon and o
   for (const call of calls) expect(call).not.toHaveBeenCalled();
 });
 
+test('unavailable booking and settlement reads are visible without implying a payment state', async () => {
+  await render(<RequestsScreen onBack={jest.fn()} requests={[assigned]} focusId="request-1" bookingStatusUnavailable settlementStatusUnavailable />);
+  expect(screen.getByText(/Không tải được trạng thái đặt lịch/)).toBeTruthy();
+  expect(screen.getByText(/Không tải được trạng thái quyết toán/)).toBeTruthy();
+  expect(screen.queryByText(depositComingSoon.customer.title)).toBeNull();
+  expect(screen.getByText('Thợ đang đến')).toBeTruthy();
+});
+
+test('a known worker hold stays visible when booking status cannot be loaded', async () => {
+  const bookingHold = { expiresAt: '2099-01-01T00:00:00.000Z', agreedAmountMinor: 500000, currency: 'VND' as const };
+  await render(<RequestsScreen onBack={jest.fn()} requests={[{ ...assigned, worker: undefined, bookingHold }]} focusId="request-1" bookingStatusUnavailable />);
+  expect(screen.getByText('Thợ đã đồng ý giữ lịch')).toBeTruthy();
+  expect(screen.getByText(/Chưa tải được trạng thái thanh toán/)).toBeTruthy();
+  expect(screen.queryByText(/khoản thanh toán được xác minh/)).toBeNull();
+});
+
 test('the coming soon copy never claims a payment, a reservation or a confirmed booking', () => {
   for (const audience of ['customer', 'worker'] as const) {
     const text = `${depositComingSoon[audience].title} ${depositComingSoon[audience].hint}`;

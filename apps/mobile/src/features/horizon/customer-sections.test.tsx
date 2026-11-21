@@ -5,6 +5,8 @@ import { WorkflowError, recordConsent, setPreferredVisit, submitSupportRequest, 
 import type { CustomerData, CustomerDataController } from './use-customer-data';
 import { CustomerSection } from './customer-sections';
 import { useCustomerData } from './use-customer-data';
+import { QuotesScreen } from './quotes-screen';
+import { sampleQuotes } from './content';
 
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => ({ identity: 'verified', userId: 'user-1', phase: 'client' }) }));
 jest.mock('./use-customer-data', () => ({ useCustomerData: jest.fn() }));
@@ -345,6 +347,25 @@ test('an expired quote keeps its classified message at the quote screen', async 
   await fireEvent.press(screen.getByLabelText('Từ chối báo giá phiên bản 1'));
   expect(await screen.findByText('Báo giá này đã hết hạn. Hãy chờ báo giá mới.')).toBeTruthy();
   expect(decideQuote).toHaveBeenCalledWith({ id: 'q1', version: 1 }, 'rejected');
+});
+
+test('a quote without a decision handler stays pending and explains why the controls are unavailable', async () => {
+  await render(<QuotesScreen items={sampleQuotes.slice(1, 2)} onBack={() => undefined} />);
+  expect(screen.getByText('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.')).toBeTruthy();
+  expect(screen.getByLabelText('Xem và chấp nhận báo giá phiên bản 2').props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.queryByText('Đã chấp nhận')).toBeNull();
+});
+
+test('a definitive acceptance failure leaves the quote review available again', async () => {
+  const decideQuote = jest.fn().mockRejectedValue(new WorkflowError('forbidden'));
+  const pendingQuote = { ...acceptedQuote, accepted_at: null };
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [pendingQuote] }, decideQuote }));
+  await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByLabelText('Xem và chấp nhận báo giá phiên bản 1'));
+  await fireEvent(screen.getByLabelText('Xác nhận chấp nhận báo giá 250.000 ₫'), 'accessibilityAction', activate);
+  expect(await screen.findByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.')).toBeTruthy();
+  expect(screen.getByLabelText('Xem và chấp nhận báo giá phiên bản 1')).toBeTruthy();
+  expect(decideQuote).toHaveBeenCalledTimes(1);
 });
 
 test('cancelling needs a deliberate slide and then goes through the owner command', async () => {

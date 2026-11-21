@@ -302,7 +302,7 @@ function noteOf(job: WorkerJob): string | null {
     case 'holding': return 'Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.';
     case 'active': return job.pause === 'safety' ? 'Việc đã tạm dừng vì lo ngại an toàn. Chỉ nhân viên hỗ trợ mới có thể gỡ dừng hoặc chấm dứt việc này.' : job.pause === 'cleared' ? 'Nhân viên hỗ trợ đã xác nhận có thể làm tiếp. Bạn vẫn cần xin làm tiếp và khách phải đồng ý.' : job.pause ? 'Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.' : null;
     case 'review': return job.correctionNote ? null : 'Kết quả đã nộp. Khách sẽ nghiệm thu hoặc yêu cầu chỉnh sửa. Nếu có tranh chấp, hồ sơ được chuyển cho người vận hành xem xét.';
-    case 'done': return 'Thanh toán chưa được kết nối nên chưa có khoản thu thật.';
+    case 'done': return 'Nghiệm thu chưa xác nhận thanh toán. Xem trạng thái quyết toán ở mục Rút tiền.';
     default: return null;
   }
 }

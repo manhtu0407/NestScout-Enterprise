@@ -8,7 +8,7 @@ import { horizonColors } from '@/theme/palette';
 import { formatMoney } from './content';
 import { EarningsChartCard } from './earnings-chart-card';
 import { EarningsContributionsCard } from './earnings-contributions-card';
-import { ScreenHeader, SupportCard, SupportRow, SupportSection } from './support-shell';
+import { ScreenHeader, SupportCard, SupportEmpty, SupportRow, SupportSection } from './support-shell';
 import { ActionButton } from './worker-action-button';
 import { WorkerSettlements, type WorkerSettlementsState } from './worker-settlements';
 import { WorkerPayoutSection } from './worker-payout-section';
@@ -26,6 +26,7 @@ type Props = {
   initialMode: EarningsMode;
   earnings: EarningsView;
   payout: WorkerPayoutView | null;
+  payoutUnavailable?: boolean;
   settlements?: WorkerSettlementsState;
   performPayout: WorkerPayoutPerform;
   loadQr?: (path: string, version: string, signal: AbortSignal) => Promise<StorageSource>;
@@ -35,15 +36,15 @@ type Props = {
 
 type PayoutStep = { icon: 'receipt' | 'wallet' | 'help'; title: string; detail: string; state: string; done: boolean };
 
-function payoutSteps(payout: WorkerPayoutView | null, approved: boolean): readonly PayoutStep[] {
+function payoutSteps(payout: WorkerPayoutView | null, approved: boolean, payoutUnavailable: boolean): readonly PayoutStep[] {
   return [
-    { icon: 'receipt', title: 'Xác nhận thanh toán', detail: 'Khách thanh toán và hệ thống ghi nhận', state: 'Chưa kết nối', done: false },
-    { icon: 'wallet', title: 'Tài khoản ngân hàng', detail: payout === null ? 'Nơi nhận tiền khi rút' : `${payout.bankName} · ${payout.accountHolder}`, state: payout === null ? 'Chưa liên kết' : payout.statusLabel, done: payout?.status === 'verified' },
+    { icon: 'receipt', title: 'Xác nhận thanh toán', detail: 'Kiểm tra trạng thái thanh toán của từng việc', state: 'Xem quyết toán', done: false },
+    { icon: 'wallet', title: 'Tài khoản ngân hàng', detail: payoutUnavailable ? 'Không tải được tài khoản nhận tiền' : payout === null ? 'Nơi nhận tiền khi rút' : `${payout.bankName} · ${payout.accountHolder}`, state: payoutUnavailable ? 'Chưa rõ' : payout === null ? 'Chưa liên kết' : payout.statusLabel, done: payout?.status === 'verified' },
     { icon: 'help', title: 'Quy trình chi trả', detail: 'Được NestScout phê duyệt', state: approved ? 'Đã duyệt' : 'Chưa duyệt', done: approved },
   ];
 }
 
-export function WorkerEarningsScreen({ initialMode, earnings, payout, settlements, performPayout, loadQr, onBack }: Props) {
+export function WorkerEarningsScreen({ initialMode, earnings, payout, payoutUnavailable = false, settlements, performPayout, loadQr, onBack }: Props) {
   const entries = earnings.entries.month;
   const approved = settlements?.status === 'ready' && settlements.items.some(item => item.payoutEnabled);
   const payoutMode = initialMode === 'payout';
@@ -59,17 +60,17 @@ export function WorkerEarningsScreen({ initialMode, earnings, payout, settlement
           <>
             <View {...summaryTarget} style={styles.balance}>
               <Text style={styles.balanceLabel}>Số dư có thể rút</Text>
-              <Text accessibilityLabel={`Số dư có thể rút ${formatMoney(0, 'VND')}`} style={styles.balanceAmount}>{formatMoney(0, 'VND')}</Text>
-              <Text style={styles.balanceMeta}>Việc được khách nghiệm thu chưa tạo ra số dư. Số dư chỉ có khi thanh toán được xác nhận.</Text>
+              <Text accessibilityLabel="Số dư có thể rút chưa có thông tin" style={styles.balanceAmount}>Chưa có thông tin</Text>
+              <Text style={styles.balanceMeta}>Chưa có thông tin số dư có thể rút. Xem trạng thái quyết toán từng việc bên dưới.</Text>
               <ActionButton disabled label="Rút về ngân hàng" accessibilityLabel="Rút về ngân hàng, chưa mở" onPress={() => undefined} />
             </View>
             {settlements === undefined ? null : <WorkerSettlements state={settlements} />}
             <SupportSection title="Tài khoản nhận tiền">
-              <WorkerPayoutSection payout={payout} perform={performPayout} loadQr={loadQr} />
+              {payoutUnavailable ? <SupportEmpty icon="clock" title="Không tải được tài khoản nhận tiền" body="Kiểm tra kết nối rồi mở lại mục này." /> : <WorkerPayoutSection payout={payout} perform={performPayout} loadQr={loadQr} />}
             </SupportSection>
             <SupportSection title="Điều kiện để rút tiền">
               <SupportCard>
-                {payoutSteps(payout, approved).map(step => (
+                {payoutSteps(payout, approved, payoutUnavailable).map(step => (
                   <SupportRow key={step.title} icon={step.icon} title={step.title} detail={step.detail} trailing={<View style={[styles.state, step.done && styles.stateDone]}><Text style={[styles.stateText, step.done && styles.stateDoneText]}>{step.state}</Text></View>} />
                 ))}
               </SupportCard>
@@ -83,7 +84,7 @@ export function WorkerEarningsScreen({ initialMode, earnings, payout, settlement
               <SupportSection title="Việc khách đã nghiệm thu trong tháng">
                 <SupportCard>
                   {entries.map(entry => (
-                    <SupportRow key={entry.id} icon="check" title={entry.title} detail={`${entry.dayLabel} · chưa xác nhận thanh toán`} trailing={<Text style={styles.entryAmount}>{formatMoney(entry.amountMinor, 'VND')}</Text>} />
+                    <SupportRow key={entry.id} icon="check" title={entry.title} detail={`${entry.dayLabel} · xem trạng thái thanh toán trong quyết toán`} trailing={<Text style={styles.entryAmount}>{formatMoney(entry.amountMinor, 'VND')}</Text>} />
                   ))}
                 </SupportCard>
               </SupportSection>

@@ -6,6 +6,7 @@ import type { LayoutChangeEvent } from 'react-native';
 import { Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { useConfirmationGesture } from './confirmation-gesture-scope';
 
 const metrics = horizonLayout.slideConfirm;
 const colors = horizonColors.slideConfirm;
@@ -22,11 +23,21 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
   const { reduceMotion } = useGlassAccessibility();
   const [width, setWidth] = useState(0);
   const [done, setDone] = useState(false);
+  const [claimConfirmation] = useState(() => {
+    let claimed = false;
+    return () => {
+      if (claimed) return false;
+      claimed = true;
+      return true;
+    };
+  });
   const [base] = useState(() => new Animated.Value(0));
   const [drag] = useState(() => new Animated.Value(0));
   const [grab] = useState(() => new Animated.Value(0));
   const travel = Math.max(metrics.travelMinimum, width - metrics.thumb - metrics.inset * 2);
+  const dragReady = width > metrics.thumb + metrics.inset * 2 + 8;
   const locked = disabled || done;
+  useConfirmationGesture(!locked);
 
   useEffect(() => () => { base.stopAnimation(); drag.stopAnimation(); grab.stopAnimation(); }, [base, drag, grab]);
 
@@ -40,17 +51,18 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
   const release = () => glide(grab, 0);
 
   const complete = (from: number) => {
-    if (locked) return;
+    if (locked || !claimConfirmation()) return;
     setDone(true);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     base.setValue(from);
     drag.setValue(0);
-    glide(base, travel, onConfirm);
+    glide(base, travel);
+    onConfirm();
   };
 
   const responder = PanResponder.create({
-    onStartShouldSetPanResponder: () => !locked,
-    onMoveShouldSetPanResponder: () => !locked,
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_event, gesture) => !locked && dragReady && gesture.dx > 8 && gesture.dx > Math.abs(gesture.dy) * 1.5,
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: () => {
       base.stopAnimation();
@@ -64,7 +76,7 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
         const reached = Math.min(travel, Math.max(0, start + gesture.dx));
         drag.setValue(0);
         base.setValue(reached);
-        if (reached / travel >= metrics.threshold) complete(reached);
+        if (dragReady && reached / travel >= metrics.threshold) complete(reached);
         else glide(base, 0);
       });
     },
@@ -101,6 +113,7 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
       <Animated.Text pointerEvents="none" style={[styles.label, { opacity: labelOpacity }]}>{label}</Animated.Text>
       <Animated.View
         {...(locked ? {} : responder.panHandlers)}
+        testID="confirmation-thumb"
         style={[styles.thumb, { transform: [{ translateX: offset }, { scale: thumbScale }] }]}
       >
         <Icon name={done ? 'check' : 'arrowRight'} size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.thumbIcon} />

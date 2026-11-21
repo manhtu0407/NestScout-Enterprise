@@ -199,7 +199,7 @@ test('badges count offers, assigned jobs and corrections only', () => {
 
 test('finished work states that no real payment exists yet', async () => {
   await render(<SampleWorkerJobsScreen initialStage="done" onBack={jest.fn()} />);
-  expect(screen.getAllByText('Thanh toán chưa được kết nối nên chưa có khoản thu thật.')).toHaveLength(3);
+  expect(screen.getAllByText('Nghiệm thu chưa xác nhận thanh toán. Xem trạng thái quyết toán ở mục Rút tiền.')).toHaveLength(3);
 });
 
 test('back and ask-Kael actions are forwarded to the host screen', async () => {

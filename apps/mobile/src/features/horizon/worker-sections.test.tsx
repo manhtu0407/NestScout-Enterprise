@@ -101,15 +101,15 @@ test('the earnings entries open from the worker projection and never show sample
   await render(<WorkerSection id="worker-earnings" onBack={() => undefined} />);
   expect(screen.getByText('Đã nghiệm thu hôm nay')).toBeTruthy();
   expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
-  expect(screen.getByText(/chưa xác nhận thanh toán$/)).toBeTruthy();
+  expect(screen.getByText(/xem trạng thái thanh toán trong quyết toán$/)).toBeTruthy();
 });
 
-test('the payout entry opens closed with a zero balance even when work was accepted', async () => {
+test('the payout entry shows an unknown balance even when work was accepted', async () => {
   const today = new Date().toISOString().slice(0, 10);
   const earnings = [{ job_id: 'j1', title: 'Sửa vòi', amount_minor: 450000, currency: 'VND', accepted_at: new Date().toISOString(), completed_on: today }];
   jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, earnings } }));
   await render(<WorkerSection id="worker-payout" onBack={() => undefined} />);
-  expect(screen.getByLabelText('Số dư có thể rút 0 ₫')).toBeTruthy();
+  expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
   expect(screen.getByLabelText('Rút về ngân hàng, chưa mở').props.accessibilityState).toMatchObject({ disabled: true });
 });
 

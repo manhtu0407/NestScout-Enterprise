@@ -13,7 +13,7 @@ import type { WorkerSnapshot } from './worker-views';
 
 export type WorkerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-export type WorkerData = { snapshot: WorkerSnapshot; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; notifications: readonly CustomerNotification[] };
+export type WorkerData = { snapshot: WorkerSnapshot; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[] };
 
 const emptyData: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
 
@@ -30,10 +30,11 @@ export type WorkerDataController = {
 
 async function loadAll(userId: string, signal: AbortSignal): Promise<WorkerData> {
   const [snapshot, cards, profile, earnings, payout, notifications] = await Promise.all([
-    readWorkerSnapshot(userId, signal), readWorkerJobCards(userId, signal), readWorkerProfile(userId, signal), readWorkerEarnings(userId, signal), readWorkerPayout(userId, signal),
+    readWorkerSnapshot(userId, signal), readWorkerJobCards(userId, signal), readWorkerProfile(userId, signal), readWorkerEarnings(userId, signal),
+    readWorkerPayout(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
     readNotifications(userId, signal, 'worker'),
   ]);
-  return { snapshot, cards, profile, earnings, payout, notifications };
+  return { snapshot, cards, profile, earnings, payout: payout.ok ? payout.value : null, ...(!payout.ok ? { payoutUnavailable: true } : {}), notifications };
 }
 
 type Loaded = { owner: string | null; data: WorkerData; loaded: boolean };
