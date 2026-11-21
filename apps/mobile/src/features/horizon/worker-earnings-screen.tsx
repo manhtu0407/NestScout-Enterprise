@@ -36,17 +36,17 @@ type Props = {
 
 type PayoutStep = { icon: 'receipt' | 'wallet' | 'help'; title: string; detail: string; state: string; done: boolean };
 
-function payoutSteps(payout: WorkerPayoutView | null, approved: boolean, payoutUnavailable: boolean): readonly PayoutStep[] {
+function payoutSteps(payout: WorkerPayoutView | null, approved: boolean | null, payoutUnavailable: boolean): readonly PayoutStep[] {
   return [
     { icon: 'receipt', title: 'Xác nhận thanh toán', detail: 'Kiểm tra trạng thái thanh toán của từng việc', state: 'Xem quyết toán', done: false },
     { icon: 'wallet', title: 'Tài khoản ngân hàng', detail: payoutUnavailable ? 'Không tải được tài khoản nhận tiền' : payout === null ? 'Nơi nhận tiền khi rút' : `${payout.bankName} · ${payout.accountHolder}`, state: payoutUnavailable ? 'Chưa rõ' : payout === null ? 'Chưa liên kết' : payout.statusLabel, done: payout?.status === 'verified' },
-    { icon: 'help', title: 'Quy trình chi trả', detail: 'Được NestScout phê duyệt', state: approved ? 'Đã duyệt' : 'Chưa duyệt', done: approved },
+    { icon: 'help', title: 'Quy trình chi trả', detail: 'Phụ thuộc cấu hình và phê duyệt', state: approved === null ? 'Chưa rõ' : approved ? 'Đã bật' : 'Chưa bật', done: approved === true },
   ];
 }
 
 export function WorkerEarningsScreen({ initialMode, earnings, payout, payoutUnavailable = false, settlements, performPayout, loadQr, onBack }: Props) {
   const entries = earnings.entries.month;
-  const approved = settlements?.status === 'ready' && settlements.items.some(item => item.payoutEnabled);
+  const approved = settlements?.status === 'ready' && settlements.items.length > 0 ? settlements.items.some(item => item.payoutEnabled) : null;
   const payoutMode = initialMode === 'payout';
   const summaryTarget = useOnboardingTarget('earnings-summary');
 

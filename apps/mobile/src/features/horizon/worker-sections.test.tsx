@@ -123,3 +123,38 @@ test('worker notifications open from the worker data and jump to the matching ta
   expect(markRead).toHaveBeenCalledWith(['n1']);
   expect(onNavigate).toHaveBeenCalledWith('worker-offers');
 });
+
+test('a missing jobs source shows retry while payout remains available', async () => {
+  const refresh = jest.fn();
+  const data: WorkerData = { ...empty, unavailable: ['snapshot'] };
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data, refresh }));
+  const view = await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
+  expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Tải lại' }));
+  expect(refresh).toHaveBeenCalled();
+  await view.rerender(<WorkerSection id="worker-payout" onBack={() => undefined} />);
+  expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
+});
+
+test('missing earnings does not hide payout or show fabricated totals', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['earnings'] } }));
+  const view = await render(<WorkerSection id="worker-earnings" onBack={() => undefined} />);
+  expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+  expect(screen.queryByText('Đã nghiệm thu hôm nay')).toBeNull();
+  await view.rerender(<WorkerSection id="worker-payout" onBack={() => undefined} />);
+  expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
+});
+
+test('missing profile shows retry instead of an empty profile creation form', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['profile'] } }));
+  await render(<WorkerSection id="worker-profile" onBack={() => undefined} />);
+  expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+  expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull();
+});
+
+test('missing notifications shows a retry state instead of an empty inbox', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['notifications'] } }));
+  await render(<WorkerSection id="worker-notifications" onBack={() => undefined} />);
+  expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Tải lại' })).toBeTruthy();
+});

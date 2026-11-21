@@ -28,7 +28,7 @@ type Props = {
 
 export type WorkerSidebarProfile = { area: string; radiusKm: number; accepting: boolean; missing: readonly WorkerMissingItem[] };
 
-export type WorkerSidebarState = WorkerSidebarProfile | null | 'loading';
+export type WorkerSidebarState = WorkerSidebarProfile | null | 'loading' | 'unavailable';
 
 const metrics = horizonLayout.workerSidebar;
 const list = horizonLayout.sidebarList;
@@ -50,38 +50,39 @@ function WorkerRow({ item, badge = 0, onPress }: { item: SidebarItem; badge?: nu
   </Animated.View>;
 }
 
-function Profile({ profileName, avatarUri, avatarHeaders, roleLine, online, goHint, missingCount, onToggle }: { profileName?: string; avatarUri?: string; avatarHeaders?: Readonly<Record<string, string>>; roleLine: string; online: boolean; goHint?: string; missingCount: number; onToggle: () => void }) {
+function Profile({ profileName, avatarUri, avatarHeaders, roleLine, online, unavailable, goHint, missingCount, onToggle }: { profileName?: string; avatarUri?: string; avatarHeaders?: Readonly<Record<string, string>>; roleLine: string; online: boolean; unavailable: boolean; goHint?: string; missingCount: number; onToggle: () => void }) {
   const initial = profileName?.trim().charAt(0).toLocaleUpperCase();
   const initialOrIcon = initial ? <Text style={styles.avatarInitial}>{initial}</Text> : <Icon name="user" size={list.avatarIconSize + 2} color={avatarColors.avatarInitial}/>;
   return <View style={styles.profile}>
     <View style={styles.identity}>
       <View>
         <View style={styles.avatar}>{avatarUri ? <AvatarImage uri={avatarUri} headers={avatarHeaders} fallback={initialOrIcon}/> : initialOrIcon}</View>
-        <View style={[styles.presence, { backgroundColor: online ? colors.online : colors.offline }]}/>
+        {unavailable ? null : <View style={[styles.presence, { backgroundColor: online ? colors.online : colors.offline }]}/>}
       </View>
       <View style={styles.identityCopy}>
         <Text numberOfLines={1} style={styles.name}>{profileName ?? 'Thợ NestScout'}</Text>
         <Text numberOfLines={1} style={styles.role}>{roleLine}</Text>
       </View>
     </View>
-    <AvailabilitySwitch online={online} hint={goHint} missingCount={missingCount} onToggle={onToggle}/>
+    {unavailable ? <Text style={styles.role}>Chưa rõ trạng thái nhận việc. Mở hồ sơ để thử tải lại.</Text> : <AvailabilitySwitch online={online} hint={goHint} missingCount={missingCount} onToggle={onToggle}/>}
   </View>;
 }
 
 function roleLineFor(profile: WorkerSidebarState | undefined): string {
   if (profile === undefined) return workerPreviewSummary.area;
   if (profile === 'loading') return 'Đang tải hồ sơ…';
+  if (profile === 'unavailable') return 'Không tải được hồ sơ nghề';
   return profile === null ? 'Chưa có hồ sơ nghề' : `${profile.area} · bán kính ${profile.radiusKm} km`;
 }
 
 function loadedWorkerProfile(profile: WorkerSidebarState | undefined): WorkerSidebarProfile | null {
-  return profile !== undefined && profile !== null && profile !== 'loading' ? profile : null;
+  return profile !== undefined && profile !== null && profile !== 'loading' && profile !== 'unavailable' ? profile : null;
 }
 
 function onlineOf(profile: WorkerSidebarState | undefined, sampleOnline: boolean, requested: boolean | null): boolean {
   if (profile === undefined) return sampleOnline;
   if (requested !== null) return requested;
-  return profile !== null && profile !== 'loading' && profile.accepting;
+  return profile !== null && profile !== 'loading' && profile !== 'unavailable' && profile.accepting;
 }
 
 export function WorkerSidebarBody({ onNavigate, onOpenAccount, onChooseMode, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, onSetAccepting }: Props) {
@@ -97,6 +98,7 @@ export function WorkerSidebarBody({ onNavigate, onOpenAccount, onChooseMode, pro
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (workerProfile === undefined) return setSampleOnline(value => !value);
     if (workerProfile === 'loading') return;
+    if (workerProfile === 'unavailable') return onNavigate('worker-profile');
     if (workerProfile === null) return onNavigate('worker-profile');
     if (!online && missingCount > 0) return onNavigate('worker-profile');
     if (saving || !onSetAccepting) return;
@@ -119,7 +121,7 @@ export function WorkerSidebarBody({ onNavigate, onOpenAccount, onChooseMode, pro
       </View>
     </View>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile)} online={online} goHint={workerProfile === null ? 'Chưa có hồ sơ nghề. Chạm để tạo hồ sơ' : undefined} missingCount={missingCount} onToggle={toggle}/>
+      <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile)} online={online} unavailable={workerProfile === 'unavailable'} goHint={workerProfile === null ? 'Chưa có hồ sơ nghề. Chạm để tạo hồ sơ' : undefined} missingCount={missingCount} onToggle={toggle}/>
       <View style={styles.groups}>{workerSidebarGroups.map((group, index) => <CollapsibleGroup first={index === 0} key={group.title} title={group.title} expanded={openGroups.has(group.title)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
         {group.items.map(item => <WorkerRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
         {group.title === supportGroupTitle && <>

@@ -79,3 +79,12 @@ test('a fixture Worker can request availability without uploading identity docum
   expect(onNavigate).not.toHaveBeenCalled();
   expect(onSetAccepting).toHaveBeenCalledWith(true);
 });
+
+test('an unavailable profile does not invent an availability state', async () => {
+  const change = jest.fn();
+  await renderBody('unavailable', change);
+  expect(screen.getByText('Không tải được hồ sơ nghề')).toBeTruthy();
+  expect(screen.getByText(/Chưa rõ trạng thái nhận việc/)).toBeTruthy();
+  expect(screen.queryByLabelText('Nhận việc mới')).toBeNull();
+  expect(change).not.toHaveBeenCalled();
+});

@@ -56,7 +56,7 @@ test('the payout view lists settlements and says that payouts are not open while
   expect(screen.getByText('Quyết toán các việc đã làm')).toBeTruthy();
   expect(screen.getByText('Khách đã thanh toán đủ. Chi trả cho thợ chưa được NestScout bật nên chưa có tiền chuyển.')).toBeTruthy();
   expect(screen.getByText('Chưa mở')).toBeTruthy();
-  expect(screen.getByText('Chưa duyệt')).toBeTruthy();
+  expect(screen.getByText('Chưa bật')).toBeTruthy();
   expect(screen.getByLabelText('Rút về ngân hàng, chưa mở').props.accessibilityState).toMatchObject({ disabled: true });
 });
 
@@ -73,9 +73,9 @@ test('the overview never shows the settlement list', async () => {
   expect(screen.queryByText('Quyết toán các việc đã làm')).toBeNull();
 });
 
-test('an enabled policy marks the payout process approved without turning the balance into money', async () => {
+test('an enabled policy is not presented as an approved payout or available balance', async () => {
   await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf({ payoutEnabled: true })] }} performPayout={noPayout} onBack={jest.fn()} />);
-  expect(screen.getByText('Đã duyệt')).toBeTruthy();
+  expect(screen.getByText('Đã bật')).toBeTruthy();
   expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
 });
 

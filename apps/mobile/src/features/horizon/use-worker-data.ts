@@ -13,7 +13,9 @@ import type { WorkerSnapshot } from './worker-views';
 
 export type WorkerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-export type WorkerData = { snapshot: WorkerSnapshot; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[] };
+export type WorkerDataSource = 'snapshot' | 'cards' | 'profile' | 'earnings' | 'notifications';
+
+export type WorkerData = { snapshot: WorkerSnapshot; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[] };
 
 const emptyData: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
 
@@ -29,12 +31,20 @@ export type WorkerDataController = {
 };
 
 async function loadAll(userId: string, signal: AbortSignal): Promise<WorkerData> {
+  const settle = <T,>(promise: Promise<T>) => promise.then(value => ({ ok: true as const, value }), () => ({ ok: false as const }));
   const [snapshot, cards, profile, earnings, payout, notifications] = await Promise.all([
-    readWorkerSnapshot(userId, signal), readWorkerJobCards(userId, signal), readWorkerProfile(userId, signal), readWorkerEarnings(userId, signal),
-    readWorkerPayout(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
-    readNotifications(userId, signal, 'worker'),
+    settle(readWorkerSnapshot(userId, signal)), settle(readWorkerJobCards(userId, signal)), settle(readWorkerProfile(userId, signal)),
+    settle(readWorkerEarnings(userId, signal)), settle(readWorkerPayout(userId, signal)), settle(readNotifications(userId, signal, 'worker')),
   ]);
-  return { snapshot, cards, profile, earnings, payout: payout.ok ? payout.value : null, ...(!payout.ok ? { payoutUnavailable: true } : {}), notifications };
+  const unavailable: WorkerDataSource[] = [];
+  if (!snapshot.ok) unavailable.push('snapshot');
+  if (!cards.ok) unavailable.push('cards');
+  if (!profile.ok) unavailable.push('profile');
+  if (!earnings.ok) unavailable.push('earnings');
+  if (!notifications.ok) unavailable.push('notifications');
+  return { snapshot: snapshot.ok ? snapshot.value : emptyData.snapshot, cards: cards.ok ? cards.value : [], profile: profile.ok ? profile.value : null,
+    earnings: earnings.ok ? earnings.value : [], payout: payout.ok ? payout.value : null, ...(!payout.ok ? { payoutUnavailable: true } : {}),
+    notifications: notifications.ok ? notifications.value : [], unavailable };
 }
 
 type Loaded = { owner: string | null; data: WorkerData; loaded: boolean };

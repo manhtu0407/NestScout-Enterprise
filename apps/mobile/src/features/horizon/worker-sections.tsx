@@ -57,7 +57,13 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
     </StateShell>;
   }
 
-  if (worker.status === 'error' && !worker.loaded) {
+  const unavailable = data.unavailable ?? [];
+  const missingSource = stage !== null ? unavailable.includes('snapshot') || unavailable.includes('cards')
+    : profileTab !== null ? unavailable.includes('profile')
+      : earningsMode === 'overview' ? unavailable.includes('earnings')
+        : notices ? unavailable.includes('notifications') : false;
+
+  if ((worker.status === 'error' && !worker.loaded) || (worker.loaded && missingSource)) {
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty icon="clock" title="Không tải được dữ liệu" body="Kiểm tra kết nối rồi thử lại." />
       <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={worker.refresh} style={supportStyles.primary}>
