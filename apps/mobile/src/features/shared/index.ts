@@ -1,3 +1,4 @@
+export { CustomerJobActivity } from './customer-job-activity';
 export { ActionButton } from './ui/action-button';
 export { LoadingView } from './ui/loading-view';
 export { KaelStatus } from './ui/kael-status';

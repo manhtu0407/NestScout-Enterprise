@@ -126,6 +126,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
       focusId={focusId}
       bookingStatusUnavailable={data.bookingStatusUnavailable}
       settlementStatusUnavailable={data.settlementStatusUnavailable}
+      activity={{ userId, data: data.activity, onRefresh: customer.refresh }}
       deposit={{ onPrepare: customer.prepareDeposit, onLoadTerms: customer.loadDepositTerms, onConsent: customer.consentDeposit }}
       jobChanges={jobChanges}
       onBack={onBack}

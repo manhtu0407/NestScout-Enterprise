@@ -127,7 +127,7 @@ export function useWorkerData(userId: string | null): WorkerDataController {
           return 'Đã gửi đề xuất đổi phạm vi. Chờ khách quyết định.';
         case 'release':
           await releaseJob(userId, job, command.reason, command.key, signal);
-          return 'Đã rút khỏi việc này. Việc được mời cho thợ khác và khách đã được báo.';
+          return 'Đã rút khỏi việc này. Hãy theo dõi trạng thái điều phối.';
         default:
           await reportJob(userId, id, job.version, command.key, command.kind, command.details, signal);
           return command.kind === 'delay' ? 'Đã ghi nhận báo chậm. Không có khoản phí hay thay đổi lịch tự động.' : 'Đã ghi nhận khách không trả lời.';

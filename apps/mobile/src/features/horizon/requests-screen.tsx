@@ -3,7 +3,7 @@ import { Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, View 
 import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { Chip, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type IconName, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor } from '@/features/shared';
+import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type IconName, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor } from '@/features/shared';
 import { BookingPanel, type DepositActions } from './booking-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
 import type { BookingView, SettlementView } from './booking-views';
@@ -14,6 +14,7 @@ import { formatVisit, PreferredVisitPicker } from './preferred-visit-picker';
 import { RequestDispatchPanel } from './request-dispatch-panel';
 import { SubmissionDecisionPanel, type SubmissionDecision } from './submission-decision-panel';
 import { WorkerReviewPanel, type RequestWorker } from './worker-review-panel';
+import { workflowMessage } from './workflow-messages';
 
 const metrics = horizonLayout.requestsScreen;
 const colors = horizonColors.requestsScreen;
@@ -77,9 +78,10 @@ type Props = {
   focusId?: string;
   bookingStatusUnavailable?: boolean;
   settlementStatusUnavailable?: boolean;
+  activity?: { userId: string; data: CustomerActivity; onRefresh: () => void };
 };
 
-function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, bookingStatusUnavailable }: CardProps) {
+function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, bookingStatusUnavailable, activity }: CardProps) {
   const finished = request.step >= workflowSteps.length;
   const caption = request.closed === 'cancelled' ? 'Đã hủy' : finished ? `Đủ ${workflowSteps.length}/${workflowSteps.length} bước` : `Bước ${request.step + 1}/${workflowSteps.length} · ${workflowSteps[request.step]}`;
   const needsYou = Boolean(request.quoteCount);
@@ -187,6 +189,15 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
             </ScrollView>
           ) : null}
           {request.pendingSubmission && onDecideSubmission ? <SubmissionDecisionPanel key={request.pendingSubmission.id} evidence={request.pendingSubmission.evidence} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} /> : null}
+          {activity?.data.jobs.filter(job => job.request_id === request.id).map(job => <View key={job.id} style={styles.detail}>
+            <Text style={styles.detailTitle}>Phạm vi và hỗ trợ công việc</Text>
+            <CustomerJobActivity userId={activity.userId} job={job} showSubmissionDecisions={false} language="vi" onFailure={workflowMessage}
+              submissions={activity.data.submissions.filter(item => item.job_id === job.id)}
+              cases={activity.data.cases.filter(item => item.job_id === job.id)}
+              changes={activity.data.changes.filter(item => item.job_id === job.id)}
+              reports={activity.data.reports.filter(item => item.job_id === job.id)}
+              pause={activity.data.pauses.find(item => item.job_id === job.id)} onRefresh={activity.onRefresh} />
+          </View>)}
           {request.worker && onToggleSaveWorker && onReviewWorker ? (
             <WorkerReviewPanel worker={request.worker} finished={request.stage === 'done'} onToggleSave={onToggleSaveWorker} onReview={onReviewWorker} />
           ) : null}
@@ -262,9 +273,10 @@ type CardProps = {
   jobChanges?: { userId: string; api: JobChangesApi };
   deposit?: DepositActions;
   bookingStatusUnavailable?: boolean;
+  activity?: { userId: string; data: CustomerActivity; onRefresh: () => void };
 };
 
-export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId, bookingStatusUnavailable, settlementStatusUnavailable }: Props) {
+export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId, bookingStatusUnavailable, settlementStatusUnavailable, activity }: Props) {
   const focused = requests.find(request => request.id === focusId);
   const [expandedIds, setExpandedIds] = useState<readonly string[]>(focused ? [focused.id] : []);
   const { reduceMotion } = useGlassAccessibility();
@@ -358,6 +370,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
               jobChanges={jobChanges}
               deposit={deposit}
               bookingStatusUnavailable={bookingStatusUnavailable}
+              activity={activity}
             />
             </GuideTarget>
           ))
