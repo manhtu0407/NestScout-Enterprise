@@ -1,18 +1,29 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { PanResponder, type GestureResponderEvent, type PanResponderGestureState } from 'react-native';
+import { Animated, PanResponder, type GestureResponderEvent, type PanResponderGestureState } from 'react-native';
+
+import { horizonLayout } from '@/theme/layout';
 
 import { SlideToConfirm } from './slide-to-confirm';
+
+let mockReduceMotion: boolean | null = null;
+jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), useGlassAccessibility: () => {
+  const accessibility = jest.requireActual('@/features/shared').useGlassAccessibility();
+  return { ...accessibility, reduceMotion: mockReduceMotion ?? accessibility.reduceMotion };
+} }));
+
+afterEach(() => { mockReduceMotion = null; });
 
 const activate = { nativeEvent: { actionName: 'activate' } };
 
 test('the assistive activate action confirms once the thumb has travelled', async () => {
   const onConfirm = jest.fn();
-  await render(<SlideToConfirm label="Trượt để nhận việc" accessibilityLabel="Nhận việc Sửa vòi" onConfirm={onConfirm} />);
+  const view = await render(<SlideToConfirm label="Trượt để nhận việc" accessibilityLabel="Nhận việc Sửa vòi" onConfirm={onConfirm} />);
   const control = screen.getByLabelText('Nhận việc Sửa vòi');
   await fireEvent(control, 'accessibilityAction', activate);
   await fireEvent(control, 'accessibilityAction', activate);
   await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
   expect(screen.getByLabelText('Nhận việc Sửa vòi').props.accessibilityState).toMatchObject({ busy: true });
+  await view.unmount();
 });
 
 test('a disabled control never confirms', async () => {
@@ -50,6 +61,32 @@ test('only a deliberate rightward movement claims the thumb and confirms once', 
   await fireEvent(screen.getByLabelText('Xác nhận'), 'accessibilityAction', activate);
   expect(onConfirm).toHaveBeenCalledTimes(1);
   await view.unmount();
+  create.mockRestore();
+  jest.useRealTimers();
+});
+
+
+test('reduced motion resets an incomplete drag and completes an accessible confirmation once', async () => {
+  mockReduceMotion = true;
+  jest.useFakeTimers();
+  const timing = jest.spyOn(Animated, 'timing');
+  const create = jest.spyOn(PanResponder, 'create');
+  const onConfirm = jest.fn();
+  const view = await render(<SlideToConfirm label="Trượt" accessibilityLabel="Xác nhận" onConfirm={onConfirm} />);
+  await fireEvent(screen.getByLabelText('Xác nhận'), 'layout', { nativeEvent: { layout: { width: 300 } } });
+  const responder = create.mock.calls.at(-1)?.[0];
+  if (!responder) throw new Error('Missing pan responder');
+  const event = {} as GestureResponderEvent;
+  const gesture = (dx: number, dy: number) => ({ dx, dy }) as PanResponderGestureState;
+  await act(() => { responder.onPanResponderGrant?.(event, gesture(0, 0)); responder.onPanResponderRelease?.(event, gesture(20, 0)); });
+  const resets = timing.mock.calls.filter(([, config]) => config.toValue === 0 && config.duration === horizonLayout.slideConfirm.reducedDuration);
+  expect(new Set(resets.map(([value]) => value)).size).toBe(2);
+  expect(onConfirm).not.toHaveBeenCalled();
+  await fireEvent(screen.getByLabelText('Xác nhận'), 'accessibilityAction', activate);
+  await fireEvent(screen.getByLabelText('Xác nhận'), 'accessibilityAction', activate);
+  expect(onConfirm).toHaveBeenCalledTimes(1);
+  await view.unmount();
+  timing.mockRestore();
   create.mockRestore();
   jest.useRealTimers();
 });
