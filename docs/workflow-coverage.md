@@ -171,6 +171,36 @@ confirmed; Rust tests require the CI toolchain; device acceptance is
 | `service_dispute_open` | Customer | Job dispute opening | Kael approval panel | TS/Rust planners and executor | Dispute case-open RPC | Customer role and eligible submitted/completed job; Kael cannot decide outcome | Invalid state refuses; opened case requires human Operator outcome | Kael tests and case repository tests | Registered in source; Hosted availability unverified |
 | `service_aftercare_open` | Customer | Warranty/aftercare request | Kael approval panel | TS/Rust planners and executor | Aftercare case-open RPC | Customer role and eligible completed job; Kael cannot decide warranty/refund | Invalid state refuses; no warranty/refund outcome implied | Kael tests and case repository tests | Registered in source; Hosted availability unverified |
 
+## Worker activity reads and readiness
+
+The Worker route uses separate reads for job-card summaries and for the snapshot
+used by actions. Both use the current Worker session. A completed read can show
+a summary while the other is pending or unavailable. While either is incomplete,
+the route shows its status and omits action controls and verified empty states.
+The sidebar counts and Kael progress banner use the completed snapshot.
+
+| Read | Consistency and authorization |
+| --- | --- |
+| Offers | `worker_offers` scopes to the eligible Worker. Before and after reads compare invitation, quote ID, quote version, terms and expiry. The client omits expired invitations and checks expiry again when the Worker acts. |
+| Jobs | `worker_jobs` scopes by assignment and Worker eligibility. Before and after reads compare job ID, version, stage and terms. |
+| Scope and reports | `service_scope_changes` and `service_job_reports` read only the captured job IDs through participant RLS. Both must settle before the final versions are checked. A result at the API row limit is treated as possibly incomplete. |
+| Corrections | `worker_corrections` returns the Worker's matching jobs. Each record must be unique per job, carry a nonempty note and reference an earlier submission version. |
+| Safety pauses | `worker_pauses` returns open pauses. A paused job needs one matching pause from an earlier version with consistent category, clearance and resume fields. |
+| Display cards | `worker_job_cards` scopes to the eligible Worker. The route uses its titles for a read-only preview. Cards supply no authority, job stage, invitation version or action IDs to the command path. |
+
+`apps/mobile/src/features/shared/worker-repository.ts` checks the combined
+snapshot. `use-worker-data.ts` in Horizon accepts results only for the current
+read generation, aborts superseded reads and clears activity on authorization
+failure. Its command entry point checks the current snapshot and rejects a
+duplicate in-flight command. Repository commands retain the backend's version,
+ownership and idempotency contract.
+
+In the deterministic render scenario in `worker-sections.test.tsx`, a card
+arrives at 100 ms and the combined snapshot completes at 1,000 ms. The baseline
+first showed the card at 1,000 ms. The revised route showed its read-only card
+at 100 ms and offered actions at 1,000 ms. These are observed Jest clock times
+for the same inputs. Device and network latency were not measured.
+
 ## External verification and device acceptance
 
 `DEVICE_VALIDATION_BLOCKED`: this environment has no available physical iPhone

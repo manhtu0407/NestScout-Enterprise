@@ -6,7 +6,7 @@ import { WithGuide, sectionGuide } from '@/features/onboarding';
 import { PressScale, readPayoutQrSource } from '@/features/shared';
 
 import { NotificationsScreen } from './notifications-screen';
-import { SupportEmpty, SupportShell, supportStyles } from './support-shell';
+import { SupportCard, SupportEmpty, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 import { useWorkerData } from './use-worker-data';
 import { toEarningsView } from './worker-earnings';
 import { WorkerEarningsScreen } from './worker-earnings-screen';
@@ -37,7 +37,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   const worker = useWorkerData(userId);
   const [now] = useState(() => new Date());
   const { data } = worker;
-  const jobs = useMemo(() => toWorkerJobs(data.snapshot, data.cards, now), [data, now]);
+  const jobs = useMemo(() => toWorkerJobs(data.snapshot, data.cards, new Date()), [data.snapshot, data.cards]);
   const stage = workerJobStageForSidebarId(id);
   const profileTab = workerProfileTabForSidebarId(id);
   const profile = useMemo(() => toWorkerProfileView(data.profile, now), [data.profile, now]);
@@ -59,12 +59,33 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
 
   const unavailable = data.unavailable ?? [];
   const pending = data.pending ?? [];
-  const waitingSource = stage !== null ? pending.includes('snapshot') || pending.includes('cards')
-    : profileTab !== null ? pending.includes('profile')
+  const snapshotUnavailable = unavailable.includes('snapshot') || pending.includes('snapshot');
+  const cardsUnavailable = unavailable.includes('cards') || pending.includes('cards');
+  if (worker.loaded && stage !== null && (snapshotUnavailable || cardsUnavailable)) {
+    const failed = unavailable.includes('snapshot') || unavailable.includes('cards');
+    const isInvitationTab = stage === 'offer' || stage === 'holding';
+    const previews = snapshotUnavailable
+      ? cardsUnavailable ? [] : data.cards.filter(card => stage !== 'holding' && card.kind === (isInvitationTab ? 'offer' : 'job'))
+        .map(card => ({ id: card.ref_id, title: card.title || card.description }))
+      : jobs.filter(job => job.stage === stage).map(job => ({ id: job.id, title: job.title }));
+    return <StateShell title={title} onBack={onBack}>
+      <SupportEmpty icon="clock"
+        title={data.snapshotChanged ? 'Dữ liệu vừa thay đổi' : failed ? 'Không tải được dữ liệu' : 'Đang tải'}
+        body={failed ? 'Tải lại để kiểm tra trạng thái mới nhất và tiếp tục.' : 'Đang kiểm tra trạng thái công việc. Bạn có thể xem tóm tắt trong lúc chờ.'}
+      />
+      {previews.length > 0 ? <SupportSection title="Tóm tắt công việc">
+        <SupportCard>{previews.map(preview => <SupportRow key={preview.id} icon="briefcase" title={preview.title} />)}</SupportCard>
+      </SupportSection> : null}
+      {failed ? <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={worker.refresh} style={supportStyles.primary}>
+        <Text style={supportStyles.primaryLabel}>Tải lại</Text>
+      </PressScale> : null}
+    </StateShell>;
+  }
+
+  const waitingSource = profileTab !== null ? pending.includes('profile')
       : earningsMode === 'overview' ? pending.includes('earnings')
         : notices ? pending.includes('notifications') : false;
-  const missingSource = stage !== null ? unavailable.includes('snapshot') || unavailable.includes('cards')
-    : profileTab !== null ? unavailable.includes('profile')
+  const missingSource = profileTab !== null ? unavailable.includes('profile')
       : earningsMode === 'overview' ? unavailable.includes('earnings')
         : notices ? unavailable.includes('notifications') : false;
 
@@ -89,5 +110,5 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   if (earningsMode !== null) return guided(<WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} earnings={earnings} payout={payout} payoutUnavailable={data.payoutUnavailable} payoutLoading={pending.includes('payout')} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />);
   if (profileTab !== null) return guided(<WorkerProfileScreen key={profileTab} initialTab={profileTab} profile={profile} fallbackName="" perform={worker.performProfile} onBack={onBack} />);
   if (stage === null) return null;
-  return guided(<WorkerJobsScreen key={stage} initialStage={stage} jobs={jobs} perform={worker.perform} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />);
+  return guided(<WorkerJobsScreen key={`${userId}:${stage}`} initialStage={stage} jobs={jobs} perform={worker.perform} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />);
 }

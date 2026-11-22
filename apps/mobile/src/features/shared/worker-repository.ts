@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import { readJobReports, type JobReport } from './job-reports';
 import { readScopeChanges, type ScopeChange } from './scope-changes';
-import { workflowErrorFrom } from './workflow-error';
+import { WorkflowError, workflowErrorFrom } from './workflow-error';
 
 export type Offer = {
   invitation_id: string;
@@ -25,6 +25,13 @@ export type Job = {
 };
 
 export type Correction = { job_id: string; note: string };
+
+export class WorkerSnapshotChangedError extends Error {
+  constructor() {
+    super('Worker activity changed during refresh');
+    this.name = 'WorkerSnapshotChangedError';
+  }
+}
 
 export type WorkerJobCard = {
   kind: 'offer' | 'job';
@@ -59,6 +66,7 @@ function complete<T>(rows: T[]): T[] {
 
 async function rpc(userId: string, name: string, body: object, signal: AbortSignal): Promise<unknown> {
   const response = await authenticatedRequest(userId, `rpc/${name}`, { method: 'POST', signal, body: JSON.stringify(body) });
+  if (response.status === 401 || response.status === 403) throw new WorkflowError('forbidden');
   if (!response.ok) throw await workflowErrorFrom(response);
   return response.json();
 }
@@ -101,12 +109,12 @@ export async function readJobs(userId: string, signal: AbortSignal): Promise<Job
   return complete(result as Job[]);
 }
 
-export function readWorkerChanges(userId: string, jobs: Job[], signal: AbortSignal): Promise<ScopeChange[]> {
-  return readScopeChanges(userId, jobs.map(job => job.job_id), signal);
+export async function readWorkerChanges(userId: string, jobs: Job[], signal: AbortSignal): Promise<ScopeChange[]> {
+  return complete(await readScopeChanges(userId, jobs.map(job => job.job_id), signal));
 }
 
-export function readWorkerReports(userId: string, jobs: Job[], signal: AbortSignal): Promise<JobReport[]> {
-  return readJobReports(userId, jobs.map(job => job.job_id), signal);
+export async function readWorkerReports(userId: string, jobs: Job[], signal: AbortSignal): Promise<JobReport[]> {
+  return complete(await readJobReports(userId, jobs.map(job => job.job_id), signal));
 }
 
 export async function readWorkerCorrections(userId: string, jobs: Job[], signal: AbortSignal): Promise<Correction[]> {
@@ -161,11 +169,14 @@ export async function readWorkerSnapshot(userId: string, signal: AbortSignal): P
   offers: Offer[]; jobs: Job[]; changes: ScopeChange[]; reports: JobReport[]; corrections: Correction[]; pauses: Pause[];
 }> {
   const [offers, jobs] = await Promise.all([readOffers(userId, signal), readJobs(userId, signal)]);
+  if (signal.aborted) throw new Error('Worker refresh cancelled');
   const [changes, reports, corrections, pauses] = await Promise.all([
     readWorkerChanges(userId, jobs, signal), readWorkerReports(userId, jobs, signal),
     readWorkerCorrections(userId, jobs, signal), readWorkerPauses(userId, jobs, signal),
   ]);
+  if (signal.aborted) throw new Error('Worker refresh cancelled');
   const [currentOffers, currentJobs] = await Promise.all([readOffers(userId, signal), readJobs(userId, signal)]);
+  if (signal.aborted) throw new Error('Worker refresh cancelled');
   const offerKeys = (items: Offer[]) => items.map(item => JSON.stringify([
     item.invitation_id, item.quote_id, item.quote_version, item.scope, item.amount_minor, item.currency, item.expires_at, item.basis,
   ])).sort();
@@ -173,7 +184,7 @@ export async function readWorkerSnapshot(userId: string, signal: AbortSignal): P
     item.job_id, item.version, item.stage, item.scope, item.amount_minor, item.currency,
   ])).sort();
   if (JSON.stringify(offerKeys(offers)) !== JSON.stringify(offerKeys(currentOffers))
-    || JSON.stringify(jobKeys(jobs)) !== JSON.stringify(jobKeys(currentJobs))) throw new Error('Worker activity changed during refresh');
+    || JSON.stringify(jobKeys(jobs)) !== JSON.stringify(jobKeys(currentJobs))) throw new WorkerSnapshotChangedError();
   return { offers, jobs, changes, reports, corrections, pauses };
 }
 

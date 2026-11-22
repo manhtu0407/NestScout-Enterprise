@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { WorkerData, WorkerDataController } from './use-worker-data';
 import { useWorkerData } from './use-worker-data';
@@ -10,6 +10,8 @@ jest.mock('./use-worker-data', () => ({ useWorkerData: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
 
 const empty: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
+const previewCard = { kind: 'offer' as const, ref_id: 'invite-1', title: 'Sửa vòi nước', description: 'Sửa vòi nước bị rò', photo_count: 1, location: '', customer_label: '', updated_at: null };
+const previewOffer = { invitation_id: 'invite-1', quote_id: 'q', quote_version: 1, scope: 'Sửa vòi', amount_minor: 450000, currency: 'VND' as const, expires_at: '2099-01-01T00:00:00Z', basis: 'local_fixture' };
 
 function controller(overrides: Partial<WorkerDataController> = {}): WorkerDataController {
   return { data: empty, status: 'ready', loaded: true, refresh: jest.fn(), perform: jest.fn(), performProfile: jest.fn(), performPayout: jest.fn(), markRead: jest.fn().mockResolvedValue(undefined), ...overrides };
@@ -37,6 +39,56 @@ test('data that has not loaded shows a loading state', async () => {
   jest.mocked(useWorkerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
   await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
   expect(screen.getByText('Đang tải')).toBeTruthy();
+});
+
+test('a job card arriving at 100 ms renders before the snapshot completes at 1000 ms', async () => {
+  jest.useFakeTimers();
+  try {
+    const start = Date.now();
+    const section = () => <WorkerSection id="worker-offers" onBack={() => undefined} />;
+    const perform = jest.fn();
+    const show = (data: WorkerData) => jest.mocked(useWorkerData).mockReturnValue(controller({ data, perform }));
+    show({ ...empty, pending: ['snapshot', 'cards'] });
+    const view = await render(section());
+    expect(screen.queryByText(previewCard.title)).toBeNull();
+    let firstVisible: number | null = null;
+    await act(async () => { jest.advanceTimersByTime(100); });
+    show({ ...empty, cards: [previewCard], pending: ['snapshot'] });
+    await view.rerender(section());
+    if (screen.queryByText(previewCard.title)) firstVisible = Date.now() - start;
+    expect(screen.queryByLabelText('Từ chối Sửa vòi nước')).toBeNull();
+    await act(async () => { jest.advanceTimersByTime(900); });
+    show({ ...empty, cards: [previewCard], snapshot: { ...empty.snapshot, offers: [previewOffer] } });
+    await view.rerender(section());
+    if (screen.queryByText(previewCard.title)) firstVisible ??= Date.now() - start;
+    expect(screen.getByLabelText('Từ chối Sửa vòi nước')).toBeTruthy();
+    expect(firstVisible).toBe(100);
+    expect(perform).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('a stalled card source shows the verified offer scope without actions or an empty state', async () => {
+  const data: WorkerData = { ...empty, snapshot: { ...empty.snapshot, offers: [previewOffer] }, pending: ['cards'] };
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data }));
+  await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
+  expect(screen.getByText(previewOffer.scope)).toBeTruthy();
+  expect(screen.getByText('Đang tải')).toBeTruthy();
+  expect(screen.queryByText('Chưa có lời mời nhận việc')).toBeNull();
+  expect(screen.queryByLabelText(`Từ chối ${previewOffer.scope}`)).toBeNull();
+});
+
+test('inconsistent activity offers retry and keeps the independent summary read-only', async () => {
+  const refresh = jest.fn();
+  const data: WorkerData = { ...empty, cards: [previewCard], unavailable: ['snapshot'], snapshotChanged: true };
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data, refresh }));
+  await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
+  expect(screen.getByText('Dữ liệu vừa thay đổi')).toBeTruthy();
+  expect(screen.getByText(previewCard.title)).toBeTruthy();
+  expect(screen.queryByLabelText(`Từ chối ${previewCard.title}`)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Tải lại' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
 });
 
 test('a failed first load offers a reload', async () => {

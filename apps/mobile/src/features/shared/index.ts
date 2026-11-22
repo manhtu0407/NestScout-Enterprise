@@ -6,7 +6,7 @@ export { Screen } from './ui/screen';
 export { AppText, BodyText, ErrorText, Heading, type TextVariant } from './ui/text';
 export { readScopeChanges, type ScopeChange } from './scope-changes';
 export { readJobReports, type JobReport } from './job-reports';
-export { acceptOffer, advanceJob, declineOffer, pauseJob, proposeScope, readJobs, readOffers, readWorkerChanges, readWorkerCorrections, readWorkerPauses, readWorkerJobCards, readWorkerReports, readWorkerSnapshot, releaseJob, releaseOfferHold, releaseReasons, reportJob, requestResume, submitWork, type Correction, type Job, type Offer, type Pause, type ReleaseReason, type WorkerJobCard } from './worker-repository';
+export { WorkerSnapshotChangedError, acceptOffer, advanceJob, declineOffer, pauseJob, proposeScope, readJobs, readOffers, readWorkerChanges, readWorkerCorrections, readWorkerPauses, readWorkerJobCards, readWorkerReports, readWorkerSnapshot, releaseJob, releaseOfferHold, releaseReasons, reportJob, requestResume, submitWork, type Correction, type Job, type Offer, type Pause, type ReleaseReason, type WorkerJobCard } from './worker-repository';
 export { readPayoutQrSource, readWorkerPayout, removeWorkerPayout, saveWorkerPayout, type WorkerPayoutInput, type WorkerPayoutRecord, type WorkerPayoutStatus } from './worker-payout-repository';
 export { addWorkerCertificate, readWorkerProfile, removeWorkerCertificate, removeWorkerDocument, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, uploadWorkerDocument, type WorkerCertificateRecord, type WorkerCertificateStatus, type WorkerDocumentKind, type WorkerDocumentRecord, type WorkerMissingItem, type WorkerProfileInput, type WorkerProfileRecord } from './worker-profile-repository';
 export { readWorkerEarnings, type WorkerEarningRecord } from './worker-earnings-repository';
@@ -42,7 +42,7 @@ export { GlassSurface, type GlassTone, type GlassVariant } from './ui/glass-surf
 export { GlassCapsuleButton, GlassIconButton, GlassPill, GlassSegment, PressScale } from './ui/glass-controls';
 export { useGlassAccessibility, usePressFeedback } from './ui/glass-interaction';
 export { Icon, type IconName } from './ui/icon';
-export type { StorageSource } from '@/lib/authenticated-rest';
+export { AuthSessionError, type StorageSource } from '@/lib/authenticated-rest';
 export { loadKaelConversation, setKaelFeedback, streamKaelTurn, type KaelFeedbackReason, type KaelFeedbackRating, type KaelFeedbackTarget, type KaelMode, type KaelRestRequest, type KaelTurnAction, type KaelTurnOutcome, type KaelTurnRequest } from './kael-runtime-repository';
 export { fetchKaelKnowledgeSources, type KaelKnowledgeLookup, type KaelKnowledgeSource } from './kael-knowledge-repository';
 export { deleteKaelSession, KaelSessionError, listKaelSessions, openKaelConversation, renameKaelSession, setKaelSessionArchived, setKaelSessionPinned, type KaelSession, type KaelSessionFailure, type KaelSessionQuery } from './kael-sessions-repository';

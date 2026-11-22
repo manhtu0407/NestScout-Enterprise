@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
-  WorkflowError, acceptOffer, addWorkerCertificate, advanceJob, declineOffer, pauseJob, proposeScope, markNotificationsRead, readNotifications, readWorkerEarnings, readWorkerJobCards, readWorkerPayout, readWorkerProfile, readWorkerSnapshot,
+  AuthSessionError, WorkerSnapshotChangedError, WorkflowError, acceptOffer, addWorkerCertificate, advanceJob, declineOffer, pauseJob, proposeScope, markNotificationsRead, readNotifications, readWorkerEarnings, readWorkerJobCards, readWorkerPayout, readWorkerProfile, readWorkerSnapshot,
   removeWorkerCertificate, removeWorkerDocument, removeWorkerPayout, saveWorkerPayout, releaseJob, releaseOfferHold, reportJob, requestResume, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, submitWork, uploadWorkerDocument,
-  type CustomerNotification, type WorkerEarningRecord, type WorkerJobCard, type WorkerPayoutRecord, type WorkerProfileRecord,
+  type CustomerNotification, type Offer, type WorkerEarningRecord, type WorkerJobCard, type WorkerPayoutRecord, type WorkerProfileRecord,
 } from '@/features/shared';
 
 import type { WorkerCommand } from './worker-jobs';
@@ -15,7 +15,7 @@ export type WorkerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export type WorkerDataSource = 'snapshot' | 'cards' | 'profile' | 'earnings' | 'payout' | 'notifications';
 
-export type WorkerData = { snapshot: WorkerSnapshot; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[]; pending?: readonly WorkerDataSource[] };
+export type WorkerData = { snapshot: WorkerSnapshot; snapshotChanged?: boolean; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[]; pending?: readonly WorkerDataSource[] };
 
 const emptyData: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
 
@@ -39,40 +39,77 @@ const loadingFor = (owner: string, generation: number): Loaded => ({ owner, gene
 const accepted = 'Đã nhận việc. Xem trong mục Đã nhận.';
 const held = 'Đã giữ chỗ cho khách. Đơn chưa được xác nhận; chờ khách đặt cọc và hệ thống xác minh thanh toán.';
 const steps = ['Đang đến', 'Đã đến nơi'];
+const isWorkSource = (source: WorkerDataSource) => source === 'snapshot' || source === 'cards';
+const isLiveOffer = (offer: Offer) => Date.parse(offer.expires_at) > Date.now();
 
 export function useWorkerData(userId: string | null): WorkerDataController {
   const [loaded, setLoaded] = useState<Loaded>(emptyLoaded);
   const [reloadKey, setReloadKey] = useState(0);
+  const activeRead = useRef<AbortController | null>(null);
+  const activeCommand = useRef<AbortController | null>(null);
+  const queuedRefresh = useRef(false);
+  const authority = useRef<{ owner: string; generation: number; snapshot: WorkerSnapshot } | null>(null);
   const current = userId === null ? emptyLoaded : loaded.owner === userId && loaded.generation === reloadKey ? loaded : loadingFor(userId, reloadKey);
   const status: WorkerDataStatus = userId === null ? 'idle' : current.loaded ? 'ready' : 'loading';
+  const { snapshot, pending, unavailable } = current.data;
+  const workReady = current.loaded && !pending?.some(isWorkSource) && !unavailable?.some(isWorkSource);
 
   const refresh = useCallback(() => {
+    if (queuedRefresh.current) return;
+    queuedRefresh.current = true;
+    authority.current = null;
+    activeRead.current?.abort();
     setReloadKey(key => key + 1);
   }, []);
 
+  useLayoutEffect(() => {
+    authority.current = userId !== null && workReady ? { owner: userId, generation: reloadKey, snapshot } : null;
+    return () => { authority.current = null; };
+  }, [userId, reloadKey, workReady, snapshot]);
+
+  useLayoutEffect(() => () => {
+    activeCommand.current?.abort();
+    activeCommand.current = null;
+  }, [userId]);
+
   useEffect(() => {
+    queuedRefresh.current = false;
     if (userId === null) return undefined;
     const controller = new AbortController();
-    const complete = (source: WorkerDataSource, patch: Partial<WorkerData>, failed: boolean) => {
+    activeRead.current = controller;
+    let deniedWork = false;
+    const complete = (source: WorkerDataSource, patch: Partial<WorkerData>, failed: boolean, error?: unknown) => {
       if (controller.signal.aborted) return;
+      const work = isWorkSource(source);
+      if (work && deniedWork) return;
+      const denied = work && (error instanceof AuthSessionError || (error instanceof WorkflowError && error.failure === 'forbidden'));
+      if (denied) deniedWork = true;
       setLoaded(previous => {
         if (controller.signal.aborted) return previous;
         const base = previous.owner === userId && previous.generation === reloadKey ? previous : loadingFor(userId, reloadKey);
+        if (denied) return { ...base, data: { ...base.data, snapshot: emptyData.snapshot, snapshotChanged: false, cards: emptyData.cards,
+          pending: (base.data.pending ?? []).filter(item => !isWorkSource(item)),
+          unavailable: [...(base.data.unavailable ?? []).filter(item => !isWorkSource(item)), 'snapshot', 'cards'] } };
         return { ...base, data: { ...base.data, ...patch,
           pending: (base.data.pending ?? []).filter(item => item !== source),
           unavailable: failed ? [...(base.data.unavailable ?? []), source] : base.data.unavailable } };
       });
     };
     const track = <T,>(source: WorkerDataSource, promise: Promise<T>, project: (value: T) => Partial<WorkerData>, failure: Partial<WorkerData> = {}) => {
-      void promise.then(value => complete(source, project(value), false), () => complete(source, failure, true));
+      void promise.then(value => complete(source, project(value), false), (error: unknown) => {
+        complete(source, source === 'snapshot' && error instanceof WorkerSnapshotChangedError ? { snapshotChanged: true } : failure, true, error);
+      });
     };
-    track('snapshot', readWorkerSnapshot(userId, controller.signal), value => ({ snapshot: value }));
+    track('snapshot', readWorkerSnapshot(userId, controller.signal), value => ({ snapshot: { ...value, offers: value.offers.filter(isLiveOffer) } }));
     track('cards', readWorkerJobCards(userId, controller.signal), value => ({ cards: value }));
     track('profile', readWorkerProfile(userId, controller.signal), value => ({ profile: value }));
     track('earnings', readWorkerEarnings(userId, controller.signal), value => ({ earnings: value }));
     track('payout', readWorkerPayout(userId, controller.signal), value => ({ payout: value, payoutUnavailable: false }), { payoutUnavailable: true });
     track('notifications', readNotifications(userId, controller.signal, 'worker'), value => ({ notifications: value }));
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (activeRead.current === controller) activeRead.current = null;
+    };
   }, [userId, reloadKey]);
 
   useEffect(() => {
@@ -81,28 +118,37 @@ export function useWorkerData(userId: string | null): WorkerDataController {
     const deadlines = current.data.snapshot.offers.map(offer => Date.parse(offer.expires_at))
       .filter(deadline => Number.isFinite(deadline) && deadline > now);
     if (deadlines.length === 0) return undefined;
-    const timeout = setTimeout(refresh, Math.min(Math.min(...deadlines) - now + 1000, 2 ** 31 - 1));
+    const timeout = setTimeout(refresh, Math.min(Math.min(...deadlines) - now, 2 ** 31 - 1));
     return () => clearTimeout(timeout);
   }, [userId, current.loaded, current.data.snapshot.offers, refresh]);
 
   const perform = useCallback(async (id: string, command: WorkerCommand): Promise<string> => {
     if (userId === null) throw new WorkflowError('forbidden');
-    const { snapshot } = current.data;
-    const signal = new AbortController().signal;
+    const verified = authority.current;
+    if (verified?.owner !== userId || verified.generation !== reloadKey || verified.snapshot !== snapshot) throw new WorkflowError('unavailable');
+    if (activeCommand.current !== null) throw new WorkflowError('rejected');
+    const controller = new AbortController();
+    activeCommand.current = controller;
+    const { signal } = controller;
+    const completed = (message: string) => {
+      if (signal.aborted) throw new WorkflowError('unknown');
+      return message;
+    };
     try {
       if (command.type === 'accept' || command.type === 'decline' || command.type === 'releaseHold') {
         const offer = snapshot.offers.find(item => item.invitation_id === id);
         if (!offer) throw new WorkflowError('unavailable');
+        if (!isLiveOffer(offer)) throw new WorkflowError('expired');
         if (command.type === 'accept') {
           const kind = await acceptOffer(userId, offer, signal);
-          return kind === 'hold' ? held : accepted;
+          return completed(kind === 'hold' ? held : accepted);
         }
         if (command.type === 'releaseHold') {
           await releaseOfferHold(userId, offer.invitation_id, signal);
-          return 'Đã hủy giữ chỗ. Khách chưa được yêu cầu thanh toán.';
+          return completed('Đã hủy giữ chỗ. Khách chưa được yêu cầu thanh toán.');
         }
         await declineOffer(userId, offer, signal);
-        return 'Đã từ chối lời mời này.';
+        return completed('Đã từ chối lời mời này.');
       }
       const job = snapshot.jobs.find(item => item.job_id === id);
       if (!job) throw new WorkflowError('unavailable');
@@ -111,33 +157,36 @@ export function useWorkerData(userId: string | null): WorkerDataController {
           const next = job.stage === 'assigned' ? 'en_route' : job.stage === 'en_route' ? 'arrived' : job.stage === 'arrived' ? 'working' : null;
           if (next === null) throw new WorkflowError('rejected');
           await advanceJob(userId, job, next, signal);
-          return next === 'working' ? 'Đã bắt đầu làm. Xem trong mục Đang làm.' : `Đã cập nhật: ${steps[next === 'en_route' ? 0 : 1]}.`;
+          return completed(next === 'working' ? 'Đã bắt đầu làm. Xem trong mục Đang làm.' : `Đã cập nhật: ${steps[next === 'en_route' ? 0 : 1]}.`);
         }
         case 'pause':
           await pauseJob(userId, job, command.category, signal);
-          return command.category === 'safety_concern'
+          return completed(command.category === 'safety_concern'
             ? 'Đã tạm dừng vì lo ngại an toàn. Việc này không thể làm tiếp.'
-            : 'Đã tạm dừng việc. Muốn làm tiếp cần khách đồng ý.';
+            : 'Đã tạm dừng việc. Muốn làm tiếp cần khách đồng ý.');
         case 'resume':
           await requestResume(userId, job, signal);
-          return 'Đã gửi yêu cầu làm tiếp. Chờ khách đồng ý.';
+          return completed('Đã gửi yêu cầu làm tiếp. Chờ khách đồng ý.');
         case 'submit':
           await submitWork(userId, id, job.version, command.key, command.evidence, signal);
-          return 'Đã nộp kết quả. Chờ khách duyệt.';
+          return completed('Đã nộp kết quả. Chờ khách duyệt.');
         case 'propose':
           await proposeScope(userId, id, job.version, command.key, command.scope, command.amount, command.rationale, signal);
-          return 'Đã gửi đề xuất đổi phạm vi. Chờ khách quyết định.';
+          return completed('Đã gửi đề xuất đổi phạm vi. Chờ khách quyết định.');
         case 'release':
           await releaseJob(userId, job, command.reason, command.key, signal);
-          return 'Đã rút khỏi việc này. Hãy theo dõi trạng thái điều phối.';
+          return completed('Đã rút khỏi việc này. Hãy theo dõi trạng thái điều phối.');
         default:
           await reportJob(userId, id, job.version, command.key, command.kind, command.details, signal);
-          return command.kind === 'delay' ? 'Đã ghi nhận báo chậm. Không có khoản phí hay thay đổi lịch tự động.' : 'Đã ghi nhận khách không trả lời.';
+          return completed(command.kind === 'delay' ? 'Đã ghi nhận báo chậm. Không có khoản phí hay thay đổi lịch tự động.' : 'Đã ghi nhận khách không trả lời.');
       }
     } finally {
-      refresh();
+      if (activeCommand.current === controller) {
+        activeCommand.current = null;
+        refresh();
+      }
     }
-  }, [current.data, refresh, userId]);
+  }, [reloadKey, refresh, snapshot, userId]);
 
   const performProfile = useCallback(async (command: WorkerProfileCommand): Promise<string> => {
     if (userId === null) throw new WorkflowError('forbidden');

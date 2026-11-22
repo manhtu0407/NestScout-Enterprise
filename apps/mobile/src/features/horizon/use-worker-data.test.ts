@@ -27,22 +27,33 @@ jest.mock('@/features/shared', () => ({
   proposeScope: jest.fn(),
   reportJob: jest.fn(),
   releaseJob: jest.fn(),
+  releaseOfferHold: jest.fn(),
 }));
 
-const offer = { invitation_id: 'invite-1', quote_id: 'quote-1', quote_version: 3, scope: 'Sửa vòi', amount_minor: 1, currency: 'VND' as const, expires_at: '2026-11-03T00:00:00Z', basis: 'local_fixture' };
+const offer = { invitation_id: 'invite-1', quote_id: 'quote-1', quote_version: 3, scope: 'Sửa vòi', amount_minor: 1, currency: 'VND' as const, expires_at: '2099-11-03T00:00:00Z', basis: 'local_fixture' };
 const job = (stage: shared.Job['stage']): shared.Job => ({ job_id: 'job-1', stage, version: 5, scope: 'Việc', amount_minor: 1, currency: 'VND' });
 
 function snapshot(stage: shared.Job['stage'] = 'working') {
   return { offers: [offer], jobs: [job(stage)], changes: [], reports: [], corrections: [], pauses: [] };
 }
 
-async function mount(stage: shared.Job['stage'] = 'working', userId: string | null = 'worker-1', earnings: shared.WorkerEarningRecord[] = []) {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(finish => { resolve = finish; });
+  return { promise, resolve };
+}
+
+function mockSources(stage: shared.Job['stage'] = 'working', earnings: shared.WorkerEarningRecord[] = []) {
   jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot(stage));
   jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
   jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
   jest.mocked(shared.readWorkerEarnings).mockResolvedValue(earnings);
   jest.mocked(shared.readWorkerPayout).mockResolvedValue(null);
   jest.mocked(shared.readNotifications).mockResolvedValue([]);
+}
+
+async function mount(stage: shared.Job['stage'] = 'working', userId: string | null = 'worker-1', earnings: shared.WorkerEarningRecord[] = []) {
+  mockSources(stage, earnings);
   const view = await renderHook(() => useWorkerData(userId));
   if (userId !== null) await waitFor(() => expect(view.result.current.loaded).toBe(true));
   return view;
@@ -116,8 +127,9 @@ test('a stalled profile does not delay jobs and remains explicitly pending', asy
 
 test('a late response from a previous worker cannot replace the current worker data', async () => {
   let finish: (value: ReturnType<typeof snapshot>) => void = () => undefined;
+  const lateCards = deferred<shared.WorkerJobCard[]>();
   jest.mocked(shared.readWorkerSnapshot).mockImplementation(user => user === 'worker-1' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({ ...snapshot(), jobs: [] }));
-  jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerJobCards).mockImplementation(user => user === 'worker-1' ? lateCards.promise : Promise.resolve([]));
   jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
   jest.mocked(shared.readWorkerEarnings).mockResolvedValue([]);
   jest.mocked(shared.readWorkerPayout).mockResolvedValue(null);
@@ -127,8 +139,125 @@ test('a late response from a previous worker cannot replace the current worker d
   activeUser = 'worker-2';
   await view.rerender(undefined);
   await waitFor(() => expect(view.result.current.data.pending).not.toContain('snapshot'));
-  await act(async () => { finish(snapshot()); });
+  await act(async () => {
+    finish(snapshot());
+    lateCards.resolve([{ kind: 'job', ref_id: 'old', title: 'Previous account', description: '', location: '', photo_count: 0, customer_label: '', updated_at: null }]);
+  });
   expect(view.result.current.data.snapshot.jobs).toEqual([]);
+  expect(view.result.current.data.cards).toEqual([]);
+  expect(jest.mocked(shared.readWorkerJobCards).mock.calls[0]?.[1].aborted).toBe(true);
+});
+
+test('a verified snapshot with stalled cards is available for reading but cannot authorize a command', async () => {
+  mockSources('assigned');
+  const cards = deferred<shared.WorkerJobCard[]>();
+  jest.mocked(shared.readWorkerJobCards).mockReturnValueOnce(cards.promise);
+  const view = await renderHook(() => useWorkerData('worker-1'));
+  expect(view.result.current.data.snapshot.jobs).toEqual([job('assigned')]);
+  expect(view.result.current.data.pending).toContain('cards');
+  await expect(view.result.current.perform('job-1', { type: 'advance' })).rejects.toMatchObject({ failure: 'unavailable' });
+  expect(shared.advanceJob).not.toHaveBeenCalled();
+  await act(async () => { cards.resolve([]); });
+  await act(async () => { await view.result.current.perform('job-1', { type: 'advance' }); });
+  expect(shared.advanceJob).toHaveBeenCalledWith('worker-1', job('assigned'), 'en_route', expect.any(AbortSignal));
+});
+
+test('a stale snapshot is identified and can be recovered without pairing data across refreshes', async () => {
+  mockSources();
+  jest.mocked(shared.readWorkerSnapshot).mockRejectedValueOnce(new shared.WorkerSnapshotChangedError());
+  const view = await renderHook(() => useWorkerData('worker-1'));
+  expect(view.result.current.data.snapshotChanged).toBe(true);
+  expect(view.result.current.data.unavailable).toContain('snapshot');
+  await act(async () => view.result.current.refresh());
+  expect(view.result.current.data.snapshotChanged).toBeUndefined();
+  expect(view.result.current.data.snapshot.jobs).toEqual([job('working')]);
+});
+
+test('an authorization failure suppresses the other activity source even if it arrives later', async () => {
+  mockSources('assigned');
+  const cards = deferred<shared.WorkerJobCard[]>();
+  jest.mocked(shared.readWorkerSnapshot).mockRejectedValueOnce(new shared.WorkflowError('forbidden'));
+  jest.mocked(shared.readWorkerJobCards).mockReturnValueOnce(cards.promise);
+  const view = await renderHook(() => useWorkerData('worker-1'));
+  await act(async () => {
+    cards.resolve([{ kind: 'job', ref_id: 'job-1', title: 'Do not show', description: '', location: '', photo_count: 0, customer_label: '', updated_at: null }]);
+  });
+  expect(view.result.current.data.unavailable).toEqual(expect.arrayContaining(['snapshot', 'cards']));
+  expect(view.result.current.data.cards).toEqual([]);
+  await expect(view.result.current.perform('job-1', { type: 'advance' })).rejects.toMatchObject({ failure: 'unavailable' });
+  expect(shared.advanceJob).not.toHaveBeenCalled();
+});
+
+test('a refresh burst starts one generation and a superseded response cannot replace a newer job version', async () => {
+  const view = await mount('assigned');
+  const previousPerform = view.result.current.perform;
+  const superseded = deferred<ReturnType<typeof snapshot>>();
+  jest.mocked(shared.readWorkerSnapshot).mockReturnValueOnce(superseded.promise);
+  await act(async () => {
+    view.result.current.refresh();
+    view.result.current.refresh();
+    view.result.current.refresh();
+  });
+  expect(shared.readWorkerSnapshot).toHaveBeenCalledTimes(2);
+  expect(shared.readWorkerJobCards).toHaveBeenCalledTimes(2);
+  await expect(previousPerform('job-1', { type: 'advance' })).rejects.toMatchObject({ failure: 'unavailable' });
+  jest.mocked(shared.readWorkerSnapshot).mockResolvedValueOnce({ ...snapshot('arrived'), jobs: [{ ...job('arrived'), version: 8 }] });
+  await act(async () => view.result.current.refresh());
+  expect(jest.mocked(shared.readWorkerSnapshot).mock.calls[1]?.[1].aborted).toBe(true);
+  await act(async () => { superseded.resolve(snapshot('assigned')); });
+  expect(view.result.current.data.snapshot.jobs[0]?.version).toBe(8);
+  await expect(previousPerform('job-1', { type: 'advance' })).rejects.toMatchObject({ failure: 'unavailable' });
+  expect(shared.advanceJob).not.toHaveBeenCalled();
+});
+
+test('a duplicate command cannot start while the verified action is pending', async () => {
+  const view = await mount('assigned');
+  const deferredAction = deferred<void>();
+  jest.mocked(shared.advanceJob).mockReturnValueOnce(deferredAction.promise);
+  await act(async () => {
+    const first = view.result.current.perform('job-1', { type: 'advance' });
+    await expect(view.result.current.perform('job-1', { type: 'advance' })).rejects.toMatchObject({ failure: 'rejected' });
+    expect(shared.advanceJob).toHaveBeenCalledTimes(1);
+    deferredAction.resolve();
+    await expect(first).resolves.toContain('Đã cập nhật');
+  });
+  expect(shared.readWorkerSnapshot).toHaveBeenCalledTimes(2);
+});
+
+test('unmount aborts the read and a command and ignores a late write acknowledgement', async () => {
+  const view = await mount('assigned');
+  const deferredAction = deferred<void>();
+  jest.mocked(shared.advanceJob).mockReturnValueOnce(deferredAction.promise);
+  const result = view.result.current.perform('job-1', { type: 'advance' }).catch((error: unknown) => error);
+  await view.unmount();
+  expect(jest.mocked(shared.readWorkerSnapshot).mock.calls[0]?.[1].aborted).toBe(true);
+  expect(jest.mocked(shared.advanceJob).mock.calls[0]?.[3].aborted).toBe(true);
+  deferredAction.resolve();
+  await expect(result).resolves.toMatchObject({ failure: 'unknown' });
+  expect(shared.readWorkerSnapshot).toHaveBeenCalledTimes(1);
+});
+
+test.each(['accept', 'decline', 'releaseHold'] as const)('an invitation expiring before %s is never sent', async type => {
+  jest.useFakeTimers();
+  try {
+    mockSources();
+    const expires = Date.now() + 1000;
+    const expired = { ...offer, expires_at: new Date(expires).toISOString() };
+    jest.mocked(shared.readWorkerSnapshot).mockResolvedValue({ ...snapshot(), offers: [expired] });
+    const view = await renderHook(() => useWorkerData('worker-1'));
+    expect(view.result.current.data.snapshot.offers).toEqual([expired]);
+    jest.setSystemTime(expires);
+    await act(async () => {
+      await expect(view.result.current.perform('invite-1', { type })).rejects.toMatchObject({ failure: 'expired' });
+    });
+    expect(view.result.current.data.snapshot.offers).toEqual([]);
+    expect(shared.acceptOffer).not.toHaveBeenCalled();
+    expect(shared.declineOffer).not.toHaveBeenCalled();
+    expect(shared.releaseOfferHold).not.toHaveBeenCalled();
+    await view.unmount();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('accepting passes the invitation terms the worker saw and reloads', async () => {
