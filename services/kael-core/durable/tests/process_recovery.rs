@@ -712,21 +712,49 @@ fn a_confirmed_schedule_proposal_waits_for_the_other_party_and_creates_one_propo
 
 #[test]
 #[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
-fn a_confirmed_scope_decision_binds_the_exact_proposal_and_is_attributed_to_the_customer() {
+fn unverified_scope_cannot_be_approved_but_the_customer_can_confirm_rejection() {
     let stack = Stack::from_env();
-    let model = MockModel::start(agreed_script(scope_step));
+    let mut script = agreed_script(scope_step);
+    script.pop();
+    script.push(Step::Text("Chưa thể duyệt thay đổi phạm vi và giá vì giá đề nghị chưa được xác minh."));
+    let model = MockModel::start(script);
     let data = scratch("agreed-scope");
     let service = Service::spawn_with(&stack, &data, "holder-agreed-scope", model.port, 120, &AGREED_EFFECTS);
     let (customer, worker, stranger) = (stack.signup(), stack.signup(), stack.signup());
     let job = stack.scoped_job(&customer, &worker);
     let decision = || stack.service_rows(&format!("service_scope_changes?select=id,decision,decided_by&job_id=eq.{}", job.job_id));
-    let (approval, _) = confirm_once(&service, &customer, &stranger, "Mình đồng ý phạm vi và giá mới", &|| decision().iter().all(|row| row["decision"] == json!("pending")));
-    assert_eq!(approval["tool"], json!("scope_change_decision"));
-    let rows = decision();
-    assert_eq!(rows.len(), 1);
-    assert_eq!((rows[0]["decision"].as_str(), rows[0]["decided_by"].as_str()), (Some("approved"), Some(customer.id.as_str())));
+    let before_decision = decision();
+    assert_eq!(before_decision.len(), 1);
+    assert_eq!(before_decision[0]["decision"], json!("pending"));
+    let before_job = stack.rows(&customer, &format!("service_jobs?select=stage,version&id=eq.{}", job.job_id));
     let quote = stack.rows(&customer, &format!("service_quotes?select=scope&request_id=eq.{}", job.request_id));
-    assert_eq!(quote[0]["scope"], json!("Phạm vi gốc"), "the original agreement is not rewritten");
+    let mut reply = service.turn(&customer, &turn_body(&kael_durable::util::random_uuid(), "Mình đồng ý phạm vi và giá mới"));
+    assert_eq!(reply.status, 200);
+    let events = reply.drain(Duration::from_secs(90));
+    assert!(events.iter().all(|event| event["type"] != "approval_required"), "unverified pricing cannot produce a confirmation control: {events:?}");
+    assert!(events.iter().any(|event| event["type"] == "tool_completed" && event["tool"] == "scope_change_decision" && event["outcome"] == "failed"), "the commercial guard refuses the tool: {events:?}");
+    assert!(
+        model.requests.lock().expect("mock model requests").iter().flat_map(support::tool_payloads)
+            .any(|payload| payload["error"] == "production_pricing_unavailable"),
+        "the model receives the explicit pricing refusal"
+    );
+    assert_eq!(decision(), before_decision, "the scope proposal stays pending and unattributed");
+    assert_eq!(stack.rows(&customer, &format!("service_jobs?select=stage,version&id=eq.{}", job.job_id)), before_job, "the job remains unchanged");
+    let quote_after = stack.rows(&customer, &format!("service_quotes?select=scope&request_id=eq.{}", job.request_id));
+    assert_eq!(quote_after, quote, "the original quote remains unchanged");
+
+    let reject_model = MockModel::start(agreed_script(support::scope_reject_step));
+    let reject_data = scratch("rejected-scope");
+    let reject_service = Service::spawn_with(&stack, &reject_data, "holder-rejected-scope", reject_model.port, 120, &AGREED_EFFECTS);
+    let (approval, applied) = confirm_once(&reject_service, &customer, &stranger, "Mình từ chối phạm vi và giá mới", &|| decision() == before_decision);
+    assert_eq!(approval["tool"], json!("scope_change_decision"));
+    assert!(applied.iter().any(|event| event["type"] == "tool_completed" && event["tool"] == "scope_change_decision" && event["outcome"] == "succeeded"));
+    let rejected = decision();
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0]["id"], before_decision[0]["id"]);
+    assert_eq!(rejected[0]["decision"], json!("rejected"));
+    assert_eq!(rejected[0]["decided_by"], json!(customer.id));
+    assert_eq!(stack.rows(&customer, &format!("service_quotes?select=scope&request_id=eq.{}", job.request_id)), quote);
 }
 
 #[test]
@@ -792,7 +820,7 @@ fn a_confirmed_redispatch_invites_the_worker_once_and_never_reports_an_assignmen
     availability(false);
     let customer = stack.signup();
     let request_id = stack.submitted_request(&customer, "Mất điện ở bếp");
-    stack.accept_quote(&customer, &request_id);
+    stack.seed_prior_quote_acceptance(&customer, &request_id);
     let first = stack.dispatch(&customer, &request_id);
     assert_eq!(first["state"], json!("no_match"), "nobody is accepting jobs: {first}");
     assert_eq!(first["can_retry"], json!(true));

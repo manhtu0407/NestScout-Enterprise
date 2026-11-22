@@ -271,7 +271,10 @@ test('real local Auth and REST enforce participant ownership', { timeout: 240000
     const users = [];
     let requestId;
     const quote = randomUUID();
+    const assignmentQuote = randomUUID();
     const invitation = randomUUID();
+    const assignmentInvitation = randomUUID();
+    const jobId = randomUUID();
     const admin = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' };
     const call = (path, token, options = {}) => fetch(`${origin}${path}`, {
       ...options,
@@ -317,27 +320,38 @@ test('real local Auth and REST enforce participant ownership', { timeout: 240000
       assert.equal((await accept(users[1].token, 1)).status, 403);
       assert.notEqual((await accept(users[0].token, 2)).status, 200);
       const accepted = await accept(users[0].token, 1);
-      assert.equal(accepted.status, 200);
-      assert.equal(await accepted.json(), quote);
-      const replay = await accept(users[0].token, 1);
-      assert.equal(replay.status, 200);
-      assert.equal(await replay.json(), quote);
-      assert.equal(query(`select count(*) from public.service_quotes where id='${quote}' and accepted_by='${users[0].id}';`).trim(), '1');
-      query(`insert into public.worker_access_grants (user_id) values ('${users[1].id}'); insert into nestscout_private.worker_dispatch_eligibility (user_id,basis,active) values ('${users[1].id}','local_fixture',true); insert into public.service_invitations (id,request_id,quote_id,worker_id,expires_at) values ('${invitation}','${requestId}','${quote}','${users[1].id}',clock_timestamp()+interval '1 hour');`);
+      assert.equal(accepted.status, 400, 'a fixture-priced quote cannot be accepted through authenticated REST');
+      assert.equal(query(`select accepted_at is null from public.service_quotes where id='${quote}';`).trim(), 't');
+      const rejection = await call('/rest/v1/rpc/reject_service_quote', users[0].token, { method: 'POST', body: JSON.stringify({ p_quote_id: quote, p_version: 1 }) });
+      assert.equal(rejection.status, 200, 'the Customer can still reject an unverified quote');
+      assert.equal(query(`select rejected_at is not null from public.service_quotes where id='${quote}';`).trim(), 't');
+      query(`insert into public.worker_access_grants (user_id) values ('${users[1].id}');
+        insert into nestscout_private.worker_dispatch_eligibility (user_id,basis,active) values ('${users[1].id}','local_fixture',true);
+        insert into public.service_quotes (id,request_id,version,scope,amount_minor,currency,expires_at,accepted_at,accepted_by,basis)
+          values ('${assignmentQuote}','${requestId}',2,'Seeded assignment terms',100,'VND',clock_timestamp()+interval '1 hour',clock_timestamp(),'${users[0].id}','local_fixture');
+        insert into public.service_invitations (id,request_id,quote_id,worker_id,expires_at)
+          values ('${invitation}','${requestId}','${assignmentQuote}','${users[1].id}',clock_timestamp()+interval '1 hour');`);
       const rpc = (token, name, payload) => call(`/rest/v1/rpc/${name}`, token, { method: 'POST', body: JSON.stringify(payload) });
       const offers = await rpc(users[1].token, 'worker_offers', {});
       assert.equal(offers.status, 200);
       const visibleOffers = await offers.json();
       assert.equal(visibleOffers.length, 1);
       assert.equal(visibleOffers[0].invitation_id, invitation);
-      assert.equal(visibleOffers[0].scope, 'Synthetic local terms');
+      assert.equal(visibleOffers[0].scope, 'Seeded assignment terms');
       assert.equal(visibleOffers[0].basis, 'local_fixture');
-      const wrongWorker = await rpc(users[0].token, 'accept_service_invitation', { p_invitation_id: invitation, p_quote_id: quote, p_quote_version: 1 });
+      const wrongWorker = await rpc(users[0].token, 'accept_service_invitation', { p_invitation_id: invitation, p_quote_id: assignmentQuote, p_quote_version: 2 });
       assert.notEqual(wrongWorker.status, 200);
-      const assignment = await rpc(users[1].token, 'accept_service_invitation', { p_invitation_id: invitation, p_quote_id: quote, p_quote_version: 1 });
-      assert.equal(assignment.status, 200);
-      const job = await assignment.json();
-      assert.match(job, /^[a-f0-9-]{36}$/);
+      const assignment = await rpc(users[1].token, 'accept_service_invitation', { p_invitation_id: invitation, p_quote_id: assignmentQuote, p_quote_version: 2 });
+      assert.equal(assignment.status, 400, 'fixture-priced Worker offers cannot be accepted through authenticated REST');
+      assert.equal(query(`select state from public.service_invitations where id='${invitation}';`).trim(), 'open');
+      const declined = await rpc(users[1].token, 'decline_service_invitation', { p_invitation_id: invitation, p_quote_id: assignmentQuote, p_quote_version: 2 });
+      assert.equal(declined.status, 200, 'the Worker can still decline an unverified offer');
+      assert.equal(query(`select state from public.service_invitations where id='${invitation}';`).trim(), 'declined');
+      query(`insert into public.service_invitations (id,request_id,quote_id,worker_id,expires_at,state)
+          values ('${assignmentInvitation}','${requestId}','${assignmentQuote}','${users[1].id}',clock_timestamp()+interval '1 hour','accepted');
+        insert into public.service_jobs (id,request_id,quote_id,invitation_id,worker_id,stage,version)
+          values ('${jobId}','${requestId}','${assignmentQuote}','${assignmentInvitation}','${users[1].id}','assigned',1);`);
+      const job = jobId;
       const travel = await rpc(users[1].token, 'advance_service_job', { p_job_id: job, p_version: 1, p_next: 'en_route' });
       assert.equal(travel.status, 200);
       const delay = await rpc(users[1].token, 'report_service_job', { p_job_id: job, p_version: 2, p_key: randomUUID(), p_kind: 'delay', p_details: 'Synthetic delay' });
@@ -353,15 +367,28 @@ test('real local Auth and REST enforce participant ownership', { timeout: 240000
       assert.equal((await rpc(users[1].token, 'advance_service_job', { p_job_id: job, p_version: 4, p_next: 'working' })).status, 200);
       const scopeKey = randomUUID();
       const scope = await rpc(users[1].token, 'propose_service_scope', { p_job_id: job, p_version: 5, p_key: scopeKey, p_scope: 'Revised fixture', p_amount: 150, p_rationale: 'Synthetic reason' });
-      assert.equal(scope.status, 200);
-      const proposal = await scope.json();
-      assert.match(proposal, /^[a-f0-9-]{36}$/);
+      assert.equal(scope.status, 400, 'the Worker cannot create a fixture-priced scope proposal through authenticated REST');
+      assert.equal((await scope.json()).message, 'production pricing unavailable');
+      assert.equal(query(`select count(*) from public.service_scope_changes where job_id='${job}';`).trim(), '0');
+      assert.equal(query(`select version from public.service_jobs where id='${job}';`).trim(), '5');
+      const proposal = randomUUID();
+      query(`begin;
+        insert into public.service_scope_changes (id, job_id, proposed_by, proposal_key, proposed_from_version, sequence,
+          old_scope, old_amount_minor, new_scope, new_amount_minor, currency, rationale, basis)
+          select '${proposal}', j.id, j.worker_id, '${scopeKey}', j.version, 1, q.scope, q.amount_minor,
+            'Revised fixture', 150, 'VND', 'Synthetic reason', 'local_fixture'
+          from public.service_jobs j join public.service_quotes q on q.id=j.quote_id where j.id='${job}';
+        update public.service_jobs set version=version+1 where id='${job}';
+        commit;`);
       const premature = await rpc(users[1].token, 'submit_service_work', { p_job_id: job, p_version: 6, p_key: randomUUID(), p_evidence: 'Synthetic evidence' });
       assert.notEqual(premature.status, 200);
-      const approval = await rpc(users[0].token, 'decide_service_scope', { p_proposal_id: proposal, p_job_version: 6, p_sequence: 1, p_decision: 'approved' });
-      assert.equal(approval.status, 200);
+      const unverifiedApproval = await rpc(users[0].token, 'decide_service_scope', { p_proposal_id: proposal, p_job_version: 6, p_sequence: 1, p_decision: 'approved' });
+      assert.equal(unverifiedApproval.status, 400, 'fixture-priced scope changes cannot be approved through authenticated REST');
+      assert.equal(query(`select decision from public.service_scope_changes where id='${proposal}';`).trim(), 'pending');
+      const scopeRejection = await rpc(users[0].token, 'decide_service_scope', { p_proposal_id: proposal, p_job_version: 6, p_sequence: 1, p_decision: 'rejected' });
+      assert.equal(scopeRejection.status, 200, 'the Customer can still reject an unverified scope proposal');
       const activeTerms = await rpc(users[1].token, 'worker_jobs', {});
-      assert.equal((await activeTerms.json())[0].scope, 'Revised fixture');
+      assert.equal((await activeTerms.json())[0].scope, 'Seeded assignment terms');
       const submission = await rpc(users[1].token, 'submit_service_work', { p_job_id: job, p_version: 7, p_key: randomUUID(), p_evidence: 'Synthetic evidence' });
       assert.equal(submission.status, 200);
       const submittedId = await submission.json();
@@ -409,7 +436,7 @@ test('real local Auth and REST enforce participant ownership', { timeout: 240000
       assert.notEqual(forgedConsent.status, 200);
       assert.equal(query(`select stage from public.service_jobs where id='${job}';`).trim(), 'completed');
     } finally {
-      if (requestId) query(`set session_replication_role = replica; delete from nestscout_private.service_case_events where case_id in (select id from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}')); delete from nestscout_private.service_case_claims where case_id in (select id from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}')); delete from nestscout_private.service_case_resolutions where case_id in (select id from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}')); set session_replication_role = origin; delete from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_submissions where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_scope_changes where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_job_reports where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_job_events where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_jobs where request_id='${requestId}'; delete from public.service_invitations where id='${invitation}'; delete from public.service_quotes where id='${quote}'; delete from public.notifications where request_id in (select id from public.service_requests where id='${requestId}'); delete from public.service_requests where id='${requestId}';`);
+      if (requestId) query(`set session_replication_role = replica; delete from nestscout_private.service_case_events where case_id in (select id from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}')); delete from nestscout_private.service_case_claims where case_id in (select id from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}')); delete from nestscout_private.service_case_resolutions where case_id in (select id from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}')); set session_replication_role = origin; delete from public.service_cases where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_submissions where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_scope_changes where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_job_reports where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_job_events where job_id in (select id from public.service_jobs where request_id='${requestId}'); delete from public.service_jobs where request_id='${requestId}'; delete from public.service_invitations where request_id='${requestId}'; delete from public.service_quotes where request_id='${requestId}'; delete from public.notifications where request_id in (select id from public.service_requests where id='${requestId}'); delete from public.service_requests where id='${requestId}';`);
       for (const account of users) {
         const id = typeof account === 'string' ? account : account.id;
         query(`delete from nestscout_private.kael_tool_audit where actor_id='${id}'; delete from nestscout_private.worker_dispatch_eligibility where user_id='${id}'; delete from public.worker_access_grants where user_id='${id}';`);
@@ -2112,6 +2139,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       assert.equal(approvalOf(staleAttempt), undefined, 'a superseded quote never reaches the confirmation control');
 
       let current;
+      let quotePlan;
       const quoteTurn = await say(customer, 'client', [
         { tools: [call('customer_requests', { limit: 5 })] },
         request => {
@@ -2119,18 +2147,15 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
           return { tools: [call('task_create', { title: 'Chấp nhận báo giá', kind: 'workflow_action', status: 'running', note: '' })] };
         },
         request => ({ tools: [call('service_quote_decision', { task_id: lastToolResults(request)[0].task.id, quote_id: current.quote_id, quote_version: current.version, decision: 'accepted' })] }),
-        { text: ['Mời bạn xác nhận báo giá.'] },
+        request => { quotePlan = lastToolResults(request)[0]; return { text: ['Mời bạn xác nhận báo giá.'] }; },
       ]);
       assert.deepEqual([current.quote_id, current.version, current.basis], [quoteV2, 2, 'local_fixture']);
       const quoteApproval = approvalOf(quoteTurn);
-      assert.equal(quoteApproval.details['Giá'], '450.000 ₫');
-      assert.equal(quoteApproval.details['Cơ sở báo giá'], 'Dữ liệu thử nghiệm, không phải giao dịch thật');
+      assert.equal(quotePlan.error, 'production_pricing_unavailable', 'Kael cannot prepare a positive quote decision from local fixture pricing');
+      assert.equal(quoteApproval, undefined);
       assert.equal(one(`select count(*) from public.service_quotes where request_id='${requestId}' and accepted_at is not null;`), '0', 'a proposed acceptance changes nothing');
-      const otherConversation = (await say(customerB, 'client', [{ text: ['Xin chào.'] }])).conversation;
-      assert.equal((await approve(customerB, 'client', quoteApproval, otherConversation)).end.code, 'approval_invalid', 'another account cannot use the approval');
-      const accepted = await approve(customer, 'client', quoteApproval, quoteTurn.conversation);
-      assert.match(text(accepted), /chưa có thợ nhận việc, chưa có lịch hẹn và chưa có thanh toán/);
-      assert.equal(one(`select accepted_by from public.service_quotes where id='${quoteV2}';`), customer.id);
+      query(`update public.service_quotes set accepted_at=clock_timestamp(), accepted_by='${customer.id}' where id='${quoteV2}';`);
+      assert.equal(one(`select basis || ':' || (accepted_by = '${customer.id}') from public.service_quotes where id='${quoteV2}';`), 'local_fixture:true', 'the downstream Worker lifecycle starts from an explicitly seeded local quote term');
 
       const invite = async worker => {
         const response = await rpc(operator, 'invite_fixture_worker', { p_request_id: requestId, p_worker_id: worker.id, p_valid_minutes: 30 });
@@ -2140,38 +2165,48 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       const invitationA = await invite(workerA);
       const invitationB = await invite(workerB);
       let offer;
+      let offerPlan;
       const offerTurn = await say(workerA, 'worker', [
         { tools: [call('worker_jobs', {})] },
         request => { offer = lastToolResults(request)[0].offers.find(row => row.invitation_id === invitationA); return { tools: [call('task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' })] }; },
         request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offer.invitation_id, quote_id: offer.quote_id, quote_version: offer.quote_version, decision: 'accept' })] }),
-        { text: ['Bạn xác nhận nhận việc nhé.'] },
+        request => { offerPlan = lastToolResults(request)[0]; return { text: ['Bạn xác nhận nhận việc nhé.'] }; },
       ]);
       assert.ok(offer.preferred_visit_at === null, 'no preferred visit time was recorded for this request');
       const offerApproval = approvalOf(offerTurn);
+      assert.equal(offerPlan.error, 'production_pricing_unavailable', 'Kael cannot prepare a positive Worker offer decision from local fixture pricing');
+      assert.equal(offerApproval, undefined);
       let offerB;
+      let offerBPlan;
       const raceTurn = await say(workerB, 'worker', [
         { tools: [call('worker_jobs', {})] },
         request => { offerB = lastToolResults(request)[0].offers.find(row => row.invitation_id === invitationB); return { tools: [call('task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' })] }; },
         request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offerB.invitation_id, quote_id: offerB.quote_id, quote_version: offerB.quote_version, decision: 'accept' })] }),
-        { text: ['Bạn xác nhận nhận việc nhé.'] },
+        request => { offerBPlan = lastToolResults(request)[0]; return { text: ['Bạn xác nhận nhận việc nhé.'] }; },
       ]);
       const raceApproval = approvalOf(raceTurn);
-      assert.equal(raceApproval.tool, 'worker_offer_decision', 'Worker B also holds an open offer before the assignment');
-      const assigned = await approve(workerA, 'worker', offerApproval, offerTurn.conversation);
-      assert.match(text(assigned), /Đã ghi nhận bạn đồng ý nhận việc/);
-      const jobId = one(`select id from public.service_jobs where request_id='${requestId}' and worker_id='${workerA.id}';`);
-      assert.match(jobId, uuid);
-      const lateB = await rpc(workerB, 'accept_service_invitation', { p_invitation_id: invitationB, p_quote_id: quoteV2, p_quote_version: 2 });
+      assert.equal(offerBPlan.error, 'production_pricing_unavailable', 'every Worker acceptance decision remains blocked on local fixture pricing');
+      assert.equal(raceApproval, undefined);
+      assert.equal(one(`select count(*) from public.service_jobs where request_id='${requestId}';`), '0', 'blocked offer decisions assign no worker');
+      const declineB = await rpc(workerB, 'decline_service_invitation', { p_invitation_id: invitationB, p_quote_id: quoteV2, p_quote_version: 2 });
+      assert.equal(declineB.status, 200, 'the Worker may still decline an unverified offer before a job is assigned');
+      assert.equal(one(`select state from public.service_invitations where id='${invitationB}';`), 'declined');
+      const jobId = randomUUID();
+      query(`update public.service_invitations set state='accepted' where id='${invitationA}' and state='open';
+        insert into public.service_jobs (id,request_id,quote_id,invitation_id,worker_id,stage,version)
+          values ('${jobId}','${requestId}','${quoteV2}','${invitationA}','${workerA.id}','assigned',1);
+        insert into public.service_job_events (job_id,actor_id,event,version) values ('${jobId}','${workerA.id}','assigned',1);`);
+      assert.equal(one(`select count(*) from public.service_jobs where id='${jobId}' and worker_id='${workerA.id}';`), '1', 'downstream work tests begin from an explicitly seeded local assignment');
+      const lateInvitationB = randomUUID();
+      query(`insert into public.service_invitations (id,request_id,quote_id,worker_id,expires_at) values ('${lateInvitationB}','${requestId}','${quoteV2}','${workerB.id}',clock_timestamp()+interval '1 hour');`);
+      const lateB = await rpc(workerB, 'accept_service_invitation', { p_invitation_id: lateInvitationB, p_quote_id: quoteV2, p_quote_version: 2 });
       assert.equal(lateB.status, 409, 'The REST layer reports a version conflict as HTTP 409 so the gateway does not retry it');
       assert.deepEqual(await lateB.json(), { code: '40001', details: null, hint: null, message: 'already assigned' }, 'Worker B loses the race for an assigned request');
-      const staleOffer = await rpc(workerB, 'accept_or_hold_service_invitation', { p_invitation_id: invitationB, p_quote_id: quoteV2, p_quote_version: 9, p_key: randomUUID() });
+      const staleOffer = await rpc(workerB, 'accept_or_hold_service_invitation', { p_invitation_id: lateInvitationB, p_quote_id: quoteV2, p_quote_version: 9, p_key: randomUUID() });
       assert.equal(staleOffer.status, 409, 'A stale offer is a REST conflict, never a server error the client retries');
       assert.equal((await staleOffer.json()).code, '40001');
-      const lostRace = await approve(workerB, 'worker', raceApproval, raceTurn.conversation);
-      assert.equal(lostRace.end.type, 'run_failed');
-      assert.match(text(lostRace), /đã có thợ khác nhận trước/, 'Kael reports the lost race as a definitive refusal, not an uncertain result');
       assert.equal(one(`select count(*) from public.service_jobs where worker_id='${workerB.id}';`), '0');
-      assert.equal(one(`select outcome from nestscout_private.kael_approvals where id='${raceApproval.id}';`), 'failed');
+      assert.equal(one(`select state from public.service_invitations where id='${invitationB}';`), 'declined');
       let bJobs;
       await say(workerB, 'worker', [{ tools: [call('worker_jobs', {})] }, request => { bJobs = lastToolResults(request)[0]; return { text: ['Không còn lời mời.'] }; }]);
       assert.deepEqual([bJobs.offers, bJobs.jobs], [[], []], 'Worker B sees neither the offer nor Worker A job');
@@ -2212,7 +2247,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       assert.equal(earnings.length, 1, 'the accepted job is recorded as earned work');
       assert.equal(one(`select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','nestscout_private') and c.relname ~* '(ledger|payout_request)';`), '0', 'no ledger or payout request exists');
       assert.equal(one(`select count(*) from nestscout_private.job_settlements where job_id='${jobId}';`), '0', 'acceptance without a confirmed deposit opens no settlement');
-      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${workerA.id}') and a.status='consumed' and a.outcome='succeeded';`), '6', 'six confirmed effects were verified');
+      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${workerA.id}') and a.status='consumed' and a.outcome='succeeded';`), '4', 'four non-commercial confirmed effects were verified after pricing gates refused local acceptance');
     } finally {
       assert.equal(runtime.verify().id, stack.id);
       const ids = accounts.map(user => `'${user.id}'`).join(',') || 'null';
@@ -2334,7 +2369,11 @@ test('Kael retries and cancels an unmatched dispatch only through confirmed effe
         const id = await response.json();
         const quote = one(`select id from public.service_quotes where request_id='${id}';`);
         assert.match(quote, uuid);
-        assert.equal((await rpc(user, 'accept_service_quote', { p_quote_id: quote, p_version: 1 })).status, 200, 'the customer accepts the automatic quote');
+        const acceptance = await rpc(user, 'accept_service_quote', { p_quote_id: quote, p_version: 1 });
+        assert.equal(acceptance.status, 400, 'a local-fixture price cannot be accepted through authenticated REST');
+        assert.equal(one(`select basis || ':' || (accepted_at is null) from public.service_quotes where id='${quote}';`), 'local_fixture:true');
+        query(`update public.service_quotes set accepted_at=clock_timestamp(), accepted_by='${user.id}' where id='${quote}';`);
+        assert.equal(one(`select accepted_at is not null from public.service_quotes where id='${quote}';`), 't', 'the downstream dispatch scenario starts from a clearly pre-seeded local job term');
         return id;
       };
       const first = await submit(customer, 'Mất điện bếp');
@@ -2647,40 +2686,50 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       assert.equal(one(`select outcome='succeeded' from nestscout_private.kael_approvals where id='${agreedWon ? agree.approval.id : withdraw.approval.id}';`), 't', 'the successful approval is the one that matches the stored outcome');
 
       const scope = fixtureJob(customer, worker, 'working');
-      const proposeScope = async (label, amount) => {
-        const response = await rpc(worker, 'propose_service_scope', { p_job_id: scope.job, p_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), p_key: randomUUID(), p_scope: `Phạm vi ${label}`, p_amount: amount, p_rationale: `Phát sinh ${label}` });
-        assert.equal(response.status, 200, `the Worker proposes scope ${label}`);
+      const seedPriorScope = (label, amount, detail = '') => {
+        const version = Number(one(`select version from public.service_jobs where id='${scope.job}';`));
+        query(`begin;
+          set local role authenticated;
+          select set_config('request.jwt.claims', '{"sub":"${worker.id}","role":"authenticated"}', true);
+          select public.propose_service_scope('${scope.job}', ${version}, '${randomUUID()}', 'Phạm vi ${label}${detail}', ${amount}, 'Phát sinh ${label}');
+          commit;`);
       };
-      await proposeScope('một', 150000);
-      const scopeAsk = async title => propose(customer, 'client', 'customer_requests', title, (task, seen) => {
+      seedPriorScope('một', 150000);
+      const scopeAsk = async (title, decision = 'approved') => propose(customer, 'client', 'customer_requests', title, (task, seen) => {
         const row = seen.requests.find(item => item.request_id === scope.request);
-        return call('scope_change_decision', { task_id: task, proposal_id: row.scope_proposal.proposal_id, job_version: row.job.version, sequence: row.scope_proposal.sequence, decision: 'approved' });
+        return call('scope_change_decision', { task_id: task, proposal_id: row.scope_proposal.proposal_id, job_version: row.job.version, sequence: row.scope_proposal.sequence, decision });
       });
       const firstScope = await scopeAsk('Đồng ý phạm vi một');
-      assert.equal(firstScope.approval.tool, 'scope_change_decision');
-      assert.equal(firstScope.approval.details['Chênh lệch'], '50.000 ₫');
+      assert.equal(firstScope.planned.error, 'production_pricing_unavailable', 'Kael cannot prepare a positive scope approval from local fixture pricing');
+      assert.equal(firstScope.approval, undefined);
       const firstProposal = one(`select id from public.service_scope_changes where job_id='${scope.job}' and sequence=1;`);
       assert.equal(one(`select decision from public.service_scope_changes where id='${firstProposal}';`), 'pending', 'a proposed decision changes nothing');
+      const rejectScope = await scopeAsk('Từ chối phạm vi một', 'rejected');
+      assert.equal(rejectScope.approval.tool, 'scope_change_decision', 'the Customer can still reject a proposed scope change');
       const direct = await rpc(customer, 'decide_service_scope', { p_proposal_id: firstProposal, p_job_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), p_sequence: 1, p_decision: 'rejected' });
       assert.equal(direct.status, 200, 'the Customer rejects the proposal in the app before confirming in chat');
-      const staleScope = await approve(customer, 'client', firstScope.approval, firstScope.conversation);
+      const staleScope = await approve(customer, 'client', rejectScope.approval, rejectScope.conversation);
       assert.equal(staleScope.end.type, 'run_failed', 'an approval for a decided proposal is refused');
       assert.equal(one(`select decision from public.service_scope_changes where id='${firstProposal}';`), 'rejected', 'the stale approval changed nothing');
-      assert.notEqual(one(`select outcome from nestscout_private.kael_approvals where id='${firstScope.approval.id}';`), 'succeeded');
-      await proposeScope('hai', 180000);
+      assert.notEqual(one(`select outcome from nestscout_private.kael_approvals where id='${rejectScope.approval.id}';`), 'succeeded');
+      seedPriorScope('hai', 180000);
       const secondScope = await scopeAsk('Đồng ý phạm vi hai');
-      assert.equal(secondScope.approval.details['Chênh lệch'], '80.000 ₫');
-      const decidedScope = await approve(customer, 'client', secondScope.approval, secondScope.conversation);
-      assert.equal(decidedScope.end.type, 'run_completed');
-      assert.match(text(decidedScope), /chưa phải là thanh toán/);
-      assert.equal(one(`select decision || ':' || (decided_by = '${customer.id}') from public.service_scope_changes where job_id='${scope.job}' and sequence=2;`), 'approved:true');
+      assert.equal(secondScope.planned.error, 'production_pricing_unavailable', 'Kael still refuses unverified local pricing on later proposals');
+      assert.equal(secondScope.approval, undefined);
+      const secondProposal = one(`select id from public.service_scope_changes where job_id='${scope.job}' and sequence=2;`);
+      assert.equal(one(`select decision from public.service_scope_changes where id='${secondProposal}';`), 'pending');
+      const secondRejection = await scopeAsk('Từ chối phạm vi hai', 'rejected');
+      assert.equal(secondRejection.approval.tool, 'scope_change_decision');
+      assert.equal(one(`select decision from public.service_scope_changes where id='${secondProposal}';`), 'pending');
+      assert.equal((await approve(customer, 'client', secondRejection.approval, secondRejection.conversation)).end.type, 'run_completed');
+      assert.equal(one(`select decision='rejected' and decided_by='${customer.id}' from public.service_scope_changes where id='${secondProposal}';`), 't');
+      assert.equal(one(`select outcome from nestscout_private.kael_approvals where id='${secondRejection.approval.id}';`), 'succeeded');
       const projected = await (await rpc(worker, 'worker_jobs')).json();
-      assert.equal(projected.find(row => row.job_id === scope.job).amount_minor, 180000, 'the approved price is projected exactly');
+      assert.equal(projected.find(row => row.job_id === scope.job).amount_minor, 100000, 'a rejected or pending scope proposal does not change the agreed fixture amount');
       assert.equal(one(`select scope from public.service_quotes where id='${scope.quote}';`), 'Phạm vi gốc', 'the original agreement is not rewritten');
-      const lengthy = await rpc(worker, 'propose_service_scope', { p_job_id: scope.job, p_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), p_key: randomUUID(), p_scope: `Phạm vi ba ${'Chi tiết phát sinh '.repeat(20)}`, p_amount: 190000, p_rationale: 'Phát sinh ba' });
-      assert.equal(lengthy.status, 200, 'the Worker proposes a scope longer than the confirmation card can show');
+      seedPriorScope('ba', 190000, ` ${'Chi tiết phát sinh '.repeat(20)}`);
       const lengthyAsk = await scopeAsk('Đồng ý phạm vi ba');
-      assert.equal(lengthyAsk.planned.error, 'scope_text_too_long_to_review', 'scope text the Customer cannot read in full is never offered for confirmation');
+      assert.equal(lengthyAsk.planned.error, 'production_pricing_unavailable', 'unverified pricing blocks a positive scope decision before any approval is offered');
       assert.equal(lengthyAsk.approval, undefined);
 
       const disputed = fixtureJob(customer, worker, 'working');
@@ -2725,7 +2774,7 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       assert.equal(duplicate.planned.error, 'aftercare_already_open');
       assert.equal(duplicate.approval, undefined, 'a second unresolved aftercare request is never offered');
 
-      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${worker.id}') and a.status='consumed' and a.outcome='succeeded';`), '7', 'seven confirmed effects were verified');
+      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${worker.id}') and a.status='consumed' and a.outcome='succeeded';`), '7', 'seven confirmed effects were verified, including rejection of a fixture-priced scope proposal');
       assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${worker.id}','${stranger.id}') and a.status='consumed' and a.outcome is null;`), '0', 'no consumed approval is left without a recorded outcome');
     } finally {
       assert.equal(runtime.verify().id, stack.id);

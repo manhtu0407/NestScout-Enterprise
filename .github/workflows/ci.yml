@@ -174,10 +174,12 @@ jobs:
           import { appendFileSync } from 'node:fs';
           import { localRuntime } from './scripts/supabase-local.mjs';
           const runtime = localRuntime();
-          runtime.verify();
+          const verified = runtime.verify();
           const { env } = runtime.status();
+          if (runtime.verify().id !== verified.id) throw new Error('Local stack identity changed while exporting durable test endpoints.');
           for (const secret of [env.ANON_KEY, env.SERVICE_ROLE_KEY]) console.log(`::add-mask::${secret}`);
           appendFileSync(process.env.GITHUB_ENV, [
+            `KAEL_TEST_STACK_ID=${verified.id}`,
             `KAEL_TEST_GATEWAY=${env.API_URL.replace(/\/$/u, '')}`,
             `KAEL_TEST_ANON=${env.ANON_KEY}`,
             `KAEL_TEST_SERVICE=${env.SERVICE_ROLE_KEY}`,
@@ -205,6 +207,6 @@ jobs:
       - name: Build the durable runtime from the lockfile
         working-directory: services/kael-core/durable
         run: cargo +1.90.0 build --locked --all-targets
-      - name: Run the durable runtime contract tests
+      - name: Run the durable runtime unit and contract tests
         working-directory: services/kael-core/durable
-        run: cargo +1.90.0 test --locked --test contracts
+        run: cargo +1.90.0 test --locked --lib --test contracts

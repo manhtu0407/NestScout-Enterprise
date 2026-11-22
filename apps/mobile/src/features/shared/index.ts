@@ -31,7 +31,7 @@ export { consentResume, decideScope, decideSubmission, openAftercare, readCustom
 export { consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, type BookingPhase, type CustomerBookingStatus, type CustomerSettlementStatus, type DepositTerms } from './booking-repository';
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
-export { FIXTURE_BASIS, isFixtureBasis } from './fixture-basis';
+export { FIXTURE_BASIS, hasVerifiedProductionPricing, isFixtureBasis } from './fixture-basis';
 export { useDraftRecovery } from './use-draft-recovery';
 export { WorkflowError, workflowErrorFrom, failureMessage, isDefinitiveFailure, type WorkflowFailure } from './workflow-error';
 export { TextField } from './ui/text-field';

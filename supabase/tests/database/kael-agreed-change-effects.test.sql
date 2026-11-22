@@ -202,10 +202,10 @@ select public.tst_svc();
 select set_config('test.scope_id', (select id::text from public.service_scope_changes where job_id = '50000000-0000-4000-8000-000000000005'), true);
 select set_config('test.scope_version', (select version::text from public.service_jobs where id = '50000000-0000-4000-8000-000000000005'), true);
 select set_config('test.digest', encode(sha256(convert_to('Original fixture scope' || E'\n' || 'Phạm vi mới' || E'\n' || 'Phát sinh thêm vật tư', 'UTF8')), 'hex'), true);
-select ok(nestscout_private.kael_effect_target_valid('00000000-0000-4000-8000-0000000000a1', 'scope_change_decision',
+select ok(not nestscout_private.kael_effect_target_valid('00000000-0000-4000-8000-0000000000a1', 'scope_change_decision',
   jsonb_build_object('proposal_id', current_setting('test.scope_id'), 'job_id', '50000000-0000-4000-8000-000000000005', 'job_version', current_setting('test.scope_version')::integer, 'sequence', 1,
     'old_amount_minor', 100, 'new_amount_minor', 150, 'currency', 'VND', 'terms_digest', current_setting('test.digest'), 'decision', 'approved')),
-  'The Customer can target the exact proposed terms');
+  'The Database refuses fixture-priced affirmative scope decisions');
 select ok(not nestscout_private.kael_effect_target_valid('00000000-0000-4000-8000-0000000000a1', 'scope_change_decision',
   jsonb_build_object('proposal_id', current_setting('test.scope_id'), 'job_id', '50000000-0000-4000-8000-000000000005', 'job_version', current_setting('test.scope_version')::integer, 'sequence', 1,
     'old_amount_minor', 100, 'new_amount_minor', 200, 'currency', 'VND', 'terms_digest', current_setting('test.digest'), 'decision', 'approved')),
@@ -231,19 +231,16 @@ select set_config('test.c5', public.tst_ctx('00000000-0000-4000-8000-0000000000a
 select set_config('test.a5', public.tst_propose('00000000-0000-4000-8000-0000000000a1', current_setting('test.c5')::jsonb, 'scope_change_decision',
   jsonb_build_object('proposal_id', current_setting('test.scope_id'), 'job_id', '50000000-0000-4000-8000-000000000005', 'job_version', current_setting('test.scope_version')::integer, 'sequence', 1,
     'old_amount_minor', 100, 'new_amount_minor', 150, 'currency', 'VND', 'terms_digest', current_setting('test.digest'), 'decision', 'approved'), 'f')::text, true);
-select is(current_setting('test.a5')::jsonb ->> 'status', 'ok', 'The exact scope decision is proposed for explicit approval');
-select set_config('test.r5', public.tst_next_run('00000000-0000-4000-8000-0000000000a1', current_setting('test.c5')::jsonb, 5)::text, true);
-select is(public.kael_consume_approval('00000000-0000-4000-8000-0000000000a1', current_setting('test.r5')::uuid,
-  (current_setting('test.a5')::jsonb ->> 'approval_id')::uuid, repeat('f', 64), array['scope_change_decision']) ->> 'status', 'ok', 'The scope approval is consumed once');
+select is(current_setting('test.a5')::jsonb ->> 'status', 'invalid', 'Kael cannot propose fixture-priced scope approval');
+select is((select count(*)::integer from nestscout_private.kael_approvals where owner_id = '00000000-0000-4000-8000-0000000000a1'
+  and tool = 'scope_change_decision'), 0, 'A blocked scope decision does not create an approval');
+select is((select decision from public.service_scope_changes where id = current_setting('test.scope_id')::uuid), 'pending',
+  'A blocked scope decision leaves the proposal pending');
 set local role authenticated;
 select public.tst_as('00000000-0000-4000-8000-0000000000a1');
-select lives_ok(format($$select public.decide_service_scope(%L, %s, 1, 'approved')$$, current_setting('test.scope_id'), current_setting('test.scope_version')), 'The approved effect decides through the owner command');
-select lives_ok(format($$select public.decide_service_scope(%L, %s, 1, 'approved')$$, current_setting('test.scope_id'), current_setting('test.scope_version')), 'Replaying the decision is safe');
+select lives_ok(format($$select public.decide_service_scope(%L, %s, 1, 'rejected')$$, current_setting('test.scope_id'), current_setting('test.scope_version')),
+  'The Customer can reject the exact fixture-priced scope proposal');
 reset role;
-select public.tst_svc();
-select is(public.kael_complete_approval('00000000-0000-4000-8000-0000000000a1', current_setting('test.r5')::uuid,
-  (current_setting('test.a5')::jsonb ->> 'approval_id')::uuid, 'succeeded', jsonb_build_object('resource_id', current_setting('test.scope_id'))) ->> 'outcome', 'succeeded',
-  'The scope decision is verified from the decided proposal');
 select is((select decided_by from public.service_scope_changes where id = current_setting('test.scope_id')::uuid), '00000000-0000-4000-8000-0000000000a1'::uuid, 'The decision is attributed to the Customer');
 select is((select scope from public.service_quotes where request_id = '10000000-0000-4000-8000-000000000005'), 'Original fixture scope', 'The original agreement is not rewritten');
 
@@ -445,7 +442,7 @@ reset role;
 select public.tst_svc();
 
 select is((select count(*) from nestscout_private.kael_approvals where tool in ('job_change_request', 'job_change_decision', 'scope_change_decision', 'service_dispute_open', 'service_aftercare_open')
-  and owner_id = '00000000-0000-4000-8000-0000000000a1' and status = 'consumed' and outcome = 'succeeded')::integer, 4, 'Every verified customer operation left a succeeded approval record');
+  and owner_id = '00000000-0000-4000-8000-0000000000a1' and status = 'consumed' and outcome = 'succeeded')::integer, 3, 'Every allowed customer operation left a succeeded approval record');
 
 select is((select provolatile::text from pg_proc where oid = 'nestscout_private.kael_json_timestamptz(jsonb)'::regprocedure), 's', 'Timestamp parsing depends on session settings and is not declared immutable');
 

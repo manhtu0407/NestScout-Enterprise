@@ -103,7 +103,7 @@ test('refreshing requests does not cancel restoration of a pending draft', async
 
 test('acceptance uses the displayed quote version without claiming payment or booking', async () => {
   read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
-  jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'local_fixture', accepted_at: null, rejected_at: null }]);
+  jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'production_catalog', productionPriceVerified: true, accepted_at: null, rejected_at: null }]);
   jest.mocked(acceptQuote).mockResolvedValue('quote-a');
   await render(<ServiceRequests userId="customer-a" />);
   await screen.findByText(/Quote 2: Replace part/);
@@ -135,24 +135,37 @@ test('unreadable pending storage can be re-read and restores the saved key', asy
   expect(submit).not.toHaveBeenCalled();
 });
 
-test('a fixture quote is labelled as a test quote and can still be decided', async () => {
+test('a fixture quote is labelled as a test quote and cannot be accepted', async () => {
   read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
   jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'local_fixture', accepted_at: null, rejected_at: null }]);
   await render(<ServiceRequests userId="customer-a" />);
   await screen.findByText('Test quote — not a real price or commitment.');
-  expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeEnabled();
+  expect(screen.getByText('Production pricing is not connected or verified. Review or reject this quote; acceptance is unavailable.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Reject quote 2' })).toBeEnabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Accept quote 2' }));
+  expect(acceptQuote).not.toHaveBeenCalled();
 });
 
 test('a quote with an unrecognized source cannot be accepted but can be rejected', async () => {
   read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
   jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'pricing_engine', accepted_at: null, rejected_at: null }]);
   await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByText('This quote has an unrecognized source and cannot be accepted here.');
+  await screen.findByText('This quote has no verified production price source and cannot be accepted here.');
   expect(screen.queryByText('Test quote — not a real price or commitment.')).toBeNull();
   expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Reject quote 2' })).toBeEnabled();
   await fireEvent.press(screen.getByRole('button', { name: 'Accept quote 2' }));
   expect(acceptQuote).not.toHaveBeenCalled();
+});
+
+test('a production catalog label without explicit verification stays unavailable', async () => {
+  read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
+  jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'production_catalog', accepted_at: null, rejected_at: null }]);
+  await render(<ServiceRequests userId="customer-a" />);
+  await screen.findByText('This quote has no verified production price source and cannot be accepted here.');
+  expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Reject quote 2' })).toBeEnabled();
 });
 
 test('a location entered with the request is submitted with it', async () => {

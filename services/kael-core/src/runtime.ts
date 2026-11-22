@@ -1,7 +1,7 @@
 import type { KaelConfig } from './config.ts';
 import { buildSystemPrompt, buildTranscript, openingLanguage, replyLanguage } from './context.ts';
 import type { KaelEmitter, KaelFailureCode } from './events.ts';
-import { executeApprovedEffect, executeDecision } from './executor.ts';
+import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing } from './executor.ts';
 import type { EffectOutcome, ToolContext, ToolExecution } from './executor.ts';
 import { completeWithFallback, ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider, ProviderId, ToolResult, TranscriptItem } from './model.ts';
@@ -268,11 +268,13 @@ type EffectCopy = { label: string; kind: string; done: (resourceId: string) => s
 
 const workflowRefused = 'Hệ thống chưa thực hiện thao tác này vì dữ liệu đã thay đổi hoặc không còn hợp lệ. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.';
 const workflowUncertain = 'Chưa xác định được thao tác đã được ghi nhận hay chưa, nên Kael chưa báo là đã xong. Bạn có thể bấm "Kiểm tra lại": Kael dùng lại đúng thao tác bạn đã xác nhận. Nếu hệ thống đã ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, chính thao tác đó được hoàn tất. Không có thao tác thứ hai và không cần xác nhận lại.';
+const pricingUnavailableCopy = 'Chưa có cơ sở giá production được xác minh. Không có việc chấp nhận báo giá, nhận việc hay phê duyệt thay đổi giá nào được ghi nhận; bạn vẫn có thể xem hoặc từ chối.';
 
 function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
+  const pricingUnavailable = !hasVerifiedProductionPricing(args.pricing_basis, args.production_price_verified);
   if (tool === 'service_quote_decision') {
     return args.decision === 'accepted'
-      ? { label: 'Đang chấp nhận báo giá', kind: 'service_quote', refused: workflowRefused, uncertain: workflowUncertain,
+      ? { label: 'Đang chấp nhận báo giá', kind: 'service_quote', refused: pricingUnavailable ? pricingUnavailableCopy : workflowRefused, uncertain: workflowUncertain,
         done: () => 'Đã chấp nhận báo giá. Đây mới là thỏa thuận về phạm vi và giá: chưa có thợ nhận việc, chưa có lịch hẹn và chưa có thanh toán nào được xác nhận.' }
       : { label: 'Đang từ chối báo giá', kind: 'service_quote', refused: workflowRefused, uncertain: workflowUncertain,
         done: () => 'Đã từ chối báo giá này. Yêu cầu của bạn vẫn được giữ.' };
@@ -286,7 +288,7 @@ function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
   }
   if (tool === 'worker_offer_decision') {
     return args.decision === 'accept'
-      ? { label: 'Đang xác nhận đồng ý nhận việc', kind: 'service_invitation', refused: 'Chưa thể giữ chỗ hoặc giao việc vì lời mời hết hạn, thay đổi hoặc đã có thợ khác nhận trước.', uncertain: workflowUncertain,
+      ? { label: 'Đang xác nhận đồng ý nhận việc', kind: 'service_invitation', refused: pricingUnavailable ? pricingUnavailableCopy : workflowRefused, uncertain: workflowUncertain,
         done: () => 'Đã ghi nhận bạn đồng ý nhận việc. Nếu đơn cần đặt cọc, đây mới là bước giữ chỗ; công việc CHƯA được giao. Hãy xem trạng thái Chờ khách cọc hoặc Đã nhận trong mục Công việc trước khi di chuyển.' }
       : { label: 'Đang từ chối lời mời', kind: 'service_invitation', refused: workflowRefused, uncertain: workflowUncertain,
         done: () => 'Đã từ chối lời mời này.' };
@@ -322,7 +324,7 @@ function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
   }
   if (tool === 'scope_change_decision') {
     return { label: 'Đang ghi nhận quyết định về phạm vi và giá', kind: 'service_scope_change', uncertain: workflowUncertain,
-      refused: 'Hệ thống chưa ghi nhận quyết định vì đề nghị hoặc công việc đã thay đổi. Phạm vi và giá hiện tại được giữ nguyên; hãy xem lại trạng thái mới nhất.',
+      refused: args.decision === 'approved' && pricingUnavailable ? pricingUnavailableCopy : workflowRefused,
       done: () => args.decision === 'approved'
         ? 'Đã đồng ý thay đổi phạm vi và giá. Việc này chưa phải là thanh toán; thanh toán chỉ được ghi nhận khi hệ thống xác minh.'
         : 'Đã từ chối đề nghị. Phạm vi và giá hiện tại được giữ nguyên.' };

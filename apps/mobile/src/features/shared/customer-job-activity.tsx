@@ -8,7 +8,7 @@ import { DraftRecovery } from './ui/draft-recovery';
 import { consentResume, decideScope, decideSubmission, openAftercare, type CaseOutcome, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
 import type { JobReport } from './job-reports';
 import type { ScopeChange } from './scope-changes';
-import { isFixtureBasis } from './fixture-basis';
+import { hasVerifiedProductionPricing, isFixtureBasis } from './fixture-basis';
 import { failureMessage, isDefinitiveFailure } from './workflow-error';
 import { useDraftRecovery } from './use-draft-recovery';
 import { deviceStorage } from '@/lib/device-storage';
@@ -163,7 +163,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
   };
 
   const decideChange = (change: ScopeChange, decision: 'approved' | 'rejected') => {
-    if (decision === 'approved' && (change.productionPriceVerified !== true || isFixtureBasis(change.basis))) {
+    if (decision === 'approved' && !hasVerifiedProductionPricing(change.basis, change.productionPriceVerified)) {
       setMessage(vi ? 'Chưa thể đồng ý với phạm vi này. Cần có nguồn giá production đã xác minh.' : 'This scope cannot be approved until its production pricing source is verified.');
       return;
     }
@@ -213,7 +213,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
           {change.decision === 'pending' && (job.stage === 'working' || job.stage === 'paused') ? (
             <>
               <BodyText>{vi ? 'Chưa có nguồn giá production đã xác minh. Bạn vẫn có thể xem hoặc từ chối thay đổi phạm vi; chưa thể đồng ý.' : 'No verified production pricing source is connected. You can review or reject this scope change, but approval is unavailable.'}</BodyText>
-              <ActionButton label={vi ? 'Đồng ý phạm vi' : 'Approve scope'} disabled={busy || change.productionPriceVerified !== true || isFixtureBasis(change.basis)} onPress={() => decideChange(change, 'approved')} />
+              <ActionButton label={vi ? 'Đồng ý phạm vi' : 'Approve scope'} disabled={busy || !hasVerifiedProductionPricing(change.basis, change.productionPriceVerified)} onPress={() => decideChange(change, 'approved')} />
               <ActionButton secondary label={vi ? 'Từ chối phạm vi' : 'Reject scope'} disabled={busy} onPress={() => decideChange(change, 'rejected')} />
             </>
           ) : null}

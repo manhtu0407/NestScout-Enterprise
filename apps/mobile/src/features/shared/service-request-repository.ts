@@ -12,6 +12,7 @@ export type ServiceQuote = {
   currency: 'VND';
   expires_at: string;
   basis: string;
+  productionPriceVerified?: boolean;
   accepted_at: string | null;
   rejected_at: string | null;
 };
