@@ -207,6 +207,6 @@ jobs:
       - name: Build the durable runtime from the lockfile
         working-directory: services/kael-core/durable
         run: cargo +1.90.0 build --locked --all-targets
-      - name: Run the durable runtime contract tests
+      - name: Run the durable runtime unit and contract tests
         working-directory: services/kael-core/durable
-        run: cargo +1.90.0 test --locked --test contracts
+        run: cargo +1.90.0 test --locked --lib --test contracts

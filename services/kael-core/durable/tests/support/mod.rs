@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use kael_durable::backend::Backend;
 use kael_durable::config::Config;
-use kael_durable::util::random_uuid;
+use kael_durable::util::{random_uuid, valid_uuid};
 use pi_durable::ai::http::{Request, send};
 use serde_json::{Value, json};
 
@@ -126,11 +126,20 @@ impl Stack {
         submitted.body.as_str().expect("request id").to_owned()
     }
 
-    pub fn accept_quote(&self, user: &User, request_id: &str) {
+    #[cfg(feature = "dispatch-fixture")]
+    pub fn seed_prior_quote_acceptance(&self, user: &User, request_id: &str) {
+        assert!(valid_uuid(request_id) && valid_uuid(&user.id), "fixture identities must be UUIDs");
         let quotes = self.rows(user, &format!("service_quotes?select=id&request_id=eq.{request_id}"));
-        let quote_id = quotes.first().and_then(|row| row["id"].as_str()).expect("automatic quote").to_owned();
-        let accepted = self.rpc(user, "accept_service_quote", &json!({"p_quote_id": quote_id, "p_version": 1}));
-        assert!(accepted.ok(), "accept_service_quote failed with HTTP {}: {}", accepted.status, accepted.body);
+        let quote_id = quotes.first().and_then(|row| row["id"].as_str()).expect("automatic quote");
+        assert!(valid_uuid(quote_id), "fixture quote identity must be a UUID");
+        let claims = json!({"sub": user.id, "role": "authenticated"});
+        self.seed_local_database(&format!(
+            "begin;
+             set local role authenticated;
+             select set_config('request.jwt.claims', '{claims}', true);
+             select public.accept_service_quote('{quote_id}', 1);
+             commit;"
+        ));
     }
 
     pub fn dispatch(&self, user: &User, request_id: &str) -> Value {
@@ -835,7 +844,7 @@ impl Stack {
         let (request_id, quote_id, invitation_id, job_id) = (random_uuid(), random_uuid(), random_uuid(), random_uuid());
         let later = kael_durable::util::iso_from_ms((kael_durable::util::now_ms() + 86_400_000) as i64);
         for id in [&request_id, &quote_id, &invitation_id, &job_id, &customer.id, &worker.id] {
-            assert!(id.len() == 36 && id.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-'), "fixture identity must be a UUID");
+            assert!(valid_uuid(id), "fixture identity must be a UUID");
         }
         assert!(
             matches!(
@@ -881,11 +890,16 @@ impl Stack {
 
     pub fn scoped_job(&self, customer: &User, worker: &User) -> SeededJob {
         let job = self.seed_job(customer, worker, "working", 2);
-        self.service_insert("service_scope_changes", &json!({
-            "job_id": job.job_id, "proposed_by": worker.id, "proposal_key": random_uuid(), "proposed_from_version": 1, "sequence": 1,
-            "old_scope": "Phạm vi gốc", "old_amount_minor": 100000, "new_scope": "Phạm vi mới", "new_amount_minor": 150000, "currency": "VND",
-            "rationale": "Phát sinh vật tư", "basis": "local_fixture",
-        }));
+        self.seed_local_database(&format!(
+            "insert into public.service_scope_changes (job_id, proposed_by, proposal_key, proposed_from_version, sequence,
+                 old_scope, old_amount_minor, new_scope, new_amount_minor, currency, rationale, basis)
+               select j.id, j.worker_id, '{proposal_key}', 1, 1, q.scope, q.amount_minor,
+                 'Phạm vi mới', 150000, 'VND', 'Phát sinh vật tư', 'local_fixture'
+               from public.service_jobs j join public.service_quotes q on q.id = j.quote_id
+               where j.id = '{job_id}';",
+            proposal_key = random_uuid(),
+            job_id = job.job_id
+        ));
         job
     }
 }
@@ -905,10 +919,18 @@ pub fn job_change_step(request: &Value) -> Step {
 }
 
 pub fn scope_step(request: &Value) -> Step {
+    scope_decision_step(request, "approved")
+}
+
+pub fn scope_reject_step(request: &Value) -> Step {
+    scope_decision_step(request, "rejected")
+}
+
+fn scope_decision_step(request: &Value, decision: &str) -> Step {
     let row = listed_request(request);
     Step::Tool {
         name: "scope_change_decision",
-        arguments: json!({"task_id": task_id_from(request), "proposal_id": row["scope_proposal"]["proposal_id"], "job_version": row["job"]["version"], "sequence": row["scope_proposal"]["sequence"], "decision": "approved"}),
+        arguments: json!({"task_id": task_id_from(request), "proposal_id": row["scope_proposal"]["proposal_id"], "job_version": row["job"]["version"], "sequence": row["scope_proposal"]["sequence"], "decision": decision}),
     }
 }
 

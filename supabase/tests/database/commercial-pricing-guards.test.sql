@@ -65,6 +65,13 @@ select is((select decision from public.service_scope_changes where id = '6000000
 select lives_ok($$select public.decide_service_scope('60000000-0000-4000-8000-000000000001', 1, 1, 'rejected')$$,
   'The Customer can reject fixture-priced scope');
 reset role;
+set role service_role;
+select throws_ok($$insert into public.service_scope_changes (job_id, proposed_by, proposal_key, proposed_from_version, sequence, old_scope, old_amount_minor,
+    new_scope, new_amount_minor, currency, rationale, basis)
+  values ('50000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000b2',
+    gen_random_uuid(), 2, 2, 'Old scope', 100, 'New scope', 150, 'VND', 'Fixture rationale', 'local_fixture')$$,
+  '22023', 'production pricing unavailable', 'The database refuses a directly inserted pending fixture-priced scope proposal');
+reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);

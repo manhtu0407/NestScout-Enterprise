@@ -21,7 +21,7 @@ begin
       raise exception using errcode = '22023', message = 'production pricing unavailable';
     end if;
   elsif tg_table_name = 'service_scope_changes' then
-    if (tg_op = 'INSERT' and new.decision = 'approved')
+    if (tg_op = 'INSERT' and new.decision in ('pending', 'approved'))
       or (tg_op = 'UPDATE' and new.decision = 'approved' and old.decision is distinct from new.decision) then
       raise exception using errcode = '22023', message = 'production pricing unavailable';
     end if;
@@ -65,7 +65,7 @@ create trigger service_invitations_block_unverified_acceptance
   before insert or update of state on public.service_invitations
   for each row execute function nestscout_private.block_unverified_commercial_execution();
 
-create trigger service_scope_changes_block_unverified_approval
+create trigger service_scope_changes_block_unverified_pricing
   before insert or update of decision on public.service_scope_changes
   for each row execute function nestscout_private.block_unverified_commercial_execution();
 

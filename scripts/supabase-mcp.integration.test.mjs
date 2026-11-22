@@ -367,9 +367,19 @@ test('real local Auth and REST enforce participant ownership', { timeout: 240000
       assert.equal((await rpc(users[1].token, 'advance_service_job', { p_job_id: job, p_version: 4, p_next: 'working' })).status, 200);
       const scopeKey = randomUUID();
       const scope = await rpc(users[1].token, 'propose_service_scope', { p_job_id: job, p_version: 5, p_key: scopeKey, p_scope: 'Revised fixture', p_amount: 150, p_rationale: 'Synthetic reason' });
-      assert.equal(scope.status, 200);
-      const proposal = await scope.json();
-      assert.match(proposal, /^[a-f0-9-]{36}$/);
+      assert.equal(scope.status, 400, 'the Worker cannot create a fixture-priced scope proposal through authenticated REST');
+      assert.equal((await scope.json()).message, 'production pricing unavailable');
+      assert.equal(query(`select count(*) from public.service_scope_changes where job_id='${job}';`).trim(), '0');
+      assert.equal(query(`select version from public.service_jobs where id='${job}';`).trim(), '5');
+      const proposal = randomUUID();
+      query(`begin;
+        insert into public.service_scope_changes (id, job_id, proposed_by, proposal_key, proposed_from_version, sequence,
+          old_scope, old_amount_minor, new_scope, new_amount_minor, currency, rationale, basis)
+          select '${proposal}', j.id, j.worker_id, '${scopeKey}', j.version, 1, q.scope, q.amount_minor,
+            'Revised fixture', 150, 'VND', 'Synthetic reason', 'local_fixture'
+          from public.service_jobs j join public.service_quotes q on q.id=j.quote_id where j.id='${job}';
+        update public.service_jobs set version=version+1 where id='${job}';
+        commit;`);
       const premature = await rpc(users[1].token, 'submit_service_work', { p_job_id: job, p_version: 6, p_key: randomUUID(), p_evidence: 'Synthetic evidence' });
       assert.notEqual(premature.status, 200);
       const unverifiedApproval = await rpc(users[0].token, 'decide_service_scope', { p_proposal_id: proposal, p_job_version: 6, p_sequence: 1, p_decision: 'approved' });
@@ -2676,11 +2686,15 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       assert.equal(one(`select outcome='succeeded' from nestscout_private.kael_approvals where id='${agreedWon ? agree.approval.id : withdraw.approval.id}';`), 't', 'the successful approval is the one that matches the stored outcome');
 
       const scope = fixtureJob(customer, worker, 'working');
-      const proposeScope = async (label, amount) => {
-        const response = await rpc(worker, 'propose_service_scope', { p_job_id: scope.job, p_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), p_key: randomUUID(), p_scope: `Phạm vi ${label}`, p_amount: amount, p_rationale: `Phát sinh ${label}` });
-        assert.equal(response.status, 200, `the Worker proposes scope ${label}`);
+      const seedPriorScope = (label, amount, detail = '') => {
+        const version = Number(one(`select version from public.service_jobs where id='${scope.job}';`));
+        query(`begin;
+          set local role authenticated;
+          select set_config('request.jwt.claims', '{"sub":"${worker.id}","role":"authenticated"}', true);
+          select public.propose_service_scope('${scope.job}', ${version}, '${randomUUID()}', 'Phạm vi ${label}${detail}', ${amount}, 'Phát sinh ${label}');
+          commit;`);
       };
-      await proposeScope('một', 150000);
+      seedPriorScope('một', 150000);
       const scopeAsk = async (title, decision = 'approved') => propose(customer, 'client', 'customer_requests', title, (task, seen) => {
         const row = seen.requests.find(item => item.request_id === scope.request);
         return call('scope_change_decision', { task_id: task, proposal_id: row.scope_proposal.proposal_id, job_version: row.job.version, sequence: row.scope_proposal.sequence, decision });
@@ -2698,20 +2712,22 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       assert.equal(staleScope.end.type, 'run_failed', 'an approval for a decided proposal is refused');
       assert.equal(one(`select decision from public.service_scope_changes where id='${firstProposal}';`), 'rejected', 'the stale approval changed nothing');
       assert.notEqual(one(`select outcome from nestscout_private.kael_approvals where id='${rejectScope.approval.id}';`), 'succeeded');
-      await proposeScope('hai', 180000);
+      seedPriorScope('hai', 180000);
       const secondScope = await scopeAsk('Đồng ý phạm vi hai');
       assert.equal(secondScope.planned.error, 'production_pricing_unavailable', 'Kael still refuses unverified local pricing on later proposals');
       assert.equal(secondScope.approval, undefined);
       const secondProposal = one(`select id from public.service_scope_changes where job_id='${scope.job}' and sequence=2;`);
       assert.equal(one(`select decision from public.service_scope_changes where id='${secondProposal}';`), 'pending');
-      const rejectSecond = await rpc(customer, 'decide_service_scope', { p_proposal_id: secondProposal, p_job_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), p_sequence: 2, p_decision: 'rejected' });
-      assert.equal(rejectSecond.status, 200, 'the Customer can reject a second proposal that Kael cannot positively approve');
-      assert.equal(one(`select decision from public.service_scope_changes where id='${secondProposal}';`), 'rejected');
+      const secondRejection = await scopeAsk('Từ chối phạm vi hai', 'rejected');
+      assert.equal(secondRejection.approval.tool, 'scope_change_decision');
+      assert.equal(one(`select decision from public.service_scope_changes where id='${secondProposal}';`), 'pending');
+      assert.equal((await approve(customer, 'client', secondRejection.approval, secondRejection.conversation)).end.type, 'run_completed');
+      assert.equal(one(`select decision='rejected' and decided_by='${customer.id}' from public.service_scope_changes where id='${secondProposal}';`), 't');
+      assert.equal(one(`select outcome from nestscout_private.kael_approvals where id='${secondRejection.approval.id}';`), 'succeeded');
       const projected = await (await rpc(worker, 'worker_jobs')).json();
       assert.equal(projected.find(row => row.job_id === scope.job).amount_minor, 100000, 'a rejected or pending scope proposal does not change the agreed fixture amount');
       assert.equal(one(`select scope from public.service_quotes where id='${scope.quote}';`), 'Phạm vi gốc', 'the original agreement is not rewritten');
-      const lengthy = await rpc(worker, 'propose_service_scope', { p_job_id: scope.job, p_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), p_key: randomUUID(), p_scope: `Phạm vi ba ${'Chi tiết phát sinh '.repeat(20)}`, p_amount: 190000, p_rationale: 'Phát sinh ba' });
-      assert.equal(lengthy.status, 200, 'the Worker proposes a scope longer than the confirmation card can show');
+      seedPriorScope('ba', 190000, ` ${'Chi tiết phát sinh '.repeat(20)}`);
       const lengthyAsk = await scopeAsk('Đồng ý phạm vi ba');
       assert.equal(lengthyAsk.planned.error, 'production_pricing_unavailable', 'unverified pricing blocks a positive scope decision before any approval is offered');
       assert.equal(lengthyAsk.approval, undefined);
@@ -2758,7 +2774,7 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       assert.equal(duplicate.planned.error, 'aftercare_already_open');
       assert.equal(duplicate.approval, undefined, 'a second unresolved aftercare request is never offered');
 
-      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${worker.id}') and a.status='consumed' and a.outcome='succeeded';`), '6', 'six non-commercial confirmed effects were verified; fixture-priced scope approvals stayed blocked');
+      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${worker.id}') and a.status='consumed' and a.outcome='succeeded';`), '7', 'seven confirmed effects were verified, including rejection of a fixture-priced scope proposal');
       assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${worker.id}','${stranger.id}') and a.status='consumed' and a.outcome is null;`), '0', 'no consumed approval is left without a recorded outcome');
     } finally {
       assert.equal(runtime.verify().id, stack.id);
