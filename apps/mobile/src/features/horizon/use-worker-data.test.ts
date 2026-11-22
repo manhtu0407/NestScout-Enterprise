@@ -1,7 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 import * as shared from '@/features/shared';
-import { WorkerSnapshotChangedError } from '@/features/shared/worker-repository';
 
 import { useWorkerData } from './use-worker-data';
 
@@ -165,7 +164,7 @@ test('a verified snapshot with stalled cards is available for reading but cannot
 
 test('a stale snapshot is identified and can be recovered without pairing data across refreshes', async () => {
   mockSources();
-  jest.mocked(shared.readWorkerSnapshot).mockRejectedValueOnce(new WorkerSnapshotChangedError());
+  jest.mocked(shared.readWorkerSnapshot).mockRejectedValueOnce(new shared.WorkerSnapshotChangedError());
   const view = await renderHook(() => useWorkerData('worker-1'));
   expect(view.result.current.data.snapshotChanged).toBe(true);
   expect(view.result.current.data.unavailable).toContain('snapshot');
