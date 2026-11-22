@@ -149,7 +149,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "service_quote_decision",
-            description: "Ask the customer to confirm accepting or rejecting one current quote returned by customer_requests, inside an open workflow_action task. Nothing changes until the user confirms in the app. An accepted quote is an agreement on scope and price only: no worker, appointment or payment exists until backend data shows it.",
+            description: "Ask the customer to confirm accepting or rejecting one current quote returned by customer_requests, inside an open workflow_action task. Acceptance is unavailable unless the backend returns an explicit verified production price; local_fixture, missing, malformed or unverified pricing must be declined or reviewed in the Requests screen. Nothing changes until the user confirms in the app. An accepted quote is an agreement on scope and price only: no worker, appointment or payment exists until backend data shows it.",
             schema: schema(vec![
                 ("task_id", uuid()), ("quote_id", uuid()),
                 ("quote_version", json!({"type": "integer", "minimum": 1, "maximum": 1000})),
@@ -189,7 +189,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "worker_offer_decision",
-            description: "Ask the worker to confirm accepting or declining one open offer returned by worker_jobs, inside an open workflow_action task. Nothing changes until the worker confirms in the app. Acceptance can reserve a temporary Worker hold pending the Customer's deposit, NOT an assigned job; an offer whose basis is booking_hold is already held and must not be accepted again.",
+            description: "Ask the worker to confirm accepting or declining one open offer returned by worker_jobs, inside an open workflow_action task. Acceptance is unavailable unless the backend returns an explicit verified production price; local_fixture, missing, malformed or unverified pricing must be declined. Nothing changes until the worker confirms in the app. Acceptance can reserve a temporary Worker hold pending the Customer's deposit, NOT an assigned job; an offer whose basis is booking_hold is already held and must not be accepted again.",
             schema: schema(vec![
                 ("task_id", uuid()), ("invitation_id", uuid()), ("quote_id", uuid()),
                 ("quote_version", json!({"type": "integer", "minimum": 1, "maximum": 1000})),
@@ -235,7 +235,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "scope_change_decision",
-            description: "Ask the customer to confirm approving or rejecting one pending scope and price change proposed by the worker, returned as scope_proposal by customer_requests, inside an open workflow_action task. Pass the job version and proposal sequence returned. Only the customer decides; nothing changes until the customer confirms in the app. Approval is not a payment.",
+            description: "Ask the customer to confirm approving or rejecting one pending scope and price change proposed by the worker, returned as scope_proposal by customer_requests, inside an open workflow_action task. Pass the job version and proposal sequence returned. Approval is unavailable unless the backend returns an explicit verified production price; local_fixture, missing, malformed or unverified pricing can only be rejected. Only the customer decides; nothing changes until the customer confirms in the app. Approval is not a payment.",
             schema: schema(vec![
                 ("task_id", uuid()), ("proposal_id", uuid()),
                 ("job_version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),

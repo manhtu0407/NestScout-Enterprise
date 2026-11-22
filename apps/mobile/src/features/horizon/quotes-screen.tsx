@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { Badge, Icon, isDefinitiveFailure, isFixtureBasis, PressScale } from '@/features/shared';
+import { Badge, Icon, hasVerifiedProductionPricing, isDefinitiveFailure, isFixtureBasis, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -48,7 +48,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
       setFailure({ id, message: 'Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.' });
       return;
     }
-    if (status === 'accepted' && (quote.productionPriceVerified !== true || isFixtureBasis(quote.basis))) {
+    if (status === 'accepted' && !hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified)) {
       setFailure({ id, message: acceptanceUnavailableMessage(quote.basis) });
       return;
     }
@@ -110,7 +110,7 @@ type CardProps = {
 function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCancelReview, onDecide, onAskKael }: CardProps) {
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
-  const canAccept = canDecide && quote.productionPriceVerified === true && !recognised;
+  const canAccept = canDecide && hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified);
   const amount = formatMoney(quote.amountMinor, quote.currency);
   return (
     <View style={styles.card}>

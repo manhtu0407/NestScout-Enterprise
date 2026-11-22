@@ -46,6 +46,11 @@ const WORKFLOW_REFUSED: &str = "Hệ thống chưa thực hiện thao tác này 
 const WORKFLOW_UNCERTAIN: &str = "Chưa xác định được thao tác đã được ghi nhận hay chưa, nên Kael chưa báo là đã xong. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng thao tác bạn đã xác nhận. Nếu hệ thống đã ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, chính thao tác đó được hoàn tất. Không có thao tác thứ hai và không cần xác nhận lại.";
 const WORKFLOW_NOT_APPLIED: &str = "Hệ thống đã kiểm tra và xác nhận thao tác này chưa được thực hiện, nên chưa có gì thay đổi. Kael không thử lại thao tác đã xác nhận đó; nếu vẫn muốn, hãy nhờ Kael tạo một xác nhận mới.";
 const SUBMIT_UNCERTAIN: &str = "Chưa xác định được yêu cầu đã được ghi nhận hay chưa, nên Kael chưa báo là đã gửi. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng lần gửi bạn đã xác nhận với cùng mã gửi. Nếu yêu cầu đã được ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, lần gửi đó được hoàn tất. Không có yêu cầu thứ hai và không cần xác nhận lại.";
+const PRICING_UNAVAILABLE: &str = "Chưa có cơ sở giá production được xác minh. Không có việc chấp nhận báo giá, nhận việc hay phê duyệt thay đổi giá nào được ghi nhận; bạn vẫn có thể xem hoặc từ chối.";
+
+fn pricing_verified(args: &Value) -> bool {
+    args["pricing_basis"] == "production_catalog" && args["production_price_verified"] == true
+}
 
 struct Copy {
     label: &'static str,
@@ -58,7 +63,9 @@ fn effect_copy(tool: &str, args: &Value) -> Copy {
     let flow = |label, kind| Copy { label, kind, refused: WORKFLOW_REFUSED, uncertain: WORKFLOW_UNCERTAIN };
     match tool {
         "service_quote_decision" => {
-            if args["decision"] == "accepted" { flow("Đang chấp nhận báo giá", "service_quote") } else { flow("Đang từ chối báo giá", "service_quote") }
+            if args["decision"] == "accepted" {
+                Copy { label: "Đang chấp nhận báo giá", kind: "service_quote", refused: if pricing_verified(args) { WORKFLOW_REFUSED } else { PRICING_UNAVAILABLE }, uncertain: WORKFLOW_UNCERTAIN }
+            } else { flow("Đang từ chối báo giá", "service_quote") }
         }
         "work_submission_decision" => {
             if args["decision"] == "accepted" { flow("Đang nghiệm thu công việc", "service_submission") } else { flow("Đang gửi yêu cầu sửa lại", "service_submission") }
@@ -68,7 +75,7 @@ fn effect_copy(tool: &str, args: &Value) -> Copy {
                 Copy {
                     label: "Đang xác nhận đồng ý nhận việc",
                     kind: "service_invitation",
-                    refused: "Chưa thể giữ chỗ hoặc giao việc vì lời mời hết hạn, thay đổi hoặc đã có thợ khác nhận trước.",
+                    refused: if pricing_verified(args) { WORKFLOW_REFUSED } else { PRICING_UNAVAILABLE },
                     uncertain: WORKFLOW_UNCERTAIN,
                 }
             } else {
@@ -95,7 +102,7 @@ fn effect_copy(tool: &str, args: &Value) -> Copy {
         "scope_change_decision" => Copy {
             label: "Đang ghi nhận quyết định về phạm vi và giá",
             kind: "service_scope_change",
-            refused: "Hệ thống chưa ghi nhận quyết định vì đề nghị hoặc công việc đã thay đổi. Phạm vi và giá hiện tại được giữ nguyên; hãy xem lại trạng thái mới nhất.",
+            refused: if args["decision"] == "approved" && !pricing_verified(args) { PRICING_UNAVAILABLE } else { "Hệ thống chưa ghi nhận quyết định vì đề nghị hoặc công việc đã thay đổi. Phạm vi và giá hiện tại được giữ nguyên; hãy xem lại trạng thái mới nhất." },
             uncertain: WORKFLOW_UNCERTAIN,
         },
         "service_dispute_open" => Copy {
@@ -464,8 +471,19 @@ fn database_refused(body: &Value) -> bool {
         .is_some_and(|code| code.len() == 5 && code.chars().all(|c| c.is_ascii_digit() || c.is_ascii_uppercase()))
 }
 
+fn pricing_gate_allows(tool: &str, args: &Value) -> bool {
+    let requires_verified_pricing = (tool == "service_quote_decision" && args["decision"] == "accepted")
+        || (tool == "worker_offer_decision" && args["decision"] == "accept")
+        || (tool == "scope_change_decision" && args["decision"] == "approved");
+    !requires_verified_pricing
+        || (args["pricing_basis"] == "production_catalog" && args["production_price_verified"] == true)
+}
+
 pub fn execute_approved_effect(ctx: &RunContext, approval_id: &str, approval: &Value) -> Effect {
     let tool = text_of(&approval["tool"]);
+    if !pricing_gate_allows(&tool, &approval["args"]) {
+        return Effect::Failed("production_pricing_unavailable".into());
+    }
     let Some(call) = effect_call(approval_id, &tool, &approval["args"]) else {
         return Effect::Failed("unknown_effect".into());
     };
@@ -813,6 +831,25 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn affirmative_priced_effects_require_the_verified_production_marker() {
+        for (tool, decision) in [
+            ("service_quote_decision", "accepted"),
+            ("worker_offer_decision", "accept"),
+            ("scope_change_decision", "approved"),
+        ] {
+            assert!(!pricing_gate_allows(tool, &json!({"decision": decision, "pricing_basis": "local_fixture", "production_price_verified": true})));
+            assert!(!pricing_gate_allows(tool, &json!({"decision": decision, "pricing_basis": "production_catalog"})));
+            assert!(!pricing_gate_allows(tool, &json!({"decision": decision, "pricing_basis": "production_catalog", "production_price_verified": false})));
+            assert!(!pricing_gate_allows(tool, &json!({"decision": decision, "pricing_basis": "malformed", "production_price_verified": true})));
+            assert!(pricing_gate_allows(tool, &json!({"decision": decision, "pricing_basis": "production_catalog", "production_price_verified": true})));
+        }
+        assert!(pricing_gate_allows("scope_change_decision", &json!({"decision": "rejected", "pricing_basis": "local_fixture"})));
+        assert!(pricing_gate_allows("worker_offer_decision", &json!({"decision": "decline", "pricing_basis": "local_fixture"})));
+        assert!(pricing_gate_allows("service_quote_decision", &json!({"decision": "rejected", "pricing_basis": "local_fixture"})));
+        assert!(pricing_gate_allows("work_submission_decision", &json!({"decision": "accepted"})));
+    }
 
     const APPROVAL: &str = "22222222-2222-4222-8222-222222222222";
 

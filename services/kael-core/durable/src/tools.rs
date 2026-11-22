@@ -806,11 +806,19 @@ fn scope_terms_digest(proposal: &Value) -> String {
     sha256_hex(&format!("{}\n{}\n{}", text_of(&proposal["old_scope"]), text_of(&proposal["new_scope"]), text_of(&proposal["rationale"])))
 }
 
+fn has_verified_production_pricing(record: &Value) -> bool {
+    record["basis"] == "production_catalog" && record["production_price_verified"] == true
+}
+
+fn commercial_decision_allowed(record: &Value, affirmative: bool) -> bool {
+    !affirmative || has_verified_production_pricing(record)
+}
+
 fn plan_scope_change_decision(ctx: &RunContext, task: &Value, args: &Value) -> Planned {
     let proposal_id = text_of(&args["proposal_id"]);
     let Some(proposal) = one_row(
         ctx,
-        &format!("service_scope_changes?select=id,job_id,sequence,old_scope,old_amount_minor,new_scope,new_amount_minor,currency,rationale,decision&id=eq.{proposal_id}"),
+        &format!("service_scope_changes?select=id,job_id,sequence,old_scope,old_amount_minor,new_scope,new_amount_minor,currency,rationale,basis,decision&id=eq.{proposal_id}"),
     )?
     .filter(|row| row["decision"] == "pending" && row["sequence"] == args["sequence"])
     else {
@@ -823,6 +831,9 @@ fn plan_scope_change_decision(ctx: &RunContext, task: &Value, args: &Value) -> P
     };
     let (old, new) = (proposal["old_amount_minor"].as_i64().unwrap_or(0), proposal["new_amount_minor"].as_i64().unwrap_or(0));
     let approve = args["decision"] == "approved";
+    if !commercial_decision_allowed(&proposal, approve) {
+        return Ok(Err("production_pricing_unavailable"));
+    }
     if approve && ["old_scope", "new_scope", "rationale"].iter().any(|field| exceeds_review(&proposal[*field])) {
         return Ok(Err("scope_text_too_long_to_review"));
     }
@@ -840,7 +851,8 @@ fn plan_scope_change_decision(ctx: &RunContext, task: &Value, args: &Value) -> P
         }),
         approval_args: json!({
             "task_id": task["id"], "proposal_id": proposal["id"], "job_id": job["id"], "job_version": job["version"],
-            "sequence": proposal["sequence"], "decision": args["decision"], "old_amount_minor": proposal["old_amount_minor"],
+            "sequence": proposal["sequence"], "decision": args["decision"], "pricing_basis": proposal["basis"],
+            "production_price_verified": proposal["production_price_verified"] == true, "old_amount_minor": proposal["old_amount_minor"],
             "new_amount_minor": proposal["new_amount_minor"], "currency": proposal["currency"], "terms_digest": scope_terms_digest(&proposal),
         }),
     }))
@@ -954,6 +966,9 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
             return Ok(Err("quote_not_current"));
         }
         let accept = args["decision"] == "accepted";
+        if !commercial_decision_allowed(quote, accept) {
+            return Ok(Err("production_pricing_unavailable"));
+        }
         return Ok(Ok(Plan {
             summary: if accept { "Chấp nhận báo giá" } else { "Từ chối báo giá" }.to_owned(),
             details: json!({
@@ -961,7 +976,8 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
                 "Hết hạn": vietnam_time(&text_of(&quote["expires_at"])), "Cơ sở báo giá": basis_label(&quote["basis"]),
                 "Sau khi xác nhận": if accept { "Chưa có thợ, lịch hẹn hay thanh toán nào được xác nhận." } else { "Báo giá này không còn được dùng; yêu cầu vẫn được giữ." },
             }),
-            approval_args: json!({"task_id": task["id"], "quote_id": quote["id"], "quote_version": quote["version"], "decision": args["decision"]}),
+            approval_args: json!({"task_id": task["id"], "quote_id": quote["id"], "quote_version": quote["version"], "decision": args["decision"],
+                "pricing_basis": quote["basis"], "production_price_verified": quote["production_price_verified"] == true}),
         }));
     }
     if tool == "work_submission_decision" {
@@ -1016,6 +1032,9 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
             return Ok(Err("offer_not_open"));
         }
         let accept = args["decision"] == "accept";
+        if !commercial_decision_allowed(offer, accept) {
+            return Ok(Err("production_pricing_unavailable"));
+        }
         let mut details = json!({
             "Phạm vi": clip(&offer["scope"], 300), "Giá đã thỏa thuận": money(&offer["amount_minor"]),
             "Lời mời hết hạn": vietnam_time(&text_of(&offer["expires_at"])), "Cơ sở báo giá": basis_label(&offer["basis"]),
@@ -1029,6 +1048,7 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
             approval_args: json!({
                 "task_id": task["id"], "invitation_id": offer["invitation_id"], "quote_id": offer["quote_id"],
                 "quote_version": offer["quote_version"], "decision": args["decision"],
+                "pricing_basis": offer["basis"], "production_price_verified": offer["production_price_verified"] == true,
             }),
         }));
     }
@@ -1207,6 +1227,22 @@ pub fn requires_user_session(tool: &Tool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commercial_approval_requires_a_known_verified_production_price() {
+        let verified = json!({"basis": "production_catalog", "production_price_verified": true});
+        assert!(commercial_decision_allowed(&verified, true));
+        assert!(commercial_decision_allowed(&json!({"basis": "local_fixture", "production_price_verified": true}), false));
+        for record in [
+            json!({"basis": "local_fixture", "production_price_verified": true}),
+            json!({"basis": "production_catalog", "production_price_verified": false}),
+            json!({"basis": "production_catalog"}),
+            json!({"basis": "unknown", "production_price_verified": true}),
+            json!({"production_price_verified": true}),
+        ] {
+            assert!(!commercial_decision_allowed(&record, true), "{record}");
+        }
+    }
 
     #[test]
     fn private_search_values_are_blocked_before_the_egress_callback() {

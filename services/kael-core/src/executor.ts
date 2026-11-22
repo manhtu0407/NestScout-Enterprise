@@ -52,6 +52,10 @@ function exceedsReview(value: unknown): boolean {
   return typeof value === 'string' && value.length > scopeReviewLimit;
 }
 
+export function hasVerifiedProductionPricing(basis: unknown, verified: unknown): boolean {
+  return basis === 'production_catalog' && verified === true;
+}
+
 async function getJson(ctx: ToolContext, path: string, init?: { method: 'POST'; body: Record<string, unknown> }): Promise<unknown> {
   const response = await ctx.rest(path, { ...init, signal: ctx.signal });
   if (!response.ok) {
@@ -381,12 +385,13 @@ async function scopeTermsDigest(proposal: Record<string, unknown>): Promise<stri
   return await sha256Hex(`${String(proposal.old_scope)}\n${String(proposal.new_scope)}\n${String(proposal.rationale)}`);
 }
 
-async function planScopeChangeDecision(ctx: ToolContext, task: TaskRecord, args: Record<string, unknown>): Promise<WorkflowPlan> {
-  const proposal = await oneRow(ctx, `service_scope_changes?select=id,job_id,sequence,old_scope,old_amount_minor,new_scope,new_amount_minor,currency,rationale,decision&id=eq.${encodeURIComponent(String(args.proposal_id))}`);
+export async function planScopeChangeDecision(ctx: ToolContext, task: TaskRecord, args: Record<string, unknown>): Promise<WorkflowPlan> {
+  const proposal = await oneRow(ctx, `service_scope_changes?select=id,job_id,sequence,old_scope,old_amount_minor,new_scope,new_amount_minor,currency,rationale,basis,decision&id=eq.${encodeURIComponent(String(args.proposal_id))}`);
   if (!proposal || proposal.decision !== 'pending' || proposal.sequence !== args.sequence) return { error: 'scope_proposal_not_pending' };
   const job = await oneRow(ctx, `service_jobs?select=id,stage,version&id=eq.${encodeURIComponent(String(proposal.job_id))}`);
   if (!job || job.stage !== 'working' || job.version !== args.job_version) return { error: 'job_changed' };
   const approve = args.decision === 'approved';
+  if (approve && !hasVerifiedProductionPricing(proposal.basis, proposal.production_price_verified)) return { error: 'production_pricing_unavailable' };
   if (approve && (exceedsReview(proposal.old_scope) || exceedsReview(proposal.new_scope) || exceedsReview(proposal.rationale))) return { error: 'scope_text_too_long_to_review' };
   return {
     summary: approve ? 'Đồng ý thay đổi phạm vi và giá' : 'Từ chối thay đổi phạm vi và giá',
@@ -400,6 +405,7 @@ async function planScopeChangeDecision(ctx: ToolContext, task: TaskRecord, args:
     },
     approvalArgs: {
       task_id: task.id, proposal_id: proposal.id, job_id: job.id, job_version: job.version, sequence: proposal.sequence, decision: args.decision,
+      pricing_basis: proposal.basis, production_price_verified: proposal.production_price_verified === true,
       old_amount_minor: proposal.old_amount_minor, new_amount_minor: proposal.new_amount_minor, currency: proposal.currency, terms_digest: await scopeTermsDigest(proposal),
     },
   };
@@ -477,6 +483,7 @@ async function planWorkflowApproval(ctx: ToolContext, tool: string, task: TaskRe
     const latest = await getJson(ctx, `service_quotes?select=version,accepted_at&request_id=eq.${String(quote.request_id)}&order=version.desc&limit=1`) as Record<string, unknown>[];
     if (latest[0]?.version !== quote.version) return { error: 'quote_not_current' };
     const accept = args.decision === 'accepted';
+    if (accept && !hasVerifiedProductionPricing(quote.basis, quote.production_price_verified)) return { error: 'production_pricing_unavailable' };
     return {
       summary: accept ? 'Chấp nhận báo giá' : 'Từ chối báo giá',
       details: {
@@ -484,7 +491,8 @@ async function planWorkflowApproval(ctx: ToolContext, tool: string, task: TaskRe
         'Cơ sở báo giá': basisLabel(quote.basis),
         'Sau khi xác nhận': accept ? 'Chưa có thợ, lịch hẹn hay thanh toán nào được xác nhận.' : 'Báo giá này không còn được dùng; yêu cầu vẫn được giữ.',
       },
-      approvalArgs: { task_id: task.id, quote_id: quote.id, quote_version: quote.version, decision: args.decision },
+      approvalArgs: { task_id: task.id, quote_id: quote.id, quote_version: quote.version, decision: args.decision,
+        pricing_basis: quote.basis, production_price_verified: quote.production_price_verified === true },
     };
   }
   if (tool === 'work_submission_decision') {
@@ -517,6 +525,7 @@ async function planWorkflowApproval(ctx: ToolContext, tool: string, task: TaskRe
     if (!offer || offer.quote_id !== args.quote_id || offer.quote_version !== args.quote_version
       || (args.decision === 'accept' && offer.basis === 'booking_hold')) return { error: 'offer_not_open' };
     const accept = args.decision === 'accept';
+    if (accept && !hasVerifiedProductionPricing(offer.basis, offer.production_price_verified)) return { error: 'production_pricing_unavailable' };
     return {
       summary: accept ? 'Nhận việc' : 'Từ chối lời mời',
       details: {
@@ -524,7 +533,8 @@ async function planWorkflowApproval(ctx: ToolContext, tool: string, task: TaskRe
         'Cơ sở báo giá': basisLabel(offer.basis),
         ...(accept ? { 'Sau khi xác nhận': 'Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh.' } : {}),
       },
-      approvalArgs: { task_id: task.id, invitation_id: offer.invitation_id, quote_id: offer.quote_id, quote_version: offer.quote_version, decision: args.decision },
+      approvalArgs: { task_id: task.id, invitation_id: offer.invitation_id, quote_id: offer.quote_id, quote_version: offer.quote_version,
+        decision: args.decision, pricing_basis: offer.basis, production_price_verified: offer.production_price_verified === true },
     };
   }
   const jobs = await getJson(ctx, 'rpc/worker_jobs', { method: 'POST', body: {} }) as Record<string, unknown>[];
@@ -835,6 +845,12 @@ function effectCall(approvalId: string, tool: string, args: Record<string, unkno
 }
 
 export async function executeApprovedEffect(approvalId: string, approval: Extract<ApprovalConsume, { status: 'ok' | 'reconcile' }>, rest: Rest, signal: AbortSignal): Promise<EffectOutcome> {
+  const requiresVerifiedPricing = (approval.tool === 'service_quote_decision' && approval.args.decision === 'accepted')
+    || (approval.tool === 'worker_offer_decision' && approval.args.decision === 'accept')
+    || (approval.tool === 'scope_change_decision' && approval.args.decision === 'approved');
+  if (requiresVerifiedPricing && !hasVerifiedProductionPricing(approval.args.pricing_basis, approval.args.production_price_verified)) {
+    return { status: 'failed', reason: 'production_pricing_unavailable' };
+  }
   const call = effectCall(approvalId, approval.tool, approval.args);
   if (!call) return { status: 'failed', reason: 'unknown_effect' };
   let response: Response;

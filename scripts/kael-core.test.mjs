@@ -13,7 +13,7 @@ import { readSse } from '../services/kael-core/src/sse.ts';
 import { checkModelTransition, taskTransitions } from '../services/kael-core/src/tasks.ts';
 import { findTool, toolRegistry, validateArguments } from '../services/kael-core/src/tools.ts';
 import { configuredProviders, createKaelHandler, probeProvider } from '../services/kael-core/src/gateway.ts';
-import { executeApprovedEffect, executeDecision, parseZonedInstant } from '../services/kael-core/src/executor.ts';
+import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing, parseZonedInstant, planScopeChangeDecision } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, createDb, harness, scriptedProvider, users } from './kael-test-harness.mjs';
 import { developerPilotProviders, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
@@ -1199,7 +1199,8 @@ test('approved effects stay uncertain after result persistence fails and repeate
 });
 
 const quoteId = '33333333-3333-4333-8333-333333333333';
-const acceptedQuote = { tool: 'service_quote_decision', args: { decision: 'accepted', quote_id: quoteId, quote_version: 2 } };
+const acceptedQuote = { tool: 'service_quote_decision', args: { decision: 'accepted', quote_id: quoteId, quote_version: 2,
+  pricing_basis: 'production_catalog', production_price_verified: true } };
 
 function effectRest(postResponse, readResponse) {
   const calls = [];
@@ -1213,6 +1214,59 @@ function effectRest(postResponse, readResponse) {
 
 const databaseError = (status, code) => () => new Response(JSON.stringify({ code }), { status, headers: { 'content-type': 'application/json' } });
 const rows = value => () => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
+
+test('production pricing verification requires the explicit production contract marker', () => {
+  assert.equal(hasVerifiedProductionPricing('production_catalog', true), true);
+  for (const [basis, verified] of [['local_fixture', true], ['production_catalog', false], ['production_catalog', undefined], [undefined, true], ['unknown', true], [null, true]]) {
+    assert.equal(hasVerifiedProductionPricing(basis, verified), false, `${String(basis)} / ${String(verified)}`);
+  }
+});
+
+test('scope approval refuses fixture, unknown, missing and unverified pricing while rejection stays available', async () => {
+  const baseProposal = { id: 'scope-1', job_id: 'job-1', sequence: 2, old_scope: 'Old', old_amount_minor: 100, new_scope: 'New', new_amount_minor: 150,
+    currency: 'VND', rationale: 'Needed', decision: 'pending' };
+  for (const proposal of [
+    { ...baseProposal, basis: 'local_fixture' },
+    { ...baseProposal },
+    { ...baseProposal, basis: null },
+    { ...baseProposal, basis: 'unrecognized' },
+    { ...baseProposal, basis: 'production_catalog' },
+    { ...baseProposal, basis: 'production_catalog', production_price_verified: false },
+  ]) {
+    const calls = [];
+    const ctx = { rest: async path => {
+      calls.push(path);
+      return path.startsWith('service_scope_changes?') ? Response.json([proposal]) : Response.json([{ id: 'job-1', stage: 'working', version: 8 }]);
+    } };
+    const plan = await planScopeChangeDecision(ctx, { id: 'task-1' }, { proposal_id: 'scope-1', sequence: 2, job_version: 8, decision: 'approved' });
+    assert.deepEqual(plan, { error: 'production_pricing_unavailable' }, String(proposal.basis));
+    assert.match(calls[0], /basis,decision/);
+  }
+
+  const proposal = { ...baseProposal, basis: 'local_fixture' };
+  const ctx = { rest: async path => path.startsWith('service_scope_changes?')
+    ? Response.json([proposal]) : Response.json([{ id: 'job-1', stage: 'working', version: 8 }]) };
+  const rejected = await planScopeChangeDecision(ctx, { id: 'task-1' }, { proposal_id: 'scope-1', sequence: 2, job_version: 8, decision: 'rejected' });
+  assert.equal(rejected.summary, 'Từ chối thay đổi phạm vi và giá');
+  assert.equal(rejected.approvalArgs.pricing_basis, 'local_fixture');
+  assert.match(rejected.details['Sau khi xác nhận'], /Giữ nguyên phạm vi/);
+});
+
+test('compatibility executor does not call pricing RPCs for affirmative actions without verified production evidence', async () => {
+  for (const [tool, args] of [
+    ['service_quote_decision', { decision: 'accepted', quote_id: quoteId, quote_version: 1 }],
+    ['worker_offer_decision', { decision: 'accept', invitation_id: quoteId, quote_id: quoteId, quote_version: 1 }],
+    ['scope_change_decision', { decision: 'approved', proposal_id: quoteId, job_version: 1, sequence: 1 }],
+  ]) {
+    const calls = [];
+    const result = await executeApprovedEffect('approval-1', { status: 'ok', tool, args }, async path => {
+      calls.push(path);
+      return Response.json({});
+    }, new AbortController().signal);
+    assert.deepEqual(result, { status: 'failed', reason: 'production_pricing_unavailable' }, tool);
+    assert.deepEqual(calls, [], `${tool} did not cross the RPC boundary`);
+  }
+});
 
 test('a first attempt refused by the database is a definitive failure', async () => {
   for (const status of [500, 409]) {
@@ -1244,7 +1298,8 @@ test('a reconciliation refused by the database stays uncertain when the effect i
 
 test('Worker acceptance yields a verified invitation without pretending a hold is an assigned job', async () => {
   const invitation = '44444444-4444-4444-8444-444444444444';
-  const args = { invitation_id: invitation, quote_id: quoteId, quote_version: 1, decision: 'accept' };
+  const args = { invitation_id: invitation, quote_id: quoteId, quote_version: 1, decision: 'accept',
+    pricing_basis: 'production_catalog', production_price_verified: true };
   const hold = effectRest(rows({ kind: 'hold', id: '55555555-5555-4555-8555-555555555555', expires_at: '2026-11-15T20:00:00Z' }), rows([]));
   const result = await executeApprovedEffect('66666666-6666-4666-8666-666666666666',
     { status: 'ok', tool: 'worker_offer_decision', args }, hold.rest, new AbortController().signal);
@@ -1258,7 +1313,8 @@ test('Worker acceptance yields a verified invitation without pretending a hold i
 test('a reconciled Worker acceptance is recognised from the keyed hold outcome and never from a missing job', async () => {
   const invitation = '44444444-4444-4444-8444-444444444444';
   const approval = '66666666-6666-4666-8666-666666666666';
-  const effect = { tool: 'worker_offer_decision', args: { invitation_id: invitation, quote_id: quoteId, quote_version: 1, decision: 'accept' } };
+  const effect = { tool: 'worker_offer_decision', args: { invitation_id: invitation, quote_id: quoteId, quote_version: 1, decision: 'accept',
+    pricing_basis: 'production_catalog', production_price_verified: true } };
   for (const outcome of [{ kind: 'hold', id: quoteId, hold_state: 'held', live: true }, { kind: 'hold', id: quoteId, hold_state: 'expired', live: false }, { kind: 'job', id: quoteId }]) {
     const seen = effectRest(databaseError(500, '40001'), rows(outcome));
     assert.deepEqual(await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal), { status: 'succeeded', resourceId: invitation }, outcome.kind);
@@ -1276,7 +1332,7 @@ test('each workflow effect is recognised from the row it leaves behind', async (
   const id = '44444444-4444-4444-8444-444444444444';
   const cases = [
     [{ tool: 'work_submission_decision', args: { submission_id: id, job_version: 3, decision: 'revision_requested', reason: 'x' } }, [{ id, decision: 'revision_requested' }], [{ id, decision: 'pending' }], /^service_submissions[?]/],
-    [{ tool: 'worker_offer_decision', args: { decision: 'accept', invitation_id: id, quote_id: quoteId, quote_version: 1 } }, { kind: 'hold', id: quoteId }, { kind: 'none' }, /^rpc[/]accept_or_hold_outcome$/],
+    [{ tool: 'worker_offer_decision', args: { decision: 'accept', invitation_id: id, quote_id: quoteId, quote_version: 1, pricing_basis: 'production_catalog', production_price_verified: true } }, { kind: 'hold', id: quoteId }, { kind: 'none' }, /^rpc[/]accept_or_hold_outcome$/],
     [{ tool: 'worker_offer_decision', args: { decision: 'decline', invitation_id: id, quote_id: quoteId, quote_version: 1 } }, [{ id, state: 'declined' }], [{ id, state: 'open' }], /^service_invitations[?]/],
     [{ tool: 'service_request_redispatch', args: { request_id: id, rounds: 1 } }, [{ request_id: id, round: 2, outcome: 'invited' }], [], /^service_dispatch_rounds[?]select=request_id,round,outcome&request_id=eq[.][^&]+&round=eq[.]2&outcome=eq[.]invited$/],
     [{ tool: 'service_request_cancel', args: { request_id: id } }, [{ id, cancelled_at: '2026-11-12T01:00:00Z' }], [{ id, cancelled_at: null }], /^service_requests[?]select=id,cancelled_at&id=eq[.]/],
@@ -1285,7 +1341,7 @@ test('each workflow effect is recognised from the row it leaves behind', async (
     [{ tool: 'job_change_decision', args: { change_id: id, job_version: 3, decision: 'agreed' } }, { id, status: 'agreed', decided_by_me: true }, { id, status: 'agreed', decided_by_me: false }, /^rpc[/]job_change_outcome$/],
     [{ tool: 'job_change_decision', args: { change_id: id, request_id: quoteId, job_version: 3, kind: 'cancel', decision: 'agreed' } }, { id, status: 'agreed', released: true, decided_by_me: true }, { status: 'none' }, /^rpc[/]job_change_outcome$/],
     [{ tool: 'job_change_decision', args: { change_id: id, job_version: 3, decision: 'withdrawn' } }, { id, status: 'withdrawn', requested_by_me: true }, { id, status: 'withdrawn', requested_by_me: false }, /^rpc[/]job_change_outcome$/],
-    [{ tool: 'scope_change_decision', args: { proposal_id: id, job_version: 3, sequence: 1, decision: 'approved' } }, [{ id, decision: 'approved' }], [{ id, decision: 'pending' }], /^service_scope_changes[?]select=id,decision&id=eq[.]/],
+    [{ tool: 'scope_change_decision', args: { proposal_id: id, job_version: 3, sequence: 1, decision: 'approved', pricing_basis: 'production_catalog', production_price_verified: true } }, [{ id, decision: 'approved' }], [{ id, decision: 'pending' }], /^service_scope_changes[?]select=id,decision&id=eq[.]/],
     [{ tool: 'service_dispute_open', args: { submission_id: id, job_version: 4, reason: 'x' } }, [{ id }], [], /^service_cases[?]select=id&submission_id=eq[.][^&]+&kind=eq[.]dispute$/],
     [{ tool: 'service_aftercare_open', args: { job_id: id, job_version: 5, reason: 'x' } }, [{ id }], [], /^service_cases[?]select=id&operation_key=eq[.]approval-1&kind=eq[.]aftercare$/],
   ];
