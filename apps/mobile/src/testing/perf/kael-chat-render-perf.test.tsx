@@ -114,26 +114,42 @@ async function mountHome(pairs: number, busy: boolean) {
 }
 
 const deltas = Array.from({ length: 150 }, (_, index) => (index % 7 === 0 ? '\n- mục ' : ' từ') + index);
+const deltaIntervalMs = 30;
 
 jest.setTimeout(120_000);
 
 describe('Kael chat render cost (synthetic data, jest environment, relative only)', () => {
   test.each([20, 100])('streaming 150 deltas after %i prior exchanges', async pairs => {
-    const { view, mountMs, mountCounters } = await mountHome(pairs, true);
-    let wallMs = 0;
-    for (const delta of deltas) {
-      const started = performance.now();
-      await act(async () => { control.stream(delta); });
-      wallMs += performance.now() - started;
-      if (perfReportingEnabled) await new Promise(resolve => setTimeout(resolve, 30));
+    if (!perfReportingEnabled) jest.useFakeTimers();
+    try {
+      const { view, mountMs, mountCounters } = await mountHome(pairs, true);
+      try {
+        let wallMs = 0;
+        for (const delta of deltas) {
+          const started = performance.now();
+          await act(async () => { control.stream(delta); });
+          if (perfReportingEnabled) {
+            wallMs += performance.now() - started;
+            await new Promise(resolve => setTimeout(resolve, deltaIntervalMs));
+          } else {
+            await act(async () => { await jest.advanceTimersByTimeAsync(deltaIntervalMs); });
+          }
+        }
+        const counters = { ...perfCounters };
+        if (perfReportingEnabled) {
+          writePerfResult(`streaming-${pairs}-exchanges`, { priorMessages: pairs * 2, deltas: deltas.length, mountMs, mountCounters, wallMs, commits: renderCommits, profilerMs: renderDuration, counters });
+        }
+        expect(counters.userMessage).toBe(0);
+        expect(counters.messageActions).toBeLessThanOrEqual(1);
+        expect(counters.composer).toBe(0);
+        expect(counters.citedReply).toBeGreaterThan(0);
+        expect(counters.citedReply).toBeLessThanOrEqual(deltas.length + 1);
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      if (!perfReportingEnabled) jest.useRealTimers();
     }
-    const counters = { ...perfCounters };
-    writePerfResult(`streaming-${pairs}-exchanges`, { priorMessages: pairs * 2, deltas: deltas.length, mountMs, mountCounters, wallMs, commits: renderCommits, profilerMs: renderDuration, counters });
-    await view.unmount();
-    expect(counters.userMessage).toBe(0);
-    expect(counters.messageActions).toBeLessThanOrEqual(1);
-    expect(counters.composer).toBe(0);
-    expect(counters.citedReply).toBeLessThanOrEqual(deltas.length + 1);
   });
 
   test.each([20, 100])('typing 120 characters after %i prior exchanges', async pairs => {

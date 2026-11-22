@@ -64,7 +64,7 @@ describe('Markdown streaming at increasing reply lengths', () => {
           await act(async () => { push(source.slice(tick * chunk, (tick + 1) * chunk)); });
           await act(async () => {
             if (perfReportingEnabled) await new Promise(resolve => setTimeout(resolve, 90));
-            else await jest.advanceTimersByTimeAsync(horizonLayout.kaelRichReply.refreshMs);
+            else jest.advanceTimersByTime(horizonLayout.kaelRichReply.refreshMs);
           });
           if (perfReportingEnabled && tick >= lateStart) lateMs += commitMs - before;
         }
