@@ -61,6 +61,39 @@ test('a changed offer source while projections load discards the snapshot', asyn
   await expect(readWorkerSnapshot('worker-a', new AbortController().signal)).rejects.toThrow('Worker activity changed during refresh');
 });
 
+test.each(['offer', 'job', 'cancelled'] as const)('a %s read that changes or is cancelled before the final check cannot become action-ready', async kind => {
+  let finishReports!: (value: []) => void;
+  let reportsRequested!: () => void;
+  const pendingReport = new Promise<void>(resolve => { reportsRequested = resolve; });
+  jest.mocked(readJobReports).mockImplementationOnce(() => {
+    reportsRequested();
+    return new Promise(resolve => { finishReports = resolve; });
+  });
+  let changed = false;
+  jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => {
+    const data = path === 'rpc/worker_jobs' ? [{ ...job, version: changed && kind === 'job' ? 4 : job.version }]
+      : path === 'rpc/worker_offers' ? [{ ...fixtureOffer, quote_version: changed && kind === 'offer' ? 2 : fixtureOffer.quote_version }] : [];
+    return { ok: true, json: async () => data } as Response;
+  });
+  const controller = new AbortController();
+  const snapshot = readWorkerSnapshot('worker-a', controller.signal);
+  await pendingReport;
+  expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_jobs')).toHaveLength(1);
+  expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_offers')).toHaveLength(1);
+  changed = true;
+  if (kind === 'cancelled') controller.abort();
+  finishReports([]);
+  await expect(snapshot).rejects.toThrow(kind === 'cancelled' ? 'Worker refresh cancelled' : 'Worker activity changed during refresh');
+  const expected = kind === 'cancelled' ? 1 : 2;
+  expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_jobs')).toHaveLength(expected);
+  expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_offers')).toHaveLength(expected);
+});
+
+test.each([401, 403])('an HTTP %i Worker projection refusal is classified as forbidden', async status => {
+  jest.mocked(authenticatedRequest).mockResolvedValue({ ok: false, status, json: async () => ({}) } as Response);
+  await expect(readWorkerSnapshot('worker-a', new AbortController().signal)).rejects.toMatchObject({ failure: 'forbidden' });
+});
+
 test('an offer without a recognizable source field is rejected as invalid', async () => {
   const offer = { invitation_id: 'invite', quote_id: 'quote', quote_version: 1, scope: 'Fixture', amount_minor: 100, currency: 'VND', expires_at: '2027-01-01' };
   jest.mocked(authenticatedRequest).mockResolvedValue({ ok: true, json: async () => [offer] } as Response);

@@ -114,24 +114,27 @@ export function HorizonEntry() {
   }, [counting]);
   const activeSessionTitle = useActiveSessionTitle(kael.conversationId, sessions.sessions);
   const recentSessions = useMemo(() => toSessionRows(sessions.sessions, now), [sessions.sessions, now]);
+  const workerSnapshotReady = workerUserId !== null && worker.loaded
+    && !worker.data.pending?.includes('snapshot') && !worker.data.unavailable?.includes('snapshot');
+  const workerJobs = useMemo(() => workerSnapshotReady ? toWorkerJobs(worker.data.snapshot, worker.data.cards, new Date()) : [],
+    [workerSnapshotReady, worker.data.snapshot, worker.data.cards]);
   const badges = useMemo(() => ({
     quotes: countActionableQuotes(data.requests, data.quotes, now),
     notifications: countUnreadNotifications(data.notifications),
     ...(workerUserId === null ? {} : {
-      ...([...(worker.data.unavailable ?? []), ...(worker.data.pending ?? [])].some(source => source === 'snapshot' || source === 'cards') ? {} : workerBadgesFor(toWorkerJobs(worker.data.snapshot, worker.data.cards, now))),
+      ...workerBadgesFor(workerJobs),
       ...([...(worker.data.unavailable ?? []), ...(worker.data.pending ?? [])].includes('notifications') ? {} : { 'worker-notifications': countUnreadNotifications(worker.data.notifications) }),
     }),
-  }), [data, now, workerUserId, worker.data]);
+  }), [data, now, workerUserId, workerJobs, worker.data.unavailable, worker.data.pending, worker.data.notifications]);
 
   const requestProgress = useMemo<KaelProgress | null>(() => {
     if (access.phase === 'worker') {
-      if ([...(worker.data.unavailable ?? []), ...(worker.data.pending ?? [])].some(source => source === 'snapshot' || source === 'cards')) return null;
-      const job = pickProgressJob(toWorkerJobs(worker.data.snapshot, worker.data.cards, now));
+      const job = pickProgressJob(workerJobs);
       return job === null ? null : progressForWorkerJob(job);
     }
     const request = pickProgressRequest(toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now));
     return request === null ? null : progressForRequest(request);
-  }, [access.phase, data, now, worker.data.cards, worker.data.snapshot, worker.data.unavailable, worker.data.pending]);
+  }, [access.phase, data, now, workerJobs]);
   const bannerSource = access.phase === 'worker' ? worker.data.notifications : data.notifications;
   const bannerItems = useMemo(() => toNotificationItems(bannerSource, new Date()), [bannerSource]);
   const bannerReady = access.phase === 'worker' ? workerUserId !== null && worker.loaded && ![...(worker.data.unavailable ?? []), ...(worker.data.pending ?? [])].includes('notifications') : customerUserId !== null && customer.loaded;

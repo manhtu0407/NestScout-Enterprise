@@ -94,8 +94,8 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, onBa
     setError(null);
     try {
       const message = await perform(id, command);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       if (!mounted.current) return;
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setNotice(message);
       setForm(null);
     } catch (failure) {
