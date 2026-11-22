@@ -256,16 +256,23 @@ test('without a notice or attention banner the conversation starts directly unde
 });
 
 test('the measured notice height is released once the notice has left so the next one starts clean', async () => {
+  jest.useFakeTimers();
   mockAccess.notice = 'worker_unavailable';
   const home = jest.spyOn(kaelHome, 'KaelHomeScreen');
   const element = <SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>;
   const view = await render(element);
-  await act(async () => { fireEvent(screen.getByTestId('horizon-account-notice'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 56 } } }); });
-  expect(home.mock.lastCall?.[0].topInset).toBe(56);
-  mockAccess.notice = null;
-  await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
-  expect(home.mock.lastCall?.[0].topInset).toBe(56);
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
-  expect(home.mock.lastCall?.[0].topInset).toBe(0);
-  home.mockRestore();
+  try {
+    await fireEvent(screen.getByTestId('horizon-account-notice'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 56 } } });
+    expect(home.mock.lastCall?.[0].topInset).toBe(56);
+    mockAccess.notice = null;
+    await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
+    expect(home.mock.lastCall?.[0].topInset).toBe(56);
+    await act(async () => { await jest.advanceTimersByTimeAsync(400); });
+    expect(home.mock.lastCall?.[0].topInset).toBe(0);
+  } finally {
+    await view.unmount();
+    home.mockRestore();
+    mockAccess.notice = null;
+    jest.useRealTimers();
+  }
 });
