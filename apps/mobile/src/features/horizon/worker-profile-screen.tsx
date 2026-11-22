@@ -38,14 +38,13 @@ type Props = {
   fallbackName: string;
   perform: WorkerProfilePerform;
   onBack: () => void;
-  sample?: boolean;
 };
 
 type Run = (command: WorkerProfileCommand) => Promise<boolean>;
 
 type Coverage = { radiusKm: number; serviceIds: readonly string[] };
 
-export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform, onBack, sample = false }: Props) {
+export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform, onBack }: Props) {
   const tabsTarget = useOnboardingTarget('profile-tabs');
   const [tab, setTab] = useState(initialTab);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,7 +106,6 @@ export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform
         {tab === 'profile' ? <ProfileTab profile={profile} fallbackName={fallbackName} busy={busy} error={error} onError={setError} run={run} onAreas={() => select('areas')} onScrollTo={y => scroller.current?.scrollTo({ y, animated: true })} /> : null}
         {tab === 'areas' ? <AreasTab profile={profile} busy={busy} error={error} run={run} onCreate={() => select('profile')} /> : null}
         {tab === 'reviews' ? <ReviewsTab profile={profile} onCreate={() => select('profile')} /> : null}
-        {sample ? <Text style={styles.footnote}>Dữ liệu mẫu. Hồ sơ, chứng chỉ và đánh giá chưa được kết nối.</Text> : null}
       </ScrollView>
     </View>
   );

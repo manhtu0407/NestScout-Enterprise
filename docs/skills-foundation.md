@@ -78,6 +78,15 @@ prototype-picker skills, and the other motion audit skills) were not adopted. Fo
 fe-native-motion, which adapts a different Emil Kowalski distribution, these
 packages are complementary design references, not replacements.
 
+For the Expo application, start at `fe-native-motion` for implementation and
+diagnosis, `fe-ios-hig-audit` for platform behavior, and `fe-accessibility-qa`
+for assistive interaction. Consult `animate-expo` for native techniques that
+fit the installed stack. The CSS, DOM and browser inspection examples in
+`apple-design`, `gestures`, `choreograph`, `emil-design-eng` and
+`review-animations` apply to web surfaces. Use the interaction principles
+with native APIs for Expo screens. `break-ui` supplies stress cases and
+`qa-impact-review` traces downstream contracts and callers.
+
 The owner's 2026-10-26 implementation request supersedes Batch A's proposed
 candidate-by-candidate pilot order: all 15 specialists are installed before
 behavioral treatment runs, compared with a lifecycle-only baseline. The prior

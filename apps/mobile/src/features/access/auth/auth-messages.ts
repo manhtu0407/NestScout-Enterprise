@@ -44,7 +44,6 @@ export const signInCopy = {
   codeSent: (masked: string) => `Mã gồm 6 chữ số đã được gửi tới ${masked}.`,
   enterAllDigits: 'Nhập đủ 6 chữ số.',
   footnote: 'Bằng việc tiếp tục, bạn đồng ý để NestScout gửi một tin nhắn xác thực tới số này.',
-  previewNote: 'Bản xem trước: chưa gửi tin nhắn thật. Dùng mã 123456 để thử.',
 } as const;
 
 export const emailMessages = {

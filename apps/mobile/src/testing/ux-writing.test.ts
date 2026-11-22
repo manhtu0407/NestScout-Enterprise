@@ -93,7 +93,7 @@ function screenCopy(): string[] {
 }
 
 function copyDataSources(): string[] {
-  const names = ['dispatch-copy.ts', 'horizon-preview-demo.ts', 'kael-phase.ts', 'kael-progress.ts', 'request-views.ts', 'service-catalog.ts', 'service-intake.ts', 'session-views.ts', 'use-worker-data.ts', 'worker-jobs.ts', 'worker-payout.ts', 'worker-profile.ts', 'worker-views.ts'];
+  const names = ['dispatch-copy.ts', 'kael-phase.ts', 'kael-progress.ts', 'request-views.ts', 'service-catalog.ts', 'service-intake.ts', 'session-views.ts', 'use-worker-data.ts', 'worker-jobs.ts', 'worker-payout.ts', 'worker-profile.ts', 'worker-views.ts'];
   return names.flatMap(name => {
     const file = path.join(sourceRoot, 'features', 'horizon', name);
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);

@@ -5,7 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KaelHomeScreen } from '@/features/horizon/kael-home-screen';
 import { kaelIntroSession } from '@/features/horizon/kael-intro-session';
 import type { KaelChatMessage } from '@/features/horizon/use-kael-conversation';
-import { perfCounters, resetPerfCounters, writePerfResult } from './perf-report';
+import { perfCounters, perfReportingEnabled, resetPerfCounters, writePerfResult } from './perf-report';
 
 jest.mock('@/features/horizon/cited-reply', () => {
   const actual = jest.requireActual('@/features/horizon/cited-reply');
@@ -125,11 +125,11 @@ describe('Kael chat render cost (synthetic data, jest environment, relative only
       const started = performance.now();
       await act(async () => { control.stream(delta); });
       wallMs += performance.now() - started;
-      await new Promise(resolve => setTimeout(resolve, 30));
+      if (perfReportingEnabled) await new Promise(resolve => setTimeout(resolve, 30));
     }
     const counters = { ...perfCounters };
     writePerfResult(`streaming-${pairs}-exchanges`, { priorMessages: pairs * 2, deltas: deltas.length, mountMs, mountCounters, wallMs, commits: renderCommits, profilerMs: renderDuration, counters });
-    view.unmount();
+    await view.unmount();
     expect(counters.userMessage).toBe(0);
     expect(counters.messageActions).toBeLessThanOrEqual(1);
     expect(counters.composer).toBe(0);
@@ -149,7 +149,7 @@ describe('Kael chat render cost (synthetic data, jest environment, relative only
     }
     const counters = { ...perfCounters };
     writePerfResult(`typing-${pairs}-exchanges`, { priorMessages: pairs * 2, keystrokes: 120, mountMs, mountCounters, wallMs, commits: renderCommits, profilerMs: renderDuration, counters });
-    view.unmount();
+    await view.unmount();
     expect(counters.userMessage).toBe(0);
     expect(counters.citedReply).toBe(0);
     expect(counters.messageActions).toBe(0);
