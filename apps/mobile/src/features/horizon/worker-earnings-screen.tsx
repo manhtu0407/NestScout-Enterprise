@@ -27,6 +27,7 @@ type Props = {
   earnings: EarningsView;
   payout: WorkerPayoutView | null;
   payoutUnavailable?: boolean;
+  payoutLoading?: boolean;
   settlements?: WorkerSettlementsState;
   performPayout: WorkerPayoutPerform;
   loadQr?: (path: string, version: string, signal: AbortSignal) => Promise<StorageSource>;
@@ -36,15 +37,15 @@ type Props = {
 
 type PayoutStep = { icon: 'receipt' | 'wallet' | 'help'; title: string; detail: string; state: string; done: boolean };
 
-function payoutSteps(payout: WorkerPayoutView | null, approved: boolean | null, payoutUnavailable: boolean): readonly PayoutStep[] {
+function payoutSteps(payout: WorkerPayoutView | null, approved: boolean | null, payoutUnavailable: boolean, payoutLoading: boolean): readonly PayoutStep[] {
   return [
     { icon: 'receipt', title: 'Xác nhận thanh toán', detail: 'Kiểm tra trạng thái thanh toán của từng việc', state: 'Xem quyết toán', done: false },
-    { icon: 'wallet', title: 'Tài khoản ngân hàng', detail: payoutUnavailable ? 'Không tải được tài khoản nhận tiền' : payout === null ? 'Nơi nhận tiền khi rút' : `${payout.bankName} · ${payout.accountHolder}`, state: payoutUnavailable ? 'Chưa rõ' : payout === null ? 'Chưa liên kết' : payout.statusLabel, done: payout?.status === 'verified' },
+    { icon: 'wallet', title: 'Tài khoản ngân hàng', detail: payoutLoading ? 'Đang tải tài khoản nhận tiền' : payoutUnavailable ? 'Không tải được tài khoản nhận tiền' : payout === null ? 'Nơi nhận tiền khi rút' : `${payout.bankName} · ${payout.accountHolder}`, state: payoutLoading ? 'Đang tải' : payoutUnavailable ? 'Chưa rõ' : payout === null ? 'Chưa liên kết' : payout.statusLabel, done: payout?.status === 'verified' },
     { icon: 'help', title: 'Quy trình chi trả', detail: 'Phụ thuộc cấu hình và phê duyệt', state: approved === null ? 'Chưa rõ' : approved ? 'Đã bật' : 'Chưa bật', done: approved === true },
   ];
 }
 
-export function WorkerEarningsScreen({ initialMode, earnings, payout, payoutUnavailable = false, settlements, performPayout, loadQr, onBack }: Props) {
+export function WorkerEarningsScreen({ initialMode, earnings, payout, payoutUnavailable = false, payoutLoading = false, settlements, performPayout, loadQr, onBack }: Props) {
   const entries = earnings.entries.month;
   const approved = settlements?.status === 'ready' && settlements.items.length > 0 ? settlements.items.some(item => item.payoutEnabled) : null;
   const payoutMode = initialMode === 'payout';
@@ -66,11 +67,11 @@ export function WorkerEarningsScreen({ initialMode, earnings, payout, payoutUnav
             </View>
             {settlements === undefined ? null : <WorkerSettlements state={settlements} />}
             <SupportSection title="Tài khoản nhận tiền">
-              {payoutUnavailable ? <SupportEmpty icon="clock" title="Không tải được tài khoản nhận tiền" body="Kiểm tra kết nối rồi mở lại mục này." /> : <WorkerPayoutSection payout={payout} perform={performPayout} loadQr={loadQr} />}
+              {payoutLoading ? <SupportEmpty icon="clock" title="Đang tải tài khoản nhận tiền" body="Vui lòng chờ trong giây lát." /> : payoutUnavailable ? <SupportEmpty icon="clock" title="Không tải được tài khoản nhận tiền" body="Kiểm tra kết nối rồi mở lại mục này." /> : <WorkerPayoutSection payout={payout} perform={performPayout} loadQr={loadQr} />}
             </SupportSection>
             <SupportSection title="Điều kiện để rút tiền">
               <SupportCard>
-                {payoutSteps(payout, approved, payoutUnavailable).map(step => (
+                {payoutSteps(payout, approved, payoutUnavailable, payoutLoading).map(step => (
                   <SupportRow key={step.title} icon={step.icon} title={step.title} detail={step.detail} trailing={<View style={[styles.state, step.done && styles.stateDone]}><Text style={[styles.stateText, step.done && styles.stateDoneText]}>{step.state}</Text></View>} />
                 ))}
               </SupportCard>

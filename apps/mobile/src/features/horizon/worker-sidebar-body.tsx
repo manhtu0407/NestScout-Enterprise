@@ -50,21 +50,21 @@ function WorkerRow({ item, badge = 0, onPress }: { item: SidebarItem; badge?: nu
   </Animated.View>;
 }
 
-function Profile({ profileName, avatarUri, avatarHeaders, roleLine, online, unavailable, goHint, missingCount, onToggle }: { profileName?: string; avatarUri?: string; avatarHeaders?: Readonly<Record<string, string>>; roleLine: string; online: boolean; unavailable: boolean; goHint?: string; missingCount: number; onToggle: () => void }) {
+function Profile({ profileName, avatarUri, avatarHeaders, roleLine, online, unavailable, loading, goHint, missingCount, onToggle }: { profileName?: string; avatarUri?: string; avatarHeaders?: Readonly<Record<string, string>>; roleLine: string; online: boolean; unavailable: boolean; loading: boolean; goHint?: string; missingCount: number; onToggle: () => void }) {
   const initial = profileName?.trim().charAt(0).toLocaleUpperCase();
   const initialOrIcon = initial ? <Text style={styles.avatarInitial}>{initial}</Text> : <Icon name="user" size={list.avatarIconSize + 2} color={avatarColors.avatarInitial}/>;
   return <View style={styles.profile}>
     <View style={styles.identity}>
       <View>
         <View style={styles.avatar}>{avatarUri ? <AvatarImage uri={avatarUri} headers={avatarHeaders} fallback={initialOrIcon}/> : initialOrIcon}</View>
-        {unavailable ? null : <View style={[styles.presence, { backgroundColor: online ? colors.online : colors.offline }]}/>}
+        {unavailable || loading ? null : <View style={[styles.presence, { backgroundColor: online ? colors.online : colors.offline }]}/>}
       </View>
       <View style={styles.identityCopy}>
         <Text numberOfLines={1} style={styles.name}>{profileName ?? 'Thợ NestScout'}</Text>
         <Text numberOfLines={1} style={styles.role}>{roleLine}</Text>
       </View>
     </View>
-    {unavailable ? <Text style={styles.role}>Chưa rõ trạng thái nhận việc. Mở hồ sơ để thử tải lại.</Text> : <AvailabilitySwitch online={online} hint={goHint} missingCount={missingCount} onToggle={onToggle}/>}
+    {loading ? <Text style={styles.role}>Đang tải trạng thái nhận việc.</Text> : unavailable ? <Text style={styles.role}>Chưa rõ trạng thái nhận việc. Mở hồ sơ để thử tải lại.</Text> : <AvailabilitySwitch online={online} hint={goHint} missingCount={missingCount} onToggle={onToggle}/>}
   </View>;
 }
 
@@ -121,7 +121,7 @@ export function WorkerSidebarBody({ onNavigate, onOpenAccount, onChooseMode, pro
       </View>
     </View>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile)} online={online} unavailable={workerProfile === 'unavailable'} goHint={workerProfile === null ? 'Chưa có hồ sơ nghề. Chạm để tạo hồ sơ' : undefined} missingCount={missingCount} onToggle={toggle}/>
+      <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile)} online={online} unavailable={workerProfile === 'unavailable'} loading={workerProfile === 'loading'} goHint={workerProfile === null ? 'Chưa có hồ sơ nghề. Chạm để tạo hồ sơ' : undefined} missingCount={missingCount} onToggle={toggle}/>
       <View style={styles.groups}>{workerSidebarGroups.map((group, index) => <CollapsibleGroup first={index === 0} key={group.title} title={group.title} expanded={openGroups.has(group.title)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
         {group.items.map(item => <WorkerRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
         {group.title === supportGroupTitle && <>

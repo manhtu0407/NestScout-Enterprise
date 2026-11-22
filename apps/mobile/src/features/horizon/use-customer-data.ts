@@ -19,6 +19,8 @@ export type CustomerData = {
   settlements?: readonly CustomerSettlementStatus[];
   bookingStatusUnavailable?: boolean;
   settlementStatusUnavailable?: boolean;
+  requestDetailsPending?: boolean;
+  requestDetailsUnavailable?: boolean;
   quotes: readonly ServiceQuote[];
   activity: CustomerActivity;
   pinnedIds: ReadonlySet<string>;
@@ -89,6 +91,32 @@ async function loadAll(userId: string, signal: AbortSignal): Promise<CustomerDat
     ...(!bookings.ok ? { bookingStatusUnavailable: true } : {}), ...(!settlements.ok ? { settlementStatusUnavailable: true } : {}) };
 }
 
+export type CustomerDataScope = 'all' | 'requests' | 'quotes' | 'saved' | 'notifications' | 'settings' | 'help';
+
+async function loadScope(userId: string, scope: CustomerDataScope, signal: AbortSignal, onRequests: (requests: readonly ServiceRequest[]) => void): Promise<CustomerData> {
+  if (scope === 'all') return loadAll(userId, signal);
+  if (scope === 'help') return emptyData;
+  if (scope === 'saved') return { ...emptyData, savedWorkers: await readSavedWorkers(userId, signal) };
+  if (scope === 'notifications') return { ...emptyData, notifications: await readNotifications(userId, signal) };
+  if (scope === 'settings') {
+    const [profile, settings, phone] = await Promise.all([readCustomerProfile(userId, signal), readCustomerSettings(userId, signal), readAccountPhone(userId, signal)]);
+    const avatar = profile && profile.avatar_path ? await readAvatarSource(userId, profile.avatar_path, profile.updated_at, signal) : null;
+    return { ...emptyData, profile, settings, phone, avatar };
+  }
+  const requests = await readRequests(userId, signal);
+  if (scope === 'quotes') return { ...emptyData, requests, quotes: await readQuotes(userId, signal) };
+  onRequests(requests);
+  const [quotes, activity, jobWorkers, photos, summaries, holds, bookings, settlements] = await Promise.all([
+    readQuotes(userId, signal), readCustomerActivity(userId, requests.map(request => request.id), signal), readJobWorkerCards(userId, signal),
+    readRequestPhotos(userId, signal), readDispatchSummaries(userId, requests.map(request => request.id), signal), readCustomerBookingHolds(userId, signal),
+    readCustomerBookingStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
+    readCustomerSettlementStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
+  ]);
+  return { ...emptyData, requests, quotes, activity, jobWorkers, photos, dispatch: new Map(summaries.map(item => [item.requestId, item])),
+    ...(holds.length ? { holds } : {}), ...(bookings.ok ? { bookings: bookings.value } : { bookingStatusUnavailable: true }),
+    ...(settlements.ok ? { settlements: settlements.value } : { settlementStatusUnavailable: true }) };
+}
+
 const dispatchRefreshSlackMs = 1000;
 const maxTimerMs = 2 ** 31 - 1;
 
@@ -103,22 +131,23 @@ function nextDispatchDeadline(dispatch: ReadonlyMap<string, DispatchSummary>, no
   return earliest;
 }
 
-type Snapshot = { owner: string | null; data: CustomerData; loaded: boolean };
+type Snapshot = { owner: string | null; scope: CustomerDataScope; data: CustomerData; loaded: boolean };
 
-const emptySnapshot: Snapshot = { owner: null, data: emptyData, loaded: false };
+const emptySnapshot: Snapshot = { owner: null, scope: 'all', data: emptyData, loaded: false };
 
-export function useCustomerData(userId: string | null): CustomerDataController {
+export function useCustomerData(userId: string | null, scope: CustomerDataScope = 'all'): CustomerDataController {
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot);
   const [failedFor, setFailedFor] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const mounted = useRef(true);
-  const current = snapshot.owner === userId ? snapshot : emptySnapshot;
+  const current = snapshot.owner === userId && snapshot.scope === scope ? snapshot : emptySnapshot;
   const data = current.data;
-  const status: CustomerDataStatus = userId === null ? 'idle' : failedFor === userId ? 'error' : current.loaded ? 'ready' : 'loading';
+  const failureKey = `${userId}:${scope}`;
+  const status: CustomerDataStatus = userId === null ? 'idle' : failedFor === failureKey ? 'error' : current.loaded ? 'ready' : 'loading';
 
   const patch = useCallback((update: (value: CustomerData) => CustomerData) => {
-    setSnapshot(previous => (previous.owner === userId ? { ...previous, data: update(previous.data) } : previous));
-  }, [userId]);
+    setSnapshot(previous => (previous.owner === userId && previous.scope === scope ? { ...previous, data: update(previous.data) } : previous));
+  }, [userId, scope]);
 
   const refresh = useCallback(() => {
     setFailedFor(null);
@@ -129,21 +158,27 @@ export function useCustomerData(userId: string | null): CustomerDataController {
     mounted.current = true;
     if (userId === null) return undefined;
     const controller = new AbortController();
-    loadAll(userId, controller.signal).then(
+    loadScope(userId, scope, controller.signal, requests => {
+      if (!controller.signal.aborted) setSnapshot({ owner: userId, scope, data: { ...emptyData, requests, requestDetailsPending: true }, loaded: true });
+    }).then(
       next => {
         if (controller.signal.aborted) return;
-        setSnapshot({ owner: userId, data: next, loaded: true });
+        setSnapshot({ owner: userId, scope, data: next, loaded: true });
         setFailedFor(null);
       },
       () => {
-        if (!controller.signal.aborted) setFailedFor(userId);
+        if (!controller.signal.aborted) {
+          setFailedFor(failureKey);
+          setSnapshot(previous => previous.owner === userId && previous.scope === scope && previous.data.requestDetailsPending
+            ? { ...previous, data: { ...previous.data, requestDetailsPending: false, requestDetailsUnavailable: true } } : previous);
+        }
       },
     );
     return () => {
       mounted.current = false;
       controller.abort();
     };
-  }, [userId, reloadKey]);
+  }, [userId, scope, failureKey, reloadKey]);
 
   useEffect(() => {
     const now = Date.now();

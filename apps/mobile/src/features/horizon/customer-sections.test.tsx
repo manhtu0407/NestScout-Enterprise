@@ -59,6 +59,24 @@ test('requests come from the loaded records', async () => {
   expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
 });
 
+test('a verified request remains visible while its details are pending', async () => {
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], requestDetailsPending: true } }));
+  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
+  expect(screen.getByText('Đang tải trạng thái yêu cầu')).toBeTruthy();
+  expect(screen.queryByText('Không có yêu cầu nào')).toBeNull();
+});
+
+test('a detail failure preserves the request and offers retry without inventing a status', async () => {
+  const refresh = jest.fn();
+  jest.mocked(useCustomerData).mockReturnValue(controller({ status: 'error', refresh, data: { ...empty, requests: [request], requestDetailsUnavailable: true } }));
+  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
+  expect(screen.getByText('Không tải được trạng thái yêu cầu')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Tải lại' }));
+  expect(refresh).toHaveBeenCalled();
+});
+
 test('an opened request shows its attached photos with their request headers', async () => {
   const headers = { apikey: 'key', Authorization: 'Bearer token' };
   const photos = new Map([['r1', [{ uri: 'https://x/request-photos/u/r1/a.jpg', headers }, { uri: 'https://x/request-photos/u/r1/b.jpg', headers }]]]);

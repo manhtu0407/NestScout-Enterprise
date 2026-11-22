@@ -18,7 +18,7 @@ import { toNotificationItems, toQuoteItems, toRequestViews, toSavedWorkers } fro
 import { RequestsScreen } from './requests-screen';
 import { SavedWorkersScreen } from './saved-workers-screen';
 import { SettingsScreen, defaultSettings } from './settings-screen';
-import { SupportEmpty, SupportShell, supportStyles } from './support-shell';
+import { SupportCard, SupportEmpty, SupportRow, SupportShell, supportStyles } from './support-shell';
 import { useCustomerData } from './use-customer-data';
 import { quotePrompt, requestPrompt, savedWorkerPrompt } from './kael-handoff';
 import { retryMessage } from './dispatch-copy';
@@ -49,7 +49,7 @@ function StateShell({ title, onBack, children }: { title: string; onBack: () => 
 export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget, onAskKael, onReplayTour }: Props) {
   const access = useAccess();
   const userId = access.identity === 'verified' ? access.userId : null;
-  const customer = useCustomerData(userId);
+  const customer = useCustomerData(userId, id);
   const reviewReactions = useMemo(() => userId === null ? undefined : {
     load: (reviewIds: readonly string[], signal: AbortSignal) => readReviewReactions(userId, reviewIds, signal),
     toggle: (reviewId: string, reaction: ReviewReactionId, signal: AbortSignal) => toggleReviewReaction(userId, reviewId, reaction, signal),
@@ -117,6 +117,17 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   if (!customer.loaded) {
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
+    </StateShell>;
+  }
+
+  if (id === 'requests' && (data.requestDetailsPending || data.requestDetailsUnavailable)) {
+    return <StateShell title={title} onBack={onBack}>
+      <SupportEmpty icon="clock" title={data.requestDetailsPending ? 'Đang tải trạng thái yêu cầu' : 'Không tải được trạng thái yêu cầu'}
+        body={data.requestDetailsPending ? 'Danh sách đã tải; chi tiết và các thao tác sẽ hiện khi được xác minh.' : 'Danh sách đã tải, nhưng chưa xác minh được chi tiết. Vui lòng thử lại.'} />
+      {data.requests.length > 0 ? <SupportCard>{data.requests.map(request => <SupportRow key={request.id} icon="clock" title={request.description} detail="Chưa xác minh được trạng thái" />)}</SupportCard> : null}
+      {data.requestDetailsUnavailable ? <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={customer.refresh} style={supportStyles.primary}>
+        <Text style={supportStyles.primaryLabel}>Tải lại</Text>
+      </PressScale> : null}
     </StateShell>;
   }
 

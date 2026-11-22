@@ -13,9 +13,9 @@ import type { WorkerSnapshot } from './worker-views';
 
 export type WorkerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-export type WorkerDataSource = 'snapshot' | 'cards' | 'profile' | 'earnings' | 'notifications';
+export type WorkerDataSource = 'snapshot' | 'cards' | 'profile' | 'earnings' | 'payout' | 'notifications';
 
-export type WorkerData = { snapshot: WorkerSnapshot; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[] };
+export type WorkerData = { snapshot: WorkerSnapshot; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[]; pending?: readonly WorkerDataSource[] };
 
 const emptyData: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
 
@@ -30,26 +30,11 @@ export type WorkerDataController = {
   markRead: (ids: readonly string[]) => Promise<void>;
 };
 
-async function loadAll(userId: string, signal: AbortSignal): Promise<WorkerData> {
-  const settle = <T,>(promise: Promise<T>) => promise.then(value => ({ ok: true as const, value }), () => ({ ok: false as const }));
-  const [snapshot, cards, profile, earnings, payout, notifications] = await Promise.all([
-    settle(readWorkerSnapshot(userId, signal)), settle(readWorkerJobCards(userId, signal)), settle(readWorkerProfile(userId, signal)),
-    settle(readWorkerEarnings(userId, signal)), settle(readWorkerPayout(userId, signal)), settle(readNotifications(userId, signal, 'worker')),
-  ]);
-  const unavailable: WorkerDataSource[] = [];
-  if (!snapshot.ok) unavailable.push('snapshot');
-  if (!cards.ok) unavailable.push('cards');
-  if (!profile.ok) unavailable.push('profile');
-  if (!earnings.ok) unavailable.push('earnings');
-  if (!notifications.ok) unavailable.push('notifications');
-  return { snapshot: snapshot.ok ? snapshot.value : emptyData.snapshot, cards: cards.ok ? cards.value : [], profile: profile.ok ? profile.value : null,
-    earnings: earnings.ok ? earnings.value : [], payout: payout.ok ? payout.value : null, ...(!payout.ok ? { payoutUnavailable: true } : {}),
-    notifications: notifications.ok ? notifications.value : [], unavailable };
-}
+type Loaded = { owner: string | null; generation: number; data: WorkerData; loaded: boolean };
 
-type Loaded = { owner: string | null; data: WorkerData; loaded: boolean };
-
-const emptyLoaded: Loaded = { owner: null, data: emptyData, loaded: false };
+const sources: readonly WorkerDataSource[] = ['snapshot', 'cards', 'profile', 'earnings', 'payout', 'notifications'];
+const emptyLoaded: Loaded = { owner: null, generation: 0, data: emptyData, loaded: false };
+const loadingFor = (owner: string, generation: number): Loaded => ({ owner, generation, data: { ...emptyData, pending: sources, unavailable: [] }, loaded: true });
 
 const accepted = 'Đã nhận việc. Xem trong mục Đã nhận.';
 const held = 'Đã giữ chỗ cho khách. Đơn chưa được xác nhận; chờ khách đặt cọc và hệ thống xác minh thanh toán.';
@@ -57,29 +42,36 @@ const steps = ['Đang đến', 'Đã đến nơi'];
 
 export function useWorkerData(userId: string | null): WorkerDataController {
   const [loaded, setLoaded] = useState<Loaded>(emptyLoaded);
-  const [failedFor, setFailedFor] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const current = loaded.owner === userId ? loaded : emptyLoaded;
-  const status: WorkerDataStatus = userId === null ? 'idle' : failedFor === userId ? 'error' : current.loaded ? 'ready' : 'loading';
+  const current = userId === null ? emptyLoaded : loaded.owner === userId && loaded.generation === reloadKey ? loaded : loadingFor(userId, reloadKey);
+  const status: WorkerDataStatus = userId === null ? 'idle' : current.loaded ? 'ready' : 'loading';
 
   const refresh = useCallback(() => {
-    setFailedFor(null);
     setReloadKey(key => key + 1);
   }, []);
 
   useEffect(() => {
     if (userId === null) return undefined;
     const controller = new AbortController();
-    loadAll(userId, controller.signal).then(
-      next => {
-        if (controller.signal.aborted) return;
-        setLoaded({ owner: userId, data: next, loaded: true });
-        setFailedFor(null);
-      },
-      () => {
-        if (!controller.signal.aborted) setFailedFor(userId);
-      },
-    );
+    const complete = (source: WorkerDataSource, patch: Partial<WorkerData>, failed: boolean) => {
+      if (controller.signal.aborted) return;
+      setLoaded(previous => {
+        if (controller.signal.aborted) return previous;
+        const base = previous.owner === userId && previous.generation === reloadKey ? previous : loadingFor(userId, reloadKey);
+        return { ...base, data: { ...base.data, ...patch,
+          pending: (base.data.pending ?? []).filter(item => item !== source),
+          unavailable: failed ? [...(base.data.unavailable ?? []), source] : base.data.unavailable } };
+      });
+    };
+    const track = <T,>(source: WorkerDataSource, promise: Promise<T>, project: (value: T) => Partial<WorkerData>, failure: Partial<WorkerData> = {}) => {
+      void promise.then(value => complete(source, project(value), false), () => complete(source, failure, true));
+    };
+    track('snapshot', readWorkerSnapshot(userId, controller.signal), value => ({ snapshot: value }));
+    track('cards', readWorkerJobCards(userId, controller.signal), value => ({ cards: value }));
+    track('profile', readWorkerProfile(userId, controller.signal), value => ({ profile: value }));
+    track('earnings', readWorkerEarnings(userId, controller.signal), value => ({ earnings: value }));
+    track('payout', readWorkerPayout(userId, controller.signal), value => ({ payout: value, payoutUnavailable: false }), { payoutUnavailable: true });
+    track('notifications', readNotifications(userId, controller.signal, 'worker'), value => ({ notifications: value }));
     return () => controller.abort();
   }, [userId, reloadKey]);
 

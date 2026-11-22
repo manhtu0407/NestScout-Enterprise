@@ -158,3 +158,21 @@ test('missing notifications shows a retry state instead of an empty inbox', asyn
   expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Tải lại' })).toBeTruthy();
 });
+
+
+test('a pending profile does not block worker jobs and does not appear as a missing profile', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, pending: ['profile'] } }));
+  const view = await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
+  expect(screen.queryByText('Đang tải')).toBeNull();
+  await view.rerender(<WorkerSection id="worker-profile" onBack={() => undefined} />);
+  expect(screen.getByText('Đang tải')).toBeTruthy();
+  expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull();
+});
+
+test('a pending payout account does not hide settlement information or imply no account', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, pending: ['payout'] } }));
+  await render(<WorkerSection id="worker-payout" onBack={() => undefined} />);
+  expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
+  expect(screen.getAllByText('Đang tải tài khoản nhận tiền').length).toBeGreaterThan(0);
+  expect(screen.queryByText('Chưa liên kết')).toBeNull();
+});

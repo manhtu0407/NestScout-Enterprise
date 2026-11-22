@@ -118,23 +118,23 @@ export function HorizonEntry() {
     quotes: countActionableQuotes(data.requests, data.quotes, now),
     notifications: countUnreadNotifications(data.notifications),
     ...(workerUserId === null ? {} : {
-      ...((worker.data.unavailable ?? []).some(source => source === 'snapshot' || source === 'cards') ? {} : workerBadgesFor(toWorkerJobs(worker.data.snapshot, worker.data.cards, now))),
-      ...((worker.data.unavailable ?? []).includes('notifications') ? {} : { 'worker-notifications': countUnreadNotifications(worker.data.notifications) }),
+      ...([...(worker.data.unavailable ?? []), ...(worker.data.pending ?? [])].some(source => source === 'snapshot' || source === 'cards') ? {} : workerBadgesFor(toWorkerJobs(worker.data.snapshot, worker.data.cards, now))),
+      ...([...(worker.data.unavailable ?? []), ...(worker.data.pending ?? [])].includes('notifications') ? {} : { 'worker-notifications': countUnreadNotifications(worker.data.notifications) }),
     }),
   }), [data, now, workerUserId, worker.data]);
 
   const requestProgress = useMemo<KaelProgress | null>(() => {
     if (access.phase === 'worker') {
-      if ((worker.data.unavailable ?? []).some(source => source === 'snapshot' || source === 'cards')) return null;
+      if ([...(worker.data.unavailable ?? []), ...(worker.data.pending ?? [])].some(source => source === 'snapshot' || source === 'cards')) return null;
       const job = pickProgressJob(toWorkerJobs(worker.data.snapshot, worker.data.cards, now));
       return job === null ? null : progressForWorkerJob(job);
     }
     const request = pickProgressRequest(toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now));
     return request === null ? null : progressForRequest(request);
-  }, [access.phase, data, now, worker.data.cards, worker.data.snapshot, worker.data.unavailable]);
+  }, [access.phase, data, now, worker.data.cards, worker.data.snapshot, worker.data.unavailable, worker.data.pending]);
   const bannerSource = access.phase === 'worker' ? worker.data.notifications : data.notifications;
   const bannerItems = useMemo(() => toNotificationItems(bannerSource, new Date()), [bannerSource]);
-  const bannerReady = access.phase === 'worker' ? workerUserId !== null && worker.loaded && !(worker.data.unavailable ?? []).includes('notifications') : customerUserId !== null && customer.loaded;
+  const bannerReady = access.phase === 'worker' ? workerUserId !== null && worker.loaded && ![...(worker.data.unavailable ?? []), ...(worker.data.pending ?? [])].includes('notifications') : customerUserId !== null && customer.loaded;
   const { notice: bannerNotice, dismiss: dismissBanner, hold: holdBanner } = useNotificationBanner(bannerItems, bannerReady, scope);
   const bannerSection = access.phase === 'worker' ? 'worker-notifications' : 'notifications';
   const openBanner = useCallback((notice: BannerNotice) => {
@@ -145,10 +145,11 @@ export function HorizonEntry() {
   const workerProfile = useMemo(() => {
     if (access.phase !== 'worker') return undefined;
     if (workerUserId === null || !worker.loaded) return 'loading' as const;
+    if ((worker.data.pending ?? []).includes('profile')) return 'loading' as const;
     if ((worker.data.unavailable ?? []).includes('profile')) return 'unavailable' as const;
     const view = toWorkerProfileView(worker.data.profile, now);
     return view === null ? null : { area: view.area, radiusKm: view.radiusKm, accepting: view.accepting, missing: view.missing };
-  }, [access.phase, now, worker.data.profile, worker.data.unavailable, worker.loaded, workerUserId]);
+  }, [access.phase, now, worker.data.profile, worker.data.unavailable, worker.data.pending, worker.loaded, workerUserId]);
 
   const performWorkerProfile = worker.performProfile;
   const setAccepting = useCallback(async (accepting: boolean) => {

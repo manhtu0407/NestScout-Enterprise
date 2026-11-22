@@ -50,7 +50,8 @@ test('while the profile loads the toggle does nothing', async () => {
   const onSetAccepting = jest.fn();
   const onNavigate = await renderBody('loading', onSetAccepting);
   expect(screen.getByText('Đang tải hồ sơ…')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Nhận việc mới'));
+  expect(screen.getByText('Đang tải trạng thái nhận việc.')).toBeTruthy();
+  expect(screen.queryByLabelText('Nhận việc mới')).toBeNull();
   expect(onNavigate).not.toHaveBeenCalled();
   expect(onSetAccepting).not.toHaveBeenCalled();
 });

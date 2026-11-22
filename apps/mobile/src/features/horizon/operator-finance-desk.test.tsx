@@ -217,6 +217,17 @@ describe('the connected section', () => {
     expect(first?.[2]).toBe('Khách đã nghiệm thu');
   });
 
+  test('a stalled exception read does not hide a loaded payout or report an empty queue', async () => {
+    jest.mocked(readFinanceExceptions).mockImplementation(() => new Promise(() => undefined));
+    jest.mocked(readPendingWorkerPayouts).mockResolvedValue([payout()]);
+    const view = await render(<OperatorFinanceDeskSection onBack={() => undefined} />);
+    await screen.findByLabelText('Duyệt chi trả 270.000 ₫');
+    expect(screen.getByText('Đang tải thêm dữ liệu')).toBeTruthy();
+    expect(screen.getByText(/Đang tải: hoàn tiền và đối soát/)).toBeTruthy();
+    expect(screen.queryByText('Không có khoản nào cần xử lý')).toBeNull();
+    await view.unmount();
+  });
+
   test('a refused read shows the failure with a reload', async () => {
     jest.mocked(readFinanceExceptions).mockRejectedValueOnce(new WorkflowError('forbidden'));
     jest.mocked(readPendingWorkerPayouts).mockResolvedValue([payout()]);
