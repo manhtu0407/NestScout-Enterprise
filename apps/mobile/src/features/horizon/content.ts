@@ -120,6 +120,7 @@ export type QuoteItem = {
   expiresLabel: string;
   expired: boolean;
   basis: string;
+  productionPriceVerified?: boolean;
   status: QuoteStatus;
   time: string;
 };

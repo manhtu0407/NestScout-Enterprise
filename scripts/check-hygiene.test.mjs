@@ -14,8 +14,23 @@ import { checkPath, checkAttribution, checkHygiene, sourceComments, hasCommentGr
 import { inspectArtifact, artifactLimits } from './inspect-artifact.mjs';
 import { scanStaged } from './scan-staged.mjs';
 import { checkBranch, checkMessage, checkMetadata, checkPullRequest, checkCommitRange, checkPush, checkRemote, metadataRange } from './check-metadata.mjs';
+import { validateOriginUrls, validateRepositoryIdentity } from './verify-repository.mjs';
 
 verifySuiteGitIsolation();
+
+test('repository identity requires the private repository and authorized admin account', () => {
+  const repo = { id: 1432052547, full_name: 'manhtu0407/NestScout-Enterprise', private: true, default_branch: 'main', permissions: { admin: true } };
+  const user = { login: 'manhtu0407' };
+  assert.doesNotThrow(() => validateRepositoryIdentity(repo, user));
+  for (const change of [{ id: 1 }, { full_name: 'other/repo' }, { private: false }, { default_branch: 'other' }]) {
+    assert.throws(() => validateRepositoryIdentity({ ...repo, ...change }, user), /identity, visibility, or default branch/);
+  }
+  assert.throws(() => validateRepositoryIdentity(repo, { login: 'other' }), /Unexpected account/);
+  assert.throws(() => validateRepositoryIdentity({ ...repo, permissions: { admin: false } }, user), /missing admin permission/);
+  assert.throws(() => validateRepositoryIdentity({ ...repo, permissions: undefined }, user), /missing admin permission/);
+  assert.doesNotThrow(() => validateOriginUrls(['https://github.com/manhtu0407/NestScout-Enterprise.git', 'git@github.com:manhtu0407/NestScout-Enterprise.git']));
+  assert.throws(() => validateOriginUrls(['https://github.com/manhtu0407/NestScout-Enterprise.git', 'https://github.com/other/repo.git']), /Unexpected origin URL/);
+});
 
 const languagePolicy = JSON.parse(readFileSync(path.join(root, 'scripts/language-policy.json'), 'utf8'));
 const kaelManifestNames = Object.entries(languagePolicy.manifests)

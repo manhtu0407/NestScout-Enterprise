@@ -29,6 +29,5 @@ describe('guideCapabilitiesFrom', () => {
   test('never changes the always-upcoming gates', () => {
     const result = guideCapabilitiesFrom({ status: 'ready', items: [settlement(true)] });
     expect(result.deposit).toBe(false);
-    expect(result.paymentConfirmation).toBe(false);
   });
 });

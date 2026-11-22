@@ -138,13 +138,14 @@ describe('Worker offers and jobs', () => {
 describe('Worker holding', () => {
   const held = { ...offer, basis: 'booking_hold' };
 
-  test('a held slot rings the first hold and its deposit step is labelled coming soon', async () => {
+  test('a held slot remains guided while QR deposit is described as upcoming', async () => {
     await open('worker-holding', controller({ snapshot: { ...empty.snapshot, offers: [held] }, cards: [offerCard] }));
     expect(mockService.evaluate).toHaveBeenCalledWith('worker-1', contextualGuides.offers.ref, expect.any(AbortSignal));
     expect(ring()).not.toBeNull();
     const hold = contextualGuides.offers.steps.findIndex(step => step.id === 'hold');
     for (let press = 0; press < hold; press += 1) await next();
-    expect(screen.getByText(chrome.upcoming)).toBeTruthy();
+    expect(screen.queryByText(chrome.upcoming)).toBeNull();
+    expect(screen.getByText(/Đặt cọc bằng mã QR sắp ra mắt/)).toBeTruthy();
     expect(ring()).not.toBeNull();
   });
 

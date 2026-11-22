@@ -60,6 +60,74 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+test('booking and settlement read failures do not hide the other customer data', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readCustomerBookingStatus).mockRejectedValue(new Error('booking unavailable'));
+  jest.mocked(readCustomerSettlementStatus).mockRejectedValue(new Error('settlement unavailable'));
+  const { result } = await renderHook(() => useCustomerData('customer-1'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.data.requests).toHaveLength(1);
+  expect(result.current.data.bookingStatusUnavailable).toBe(true);
+  expect(result.current.data.settlementStatusUnavailable).toBe(true);
+  expect(result.current.data.bookings).toBeUndefined();
+  expect(result.current.data.settlements).toBeUndefined();
+});
+
+test('notifications load without waiting for requests, profile or payment reads', async () => {
+  jest.mocked(readRequests).mockImplementation(() => new Promise(() => undefined));
+  const { result } = await renderHook(() => useCustomerData('customer-1', 'notifications'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(readNotifications).toHaveBeenCalledWith('customer-1', expect.any(AbortSignal));
+  expect(readRequests).not.toHaveBeenCalled();
+  expect(readCustomerProfile).not.toHaveBeenCalled();
+  expect(readCustomerSettlementStatus).not.toHaveBeenCalled();
+});
+
+test('a stalled request detail read retains the verified request list', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readQuotes).mockImplementation(() => new Promise(() => undefined));
+  const view = await renderHook(() => useCustomerData('customer-1', 'requests'));
+  await waitFor(() => expect(view.result.current.data.requestDetailsPending).toBe(true));
+  expect(view.result.current.data.requests).toHaveLength(1);
+  expect(view.result.current.data.requestDetailsUnavailable).toBeUndefined();
+  await view.unmount();
+});
+
+test('a failed detail read preserves the request list and exposes a retry state', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readQuotes).mockRejectedValue(new Error('offline'));
+  const { result } = await renderHook(() => useCustomerData('customer-1', 'requests'));
+  await waitFor(() => expect(result.current.data.requestDetailsUnavailable).toBe(true));
+  expect(result.current.data.requests).toHaveLength(1);
+  expect(result.current.data.requestDetailsPending).toBe(false);
+  expect(result.current.status).toBe('error');
+});
+
+test('request details do not wait on unrelated profile, notification or settings reads', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readCustomerProfile).mockImplementation(() => new Promise(() => undefined));
+  const { result } = await renderHook(() => useCustomerData('customer-1', 'requests'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.data.requests).toHaveLength(1);
+  expect(readCustomerProfile).not.toHaveBeenCalled();
+  expect(readNotifications).not.toHaveBeenCalled();
+  expect(readCustomerSettings).not.toHaveBeenCalled();
+});
+
+test('changing section does not reuse stale data from the previous section', async () => {
+  let finish: (value: Awaited<ReturnType<typeof readSavedWorkers>>) => void = () => undefined;
+  jest.mocked(readSavedWorkers).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  let section: 'saved' | 'notifications' = 'saved';
+  const view = await renderHook(() => useCustomerData('customer-1', section));
+  section = 'notifications';
+  await view.rerender(undefined);
+  await waitFor(() => expect(view.result.current.status).toBe('ready'));
+  await act(async () => { finish([]); });
+  expect(view.result.current.data.notifications).toEqual([]);
+  expect(view.result.current.status).toBe('ready');
+  expect(readRequests).not.toHaveBeenCalled();
+});
+
 test('the dispatch summary is read again once a retry deadline passes so the control can open', async () => {
   jest.mocked(readDispatchSummaries)
     .mockResolvedValueOnce([summary({ nextRetryAt: '2026-11-13T10:05:00.000Z' })])

@@ -30,6 +30,8 @@ jobs:
           node-version: '24'
           cache: npm
       - name: Fetch frozen benchmark source history
+        env:
+          FROZEN_HISTORY_TOKEN: ${{ github.token }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -38,8 +40,26 @@ jobs:
           import { gitEnvironment } from './scripts/git-environment.mjs';
           const { sourceRevision } = JSON.parse(readFileSync('scripts/fixtures/qa-impact-review-r3-v2.json', 'utf8'));
           assert.match(sourceRevision, /^[a-f0-9]{40}$/u, 'Invalid frozen benchmark source revision');
-          const options = { env: gitEnvironment(), stdio: 'inherit', timeout: 120000 };
+          const environment = gitEnvironment();
+          delete environment.FROZEN_HISTORY_TOKEN;
+          if (process.env.GITHUB_ACTIONS === 'true') {
+            const origin = execFileSync('git', ['remote', 'get-url', 'origin'], { env: environment, encoding: 'utf8' }).trim();
+            assert.ok(['https://github.com/manhtu0407/NestScout-Enterprise', 'https://github.com/manhtu0407/NestScout-Enterprise.git'].includes(origin), 'Unexpected history origin');
+            const token = process.env.FROZEN_HISTORY_TOKEN;
+            assert.ok(token, 'Missing history read token');
+            environment.GIT_CONFIG_COUNT = '2';
+            environment.GIT_CONFIG_KEY_0 = 'http.https://github.com/manhtu0407/NestScout-Enterprise.extraheader';
+            environment.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
+            environment.GIT_CONFIG_KEY_1 = 'http.https://github.com/manhtu0407/NestScout-Enterprise.git.extraheader';
+            environment.GIT_CONFIG_VALUE_1 = environment.GIT_CONFIG_VALUE_0;
+          }
+          const options = { env: environment, stdio: 'inherit', timeout: 120000 };
           execFileSync('git', ['fetch', '--no-tags', 'origin', sourceRevision], options);
+          delete environment.GIT_CONFIG_COUNT;
+          delete environment.GIT_CONFIG_KEY_0;
+          delete environment.GIT_CONFIG_VALUE_0;
+          delete environment.GIT_CONFIG_KEY_1;
+          delete environment.GIT_CONFIG_VALUE_1;
           execFileSync('git', ['cat-file', '-e', `${sourceRevision}^{commit}`], options);
           NODE
       - name: Install locked repository tooling

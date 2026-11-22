@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { WorkflowError, consentResume, decideScope, decideSubmission, openAftercare, type CustomerJob, type JobPause, type Submission } from '@/features/shared';
 import { deviceStorage } from '@/lib/device-storage';
 
-import { CustomerJobActivity } from './customer-job-activity';
+import { CustomerJobActivity } from '@/features/shared';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
 jest.mock('@/lib/device-storage', () => ({ deviceStorage: {
@@ -25,7 +25,7 @@ test('Customer accepts the displayed submission and current job version', async 
   jest.mocked(decideSubmission).mockResolvedValue();
   await render(<CustomerJobActivity userId="customer-a" job={submitted} submissions={[evidence]} cases={[]} onRefresh={() => undefined} />);
   await fireEvent.press(screen.getByRole('button', { name: 'Accept submitted work' }));
-  await screen.findByText('Decision recorded. Payment is not configured.');
+  await screen.findByText('Decision recorded. Check payment status separately.');
   expect(decideSubmission).toHaveBeenCalledWith('customer-a', 'submission', 2, 'accepted', null, expect.anything());
 });
 
@@ -53,24 +53,38 @@ test('uncertain aftercare retries the same operation key', async () => {
   expect(openAftercare).toHaveBeenNthCalledWith(2, 'customer-a', 'job', '00000000-0000-4000-8000-000000000123', 'Follow-up', expect.anything());
 });
 
-test('Customer sees both fixture scopes and approves the exact version', async () => {
+test('Customer can review and reject a fixture scope, but cannot approve unverified pricing', async () => {
   jest.mocked(decideScope).mockResolvedValue();
   const change = { id: 'change', job_id: 'job', sequence: 3, old_scope: 'Old', old_amount_minor: 100,
-    new_scope: 'New', new_amount_minor: 150, currency: 'VND' as const, rationale: 'Fixture', decision: 'pending' as const };
-  await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'working', version: 7 }} submissions={[]} cases={[]} changes={[change]} onRefresh={() => undefined} />);
+    new_scope: 'New', new_amount_minor: 150, currency: 'VND' as const, rationale: 'Fixture', basis: 'local_fixture' as const, decision: 'pending' as const };
+  const onRefresh = jest.fn();
+  await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'working', version: 7 }} submissions={[]} cases={[]} changes={[change]} onRefresh={onRefresh} />);
   expect(screen.getByText(/difference 50 VND/)).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Approve fixture scope' }));
-  await screen.findByText('Fixture scope decision recorded. No payment is configured.');
-  expect(decideScope).toHaveBeenCalledWith('customer-a', 'change', 7, 3, 'approved', expect.anything());
+  expect(screen.getByText(/No verified production pricing source is connected/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Approve scope' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Approve scope' }));
+  expect(decideScope).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Reject scope' }));
+  await waitFor(() => expect(decideScope).toHaveBeenCalledWith('customer-a', 'change', 7, 3, 'rejected', expect.anything()));
+  expect(onRefresh).toHaveBeenCalled();
 });
 
 test('a proposal left pending by a safety pause can still be decided', async () => {
   jest.mocked(decideScope).mockResolvedValue();
   const change = { id: 'change', job_id: 'job', sequence: 1, old_scope: 'Old', old_amount_minor: 100,
-    new_scope: 'New', new_amount_minor: 150, currency: 'VND' as const, rationale: 'Fixture', decision: 'pending' as const };
+    new_scope: 'New', new_amount_minor: 150, currency: 'VND' as const, rationale: 'Fixture', basis: 'local_fixture' as const, decision: 'pending' as const };
   await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'paused', version: 8 }} submissions={[]} cases={[]} changes={[change]} onRefresh={() => undefined} />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Reject fixture scope' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Reject scope' }));
   await waitFor(() => expect(decideScope).toHaveBeenCalledWith('customer-a', 'change', 8, 1, 'rejected', expect.anything()));
+});
+
+test('a verified scope approval sends the exact proposal sequence and current job version', async () => {
+  jest.mocked(decideScope).mockResolvedValue();
+  const change = { id: 'change', job_id: 'job', sequence: 3, old_scope: 'Old', old_amount_minor: 100,
+    new_scope: 'New', new_amount_minor: 150, currency: 'VND' as const, rationale: 'Verified source', basis: 'production_catalog', productionPriceVerified: true, decision: 'pending' as const };
+  await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'working', version: 7 }} submissions={[]} cases={[]} changes={[change]} onRefresh={() => undefined} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Approve scope' }));
+  await waitFor(() => expect(decideScope).toHaveBeenCalledWith('customer-a', 'change', 7, 3, 'approved', expect.anything()));
 });
 
 test('a stale decision is reported as changed rather than as an unknown result', async () => {
@@ -143,7 +157,7 @@ test('re-reading an unreadable draft does not abort a decision that is in flight
   expect(given?.aborted).toBe(false);
   expect(screen.getByRole('button', { name: 'Accept submitted work' })).toBeDisabled();
   await act(async () => finish());
-  await screen.findByText('Decision recorded. Payment is not configured.');
+  await screen.findByText('Decision recorded. Check payment status separately.');
   expect(onRefresh).toHaveBeenCalledTimes(1);
 });
 

@@ -253,6 +253,7 @@ export function toQuoteItems(requests: readonly RequestRecord[], quotes: readonl
       expiresLabel: expiryLabel(quote, status, superseded, expired, now),
       expired,
       basis: quote.basis,
+      productionPriceVerified: false,
       status,
       time: relativeTimeLabel(request.created_at, now),
     }];

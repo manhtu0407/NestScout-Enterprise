@@ -145,12 +145,13 @@ type ScreenProps = FinanceDeskActions & {
   settlements: readonly PayableSettlement[];
   loaded: boolean;
   failure: string | null;
+  pending?: readonly string[];
   now: Date;
   onBack: () => void;
   onRefresh: () => void;
 };
 
-export function OperatorFinanceDeskScreen({ exceptions, payouts, settlements, loaded, failure, now, onBack, onRefresh, onApproveRefund, onApprovePayout, onRequestPayout }: ScreenProps) {
+export function OperatorFinanceDeskScreen({ exceptions, payouts, settlements, loaded, failure, pending = [], now, onBack, onRefresh, onApproveRefund, onApprovePayout, onRequestPayout }: ScreenProps) {
   const refunds = exceptions.filter(item => item.kind === 'refund_requested');
   const watched = exceptions.filter(item => item.kind !== 'refund_requested');
   const empty = refunds.length === 0 && watched.length === 0 && payouts.length === 0 && settlements.length === 0;
@@ -162,8 +163,9 @@ export function OperatorFinanceDeskScreen({ exceptions, payouts, settlements, lo
       </PressScale>
     </> : !loaded ? <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
       : <>
-        {failure !== null ? <SupportEmpty icon="clock" title="Chưa cập nhật được" body={failure} /> : null}
-        {empty ? <SupportEmpty icon="check" title="Không có khoản nào cần xử lý" body="Khi có hoàn tiền, chi trả hoặc khoản cần đối soát, chúng sẽ hiện ở đây." /> : null}
+        {failure !== null ? <SupportEmpty icon="clock" title="Không tải được một phần dữ liệu" body={failure} /> : null}
+        {pending.length > 0 ? <SupportEmpty icon="clock" title="Đang tải thêm dữ liệu" body={`Đang tải: ${pending.join(', ')}.`} /> : null}
+        {empty && failure === null && pending.length === 0 ? <SupportEmpty icon="check" title="Không có khoản nào cần xử lý" body="Khi có hoàn tiền, chi trả hoặc khoản cần đối soát, chúng sẽ hiện ở đây." /> : null}
         {refunds.length > 0 ? <SupportSection title="Hoàn tiền chờ duyệt">
           {refunds.map(item => <RefundCard key={item.subjectId} item={item} now={now} onApproveRefund={onApproveRefund} />)}
         </SupportSection> : null}
@@ -193,40 +195,39 @@ function keyFor(keys: Keys, scope: string): string {
   return created;
 }
 
-type Snapshot = { exceptions: readonly FinanceException[]; payouts: readonly PendingWorkerPayout[]; settlements: readonly PayableSettlement[] };
-const emptySnapshot: Snapshot = { exceptions: [], payouts: [], settlements: [] };
+type FinanceSource = 'hoàn tiền và đối soát' | 'chi trả đang xử lý' | 'quyết toán có thể chi trả';
+type Snapshot = { owner: string | null; generation: number; exceptions: readonly FinanceException[]; payouts: readonly PendingWorkerPayout[]; settlements: readonly PayableSettlement[]; pending: readonly FinanceSource[]; failed: readonly FinanceSource[] };
+const emptySnapshot: Snapshot = { owner: null, generation: 0, exceptions: [], payouts: [], settlements: [], pending: [], failed: [] };
+const financeSources: readonly FinanceSource[] = ['hoàn tiền và đối soát', 'chi trả đang xử lý', 'quyết toán có thể chi trả'];
+const loadingFinance = (owner: string, generation: number): Snapshot => ({ ...emptySnapshot, owner, generation, pending: financeSources });
 
 export function OperatorFinanceDeskSection({ onBack }: { onBack: () => void }) {
   const access = useAccess();
   const userId = access.identity === 'verified' ? access.userId : null;
   const [now, setNow] = useState(() => new Date());
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot);
-  const [loaded, setLoaded] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
   const keys = useRef<Keys>(new Map());
 
   useEffect(() => {
     if (userId === null) return undefined;
     const controller = new AbortController();
-    Promise.all([
-      readFinanceExceptions(userId, controller.signal),
-      readPendingWorkerPayouts(userId, controller.signal),
-      readPayableSettlements(userId, controller.signal),
-    ]).then(([exceptions, payouts, settlements]) => {
+    const complete = (source: FinanceSource, patch: Partial<Snapshot>, failed: boolean) => {
       if (controller.signal.aborted) return;
-      setSnapshot({ exceptions, payouts, settlements });
+      setSnapshot(previous => {
+        if (controller.signal.aborted) return previous;
+        const base = previous.owner === userId && previous.generation === reads ? previous : loadingFinance(userId, reads);
+        return { ...base, ...patch, pending: base.pending.filter(item => item !== source), failed: failed ? [...base.failed, source] : base.failed };
+      });
       setNow(new Date());
-      setFailure(null);
-      setLoaded(true);
-    }, (error: unknown) => {
-      if (!controller.signal.aborted) setFailure(workflowMessage(error));
-    });
+    };
+    void readFinanceExceptions(userId, controller.signal).then(value => complete('hoàn tiền và đối soát', { exceptions: value }, false), () => complete('hoàn tiền và đối soát', {}, true));
+    void readPendingWorkerPayouts(userId, controller.signal).then(value => complete('chi trả đang xử lý', { payouts: value }, false), () => complete('chi trả đang xử lý', {}, true));
+    void readPayableSettlements(userId, controller.signal).then(value => complete('quyết toán có thể chi trả', { settlements: value }, false), () => complete('quyết toán có thể chi trả', {}, true));
     return () => controller.abort();
   }, [userId, reads]);
 
   const reload = useCallback(() => {
-    setFailure(null);
     setReads(count => count + 1);
   }, []);
 
@@ -261,7 +262,11 @@ export function OperatorFinanceDeskSection({ onBack }: { onBack: () => void }) {
       <SupportEmpty icon="user" title="Cần đăng nhập" body="Đăng nhập bằng tài khoản được cấp quyền vận hành để xem mục này." />
     </SupportShell>;
   }
-  return <OperatorFinanceDeskScreen exceptions={snapshot.exceptions} payouts={snapshot.payouts} settlements={snapshot.settlements} loaded={loaded} failure={failure} now={now}
+  const owned = snapshot.owner === userId && snapshot.generation === reads;
+  const visible = owned ? snapshot : loadingFinance(userId, reads);
+  const loaded = owned && visible.pending.length < 3 && visible.failed.length < 3;
+  const failure = owned && visible.failed.length ? `Không tải được: ${visible.failed.join(', ')}. Kiểm tra quyền truy cập và kết nối rồi thử lại.` : null;
+  return <OperatorFinanceDeskScreen exceptions={visible.exceptions} payouts={visible.payouts} settlements={visible.settlements} loaded={loaded} failure={failure} pending={visible.pending} now={now}
     onBack={onBack} onRefresh={reload} onApproveRefund={approveRefund} onApprovePayout={approvePayout} onRequestPayout={requestPayout} />;
 }
 

@@ -87,11 +87,11 @@ describe('guide catalog copy', () => {
 
 describe('upcoming versus active functionality', () => {
   const find = (guide: GuideDefinition, id: string) => guide.steps.find(step => step.id === id)!;
-  const on = { deposit: true, paymentConfirmation: true, payout: true };
+  const on = { deposit: true, payout: true };
 
   test('with nothing switched on, the payment-dependent steps are upcoming and the rest are active', () => {
     for (const id of ['deposit']) expect(stepStatus(find(journeyGuides.client, id), defaultCapabilities)).toBe('upcoming');
-    for (const id of ['hold', 'earnings']) expect(stepStatus(find(journeyGuides.worker, id), defaultCapabilities)).toBe('upcoming');
+    for (const id of ['hold', 'earnings']) expect(stepStatus(find(journeyGuides.worker, id), defaultCapabilities)).toBe('active');
     expect(stepStatus(find(journeyGuides.worker, 'payout'), defaultCapabilities)).toBe('unconfirmed');
     for (const guide of everyGuide) {
       for (const step of guide.steps.filter(item => item.capability === undefined)) expect(stepStatus(step, defaultCapabilities)).toBe('active');
@@ -104,12 +104,12 @@ describe('upcoming versus active functionality', () => {
     expect(stepStatus(find(journeyGuides.worker, 'payout'), { ...defaultCapabilities, deposit: true })).toBe('unconfirmed');
     expect(stepStatus(find(journeyGuides.worker, 'payout'), { ...defaultCapabilities, payout: false })).toBe('upcoming');
     expect(stepCopy(find(journeyGuides.worker, 'payout'), 'vi', defaultCapabilities)).toEqual(find(journeyGuides.worker, 'payout').copy.vi);
-    expect(stepStatus(find(journeyGuides.worker, 'earnings'), { ...defaultCapabilities, paymentConfirmation: true })).toBe('active');
+    expect(stepStatus(find(journeyGuides.worker, 'earnings'), defaultCapabilities)).toBe('active');
   });
 
   test('every gated step carries its own wording for when the capability is on', () => {
     const gated = everyGuide.flatMap(guide => guide.steps.filter(step => step.capability !== undefined));
-    expect(gated.length).toBeGreaterThanOrEqual(4);
+    expect([...new Set(gated.map(step => `${step.capability}:${step.id}`))].sort()).toEqual(['deposit:deposit', 'payout:payout']);
     for (const step of gated) {
       expect(step.readyCopy).toBeDefined();
       for (const language of languages) {
@@ -120,13 +120,13 @@ describe('upcoming versus active functionality', () => {
     }
   });
 
-  test('the upcoming wording says that nothing is charged or paid yet and the available wording does not', () => {
+  test('the deposit wording distinguishes unavailable QR payment from verified payment status', () => {
     const deposit = find(journeyGuides.client, 'deposit');
     const earnings = find(journeyGuides.worker, 'earnings');
-    expect(deposit.copy.en.body).toMatch(/does not take any payment/i);
-    expect(earnings.copy.en.body).toMatch(/not connected/i);
+    expect(deposit.copy.en.body).toMatch(/QR code is coming soon/i);
+    expect(earnings.copy.en.body).toMatch(/does not confirm payment/i);
     expect(deposit.readyCopy!.en.body).not.toMatch(/coming soon|does not take/i);
-    expect(earnings.readyCopy!.en.body).not.toMatch(/not connected/i);
+    expect(earnings.capability).toBeUndefined();
   });
 
   test('the available wording still makes no payment promise', () => {
@@ -158,8 +158,8 @@ describe('capability defaults match the gates the app really has', () => {
   const source = (file: string) => readFileSync(path.join(features, file), 'utf8');
 
   test('only the known gates are off by default and the per-account gate is unconfirmed', () => {
-    expect(defaultCapabilities).toEqual({ deposit: false, paymentConfirmation: false, payout: null });
-    expect(Object.keys(defaultCapabilities).sort()).toEqual(['deposit', 'paymentConfirmation', 'payout']);
+    expect(defaultCapabilities).toEqual({ deposit: false, payout: null });
+    expect(Object.keys(defaultCapabilities).sort()).toEqual(['deposit', 'payout']);
   });
 
   test('deposit stays upcoming while both deposit screens still render the coming-soon notice', () => {
@@ -167,8 +167,8 @@ describe('capability defaults match the gates the app really has', () => {
     expect(source('horizon/worker-jobs-screen.tsx')).toContain('<DepositComingSoon audience="worker"');
   });
 
-  test('payment confirmation stays upcoming while the earnings screen reports it as not connected', () => {
-    expect(source('horizon/worker-earnings-screen.tsx')).toMatch(/title: 'Xác nhận thanh toán'.*state: 'Chưa kết nối', done: false/);
+  test('earnings directs the worker to the settlement state without asserting a payment outcome', () => {
+    expect(source('horizon/worker-earnings-screen.tsx')).toMatch(/title: 'Xác nhận thanh toán'.*state: 'Xem quyết toán', done: false/);
   });
 
   test('the payout wording never promises a withdrawal the app cannot start yet', () => {

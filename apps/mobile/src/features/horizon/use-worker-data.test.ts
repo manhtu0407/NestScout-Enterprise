@@ -57,17 +57,78 @@ test('without a signed-in worker nothing is loaded', async () => {
   await expect(view.result.current.perform('job-1', { type: 'resume' })).rejects.toMatchObject({ failure: 'forbidden' });
 });
 
-test('a load failure is reported until a refresh succeeds', async () => {
+test('an unavailable jobs snapshot does not hide independent worker data and refresh recovers it', async () => {
   jest.mocked(shared.readWorkerSnapshot).mockRejectedValueOnce(new Error('offline'));
   jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
   jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
   jest.mocked(shared.readWorkerEarnings).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerPayout).mockResolvedValue(null);
   jest.mocked(shared.readNotifications).mockResolvedValue([]);
   const view = await renderHook(() => useWorkerData('worker-1'));
-  await waitFor(() => expect(view.result.current.status).toBe('error'));
+  await waitFor(() => expect(view.result.current.loaded).toBe(true));
+  expect(view.result.current.data.unavailable).toContain('snapshot');
+  expect(view.result.current.data.unavailable).not.toContain('earnings');
   jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot());
   await act(async () => view.result.current.refresh());
+  await waitFor(() => expect(view.result.current.data.unavailable).not.toContain('snapshot'));
+});
+
+test('unavailable earnings does not hide worker jobs or mark them empty', async () => {
+  jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot());
+  jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
+  jest.mocked(shared.readWorkerEarnings).mockRejectedValue(new Error('offline'));
+  jest.mocked(shared.readWorkerPayout).mockResolvedValue(null);
+  jest.mocked(shared.readNotifications).mockResolvedValue([]);
+  const view = await renderHook(() => useWorkerData('worker-1'));
+  await waitFor(() => expect(view.result.current.loaded).toBe(true));
+  expect(view.result.current.data.unavailable).toContain('earnings');
+  expect(view.result.current.data.snapshot.jobs).toHaveLength(1);
+});
+
+test('an unavailable payout account does not hide the worker jobs', async () => {
+  jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot());
+  jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
+  jest.mocked(shared.readWorkerEarnings).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerPayout).mockRejectedValue(new Error('unavailable'));
+  jest.mocked(shared.readNotifications).mockResolvedValue([]);
+  const view = await renderHook(() => useWorkerData('worker-1'));
   await waitFor(() => expect(view.result.current.status).toBe('ready'));
+  expect(view.result.current.data.snapshot.jobs).toHaveLength(1);
+  expect(view.result.current.data.payoutUnavailable).toBe(true);
+});
+
+test('a stalled profile does not delay jobs and remains explicitly pending', async () => {
+  jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot());
+  jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerProfile).mockImplementation(() => new Promise(() => undefined));
+  jest.mocked(shared.readWorkerEarnings).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerPayout).mockResolvedValue(null);
+  jest.mocked(shared.readNotifications).mockResolvedValue([]);
+  const view = await renderHook(() => useWorkerData('worker-1'));
+  await waitFor(() => expect(view.result.current.data.snapshot.jobs).toHaveLength(1));
+  expect(view.result.current.data.pending).toContain('profile');
+  expect(view.result.current.data.pending).not.toContain('snapshot');
+  expect(view.result.current.data.unavailable).not.toContain('profile');
+  await view.unmount();
+});
+
+test('a late response from a previous worker cannot replace the current worker data', async () => {
+  let finish: (value: ReturnType<typeof snapshot>) => void = () => undefined;
+  jest.mocked(shared.readWorkerSnapshot).mockImplementation(user => user === 'worker-1' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({ ...snapshot(), jobs: [] }));
+  jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
+  jest.mocked(shared.readWorkerEarnings).mockResolvedValue([]);
+  jest.mocked(shared.readWorkerPayout).mockResolvedValue(null);
+  jest.mocked(shared.readNotifications).mockResolvedValue([]);
+  let activeUser = 'worker-1';
+  const view = await renderHook(() => useWorkerData(activeUser));
+  activeUser = 'worker-2';
+  await view.rerender(undefined);
+  await waitFor(() => expect(view.result.current.data.pending).not.toContain('snapshot'));
+  await act(async () => { finish(snapshot()); });
+  expect(view.result.current.data.snapshot.jobs).toEqual([]);
 });
 
 test('accepting passes the invitation terms the worker saw and reloads', async () => {

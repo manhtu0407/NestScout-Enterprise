@@ -50,7 +50,8 @@ test('while the profile loads the toggle does nothing', async () => {
   const onSetAccepting = jest.fn();
   const onNavigate = await renderBody('loading', onSetAccepting);
   expect(screen.getByText('Đang tải hồ sơ…')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Nhận việc mới'));
+  expect(screen.getByText('Đang tải trạng thái nhận việc.')).toBeTruthy();
+  expect(screen.queryByLabelText('Nhận việc mới')).toBeNull();
   expect(onNavigate).not.toHaveBeenCalled();
   expect(onSetAccepting).not.toHaveBeenCalled();
 });
@@ -78,4 +79,13 @@ test('a fixture Worker can request availability without uploading identity docum
   await fireEvent.press(screen.getByLabelText('Nhận việc mới'));
   expect(onNavigate).not.toHaveBeenCalled();
   expect(onSetAccepting).toHaveBeenCalledWith(true);
+});
+
+test('an unavailable profile does not invent an availability state', async () => {
+  const change = jest.fn();
+  await renderBody('unavailable', change);
+  expect(screen.getByText('Không tải được hồ sơ nghề')).toBeTruthy();
+  expect(screen.getByText(/Chưa rõ trạng thái nhận việc/)).toBeTruthy();
+  expect(screen.queryByLabelText('Nhận việc mới')).toBeNull();
+  expect(change).not.toHaveBeenCalled();
 });

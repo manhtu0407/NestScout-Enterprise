@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { KaelEvent, KaelTurnOutcome, KaelTurnRequest } from '@/features/shared';
-import { loadKaelConversation, streamKaelTurn } from '@/features/shared';
+import { loadKaelConversation, streamKaelTurn, useGlassAccessibility } from '@/features/shared';
 
 import { HorizonEntry } from './horizon-entry';
 import * as kaelHome from './kael-home-screen';
@@ -32,7 +32,7 @@ jest.mock('./use-worker-data', () => ({
     status: 'idle', loaded: false, refresh: jest.fn(), performProfile: jest.fn(),
   })),
 }));
-jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), streamKaelTurn: jest.fn(), loadKaelConversation: jest.fn() }));
+jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), streamKaelTurn: jest.fn(), loadKaelConversation: jest.fn(), useGlassAccessibility: jest.fn(jest.requireActual('@/features/shared').useGlassAccessibility) }));
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 jest.mock('expo-crypto', () => {
   let counter = 0;
@@ -82,6 +82,7 @@ async function say(text: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(useGlassAccessibility).mockImplementation(jest.requireActual('@/features/shared').useGlassAccessibility);
   mockConsent.status = 'ready';
   mockConsent.granted = true;
   mockSetConsent.mockResolvedValue(undefined);
@@ -194,6 +195,7 @@ test('a failed run after a verified one does not keep the earlier success banner
 });
 
 test('while the approved submission is in flight the task row shows the activity instead of a stored status', async () => {
+  jest.mocked(useGlassAccessibility).mockReturnValue({ reduceMotion: true, reduceTransparency: false });
   let finish: () => void = () => undefined;
   const requests: KaelTurnRequest[] = [];
   mockStream.mockImplementationOnce(async (_user, request, onEvent) => {
@@ -215,11 +217,14 @@ test('while the approved submission is in flight the task row shows the activity
   await renderEntry();
   await say('Nhờ Kael tạo yêu cầu sửa vòi nước');
   expect(screen.getByLabelText('Sửa vòi nước: Chờ bạn xác nhận')).toBeTruthy();
-  await act(async () => { fireEvent(screen.getByLabelText('Xác nhận Gửi yêu cầu dịch vụ'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } }); });
-  expect(await screen.findByLabelText('Sửa vòi nước: Đang gửi yêu cầu dịch vụ')).toBeTruthy();
-  expect(requests[1]?.action.type).toBe('approve');
-  await waitFor(() => expect(screen.queryByLabelText(/^Chờ bạn xác nhận\./)).toBeNull());
-  await act(async () => { finish(); });
+  try {
+    await fireEvent(screen.getByLabelText('Xác nhận Gửi yêu cầu dịch vụ'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+    expect(await screen.findByLabelText('Sửa vòi nước: Đang gửi yêu cầu dịch vụ')).toBeTruthy();
+    expect(requests[1]?.action.type).toBe('approve');
+    await waitFor(() => expect(screen.queryByLabelText(/^Chờ bạn xác nhận\./)).toBeNull());
+  } finally {
+    await act(async () => { finish(); });
+  }
   await waitFor(() => expect(screen.queryByLabelText('Sửa vòi nước: Đang gửi yêu cầu dịch vụ')).toBeNull());
 });
 
@@ -251,16 +256,23 @@ test('without a notice or attention banner the conversation starts directly unde
 });
 
 test('the measured notice height is released once the notice has left so the next one starts clean', async () => {
+  jest.useFakeTimers();
   mockAccess.notice = 'worker_unavailable';
   const home = jest.spyOn(kaelHome, 'KaelHomeScreen');
   const element = <SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>;
   const view = await render(element);
-  await act(async () => { fireEvent(screen.getByTestId('horizon-account-notice'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 56 } } }); });
-  expect(home.mock.lastCall?.[0].topInset).toBe(56);
-  mockAccess.notice = null;
-  await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
-  expect(home.mock.lastCall?.[0].topInset).toBe(56);
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
-  expect(home.mock.lastCall?.[0].topInset).toBe(0);
-  home.mockRestore();
+  try {
+    await fireEvent(screen.getByTestId('horizon-account-notice'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 56 } } });
+    expect(home.mock.lastCall?.[0].topInset).toBe(56);
+    mockAccess.notice = null;
+    await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
+    expect(home.mock.lastCall?.[0].topInset).toBe(56);
+    await act(async () => { await jest.advanceTimersByTimeAsync(400); });
+    expect(home.mock.lastCall?.[0].topInset).toBe(0);
+  } finally {
+    await view.unmount();
+    home.mockRestore();
+    mockAccess.notice = null;
+    jest.useRealTimers();
+  }
 });

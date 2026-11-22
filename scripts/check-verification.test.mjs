@@ -83,7 +83,7 @@ function fixture(operation) {
   }
 }
 
-function frozenHistoryScript(repository, revision) {
+function frozenHistoryScript(repository, revision, extraEnvironment = {}) {
   const workflow = parseDocument(readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8')).toJS();
   const step = workflow.jobs['repository-checks'].steps.find(step => step.name === 'Fetch frozen benchmark source history');
   assert.ok(step, 'Frozen historical source must be fetched explicitly, independent of advertised branches');
@@ -94,7 +94,7 @@ function frozenHistoryScript(repository, revision) {
   mkdirSync(path.join(repository, 'scripts/fixtures'), { recursive: true });
   writeFileSync(path.join(repository, 'scripts/git-environment.mjs'), readFileSync(path.join(root, 'scripts/git-environment.mjs')));
   writeFileSync(path.join(repository, 'scripts/fixtures/qa-impact-review-r3-v2.json'), JSON.stringify({ sourceRevision: revision }));
-  return spawnSync(process.execPath, ['--input-type=module'], { cwd: repository, input: script, env: gitEnvironment(), encoding: 'utf8', timeout: 30000 });
+  return spawnSync(process.execPath, ['--input-type=module'], { cwd: repository, input: script, env: { ...gitEnvironment(), GITHUB_ACTIONS: 'false', ...extraEnvironment }, encoding: 'utf8', timeout: 30000 });
 }
 
 test('hosted history setup retrieves a frozen commit absent from advertised branch history without changing delivered files', () => fixture(({ repository, run }) => {
@@ -132,6 +132,24 @@ test('hosted history setup rejects malformed source pins before Git fetch', () =
     assert.match(result.stderr, /Invalid frozen benchmark source revision/);
     assert.equal(existsSync(path.join(repository, '.git/FETCH_HEAD')), false);
   }
+}));
+
+test('hosted history authentication rejects an unexpected origin without disclosing the token', () => fixture(({ repository, run }) => {
+  run(['remote', 'add', 'origin', 'https://example.invalid/other.git']);
+  const result = frozenHistoryScript(repository, 'a'.repeat(40), { GITHUB_ACTIONS: 'true', FROZEN_HISTORY_TOKEN: 'synthetic-history-token' });
+  assert.ifError(result.error);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Unexpected history origin/);
+  assert.doesNotMatch(result.stdout + result.stderr, /synthetic-history-token/);
+}));
+
+test('hosted history authentication requires a read token before fetching', () => fixture(({ repository, run }) => {
+  run(['remote', 'add', 'origin', 'https://github.com/manhtu0407/NestScout-Enterprise.git']);
+  const result = frozenHistoryScript(repository, 'a'.repeat(40), { GITHUB_ACTIONS: 'true', FROZEN_HISTORY_TOKEN: '' });
+  assert.ifError(result.error);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing history read token/);
+  assert.equal(existsSync(path.join(repository, '.git/FETCH_HEAD')), false);
 }));
 
 test('YAML accepts valid index, working, untracked and special-character paths', () => fixture(({ repository, write, run }) => {

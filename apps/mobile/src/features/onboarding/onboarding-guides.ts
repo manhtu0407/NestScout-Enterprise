@@ -15,11 +15,11 @@ export type GuideTargetId =
   | 'jobs-first'
   | 'earnings-summary';
 
-export type GuideCapability = 'deposit' | 'paymentConfirmation' | 'payout';
+export type GuideCapability = 'deposit' | 'payout';
 
 export type GuideCapabilities = Readonly<Record<GuideCapability, boolean | null>>;
 
-export const defaultCapabilities: GuideCapabilities = { deposit: false, paymentConfirmation: false, payout: null };
+export const defaultCapabilities: GuideCapabilities = { deposit: false, payout: null };
 
 export type GuideActionKind =
   | 'openRequests'
@@ -156,15 +156,15 @@ const customerSteps = {
     { title: 'You confirm before anything is sent', body: 'Kael only prepares the draft. The request is sent only after you confirm it yourself in the app.', note: 'For Kael to reply, turn on “Share data with AI” in Settings › Privacy.' },
     { kind: 'openSettings', vi: 'Mở Cài đặt', en: 'Open Settings' }),
   dispatch: step('dispatch', 'bolt', null,
-    { title: 'Hệ thống mời thợ phù hợp', body: 'Sau khi gửi, yêu cầu nằm ở tab Đang chờ trong lúc thợ phù hợp được mời. Nếu chưa ai trả lời, bạn có thể mời lại, chọn đúng loại dịch vụ hoặc hủy yêu cầu khi nút đó hiện ra.' },
-    { title: 'The system invites suitable workers', body: 'Once sent, the request waits under Pending while suitable workers are invited. If nobody answers you can invite again, choose the right service type or cancel when those options appear.' }),
+    { title: 'Theo dõi ghép thợ', body: 'Sau khi gửi, yêu cầu nằm ở tab Đang chờ. Khi điều phối khả dụng, hệ thống có thể mời thợ phù hợp. Bạn có thể mời lại, chọn loại dịch vụ hoặc hủy khi các nút đó hiện ra.' },
+    { title: 'Follow worker matching', body: 'Once sent, the request appears under Pending. When dispatch is available, the system may invite suitable workers. You can invite again, choose a service type or cancel when those options appear.' }),
   quotes: step('quotes', 'receipt', null,
     { title: 'Xem kỹ báo giá rồi mới quyết định', body: 'Báo giá ghi phạm vi, số tiền và thời hạn hiệu lực, và có thể có nhiều phiên bản. Chấp nhận báo giá là thỏa thuận về phạm vi và giá, chưa phải thanh toán và chưa tự có lịch hay thợ.', note: 'Hướng dẫn này không chấp nhận hay từ chối báo giá nào.' },
     { title: 'Read each quote before deciding', body: 'A quote states the scope, the amount and how long it stays valid, and can have several versions. Accepting a quote agrees the scope and price only. It is not a payment and does not by itself create a booking or a worker.', note: 'This guide never accepts or declines a quote for you.' },
     { kind: 'openQuotes', vi: 'Mở Báo giá', en: 'Open Quotes' }),
   deposit: step('deposit', 'wallet', 'deposit',
-    { title: 'Đặt cọc giữ lịch', body: 'Khi thợ giữ lịch cho bạn, bạn sẽ xem điều khoản đặt cọc và hoàn tiền. Đặt cọc bằng mã QR sắp ra mắt: hiện ứng dụng chưa nhận khoản thanh toán nào và không có mã nào để chuyển tiền.' },
-    { title: 'Deposit to hold the slot', body: 'When a worker holds a slot for you, you will see the deposit and refund terms. Paying the deposit by QR code is coming soon: the app does not take any payment yet and there is no code to transfer money to.' },
+    { title: 'Đặt cọc giữ lịch', body: 'Khi thợ giữ lịch cho bạn, bạn có thể xem điều khoản đặt cọc và hoàn tiền khi có. Đặt cọc bằng mã QR sắp ra mắt; hiện không có mã để chuyển tiền. Xem trạng thái thanh toán được xác minh trong yêu cầu.' },
+    { title: 'Deposit to hold the slot', body: 'When a worker holds a slot, you can review deposit and refund terms when available. Paying by QR code is coming soon; there is no code to transfer money to. Check verified payment status in your request.' },
     undefined,
     {
       vi: { title: 'Đặt cọc giữ lịch', body: 'Khi thợ giữ lịch cho bạn, bạn xem điều khoản đặt cọc và hoàn tiền rồi tự quyết định có đặt cọc hay không. Lịch chỉ được giữ chắc sau khi khoản cọc được ghi nhận.' },
@@ -208,14 +208,10 @@ const workerSteps = {
     { title: 'Đọc kỹ lời mời nhận việc', body: 'Mỗi lời mời có mô tả, khu vực, số tiền và thời hạn trả lời. Bạn tự quyết định nhận hay từ chối; việc hết hạn sẽ tự biến mất.', note: 'Hướng dẫn này không nhận hay từ chối việc nào thay bạn.' },
     { title: 'Read each job offer carefully', body: 'Each offer shows a description, the area, the amount and how long you have to answer. You decide to accept or decline; an expired offer simply disappears.', note: 'This guide never accepts or declines a job for you.' },
     { kind: 'openOffers', vi: 'Mở Việc mới', en: 'Open New jobs' }),
-  hold: step('hold', 'clock', 'deposit',
-    { title: 'Chờ khách đặt cọc', body: 'Khi nhận một việc cần đặt cọc, lịch của bạn chỉ được giữ tạm trong thời gian ngắn. Việc chưa được giao cho đến khi khách đặt cọc. Đặt cọc bằng mã QR sắp ra mắt, nên hiện chưa có khoản cọc nào được ghi nhận trong ứng dụng.' },
-    { title: 'Waiting for the customer’s deposit', body: 'When you accept a job that needs a deposit, your slot is only held briefly. The job is not yours until the customer pays the deposit. Deposit by QR is coming soon, so no deposit can be recorded in the app yet.' },
-    { kind: 'openHolding', vi: 'Mở Chờ khách cọc', en: 'Open Awaiting deposit' },
-    {
-      vi: { title: 'Chờ khách đặt cọc', body: 'Khi nhận một việc cần đặt cọc, lịch của bạn chỉ được giữ tạm trong thời gian ngắn. Việc chỉ thuộc về bạn sau khi khoản cọc của khách được ghi nhận.' },
-      en: { title: 'Waiting for the customer’s deposit', body: 'When you accept a job that needs a deposit, your slot is only held briefly. The job is only yours once the customer’s deposit is recorded.' },
-    }),
+  hold: step('hold', 'clock', null,
+    { title: 'Chờ khách đặt cọc', body: 'Khi nhận một việc cần đặt cọc, lịch chỉ được giữ tạm. Việc chỉ được giao khi hệ thống xác nhận; xem trạng thái giữ lịch tại đây. Đặt cọc bằng mã QR sắp ra mắt.' },
+    { title: 'Waiting for the customer’s deposit', body: 'When a job requires a deposit, the slot is held temporarily. The job is assigned only when the system confirms it; check the hold status here. Deposit by QR is coming soon.' },
+    { kind: 'openHolding', vi: 'Mở Chờ khách cọc', en: 'Open Awaiting deposit' }),
   progress: step('progress', 'pin', null,
     { title: 'Từ nhận việc đến làm việc', body: 'Với việc đã nhận, bạn lần lượt báo Đang đến, Đã đến nơi và Bắt đầu làm. Có thể tạm dừng khi gián đoạn hoặc lo ngại an toàn, báo chậm, và đề xuất đổi phạm vi hay giá để khách duyệt.' },
     { title: 'From accepted to working', body: 'For an accepted job you mark On the way, Arrived and Started in turn. You can pause for an interruption or a safety concern, report a delay, and propose a scope or price change for the customer to approve.' },
@@ -223,14 +219,10 @@ const workerSteps = {
   submit: step('submit', 'check', null,
     { title: 'Nộp kết quả', body: 'Khi xong, bạn nộp mô tả kết quả để khách nghiệm thu. Khách có thể nghiệm thu, yêu cầu chỉnh sửa hoặc khiếu nại. Nghiệm thu chưa phải là thanh toán.' },
     { title: 'Submit your result', body: 'When finished you submit a description of the result for the customer to review. They can accept it, ask for a correction or dispute it. Acceptance is not a payment.' }),
-  earnings: step('earnings', 'wallet', 'paymentConfirmation',
-    { title: 'Thu nhập', body: 'Màn hình này ghi nhận các việc khách đã nghiệm thu. Việc được nghiệm thu chưa tạo ra số dư: số dư chỉ có khi thanh toán được xác nhận, và phần xác nhận thanh toán hiện chưa kết nối.' },
-    { title: 'Earnings', body: 'This screen records the jobs customers accepted. An accepted job does not create a balance: a balance only exists once a payment is confirmed, and payment confirmation is not connected yet.' },
-    { kind: 'openEarnings', vi: 'Mở Thu nhập', en: 'Open Earnings' },
-    {
-      vi: { title: 'Thu nhập', body: 'Màn hình này ghi nhận các việc khách đã nghiệm thu và các khoản thanh toán đã được xác nhận. Số dư chỉ gồm khoản đã được xác nhận.' },
-      en: { title: 'Earnings', body: 'This screen records the jobs customers accepted and the payments that were confirmed. Your balance only includes confirmed payments.' },
-    }),
+  earnings: step('earnings', 'wallet', null,
+    { title: 'Thu nhập', body: 'Màn hình này ghi nhận việc khách đã nghiệm thu. Nghiệm thu chưa xác nhận thanh toán; xem trạng thái từng việc trong mục Rút tiền.' },
+    { title: 'Earnings', body: 'This screen records jobs customers accepted. Acceptance does not confirm payment; check each job’s status under Payout.' },
+    { kind: 'openEarnings', vi: 'Mở Thu nhập', en: 'Open Earnings' }),
   payout: step('payout', 'send', 'payout',
     { title: 'Rút tiền', body: 'Bạn có thể lưu tài khoản ngân hàng chính chủ kèm mã QR để đối chiếu. Rút tiền chỉ mở khi quy trình chi trả được NestScout phê duyệt và có số dư.' },
     { title: 'Payout', body: 'You can save your own bank account with a QR code for verification. Withdrawals only open once NestScout approves the payout process and you have a balance.' },

@@ -1,6 +1,5 @@
-export { HorizonRoute } from './horizon-entry';
+export { HorizonRoute, RequestsRoute, SectionRoute } from './horizon-scoped-routes';
 export { DeveloperPilotPanel, developerPilotEnabled } from './developer-pilot-panel';
-export { RequestsRoute, SectionRoute } from './horizon-sections';
 export { ServiceIntakeRoute } from './service-intake-route';
 export { kaelPhaseEntries, kaelPhaseIssueNotes } from './kael-phase';
 export type { KaelPhase, KaelPhaseIssue } from './kael-phase';

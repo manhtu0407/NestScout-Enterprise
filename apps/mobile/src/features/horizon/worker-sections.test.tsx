@@ -101,15 +101,15 @@ test('the earnings entries open from the worker projection and never show sample
   await render(<WorkerSection id="worker-earnings" onBack={() => undefined} />);
   expect(screen.getByText('Đã nghiệm thu hôm nay')).toBeTruthy();
   expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
-  expect(screen.getByText(/chưa xác nhận thanh toán$/)).toBeTruthy();
+  expect(screen.getByText(/xem trạng thái thanh toán trong quyết toán$/)).toBeTruthy();
 });
 
-test('the payout entry opens closed with a zero balance even when work was accepted', async () => {
+test('the payout entry shows an unknown balance even when work was accepted', async () => {
   const today = new Date().toISOString().slice(0, 10);
   const earnings = [{ job_id: 'j1', title: 'Sửa vòi', amount_minor: 450000, currency: 'VND', accepted_at: new Date().toISOString(), completed_on: today }];
   jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, earnings } }));
   await render(<WorkerSection id="worker-payout" onBack={() => undefined} />);
-  expect(screen.getByLabelText('Số dư có thể rút 0 ₫')).toBeTruthy();
+  expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
   expect(screen.getByLabelText('Rút về ngân hàng, chưa mở').props.accessibilityState).toMatchObject({ disabled: true });
 });
 
@@ -122,4 +122,57 @@ test('worker notifications open from the worker data and jump to the matching ta
   await fireEvent.press(screen.getByText('Có việc mới'));
   expect(markRead).toHaveBeenCalledWith(['n1']);
   expect(onNavigate).toHaveBeenCalledWith('worker-offers');
+});
+
+test('a missing jobs source shows retry while payout remains available', async () => {
+  const refresh = jest.fn();
+  const data: WorkerData = { ...empty, unavailable: ['snapshot'] };
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data, refresh }));
+  const view = await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
+  expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Tải lại' }));
+  expect(refresh).toHaveBeenCalled();
+  await view.rerender(<WorkerSection id="worker-payout" onBack={() => undefined} />);
+  expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
+});
+
+test('missing earnings does not hide payout or show fabricated totals', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['earnings'] } }));
+  const view = await render(<WorkerSection id="worker-earnings" onBack={() => undefined} />);
+  expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+  expect(screen.queryByText('Đã nghiệm thu hôm nay')).toBeNull();
+  await view.rerender(<WorkerSection id="worker-payout" onBack={() => undefined} />);
+  expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
+});
+
+test('missing profile shows retry instead of an empty profile creation form', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['profile'] } }));
+  await render(<WorkerSection id="worker-profile" onBack={() => undefined} />);
+  expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+  expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull();
+});
+
+test('missing notifications shows a retry state instead of an empty inbox', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['notifications'] } }));
+  await render(<WorkerSection id="worker-notifications" onBack={() => undefined} />);
+  expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Tải lại' })).toBeTruthy();
+});
+
+
+test('a pending profile does not block worker jobs and does not appear as a missing profile', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, pending: ['profile'] } }));
+  const view = await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
+  expect(screen.queryByText('Đang tải')).toBeNull();
+  await view.rerender(<WorkerSection id="worker-profile" onBack={() => undefined} />);
+  expect(screen.getByText('Đang tải')).toBeTruthy();
+  expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull();
+});
+
+test('a pending payout account does not hide settlement information or imply no account', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, pending: ['payout'] } }));
+  await render(<WorkerSection id="worker-payout" onBack={() => undefined} />);
+  expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
+  expect(screen.getAllByText('Đang tải tài khoản nhận tiền').length).toBeGreaterThan(0);
+  expect(screen.queryByText('Chưa liên kết')).toBeNull();
 });

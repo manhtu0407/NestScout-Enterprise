@@ -5,6 +5,8 @@ import { WorkflowError, recordConsent, setPreferredVisit, submitSupportRequest, 
 import type { CustomerData, CustomerDataController } from './use-customer-data';
 import { CustomerSection } from './customer-sections';
 import { useCustomerData } from './use-customer-data';
+import { QuotesScreen } from './quotes-screen';
+import { sampleQuotes } from './content';
 
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => ({ identity: 'verified', userId: 'user-1', phase: 'client' }) }));
 jest.mock('./use-customer-data', () => ({ useCustomerData: jest.fn() }));
@@ -55,6 +57,24 @@ test('requests come from the loaded records', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request] } }));
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
+});
+
+test('a verified request remains visible while its details are pending', async () => {
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], requestDetailsPending: true } }));
+  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
+  expect(screen.getByText('Đang tải trạng thái yêu cầu')).toBeTruthy();
+  expect(screen.queryByText('Không có yêu cầu nào')).toBeNull();
+});
+
+test('a detail failure preserves the request and offers retry without inventing a status', async () => {
+  const refresh = jest.fn();
+  jest.mocked(useCustomerData).mockReturnValue(controller({ status: 'error', refresh, data: { ...empty, requests: [request], requestDetailsUnavailable: true } }));
+  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
+  expect(screen.getByText('Không tải được trạng thái yêu cầu')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Tải lại' }));
+  expect(refresh).toHaveBeenCalled();
 });
 
 test('an opened request shows its attached photos with their request headers', async () => {
@@ -345,6 +365,44 @@ test('an expired quote keeps its classified message at the quote screen', async 
   await fireEvent.press(screen.getByLabelText('Từ chối báo giá phiên bản 1'));
   expect(await screen.findByText('Báo giá này đã hết hạn. Hãy chờ báo giá mới.')).toBeTruthy();
   expect(decideQuote).toHaveBeenCalledWith({ id: 'q1', version: 1 }, 'rejected');
+});
+
+test('a quote without a decision handler stays pending and explains why the controls are unavailable', async () => {
+  await render(<QuotesScreen items={sampleQuotes.slice(1, 2)} onBack={() => undefined} />);
+  expect(screen.getByText('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
+  expect(screen.getByLabelText(/Xác nhận chấp nhận báo giá/).props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
+  expect(screen.queryByText('Đã chấp nhận')).toBeNull();
+});
+
+test('a fixture quote remains reviewable but cannot call the acceptance RPC', async () => {
+  const decideQuote = jest.fn();
+  const pendingQuote = { ...acceptedQuote, accepted_at: null };
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [pendingQuote] }, decideQuote }));
+  await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
+  const accept = screen.getByLabelText('Xác nhận chấp nhận báo giá 250.000 ₫');
+  expect(accept.props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
+  await fireEvent(accept, 'accessibilityAction', activate);
+  expect(decideQuote).not.toHaveBeenCalled();
+});
+
+test('a definitive rejection leaves a verified-price quote reviewable and preserves the decision error', async () => {
+  const decideQuote = jest.fn().mockRejectedValue(new WorkflowError('forbidden'));
+  const quote = { ...sampleQuotes[1]!, id: 'q-prod', requestId: 'r-prod', version: 1, status: 'pending' as const, basis: 'production_catalog', productionPriceVerified: true };
+  await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={async (item, status) => { await decideQuote(item.id, status); }} />);
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
+  const accept = screen.getByLabelText(/Xác nhận chấp nhận báo giá/);
+  const activate = { nativeEvent: { actionName: 'activate' } };
+  expect(accept.props.accessibilityState).toMatchObject({ disabled: false });
+  await fireEvent(accept, 'accessibilityAction', activate);
+  expect(await screen.findByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.')).toBeTruthy();
+  expect(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1')).toBeTruthy();
+  expect(screen.queryByText('Đã chấp nhận')).toBeNull();
+  expect(decideQuote).toHaveBeenCalledTimes(1);
+  expect(decideQuote).toHaveBeenCalledWith('q-prod', 'accepted');
 });
 
 test('cancelling needs a deliberate slide and then goes through the owner command', async () => {
