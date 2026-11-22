@@ -33,6 +33,10 @@ function controller(overrides: Partial<CustomerDataController> = {}): CustomerDa
 
 const request = { id: 'r1', description: 'Sửa vòi nước', location: '', created_at: new Date().toISOString() };
 
+beforeAll(function loadNativeScrollView() {
+  void jest.requireActual<typeof import('react-native')>('react-native').ScrollView;
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockSetAiConsent.mockResolvedValue(undefined);
