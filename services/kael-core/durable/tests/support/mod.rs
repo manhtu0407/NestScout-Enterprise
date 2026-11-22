@@ -19,15 +19,23 @@ pub struct Stack {
     pub gateway: String,
     pub anon: String,
     pub service: String,
+    stack_id: String,
     _report: Arc<Report>,
 }
 
 impl Stack {
     pub fn from_env() -> Stack {
         let read = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} must be set to run the live-stack tests"));
-        let (gateway, anon, service) = (read("KAEL_TEST_GATEWAY"), read("KAEL_TEST_ANON"), read("KAEL_TEST_SERVICE"));
+        let gateway = read("KAEL_TEST_GATEWAY");
+        let anon = read("KAEL_TEST_ANON");
+        let service = read("KAEL_TEST_SERVICE");
+        let stack_id = read("KAEL_TEST_STACK_ID");
+        assert!(
+            stack_id.len() == 64 && stack_id.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "KAEL_TEST_STACK_ID must identify one verified local stack"
+        );
         let report = Report::begin(&gateway, &service);
-        Stack { gateway, anon, service, _report: report }
+        Stack { gateway, anon, service, stack_id, _report: report }
     }
 
     pub fn environment(&self, data_dir: &Path, holder: &str, bind: SocketAddr, model_port: u16, purge_grace: u32) -> Vec<(String, String)> {
@@ -771,6 +779,52 @@ impl Stack {
         assert!(reply.ok(), "fixture insert into {table} failed with HTTP {}", reply.status);
     }
 
+    fn seed_local_database(&self, sql: &str) {
+        let stack_filter = format!("label=com.supabase.stack={}", self.stack_id);
+        let inventory = Command::new("docker")
+            .args([
+                "ps",
+                "--filter",
+                stack_filter.as_str(),
+                "--filter",
+                "label=com.supabase.service=database",
+                "--format",
+                "{{.ID}}",
+            ])
+            .output()
+            .expect("inspect the verified local database container");
+        assert!(
+            inventory.status.success(),
+            "could not inspect the verified local database container"
+        );
+        let containers = String::from_utf8(inventory.stdout).expect("container ids are UTF-8");
+        let containers = containers.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>();
+        assert_eq!(
+            containers.len(),
+            1,
+            "the verified local stack must own exactly one database container"
+        );
+        let container = containers[0];
+        assert!(
+            container.len() >= 12 && container.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "database container id is malformed"
+        );
+        let mut child = Command::new("docker")
+            .args(["exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-At"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("start local fixture SQL");
+        child.stdin.take().expect("fixture SQL stdin").write_all(sql.as_bytes()).expect("write local fixture SQL");
+        let output = child.wait_with_output().expect("finish local fixture SQL");
+        assert!(
+            output.status.success(),
+            "local database fixture failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
     pub fn service_rows(&self, path: &str) -> Vec<Value> {
         let reply = self.backend().user(&self.service, "GET", path, None, Duration::from_secs(10), None).expect("fixture read transport");
         assert!(reply.ok(), "fixture read {path} failed with HTTP {}", reply.status);
@@ -780,10 +834,32 @@ impl Stack {
     pub fn seed_job(&self, customer: &User, worker: &User, stage: &str, version: u32) -> SeededJob {
         let (request_id, quote_id, invitation_id, job_id) = (random_uuid(), random_uuid(), random_uuid(), random_uuid());
         let later = kael_durable::util::iso_from_ms((kael_durable::util::now_ms() + 86_400_000) as i64);
-        self.service_insert("service_requests", &json!({"id": request_id, "owner_id": customer.id, "submission_key": random_uuid(), "description": "Việc thử nghiệm đổi thỏa thuận", "location": "Quận 7"}));
-        self.service_insert("service_quotes", &json!({"id": quote_id, "request_id": request_id, "version": 1, "scope": "Phạm vi gốc", "amount_minor": 100000, "currency": "VND", "expires_at": later, "accepted_at": kael_durable::util::iso_from_ms(kael_durable::util::now_ms() as i64), "accepted_by": customer.id}));
-        self.service_insert("service_invitations", &json!({"id": invitation_id, "request_id": request_id, "quote_id": quote_id, "worker_id": worker.id, "expires_at": later, "state": "accepted"}));
-        self.service_insert("service_jobs", &json!({"id": job_id, "request_id": request_id, "quote_id": quote_id, "invitation_id": invitation_id, "worker_id": worker.id, "stage": stage, "version": version}));
+        for id in [&request_id, &quote_id, &invitation_id, &job_id, &customer.id, &worker.id] {
+            assert!(id.len() == 36 && id.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-'), "fixture identity must be a UUID");
+        }
+        assert!(
+            matches!(
+                stage,
+                "assigned" | "en_route" | "arrived" | "working" | "paused" | "submitted" | "completed"
+            ),
+            "fixture job stage must be recognized"
+        );
+        let sql = format!(
+            "begin;
+            insert into public.service_requests (id, owner_id, submission_key, description, location)
+              values ('{request_id}', '{owner_id}', '{submission_key}', 'Việc thử nghiệm đổi thỏa thuận', 'Quận 7');
+            insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by, basis)
+              values ('{quote_id}', '{request_id}', 1, 'Phạm vi gốc', 100000, 'VND', '{later}', clock_timestamp(), '{owner_id}', 'local_fixture');
+            insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at, state)
+              values ('{invitation_id}', '{request_id}', '{quote_id}', '{worker_id}', '{later}', 'accepted');
+            insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage, version)
+              values ('{job_id}', '{request_id}', '{quote_id}', '{invitation_id}', '{worker_id}', '{stage}', {version});
+            commit;",
+            owner_id = customer.id,
+            worker_id = worker.id,
+            submission_key = random_uuid(),
+        );
+        self.seed_local_database(&sql);
         SeededJob { request_id, job_id }
     }
 
