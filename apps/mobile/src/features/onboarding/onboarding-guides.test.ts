@@ -109,7 +109,7 @@ describe('upcoming versus active functionality', () => {
 
   test('every gated step carries its own wording for when the capability is on', () => {
     const gated = everyGuide.flatMap(guide => guide.steps.filter(step => step.capability !== undefined));
-    expect(gated.length).toBeGreaterThanOrEqual(2);
+    expect([...new Set(gated.map(step => `${step.capability}:${step.id}`))].sort()).toEqual(['deposit:deposit', 'payout:payout']);
     for (const step of gated) {
       expect(step.readyCopy).toBeDefined();
       for (const language of languages) {

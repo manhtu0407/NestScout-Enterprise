@@ -5,6 +5,7 @@ import { sampleQuotes } from './content';
 import { KaelApprovalCard } from './kael-run-panels';
 import { OperatorFinanceDeskScreen } from './operator-finance-desk';
 import { QuotesScreen } from './quotes-screen';
+import { RequestsScreen } from './requests-screen';
 import { SlideToConfirm } from './slide-to-confirm';
 import { sampleWorkerJobs } from './worker-jobs';
 import { WorkerJobsScreen } from './worker-jobs-screen';
@@ -47,22 +48,39 @@ test('a real Kael approval card locks the route until it is replaced by reconcil
   expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
 });
 
-test('customer quote review restores route gestures when the confirmation panel closes', async () => {
+test('fixture quote review remains visible but never locks the route for acceptance', async () => {
   await render(<ConfirmationGestureScope><QuotesScreen items={sampleQuotes.slice(1, 2)} onBack={jest.fn()} onDecide={jest.fn()} /></ConfirmationGestureScope>);
   expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
-  await fireEvent.press(screen.getByLabelText('Xem và chấp nhận báo giá phiên bản 2'));
-  expect(mockSetOptions).toHaveBeenLastCalledWith(options(false));
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
+  expect(screen.getByLabelText(/Xác nhận chấp nhận báo giá/).props.accessibilityState).toMatchObject({ disabled: true });
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
   await fireEvent.press(screen.getByLabelText('Quay lại, chưa chấp nhận'));
   expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
 });
 
-test('a worker invitation locks its route until the invitation disappears', async () => {
+test('a fixture Worker invitation stays visible and blocked without locking its route', async () => {
   const perform = jest.fn();
   const view = await render(<ConfirmationGestureScope><WorkerJobsScreen initialStage="offer" jobs={sampleWorkerJobs.slice(0, 1)} perform={perform} onBack={jest.fn()} /></ConfirmationGestureScope>);
-  expect(screen.getByLabelText('Nhận việc Sửa vòi nước bồn rửa')).toBeTruthy();
-  expect(mockSetOptions).toHaveBeenLastCalledWith(options(false));
+  expect(screen.getByLabelText('Nhận việc Sửa vòi nước bồn rửa').props.accessibilityState).toMatchObject({ disabled: true });
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
   await view.rerender(<ConfirmationGestureScope><WorkerJobsScreen initialStage="offer" jobs={[]} perform={perform} onBack={jest.fn()} /></ConfirmationGestureScope>);
   expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
+});
+
+test('an active Customer cancellation confirmation locks the route then restores swipe-back on close', async () => {
+  const request = {
+    id: 'request-1', title: 'Outlet repair', icon: 'bolt' as const, meta: 'Sent today', status: 'Waiting for a worker', stage: 'waiting' as const,
+    step: 3, nextAction: 'No worker has accepted yet.', description: 'Repair a burned outlet', createdLabel: 'Today',
+    dispatch: { canRetry: false, canCancel: true },
+  };
+  const view = await render(<ConfirmationGestureScope><RequestsScreen requests={[request]} onBack={jest.fn()} onRetryDispatch={jest.fn()} onCancelRequest={jest.fn()} /></ConfirmationGestureScope>);
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
+  await fireEvent.press(screen.getByLabelText('Hủy yêu cầu Outlet repair'));
+  expect(screen.getByLabelText('Xác nhận hủy yêu cầu Outlet repair')).toBeTruthy();
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(false));
+  await fireEvent.press(screen.getByLabelText('Giữ yêu cầu, không hủy'));
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
+  await view.unmount();
 });
 
 test('an operator payout confirmation locks its route only while actionable', async () => {

@@ -46,7 +46,7 @@ test('working jobs are active unless the customer asked for a correction', () =>
 });
 
 test('a pending scope proposal blocks another proposal', () => {
-  const changes = [{ id: 'c', job_id: 'a', sequence: 1, old_scope: 'x', old_amount_minor: 1, new_scope: 'y', new_amount_minor: 2, currency: 'VND' as const, rationale: 'z', decision: 'pending' as const }];
+  const changes = [{ id: 'c', job_id: 'a', sequence: 1, old_scope: 'x', old_amount_minor: 1, new_scope: 'y', new_amount_minor: 2, currency: 'VND' as const, rationale: 'z', basis: 'local_fixture' as const, decision: 'pending' as const }];
   const [view] = toWorkerJobs({ ...empty, jobs: [job('a', 'working')], changes }, [], now);
   expect(view?.canPropose).toBe(false);
 });

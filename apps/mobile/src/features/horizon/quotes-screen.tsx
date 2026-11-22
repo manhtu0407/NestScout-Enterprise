@@ -48,6 +48,10 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
       setFailure({ id, message: 'Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.' });
       return;
     }
+    if (status === 'accepted' && (quote.productionPriceVerified !== true || isFixtureBasis(quote.basis))) {
+      setFailure({ id, message: acceptanceUnavailableMessage(quote.basis) });
+      return;
+    }
     setBusyId(id);
     setFailure(null);
     try {
@@ -106,6 +110,7 @@ type CardProps = {
 function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCancelReview, onDecide, onAskKael }: CardProps) {
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
+  const canAccept = canDecide && quote.productionPriceVerified === true && !recognised;
   const amount = formatMoney(quote.amountMinor, quote.currency);
   return (
     <View style={styles.card}>
@@ -115,9 +120,7 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
           <Text style={styles.versionText}>Phiên bản {quote.version}</Text>
         </View>
       </View>
-      <Text style={styles.notice}>
-        {recognised ? 'Báo giá thử nghiệm — không phải giá hay cam kết thật.' : 'Báo giá có nguồn không xác định nên không thể chấp nhận tại đây.'}
-      </Text>
+      <Text style={styles.notice}>{recognised ? 'Báo giá thử nghiệm — không phải giá hay cam kết thật.' : 'Báo giá chưa có xác minh nguồn giá production.'}</Text>
       <View>
         <Text style={styles.label}>Giá báo</Text>
         <Text accessibilityLabel={`Giá báo ${amount}`} style={styles.amount}>{amount}</Text>
@@ -153,8 +156,8 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
           <PressScale accessibilityRole="button" accessibilityLabel={`Từ chối báo giá phiên bản ${quote.version}`} accessibilityState={{ disabled: busy || !canDecide }} disabled={busy || !canDecide} onPress={() => onDecide(quote.id, 'rejected')} style={supportStyles.secondary} wrapperStyle={styles.action}>
             <Text style={supportStyles.secondaryLabel}>Từ chối</Text>
           </PressScale>
-          <PressScale accessibilityRole="button" accessibilityLabel={`Xem và chấp nhận báo giá phiên bản ${quote.version}`} accessibilityState={{ disabled: !recognised || busy || !canDecide }} disabled={!recognised || busy || !canDecide} onPress={onReview} style={[supportStyles.primary, (!recognised || !canDecide) && styles.disabled]} wrapperStyle={styles.action}>
-            <Text style={supportStyles.primaryLabel}>Xem và chấp nhận</Text>
+          <PressScale accessibilityRole="button" accessibilityLabel={`Xem chi tiết báo giá phiên bản ${quote.version}`} onPress={onReview} style={supportStyles.primary} wrapperStyle={styles.action}>
+            <Text style={supportStyles.primaryLabel}>Xem chi tiết</Text>
           </PressScale>
         </View>
       ) : null}
@@ -164,7 +167,8 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
           <Text style={styles.consentLine}>• Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
           <Text style={styles.consentLine}>• Chấp nhận chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.</Text>
           <Text style={styles.consentLine}>• Chưa có thợ được giao. Việc ghép thợ phụ thuộc vào trạng thái điều phối của yêu cầu.</Text>
-          <SlideToConfirm label="Trượt để chấp nhận" accessibilityLabel={`Xác nhận chấp nhận báo giá ${amount}`} disabled={busy} onConfirm={() => onDecide(quote.id, 'accepted')} />
+          <Text style={styles.changeNote}>{acceptanceUnavailableMessage(quote.basis)}</Text>
+          <SlideToConfirm label="Trượt để chấp nhận" accessibilityLabel={`Xác nhận chấp nhận báo giá ${amount}`} disabled={busy || !canAccept} onConfirm={() => onDecide(quote.id, 'accepted')} />
           <PressScale accessibilityRole="button" accessibilityLabel="Quay lại, chưa chấp nhận" accessibilityState={{ disabled: busy }} disabled={busy} onPress={onCancelReview} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>Quay lại</Text>
           </PressScale>
@@ -172,6 +176,12 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
       ) : null}
     </View>
   );
+}
+
+function acceptanceUnavailableMessage(basis: string): string {
+  return isFixtureBasis(basis)
+    ? 'Chưa thể chấp nhận báo giá thử nghiệm. Cần nguồn giá production đã xác minh.'
+    : 'Chưa thể chấp nhận báo giá vì backend chưa xác minh nguồn giá production.';
 }
 
 const styles = StyleSheet.create({

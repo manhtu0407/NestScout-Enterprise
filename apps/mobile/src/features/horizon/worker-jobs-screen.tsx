@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Icon, type IconName } from '@/features/shared';
+import { Icon, isFixtureBasis, type IconName } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -24,6 +24,7 @@ const metrics = horizonLayout.workerJobs;
 const colors = horizonColors.workerJobs;
 const card = horizonLayout.requestsScreen;
 const cardColors = horizonColors.requestsScreen;
+const scopePricingUnavailable = 'Chưa thể gửi: backend hiện chỉ ghi nhận thay đổi phạm vi với giá thử nghiệm. Cần nguồn giá production đã xác minh và hợp đồng backend tương ứng; chưa có thay đổi nào được ghi.';
 
 type Props = {
   initialStage: WorkerJobStage;
@@ -42,6 +43,7 @@ type FormState = { jobId: string; kind: FormKind; key: string };
 type Actions = {
   busy: boolean;
   refusals: number;
+  sample: boolean;
   onAccept: () => void;
   onDecline: () => void;
   onReleaseHold: () => void;
@@ -116,6 +118,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, onBa
   const actionsFor = (job: WorkerJob): Actions => ({
     busy: busyId !== null,
     refusals,
+    sample,
     onAccept: () => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       void run(job.id, { type: 'accept' });
@@ -218,6 +221,7 @@ function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormPro
     const rationale = reason.trim();
     const value = Number(amount);
     if (!scope || !rationale || !/^\d+$/.test(amount) || !Number.isSafeInteger(value)) return onInvalid('Nhập phạm vi mới, số tiền (chỉ chữ số) và lý do thay đổi.');
+    if (form.kind === 'propose') return onInvalid(scopePricingUnavailable);
     return onRun({ type: 'propose', scope, amount: value, rationale, key: form.key });
   };
   if (form.kind === 'release') {
@@ -248,7 +252,7 @@ function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormPro
   }
   const title = form.kind === 'submit' ? 'Mô tả công việc đã làm' : form.kind === 'propose' ? 'Đề xuất đổi phạm vi hoặc giá' : reportKind === 'delay' ? 'Báo chậm' : 'Khách không trả lời';
   const hint = form.kind === 'propose'
-    ? 'Khách phải đồng ý thì phạm vi và giá mới mới có hiệu lực.'
+    ? scopePricingUnavailable
     : form.kind === 'report' ? 'Ghi nhận này chưa được xác minh độc lập và không hứa giờ đến cụ thể.' : null;
   return (
     <View style={styles.form}>
@@ -260,7 +264,7 @@ function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormPro
       {error ? <Text accessibilityRole="alert" style={styles.problemText}>{error}</Text> : null}
       <View style={styles.actions}>
         <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel={`Hủy ${title}`} onPress={onCancel} />
-        <ActionButton disabled={busy} label={busy ? 'Đang gửi…' : 'Gửi'} accessibilityLabel={`Gửi: ${title}`} onPress={send} />
+        <ActionButton disabled={busy} label={busy ? 'Đang gửi…' : form.kind === 'propose' ? 'Kiểm tra điều kiện' : 'Gửi'} accessibilityLabel={`${form.kind === 'propose' ? 'Kiểm tra điều kiện gửi' : 'Gửi'}: ${title}`} onPress={send} />
       </View>
     </View>
   );
@@ -298,7 +302,9 @@ function tagOf(job: WorkerJob): Tag | null {
 
 function noteOf(job: WorkerJob): string | null {
   switch (job.stage) {
-    case 'offer': return 'Khách đã chấp nhận giá này trước khi mời bạn. Việc chỉ được giao chính thức sau khi hệ thống xác nhận.';
+    case 'offer': return isFixtureBasis(job.priceBasis ?? '')
+      ? 'Lời mời dùng giá thử nghiệm, chưa có nguồn giá production được xác minh. Chỉ có thể nhận việc sau khi backend xác nhận giá production.'
+      : 'Nguồn giá của lời mời chưa được backend xác minh cho production. Chỉ có thể nhận việc sau khi điều kiện này được đáp ứng.';
     case 'holding': return 'Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.';
     case 'active': return job.pause === 'safety' ? 'Việc đã tạm dừng vì lo ngại an toàn. Chỉ nhân viên hỗ trợ mới có thể gỡ dừng hoặc chấm dứt việc này.' : job.pause === 'cleared' ? 'Nhân viên hỗ trợ đã xác nhận có thể làm tiếp. Bạn vẫn cần xin làm tiếp và khách phải đồng ý.' : job.pause ? 'Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.' : null;
     case 'review': return job.correctionNote ? null : 'Kết quả đã nộp. Khách sẽ nghiệm thu hoặc yêu cầu chỉnh sửa. Nếu có tranh chấp, hồ sơ được chuyển cho người vận hành xem xét.';
@@ -316,7 +322,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
     case 'offer':
       return (
         <View style={styles.offerActions}>
-          <SlideToConfirm key={actions.refusals} label="Trượt để đồng ý nhận" accessibilityLabel={`Nhận việc ${title}` } disabled={busy} onConfirm={actions.onAccept} />
+          <SlideToConfirm key={actions.refusals} label="Trượt để đồng ý nhận" accessibilityLabel={`Nhận việc ${title}` } disabled={busy || actions.sample || job.productionPriceVerified !== true || isFixtureBasis(job.priceBasis ?? '')} onConfirm={actions.onAccept} />
           <ActionButton secondary disabled={busy} label="Từ chối" accessibilityLabel={`Từ chối ${title}`} onPress={actions.onDecline} />
         </View>
       );
@@ -404,8 +410,8 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
       {stage === 'offer' ? <Text numberOfLines={3} style={styles.description}>{job.description}</Text> : null}
       {job.preferredVisitLabel ? <Text style={styles.description}>{`Khách mong muốn: ${job.preferredVisitLabel} · chưa phải lịch hẹn đã xác nhận`}</Text> : null}
       <View style={styles.amountBlock}>
-        <Text style={styles.amountLabel}>Giá khách đã chấp nhận</Text>
-        <Text accessibilityLabel={`Giá khách đã chấp nhận ${amount}`} style={styles.amount}>{amount}</Text>
+        <Text style={styles.amountLabel}>{stage === 'offer' && isFixtureBasis(job.priceBasis ?? '') ? 'Giá thử nghiệm' : 'Giá khách đã chấp nhận'}</Text>
+        <Text accessibilityLabel={`${stage === 'offer' && isFixtureBasis(job.priceBasis ?? '') ? 'Giá thử nghiệm' : 'Giá khách đã chấp nhận'} ${amount}`} style={styles.amount}>{amount}</Text>
       </View>
       {stage === 'assigned' || stage === 'active' ? (
         <View style={styles.facts}>

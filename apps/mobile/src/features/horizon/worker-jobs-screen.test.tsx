@@ -43,21 +43,20 @@ test('a stage without jobs says so instead of showing an empty list', async () =
   expect(screen.getByText('Chưa có lời mời nhận việc')).toBeTruthy();
 });
 
-test('an invitation shows the price the customer already accepted and offers no way to quote', async () => {
+test('a fixture invitation labels its price and offers no way to quote', async () => {
   await render(<SampleWorkerJobsScreen initialStage="offer" onBack={jest.fn()} />);
-  expect(screen.getAllByText('Giá khách đã chấp nhận')).toHaveLength(5);
+  expect(screen.getAllByText('Giá thử nghiệm')).toHaveLength(5);
   expect(screen.queryByLabelText(/báo giá/i)).toBeNull();
   expect(screen.queryByPlaceholderText(/giá/i)).toBeNull();
 });
 
-test('accepting an invitation moves it to the assigned stage at its first step', async () => {
+test('sample invitation acceptance stays disabled and cannot fabricate an assignment', async () => {
   await render(<SampleWorkerJobsScreen initialStage="offer" onBack={jest.fn()} />);
-  await fireEvent(screen.getByLabelText(`Nhận việc ${offerJob}`), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
-  await waitFor(() => expect(screen.getByText('Đã nhận việc. Xem trong mục Đã nhận.')).toBeTruthy());
-  expect(screen.getByLabelText('Việc mới, 4')).toBeTruthy();
-  expect(screen.getByLabelText('Đã nhận, 3')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Đã nhận, 3'));
-  expect(screen.getByLabelText(`Đang đến, ${offerJob}`)).toBeTruthy();
+  const accept = screen.getByLabelText(`Nhận việc ${offerJob}`);
+  expect(accept.props.accessibilityState).toMatchObject({ disabled: true });
+  await fireEvent(accept, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+  expect(screen.queryByText('Đã nhận việc. Xem trong mục Đã nhận.')).toBeNull();
+  expect(screen.getByLabelText('Đã nhận, 2')).toBeTruthy();
 });
 
 test('declining an invitation removes it from the list', async () => {
@@ -138,21 +137,23 @@ test('a correction request shows the customer note and can be resubmitted', asyn
   expect(screen.queryByLabelText(`Nộp lại ${correctionJob}`)).toBeNull();
 });
 
-test('a scope proposal needs every field and tells the customer to decide', async () => {
+test('a scope proposal validates every field and stays visible while production pricing is unavailable', async () => {
   const perform = jest.fn<ReturnType<WorkerPerform>, Parameters<WorkerPerform>>().mockResolvedValue('Đã gửi đề xuất đổi phạm vi. Chờ khách quyết định.');
   const active = sampleWorkerJobs.filter(job => job.id === 'job-a1');
   await render(<WorkerJobsScreen initialStage="active" jobs={active} perform={perform} onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Đề xuất đổi phạm vi ${activeJob}`));
+  expect(screen.getByText(/backend hiện chỉ ghi nhận thay đổi phạm vi với giá thử nghiệm/)).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText('Phạm vi mới'), 'Thay cả ổ khoá và tay nắm');
   await fireEvent.changeText(screen.getByLabelText('Tổng tiền mới (VND)'), '12abc');
   await fireEvent.changeText(screen.getByLabelText('Lý do thay đổi'), 'Tay nắm cũng hỏng');
-  await fireEvent.press(screen.getByLabelText('Gửi: Đề xuất đổi phạm vi hoặc giá'));
+  await fireEvent.press(screen.getByLabelText('Kiểm tra điều kiện gửi: Đề xuất đổi phạm vi hoặc giá'));
+  expect(screen.getByText('Nhập phạm vi mới, số tiền (chỉ chữ số) và lý do thay đổi.')).toBeTruthy();
   expect(perform).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByLabelText('Tổng tiền mới (VND)'), '850000');
-  await fireEvent.press(screen.getByLabelText('Gửi: Đề xuất đổi phạm vi hoặc giá'));
-  await waitFor(() => expect(perform).toHaveBeenCalledTimes(1));
-  expect(perform.mock.calls[0]?.[1]).toMatchObject({ type: 'propose', scope: 'Thay cả ổ khoá và tay nắm', amount: 850000, rationale: 'Tay nắm cũng hỏng' });
-  await waitFor(() => expect(screen.getByText('Đã gửi đề xuất đổi phạm vi. Chờ khách quyết định.')).toBeTruthy());
+  await fireEvent.press(screen.getByLabelText('Kiểm tra điều kiện gửi: Đề xuất đổi phạm vi hoặc giá'));
+  expect(screen.getAllByText(/Chưa thể gửi: backend hiện chỉ ghi nhận thay đổi phạm vi với giá thử nghiệm/)).not.toHaveLength(0);
+  expect(screen.getByLabelText('Phạm vi mới').props.value).toBe('Thay cả ổ khoá và tay nắm');
+  expect(perform).not.toHaveBeenCalled();
 });
 
 test('a failed submission keeps the form open and retries with the same key', async () => {
@@ -226,14 +227,28 @@ test('a job that has reached the customer cannot be released', async () => {
   expect(screen.queryByLabelText(`Rút khỏi việc ${activeJob}`)).toBeNull();
 });
 
-test('a refused acceptance resets the slider so the worker can try again', async () => {
+test('fixture-priced Worker offers cannot invoke assignment even when a handler is present', async () => {
+  const perform = jest.fn<ReturnType<WorkerPerform>, Parameters<WorkerPerform>>().mockResolvedValue('Assigned');
+  const offers = sampleWorkerJobs.filter(job => job.id === 'job-o1').map(job => ({ ...job, priceBasis: 'local_fixture', productionPriceVerified: false }));
+  await render(<WorkerJobsScreen initialStage="offer" jobs={offers} perform={perform} onBack={jest.fn()} />);
+  const activate = { nativeEvent: { actionName: 'activate' } };
+  const accept = screen.getByLabelText(`Nhận việc ${offerJob}`);
+  expect(accept.props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.getByText('Giá thử nghiệm')).toBeTruthy();
+  expect(screen.getByText(/Lời mời dùng giá thử nghiệm/)).toBeTruthy();
+  await fireEvent(accept, 'accessibilityAction', activate);
+  expect(perform).not.toHaveBeenCalled();
+});
+
+test('a verified-price Worker acceptance can retry after a definitive capacity refusal without duplicates', async () => {
   const perform = jest.fn<ReturnType<WorkerPerform>, Parameters<WorkerPerform>>()
     .mockRejectedValueOnce(new WorkflowError('capacity'))
     .mockResolvedValueOnce('Đã nhận việc.');
-  const offers = sampleWorkerJobs.filter(job => job.id === 'job-o1');
+  const offers = sampleWorkerJobs.filter(job => job.id === 'job-o1').map(job => ({ ...job, priceBasis: 'production_catalog', productionPriceVerified: true }));
   await render(<WorkerJobsScreen initialStage="offer" jobs={offers} perform={perform} onBack={jest.fn()} />);
+  const accept = screen.getByLabelText(`Nhận việc ${offerJob}`);
   const activate = { nativeEvent: { actionName: 'activate' } };
-  await fireEvent(screen.getByLabelText(`Nhận việc ${offerJob}`), 'accessibilityAction', activate);
+  await fireEvent(accept, 'accessibilityAction', activate);
   await waitFor(() => expect(screen.getByText(/nhận đủ số việc cho phép/)).toBeTruthy());
   await waitFor(() => expect(screen.getByLabelText(`Nhận việc ${offerJob}`).props.accessibilityState).toMatchObject({ busy: false }));
   await fireEvent(screen.getByLabelText(`Nhận việc ${offerJob}`), 'accessibilityAction', activate);

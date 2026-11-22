@@ -8,6 +8,7 @@ import { DraftRecovery } from './ui/draft-recovery';
 import { consentResume, decideScope, decideSubmission, openAftercare, type CaseOutcome, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
 import type { JobReport } from './job-reports';
 import type { ScopeChange } from './scope-changes';
+import { isFixtureBasis } from './fixture-basis';
 import { failureMessage, isDefinitiveFailure } from './workflow-error';
 import { useDraftRecovery } from './use-draft-recovery';
 import { deviceStorage } from '@/lib/device-storage';
@@ -162,8 +163,12 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
   };
 
   const decideChange = (change: ScopeChange, decision: 'approved' | 'rejected') => {
+    if (decision === 'approved' && (change.productionPriceVerified !== true || isFixtureBasis(change.basis))) {
+      setMessage(vi ? 'Chưa thể đồng ý với phạm vi này. Cần có nguồn giá production đã xác minh.' : 'This scope cannot be approved until its production pricing source is verified.');
+      return;
+    }
     void run((signal) => decideScope(userId, change.id, job.version, change.sequence, decision, signal),
-      vi ? 'Đã ghi nhận quyết định cho phạm vi thử nghiệm. Trạng thái thanh toán được hiển thị riêng.' : 'Fixture scope decision recorded. Check payment status separately.');
+      vi ? 'Đã ghi nhận quyết định cho phạm vi. Hãy tải lại để kiểm tra trạng thái mới nhất.' : 'Scope decision recorded. Refresh to verify the latest state.');
   };
 
   return (
@@ -204,11 +209,12 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
       {reports.map((report) => <BodyText key={report.id}>{vi ? `Thợ báo (${report.kind}): ${report.details}. Nội dung này chưa được xác minh độc lập.` : `Worker report (${report.kind}): ${report.details}. This report has not been independently verified.`}</BodyText>)}
       {changes.map((change) => (
         <Fragment key={change.id}>
-          <BodyText>{vi ? `Thay đổi phạm vi thử nghiệm ${change.sequence}: ${change.old_scope} (${change.old_amount_minor.toLocaleString('vi-VN')} ₫) → ${change.new_scope} (${change.new_amount_minor.toLocaleString('vi-VN')} ₫); chênh lệch ${(change.new_amount_minor - change.old_amount_minor).toLocaleString('vi-VN')} ₫. ${change.rationale}. ${decisionVi[change.decision]}.` : `Fixture scope change ${change.sequence}: ${change.old_scope} (${change.old_amount_minor} VND) → ${change.new_scope} (${change.new_amount_minor} VND); difference ${change.new_amount_minor - change.old_amount_minor} VND. ${change.rationale}. Status: ${change.decision}`}</BodyText>
+          <BodyText>{vi ? `${isFixtureBasis(change.basis) ? 'Thay đổi phạm vi thử nghiệm' : 'Thay đổi phạm vi'} ${change.sequence}: ${change.old_scope} (${change.old_amount_minor.toLocaleString('vi-VN')} ₫) → ${change.new_scope} (${change.new_amount_minor.toLocaleString('vi-VN')} ₫); chênh lệch ${(change.new_amount_minor - change.old_amount_minor).toLocaleString('vi-VN')} ₫. ${change.rationale}. ${decisionVi[change.decision]}.` : `${isFixtureBasis(change.basis) ? 'Fixture scope change' : 'Scope change'} ${change.sequence}: ${change.old_scope} (${change.old_amount_minor} VND) → ${change.new_scope} (${change.new_amount_minor} VND); difference ${change.new_amount_minor - change.old_amount_minor} VND. ${change.rationale}. Status: ${decisionVi[change.decision]}`}</BodyText>
           {change.decision === 'pending' && (job.stage === 'working' || job.stage === 'paused') ? (
             <>
-              <ActionButton label={vi ? 'Đồng ý phạm vi thử nghiệm' : 'Approve fixture scope'} disabled={busy} onPress={() => decideChange(change, 'approved')} />
-              <ActionButton secondary label={vi ? 'Từ chối phạm vi thử nghiệm' : 'Reject fixture scope'} disabled={busy} onPress={() => decideChange(change, 'rejected')} />
+              <BodyText>{vi ? 'Chưa có nguồn giá production đã xác minh. Bạn vẫn có thể xem hoặc từ chối thay đổi phạm vi; chưa thể đồng ý.' : 'No verified production pricing source is connected. You can review or reject this scope change, but approval is unavailable.'}</BodyText>
+              <ActionButton label={vi ? 'Đồng ý phạm vi' : 'Approve scope'} disabled={busy || change.productionPriceVerified !== true || isFixtureBasis(change.basis)} onPress={() => decideChange(change, 'approved')} />
+              <ActionButton secondary label={vi ? 'Từ chối phạm vi' : 'Reject scope'} disabled={busy} onPress={() => decideChange(change, 'rejected')} />
             </>
           ) : null}
         </Fragment>

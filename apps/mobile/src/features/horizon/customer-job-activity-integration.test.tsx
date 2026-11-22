@@ -19,17 +19,18 @@ beforeEach(() => {
   jest.mocked(deviceStorage.removeItem).mockResolvedValue();
 });
 
-test('a customer can review a fixture scope and decide using the current job version', async () => {
+test('a customer can review a fixture scope but cannot approve its unverified price', async () => {
   const data = activity('working');
-  data.changes.push({ id: 'scope-1', job_id: 'job-1', sequence: 3, old_scope: 'Sửa vòi', old_amount_minor: 100000, new_scope: 'Thay vòi', new_amount_minor: 150000, currency: 'VND', rationale: 'Cần thay', decision: 'pending' });
-  jest.mocked(decideScope).mockResolvedValue();
+  data.changes.push({ id: 'scope-1', job_id: 'job-1', sequence: 3, old_scope: 'Sửa vòi', old_amount_minor: 100000, new_scope: 'Thay vòi', new_amount_minor: 150000, currency: 'VND', rationale: 'Cần thay', basis: 'local_fixture', decision: 'pending' });
   const onRefresh = jest.fn();
   await render(<RequestsScreen requests={[request]} focusId={request.id} onBack={jest.fn()} activity={{ userId: 'customer-1', data, onRefresh }} />);
   expect(screen.getByText(/Thay đổi phạm vi thử nghiệm 3/)).toBeTruthy();
   expect(screen.getByText(/chênh lệch 50\.000 ₫/)).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Đồng ý phạm vi thử nghiệm' }));
-  await waitFor(() => expect(decideScope).toHaveBeenCalledWith('customer-1', 'scope-1', 7, 3, 'approved', expect.any(AbortSignal)));
-  expect(onRefresh).toHaveBeenCalled();
+  expect(screen.getByText(/Chưa có nguồn giá production đã xác minh/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Đồng ý phạm vi' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Đồng ý phạm vi' }));
+  expect(decideScope).not.toHaveBeenCalled();
+  expect(onRefresh).not.toHaveBeenCalled();
 });
 
 test('aftercare retries an uncertain result using the same saved operation key', async () => {
