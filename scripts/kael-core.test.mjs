@@ -12,7 +12,7 @@ import { createRest, createServerRpc, createSupabaseStore, kaelServerOperations 
 import { readSse } from '../services/kael-core/src/sse.ts';
 import { checkModelTransition, taskTransitions } from '../services/kael-core/src/tasks.ts';
 import { findTool, toolRegistry, validateArguments } from '../services/kael-core/src/tools.ts';
-import { configuredProviders, createKaelHandler, probeProvider } from '../services/kael-core/src/gateway.ts';
+import { configuredProviders, createKaelHandler, parseTurnRequest, probeProvider } from '../services/kael-core/src/gateway.ts';
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing, parseZonedInstant, planScopeChangeDecision } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, createDb, harness, scriptedProvider, users } from './kael-test-harness.mjs';
@@ -20,6 +20,13 @@ import { developerPilotProviders, pilotRoute, pilotServedModels } from '../servi
 import { parsePilotAuthorization, parsePilotRenewal } from './kael-developer-pilot.mjs';
 
 const encoder = new TextEncoder();
+
+test('request admission rejects unsupported media fields instead of dropping media references', () => {
+  const request = { request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Nhìn ảnh giúp mình' } };
+  assert.ok(parseTurnRequest(JSON.stringify(request), 4000));
+  assert.equal(parseTurnRequest(JSON.stringify({ ...request, attachment_id: crypto.randomUUID() }), 4000), null);
+  assert.equal(parseTurnRequest(JSON.stringify({ ...request, action: { ...request.action, attachment_id: crypto.randomUUID() } }), 4000), null);
+});
 
 test('Anthropic receives the current saved language as policy and leaves explicit overrides in the latest request', async () => {
   const owner = users.customer.id;

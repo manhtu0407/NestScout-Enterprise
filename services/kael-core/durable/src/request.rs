@@ -21,6 +21,9 @@ pub const MAX_BODY_CHARS: usize = 16_384;
 pub fn parse_turn_request(raw: &str, max_input_chars: usize) -> Option<TurnRequest> {
     let body: Value = serde_json::from_str(raw).ok()?;
     let record = body.as_object()?;
+    if ["attachment_id", "attachments", "image", "images", "media_id"].iter().any(|key| record.contains_key(*key)) {
+        return None;
+    }
     let request_id = record.get("request_id")?.as_str().filter(|id| valid_uuid(id))?.to_ascii_lowercase();
     let conversation_id = match record.get("conversation_id")? {
         Value::Null => None,
@@ -31,6 +34,9 @@ pub fn parse_turn_request(raw: &str, max_input_chars: usize) -> Option<TurnReque
     let action = record.get("action")?.as_object()?;
     match action.get("type")?.as_str()? {
         "message" => {
+            if ["attachment_id", "attachments", "image", "images", "media_id"].iter().any(|key| action.contains_key(*key)) {
+                return None;
+            }
             let text = action.get("text")?.as_str()?.trim().to_owned();
             let length = text.encode_utf16().count();
             if length == 0 || length > max_input_chars {
@@ -39,6 +45,9 @@ pub fn parse_turn_request(raw: &str, max_input_chars: usize) -> Option<TurnReque
             Some(TurnRequest { request_id, conversation_id, mode, action: Action::Message(text) })
         }
         decision @ ("approve" | "reject" | "reconcile") => {
+            if ["attachment_id", "attachments", "image", "images", "media_id"].iter().any(|key| action.contains_key(*key)) {
+                return None;
+            }
             if conversation_id.is_none() && decision != "reconcile" {
                 return None;
             }

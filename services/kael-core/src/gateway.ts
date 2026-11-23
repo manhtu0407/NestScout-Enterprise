@@ -56,6 +56,7 @@ export function parseTurnRequest(raw: string, maxInputChars: number): TurnReques
   if (typeof body !== 'object' || body === null) return null;
   const record = body as Record<string, unknown>;
   const action = record.action as Record<string, unknown> | undefined;
+  if (['attachment_id', 'attachments', 'image', 'images', 'media_id'].some(key => Object.hasOwn(record, key))) return null;
   if (typeof record.request_id !== 'string' || !uuidPattern.test(record.request_id)) return null;
   if (record.conversation_id !== null && (typeof record.conversation_id !== 'string' || !uuidPattern.test(record.conversation_id))) return null;
   if (record.mode !== 'client' && record.mode !== 'worker') return null;
@@ -63,11 +64,13 @@ export function parseTurnRequest(raw: string, maxInputChars: number): TurnReques
   const mode: KaelMode = record.mode;
   const base = { request_id: record.request_id.toLowerCase(), conversation_id: record.conversation_id === null ? null : String(record.conversation_id).toLowerCase(), mode };
   if (action.type === 'message') {
+    if (['attachment_id', 'attachments', 'image', 'images', 'media_id'].some(key => Object.hasOwn(action, key))) return null;
     const text = typeof action.text === 'string' ? action.text.trim() : '';
     if (text.length === 0 || text.length > maxInputChars) return null;
     return { ...base, action: { type: 'message', text } };
   }
   if ((action.type === 'approve' || action.type === 'reject' || action.type === 'reconcile') && (base.conversation_id !== null || action.type === 'reconcile')
+    && !['attachment_id', 'attachments', 'image', 'images', 'media_id'].some(key => Object.hasOwn(action, key))
     && typeof action.approval_id === 'string' && uuidPattern.test(action.approval_id)
     && typeof action.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(action.fingerprint)) {
     return { ...base, action: { type: action.type, approval_id: action.approval_id.toLowerCase(), fingerprint: action.fingerprint } };

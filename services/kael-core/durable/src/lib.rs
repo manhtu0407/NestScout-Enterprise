@@ -5,6 +5,7 @@ pub mod context;
 pub mod events;
 pub mod journal;
 pub mod knowledge;
+pub mod media;
 pub mod models;
 pub mod policy;
 pub mod reconciler;
