@@ -40,6 +40,10 @@ export function hostedKaelPreviewEnabled(): boolean {
   return Platform.OS === 'web' && process.env.EXPO_PUBLIC_NESTSCOUT_TARGET === hostedPreviewTarget;
 }
 
+export function visionCanaryPreviewEnabled(): boolean {
+  return hostedKaelPreviewEnabled() && process.env.EXPO_PUBLIC_KAEL_VISION_CANARY === 'enabled';
+}
+
 export function hostedTestFlightEnabled(): boolean {
   return !__DEV__ && Platform.OS === 'ios' && process.env.EXPO_PUBLIC_NESTSCOUT_TARGET === testFlightTarget;
 }

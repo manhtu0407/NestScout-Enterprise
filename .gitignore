@@ -29,3 +29,5 @@ apps/mobile/ios/
 apps/mobile/android/
 graphify-out/
 /services/kael-core/durable/target/
+/services/kael-core/edge_vision/target/
+/supabase/functions/kael/edge_vision.wasm

@@ -62,6 +62,16 @@ select is(public.kael_durable_start_media_run('00000000-0000-4000-8000-000000000
 select is(public.kael_edge_start_media_run('00000000-0000-4000-8000-0000000000c1', '30000000-0000-4000-8000-000000000002',
   null, 'client', 'Xem giúp', (current_setting('test.durable_media')::jsonb ->> 'id')::uuid) ->> 'status', 'invalid', 'Edge admission cannot take over a durable run');
 reset role;
+update public.kael_runs set started_at = clock_timestamp() - interval '4 minutes' where id = (current_setting('test.edge')::jsonb ->> 'run_id')::uuid;
+set local role service_role;
+select is(public.kael_edge_start_media_run('00000000-0000-4000-8000-0000000000c1', '30000000-0000-4000-8000-000000000001',
+  null, 'client', '', (current_setting('test.media')::jsonb ->> 'id')::uuid) ->> 'run_status', 'interrupted', 'A stale Edge replay is interrupted without starting another provider attempt');
+select is(public.kael_finish_run('00000000-0000-4000-8000-0000000000c1', (current_setting('test.edge')::jsonb ->> 'run_id')::uuid,
+  'completed', 'late result', true, 'anthropic', 'test', 1, 1, 1, null), false, 'A late result cannot complete the interrupted run');
+reset role;
+select is((select status from public.kael_runs where id = (current_setting('test.edge')::jsonb ->> 'run_id')::uuid), 'interrupted', 'Interrupted state is persisted');
+select is((select status from public.kael_runs where owner_id = '00000000-0000-4000-8000-0000000000c1'
+  and request_id = '30000000-0000-4000-8000-000000000002'), 'running', 'A durable run remains running');
 set constraints kael_empty_message_requires_media, kael_media_preserves_empty_message immediate;
 select ok(not has_function_privilege('authenticated', 'public.kael_edge_start_media_run(uuid,uuid,uuid,text,text,uuid)', 'execute'), 'Customers cannot invoke server admission');
 select * from finish();

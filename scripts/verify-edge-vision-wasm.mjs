@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { copyFile, readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
+import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder } from '../services/kael-core/src/gateway.ts';
 
 const file = process.argv[2];
-if (!file || process.argv.length !== 3) throw new Error('Provide one compiled Edge Vision WASM module.');
+if (!file || process.argv.length < 3 || process.argv.length > 4) throw new Error('Provide one compiled Edge Vision WASM module and an optional output path.');
 const { instance } = await WebAssembly.instantiate(await readFile(file), {});
 const crc = data => {
   let value = 0xffffffff;
@@ -30,6 +31,16 @@ const metadata = Buffer.from('fixture\0private-test-metadata');
 const pixels = Buffer.from([0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 0]);
 const pngHeader = Buffer.from('89504e470d0a1a0a', 'hex');
 const image = Buffer.concat([pngHeader, chunk('IHDR', header), chunk('tEXt', metadata), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]);
+const normalize = createEdgeVisionNormalizer(async () => new Uint8Array(await readFile(file)));
+const [first, second] = await Promise.all([normalize(image, 'image/png'), normalize(image, 'image/png')]);
+assert.ok(first && second);
+assert.deepEqual(first.bytes, second.bytes);
+assert.equal(first.width, 2);
+assert.equal(first.height, 2);
+assert.equal(Buffer.from(first.bytes).includes(metadata), false);
+assert.equal(await normalize(image, 'image/jpeg'), null);
+assert.equal(await normalize(image, 'image/svg+xml'), null);
+assert.equal(await normalize(new Uint8Array(5 * 1024 * 1024 + 1), 'image/png'), null);
 const run = (bytes, type) => {
   const pointer = instance.exports.kael_image_input(bytes.length);
   assert.notEqual(pointer, 0);
@@ -45,6 +56,13 @@ assert.deepEqual(output.subarray(0, 8), pngHeader);
 assert.equal(output.includes(metadata), false);
 const body = { model: 'claude-haiku-4-5-20251001', max_tokens: 1024, stream: true, system: 'Trả lời bằng tiếng Việt.',
   messages: [{ role: 'user', content: 'Bạn nhìn thấy gì?' }] };
+const build = createEdgeVisionRequestBuilder(async () => new Uint8Array(await readFile(file)));
+const built = await build(first.bytes, JSON.stringify(body), 0, 100_000, 99_999);
+assert.ok(built);
+assert.equal(built.reservation, 255_120n);
+assert.deepEqual(Buffer.from(JSON.parse(built.body).messages[0].content[1].source.data, 'base64'), Buffer.from(first.bytes));
+assert.equal(await build(first.bytes, JSON.stringify(body), 0, 100_000, 1), null);
+assert.equal(await build(first.bytes, JSON.stringify({ ...body, model: 'unapproved-model' }), 0, 100_000, 99_999), null);
 const request = value => {
   const bytes = Buffer.from(JSON.stringify(value));
   const pointer = instance.exports.kael_request_input(bytes.length);
@@ -72,4 +90,5 @@ assert.equal(run(image.subarray(0, 20), 1), 0);
 instance.exports.kael_image_clear();
 assert.equal(instance.exports.kael_image_height(), 0);
 assert.equal(instance.exports.kael_image_input(5 * 1024 * 1024 + 1), 0);
+if (process.argv[3]) await copyFile(file, process.argv[3]);
 console.log('Edge Vision WASM normalization, provider request, rejection and cleanup passed.');

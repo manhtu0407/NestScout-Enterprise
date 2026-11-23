@@ -386,6 +386,7 @@ no hosted credentials, and these sequential commands:
 
 ```sh
 npm ci --ignore-scripts
+npm run build:kael-edge-vision
 npm run db:start
 npm run db:status
 npm run db:reset
@@ -411,6 +412,38 @@ future image changes or download failures. No cache or artifact upload is config
 Keep the account's $0 Actions budget; do not use paid larger runners, native fallback
 or hosted Supabase credentials to make checks pass. A hard cancellation/runner loss
 can prevent in-job cleanup; the hosted VM is disposable and no cloud DB is created.
+
+## Edge Vision canary recovery
+
+The `kael-vision-canary` Edge endpoint is restricted to image operations from one
+configured synthetic account and one exact Edge deployment. It fails closed before
+that configuration exists and does not route text-only requests. It needs a private media schema, a short-lived canary
+session, a separate signing key and a price snapshot verified within 24 hours.
+Each provider attempt consumes a signed reservation, including retries. Three
+fixed reservations total 999,999 microdollars; this bounds the estimate rather
+than guaranteeing the provider's final bill. The real provider must not be called
+when pricing, session, identity or reservation verification fails.
+
+An identical completed image request replays the stored response without a new
+attempt. A running replay reports busy; after three minutes an Edge-owned run is
+marked interrupted on replay and is not automatically executed again. Edge does
+not take over durable runs. This limited recovery does not provide the durable
+runtime's event journal or lease guarantees and does not authorize production
+traffic. Review uncertain provider completion and any already persisted task state
+before a new request. Canary tools cannot perform consequential effects.
+
+Before any authorized canary activation, record the exact deployment and user,
+verify the required migrations and private bucket, and confirm the budget session
+and the ability to disable the deployment-specific gate. On rollback, expire the
+canary session first to refuse new reservations, then stop its route and restore
+the prior canary deployment if one existed. An attempt already reserved may still be in flight;
+wait for it to finish and reconcile its provider usage. A running Edge isolate may
+have cached its configuration, so changing an environment setting alone is not a
+reliable immediate stop. Do not change the global durable URL or remove the shared
+media bucket, schema, conversation history or production secrets. Preserve the
+reservation records until usage has been reconciled. Changes to project-wide
+secrets, routing or production data need the owner's explicit authorization and an
+impact review.
 
 ## Hosted RLS hook ACL proposal
 

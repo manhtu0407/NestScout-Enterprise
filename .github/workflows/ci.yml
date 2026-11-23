@@ -119,6 +119,11 @@ jobs:
         run: git switch --create ci-supabase
       - name: Install locked repository tooling
         run: npm ci --ignore-scripts
+      - name: Build the Edge Vision package
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --no-self-update
+          rustup target add --toolchain 1.90.0 wasm32-unknown-unknown
+          npm run build:kael-edge-vision
       - name: Start isolated local Supabase
         id: stack
         run: npm run db:start
@@ -166,8 +171,6 @@ jobs:
         run: npm run db:types:check
       - name: Typecheck database artifact
         run: npm run typecheck:db
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install 1.90.0 --profile minimal --no-self-update
       - name: Export the isolated stack endpoints to the durable runtime tests
         run: |
           node --input-type=module <<'NODE'
@@ -220,4 +223,4 @@ jobs:
           rustup target add --toolchain 1.90.0 wasm32-unknown-unknown
           cargo +1.90.0 test --locked
           cargo +1.90.0 build --locked --release --target wasm32-unknown-unknown
-          node ../../../scripts/verify-edge-vision-wasm.mjs target/wasm32-unknown-unknown/release/kael_edge_vision.wasm
+          node ../../../scripts/verify-edge-vision-wasm.mjs target/wasm32-unknown-unknown/release/kael_edge_vision.wasm ../../../supabase/functions/kael/edge_vision.wasm

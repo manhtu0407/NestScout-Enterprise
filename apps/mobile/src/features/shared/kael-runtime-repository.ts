@@ -1,5 +1,5 @@
 import { AuthSessionError, authenticatedFunctionRequest, authenticatedImageFunctionRequest, authenticatedRequest, type FunctionFetch } from '@/lib/authenticated-rest';
-import { ConfigError } from '@/lib/config';
+import { ConfigError, visionCanaryPreviewEnabled } from '@/lib/config';
 
 import { createKaelSequence, kaelFailureCodes, parseKaelConversationSnapshot, parseKaelEvent, type KaelConversationSnapshot, type KaelEvent, type KaelFailureCode } from './kael-events';
 
@@ -27,7 +27,7 @@ export async function uploadKaelImage(userId: string, image: KaelImage, requestI
   const original = await source.blob();
   if (original.size === 0 || original.size > 5 * 1024 * 1024) throw new Error('invalid image size');
   const body = original.type === image.mimeType ? original : new Blob([original], { type: image.mimeType });
-  const response = await authenticatedImageFunctionRequest(userId, 'kael', body, requestId, conversationId, signal);
+  const response = await authenticatedImageFunctionRequest(userId, visionCanaryPreviewEnabled() ? 'kael-vision-canary' : 'kael', body, requestId, conversationId, signal);
   if (!response.ok) throw new Error(`image upload failed: ${response.status}`);
   const result: unknown = await response.json();
   if (typeof result !== 'object' || result === null || !('id' in result) || typeof result.id !== 'string'
@@ -87,7 +87,8 @@ async function attemptKaelTurn(
 ): Promise<KaelAttempt> {
   let response: Response;
   try {
-    response = await authenticatedFunctionRequest(userId, 'kael', {
+    const functionName = request.action.type === 'message' && request.action.media_id && visionCanaryPreviewEnabled() ? 'kael-vision-canary' : 'kael';
+    response = await authenticatedFunctionRequest(userId, functionName, {
       request_id: request.requestId,
       conversation_id: request.conversationId,
       mode: request.mode,

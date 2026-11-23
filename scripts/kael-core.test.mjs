@@ -15,7 +15,7 @@ import { findTool, toolRegistry, validateArguments } from '../services/kael-core
 import { configuredProviders, createKaelHandler, parseTurnRequest, probeProvider } from '../services/kael-core/src/gateway.ts';
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing, parseZonedInstant, planScopeChangeDecision } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
-import { baseEnv, createDb, harness, scriptedProvider, users } from './kael-test-harness.mjs';
+import { baseEnv, createDb, harness, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
 import { developerPilotProviders, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
 import { parsePilotAuthorization, parsePilotRenewal } from './kael-developer-pilot.mjs';
 
@@ -43,6 +43,20 @@ test('an image turn never falls back to the legacy text runtime', async () => {
   }));
   assert.equal(response.status, 503);
   assert.equal(provider.requests.length, 0);
+});
+
+test('an unarmed canary is unavailable and an armed canary refuses text-only operations', async () => {
+  let calls = 0;
+  const fetcher = async () => { calls += 1; throw new Error('Unexpected request'); };
+  const body = { request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Xin chào' } };
+  const send = handle => handle(new Request('https://edge.test/functions/v1/kael-vision-canary', { method: 'POST',
+    headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body) }));
+  const closed = createKaelHandler({ env: baseEnv, fetcher, canaryOnly: true, log: () => {} });
+  assert.equal((await send(closed)).status, 503);
+  const armed = createKaelHandler({ env: baseEnv, fetcher, canaryOnly: true, log: () => {}, edgeVision: { userId: users.customer.id,
+    normalize: async () => null, inference: { sessionId: crypto.randomUUID(), signingKey: new Uint8Array(32), checkedAt: 1, build: async () => null } } });
+  assert.equal((await send(armed)).status, 403);
+  assert.equal(calls, 0);
 });
 
 test('missing image routes fail with a sanitized diagnostic before forwarding', async () => {
@@ -91,6 +105,186 @@ test('authenticated media uploads are bounded and forwarded only to the durable 
   assert.equal(received.length, 1);
   const offline = createKaelHandler({ env: baseEnv, fetcher, log: () => {} });
   assert.equal((await offline(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers, body: bytes }))).status, 503);
+});
+
+test('the isolated Edge media path binds storage to the verified customer and handles retries safely', async () => {
+  const mediaId = crypto.randomUUID();
+  const requestId = crypto.randomUUID();
+  const conversationId = crypto.randomUUID();
+  const normalized = new Uint8Array([137, 80, 78, 71, 1]);
+  const calls = [];
+  let reservationStatus = 'reserved';
+  let storageStatus = 200;
+  let existing = normalized;
+  let authId = users.customer.id;
+  let capability = true;
+  const fetcher = async (url, init = {}) => {
+    const path = new URL(String(url)).pathname;
+    calls.push({ path, init });
+    if (path === '/auth/v1/user') return Response.json({ id: authId, is_anonymous: false });
+    if (path.endsWith('/kael_actor_capabilities')) return Response.json({ customer: capability });
+    if (path.endsWith('/kael_media_reserve')) return Response.json({ status: reservationStatus, id: mediaId, path: `${users.customer.id}/${mediaId}.png` });
+    if (path.endsWith('/kael_media_uploaded')) return Response.json(true);
+    if (path.includes('/storage/v1/object/authenticated/')) return new Response(existing);
+    if (path.includes('/storage/v1/object/kael-media/')) return new Response(null, { status: storageStatus });
+    throw new Error('Unexpected request');
+  };
+  const handle = createKaelHandler({ env: baseEnv, fetcher, log: () => {}, edgeVision: {
+    userId: users.customer.id, normalize: async () => ({ bytes: normalized.slice(), width: 2, height: 3 }),
+  } });
+  const send = () => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST',
+    headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload',
+      'x-kael-request-id': requestId, 'x-kael-conversation-id': conversationId, 'x-kael-mode': 'client', 'content-type': 'image/png' },
+    body: new Uint8Array([1, 2, 3]) }));
+  assert.deepEqual(await (await send()).json(), { id: mediaId, width: 2, height: 3 });
+  const reserve = calls.find(call => call.path.endsWith('/kael_media_reserve'));
+  assert.deepEqual(JSON.parse(reserve.init.body), { p_actor: users.customer.id, p_request_id: requestId,
+    p_conversation_id: conversationId, p_mode: 'client', p_content_hash: Buffer.from(await crypto.subtle.digest('SHA-256', normalized)).toString('hex'), p_byte_size: normalized.length });
+  assert.equal(reserve.init.headers.authorization, `Bearer ${baseEnv.SUPABASE_SERVICE_ROLE_KEY}`);
+  assert.equal(calls.find(call => call.path.includes('/storage/v1/object/kael-media/')).init.headers['x-upsert'], 'false');
+  storageStatus = 409;
+  assert.equal((await send()).status, 200);
+  existing = new Uint8Array([1]);
+  assert.equal((await send()).status, 503);
+  reservationStatus = 'consent_required';
+  assert.equal((await send()).status, 403);
+  reservationStatus = 'quota';
+  assert.equal((await send()).status, 429);
+  reservationStatus = 'invalid';
+  assert.equal((await send()).status, 400);
+  reservationStatus = 'attached';
+  const previous = calls.length;
+  assert.equal((await send()).status, 200);
+  assert.equal(calls.slice(previous).some(call => call.path.includes('/storage/')), false);
+  capability = false;
+  assert.equal((await send()).status, 401);
+  capability = true;
+  authId = users.other.id;
+  const beforeOther = calls.length;
+  assert.equal((await send()).status, 403);
+  assert.equal(calls.slice(beforeOther).some(call => call.path.includes('/storage/') || call.path.endsWith('/kael_media_reserve')), false);
+});
+
+test('Edge image normalization bounds concurrency and releases permits after rejection', async () => {
+  let release;
+  let entered = 0;
+  let ready;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const both = new Promise(resolve => { ready = resolve; });
+  const fetcher = async url => new URL(String(url)).pathname === '/auth/v1/user'
+    ? Response.json({ id: users.customer.id, is_anonymous: false }) : Response.json({ customer: true });
+  const handle = createKaelHandler({ env: baseEnv, fetcher, log: () => {}, edgeVision: { userId: users.customer.id,
+    normalize: async () => { entered += 1; if (entered === 2) ready(); await blocked; return null; } } });
+  const send = () => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST',
+    headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload',
+      'x-kael-request-id': crypto.randomUUID(), 'x-kael-mode': 'client', 'content-type': 'image/png' }, body: new Uint8Array([1]) }));
+  const first = send();
+  const second = send();
+  await both;
+  assert.equal((await send()).status, 429);
+  release();
+  assert.equal((await first).status, 400);
+  assert.equal((await second).status, 400);
+  assert.equal((await send()).status, 400);
+});
+
+test('an Edge image run reserves each provider attempt and replays the persisted response without spending again', async () => {
+  const db = createDb();
+  const mediaId = crypto.randomUUID();
+  const requestId = crypto.randomUUID();
+  const sessionId = crypto.randomUUID();
+  const image = new Uint8Array([137, 80, 78, 71, 7]);
+  const hash = Buffer.from(await crypto.subtle.digest('SHA-256', image)).toString('hex');
+  const key = new Uint8Array(32).fill(7);
+  const calls = [];
+  let attempts = 0;
+  let reserveAllowed = true;
+  let storedImage = image;
+  let blockProvider = false;
+  let providerStarted;
+  const stream = [
+    { type: 'message_start', message: { model: 'claude-haiku-4-5-20251001', usage: { input_tokens: 1 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Mình thấy một hình thử nghiệm.' } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } },
+    { type: 'message_stop' },
+  ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('');
+  const fetcher = async (url, init = {}) => {
+    const path = new URL(String(url)).pathname;
+    calls.push({ url: String(url), init });
+    if (path === '/auth/v1/user') return Response.json({ id: users.customer.id, is_anonymous: false });
+    if (path.endsWith('/kael_media_for_run')) return Response.json({ id: mediaId, path: `${users.customer.id}/${mediaId}.png`, byte_size: image.length, content_hash: hash });
+    if (path.includes('/storage/v1/object/authenticated/kael-media/')) return new Response(storedImage);
+    if (path.endsWith('/kael_vision_canary_reserve')) return Response.json(reserveAllowed);
+    if (String(url) === anthropicEndpoint) {
+      attempts += 1;
+      if (blockProvider) {
+        providerStarted();
+        return new Promise((_resolve, reject) => {
+          if (init.signal.aborted) return reject(init.signal.reason);
+          init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+        });
+      }
+      if (attempts === 1) return new Response(null, { status: 529 });
+      return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+    }
+    throw new Error('Unexpected outbound request');
+  };
+  const handle = createKaelHandler({ env: { ...baseEnv, ANTHROPIC_API_KEY: 'fixture-anthropic-key', KAEL_ANTHROPIC_MODEL: 'claude-haiku-4-5-20251001' },
+    fetcher, log: () => {}, store: (_rest, userId) => {
+      const store = memoryStore(db, userId);
+      return { ...store, startMediaRun: async (id, conversation, mode, text) => store.startRun(id, conversation, mode, text) };
+    }, edgeVision: { userId: users.customer.id, normalize: async () => null, inference: { sessionId, signingKey: key, checkedAt: 1,
+      build: async (bytes, raw, index) => {
+        assert.deepEqual(bytes, image);
+        const body = JSON.parse(raw);
+        assert.equal(body.max_tokens, 1024);
+        body.messages[index].content = [{ type: 'text', text: body.messages[index].content }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(bytes).toString('base64') } }];
+        return { body: JSON.stringify(body), reservation: 255120n };
+      } } } });
+  const turn = { request_id: requestId, conversation_id: null, mode: 'client', action: { type: 'message', text: 'Bạn nhìn thấy gì?', media_id: mediaId } };
+  const send = (body = turn) => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body) }));
+  const response = await send();
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /run_completed/);
+  const reservations = calls.filter(call => call.url.endsWith('/kael_vision_canary_reserve'));
+  const providerCalls = calls.filter(call => call.url === anthropicEndpoint);
+  assert.equal(reservations.length, 2);
+  assert.equal(providerCalls.length, 2);
+  const hmacKey = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  for (let i = 0; i < reservations.length; i++) {
+    const data = JSON.parse(reservations[i].init.body);
+    const sent = providerCalls[i].init.body;
+    assert.equal(data.p_payload_hash, Buffer.from(await crypto.subtle.digest('SHA-256', encoder.encode(sent))).toString('hex'));
+    assert.equal(await crypto.subtle.verify('HMAC', hmacKey, Buffer.from(data.p_mac, 'hex'), encoder.encode(`kael-vision-canary-v1|${sessionId}|${data.p_nonce}|${data.p_epoch}|${data.p_payload_hash}`)), true);
+    assert.ok(calls.indexOf(reservations[i]) < calls.indexOf(providerCalls[i]));
+  }
+  assert.equal(db.messages.at(-1).content, 'Mình thấy một hình thử nghiệm.');
+  assert.match(await (await send()).text(), /run_completed/);
+  assert.equal(calls.filter(call => call.url === anthropicEndpoint).length, 2);
+  reserveAllowed = false;
+  const denied = await send({ ...turn, request_id: crypto.randomUUID() });
+  assert.match(await denied.text(), /budget_exhausted/);
+  assert.equal(calls.filter(call => call.url === anthropicEndpoint).length, 2);
+  reserveAllowed = true;
+  storedImage = new Uint8Array([1, 2]);
+  const corrupt = await send({ ...turn, request_id: crypto.randomUUID() });
+  assert.match(await corrupt.text(), /run_failed/);
+  assert.equal(calls.filter(call => call.url === anthropicEndpoint).length, 2);
+  storedImage = image;
+  blockProvider = true;
+  const pending = new Promise(resolve => { providerStarted = resolve; });
+  const interruptedId = crypto.randomUUID();
+  const interrupted = await send({ ...turn, request_id: interruptedId });
+  const reader = interrupted.body.getReader();
+  await Promise.race([pending, new Promise((_resolve, reject) => setTimeout(() => reject(new Error('provider was not reached')), 3000))]);
+  await reader.cancel();
+  for (let i = 0; i < 50 && [...db.runs.values()].find(run => run.request_id === interruptedId)?.status === 'running'; i++) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal([...db.runs.values()].find(run => run.request_id === interruptedId)?.status, 'interrupted');
+  assert.equal(calls.filter(call => call.url.endsWith('/kael_vision_canary_reserve')).length, 4);
 });
 
 test('Anthropic receives the current saved language as policy and leaves explicit overrides in the latest request', async () => {
@@ -1110,6 +1304,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   await store.capabilities(signal);
   await store.loadContext(id, 'client', 4, signal);
   await store.startRun(id, null, 'client', 'Xin chào', signal);
+  await store.startMediaRun(id, null, 'client', 'Xin chào', id, signal);
   await store.finishRun({ runId: id, status: 'completed', text: 'x', complete: true, provider: null, model: null, inputTokens: 0, outputTokens: 0, steps: 1, error: null });
   await store.saveTask({ taskId: null, conversationId: id, runId: id, expectedVersion: null, title: 't', kind: 'general', status: 'running', summary: '', artifact: {}, event: 'created' });
   await store.recordTool({ runId: id, callId: 'c', taskId: null, tool: 'task_create', sideEffect: 'internal', outcome: 'succeeded', fingerprint: 'a'.repeat(64), error: null });
@@ -1118,6 +1313,9 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   await store.completeApproval(id, id, 'failed', { reason: 'x' });
   await store.concludeEffect(id, id);
   await store.rejectApproval(id, id, 'b'.repeat(64));
+  await server('kael_media_reserve', { p_actor: users.customer.id });
+  await server('kael_media_uploaded', { p_actor: users.customer.id });
+  await server('kael_media_for_run', { p_actor: users.customer.id });
   const internal = calls.filter(entry => isServerOperation(entry.path));
   assert.deepEqual(internal.map(entry => entry.path.split('/rpc/')[1]).sort(), [...kaelServerOperations].sort());
   for (const entry of internal) {
@@ -1134,6 +1332,8 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   assert.deepEqual(internal.find(entry => entry.path.endsWith('kael_consume_approval')).body.p_allowed_tools, ['service_request_submit']);
   assert.equal(internal.find(entry => entry.path.endsWith('kael_consume_approval')).body.p_intent, 'reconcile', 'the store forwards whether the user approved or only asked to reconcile');
   const bodyOf = name => internal.find(entry => entry.path.endsWith(name)).body;
+  assert.deepEqual(bodyOf('kael_edge_start_media_run'), { p_actor: users.customer.id, p_request_id: id, p_conversation_id: null,
+    p_mode: 'client', p_user_text: 'Xin chào', p_media_id: id });
   assert.deepEqual(bodyOf('kael_complete_approval'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id, p_outcome: 'failed', p_result: { reason: 'x' } });
   assert.deepEqual(bodyOf('kael_conclude_effect'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id }, 'concluding carries only the run and approval, never a caller-chosen outcome');
   assert.deepEqual(bodyOf('kael_reject_approval'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id, p_fingerprint: 'b'.repeat(64) }, 'rejecting carries the run and fingerprint like approving');

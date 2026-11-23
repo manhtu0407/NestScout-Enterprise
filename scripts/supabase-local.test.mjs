@@ -71,9 +71,11 @@ test('Kael can serve on the isolated local stack without changing phone authenti
   assert.equal(config.auth.enable_signup, false);
   assert.equal(config.auth.enable_anonymous_sign_ins, false);
   assert.equal(config.auth.sms, undefined);
-  assert.deepEqual(Object.keys(config.functions).sort(), ['kael', 'send-sms-hook']);
+  assert.deepEqual(Object.keys(config.functions).sort(), ['kael', 'kael-vision-canary', 'send-sms-hook']);
   assert.deepEqual({ ...config.functions['send-sms-hook'] }, { verify_jwt: false });
-  assert.deepEqual(Object.keys(config.functions.kael), ['env']);
+  assert.deepEqual({ ...config.functions['kael-vision-canary'] }, { entrypoint: './functions/kael/index.ts', verify_jwt: true, static_files: ['./functions/kael/edge_vision.wasm'] });
+  assert.deepEqual(Object.keys(config.functions.kael), ['static_files', 'env']);
+  assert.deepEqual(config.functions.kael.static_files, ['./functions/kael/edge_vision.wasm']);
   assert.deepEqual({ ...config.functions.kael.env }, Object.fromEntries([
     'KAEL_DEVELOPER_PILOT', 'KAEL_DEVELOPER_PILOT_ID', 'KAEL_PILOT_GENERATION', 'KAEL_PILOT_WORKER_ID',
   ].map(name => [name, `env(NESTSCOUT_LOCAL_${name})`])));
@@ -102,8 +104,9 @@ test('local Kael only forwards pilot metadata and rejects shared or redirected b
     assert.throws(() => scopedLocalPilotEnvironment({ ...config, functions: { ...config.functions, sibling: { env: binding } } }, settings), /shared or other/);
   }
   assert.throws(() => scopedLocalPilotEnvironment({ ...config, functions: { kael: { ...config.functions.kael, entrypoint: './sibling.ts' } } }, settings), /default Kael function/);
+  assert.throws(() => scopedLocalPilotEnvironment({ ...config, functions: { kael: { ...config.functions.kael, static_files: ['./functions/sibling/*'] } } }, settings), /default Kael function/);
   const extra = { ...config.functions.kael.env, PERPLEXITY_API_KEY: 'env(NESTSCOUT_LOCAL_PERPLEXITY_API_KEY)' };
-  assert.throws(() => scopedLocalPilotEnvironment({ ...config, functions: { kael: { env: extra } } }, settings), /approved pilot metadata/);
+  assert.throws(() => scopedLocalPilotEnvironment({ ...config, functions: { kael: { ...config.functions.kael, env: extra } } }, settings), /approved pilot metadata/);
   const secrets = { PERPLEXITY_API_KEY: 'env(PERPLEXITY_API_KEY)' };
   assert.throws(() => scopedLocalPilotEnvironment({ ...config, edge_runtime: { ...config.edge_runtime, secrets } }, settings), /hosted Supabase Edge/);
 });

@@ -9,6 +9,7 @@ import { knowledgeSeedSql, localKnowledgeDatabase, sqlLiteral } from './kael-kno
 import assert from 'node:assert/strict';
 import { execFileSync as execFileSyncUnbounded, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
 import { localRuntime, withLocalLock } from './supabase-local.mjs';
 import { ensureKaelEdge } from './kael-edge.mjs';
 import { after, before, test } from 'node:test';
@@ -1401,6 +1402,10 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
     try {
       await t.test('real Edge Function rejects guests and invalid JWTs and honestly persists provider unavailability', async () => {
         const user = await newUser();
+        const unarmed = await fetch(`${origin}/functions/v1/kael-vision-canary`, { method: 'POST',
+          headers: { apikey: publicKey, authorization: `Bearer ${user.token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ request_id: randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'test' } }) });
+        assert.equal(unarmed.status, 503);
         const edge = req => fetch(req);
         assert.equal((await send(edge, null)).status, 401);
         assert.equal((await send(edge, { token: 'invalid-token-aaaaaaaaaaaaaaaaaaaa' })).status, 401);
@@ -1462,6 +1467,98 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
           assert.deepEqual(otherSnapshot.messages, []);
           assert.equal(countEffects(owner), 0);
         } finally {
+          rmSync(entry, { force: true });
+          rmdirSync(directory);
+        }
+      });
+      await t.test('a real local Edge worker uploads a normalized private image for an authenticated Customer', async () => {
+        const owner = await newUser();
+        const other = await newUser();
+        const slug = `kael-media-fixture-${randomUUID().slice(0, 8)}`;
+        const directory = path.join(root, 'supabase', 'functions', slug);
+        const entry = path.join(directory, 'index.ts');
+        const wasm = readFileSync(path.join(root, 'supabase', 'functions', 'kael', 'edge_vision.wasm')).toString('base64');
+        const canarySession = randomUUID();
+        const checkedAt = Math.floor(Date.now() / 1000);
+        const frames = [
+          { type: 'message_start', message: { model: 'claude-haiku-4-5-20251001', usage: { input_tokens: 1 } } },
+          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Đây là phản hồi kiểm thử.' } },
+          { type: 'content_block_stop', index: 0 },
+          { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } },
+          { type: 'message_stop' },
+        ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('');
+        const fixture = [
+          "import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';",
+          "const url = Deno.env.get('SUPABASE_URL') ?? '';",
+          "if (new URL(url).protocol !== 'http:' || !['127.0.0.1', 'localhost', 'host.supabase.internal', 'host.docker.internal'].includes(new URL(url).hostname)) throw new Error('Local fixture only');",
+          "const env = { SUPABASE_URL: url, SUPABASE_ANON_KEY: Deno.env.get('SUPABASE_ANON_KEY'), SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), ANTHROPIC_API_KEY: 'fixture-no-provider-secret', KAEL_ANTHROPIC_MODEL: 'claude-haiku-4-5-20251001' };",
+          `const load = async () => Uint8Array.from(atob('${wasm}'), value => value.charCodeAt(0));`,
+          `const edgeVision = { userId: '${owner.id}', normalize: createEdgeVisionNormalizer(load), inference: { sessionId: '${canarySession}', signingKey: new Uint8Array(32).fill(7), checkedAt: ${checkedAt}, build: createEdgeVisionRequestBuilder(load) } };`,
+          'const fetcher = (target, init) => {',
+          "  if (new URL(target).origin === new URL(url).origin) return fetch(target, init);",
+          "  if (target !== 'https://api.anthropic.com/v1/messages' || new Headers(init.headers).get('x-api-key') !== 'fixture-no-provider-secret') throw new Error('Fixture denied outbound request');",
+          "  const body = JSON.parse(init.body); if (body.model !== 'claude-haiku-4-5-20251001' || body.max_tokens !== 1024 || !body.messages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'image' && block.source?.media_type === 'image/png'))) throw new Error('Image request missing');",
+          `  return Promise.resolve(new Response(${JSON.stringify(frames)}, { headers: { 'content-type': 'text/event-stream' } }));`,
+          '};',
+          'const handler = createKaelHandler({ env, edgeVision, fetcher });',
+          "Deno.serve(req => req.headers.get('x-fixture-path') === '1' ? Response.json({ path: new URL(req.url).pathname }) : handler(req));",
+          '',
+        ].join('\n');
+        const crc = data => { let value = 0xffffffff; for (const byte of data) { value ^= byte; for (let i = 0; i < 8; i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0); } return (value ^ 0xffffffff) >>> 0; };
+        const chunk = (type, data) => { const name = Buffer.from(type), size = Buffer.alloc(4), sum = Buffer.alloc(4); size.writeUInt32BE(data.length); sum.writeUInt32BE(crc(Buffer.concat([name, data]))); return Buffer.concat([size, name, data, sum]); };
+        const header = Buffer.alloc(13); header.writeUInt32BE(2, 0); header.writeUInt32BE(2, 4); header[8] = 8; header[9] = 2;
+        const image = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('tEXt', Buffer.from('fixture\0private-test-metadata')),
+          chunk('IDAT', deflateSync(Buffer.from([0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 0]))), chunk('IEND', Buffer.alloc(0))]);
+        const requestId = randomUUID();
+        let objectPath;
+        const upload = (user, bytes = image, mime = 'image/png') => fetch(`${origin}/functions/v1/${slug}`, { method: 'POST',
+          headers: { apikey: publicKey, authorization: `Bearer ${user.token}`, 'x-kael-operation': 'media-upload', 'x-kael-request-id': requestId,
+            'x-kael-mode': 'client', 'content-type': mime }, body: bytes, signal: AbortSignal.timeout(30000) });
+        mkdirSync(directory);
+        try {
+          query(`insert into nestscout_private.kael_vision_canary_sessions (id, signing_key, expires_at) values ('${canarySession}', decode(repeat('07', 32), 'hex'), clock_timestamp() + interval '10 minutes');`);
+          writeFileSync(entry, fixture, { flag: 'wx' });
+          const pathProbe = await fetch(`${origin}/functions/v1/${slug}`, { headers: { apikey: publicKey, authorization: `Bearer ${owner.token}`, 'x-fixture-path': '1' } });
+          assert.equal((await pathProbe.json()).path, `/${slug}`);
+          assert.equal((await upload(other)).status, 403);
+          assert.equal((await upload(owner, image, 'image/jpeg')).status, 400);
+          const uploaded = await upload(owner);
+          assert.equal(uploaded.status, 200);
+          const media = await uploaded.json();
+          assert.match(media.id, uuid);
+          assert.equal(media.width, 2);
+          assert.equal(media.height, 2);
+          objectPath = `${owner.id}/${media.id}.png`;
+          assert.equal((await upload(owner)).status, 200);
+          const stored = await fetch(`${origin}/storage/v1/object/authenticated/kael-media/${objectPath}`, { headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` } });
+          assert.equal(stored.status, 200);
+          const bytes = Buffer.from(await stored.arrayBuffer());
+          assert.equal(bytes.includes(Buffer.from('private-test-metadata')), false);
+          assert.equal(query(`select count(*) from public.kael_media where owner_id='${owner.id}' and id='${media.id}' and state='uploaded';`), '1');
+          const denied = await fetch(`${origin}/storage/v1/object/authenticated/kael-media/${objectPath}`, { headers: { apikey: publicKey, authorization: `Bearer ${other.token}` } });
+          assert.ok([400, 403, 404].includes(denied.status));
+          const edge = req => fetch(new Request(`${origin}/functions/v1/${slug}`, req));
+          const action = { type: 'message', text: 'Bạn nhìn thấy gì trong hình này?', media_id: media.id };
+          const result = await send(edge, owner, action, null, 'client', requestId);
+          assert.equal(result.status, 200);
+          assert.equal(end(result).type, 'run_completed');
+          assert.equal(end(result).text, 'Đây là phản hồi kiểm thử.');
+          const restored = parseKaelConversationSnapshot(await rpc(owner, 'kael_conversation_state', { p_mode: 'client' }));
+          assert.equal(restored.messages.at(-2).mediaId, media.id);
+          assert.equal(restored.messages.at(-1).text, 'Đây là phản hồi kiểm thử.');
+          assert.equal(query(`select calls_used from nestscout_private.kael_vision_canary_sessions where id='${canarySession}';`), '1');
+          assert.equal(end(await send(edge, owner, action, null, 'client', requestId)).type, 'run_completed');
+          assert.equal(query(`select calls_used from nestscout_private.kael_vision_canary_sessions where id='${canarySession}';`), '1');
+          query(`insert into public.consent_events (user_id, purpose, granted, policy_version) values ('${owner.id}', 'ai_sharing', false, '2026-11-09');`);
+          assert.equal((await upload(owner)).status, 403);
+        } finally {
+          query(`delete from nestscout_private.kael_vision_canary_sessions where id='${canarySession}';`);
+          if (objectPath) {
+            const deleted = await fetch(`${origin}/storage/v1/object/kael-media`, { method: 'DELETE', headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: [objectPath] }) });
+            assert.equal(deleted.status, 200);
+            assert.equal(query(`select count(*) from storage.objects where bucket_id='kael-media' and name='${objectPath}';`), '0');
+          }
           rmSync(entry, { force: true });
           rmdirSync(directory);
         }
