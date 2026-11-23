@@ -45,6 +45,24 @@ test('an image turn never falls back to the legacy text runtime', async () => {
   assert.equal(provider.requests.length, 0);
 });
 
+test('missing image routes fail with a sanitized diagnostic before forwarding', async () => {
+  const events = [];
+  const handle = createKaelHandler({ env: baseEnv, log: event => events.push(event) });
+  const response = await handle(new Request('https://edge.test/functions/v1/kael', {
+    method: 'POST', headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload' }, body: 'image',
+  }));
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, 'provider_unavailable');
+  assert.deepEqual(events, [{ event: 'kael_media_route_unavailable', deployment: 'unknown', reason: 'missing_route' }]);
+  const invalidEvents = [];
+  const invalidHandle = createKaelHandler({ env: { ...baseEnv, KAEL_DURABLE_URL: 'http://user:secret@example.test' }, log: event => invalidEvents.push(event) });
+  const invalidResponse = await invalidHandle(new Request('https://edge.test/functions/v1/kael', {
+    method: 'POST', headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload' }, body: 'image',
+  }));
+  assert.equal(invalidResponse.status, 503);
+  assert.deepEqual(invalidEvents, [{ event: 'kael_media_route_unavailable', deployment: 'unknown', reason: 'invalid_route' }]);
+});
+
 test('authenticated media uploads are bounded and forwarded only to the durable runtime', async () => {
   const received = [];
   const fetcher = async (url, init = {}) => {

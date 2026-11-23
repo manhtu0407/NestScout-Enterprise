@@ -285,7 +285,10 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const token = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/.exec(request.headers.get('authorization') ?? '')?.[1];
     if (!token) return failure(401, 'unauthenticated');
     if (request.method === 'POST' && request.headers.get('x-kael-operation') === 'media-upload') {
-      if (!durableUrl || config.developerPilotId) return failure(503, 'provider_unavailable');
+      if (!durableUrl || config.developerPilotId) {
+        log({ event: 'kael_media_route_unavailable', deployment, reason: config.developerPilotId ? 'pilot' : dependencies.env.KAEL_DURABLE_URL?.trim() ? 'invalid_route' : 'missing_route' });
+        return failure(503, 'provider_unavailable');
+      }
       const verdict = await verifyUser(config, token, fetcher);
       if (verdict.kind === 'unavailable') return failure(503, 'internal');
       if (verdict.kind !== 'verified') return failure(401, 'unauthenticated');
