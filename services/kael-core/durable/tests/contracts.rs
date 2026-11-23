@@ -191,6 +191,10 @@ fn turn_requests_follow_the_legacy_contract() {
     assert!(parse_turn_request(&message(json!({"action": {"type": "message", "text": "   "}})), 4000).is_none());
     assert!(parse_turn_request(&message(json!({"action": {"type": "message", "text": "x".repeat(4001)}})), 4000).is_none());
     assert!(parse_turn_request(&message(json!({"action": {"type": "message", "text": "look", "attachment_id": OWNER}})), 4000).is_none());
+    assert!(matches!(parse_turn_request(&message(json!({"action": {"type": "message", "text": "", "media_id": OWNER}})), 4000).map(|request| request.action),
+        Some(Action::ImageMessage { text, .. }) if text.is_empty()));
+    assert!(matches!(parse_turn_request(&message(json!({"action": {"type": "message", "media_id": OWNER}})), 4000).map(|request| request.action),
+        Some(Action::ImageMessage { text, .. }) if text.is_empty()));
     assert!(parse_turn_request(&message(json!({"attachment_id": OWNER})), 4000).is_none());
     assert!(parse_turn_request(&message(json!({"action": {"type": "delete"}})), 4000).is_none());
     let approval = json!({"request_id": REQUEST, "conversation_id": null, "mode": "client",

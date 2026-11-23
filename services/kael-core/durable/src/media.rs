@@ -5,7 +5,7 @@ use image::{GenericImageView, ImageDecoder, ImageFormat, ImageReader, Limits};
 const MAX_INPUT_BYTES: usize = 5 * 1024 * 1024;
 const MAX_SIDE: u32 = 4096;
 const MAX_PIXELS: u64 = 8_000_000;
-const MAX_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 5 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageError {

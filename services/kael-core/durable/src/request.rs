@@ -5,6 +5,7 @@ use crate::util::valid_uuid;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Message(String),
+    ImageMessage { text: String, media_id: String },
     Approval { decision: String, approval_id: String, fingerprint: String },
 }
 
@@ -34,14 +35,24 @@ pub fn parse_turn_request(raw: &str, max_input_chars: usize) -> Option<TurnReque
     let action = record.get("action")?.as_object()?;
     match action.get("type")?.as_str()? {
         "message" => {
-            if ["attachment_id", "attachments", "image", "images", "media_id"].iter().any(|key| action.contains_key(*key)) {
+            if ["attachment_id", "attachments", "image", "images"].iter().any(|key| action.contains_key(*key)) {
                 return None;
             }
-            let text = action.get("text")?.as_str()?.trim().to_owned();
+            let text = match action.get("text") {
+                Some(value) => value.as_str()?.trim().to_owned(),
+                None if action.contains_key("media_id") => String::new(),
+                None => return None,
+            };
             let length = text.encode_utf16().count();
-            if length == 0 || length > max_input_chars {
+            if length > max_input_chars {
                 return None;
             }
+            if let Some(value) = action.get("media_id") {
+                let media_id = value.as_str().filter(|id| valid_uuid(id))?.to_ascii_lowercase();
+                if mode != "client" { return None; }
+                return Some(TurnRequest { request_id, conversation_id, mode, action: Action::ImageMessage { text, media_id } });
+            }
+            if length == 0 { return None; }
             Some(TurnRequest { request_id, conversation_id, mode, action: Action::Message(text) })
         }
         decision @ ("approve" | "reject" | "reconcile") => {
@@ -71,6 +82,7 @@ pub fn parse_turn_request(raw: &str, max_input_chars: usize) -> Option<TurnReque
 pub fn user_text_for(action: &Action) -> String {
     match action {
         Action::Message(text) => text.clone(),
+        Action::ImageMessage { text, .. } => text.clone(),
         Action::Approval { decision, .. } => match decision.as_str() {
             "reconcile" => "Kiểm tra lại thao tác đã xác nhận trước đó.".to_owned(),
             "approve" => "Đồng ý thực hiện thao tác Kael đề xuất.".to_owned(),

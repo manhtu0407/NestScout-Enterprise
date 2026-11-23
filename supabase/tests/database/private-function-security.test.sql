@@ -22,7 +22,7 @@ select is_empty($$
       'kael_read_context','propose_service_scope','decide_service_scope','report_service_job',
       'pause_service_job','request_service_resume','consent_service_resume','save_worker','saved_workers','account_phone','add_request_photo','job_worker_cards','review_job_worker','worker_job_cards','save_worker_profile','save_worker_coverage','set_worker_accepting','add_worker_certificate','remove_worker_certificate','my_worker_profile','worker_earnings',
       'kael_actor_capabilities','kael_context_tasks','kael_conversation_state','kael_conversation_snapshot','kael_list_conversations','kael_rename_conversation','kael_set_conversation_pinned','kael_set_conversation_archived','kael_delete_conversation','kael_pilot_status','knowledge_actor_valid',
-      'clear_kael_history','accept_terms','request_account_deletion','cancel_account_deletion','set_consent','export_my_data',
+      'clear_kael_history','kael_media_discard','accept_terms','request_account_deletion','cancel_account_deletion','set_consent','export_my_data',
       'register_push_token','unregister_push_token','job_change_participant','request_job_change','decide_job_change','job_change_outcome',
       'add_worker_document','remove_worker_document','my_worker_payout_account','set_worker_payout_account','remove_worker_payout_account',
       'toggle_review_reaction','review_reactions',
@@ -39,6 +39,8 @@ select is_empty($$
       'kael_request_approval','kael_consume_approval','kael_complete_approval','kael_conclude_effect','kael_reject_approval','kael_pilot_charge',
       'kael_durable_start_run','kael_durable_claim','kael_durable_heartbeat','kael_durable_release','kael_durable_claim_next','kael_durable_expire',
       'kael_durable_purge_queue','kael_durable_mark_purged','kael_durable_known','kael_durable_erasure_pending',
+      'kael_media_reserve','kael_media_uploaded','kael_media_cleanup_queue','kael_media_cleanup_done','kael_media_for_run','kael_media_for_history',
+      'kael_durable_start_media_run',
       'claim_push_deliveries','finish_push_delivery','process_account_deletions','purge_expired_data',
       'record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome','sweep_expired_booking_holds','reconcile_job_settlement','begin_worker_payout','record_worker_payout_outcome')
 $$, 'The trusted server role reaches only the reviewed Kael-internal operations in the private schema');

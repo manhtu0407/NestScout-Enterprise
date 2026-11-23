@@ -24,7 +24,7 @@ export type GatewayDependencies = {
 };
 
 type Action =
-  | { type: 'message'; text: string }
+  | { type: 'message'; text: string; media_id?: string }
   | { type: 'approve' | 'reject' | 'reconcile'; approval_id: string; fingerprint: string };
 
 type TurnRequest = { request_id: string; conversation_id: string | null; mode: KaelMode; action: Action };
@@ -37,7 +37,7 @@ const probeTimeoutMs = 8_000;
 type ProviderProbe = { status: string; http_status: number | null; latency_ms: number };
 const corsHeaders = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info, x-kael-readiness',
+  'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info, x-kael-readiness, x-kael-operation, x-kael-request-id, x-kael-conversation-id, x-kael-mode',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
   'access-control-expose-headers': 'x-kael-run-id, x-kael-deployment',
 };
@@ -64,9 +64,13 @@ export function parseTurnRequest(raw: string, maxInputChars: number): TurnReques
   const mode: KaelMode = record.mode;
   const base = { request_id: record.request_id.toLowerCase(), conversation_id: record.conversation_id === null ? null : String(record.conversation_id).toLowerCase(), mode };
   if (action.type === 'message') {
-    if (['attachment_id', 'attachments', 'image', 'images', 'media_id'].some(key => Object.hasOwn(action, key))) return null;
+    if (['attachment_id', 'attachments', 'image', 'images'].some(key => Object.hasOwn(action, key))) return null;
+    if (action.text !== undefined && typeof action.text !== 'string') return null;
     const text = typeof action.text === 'string' ? action.text.trim() : '';
-    if (text.length === 0 || text.length > maxInputChars) return null;
+    const media = action.media_id;
+    if (media !== undefined && (typeof media !== 'string' || !uuidPattern.test(media) || mode !== 'client')) return null;
+    if ((text.length === 0 && media === undefined) || text.length > maxInputChars) return null;
+    if (typeof media === 'string') return { ...base, action: { type: 'message', text, media_id: media.toLowerCase() } };
     return { ...base, action: { type: 'message', text } };
   }
   if ((action.type === 'approve' || action.type === 'reject' || action.type === 'reconcile') && (base.conversation_id !== null || action.type === 'reconcile')
@@ -127,6 +131,59 @@ export function configuredProviders(config: KaelConfig, fetcher: Fetcher): Model
 }
 
 const durableConnectLimitMs = 15_000;
+const maxMediaBytes = 5 * 1024 * 1024;
+
+async function readMediaBody(request: Request): Promise<Uint8Array<ArrayBuffer> | null> {
+  const declared = request.headers.get('content-length');
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxMediaBytes)) return null;
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      total += next.value.byteLength;
+      if (total > maxMediaBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(next.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) return null;
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return body;
+}
+
+async function proxyMedia(url: string, request: Request, token: string, fetcher: Fetcher): Promise<Response> {
+  const requestId = request.headers.get('x-kael-request-id');
+  const conversation = request.headers.get('x-kael-conversation-id');
+  const mime = request.headers.get('content-type');
+  if (!requestId || !uuidPattern.test(requestId) || (conversation && !uuidPattern.test(conversation))
+    || request.headers.get('x-kael-mode') !== 'client' || !mime || !['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+    return failure(400, 'invalid_request');
+  }
+  let bytes: Uint8Array<ArrayBuffer> | null;
+  try { bytes = await readMediaBody(request); } catch { return failure(400, 'invalid_request'); }
+  if (!bytes) return failure(413, 'invalid_request');
+  try {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${token}`, 'content-type': mime, 'x-kael-request-id': requestId, 'x-kael-mode': 'client',
+    };
+    if (conversation) headers['x-kael-conversation-id'] = conversation;
+    const response = await fetcher(`${url}/v1/media`, { method: 'POST', headers, body: bytes,
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]), redirect: 'error' });
+    return new Response(response.body, { status: response.status, headers: { ...corsHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  } catch {
+    return failure(503, 'internal');
+  }
+}
 
 export function durableServiceUrl(raw: string | undefined): string | null {
   const value = raw?.trim().replace(/\/+$/, '');
@@ -227,6 +284,13 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     }
     const token = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/.exec(request.headers.get('authorization') ?? '')?.[1];
     if (!token) return failure(401, 'unauthenticated');
+    if (request.method === 'POST' && request.headers.get('x-kael-operation') === 'media-upload') {
+      if (!durableUrl || config.developerPilotId) return failure(503, 'provider_unavailable');
+      const verdict = await verifyUser(config, token, fetcher);
+      if (verdict.kind === 'unavailable') return failure(503, 'internal');
+      if (verdict.kind !== 'verified') return failure(401, 'unauthenticated');
+      return proxyMedia(durableUrl, request, token, fetcher);
+    }
     if (readiness) {
       const verdict = await verifyUser(config, token, fetcher);
       if (verdict.kind === 'unavailable') {
@@ -279,9 +343,12 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const parsed = parseTurnRequest(raw, config.limits.maxInputChars);
     if (!parsed) return failure(400, 'invalid_request');
     const turn: TurnRequest = parsed;
+    const imageTurn = turn.action.type === 'message' && turn.action.media_id !== undefined;
+    if (imageTurn && (!durableUrl || config.developerPilotId)) return failure(503, 'provider_unavailable');
     if (durableUrl && !config.developerPilotId) {
       const proxied = await proxyDurableTurn(durableUrl, request, token, raw, fetcher, log);
       if (proxied) return proxied;
+      if (imageTurn) return failure(503, 'provider_unavailable');
     }
     const verdict = await verifyUser(config, token, fetcher);
     if (verdict.kind === 'unavailable') {

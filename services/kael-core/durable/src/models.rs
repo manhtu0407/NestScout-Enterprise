@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use pi_durable::ai::event_stream::AssistantMessageEventStream;
 use pi_durable::ai::models::{Models, ModelsError};
 use pi_durable::ai::registry::{Auth, Providers};
@@ -29,6 +30,35 @@ pub fn contains_image(context: &TranscriptContext) -> bool {
         Message::ToolResult(result) => result.content.iter().any(|block| matches!(block, UserBlock::Image(_))),
         _ => false,
     })
+}
+
+fn attach_run_image(ctx: &RunContext, context: &mut TranscriptContext) -> Result<(), ()> {
+    let ids = lock(&ctx.context_media).clone();
+    if ids.is_empty() {
+        return if ctx.media_id.is_some() { Err(()) } else { Ok(()) };
+    }
+    if ids.len() > 4 || ctx.media_id.as_ref().is_some_and(|id| !ids.contains(id)) { return Err(()); }
+    let mut images = Vec::new();
+    for id in ids {
+        let metadata = ctx.store.call("kael_media_for_run", json!({"p_run_id": ctx.run_id, "p_media_id": id})).map_err(|_| ())?;
+        let path = metadata["path"].as_str().ok_or(())?;
+        let hash = metadata["content_hash"].as_str().ok_or(())?;
+        let size = metadata["byte_size"].as_u64().ok_or(())?;
+        if metadata["id"].as_str() != Some(id.as_str()) { return Err(()); }
+        let bytes = ctx.backend.get_kael_media(&ctx.actor.user_id, &id, path, size, hash).map_err(|_| ())?;
+        images.push(serde_json::from_value(json!({"type": "text", "text": format!("Image attachment reference: {id}")})).map_err(|_| ())?);
+        images.push(serde_json::from_value(json!({"type": "image", "data": STANDARD.encode(bytes), "mimeType": "image/png"})).map_err(|_| ())?);
+    }
+    let user = context.messages.iter_mut().rev().find_map(|message| match message { Message::User(user) => Some(user), _ => None }).ok_or(())?;
+    let user = Arc::make_mut(user);
+    let mut blocks = match &user.content {
+        UserContent::Text(text) if text.is_empty() => Vec::new(),
+        UserContent::Text(text) => vec![serde_json::from_value(json!({"type": "text", "text": text})).map_err(|_| ())?],
+        UserContent::Blocks(blocks) => blocks.clone(),
+    };
+    blocks.extend(images);
+    user.content = UserContent::Blocks(blocks);
+    Ok(())
 }
 
 fn vision_model(mut model: Model) -> Option<Model> {
@@ -166,11 +196,14 @@ impl Models for RunModels {
         self.inner.get_model(provider, id)
     }
 
-    fn stream_simple(&self, model: &Model, context: TranscriptContext, options: SimpleStreamOptions) -> AssistantMessageEventStream {
+    fn stream_simple(&self, model: &Model, mut context: TranscriptContext, options: SimpleStreamOptions) -> AssistantMessageEventStream {
         let calls = self.ctx.model_calls.fetch_add(1, Ordering::SeqCst) + 1;
         if calls > self.ctx.config.limits.max_model_calls {
             self.ctx.budget_hit.store(true, Ordering::SeqCst);
             return error_stream(model, "model call budget exhausted".to_owned());
+        }
+        if attach_run_image(&self.ctx, &mut context).is_err() {
+            return error_stream(model, "the attached image is unavailable or unauthorized".to_owned());
         }
         let has_image = contains_image(&context);
         if has_image && (options.base_url.is_some() || options.api_key.is_some()) {
@@ -201,7 +234,7 @@ impl Models for RunModels {
             let mut started = false;
             let mut separated = false;
             let mut switched = has_image && fallback.as_ref().is_some_and(|(provider, id)| *provider == model.provider && *id == model.id);
-            while let Some(event) = stream.next_event() {
+            while let Some(mut event) = stream.next_event() {
                 match &event {
                     AssistantMessageEvent::TextDelta { delta, .. } => {
                         started = true;
@@ -225,6 +258,12 @@ impl Models for RunModels {
                     }
                     _ => {}
                 }
+                if has_image && let AssistantMessageEvent::Error { error, .. } = &mut event {
+                    let raw = error.error_message.as_deref().unwrap_or_default().to_lowercase();
+                    let denied = ["401", "403", "402", "400", "credential", "unauthorized", "billing"].iter().any(|part| raw.contains(part));
+                    error.error_message = Some(if denied { "provider credential or request error" } else { "provider error" }.to_owned());
+                    error.diagnostics = None;
+                }
                 let terminal = matches!(event, AssistantMessageEvent::Done { .. } | AssistantMessageEvent::Error { .. });
                 sink.push(event);
                 if terminal {
@@ -247,10 +286,50 @@ impl Models for RunModels {
 
 #[cfg(test)]
 mod tests {
-    use super::{contains_image, supports_vision, vision_model};
+    use std::collections::{HashMap, HashSet};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize};
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use pi_durable::ai::event_stream::AssistantMessageEventStream;
+    use pi_durable::ai::models::{Models, ModelsError};
+    use pi_durable::ai::stream::error_stream;
     use pi_durable::ai::transform::transform_messages;
-    use pi_durable::ai::types::{Message, Model, TranscriptContext};
+    use pi_durable::ai::types::{AssistantMessage, DeferredHandle, Message, Model, SimpleStreamOptions, TranscriptContext};
+    use pi_durable::cancel::CancelToken;
     use serde_json::json;
+    use sha2::{Digest, Sha256};
+
+    use super::{RunModels, contains_image, supports_vision, vision_model};
+    use crate::backend::Backend;
+    use crate::config::Config;
+    use crate::events::EventLog;
+    use crate::policy::Actor;
+    use crate::runctx::RunContext;
+    use crate::store::Store;
+
+    struct CapturingModels(Arc<Mutex<Option<(String, TranscriptContext)>>>);
+
+    impl Models for CapturingModels {
+        fn get_model(&self, provider: &str, id: &str) -> Option<Model> {
+            let mut model = Model::new(provider, id, "anthropic-messages", 1000, 100, false);
+            model.base_url = "https://api.anthropic.com".to_owned();
+            Some(model)
+        }
+        fn stream_simple(&self, model: &Model, context: TranscriptContext, _: SimpleStreamOptions) -> AssistantMessageEventStream {
+            *self.0.lock().expect("capture") = Some((model.id.clone(), context));
+            error_stream(model, "fixture finished".to_owned())
+        }
+        fn fetch_deferred(&self, _: &Model, _: &DeferredHandle, _: &CancelToken) -> Result<AssistantMessage, ModelsError> {
+            Err(ModelsError("not used".into()))
+        }
+        fn cancel_deferred(&self, _: &Model, _: &DeferredHandle, _: &CancelToken) -> Result<(), ModelsError> {
+            Err(ModelsError("not used".into()))
+        }
+    }
 
     #[test]
     fn vision_capability_requires_a_known_model() {
@@ -299,5 +378,78 @@ mod tests {
         model.base_url = "https://api.deepseek.com".to_owned();
         let transformed = transform_messages(&[user], &vision_model(model).expect("vision model"), None);
         assert!(contains_image(&TranscriptContext { messages: transformed }));
+    }
+
+    #[test]
+    fn run_image_is_loaded_and_routed_to_vision_fallback() {
+        let owner = "00000000-0000-4000-8000-000000000001";
+        let media = "00000000-0000-4000-8000-000000000002";
+        let run = "00000000-0000-4000-8000-000000000003";
+        let bytes = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=").expect("PNG fixture");
+        let hash = format!("{:x}", Sha256::digest(&bytes));
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let data = bytes.clone();
+        let server = thread::spawn(move || {
+            for index in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+                let mut first = String::new();
+                reader.read_line(&mut first).expect("request line");
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).expect("header");
+                    if line == "\r\n" || line.is_empty() { break; }
+                    if let Some((name, value)) = line.split_once(':') && name.eq_ignore_ascii_case("content-length") {
+                        length = value.trim().parse().expect("length");
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).expect("body");
+                let response = if index == 0 {
+                    assert!(first.contains("/rest/v1/rpc/kael_media_for_run"));
+                    json!({"id": media, "path": format!("{owner}/{media}.png"), "content_hash": hash, "byte_size": data.len()}).to_string().into_bytes()
+                } else {
+                    assert!(first.contains("/storage/v1/object/authenticated/kael-media/"));
+                    data.clone()
+                };
+                write!(stream, "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", response.len()).expect("response headers");
+                stream.write_all(&response).expect("response body");
+            }
+        });
+        let values = HashMap::from([
+            ("SUPABASE_URL", format!("http://{address}")), ("SUPABASE_ANON_KEY", "test-anon".into()),
+            ("SUPABASE_SERVICE_ROLE_KEY", "test-service".into()), ("KAEL_DURABLE_DATA_DIR", "/tmp/kael-test".into()),
+            ("KAEL_DURABLE_ALLOW_TEMP", "1".into()), ("DEEPSEEK_API_KEY", "test-key".into()),
+            ("KAEL_DEEPSEEK_MODEL", "deepseek-v4-pro".into()), ("ANTHROPIC_API_KEY", "test-key".into()),
+            ("KAEL_ANTHROPIC_MODEL", "claude-sonnet-5-5".into()),
+        ]);
+        let config = Arc::new(Config::from_env(|key| values.get(key).cloned()).expect("config"));
+        let backend = Backend::new(&config);
+        let ctx = Arc::new(RunContext {
+            config: Arc::clone(&config), backend: backend.clone(), store: Store::new(backend, owner, None),
+            catalog: Vec::new(), offered: Vec::new(), actor: Actor { user_id: owner.into(), capabilities: HashSet::new(), mode: "client".into() },
+            run_id: run.into(), conversation_id: owner.into(), media_id: Some(media.into()), context_media: Mutex::new(vec![media.into()]), log: Arc::new(EventLog::memory(run, Vec::new())),
+            token: Mutex::new(None), tasks: Mutex::new(HashMap::new()), tasks_loaded: AtomicBool::new(false), hold_text: AtomicBool::new(false),
+            executed: Mutex::new(HashMap::new()), tool_calls: AtomicU32::new(0), model_calls: AtomicU32::new(0), text_chars: AtomicUsize::new(0),
+            overflow: AtomicBool::new(false), budget_hit: AtomicBool::new(false), lease_lost: AtomicBool::new(false), input_tokens: AtomicUsize::new(0),
+            output_tokens: AtomicUsize::new(0), served: Mutex::new(None),
+        });
+        let captured = Arc::new(Mutex::new(None));
+        let inner: Arc<dyn Models + Send + Sync> = Arc::new(CapturingModels(Arc::clone(&captured)));
+        let models = RunModels::new(inner, &config, ctx);
+        let mut primary = Model::new("deepseek", "deepseek-v4-pro", "openai-completions", 1000, 100, false);
+        primary.base_url = "https://api.deepseek.com".into();
+        let user: Message = serde_json::from_value(json!({"role": "user", "content": "What do you see?", "timestamp": 1})).expect("message");
+        let stream = models.stream_simple(&primary, TranscriptContext { messages: vec![user] }, SimpleStreamOptions::default());
+        while stream.next_event().is_some() {}
+        server.join().expect("server");
+        let captured = captured.lock().expect("capture");
+        let (model, context) = captured.as_ref().expect("model was called");
+        assert_eq!(model, "claude-sonnet-5-5");
+        assert!(contains_image(context));
+        let value = serde_json::to_value(&context.messages).expect("serialize context");
+        assert_eq!(value[0]["content"][2]["data"], STANDARD.encode(bytes));
     }
 }

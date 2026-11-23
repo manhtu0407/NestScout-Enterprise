@@ -143,6 +143,32 @@ isOneToOne: false
                   Relationships: [
 
                   ]
+                },"kael_media": {
+                  Row: {
+                    "byte_size": number,"content_hash": string,"conversation_id": string | null,"created_at": string,"deleting_at": string | null,"id": string,"message_id": string | null,"mode": string,"owner_id": string | null,"path": string,"request_id": string,"requested_conversation_id": string | null,"state": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "byte_size": number,"content_hash": string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode": string,"owner_id"?: string | null,"path": string,"request_id": string,"requested_conversation_id"?: string | null,"state"?: string
+                  }
+                  Update: {
+                    "byte_size"?: number,"content_hash"?: string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode"?: string,"owner_id"?: string | null,"path"?: string,"request_id"?: string,"requested_conversation_id"?: string | null,"state"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "kael_media_conversation_id_fkey"
+      columns: ["conversation_id"]
+isOneToOne: false
+      referencedRelation: "kael_conversations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "kael_media_message_id_fkey"
+      columns: ["message_id"]
+isOneToOne: true
+      referencedRelation: "kael_messages"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"kael_memory_modes": {
                   Row: {
                     "enabled_at": string,"mode": string,"owner_id": string
@@ -1057,6 +1083,9 @@ isOneToOne: false
 "kael_durable_release":
 { Args: { "p_actor": string,"p_epoch": number,"p_holder": string,"p_run_id": string }; Returns: boolean
                            },
+"kael_durable_start_media_run":
+{ Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_lease_seconds": number,"p_media_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
+                           },
 "kael_durable_start_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_lease_seconds": number,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
@@ -1071,6 +1100,29 @@ isOneToOne: false
                            },
 "kael_manage_memory":
 { Args: { "p_action": string,"p_mode": string,"p_preference"?: string,"p_previous"?: string,"p_value"?: string }; Returns: boolean
+                           },
+"kael_media_cleanup_done":
+{ Args: { "p_id": string }; Returns: boolean
+                           },
+"kael_media_cleanup_queue":
+{ Args: { "p_limit": number }; Returns: {
+              "id": string,"path": string
+            }[]
+                           },
+"kael_media_discard":
+{ Args: { "p_id": string }; Returns: boolean
+                           },
+"kael_media_for_history":
+{ Args: { "p_actor": string,"p_message_ids": (string)[],"p_run_id": string }; Returns: Json
+                           },
+"kael_media_for_run":
+{ Args: { "p_actor": string,"p_media_id": string,"p_run_id": string }; Returns: Json
+                           },
+"kael_media_reserve":
+{ Args: { "p_actor": string,"p_byte_size": number,"p_content_hash": string,"p_conversation_id": string,"p_mode": string,"p_request_id": string }; Returns: Json
+                           },
+"kael_media_uploaded":
+{ Args: { "p_actor": string,"p_id": string }; Returns: boolean
                            },
 "kael_open_conversation":
 { Args: { "p_conversation_id": string,"p_mode": string }; Returns: Json

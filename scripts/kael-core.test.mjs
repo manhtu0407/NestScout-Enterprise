@@ -26,6 +26,53 @@ test('request admission rejects unsupported media fields instead of dropping med
   assert.ok(parseTurnRequest(JSON.stringify(request), 4000));
   assert.equal(parseTurnRequest(JSON.stringify({ ...request, attachment_id: crypto.randomUUID() }), 4000), null);
   assert.equal(parseTurnRequest(JSON.stringify({ ...request, action: { ...request.action, attachment_id: crypto.randomUUID() } }), 4000), null);
+  const image = { ...request, action: { type: 'message', text: '', media_id: crypto.randomUUID() } };
+  assert.ok(parseTurnRequest(JSON.stringify(image), 4000));
+  assert.ok(parseTurnRequest(JSON.stringify({ ...image, action: { type: 'message', media_id: image.action.media_id } }), 4000));
+  assert.equal(parseTurnRequest(JSON.stringify({ ...image, action: { ...image.action, text: 123 } }), 4000), null);
+  assert.equal(parseTurnRequest(JSON.stringify({ ...image, mode: 'worker' }), 4000), null);
+});
+
+test('an image turn never falls back to the legacy text runtime', async () => {
+  const provider = scriptedProvider('deepseek', [{ text: ['unexpected'] }]);
+  const handle = createKaelHandler({ env: baseEnv, providers: () => [provider], log: () => {} });
+  const body = { request_id: crypto.randomUUID(), conversation_id: null, mode: 'client',
+    action: { type: 'message', text: '', media_id: crypto.randomUUID() } };
+  const response = await handle(new Request('https://edge.test/functions/v1/kael', {
+    method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body),
+  }));
+  assert.equal(response.status, 503);
+  assert.equal(provider.requests.length, 0);
+});
+
+test('authenticated media uploads are bounded and forwarded only to the durable runtime', async () => {
+  const received = [];
+  const fetcher = async (url, init = {}) => {
+    if (new URL(String(url)).pathname === '/auth/v1/user') return Response.json({ id: users.customer.id, is_anonymous: false });
+    received.push({ url: String(url), init });
+    return Response.json({ id: '00000000-0000-4000-8000-000000000001', width: 1, height: 1 });
+  };
+  const handle = createKaelHandler({ env: { ...baseEnv, KAEL_DURABLE_URL: 'http://127.0.0.1:8787' }, fetcher, log: () => {} });
+  const headers = { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload',
+    'x-kael-request-id': crypto.randomUUID(), 'x-kael-mode': 'client', 'content-type': 'image/png' };
+  const bytes = new Uint8Array([137, 80, 78, 71]);
+  const response = await handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers, body: bytes }));
+  assert.equal(response.status, 200);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].url, 'http://127.0.0.1:8787/v1/media');
+  assert.deepEqual(received[0].init.body, bytes);
+  assert.equal(received[0].init.headers.authorization, headers.authorization);
+  const oversized = await handle(new Request('https://edge.test/functions/v1/kael', {
+    method: 'POST', headers: { ...headers, 'content-length': String(5 * 1024 * 1024 + 1) }, body: bytes,
+  }));
+  assert.equal(oversized.status, 413);
+  const invalid = await handle(new Request('https://edge.test/functions/v1/kael', {
+    method: 'POST', headers: { ...headers, 'content-type': 'image/svg+xml' }, body: bytes,
+  }));
+  assert.equal(invalid.status, 400);
+  assert.equal(received.length, 1);
+  const offline = createKaelHandler({ env: baseEnv, fetcher, log: () => {} });
+  assert.equal((await offline(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers, body: bytes }))).status, 503);
 });
 
 test('Anthropic receives the current saved language as policy and leaves explicit overrides in the latest request', async () => {
