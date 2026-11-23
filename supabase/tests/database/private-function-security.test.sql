@@ -22,7 +22,7 @@ select is_empty($$
       'kael_read_context','propose_service_scope','decide_service_scope','report_service_job',
       'pause_service_job','request_service_resume','consent_service_resume','save_worker','saved_workers','account_phone','add_request_photo','job_worker_cards','review_job_worker','worker_job_cards','save_worker_profile','save_worker_coverage','set_worker_accepting','add_worker_certificate','remove_worker_certificate','my_worker_profile','worker_earnings',
       'kael_actor_capabilities','kael_context_tasks','kael_conversation_state','kael_conversation_snapshot','kael_list_conversations','kael_rename_conversation','kael_set_conversation_pinned','kael_set_conversation_archived','kael_delete_conversation','kael_pilot_status','knowledge_actor_valid',
-      'clear_kael_history','kael_media_discard','accept_terms','request_account_deletion','cancel_account_deletion','set_consent','export_my_data',
+      'clear_kael_history','kael_media_discard','kael_snapshot_with_media','accept_terms','request_account_deletion','cancel_account_deletion','set_consent','export_my_data',
       'register_push_token','unregister_push_token','job_change_participant','request_job_change','decide_job_change','job_change_outcome',
       'add_worker_document','remove_worker_document','my_worker_payout_account','set_worker_payout_account','remove_worker_payout_account',
       'toggle_review_reaction','review_reactions',

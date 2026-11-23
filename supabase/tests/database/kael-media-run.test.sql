@@ -1,7 +1,9 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
-insert into auth.users (id, aud, role) values ('00000000-0000-4000-8000-0000000000a1', 'authenticated', 'authenticated');
+insert into auth.users (id, aud, role) values
+  ('00000000-0000-4000-8000-0000000000a1', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-0000000000b2', 'authenticated', 'authenticated');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
 select isnt(public.set_consent('ai_sharing', true, '2026-11-09'), null, 'Image-only customer consents');
@@ -60,7 +62,15 @@ select is((select count(*)::integer from public.service_requests), current_setti
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
 select is((select count(*)::integer from public.kael_media where message_id is not null), 1, 'The owner can reopen the message attachment relationship');
+select is(public.kael_open_conversation((current_setting('test.run')::jsonb ->> 'conversation_id')::uuid, 'client') -> 'messages' -> 0 ->> 'media_id',
+  current_setting('test.media')::jsonb ->> 'id', 'The owner can reopen the image reference in the conversation snapshot');
 select is(public.kael_media_discard((current_setting('test.media')::jsonb ->> 'id')::uuid), false, 'An attached image cannot be discarded as an abandoned upload');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+select throws_ok(format('select public.kael_open_conversation(%L::uuid, %L)', current_setting('test.run')::jsonb ->> 'conversation_id', 'client'),
+  '22023', 'conversation unavailable', 'Another account cannot reopen an image conversation');
+select is(nestscout_private.kael_snapshot_with_media(jsonb_build_object('conversation_id', current_setting('test.run')::jsonb ->> 'conversation_id',
+  'messages', jsonb_build_array(jsonb_build_object('id', current_setting('test.image_message'))))) -> 'messages' -> 0 ->> 'media_id',
+  null::text, 'A forged snapshot cannot reveal another account image');
 reset role;
 select * from finish();
 rollback;

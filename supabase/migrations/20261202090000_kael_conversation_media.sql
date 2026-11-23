@@ -374,3 +374,29 @@ revoke all on function nestscout_private.kael_media_for_history(uuid, uuid, uuid
 revoke all on function public.kael_media_for_history(uuid, uuid, uuid[]) from public, anon, authenticated;
 grant execute on function nestscout_private.kael_media_for_history(uuid, uuid, uuid[]) to service_role;
 grant execute on function public.kael_media_for_history(uuid, uuid, uuid[]) to service_role;
+
+create function nestscout_private.kael_snapshot_with_media(p_snapshot jsonb)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select jsonb_set(p_snapshot, '{messages}', coalesce((
+    select jsonb_agg(x.item || case when m.id is null then '{}'::jsonb else jsonb_build_object('media_id', m.id) end order by x.position)
+    from jsonb_array_elements(p_snapshot -> 'messages') with ordinality as x(item, position)
+    left join public.kael_media m on m.message_id = (x.item ->> 'id')::uuid
+      and m.conversation_id = (p_snapshot ->> 'conversation_id')::uuid and m.state = 'attached'
+  ), '[]'::jsonb))
+$$;
+
+revoke all on function nestscout_private.kael_snapshot_with_media(jsonb) from public, anon;
+grant execute on function nestscout_private.kael_snapshot_with_media(jsonb) to authenticated;
+
+create or replace function public.kael_conversation_state(p_mode text)
+returns jsonb language sql stable security invoker set search_path = ''
+as $$ select nestscout_private.kael_snapshot_with_media(nestscout_private.kael_conversation_snapshot(p_mode, null)); $$;
+
+create or replace function public.kael_open_conversation(p_conversation_id uuid, p_mode text)
+returns jsonb language sql stable security invoker set search_path = ''
+as $$ select nestscout_private.kael_snapshot_with_media(nestscout_private.kael_conversation_snapshot(p_mode, p_conversation_id)); $$;

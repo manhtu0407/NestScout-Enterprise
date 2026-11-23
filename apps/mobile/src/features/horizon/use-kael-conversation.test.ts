@@ -47,6 +47,42 @@ const approval = { id: approvalId, task_id: taskId, tool: 'service_request_submi
 const empty: KaelConversationSnapshot = { conversationId: null, busy: false, messages: [], tasks: [], approvals: [] };
 const emptyLoader = jest.fn(async () => empty);
 
+test('uploads an image and binds the same request id to an image-only turn', async () => {
+  const { streamer, requests } = scriptedStreamer([{ events: [started, { type: 'run_completed', text: 'Đã xem.' }] }]);
+  const uploader = jest.fn(async (_userId: string, _image: unknown, _requestId: string, _conversationId: string | null, _signal: AbortSignal) => '33333333-3333-4333-8333-333333333333');
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader, undefined, undefined, uploader));
+  let accepted = false;
+  await act(async () => { accepted = await result.current.sendImage('', { uri: 'file:///photo.png', mimeType: 'image/png' }); });
+  expect(accepted).toBe(true);
+  expect(requests[0]?.action).toEqual({ type: 'message', text: '', media_id: '33333333-3333-4333-8333-333333333333' });
+  expect(uploader.mock.calls[0]?.[2]).toBe(requests[0]?.requestId);
+});
+
+test('keeps an image out of the conversation when its upload fails', async () => {
+  const { streamer } = scriptedStreamer([]);
+  const uploader = jest.fn(async () => { throw new Error('unavailable'); });
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader, undefined, undefined, uploader));
+  let accepted = true;
+  await act(async () => { accepted = await result.current.sendImage('Kiểm tra giúp', { uri: 'file:///photo.png', mimeType: 'image/png' }); });
+  expect(accepted).toBe(false);
+  expect(streamer).not.toHaveBeenCalled();
+  expect(result.current.messages).toEqual([]);
+  expect(result.current.notice).toContain('Chưa gửi được ảnh');
+});
+
+test('does not send a completed upload after the account changes', async () => {
+  const { streamer } = scriptedStreamer([]);
+  let complete: (id: string) => void = () => undefined;
+  const uploader = jest.fn(() => new Promise<string>(resolve => { complete = resolve; }));
+  const { result, rerender } = await renderHook(({ id }: { id: string }) => useKaelConversation(id, 'client', streamer, emptyLoader, undefined, undefined, uploader), { initialProps: { id: 'customer-a' } });
+  let sending: Promise<boolean> = Promise.resolve(true);
+  await act(async () => { sending = result.current.sendImage('Ảnh', { uri: 'file:///photo.png', mimeType: 'image/png' }); });
+  await act(async () => { rerender({ id: 'customer-b' }); });
+  await act(async () => { complete('33333333-3333-4333-8333-333333333333'); expect(await sending).toBe(false); });
+  expect(streamer).not.toHaveBeenCalled();
+  expect(result.current.messages).toEqual([]);
+});
+
 test('streams a reply, tracks tasks and approvals, and continues in the same conversation', async () => {
   const { streamer, requests } = scriptedStreamer([
     { events: [started, { type: 'tool_started', call_id: 'c', tool: 'task_create', label: 'Đang ghi nhận việc cần làm' }, task('waiting_for_approval'), { type: 'approval_required', approval }, { type: 'message_delta', text: 'Bạn xác nhận nhé.' }, { type: 'run_completed', text: 'Bạn xác nhận nhé.' }] },

@@ -1,4 +1,4 @@
-import { AuthSessionError, authenticatedFunctionRequest, authenticatedRequest, type FunctionFetch } from '@/lib/authenticated-rest';
+import { AuthSessionError, authenticatedFunctionRequest, authenticatedImageFunctionRequest, authenticatedRequest, type FunctionFetch } from '@/lib/authenticated-rest';
 import { ConfigError } from '@/lib/config';
 
 import { createKaelSequence, kaelFailureCodes, parseKaelConversationSnapshot, parseKaelEvent, type KaelConversationSnapshot, type KaelEvent, type KaelFailureCode } from './kael-events';
@@ -6,7 +6,7 @@ import { createKaelSequence, kaelFailureCodes, parseKaelConversationSnapshot, pa
 export type KaelMode = 'client' | 'worker';
 
 export type KaelTurnAction =
-  | { type: 'message'; text: string }
+  | { type: 'message'; text: string; media_id?: string }
   | { type: 'approve' | 'reject' | 'reconcile'; approval_id: string; fingerprint: string };
 
 export type KaelTurnRequest = { requestId: string; conversationId: string | null; mode: KaelMode; action: KaelTurnAction };
@@ -16,6 +16,24 @@ export type KaelTurnOutcome =
   | { kind: 'refused'; code: KaelFailureCode; message: string; retryable: boolean }
   | { kind: 'interrupted' }
   | { kind: 'cancelled' };
+
+export type KaelImage = { uri: string; mimeType?: string; fileSize?: number };
+
+export async function uploadKaelImage(userId: string, image: KaelImage, requestId: string, conversationId: string | null, signal: AbortSignal): Promise<string> {
+  if (!image.mimeType || !['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType)
+    || (image.fileSize !== undefined && (image.fileSize <= 0 || image.fileSize > 5 * 1024 * 1024))) throw new Error('invalid image');
+  const source = await fetch(image.uri, { signal });
+  if (!source.ok) throw new Error('image unavailable');
+  const original = await source.blob();
+  if (original.size === 0 || original.size > 5 * 1024 * 1024) throw new Error('invalid image size');
+  const body = original.type === image.mimeType ? original : new Blob([original], { type: image.mimeType });
+  const response = await authenticatedImageFunctionRequest(userId, 'kael', body, requestId, conversationId, signal);
+  if (!response.ok) throw new Error(`image upload failed: ${response.status}`);
+  const result: unknown = await response.json();
+  if (typeof result !== 'object' || result === null || !('id' in result) || typeof result.id !== 'string'
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.id)) throw new Error('invalid image response');
+  return result.id;
+}
 
 function refused(code: KaelFailureCode, message: string, retryable: boolean): KaelTurnOutcome {
   return { kind: 'refused', code, message, retryable };

@@ -4,11 +4,13 @@ import { Platform } from 'react-native';
 
 export type ComposerImage = { uri: string; mimeType?: string; fileSize?: number };
 export const composerImageLimit = 5;
+const noImages: readonly ComposerImage[] = [];
 
 const cameraDeniedNotice = 'NestScout chưa có quyền dùng camera. Hãy bật quyền Camera trong Cài đặt để chụp ảnh.';
 
-export function useComposerMedia(initialImages: readonly ComposerImage[] = [], onImagesChange?: (images: readonly ComposerImage[]) => void, externallyManaged = false) {
-  const [images, setImages] = useState<ComposerImage[]>(() => [...initialImages]);
+export function useComposerMedia(initialImages: readonly ComposerImage[] = noImages, onImagesChange?: (images: readonly ComposerImage[]) => void, externallyManaged = false) {
+  const [localImages, setImages] = useState<ComposerImage[]>(() => [...initialImages]);
+  const images = externallyManaged ? initialImages : localImages;
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const active = useRef(true);

@@ -53,6 +53,26 @@ export async function authenticatedFunctionRequest(userId: string, name: string,
   return send(data.session.access_token, config.supabaseUrl, config.supabasePublishableKey);
 }
 
+export async function authenticatedImageFunctionRequest(
+  userId: string, name: string, body: Blob, requestId: string, conversationId: string | null, signal: AbortSignal,
+): Promise<Response> {
+  const send = (accessToken: string, supabaseUrl: string, publishableKey: string) => fetch(`${supabaseUrl}/functions/v1/${name}`, {
+    method: 'POST', signal, body,
+    headers: {
+      apikey: publishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': body.type,
+      'x-kael-operation': 'media-upload', 'x-kael-request-id': requestId, 'x-kael-mode': 'client',
+      ...(conversationId === null ? {} : { 'x-kael-conversation-id': conversationId }),
+    },
+  });
+  const { session, config } = await sessionFor(userId, signal);
+  const first = await send(session.access_token, config.supabaseUrl, config.supabasePublishableKey);
+  if (first.status !== 401) return first;
+  await first.body?.cancel();
+  const { data, error } = await getSupabaseClient().auth.refreshSession();
+  if (signal.aborted || error || !data.session || data.session.user.id !== userId) throw new AuthSessionError();
+  return send(data.session.access_token, config.supabaseUrl, config.supabasePublishableKey);
+}
+
 export async function authenticatedStorageRequest(
   userId: string,
   path: string,
