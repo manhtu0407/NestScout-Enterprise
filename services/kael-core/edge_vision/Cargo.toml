@@ -1,0 +1,15 @@
+[package]
+name = "kael-edge-vision"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+license = "UNLICENSED"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64 = "=0.22.1"
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+serde_json = { version = "=1.0.154", features = ["preserve_order"] }

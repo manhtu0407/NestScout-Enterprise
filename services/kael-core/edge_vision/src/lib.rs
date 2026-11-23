@@ -1,0 +1,136 @@
+#[path = "../../durable/src/media.rs"]
+mod media;
+mod pricing;
+mod provider;
+
+use std::cell::RefCell;
+
+struct Buffers {
+    input: Vec<u8>,
+    output: Vec<u8>,
+    request: Vec<u8>,
+    encoded_request: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+impl Buffers {
+    const fn new() -> Self { Self { input: Vec::new(), output: Vec::new(), request: Vec::new(), encoded_request: Vec::new(), width: 0, height: 0 } }
+
+    fn clear(&mut self) {
+        self.input.fill(0);
+        self.output.fill(0);
+        self.request.fill(0);
+        self.encoded_request.fill(0);
+        self.input.clear();
+        self.output.clear();
+        self.request.clear();
+        self.encoded_request.clear();
+        self.width = 0;
+        self.height = 0;
+    }
+}
+
+thread_local! { static BUFFERS: RefCell<Buffers> = const { RefCell::new(Buffers::new()) }; }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_image_input(size: usize) -> *mut u8 {
+    BUFFERS.with_borrow_mut(|buffers| {
+        buffers.clear();
+        if size == 0 || size > 5 * 1024 * 1024 { return std::ptr::null_mut(); }
+        buffers.input.resize(size, 0);
+        buffers.input.as_mut_ptr()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_image_normalize(kind: u32) -> usize {
+    BUFFERS.with_borrow_mut(|buffers| {
+        buffers.output.fill(0);
+        buffers.output.clear();
+        buffers.width = 0;
+        buffers.height = 0;
+        let mime = match kind { 1 => "image/png", 2 => "image/jpeg", 3 => "image/webp", _ => return 0 };
+        let Ok(image) = media::normalize_image(&buffers.input, mime) else { return 0 };
+        buffers.width = image.width;
+        buffers.height = image.height;
+        buffers.output = image.bytes;
+        buffers.output.len()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_image_output() -> *const u8 { BUFFERS.with_borrow(|buffers| buffers.output.as_ptr()) }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_image_width() -> u32 { BUFFERS.with_borrow(|buffers| buffers.width) }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_image_height() -> u32 { BUFFERS.with_borrow(|buffers| buffers.height) }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_request_input(size: usize) -> *mut u8 {
+    BUFFERS.with_borrow_mut(|buffers| {
+        buffers.request.fill(0);
+        buffers.encoded_request.fill(0);
+        buffers.request.clear();
+        buffers.encoded_request.clear();
+        if size == 0 || size > 128 * 1024 { return std::ptr::null_mut(); }
+        buffers.request.resize(size, 0);
+        buffers.request.as_mut_ptr()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_request_build(image_message: usize) -> usize {
+    BUFFERS.with_borrow_mut(|buffers| {
+        buffers.encoded_request.fill(0);
+        buffers.encoded_request.clear();
+        let Some(encoded) = provider::image_request(&buffers.request, &buffers.output, image_message) else { return 0 };
+        buffers.encoded_request = encoded;
+        buffers.encoded_request.len()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_request_output() -> *const u8 { BUFFERS.with_borrow(|buffers| buffers.encoded_request.as_ptr()) }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_canary_max_reservation(now: u64, checked_at: u64, input_rate: u64, cache_write_rate: u64, output_rate: u64) -> u64 {
+    BUFFERS.with_borrow(|buffers| {
+        if buffers.encoded_request.is_empty() { return 0; }
+        let Ok(body) = serde_json::from_slice::<serde_json::Value>(&buffers.request) else { return 0 };
+        let Some(max_output) = body.get("max_tokens").and_then(serde_json::Value::as_u64) else { return 0 };
+        pricing::reservation(now, checked_at, input_rate, cache_write_rate, output_rate, max_output).unwrap_or(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_image_clear() { BUFFERS.with_borrow_mut(Buffers::clear); }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+
+    use super::{BUFFERS, kael_image_clear, kael_image_height, kael_image_input, kael_image_normalize, kael_image_width};
+
+    #[test]
+    fn abi_normalizes_and_clears_image_state() {
+        let input = DynamicImage::ImageRgb8(RgbImage::from_pixel(2, 3, Rgb([31, 120, 210])));
+        let mut encoded = Cursor::new(Vec::new());
+        input.write_to(&mut encoded, ImageFormat::Png).expect("encode image");
+        let bytes = encoded.into_inner();
+        assert!(!kael_image_input(bytes.len()).is_null());
+        BUFFERS.with_borrow_mut(|buffers| buffers.input.copy_from_slice(&bytes));
+        assert!(kael_image_normalize(1) > 0);
+        assert_eq!((kael_image_width(), kael_image_height()), (2, 3));
+        assert_eq!(kael_image_normalize(2), 0);
+        assert_eq!((kael_image_width(), kael_image_height()), (0, 0));
+        BUFFERS.with_borrow(|buffers| assert!(buffers.output.is_empty()));
+        kael_image_clear();
+        BUFFERS.with_borrow(|buffers| assert!(buffers.input.is_empty()));
+        assert!(kael_image_input(5 * 1024 * 1024 + 1).is_null());
+    }
+}

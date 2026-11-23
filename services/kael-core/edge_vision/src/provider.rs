@@ -1,0 +1,155 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
+
+const MODEL: &str = "claude-haiku-4-5-20251001";
+const MAX_REQUEST_BYTES: usize = 128 * 1024;
+const CANARY_TOOLS: &[&str] = &["task_create", "task_update", "service_request_draft", "ask_user_choice", "knowledge_search", "price_estimate_preview", "customer_requests"];
+
+fn valid_system(value: &Value) -> bool {
+    if let Some(text) = value.as_str() { return text.len() <= 32_000; }
+    let Some(blocks) = value.as_array() else { return false };
+    !blocks.is_empty() && blocks.len() <= 4 && blocks.iter().all(|block| {
+        let Some(item) = block.as_object() else { return false };
+        let cache = item.get("cache_control");
+        item.keys().all(|key| matches!(key.as_str(), "type" | "text" | "cache_control"))
+            && item.get("type").and_then(Value::as_str) == Some("text")
+            && item.get("text").and_then(Value::as_str).is_some_and(|text| text.len() <= 32_000)
+            && cache.is_none_or(|entry| entry.as_object().is_some_and(|value|
+                value.len() == 1 && value.get("type").and_then(Value::as_str) == Some("ephemeral")))
+    })
+}
+
+fn valid_tools(value: &Value) -> bool {
+    let Some(tools) = value.as_array() else { return false };
+    tools.len() <= CANARY_TOOLS.len() && tools.iter().all(|tool| {
+        let Some(item) = tool.as_object() else { return false };
+        item.keys().all(|key| matches!(key.as_str(), "name" | "description" | "input_schema" | "eager_input_streaming"))
+            && item.get("name").and_then(Value::as_str).is_some_and(|name| CANARY_TOOLS.contains(&name))
+            && item.get("description").and_then(Value::as_str).is_some_and(|text| text.len() <= 4096)
+            && item.get("input_schema").and_then(Value::as_object).is_some_and(|schema|
+                schema.get("type").and_then(Value::as_str) == Some("object")
+                    && schema.get("properties").is_some_and(Value::is_object)
+                    && schema.get("required").is_some_and(Value::is_array)
+                    && schema.get("additionalProperties").and_then(Value::as_bool) == Some(false))
+            && item.get("eager_input_streaming").is_none_or(Value::is_boolean)
+    })
+}
+
+fn valid_message(value: &Value) -> bool {
+    let Some(item) = value.as_object() else { return false };
+    let Some(role) = item.get("role").and_then(Value::as_str) else { return false };
+    if item.len() != 2 || !matches!(role, "user" | "assistant") { return false; }
+    let Some(content) = item.get("content") else { return false };
+    if let Some(text) = content.as_str() { return text.len() <= 32_000; }
+    let Some(blocks) = content.as_array() else { return false };
+    !blocks.is_empty() && blocks.len() <= 32 && blocks.iter().all(|block| {
+        let Some(value) = block.as_object() else { return false };
+        match value.get("type").and_then(Value::as_str) {
+            Some("text") => value.len() == 2 && value.get("text").and_then(Value::as_str).is_some_and(|text| text.len() <= 32_000),
+            Some("tool_use") if role == "assistant" => value.len() == 4
+                && value.get("id").and_then(Value::as_str).is_some_and(|id| !id.is_empty() && id.len() <= 128)
+                && value.get("name").and_then(Value::as_str).is_some_and(|name| CANARY_TOOLS.contains(&name))
+                && value.get("input").is_some_and(Value::is_object),
+            Some("tool_result") if role == "user" => value.len() == 4
+                && value.get("tool_use_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty() && id.len() <= 128)
+                && value.get("content").and_then(Value::as_str).is_some_and(|text| text.len() <= 32_000)
+                && value.get("is_error").is_some_and(Value::is_boolean),
+            _ => false,
+        }
+    })
+}
+
+pub fn image_request(input: &[u8], png: &[u8], image_message: usize) -> Option<Vec<u8>> {
+    if input.is_empty() || input.len() > MAX_REQUEST_BYTES || png.is_empty() || png.len() > 5 * 1024 * 1024 {
+        return None;
+    }
+    let mut body: Value = serde_json::from_slice(input).ok()?;
+    let fields = body.as_object_mut()?;
+    if fields.keys().any(|key| !matches!(key.as_str(), "model" | "max_tokens" | "stream" | "system" | "messages" | "tools"))
+        || fields.get("model")?.as_str()? != MODEL
+        || !matches!(fields.get("max_tokens")?.as_u64()?, 1..=1024)
+        || fields.get("stream")?.as_bool()? != true
+        || !valid_system(fields.get("system")?) || fields.get("tools").is_some_and(|tools| !valid_tools(tools)) {
+        return None;
+    }
+    let messages = fields.get_mut("messages")?.as_array_mut()?;
+    if messages.is_empty() || messages.len() > 16 || image_message >= messages.len() { return None; }
+    if !messages.iter().all(valid_message) { return None; }
+    let item = messages.get_mut(image_message)?.as_object_mut()?;
+    if item.get("role")?.as_str()? != "user" { return None; }
+    let text = item.get("content")?.as_str()?;
+    let mut content = Vec::new();
+    if !text.is_empty() { content.push(json!({"type": "text", "text": text})); }
+    content.push(json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": STANDARD.encode(png)}}));
+    item.insert("content".to_owned(), Value::Array(content));
+    serde_json::to_vec(&body).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use serde_json::{Value, json};
+
+    use super::image_request;
+
+    fn request() -> Value {
+        json!({"model": "claude-haiku-4-5-20251001", "max_tokens": 1024, "stream": true,
+            "system": "Use Vietnamese.", "messages": [{"role": "user", "content": "Bạn thấy gì?"}]})
+    }
+
+    #[test]
+    fn inserts_only_the_supplied_image_into_the_selected_user_message() {
+        let bytes = b"normalized-png-fixture";
+        let result = image_request(&serde_json::to_vec(&request()).expect("request"), bytes, 0).expect("image request");
+        let parsed: Value = serde_json::from_slice(&result).expect("response");
+        assert_eq!(parsed["system"], "Use Vietnamese.");
+        assert_eq!(parsed["messages"][0]["content"][0]["text"], "Bạn thấy gì?");
+        assert_eq!(parsed["messages"][0]["content"][1]["source"]["data"], STANDARD.encode(bytes));
+        let mut image_only = request();
+        image_only["messages"][0]["content"] = json!("");
+        let result = image_request(&serde_json::to_vec(&image_only).expect("request"), bytes, 0).expect("image-only request");
+        let parsed: Value = serde_json::from_slice(&result).expect("response");
+        assert_eq!(parsed["messages"][0]["content"].as_array().expect("content").len(), 1);
+        assert_eq!(parsed["messages"][0]["content"][0]["type"], "image");
+    }
+
+    #[test]
+    fn rejects_unapproved_models_limits_tools_and_image_targets() {
+        let png = b"fixture";
+        for (field, value) in [("model", json!("other")), ("max_tokens", json!(0)), ("max_tokens", json!(1025)),
+            ("stream", json!(false)), ("tools", json!([{"name":"web_search"}])), ("fallbacks", json!("default")), ("url", json!("https://fixture.invalid"))] {
+            let mut body = request();
+            body[field] = value;
+            assert!(image_request(&serde_json::to_vec(&body).expect("request"), png, 0).is_none());
+        }
+        assert!(image_request(&serde_json::to_vec(&request()).expect("request"), png, 1).is_none());
+        let mut body = request();
+        body["messages"][0]["role"] = json!("assistant");
+        assert!(image_request(&serde_json::to_vec(&body).expect("request"), png, 0).is_none());
+    }
+
+    #[test]
+    fn preserves_safe_agent_tools_and_refuses_provider_hosted_tools() {
+        let mut body = request();
+        body["system"] = json!([{"type":"text","text":"System", "cache_control":{"type":"ephemeral"}}]);
+        body["tools"] = json!([{"name":"ask_user_choice","description":"Ask", "input_schema":{"type":"object","properties":{},"required":[],"additionalProperties":false},"eager_input_streaming":true}]);
+        assert!(image_request(&serde_json::to_vec(&body).expect("request"), b"fixture", 0).is_some());
+        body["tools"][0]["type"] = json!("web_search_20250305");
+        assert!(image_request(&serde_json::to_vec(&body).expect("request"), b"fixture", 0).is_none());
+    }
+
+    #[test]
+    fn preserves_tool_exchange_while_attaching_image_to_original_user_message() {
+        let mut body = request();
+        body["messages"] = json!([
+            {"role":"user","content":"Bạn thấy gì?"},
+            {"role":"assistant","content":[{"type":"tool_use","id":"call-1","name":"ask_user_choice","input":{}}]},
+            {"role":"user","content":[{"type":"tool_result","tool_use_id":"call-1","content":"ok","is_error":false}]}
+        ]);
+        let result = image_request(&serde_json::to_vec(&body).expect("request"), b"fixture", 0).expect("request with tool exchange");
+        let parsed: Value = serde_json::from_slice(&result).expect("response");
+        assert_eq!(parsed["messages"][0]["content"][1]["type"], "image");
+        assert_eq!(parsed["messages"][1], body["messages"][1]);
+        assert_eq!(parsed["messages"][2], body["messages"][2]);
+    }
+}
