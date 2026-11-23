@@ -33,20 +33,26 @@ try {
   const permanent = ['src/cache.ts', 'src/coverage/index.ts', 'coverage.test.mjs', '.cache-contract.spec.mjs', 'scripts/unit.test.mjs',
     'scripts/contract.spec.mjs', 'scripts/supabase-mcp.integration.test.mjs',
     'supabase/tests/database/security.test.sql', 'tests/fixtures/diagnostic.log',
-    'tests/fixtures/.cache/payload.json'];
+    'tests/fixtures/.cache/payload.json', 'tests/fixtures/target/source.rs',
+    'services/kael-core/durable/Cargo.lock', 'supabase/supabase.lock'];
+  const ignoredArtifacts = [
+    '.cache/agent-tests/probe.test.mjs', 'coverage/lcov.info', 'graphify-out/graph.json',
+    '.expo/settings.json', 'apps/mobile/.expo/settings.json', 'apps/mobile/coverage/lcov.info',
+    'services/kael-core/durable/target/debug/kael-durable',
+    'supabase/.temp/cli-latest', 'supabase/.branches/_current_branch', 'supabase/backups/local.sql',
+  ];
   for (const file of permanent) artifactWrite(file);
-  artifactWrite('.cache/agent-tests/probe.test.mjs');
-  artifactWrite('coverage/lcov.info');
+  for (const file of ignoredArtifacts) artifactWrite(file);
+  artifactWrite('supabase/.gitignore', readFileSync(path.join(root, 'supabase/.gitignore')));
   artifactGit(['add', '--all']);
   const ordinarilyStaged = artifactGit(['ls-files', '-z']).split('\0');
-  assert.ok(!ordinarilyStaged.includes('.cache/agent-tests/probe.test.mjs'));
-  assert.ok(!ordinarilyStaged.includes('coverage/lcov.info'));
+  for (const file of ignoredArtifacts) assert.ok(!ordinarilyStaged.includes(file), file);
+  for (const file of permanent.slice(-3)) assert.ok(ordinarilyStaged.includes(file), file);
   artifactGit(['add', '--force', '--', ...permanent]);
   assert.doesNotThrow(() => checkTestArtifacts(artifactRepo));
   scanStaged(artifactRepo, 'pipe');
   console.log('PASS: normal staging ignores ephemeral artifacts and accepts permanent tests, fixtures and application files.');
-  for (const file of ['.cache/agent-tests/probe.test.mjs', '.cache/diagnostic.json',
-    'coverage/lcov.info', '.CACHE/agent-tests/case.test.mjs']) {
+  for (const file of [...ignoredArtifacts, '.cache/diagnostic.json', '.CACHE/agent-tests/case.test.mjs']) {
     artifactWrite(file);
     artifactGit(['add', '--force', '--', file]);
     assert.throws(() => scanStaged(artifactRepo, 'pipe'), /EPHEMERAL artifacts must not be tracked/);

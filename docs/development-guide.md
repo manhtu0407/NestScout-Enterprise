@@ -261,6 +261,18 @@ from hygiene reader performance. Artifact support and manual-review limits are i
 
 ## Test artifact lifecycle
 
+Run the mobile suite with `npm run test:mobile`. The Markdown streaming cases
+advance Jest's clock to exercise the refresh timer. For real-time synthetic
+profiling, set `PERF_REPORT_DIR` to an absolute task-owned directory under
+`.cache/` and run `npm run test --workspace apps/mobile -- --runInBand --testPathPatterns src/testing/perf/`.
+This enables paced streaming and JSON reports using real timers. Use those
+reports for comparisons in the same Jest environment.
+
+The durable Kael crate's default Cargo output is
+`services/kael-core/durable/target/`. The repository ignores it and checks the
+Git index for forced staging, along with the known Expo, Supabase and graph
+output directories.
+
 Use these categories when implementing the root policy with Codex or Claude Code:
 
 - **EPHEMERAL:** one-off investigation, exploratory tests, diagnostics, scratch

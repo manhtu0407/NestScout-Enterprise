@@ -313,9 +313,6 @@ export const horizonColors = {
     chipText: '#303844',
     scrim: 'rgba(26,33,43,0.13)',
   },
-  kaelOrb: {
-    glowShadowColor: '#3CEBFD',
-  },
   sidebarComponent: {
     brandIconColor: '#0E9E8E',
     brandAccentColor: '#0E9E8E',

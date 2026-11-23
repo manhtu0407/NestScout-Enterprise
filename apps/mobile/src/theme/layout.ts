@@ -231,14 +231,6 @@ export const horizonLayout = {
       disclaimerTop: 6,
       footerBottomInset: 6,
     },
-    kaelOrb: {
-      glowWidthRatio: 0.73,
-      glowHeightRatio: 0.73,
-      glowRadiusRatio: 0.365,
-      glowOpacity: 0.10,
-      glowShadowOpacity: 0.65,
-      glowShadowRadius: 35,
-    },
     sidebar: {
       drawerWidthRatio: 0.81,
       drawerMaxWidth: 345,
@@ -483,7 +475,7 @@ export const horizonLayout = {
       labPreviewHeight: 120, labBadgeSize: 20, labBadgePadding: 6, labBadgeRadius: 10, labBadgeFontSize: 12, labBadgeWeight: '700', labHeartSize: 44, labHeartIcon: 26, labNoticePadding: 12, labNoticeRadius: 12, labNoticeSize: 13,
     },
     skeleton: {
-      shimmerDuration: 1400, shimmerWidthRatio: 0.7, revealDuration: 400, revealScaleFrom: 0.985, previewDuration: 1600,
+      shimmerDuration: 1400, shimmerWidthRatio: 0.7, revealDuration: 400, revealScaleFrom: 0.985,
       lineHeight: 12, lineRadius: 6,
       disclaimerWidth: '72%', disclaimerHeight: 10,
       introLineWidths: [132, 112], introLineHeight: 18, introLineRadius: 9, introLineGap: 8, introKaelRadius: 110,
@@ -557,7 +549,6 @@ export const horizonLayout = {
       shakeDistance: 10, shakeStep: 56, stepDuration: 300, stepSlide: 30,
       noteSize: 13, noteLineHeight: 18, noteGap: 8, linkSize: 15, linkWeight: '600', linkHeight: 44, linkGap: 4,
       footnoteSize: 12, footnoteLineHeight: 17,
-      previewDelay: 900, previewSuccessHold: 1100,
       webTransition: 'box-shadow 160ms ease, border-color 160ms ease',
     },
   earningsContributionsCardStyle: { gridDefaultWeeks: 13, gridMaxCell: 40, gridMonthLabelSpan: 40, gridMinScrollCell: 12, gridRowLabelWidth: 32, gridRowLabelGutter: 8, gridDenseWeeks: 20, gridMediumWeeks: 8, gridGapDense: 2, gridGapMedium: 4, gridGapWide: 6, gridNumbersMinCell: 26, gridCellRadiusMin: 2, gridCellRadiusDivisor: 4, inlineMarginTop: 18, captionFontWeight: '600', amountRowGap: 10, pillTextFontWeight: '600', statGap: 4, statValueFontWeight: '600', readoutGap: 8, readoutValueFontWeight: '600', gridRowGap: 8, rowLabelFontSize: 10, monthsHeight: 18, monthFontSize: 10, cellActiveBorderWidth: 2, cellTextFontSize: 12, cellTextFontWeight: '600', legendGap: 4, legendTextFontSize: 10, legendCellWidth: 12, legendCellHeight: 12, legendCellBorderRadius: 3 },

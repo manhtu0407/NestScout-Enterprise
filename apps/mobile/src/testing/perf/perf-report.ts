@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { createElement, Profiler } from 'react';
 import type { ComponentType, ProfilerOnRenderCallback } from 'react';
 
+export const perfReportingEnabled = Boolean(process.env.PERF_REPORT_DIR);
+
 export const perfCounters: { citedReply: number; userMessage: number; messageActions: number; composer: number; byId: Record<string, number> } = { citedReply: 0, userMessage: 0, messageActions: 0, composer: 0, byId: {} };
 
 export function resetPerfCounters() {

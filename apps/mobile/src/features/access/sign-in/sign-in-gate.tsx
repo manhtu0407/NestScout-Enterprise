@@ -44,7 +44,6 @@ export type SignInGateProps = {
   onResend: () => void;
   onChangeNumber: () => void;
   onBack?: () => void;
-  note?: string;
 };
 
 function useStepEntrance(step: SignInStep) {
@@ -149,7 +148,7 @@ export function SignInGate(props: SignInGateProps) {
                     </Pressable>
                   </View>
                 )}
-                <Text style={styles.footnote}>{props.note ?? signInCopy.footnote}</Text>
+                <Text style={styles.footnote}>{signInCopy.footnote}</Text>
               </Animated.View>
             </GlassSurface>
           </ScrollView>

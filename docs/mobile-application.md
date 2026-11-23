@@ -479,12 +479,9 @@ Reduce Motion the sweep is stopped and the blocks stay still. Sizes and the swee
 timing live in `horizonLayout.skeleton`; the base colour and highlight stops live
 in `horizonColors.skeleton`.
 
-The signed-in sidebar reads persisted Kael sessions through `useKaelSessions`;
-its session query status drives the real recent-session loading skeleton. The
-design preview (`HorizonPreview`) still simulates its own loading state for
-`horizonLayout.skeleton.previewDuration`. The preview timer is not a live-query
-signal. On a device, the sweep and Reduce Motion are NOT VERIFIED: only the web
-preview and Jest were exercised.
+The signed-in sidebar reads persisted Kael sessions through `useKaelSessions`.
+Its session query status drives the recent-session loading skeleton. On-device
+sweep and Reduce Motion behavior remain NOT VERIFIED.
 
 ### Kael progress motion
 
@@ -501,9 +498,9 @@ the app already knows about and never stand in for state it does not have.
   [service workflow](service-workflow.md)), the loader and shimmer stop and the
   wording says what is wrong. The row never keeps implying progress while matching
   is unavailable, and it never claims a worker was found.
-- `KaelStreamingText` reveals an assistant message word by word. It only animates
-  messages added after the screen opened, and when a message grows it animates
-  only the new words, so a future chunked response needs no change.
+- `KaelStreamingText` batches incoming Markdown updates on the refresh timer in
+  `horizonLayout.kaelRichReply` and renders the final reply immediately when
+  streaming ends.
 - The progress sheet shows a spinner that becomes a check at `completed`. The
   check means the work is finished, not that it was paid: the sheet says payment
   is not confirmed, because completion does not imply settlement and payment
@@ -553,10 +550,9 @@ that reloads afterwards. Submit, scope proposal and report forms generate an
 idempotency key when the form opens and reuse it for retries until the form closes. An
 invitation shows no address or customer name until the worker accepts it. A safety
 pause cannot be resumed. Worker mode uses the shared persisted Kael session and turn
-runtime; its separate prompt landing remains preview-only. Sample data and local
-simulation remain only in `HorizonPreview` (`useSampleWorkerJobs`), where the screen
-shows its sample footnote. Drafts are not persisted across app restarts. Native
-device behavior is NOT VERIFIED.
+runtime. The Worker jobs and deposit-copy tests use `SampleWorkerJobsScreen`
+and `useSampleWorkerJobs` as local fixtures. Drafts are not persisted across app
+restarts. Native device behavior is NOT VERIFIED.
 
 ## Worker profile
 
@@ -571,9 +567,9 @@ certificate `status`, and customers see neither until then. Certificates are tit
 a verification status; no document upload exists. Coverage and the availability switch in
 the sidebar are stored on the profile, but no automatic matching reads them yet, so they do
 not route jobs. Customers can review a worker whose profile is not listed, so ratings
-accumulate before approval; the rating shows only from three reviews. Sample data and
-local simulation remain only in `HorizonPreview` (`SampleWorkerProfileScreen`). Native
-device behavior is NOT VERIFIED.
+accumulate before approval and the rating shows only from three reviews. The
+Worker profile tests use `sampleWorkerProfileView` as a fixture. Native device
+behavior is NOT VERIFIED.
 
 ## Worker earnings
 
@@ -588,8 +584,8 @@ figures are the value of work the customer accepted: no platform fee is deducted
 payment is confirmed, and the screen says so. Payout is an honest closed state, with no
 balance, no amount field and no withdraw button, until payment confirmation and a payout
 process exist. The sidebar shows today's accepted value and the next job (first assigned,
-else first active) from the same data, and placeholders while it loads. Sample figures
-remain only in `HorizonPreview`. Native device behavior is NOT VERIFIED.
+else first active) from the same data, and placeholders while it loads. Native
+device behavior is NOT VERIFIED.
 
 ## Worker support and notifications
 
