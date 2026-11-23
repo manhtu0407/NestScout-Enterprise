@@ -332,7 +332,7 @@ async function edgeMedia(request: Request, token: string, userId: string, config
       const serviceHeaders = { apikey: config.supabaseServiceKey,
         ...(!config.supabaseServiceKey.startsWith('sb_secret_') ? { authorization: `Bearer ${config.supabaseServiceKey}` } : {}) };
       const url = `${config.supabaseUrl}/storage/v1/object/kael-media/${item.path}`;
-      const uploaded = await fetcher(url, { method: 'POST', redirect: 'error', headers: { ...serviceHeaders, 'content-type': 'image/png', 'x-upsert': 'false' }, body: image.bytes, signal });
+      const uploaded = await fetcher(url, { method: 'POST', redirect: 'error', headers: { ...serviceHeaders, 'content-type': 'image/png', 'cache-control': 'max-age=0', 'x-upsert': 'false' }, body: image.bytes, signal });
       if (!uploaded.ok) {
         if (uploaded.status !== 400 && uploaded.status !== 409) return unavailable();
         const existing = await fetcher(`${config.supabaseUrl}/storage/v1/object/authenticated/kael-media/${item.path}`, { headers: serviceHeaders, redirect: 'error', signal });

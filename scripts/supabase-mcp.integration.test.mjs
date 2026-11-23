@@ -8,7 +8,7 @@ import { knowledgeSeedSnapshot, knowledgeSources, knowledgeSnapshot } from '../s
 import { knowledgeSeedSql, localKnowledgeDatabase, sqlLiteral } from './kael-knowledge.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync as execFileSyncUnbounded, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { localRuntime, withLocalLock } from './supabase-local.mjs';
 import { ensureKaelEdge } from './kael-edge.mjs';
@@ -73,6 +73,158 @@ before(async () => {
 
 const barrierKey = () => Number.parseInt(randomUUID().slice(0, 7), 16);
 const holdBarrier = key => `select pg_advisory_xact_lock(1638597420, ${key}); select pg_sleep(8);`;
+
+test('Kael cleanup verifies real Storage deletion before completing account erasure', { timeout: 120000 }, async () => {
+  await withLocalLock(async () => {
+    const runtime = localRuntime();
+    const { id: stackId, endpoints } = runtime.verify();
+    const origin = endpoints['rest.http'].url;
+    const { SERVICE_ROLE_KEY: serviceKey, PUBLISHABLE_KEY: publicKey } = runtime.status().env;
+    const db = execFileSync('docker', ['ps', '--filter', `label=com.supabase.stack=${stackId}`,
+      '--filter', 'label=com.supabase.service=database', '--format', '{{.ID}}'], { encoding: 'utf8' }).trim();
+    assert.match(db, /^[0-9a-f]{12}$/);
+    const sql = input => execFileSync('docker', ['exec', '-i', db, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-Atq'],
+      { input, encoding: 'utf8' }).trim();
+    const liveFetch = globalThis.fetch;
+    const serviceHeaders = { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
+    const request = (route, body, method = 'POST', headers = serviceHeaders) => liveFetch(origin + route, {
+      method, headers, body: body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    });
+    const rpc = async (name, body, headers) => {
+      const response = await request('/rest/v1/rpc/' + name, body, 'POST', headers);
+      assert.equal(response.ok, true, name + ' HTTP ' + response.status);
+      return response.json();
+    };
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOTsAAAAASUVORK5CYII=', 'base64');
+    const accounts = [];
+    const media = [];
+    const createAccount = async () => {
+      const email = `kael-erasure-${randomUUID()}@example.invalid`;
+      const password = randomBytes(24).toString('hex');
+      const response = await request('/auth/v1/admin/users', { email, password, email_confirm: true });
+      assert.equal(response.ok, true, 'create synthetic account');
+      const { id } = await response.json();
+      assert.match(id, /^[0-9a-f-]{36}$/);
+      accounts.push(id);
+      const login = await request('/auth/v1/token?grant_type=password', { email, password }, 'POST',
+        { apikey: publicKey, 'content-type': 'application/json' });
+      assert.equal(login.ok, true, 'authenticate synthetic account');
+      const { access_token: token } = await login.json();
+      const headers = { apikey: publicKey, authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+      await rpc('set_consent', { p_purpose: 'ai_sharing', p_granted: true, p_version: '2026-11-09' }, headers);
+      return { id, headers };
+    };
+    const createMedia = async account => {
+      const requestId = randomUUID();
+      const item = await rpc('kael_media_reserve', { p_actor: account.id, p_request_id: requestId,
+        p_conversation_id: null, p_mode: 'client', p_content_hash: 'a'.repeat(64), p_byte_size: png.length });
+      assert.equal(item.status, 'reserved');
+      assert.match(item.id, /^[0-9a-f-]{36}$/);
+      assert.equal(item.path, `${account.id}/${item.id}.png`);
+      media.push(item);
+      const uploaded = await request('/storage/v1/object/kael-media/' + item.path, png, 'POST',
+        { ...serviceHeaders, 'content-type': 'image/png', 'cache-control': 'max-age=0' });
+      assert.equal(uploaded.ok, true, 'upload genuine PNG bytes: ' + uploaded.status);
+      assert.equal(await rpc('kael_media_uploaded', { p_actor: account.id, p_id: item.id }), true);
+      return { ...item, requestId };
+    };
+    const signingKey = randomBytes(32);
+    let handle;
+    let failPath;
+    try {
+      globalThis.Deno = {
+        serve: handler => { handle = handler; },
+        env: { get: name => ({ SUPABASE_URL: origin, SUPABASE_ANON_KEY: publicKey,
+          SUPABASE_SERVICE_ROLE_KEY: serviceKey, KAEL_MEDIA_CLEANUP_SIGNING_KEY: signingKey.toString('hex') })[name] },
+      };
+      await import('../supabase/functions/kael/index.ts');
+      const tick = async (signed = true) => {
+        const now = String(Math.floor(Date.now() / 1000));
+        return handle(new Request(origin + '/functions/v1/kael-media-cleanup', { method: 'POST',
+          headers: signed ? { 'x-kael-cleanup-time': now,
+            'x-kael-cleanup-signature': createHmac('sha256', signingKey).update('kael-media-cleanup:' + now).digest('hex') } : {} }));
+      };
+      assert.equal((await tick(false)).status, 403);
+      const owner = await createAccount();
+      const other = await createAccount();
+      const erased = await createMedia(owner);
+      const preserved = await createMedia(other);
+      const conversation = await rpc('kael_edge_start_media_run', { p_actor: owner.id, p_request_id: erased.requestId,
+        p_conversation_id: null, p_mode: 'client', p_user_text: '', p_media_id: erased.id });
+      assert.equal(conversation.status, 'started');
+      const download = (item, headers) => request('/storage/v1/object/authenticated/kael-media/' + item.path, undefined, 'GET', headers);
+      const original = await download(erased, owner.headers);
+      assert.equal(original.status, 200);
+      assert.deepEqual(Buffer.from(await original.arrayBuffer()), png);
+      assert.equal(await rpc('kael_media_discard', { p_id: erased.id }, other.headers), false);
+      await rpc('request_account_deletion', {}, owner.headers);
+      const process = () => rpc('process_account_deletions', { p_grace: '0 seconds' });
+      assert.equal(await process(), 0);
+      const completed = () => sql(`select processed_at is not null from public.account_deletion_requests where user_id = '${owner.id}';`);
+      const eligible = item => sql(`update public.kael_media set deleting_at = clock_timestamp() - interval '3 minutes',
+        cleanup_retry_at = null where id = '${item.id}';`);
+      assert.equal(completed(), 'f');
+      assert.equal((await download(erased, owner.headers)).ok, false);
+      assert.equal(await rpc('cancel_account_deletion', {}, owner.headers), false);
+      eligible(erased);
+      globalThis.fetch = (url, options) => String(url).endsWith('/storage/v1/object/kael-media') && options?.method === 'DELETE'
+        && JSON.parse(options.body).prefixes.includes(failPath) ? Promise.resolve(new Response(null, { status: 503 })) : liveFetch(url, options);
+      failPath = erased.path;
+      const failed = await tick();
+      assert.equal(failed.status, 503);
+      assert.equal((await failed.json()).retry, 1);
+      assert.equal((await download(erased)).status, 200);
+      assert.equal(completed(), 'f');
+      assert.equal((await (await tick()).json()).completed, 0);
+      failPath = undefined;
+      eligible(erased);
+      const claimed = await rpc('kael_media_cleanup_queue', { p_limit: 1 });
+      assert.deepEqual(claimed, [{ id: erased.id, path: erased.path }]);
+      assert.equal((await request('/storage/v1/object/kael-media', { prefixes: [erased.path] }, 'DELETE')).ok, true);
+      assert.equal((await download(erased)).ok, false);
+      assert.equal(completed(), 'f');
+      eligible(erased);
+      const recovered = await Promise.all([tick(), tick()]);
+      assert.deepEqual(recovered.map(result => result.status), [200, 200]);
+      const summaries = await Promise.all(recovered.map(result => result.json()));
+      assert.equal(summaries.reduce((total, result) => total + result.completed, 0), 1);
+      assert.equal(completed(), 't');
+      assert.equal(sql(`select count(*) from public.kael_media where id = '${erased.id}';`), '0');
+      assert.equal((await download(preserved)).status, 200);
+      assert.equal(await process(), 0);
+
+      const conversationMedia = await createMedia(other);
+      const second = await rpc('kael_edge_start_media_run', { p_actor: other.id, p_request_id: conversationMedia.requestId,
+        p_conversation_id: null, p_mode: 'client', p_user_text: '', p_media_id: conversationMedia.id });
+      assert.equal(second.status, 'started');
+      assert.match(second.run_id, /^[0-9a-f-]{36}$/);
+      sql(`update public.kael_runs set started_at = clock_timestamp() - interval '4 minutes' where id = '${second.run_id}';`);
+      const deleted = await rpc('kael_delete_conversation', { p_conversation_id: second.conversation_id }, other.headers);
+      assert.equal(deleted.deleted, true);
+      assert.equal((await download(conversationMedia, other.headers)).ok, false);
+      assert.equal((await tick()).status, 200);
+      eligible(conversationMedia);
+      assert.equal((await (await tick()).json()).completed, 1);
+      assert.equal((await download(conversationMedia)).ok, false);
+      assert.equal((await download(preserved)).status, 200);
+      const textOnly = await createAccount();
+      await rpc('request_account_deletion', {}, textOnly.headers);
+      assert.equal(await process(), 1);
+      assert.equal(sql(`select processed_at is not null from public.account_deletion_requests where user_id = '${textOnly.id}';`), 't');
+    } finally {
+      globalThis.fetch = liveFetch;
+      delete globalThis.Deno;
+      for (const item of media) await request('/storage/v1/object/kael-media', { prefixes: [item.path] }, 'DELETE');
+      for (const id of accounts) {
+        sql(`delete from public.kael_messages where owner_id = '${id}'; delete from public.kael_media where owner_id = '${id}';
+          delete from public.kael_runs where owner_id = '${id}'; delete from public.kael_conversations where owner_id = '${id}';
+          delete from auth.users where id = '${id}' and email like 'kael-erasure-%@example.invalid';`);
+        assert.equal(sql(`select count(*) from auth.users where id = '${id}';`), '0');
+      }
+    }
+  });
+});
 
 test('pilot budget serializes concurrent workers and retains held spend across worker restart', { timeout: 120000 }, async () => {
   await withLocalLock(async () => {

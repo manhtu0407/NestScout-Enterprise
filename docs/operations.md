@@ -415,6 +415,28 @@ can prevent in-job cleanup; the hosted VM is disposable and no cloud DB is creat
 
 ## Edge Vision canary recovery
 
+Before opening a Vision canary, verify the separate `kael-media-cleanup` Edge
+function on the target. Keep gateway JWT verification enabled. The cleanup route
+also requires a short-lived HMAC signature from the scheduler. Keep its dedicated
+32-byte signing key in Edge as `KAEL_MEDIA_CLEANUP_SIGNING_KEY` and in Vault as
+`kael_media_cleanup_signing_key`. Provision the target project origin and its
+gateway anon JWT in Vault as `kael_media_cleanup_project_origin` and
+`kael_media_cleanup_gateway_anon_jwt`. The scheduler must never enqueue a service
+role key. Check that client roles cannot read pg_net request headers before
+registering the schedule. The dispatcher refuses to enqueue if that check fails.
+
+After approval and isolated verification, register the job as the database
+operator with `cron.schedule('nestscout-kael-media-cleanup', '* * * * *',
+'select nestscout_private.kael_media_storage_scheduled()')`. Monitor HTTP
+outcomes as well as Cron dispatches. A successful dispatch does not prove the
+worker completed. Edge logs aggregate completed, retryable and operator failure
+counts. Investigate growing pending age, repeated operator failures, and missing
+successful worker invocations. A claim expires into retry with backoff capped at
+one hour. An interrupted deletion is replayed through Storage and the worker
+verifies absence again before acknowledging it. Stop the schedule and revoke
+its signing key for containment. Resume cleanup before reopening Vision. Do not
+mark an account completed manually or delete Storage metadata with SQL.
+
 The `kael-vision-canary` Edge endpoint is restricted to image operations from one
 configured synthetic account and one exact Edge deployment. It fails closed before
 that configuration exists and does not route text-only requests. It needs a private media schema, a short-lived canary

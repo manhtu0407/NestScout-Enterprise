@@ -58,6 +58,10 @@ entrypoint = "./functions/kael/index.ts"
 verify_jwt = true
 static_files = ["./functions/kael/edge_vision.wasm"]
 
+[functions.kael-media-cleanup]
+entrypoint = "./functions/kael/index.ts"
+verify_jwt = true
+
 [functions.kael.env]
 KAEL_DEVELOPER_PILOT = "env(NESTSCOUT_LOCAL_KAEL_DEVELOPER_PILOT)"
 KAEL_DEVELOPER_PILOT_ID = "env(NESTSCOUT_LOCAL_KAEL_DEVELOPER_PILOT_ID)"

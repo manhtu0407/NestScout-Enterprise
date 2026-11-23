@@ -71,8 +71,9 @@ test('Kael can serve on the isolated local stack without changing phone authenti
   assert.equal(config.auth.enable_signup, false);
   assert.equal(config.auth.enable_anonymous_sign_ins, false);
   assert.equal(config.auth.sms, undefined);
-  assert.deepEqual(Object.keys(config.functions).sort(), ['kael', 'kael-vision-canary', 'send-sms-hook']);
+  assert.deepEqual(Object.keys(config.functions).sort(), ['kael', 'kael-media-cleanup', 'kael-vision-canary', 'send-sms-hook']);
   assert.deepEqual({ ...config.functions['send-sms-hook'] }, { verify_jwt: false });
+  assert.deepEqual({ ...config.functions['kael-media-cleanup'] }, { entrypoint: './functions/kael/index.ts', verify_jwt: true });
   assert.deepEqual({ ...config.functions['kael-vision-canary'] }, { entrypoint: './functions/kael/index.ts', verify_jwt: true, static_files: ['./functions/kael/edge_vision.wasm'] });
   assert.deepEqual(Object.keys(config.functions.kael), ['static_files', 'env']);
   assert.deepEqual(config.functions.kael.static_files, ['./functions/kael/edge_vision.wasm']);

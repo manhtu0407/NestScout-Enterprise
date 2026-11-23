@@ -148,7 +148,22 @@ impl Backend {
             request = request.header("authorization", format!("Bearer {}", self.service_key));
         }
         let response = send(&request, None).map_err(|_| 0u16)?;
-        if response.ok() { Ok(()) } else { Err(response.status) }
+        if !response.ok() {
+            return Err(response.status);
+        }
+        let (owner, file) = path.split_once('/').ok_or(400u16)?;
+        let mut check = Request::new("POST", format!("{}/storage/v1/object/list/kael-media", self.url))
+            .header("apikey", self.service_key.clone())
+            .timeout(Some(Duration::from_secs(10)))
+            .json(&json!({"prefix": owner, "search": file, "limit": 1}));
+        if !self.service_key.starts_with("sb_secret_") {
+            check = check.header("authorization", format!("Bearer {}", self.service_key));
+        }
+        let absent = Self::execute("kael_media_cleanup_verify", check, None).map_err(|_| 0u16)?;
+        if !absent.ok() {
+            return Err(absent.status);
+        }
+        if absent.body.as_array().is_some_and(Vec::is_empty) { Ok(()) } else { Err(409) }
     }
 
     pub fn put_kael_media(&self, owner: &str, id: &str, path: &str, bytes: &[u8]) -> Result<(), u16> {
@@ -159,6 +174,7 @@ impl Backend {
         let mut request = Request::new("POST", format!("{}/storage/v1/object/kael-media/{path}", self.url))
             .header("apikey", self.service_key.clone())
             .header("content-type", "image/png")
+            .header("cache-control", "max-age=0")
             .header("x-upsert", "false")
             .timeout(Some(Duration::from_secs(30)));
         if !self.service_key.starts_with("sb_secret_") {

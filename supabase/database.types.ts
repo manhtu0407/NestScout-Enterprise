@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "account_deletion_requests": {
                   Row: {
-                    "processed_at": string | null,"requested_at": string,"user_id": string
+                    "erasure_started_at": string | null,"processed_at": string | null,"requested_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "processed_at"?: string | null,"requested_at"?: string,"user_id"?: string
+                    "erasure_started_at"?: string | null,"processed_at"?: string | null,"requested_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "processed_at"?: string | null,"requested_at"?: string,"user_id"?: string
+                    "erasure_started_at"?: string | null,"processed_at"?: string | null,"requested_at"?: string,"user_id"?: string
                   }
                   Relationships: [
 
@@ -145,14 +145,14 @@ isOneToOne: false
                   ]
                 },"kael_media": {
                   Row: {
-                    "byte_size": number,"content_hash": string,"conversation_id": string | null,"created_at": string,"deleting_at": string | null,"id": string,"message_id": string | null,"mode": string,"owner_id": string | null,"path": string,"request_id": string,"requested_conversation_id": string | null,"state": string
+                    "byte_size": number,"cleanup_attempts": number,"cleanup_retry_at": string | null,"content_hash": string,"conversation_id": string | null,"created_at": string,"deleting_at": string | null,"id": string,"message_id": string | null,"mode": string,"owner_id": string | null,"path": string,"request_id": string,"requested_conversation_id": string | null,"state": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "byte_size": number,"content_hash": string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode": string,"owner_id"?: string | null,"path": string,"request_id": string,"requested_conversation_id"?: string | null,"state"?: string
+                    "byte_size": number,"cleanup_attempts"?: number,"cleanup_retry_at"?: string | null,"content_hash": string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode": string,"owner_id"?: string | null,"path": string,"request_id": string,"requested_conversation_id"?: string | null,"state"?: string
                   }
                   Update: {
-                    "byte_size"?: number,"content_hash"?: string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode"?: string,"owner_id"?: string | null,"path"?: string,"request_id"?: string,"requested_conversation_id"?: string | null,"state"?: string
+                    "byte_size"?: number,"cleanup_attempts"?: number,"cleanup_retry_at"?: string | null,"content_hash"?: string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode"?: string,"owner_id"?: string | null,"path"?: string,"request_id"?: string,"requested_conversation_id"?: string | null,"state"?: string
                   }
                   Relationships: [
                     {

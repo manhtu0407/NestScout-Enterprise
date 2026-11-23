@@ -1,4 +1,4 @@
-import { readKaelEdgeEnvironment } from '../../../services/kael-core/src/config.ts';
+import { readKaelConfig, readKaelEdgeEnvironment } from '../../../services/kael-core/src/config.ts';
 import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
 
 declare const Deno: {
@@ -26,8 +26,65 @@ const env = readKaelEdgeEnvironment(name => Deno.env.get(name));
 const standard = createKaelHandler({ env });
 const canary = createKaelHandler({ env, edgeVision, canaryOnly: true });
 
+const cleanupKey = Deno.env.get('KAEL_MEDIA_CLEANUP_SIGNING_KEY');
+const cleanupConfig = readKaelConfig(env);
+const hexBytes = (value: string) => Uint8Array.from(value.match(/../g) ?? [], part => parseInt(part, 16));
+
+async function cleanupMedia(request: Request): Promise<Response> {
+  if (request.method !== 'POST') return new Response(null, { status: 405 });
+  const timestamp = request.headers.get('x-kael-cleanup-time') ?? '';
+  const signature = request.headers.get('x-kael-cleanup-signature') ?? '';
+  if (!cleanupKey || !/^[a-f0-9]{64}$/.test(cleanupKey) || !cleanupConfig || !/^\d{10}$/.test(timestamp)
+    || Math.abs(Date.now() / 1000 - Number(timestamp)) > 45 || !/^[a-f0-9]{64}$/.test(signature)) {
+    return new Response(null, { status: 403 });
+  }
+  const key = await crypto.subtle.importKey('raw', hexBytes(cleanupKey), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  if (!await crypto.subtle.verify('HMAC', key, hexBytes(signature), new TextEncoder().encode('kael-media-cleanup:' + timestamp))) {
+    return new Response(null, { status: 403 });
+  }
+
+  const { supabaseUrl, supabaseServiceKey } = cleanupConfig;
+  const headers = { apikey: supabaseServiceKey, 'content-type': 'application/json',
+    ...(!supabaseServiceKey.startsWith('sb_secret_') ? { authorization: 'Bearer ' + supabaseServiceKey } : {}) };
+  const call = (path: string, body: unknown, method = 'POST') => fetch(supabaseUrl + path, {
+    method, headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(10000),
+  });
+  try {
+    const queue = await call('/rest/v1/rpc/kael_media_cleanup_queue', { p_limit: 5 });
+    if (!queue.ok) throw new Error('queue unavailable');
+    const rows = await queue.json() as { id: string; path: string }[];
+    const outcomes = await Promise.all(rows.map(async ({ id, path }) => {
+      const [owner, file, extra] = path.split('/');
+      if (!uuid.test(id) || !owner || !uuid.test(owner) || file !== id + '.png' || extra !== undefined) return 'operator';
+      const failure = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 429 ? 'operator' : 'retry';
+      try {
+        const removed = await call('/storage/v1/object/kael-media', { prefixes: [path] }, 'DELETE');
+        if (!removed.ok) return failure(removed.status);
+        const checked = await call('/storage/v1/object/list/kael-media', { prefix: owner, search: file, limit: 1 });
+        if (!checked.ok) return failure(checked.status);
+        const objects: unknown = await checked.json();
+        if (!Array.isArray(objects) || objects.length !== 0) return 'retry';
+        const ack = await call('/rest/v1/rpc/kael_media_cleanup_done', { p_id: id });
+        if (!ack.ok) return failure(ack.status);
+        return await ack.json() === true ? 'completed' : 'retry';
+      } catch {
+        return 'retry';
+      }
+    }));
+    const completed = outcomes.filter(outcome => outcome === 'completed').length;
+    const operatorFailures = outcomes.filter(outcome => outcome === 'operator').length;
+    const retry = outcomes.length - completed - operatorFailures;
+    if (outcomes.length) console.info(JSON.stringify({ event: 'kael_media_cleanup', completed, retry, operatorFailures }));
+    return Response.json({ completed, retry, operatorFailures }, { status: retry || operatorFailures ? 503 : 200 });
+  } catch {
+    console.error('kael_media_cleanup_queue_failed');
+    return new Response(null, { status: 503 });
+  }
+}
+
 Deno.serve(request => {
   const path = new URL(request.url).pathname;
+  if (/^\/(?:functions\/v1\/)?kael-media-cleanup$/.test(path)) return cleanupMedia(request);
   if (/^\/(?:functions\/v1\/)?kael-vision-canary(?:\/|$)/.test(path)) return canary(request);
   if (/^\/(?:functions\/v1\/)?kael(?:\/|$)/.test(path)) return standard(request);
   return Promise.resolve(new Response(null, { status: 404 }));
