@@ -1,4 +1,6 @@
-create extension if not exists pg_net with schema extensions;
+create schema nestscout_maintenance;
+revoke all on schema nestscout_maintenance from public, anon, authenticated, service_role;
+create extension http with schema nestscout_maintenance;
 
 alter table public.account_deletion_requests add column erasure_started_at timestamptz;
 alter table public.kael_media
@@ -193,35 +195,45 @@ end;
 $$;
 
 create function nestscout_private.kael_media_dispatch_cleanup(p_origin text, p_gateway_jwt text, p_signing_key text)
-returns bigint
+returns void
 language plpgsql
 set search_path = ''
 as $$
 declare
   v_timestamp text := floor(extract(epoch from clock_timestamp()))::bigint::text;
   v_signature text;
+  v_status integer;
 begin
   if p_origin is null or p_origin !~ '^(https://[a-z0-9]{20}\.supabase\.co|http://host\.docker\.internal:[0-9]{4,5})$'
     or p_gateway_jwt is null or p_signing_key is null or p_signing_key !~ '^[a-f0-9]{64}$' then
     raise exception using errcode = '22023', message = 'Kael media cleanup scheduler is not configured';
   end if;
-  if exists (
-    select 1 from pg_roles r where r.rolname in ('anon', 'authenticated', 'authenticator')
-      and has_column_privilege(r.oid, 'net.http_request_queue', 'headers', 'SELECT')
-  ) then
-    raise exception using errcode = '42501', message = 'Kael media scheduler requires a private pg_net request queue';
+  v_signature := encode(extensions.hmac(convert_to('kael-media-cleanup:background:' || v_timestamp, 'UTF8'),
+    decode(p_signing_key, 'hex'), 'sha256'), 'hex');
+  begin
+    perform nestscout_maintenance.http_set_curlopt('CURLOPT_TIMEOUT_MS', '8000');
+    perform nestscout_maintenance.http_set_curlopt('CURLOPT_CONNECTTIMEOUT_MS', '3000');
+    select status into v_status from nestscout_maintenance.http(row(
+      'POST', p_origin || '/functions/v1/kael-media-cleanup',
+      array[nestscout_maintenance.http_header('Authorization', 'Bearer ' || p_gateway_jwt),
+        nestscout_maintenance.http_header('X-Kael-Cleanup-Time', v_timestamp),
+        nestscout_maintenance.http_header('X-Kael-Cleanup-Signature', v_signature),
+        nestscout_maintenance.http_header('X-Kael-Cleanup-Mode', 'background')],
+      'application/json', '{}')::nestscout_maintenance.http_request);
+    perform nestscout_maintenance.http_reset_curlopt();
+  exception when others then
+    raise exception using errcode = '58000', message = 'Kael media cleanup scheduler transport failed';
+  end;
+  if v_status is distinct from 202 then
+    raise exception using errcode = '58000', message = format('Kael media cleanup scheduler rejected (HTTP %s)', v_status);
   end if;
-  v_signature := encode(extensions.hmac(convert_to('kael-media-cleanup:' || v_timestamp, 'UTF8'), decode(p_signing_key, 'hex'), 'sha256'), 'hex');
-  return net.http_post(p_origin || '/functions/v1/kael-media-cleanup', headers => jsonb_build_object(
-    'authorization', 'Bearer ' || p_gateway_jwt, 'x-kael-cleanup-time', v_timestamp, 'x-kael-cleanup-signature', v_signature),
-    timeout_milliseconds => 60000);
 end;
 $$;
 
 revoke all on function nestscout_private.kael_media_dispatch_cleanup(text, text, text) from public, anon, authenticated, service_role;
 
 create function nestscout_private.kael_media_storage_scheduled()
-returns bigint
+returns void
 language sql
 set search_path = ''
 as $$

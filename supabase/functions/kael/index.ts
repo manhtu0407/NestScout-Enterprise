@@ -6,6 +6,7 @@ declare const Deno: {
   readFile(path: URL): Promise<Uint8Array<ArrayBuffer>>;
   serve(handler: (request: Request) => Promise<Response>): unknown;
 };
+declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
 
 const deployment = Deno.env.get('DENO_DEPLOYMENT_ID');
 const canaryDeployment = Deno.env.get('KAEL_EDGE_VISION_CANARY_DEPLOYMENT');
@@ -34,16 +35,26 @@ async function cleanupMedia(request: Request): Promise<Response> {
   if (request.method !== 'POST') return new Response(null, { status: 405 });
   const timestamp = request.headers.get('x-kael-cleanup-time') ?? '';
   const signature = request.headers.get('x-kael-cleanup-signature') ?? '';
+  const mode = request.headers.get('x-kael-cleanup-mode') ?? '';
   if (!cleanupKey || !/^[a-f0-9]{64}$/.test(cleanupKey) || !cleanupConfig || !/^\d{10}$/.test(timestamp)
-    || Math.abs(Date.now() / 1000 - Number(timestamp)) > 45 || !/^[a-f0-9]{64}$/.test(signature)) {
+    || Math.abs(Date.now() / 1000 - Number(timestamp)) > 45 || !/^[a-f0-9]{64}$/.test(signature)
+    || (mode !== '' && mode !== 'background')) {
     return new Response(null, { status: 403 });
   }
   const key = await crypto.subtle.importKey('raw', hexBytes(cleanupKey), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  if (!await crypto.subtle.verify('HMAC', key, hexBytes(signature), new TextEncoder().encode('kael-media-cleanup:' + timestamp))) {
+  const payload = 'kael-media-cleanup:' + (mode ? mode + ':' : '') + timestamp;
+  if (!await crypto.subtle.verify('HMAC', key, hexBytes(signature), new TextEncoder().encode(payload))) {
     return new Response(null, { status: 403 });
   }
+  if (mode === 'background') {
+    if (typeof EdgeRuntime === 'undefined') return new Response(null, { status: 503 });
+    EdgeRuntime.waitUntil(runMediaCleanup(cleanupConfig));
+    return new Response(null, { status: 202 });
+  }
+  return runMediaCleanup(cleanupConfig);
+}
 
-  const { supabaseUrl, supabaseServiceKey } = cleanupConfig;
+async function runMediaCleanup({ supabaseUrl, supabaseServiceKey }: NonNullable<typeof cleanupConfig>): Promise<Response> {
   const headers = { apikey: supabaseServiceKey, 'content-type': 'application/json',
     ...(!supabaseServiceKey.startsWith('sb_secret_') ? { authorization: 'Bearer ' + supabaseServiceKey } : {}) };
   const call = (path: string, body: unknown, method = 'POST') => fetch(supabaseUrl + path, {

@@ -139,13 +139,16 @@ test('Kael cleanup verifies real Storage deletion before completing account eras
           SUPABASE_SERVICE_ROLE_KEY: serviceKey, KAEL_MEDIA_CLEANUP_SIGNING_KEY: signingKey.toString('hex') })[name] },
       };
       await import('../supabase/functions/kael/index.ts');
-      const tick = async (signed = true) => {
+      const tick = async (signed = true, mode = '', signedMode = mode) => {
         const now = String(Math.floor(Date.now() / 1000));
         return handle(new Request(origin + '/functions/v1/kael-media-cleanup', { method: 'POST',
-          headers: signed ? { 'x-kael-cleanup-time': now,
-            'x-kael-cleanup-signature': createHmac('sha256', signingKey).update('kael-media-cleanup:' + now).digest('hex') } : {} }));
+          headers: signed ? { 'x-kael-cleanup-time': now, 'x-kael-cleanup-mode': mode,
+            'x-kael-cleanup-signature': createHmac('sha256', signingKey)
+              .update('kael-media-cleanup:' + (signedMode ? signedMode + ':' : '') + now).digest('hex') } : {} }));
       };
       assert.equal((await tick(false)).status, 403);
+      assert.equal((await tick(true, 'background', '')).status, 403);
+      assert.equal((await tick(true, 'background')).status, 503);
       const owner = await createAccount();
       const other = await createAccount();
       const erased = await createMedia(owner);

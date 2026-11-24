@@ -421,15 +421,16 @@ also requires a short-lived HMAC signature from the scheduler. Keep its dedicate
 32-byte signing key in Edge as `KAEL_MEDIA_CLEANUP_SIGNING_KEY` and in Vault as
 `kael_media_cleanup_signing_key`. Provision the target project origin and its
 gateway anon JWT in Vault as `kael_media_cleanup_project_origin` and
-`kael_media_cleanup_gateway_anon_jwt`. The scheduler must never enqueue a service
-role key. Check that client roles cannot read pg_net request headers before
-registering the schedule. The dispatcher refuses to enqueue if that check fails.
+`kael_media_cleanup_gateway_anon_jwt`. The private maintenance schema limits
+the HTTP transport to the database operator. The dispatcher makes a bounded
+request for Edge admission and submits no service role key. Edge acknowledges
+admission with HTTP 202 and continues cleanup outside the scheduler call.
 
 After approval and isolated verification, register the job as the database
 operator with `cron.schedule('nestscout-kael-media-cleanup', '* * * * *',
-'select nestscout_private.kael_media_storage_scheduled()')`. Monitor HTTP
-outcomes as well as Cron dispatches. A successful dispatch does not prove the
-worker completed. Edge logs aggregate completed, retryable and operator failure
+'select nestscout_private.kael_media_storage_scheduled()')`. Monitor Edge
+outcomes as well as Cron dispatches. A successful dispatch confirms admission
+only. Edge logs aggregate completed, retryable and operator failure
 counts. Investigate growing pending age, repeated operator failures, and missing
 successful worker invocations. A claim expires into retry with backoff capped at
 one hour. An interrupted deletion is replayed through Storage and the worker

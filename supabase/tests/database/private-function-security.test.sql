@@ -3,6 +3,11 @@ create extension if not exists pgtap with schema extensions;
 select no_plan();
 
 select is_empty($$
+  select rolname from pg_roles where rolname in ('anon', 'authenticated', 'authenticator', 'service_role')
+    and has_schema_privilege(oid, 'nestscout_maintenance', 'usage')
+$$, 'Client and API roles cannot reach the scheduler HTTP transport');
+
+select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='nestscout_private' and p.prosecdef
     and not coalesce(p.proconfig @> array['search_path=""'], false)
