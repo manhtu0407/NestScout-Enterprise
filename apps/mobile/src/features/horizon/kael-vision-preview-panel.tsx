@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { checkKaelCanaryReadiness, kaelCanaryReadinessNotice, type CanaryReadiness } from '@/features/shared/kael-runtime-repository';
+import { checkKaelCanaryReadiness, kaelCanaryReadinessNotice, type CanaryReadiness } from '@/features/shared';
 import { loadConfig } from '@/lib/config';
 import { getSupabaseClient } from '@/lib/supabase-client';
 import { layout, typography } from '@/theme/layout';

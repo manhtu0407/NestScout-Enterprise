@@ -2,8 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 
 import { AccessProvider, AccessStack, getDefaultAccessServices } from '@/features/access';
-import { DeveloperPilotPanel, developerPilotEnabled } from '@/features/horizon';
-import { KaelVisionPreviewPanel } from '@/features/horizon/kael-vision-preview-panel';
+import { DeveloperPilotPanel, developerPilotEnabled, KaelVisionPreviewPanel } from '@/features/horizon';
 import { visionCanaryPreviewEnabled } from '@/lib/config';
 import { PreferencesProvider, usePreferences } from '@/lib/preferences-provider';
 import { useTypeface } from '@/theme/use-typeface';
