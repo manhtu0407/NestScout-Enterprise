@@ -15,6 +15,10 @@ export function testCounts(output) {
   return { tests: value('tests'), passed: value('pass'), failed: value('fail'), skipped: value('skipped') };
 }
 
+export function testEnvironment(source) {
+  return Object.fromEntries(Object.entries(localEnvironment(source)).filter(([name]) => !/(?:TOKEN|SECRET|PASSWORD|KEY)$/iu.test(name)));
+}
+
 export function collectLocalTests(file) {
   if (!path.isAbsolute(file)) throw new Error('Evidence destination must be absolute.');
   const parent = realpathSync(path.dirname(file));
@@ -31,7 +35,8 @@ export function collectLocalTests(file) {
   const identity = runtime.verify();
   const args = ['scripts/run-tests.mjs', 'scripts/supabase-local.test.mjs', 'scripts/kael-edge.test.mjs'];
   const started = new Date().toISOString();
-  const result = spawnSync(process.execPath, args, { cwd: root, env: localEnvironment(process.env), encoding: 'utf8', timeout: 180000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+  const env = testEnvironment(process.env);
+  const result = spawnSync(process.execPath, args, { cwd: root, env, encoding: 'utf8', timeout: 180000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
   const finished = new Date().toISOString();
   if (runtime.verify().id !== identity.id || git(['rev-parse', 'HEAD']) !== commit || git(['rev-parse', 'HEAD^{tree}']) !== tree || git(['status', '--porcelain'])) {
     throw new Error('Candidate or local stack changed during verification.');
