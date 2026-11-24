@@ -201,6 +201,21 @@ paths and `npm run check:languages` enforces them against the index and working 
 
 ## Verification and evidence
 
+Every implementation requires two independent layers by its implementing agent:
+automated engineering tests and direct, task-specific interaction with the running
+application. A script, API smoke test, or another agent's review cannot substitute
+for direct Preview observation. Local development verifies local behavior only;
+final candidate acceptance requires an isolated hosted Canary. Never use hosted
+Production as a test-account, seed, destructive-test, or candidate-preview target.
+Follow `docs/release-governance.md` for the shared workflow and evidence contract.
+Native-sensitive changes require appropriate native evidence; browser results do
+not establish iOS behavior. A missing path or required environment blocks that gate.
+Production promotion requires explicit Founder approval bound to the tested source,
+artifact, deployment manifest, scope and evidence. A merge, CI pass or Canary pass
+is not authorization; changes invalidate affected evidence and approval. Keep
+Production credentials and promotion under Founder control until an independent
+enforcement mechanism is established. Do not grant approval to yourself.
+
 Use commands from the current manifest. Setup is `npm ci --ignore-scripts` and,
 when needed, `npm run tools:install`; it changes dependencies/cache and downloads
 checksum-verified tools. Native tooling currently supports Windows/Linux x64.

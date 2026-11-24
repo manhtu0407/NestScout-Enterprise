@@ -107,6 +107,12 @@ actions. No hosted rollback or recovery drill has been run; the evidence is loca
 
 ## Kael hosted release contract
 
+The shared [release governance](release-governance.md) now requires isolated hosted
+Canary acceptance and candidate-specific Founder approval before Production
+promotion. The historical sequence below does not authorize deployment, synthetic
+tests on Hosted Preview, or an exception to those gates. Production deployment
+remains Founder-controlled while independent platform protection is unverified.
+
 One hosted backend, Supabase project `axpdymbusiwxfzurfclg`, serves Hosted
 Preview, TestFlight and the App Store. Clients differ only in build target
 (`kael-hosted-preview`, `testflight`, `app-store`) and publish no AI
