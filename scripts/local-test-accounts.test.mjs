@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { findUser, validateRun } from './local-test-accounts.mjs';
+import { expiredRuns, findUser, validateRun } from './local-test-accounts.mjs';
 import { root } from './tool-path.mjs';
 
 test('local account records reject production, mismatched ownership and expired runs', () => {
@@ -27,4 +27,21 @@ test('cleanup discovers only the matching run and role', () => {
   assert.throws(() => findUser(database([{ id: user, owner: randomUUID(), role: 'worker' }]), run, account));
   assert.throws(() => findUser(database([{ id: user, owner: id, role: 'operator' }]), run, account));
   assert.throws(() => findUser(database([{ id: user, owner: id, role: 'worker' }, { id: user, owner: id, role: 'worker' }]), run, account));
+});
+
+
+test('expiry sweep selects only expired records and rejects an invalid batch before cleanup', () => {
+  const now = Date.parse('2026-01-01T00:00:00Z');
+  const identity = { id: 'a'.repeat(64), branch: 'refs/heads/test', endpoints: { 'rest.http': { url: 'http://127.0.0.1:54321' } } };
+  const makeRun = expires => {
+    const id = randomUUID();
+    return { id, root, stack: identity.id, branch: identity.branch, origin: identity.endpoints['rest.http'].url, expires,
+      accounts: ['customer', 'worker', 'operator'].map(role => ({ role, email: `test-${id}-${role}@example.invalid`, password: randomUUID() })) };
+  };
+  const expired = makeRun(new Date(now - 1).toISOString());
+  const due = makeRun(new Date(now).toISOString());
+  const active = makeRun(new Date(now + 1).toISOString());
+  assert.deepEqual(expiredRuns([active, expired, due], identity, now), [expired.id, due.id]);
+  assert.throws(() => expiredRuns([expired, { ...active, stack: 'different' }], identity, now));
+  assert.throws(() => expiredRuns([expired], { ...identity, endpoints: { 'rest.http': { url: 'https://production.supabase.co' } } }, now));
 });

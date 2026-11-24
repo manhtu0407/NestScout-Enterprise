@@ -314,6 +314,11 @@ hooks and successful workflows alone do not prove server-side enforcement.
   mandatory; local checks are distinct from hosted CI. If blocked, identify the root
   cause and report the exact failure; never bypass failing checks or disable
   safeguards.
+- Before each commit, validate the proposed message with
+  `node scripts/check-metadata.mjs --commit-msg <message-file>` and commit with
+  that same message file. Before every push, run `npm run check:metadata` to
+  validate the full candidate range. Both agents must perform these checks even
+  when optional Git hooks are not installed.
 - Before committing or pushing, stage an exact allow-list and inspect the index.
   Review the latest combined diff and checks. Self-review is not independent human
   approval; the owner decides merge. Report commit/push separately from merge and

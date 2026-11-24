@@ -32,3 +32,8 @@ checks and journeys. Assemble and hash candidate-bound evidence using the docume
 readiness command. It checks completeness only. Founder approval is independent,
 specific to the release and never granted by the implementing agent. Do not deploy
 to Production without it. Stop at a blocked gate rather than inventing evidence.
+
+Before delivery, validate the exact proposed commit message with
+`node scripts/check-metadata.mjs --commit-msg <message-file>`, commit using that
+file, then run `npm run check:metadata` over the complete candidate range before
+pushing. Inspect hook activation; absent optional hooks do not waive these checks.

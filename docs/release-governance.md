@@ -8,7 +8,7 @@ an isolated hosted pre-production acceptance environment, not a rollout to users
 
 | Component | Observed state and gap | Risk and remediation |
 | --- | --- | --- |
-| Hosted backend | The app's hosted Preview and native release targets use the same production origin. A separate Canary was not accessible to this session. | High: do not use hosted Preview for synthetic tests. Verify an isolated project or branch and every side effect before use. |
+| Hosted backend | The app's hosted Preview and native release targets use the same production origin. A dedicated Free Canary was provisioned on 2026-11-25; application deployment remains pending. | High: do not use hosted Preview for synthetic tests. Verify an isolated project or branch and every side effect before use. |
 | Local backend | Managed-stack tooling verifies worktree, branch, local Docker and loopback bindings. Local signup and SMS delivery are disabled by default. | Local tests cannot prove hosted isolation or OTP delivery. Add a scoped account lifecycle and exercise application login. |
 | GitHub | Main branch API reported `protected: false`; detailed protection and ruleset APIs returned 403. No deployment environments were listed. Checked-in CI has test jobs, not a deploy job. | High: inspect external integrations and owner controls. A CI result or this procedure cannot enforce approval against direct credentials. |
 | Skills | `.agents/skills` is canonical; Claude uses the existing plugin adapter. Static validation does not establish runtime discovery. | Exercise both agents in fresh sessions; no behavioral compatibility is inferred from files. |
@@ -81,8 +81,11 @@ authentication. `cleanup RUN_ID` revokes stored sessions and deletes only
 matching run-owned identities; cleanup fails if dependent data prevents deletion.
 The run record remains after partial failure for retry. Runs expire after 24 hours
 for provisioning, and at most ten run records are allowed per worktree. Cleanup of
-expired records is manual via `expire RUN_ID`; this does not implement automatic expiry, fixture cleanup,
-or phone OTP testing. Existing access tokens may remain valid until their JWT expiry
+expired records runs automatically before a new run is created, or manually via
+`expire RUN_ID` or `sweep`. The sweep validates all run records before cleanup
+and holds the local stack lock. It is not a background scheduler: expiry cleanup
+requires a subsequent create or sweep invocation. Fixture cleanup and phone OTP
+testing are not implemented. Existing access tokens may remain valid until their JWT expiry
 after session deletion. Never use this command as a hosted Canary account manager.
 
 `npm run release:readiness -- <manifest.json>` checks a sanitized local evidence
@@ -136,3 +139,28 @@ Use the existing recovery procedures in [operations](operations.md), including
 separate database, Storage, runtime and mobile considerations. Reverting code is
 not a data restore. Test rollback or forward recovery in Canary before approval;
 do not perform a Production drill without separate authorization.
+
+
+## Dedicated Canary provisioning record
+
+On 2026-11-25, the authenticated CLI account and Management API identified
+organization `bmpiuchmqpcopzlvvuum` as `free`. It had one healthy Production
+project and the unrelated HomeServices project marked `INACTIVE`. A create request
+explicitly specifying `plan: free`, no high availability and no paid add-ons
+created `NestScout-Canary`, ref `enrnsldktcgccgsqewqv`, in `ap-northeast-2`.
+The API returned `ACTIVE_HEALTHY`. The generated database password is stored in
+Windows Credential Manager under `NestScout-Canary:database-password`; no password
+or management token is in this repository. This vault uses the same Windows
+account and does not establish independent Production credential isolation.
+
+The [Free plan](https://supabase.com/pricing) costs USD 0 per month within its
+limits. [Billing documentation](https://supabase.com/docs/guides/platform/billing-on-supabase)
+allows two active Free projects across owned/administered organizations and
+excludes paused projects. The successful Free create request establishes that
+quota allowed this project; no unrelated project was changed. Free projects may
+pause after inactivity. No subscription upgrade or paid add-on is authorized.
+
+Provisioning does not establish application isolation or acceptance. Schema replay,
+Auth settings and isolated test OTP, Storage policies, Edge Functions, durable
+runtime routing, provider budgets, outbound effects and actual Preview verification
+remain mandatory before acceptance. Never copy Production user data or credentials.
