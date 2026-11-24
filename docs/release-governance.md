@@ -75,7 +75,9 @@ For local email test accounts, start the owned stack and run `npm run test:accou
 three generated identities in a private local file and grants Worker or Operator
 access through server-side local mechanisms. `runs` lists known run IDs and expiry;
 `list RUN_ID` reports presence without
-printing credentials. `cleanup RUN_ID` revokes stored sessions and deletes only
+printing credentials. `authenticate RUN_ID` exercises email/password Auth and
+logout through the local API without printing tokens; it does not replace app UI
+authentication. `cleanup RUN_ID` revokes stored sessions and deletes only
 matching run-owned identities; cleanup fails if dependent data prevents deletion.
 The run record remains after partial failure for retry. Runs expire after 24 hours
 for provisioning, and at most ten run records are allowed per worktree. Cleanup of

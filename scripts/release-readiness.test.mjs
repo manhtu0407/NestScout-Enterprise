@@ -27,6 +27,8 @@ test('candidate evidence rejects missing, changed and stale material', () => {
     assert.throws(() => validateEvidence({ ...manifest, preview: { ...manifest.preview, status: 'FAIL' } }, directory, identity));
     const failedPreview = evidence('preview', { status: 'FAIL', runId: 'run', agent: 'agent', role: 'customer', tool: 'browser', endpoint: 'local', expected: 'expected', observed: 'failure', screenshots: ['screen.png'] });
     assert.throws(() => validateEvidence({ ...manifest, preview: { ...manifest.preview, ...failedPreview } }, directory, identity));
+    const wrongEnvironment = evidence('preview', { environment: 'production', runId: 'run', agent: 'agent', role: 'customer', tool: 'browser', endpoint: 'local', expected: 'expected', observed: 'observed', screenshots: ['screen.png'] });
+    assert.throws(() => validateEvidence({ ...manifest, preview: { ...manifest.preview, ...wrongEnvironment } }, directory, identity));
     evidence('preview', { runId: 'run', agent: 'agent', role: 'customer', tool: 'browser', endpoint: 'local', expected: 'expected', observed: 'observed', screenshots: ['screen.png'] });
     assert.throws(() => validateEvidence({ ...manifest, environment: 'production' }, directory, identity));
     assert.throws(() => validateEvidence(manifest, directory, { ...identity, commit: 'c'.repeat(40) }));

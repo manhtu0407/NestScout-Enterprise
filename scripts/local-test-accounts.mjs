@@ -59,6 +59,11 @@ export function findUser(database, run, account) {
   return users[0]?.id;
 }
 
+export function deleteOperatorEvents(database, user, run) {
+  requireLocal(uuid.test(user ?? '') && uuid.test(run ?? ''), 'Invalid owned audit identity.');
+  database.query(`delete from nestscout_private.operator_grant_events where user_id=${sqlLiteral(user)} and reference=${sqlLiteral(`test-${run}`)};`);
+}
+
 async function api(runtime, identity, method, suffix, body) {
   requireLocal(runtime.verify().id === identity.id, 'Local stack changed before Auth operation.');
   const status = runtime.status();
@@ -74,8 +79,27 @@ async function api(runtime, identity, method, suffix, body) {
   return method === 'DELETE' ? null : response.json();
 }
 
+async function authenticate(runtime, identity, account, user) {
+  const status = runtime.status();
+  requireLocal(runtime.verify().id === identity.id && status.identity.id === identity.id
+    && status.endpoints['rest.http'].url === identity.endpoints['rest.http'].url, 'Local Auth endpoint changed.');
+  requireLocal(/^sb_publishable_[A-Za-z0-9_-]+$/u.test(status.env.PUBLISHABLE_KEY ?? ''), 'Local publishable key unavailable.');
+  const headers = { apikey: status.env.PUBLISHABLE_KEY, 'content-type': 'application/json' };
+  const login = await fetch(`${identity.endpoints['rest.http'].url}/auth/v1/token?grant_type=password`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), headers,
+    body: JSON.stringify({ email: account.email, password: account.password }),
+  });
+  requireLocal(login.ok, `Local authentication failed (${login.status}).`);
+  const session = await login.json();
+  requireLocal(typeof session.access_token === 'string' && session.user?.id === user && runtime.verify().id === identity.id, 'Local session or stack identity invalid.');
+  const logout = await fetch(`${identity.endpoints['rest.http'].url}/auth/v1/logout`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), headers: { ...headers, authorization: `Bearer ${session.access_token}` },
+  });
+  requireLocal(logout.ok, `Local logout failed (${logout.status}).`);
+}
+
 export async function localTestAccounts(action, id) {
-  requireLocal(['create', 'runs', 'provision', 'list', 'cleanup', 'expire'].includes(action), 'Use create, runs, provision RUN_ID, list RUN_ID, cleanup RUN_ID or expire RUN_ID.');
+  requireLocal(['create', 'runs', 'provision', 'authenticate', 'list', 'cleanup', 'expire'].includes(action), 'Use create, runs, provision RUN_ID, authenticate RUN_ID, list RUN_ID, cleanup RUN_ID or expire RUN_ID.');
   requireLocal(['create', 'runs'].includes(action) ? id === undefined : uuid.test(id ?? ''), 'Invalid run ID.');
   return withLocalLock(async () => {
     const runtime = localRuntime();
@@ -115,15 +139,19 @@ export async function localTestAccounts(action, id) {
       if (action === 'provision' && user && account.role === 'operator') {
         database.query(`select case when exists (select 1 from nestscout_private.operator_grants where user_id=${sqlLiteral(user)} and reference=${sqlLiteral(`test-${run.id}`)} and revoked_at is null and expires_at > now()) then null else nestscout_private.grant_beta_operator(${sqlLiteral(user)}, ${sqlLiteral(`test-${run.id}`)}, 1) end;`);
       }
+      if (action === 'authenticate') {
+        requireLocal(user, 'Synthetic account is missing.');
+        await authenticate(runtime, identity, account, user);
+      }
       if (['cleanup', 'expire'].includes(action) && user) {
         database.query(`delete from auth.sessions where user_id=${sqlLiteral(user)};`);
+        if (account.role === 'operator') deleteOperatorEvents(database, user, run.id);
         await api(runtime, identity, 'DELETE', `/${user}`);
         requireLocal(!findUser(database, run, account), 'Account remains after cleanup.');
       }
       accounts.push({ role: account.role, present: ['cleanup', 'expire'].includes(action) ? false : Boolean(user) });
     }
     if (['cleanup', 'expire'].includes(action)) {
-      database.query(`delete from nestscout_private.operator_grant_events where reference=${sqlLiteral(`test-${run.id}`)};`);
       unlinkSync(runPath(id));
     }
     return { run: id, environment: 'local', accounts, expires: run.expires };
