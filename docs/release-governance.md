@@ -20,9 +20,23 @@ only an unrelated project. The separately authenticated CLI listed Production an
 an inactive unrelated project, and returned an empty production branch inventory.
 Organization plan, provider secrets, jobs and GitHub/Supabase integration settings
 remain unverified.
-No paid resource or Production change was made during this audit. A dedicated
-project or persistent development branch is a candidate, not an architecture
-decision until access, isolation, external effects, cost and quotas are verified.
+The coding session can use an authenticated Supabase CLI to list Production and
+the GitHub account has repository admin permission. This observation does not
+prove the Supabase token's write scope, but it also does not establish a separate
+Founder-only credential boundary. Do not treat local policy or a failed inspection
+as technical isolation. A separate Founder-controlled execution identity and
+credential store must be established and tested before claiming this gate passes.
+No paid resource or Production change was made during this audit. The Founder
+selected a dedicated `NestScout-Canary` project as the target architecture. Its
+organization plan, available quota and final cost must be confirmed before any
+billable provisioning. A branch is not the default and requires a separate decision.
+The CLI lists one healthy NestScout project and one unrelated inactive project in
+the observed organization. Supabase documents that paused Free projects do not
+count toward its two-active-project limit, but the inactive project's precise state,
+the account-wide quota and this organization's plan were not verified. The proposed
+region is `ap-northeast-2`, matching Production; no project has been created.
+See [billing](https://supabase.com/docs/guides/platform/billing-on-supabase) and
+[pricing](https://supabase.com/pricing) for current charges and quotas.
 
 ## Boundaries and evidence
 
@@ -56,6 +70,19 @@ RLS and the application's authentication contract. An admin-created user does no
 prove login. Diagnose failures at their boundary, repair the root cause, add an
 appropriate regression, rebuild and repeat affected tests and user journeys.
 
+For local email test accounts, start the owned stack and run `npm run test:accounts
+-- create`, then `npm run test:accounts -- provision RUN_ID`. The command records
+three generated identities in a private local file and grants Worker or Operator
+access through server-side local mechanisms. `runs` lists known run IDs and expiry;
+`list RUN_ID` reports presence without
+printing credentials. `cleanup RUN_ID` revokes stored sessions and deletes only
+matching run-owned identities; cleanup fails if dependent data prevents deletion.
+The run record remains after partial failure for retry. Runs expire after 24 hours
+for provisioning, and at most ten run records are allowed per worktree. Cleanup of
+expired records is manual via `expire RUN_ID`; this does not implement automatic expiry, fixture cleanup,
+or phone OTP testing. Existing access tokens may remain valid until their JWT expiry
+after session deletion. Never use this command as a hosted Canary account manager.
+
 `npm run release:readiness -- <manifest.json>` checks a sanitized local evidence
 manifest against the current clean commit and tree and hashes the referenced files.
 The command is an evidence completeness check, not proof that a journey happened,
@@ -74,10 +101,24 @@ manifest directory, regular files and must not escape that directory.
   "artifact": "immutable artifact identity",
   "scope": "reviewable change scope",
   "automated": { "exitCode": 0, "evidence": "automated.json", "sha256": "SHA256" },
-  "preview": { "agent": "agent identity", "journey": "observed journey", "evidence": "preview.json", "sha256": "SHA256" },
+  "preview": { "status": "PASS", "agent": "agent identity", "journey": "observed journey", "runId": "run ID", "role": "customer", "evidence": "preview.json", "sha256": "SHA256" },
   "readiness": { "evidence": "readiness.json", "sha256": "SHA256" }
 }
 ```
+
+Each evidence JSON must include `kind` matching its section, the same `commit`,
+`environment` and `deployment`, and `status: PASS`. Automated evidence also
+requires the command, times, counts with no failures or skips, and zero exit code.
+Preview evidence must match the manifest's
+agent, run ID and role and include tool, endpoint, expected and observed results,
+and at least one screenshot reference. These structural checks cannot authenticate
+the records, inspect screenshots or prove interactions; independent review remains
+required. `npm run evidence:local -- ABSOLUTE_OUTPUT_PATH` executes the existing
+local Supabase contract tests against a clean candidate and verified local stack,
+records timestamps, counts, exit code and redacted output in a new file outside the
+worktree, and prints its digest. Review and sanitize output before sharing it. This
+is local execution evidence, not hosted Canary or independently signed provenance.
+An interactive Preview collector and trusted provenance are not yet implemented.
 
 Missing or stale evidence is not acceptance. An independently controlled Founder
 must approve the exact candidate, artifact, manifest, scope and evidence before a

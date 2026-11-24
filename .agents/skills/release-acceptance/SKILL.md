@@ -23,6 +23,9 @@ errors, permissions, persistence and recovery as applicable. Browser evidence is
 not native iOS evidence. Separate local results from hosted Canary, mocked from
 genuine provider results, and each runtime from its fallback. If any necessary
 environment or journey is unavailable, mark that gate BLOCKED or NOT VERIFIED.
+For local email accounts, use `npm run test:accounts -- create`, then `provision`
+with the returned run ID. Follow the documented cleanup and expiry limits. This
+command does not provision Canary accounts or verify phone OTP.
 
 Investigate failures using `qa-error-prevention`, fix the cause and rerun affected
 checks and journeys. Assemble and hash candidate-bound evidence using the documented
