@@ -58,16 +58,44 @@ test('uploads an image and binds the same request id to an image-only turn', asy
   expect(uploader.mock.calls[0]?.[2]).toBe(requests[0]?.requestId);
 });
 
-test('keeps an image out of the conversation when its upload fails', async () => {
+test('labels a failed image as unconfirmed and retries with its original request identity', async () => {
   const { streamer } = scriptedStreamer([]);
-  const uploader = jest.fn(async () => { throw new Error('unavailable'); });
+  const uploader = jest.fn(async (_userId: string, _image: unknown, _requestId: string, _conversationId: string | null, _signal: AbortSignal) => {
+    throw new Error('unavailable');
+  });
   const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader, undefined, undefined, uploader));
   let accepted = true;
   await act(async () => { accepted = await result.current.sendImage('Kiểm tra giúp', { uri: 'file:///photo.png', mimeType: 'image/png' }); });
   expect(accepted).toBe(false);
   expect(streamer).not.toHaveBeenCalled();
-  expect(result.current.messages).toEqual([]);
+  expect(result.current.messages).toEqual([expect.objectContaining({
+    text: 'Kiểm tra giúp', localImageUri: 'file:///photo.png', imageDelivery: 'unconfirmed',
+  })]);
   expect(result.current.notice).toContain('Kael tạm thời không thể nhận ảnh');
+  await act(async () => { await result.current.sendImage('Kiểm tra giúp', { uri: 'file:///photo.png', mimeType: 'image/png' }); });
+  expect(uploader.mock.calls[1]?.[2]).toBe(uploader.mock.calls[0]?.[2]);
+  expect(result.current.messages).toHaveLength(1);
+});
+
+test('keeps an unconfirmed image after reloading an existing conversation and reuses its admitted upload', async () => {
+  const { streamer, requests } = scriptedStreamer([
+    { events: [] },
+    { events: [started, { type: 'run_completed', text: 'Ảnh có hình tròn.' }] },
+  ]);
+  const snapshot = { ...empty, conversationId: conversation };
+  const loader = jest.fn(async () => snapshot);
+  const uploader = jest.fn(async () => '33333333-3333-4333-8333-333333333333');
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader, undefined, undefined, uploader));
+  const image = { uri: 'file:///photo.png', mimeType: 'image/png' };
+  await act(async () => { expect(await result.current.sendImage('Đây là gì?', image)).toBe(false); });
+  expect(result.current.messages).toEqual([expect.objectContaining({
+    localImageUri: image.uri, imageDelivery: 'unconfirmed', text: 'Đây là gì?',
+  })]);
+  await act(async () => { expect(await result.current.sendImage('Đây là gì?', image)).toBe(true); });
+  expect(uploader).toHaveBeenCalledTimes(1);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(result.current.messages.filter(message => message.role === 'user')).toHaveLength(1);
 });
 
 test('does not send a completed upload after the account changes', async () => {

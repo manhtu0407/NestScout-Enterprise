@@ -1,6 +1,7 @@
 use std::io::Cursor;
 
-use image::{GenericImageView, ImageDecoder, ImageFormat, ImageReader, Limits};
+use image::{GenericImageView, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Limits};
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 
 const MAX_INPUT_BYTES: usize = 5 * 1024 * 1024;
 const MAX_SIDE: u32 = 4096;
@@ -21,11 +22,17 @@ pub struct NormalizedImage {
     pub height: u32,
 }
 
+pub struct DecodedDimensions(pub u32, pub u32);
+
 fn decode_error(error: image::ImageError) -> ImageError {
     if matches!(error, image::ImageError::Limits(_)) { ImageError::InvalidDimensions } else { ImageError::InvalidImage }
 }
 
 pub fn normalize_image(bytes: &[u8], declared_mime: &str) -> Result<NormalizedImage, ImageError> {
+    normalize_image_for_edge(bytes, declared_mime, None).map(|(image, _)| image)
+}
+
+pub fn normalize_image_for_edge(bytes: &[u8], declared_mime: &str, output_side: Option<u32>) -> Result<(NormalizedImage, DecodedDimensions), ImageError> {
     if bytes.is_empty() || bytes.len() > MAX_INPUT_BYTES {
         return Err(ImageError::InvalidSize);
     }
@@ -46,6 +53,7 @@ pub fn normalize_image(bytes: &[u8], declared_mime: &str) -> Result<NormalizedIm
     reader.limits(limits.clone());
     let mut decoder = reader.into_decoder().map_err(decode_error)?;
     let (width, height) = decoder.dimensions();
+    let decoded = DecodedDimensions(width, height);
     if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) > MAX_PIXELS {
         return Err(ImageError::InvalidDimensions);
     }
@@ -56,6 +64,18 @@ pub fn normalize_image(bytes: &[u8], declared_mime: &str) -> Result<NormalizedIm
     }
     let mut image = image::DynamicImage::from_decoder(decoder).map_err(|_| ImageError::InvalidImage)?;
     image.apply_orientation(orientation);
+    if let Some(side) = output_side {
+        if image.width() > side || image.height() > side {
+            image = image.thumbnail(side, side);
+        }
+        let rgba = image.into_rgba8();
+        let (width, height) = rgba.dimensions();
+        let mut bytes = Vec::new();
+        PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::NoFilter)
+            .write_image(rgba.as_raw(), width, height, image::ExtendedColorType::Rgba8).map_err(|_| ImageError::InvalidImage)?;
+        if bytes.len() > MAX_OUTPUT_BYTES { return Err(ImageError::InvalidSize); }
+        return Ok((NormalizedImage { bytes, width, height }, decoded));
+    }
     let (width, height) = image.dimensions();
     let mut output = Cursor::new(Vec::new());
     image.write_to(&mut output, ImageFormat::Png).map_err(|_| ImageError::InvalidImage)?;
@@ -63,7 +83,7 @@ pub fn normalize_image(bytes: &[u8], declared_mime: &str) -> Result<NormalizedIm
     if bytes.len() > MAX_OUTPUT_BYTES {
         return Err(ImageError::InvalidSize);
     }
-    Ok(NormalizedImage { bytes, width, height })
+    Ok((NormalizedImage { bytes, width, height }, decoded))
 }
 
 #[cfg(test)]

@@ -32,11 +32,15 @@ const pixels = Buffer.from([0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 0])
 const pngHeader = Buffer.from('89504e470d0a1a0a', 'hex');
 const image = Buffer.concat([pngHeader, chunk('IHDR', header), chunk('tEXt', metadata), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]);
 const normalize = createEdgeVisionNormalizer(async () => new Uint8Array(await readFile(file)));
-const [first, second] = await Promise.all([normalize(image, 'image/png'), normalize(image, 'image/png')]);
+let decoded;
+const [first, second] = await Promise.all([normalize(image, 'image/png', (stage, details) => {
+  if (stage === 'normalized_copy') decoded = details;
+}), normalize(image, 'image/png')]);
 assert.ok(first && second);
 assert.deepEqual(first.bytes, second.bytes);
 assert.equal(first.width, 2);
 assert.equal(first.height, 2);
+assert.deepEqual(decoded, { decoded_width: 2, decoded_height: 2 });
 assert.equal(Buffer.from(first.bytes).includes(metadata), false);
 assert.equal(await normalize(image, 'image/jpeg'), null);
 assert.equal(await normalize(image, 'image/svg+xml'), null);

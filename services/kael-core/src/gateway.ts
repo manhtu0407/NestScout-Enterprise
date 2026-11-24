@@ -15,7 +15,9 @@ import type { KaelStore, Rest, RunStart } from './store.ts';
 import type { Capability, KaelMode } from './tools.ts';
 
 type VisionRequestBuilder = (image: Uint8Array, body: string, imageMessage: number, now: number, checkedAt: number) => Promise<{ body: string; reservation: bigint } | null>;
-type EdgeVision = { userId: string; normalize: (bytes: Uint8Array, mime: string) => Promise<{ bytes: Uint8Array<ArrayBuffer>; width: number; height: number } | null>;
+type MediaStage = (phase: string, details?: Record<string, string | number | null>) => void;
+
+type EdgeVision = { userId: string; normalize: (bytes: Uint8Array, mime: string, stage?: MediaStage) => Promise<{ bytes: Uint8Array<ArrayBuffer>; width: number; height: number } | null>;
   inference?: { sessionId: string; signingKey: Uint8Array<ArrayBuffer>; checkedAt: number; build: VisionRequestBuilder } };
 
 export type GatewayDependencies = {
@@ -45,7 +47,7 @@ const corsHeaders = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info, x-kael-readiness, x-kael-operation, x-kael-request-id, x-kael-conversation-id, x-kael-mode',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-expose-headers': 'x-kael-run-id, x-kael-deployment',
+  'access-control-expose-headers': 'x-kael-run-id, x-kael-deployment, server-timing',
 };
 
 function json(status: number, body: unknown): Response {
@@ -103,13 +105,13 @@ async function discardBody(response: Response): Promise<string | null> {
   }
 }
 
-async function verifyUser(config: KaelConfig, token: string, fetcher: Fetcher): Promise<UserVerdict> {
+async function verifyUser(config: KaelConfig, token: string, fetcher: Fetcher, signal?: AbortSignal): Promise<UserVerdict> {
   let response: Response;
   try {
     response = await fetcher(`${config.supabaseUrl}/auth/v1/user`, {
       method: 'GET',
       headers: { apikey: config.supabaseAnonKey, authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(5000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
     });
   } catch (error) {
     return { kind: 'unavailable', reason: error instanceof Error ? error.name : 'unknown' };
@@ -141,20 +143,23 @@ const maxMediaBytes = 5 * 1024 * 1024;
 
 export function createEdgeVisionNormalizer(load: () => Promise<Uint8Array<ArrayBuffer>>): NonNullable<GatewayDependencies['edgeVision']>['normalize'] {
   let module: Promise<WebAssembly.Module> | undefined;
-  return async (bytes, mime) => {
+  return async (bytes, mime, stage) => {
     const kind = mime === 'image/png' ? 1 : mime === 'image/jpeg' ? 2 : mime === 'image/webp' ? 3 : 0;
     if (!kind || !bytes.length || bytes.length > maxMediaBytes) return null;
-    module ??= load().then(binary => WebAssembly.compile(binary));
+    stage?.('wasm_initialization');
+    module ??= load().then(binary => WebAssembly.compile(binary)).catch(error => { module = undefined; throw error; });
     const instance = await WebAssembly.instantiate(await module, {});
     const wasm = instance.exports as unknown as { memory: WebAssembly.Memory; kael_image_input(size: number): number;
       kael_image_normalize(kind: number): number; kael_image_output(): number; kael_image_width(): number;
-      kael_image_height(): number; kael_image_clear(): void };
+      kael_image_height(): number; kael_image_decoded_width(): number; kael_image_decoded_height(): number; kael_image_clear(): void };
     try {
       const input = wasm.kael_image_input(bytes.length);
       if (!input) return null;
       new Uint8Array(wasm.memory.buffer, input, bytes.length).set(bytes);
+      stage?.('normalization');
       const length = wasm.kael_image_normalize(kind);
       if (!length || length > maxMediaBytes) return null;
+      stage?.('normalized_copy', { decoded_width: wasm.kael_image_decoded_width(), decoded_height: wasm.kael_image_decoded_height() });
       return { bytes: new Uint8Array(wasm.memory.buffer, wasm.kael_image_output(), length).slice(),
         width: wasm.kael_image_width(), height: wasm.kael_image_height() };
     } finally { wasm.kael_image_clear(); }
@@ -241,25 +246,30 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
     dispose: () => image.fill(0) };
 }
 
-async function readMediaBody(request: Request | Response): Promise<Uint8Array<ArrayBuffer> | null> {
+async function readMediaBody(request: Request | Response, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
   const declared = request.headers.get('content-length');
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxMediaBytes)) return null;
   if (!request.body) return null;
+  signal?.throwIfAborted();
   const reader = request.body.getReader();
+  const abort = () => { void reader.cancel().catch(() => undefined); };
+  signal?.addEventListener('abort', abort, { once: true });
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     while (true) {
       const next = await reader.read();
+      signal?.throwIfAborted();
       if (next.done) break;
       total += next.value.byteLength;
       if (total > maxMediaBytes) {
-        await reader.cancel();
+        void reader.cancel().catch(() => undefined);
         return null;
       }
       chunks.push(next.value);
     }
   } finally {
+    signal?.removeEventListener('abort', abort);
     reader.releaseLock();
   }
   if (total === 0) return null;
@@ -269,7 +279,7 @@ async function readMediaBody(request: Request | Response): Promise<Uint8Array<Ar
   return body;
 }
 
-async function mediaInput(request: Request): Promise<{ requestId: string; conversation: string | null; mime: string; bytes: Uint8Array<ArrayBuffer> } | Response> {
+async function mediaInput(request: Request, signal?: AbortSignal): Promise<{ requestId: string; conversation: string | null; mime: string; bytes: Uint8Array<ArrayBuffer> } | Response> {
   const requestId = request.headers.get('x-kael-request-id');
   const conversation = request.headers.get('x-kael-conversation-id');
   const mime = request.headers.get('content-type');
@@ -278,7 +288,7 @@ async function mediaInput(request: Request): Promise<{ requestId: string; conver
     return failure(400, 'invalid_request');
   }
   let bytes: Uint8Array<ArrayBuffer> | null;
-  try { bytes = await readMediaBody(request); } catch { return failure(400, 'invalid_request'); }
+  try { bytes = await readMediaBody(request, signal); } catch { return signal?.aborted ? failure(504, 'internal') : failure(400, 'invalid_request'); }
   if (!bytes) return failure(413, 'invalid_request');
   return { requestId: requestId.toLowerCase(), conversation: conversation?.toLowerCase() || null, mime, bytes };
 }
@@ -300,25 +310,26 @@ async function proxyMedia(url: string, request: Request, token: string, fetcher:
 }
 
 async function edgeMedia(request: Request, token: string, userId: string, config: KaelConfig, fetcher: Fetcher,
-  normalize: NonNullable<GatewayDependencies['edgeVision']>['normalize'], log: (event: Record<string, string | number | null>) => void): Promise<Response> {
-  const input = await mediaInput(request);
+  normalize: NonNullable<GatewayDependencies['edgeVision']>['normalize'], signal: AbortSignal, stage: MediaStage): Promise<Response> {
+  stage('body');
+  const input = await mediaInput(request, signal);
   if (input instanceof Response) return input;
   let normalized: Uint8Array<ArrayBuffer> | undefined;
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]);
   const rest = createRest(config, token, fetcher);
   const server = createServerRpc(config, fetcher);
-  let phase = 'capabilities';
-  const unavailable = () => { log({ event: 'kael_edge_media_unavailable', phase }); return failure(503, 'internal'); };
+  stage('capabilities', { bytes: input.bytes.length, mime: input.mime });
+  const unavailable = () => failure(signal.aborted ? 504 : 503, 'internal');
   try {
     const capabilities = await createSupabaseStore(rest, server, userId).capabilities(signal);
     if (!capabilities.has('customer')) return failure(401, 'unauthenticated');
-    phase = 'normalization';
-    const image = await normalize(input.bytes, input.mime);
+    const image = await normalize(input.bytes, input.mime, stage);
+    normalized = image?.bytes;
+    signal.throwIfAborted();
     if (!image || image.bytes.length === 0 || image.bytes.length > maxMediaBytes
       || !Number.isInteger(image.width) || image.width < 1 || !Number.isInteger(image.height) || image.height < 1) return failure(400, 'invalid_request');
-    normalized = image.bytes;
+    stage('hash', { normalized_bytes: image.bytes.length, width: image.width, height: image.height });
     const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', image.bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-    phase = 'reservation';
+    stage('reservation');
     const reservation = await server('kael_media_reserve', { p_actor: userId, p_request_id: input.requestId,
       p_conversation_id: input.conversation, p_mode: 'client', p_content_hash: digest, p_byte_size: image.bytes.length }, signal);
     if (!reservation.ok) return unavailable();
@@ -328,7 +339,7 @@ async function edgeMedia(request: Request, token: string, userId: string, config
     if (!['reserved', 'uploaded', 'attached'].includes(String(item.status))) return failure(400, 'invalid_request');
     if (typeof item.id !== 'string' || !uuidPattern.test(item.id) || item.path !== `${userId}/${item.id}.png`) return unavailable();
     if (item.status !== 'attached') {
-      phase = 'storage';
+      stage('storage');
       const serviceHeaders = { apikey: config.supabaseServiceKey,
         ...(!config.supabaseServiceKey.startsWith('sb_secret_') ? { authorization: `Bearer ${config.supabaseServiceKey}` } : {}) };
       const url = `${config.supabaseUrl}/storage/v1/object/kael-media/${item.path}`;
@@ -337,10 +348,10 @@ async function edgeMedia(request: Request, token: string, userId: string, config
         if (uploaded.status !== 400 && uploaded.status !== 409) return unavailable();
         const existing = await fetcher(`${config.supabaseUrl}/storage/v1/object/authenticated/kael-media/${item.path}`, { headers: serviceHeaders, redirect: 'error', signal });
         if (!existing.ok || Number(existing.headers.get('content-length') ?? 0) > maxMediaBytes) return unavailable();
-        const bytes = await readMediaBody(existing);
+        const bytes = await readMediaBody(existing, signal);
         if (!bytes || bytes.length !== image.bytes.length || !bytes.every((byte, index) => byte === image.bytes[index])) return unavailable();
       }
-      phase = 'upload_confirmation';
+      stage('upload_confirmation');
       const marked = await server('kael_media_uploaded', { p_actor: userId, p_id: item.id }, signal);
       if (!marked.ok || await marked.json() !== true) return unavailable();
     }
@@ -458,16 +469,49 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         log({ event: 'kael_media_route_unavailable', deployment, reason: config.developerPilotId ? 'pilot' : dependencies.env.KAEL_DURABLE_URL?.trim() ? 'invalid_route' : 'missing_route' });
         return failure(503, 'provider_unavailable');
       }
+      if (dependencies.edgeVision) {
+        if (activeEdgeMedia >= 2) return failure(429, 'rate_limited');
+        activeEdgeMedia += 1;
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]);
+        const started = performance.now();
+        let phase = 'authentication';
+        let last = started;
+        const timings: string[] = [];
+        const requestId = request.headers.get('x-kael-request-id') ?? '';
+        const correlation = request.headers.get('sb-request-id') ?? '';
+        const context = { deployment, request_id: uuidPattern.test(requestId) ? requestId : null,
+          gateway_request_id: uuidPattern.test(correlation) ? correlation : null };
+        log({ event: 'kael_edge_media_started', ...context, phase });
+        const stage: MediaStage = (next, details) => {
+          const time = performance.now();
+          const duration = Math.round(time - last);
+          timings.push(`media_${phase};dur=${duration}`);
+          log({ event: 'kael_edge_media_stage', ...context, phase, next, duration_ms: duration, ...details });
+          phase = next;
+          last = time;
+        };
+        let response: Response;
+        try {
+          const verdict = await verifyUser(config, token, fetcher, signal);
+          if (verdict.kind === 'unavailable') response = failure(signal.aborted ? 504 : 503, 'internal');
+          else if (verdict.kind !== 'verified') response = failure(401, 'unauthenticated');
+          else if (verdict.userId !== dependencies.edgeVision.userId) response = failure(403, 'invalid_request');
+          else response = await edgeMedia(request, token, verdict.userId, config, fetcher, dependencies.edgeVision.normalize, signal, stage);
+        } catch {
+          response = failure(signal.aborted ? 504 : 503, 'internal');
+        }
+        finally { activeEdgeMedia -= 1; }
+        const phaseMs = Math.round(performance.now() - last);
+        const totalMs = Math.round(performance.now() - started);
+        timings.push(`media_${phase};dur=${phaseMs}`, `media_total;dur=${totalMs}`);
+        response.headers.set('server-timing', timings.join(', '));
+        log({ event: 'kael_edge_media_finished', ...context, phase, status: response.status,
+          phase_ms: phaseMs, total_ms: totalMs });
+        return response;
+      }
       const verdict = await verifyUser(config, token, fetcher);
       if (verdict.kind === 'unavailable') return failure(503, 'internal');
       if (verdict.kind !== 'verified') return failure(401, 'unauthenticated');
-      if (dependencies.edgeVision) {
-        if (verdict.userId !== dependencies.edgeVision.userId) return failure(403, 'invalid_request');
-        if (activeEdgeMedia >= 2) return failure(429, 'rate_limited');
-        activeEdgeMedia += 1;
-        try { return await edgeMedia(request, token, verdict.userId, config, fetcher, dependencies.edgeVision.normalize, log); }
-        finally { activeEdgeMedia -= 1; }
-      }
       if (!durableUrl) return failure(503, 'provider_unavailable');
       return proxyMedia(durableUrl, request, token, fetcher);
     }

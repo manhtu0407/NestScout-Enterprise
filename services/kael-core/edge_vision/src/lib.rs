@@ -12,10 +12,15 @@ struct Buffers {
     encoded_request: Vec<u8>,
     width: u32,
     height: u32,
+    decoded_width: u32,
+    decoded_height: u32,
 }
 
 impl Buffers {
-    const fn new() -> Self { Self { input: Vec::new(), output: Vec::new(), request: Vec::new(), encoded_request: Vec::new(), width: 0, height: 0 } }
+    const fn new() -> Self {
+        Self { input: Vec::new(), output: Vec::new(), request: Vec::new(), encoded_request: Vec::new(),
+            width: 0, height: 0, decoded_width: 0, decoded_height: 0 }
+    }
 
     fn clear(&mut self) {
         self.input.fill(0);
@@ -28,6 +33,8 @@ impl Buffers {
         self.encoded_request.clear();
         self.width = 0;
         self.height = 0;
+        self.decoded_width = 0;
+        self.decoded_height = 0;
     }
 }
 
@@ -50,8 +57,12 @@ pub extern "C" fn kael_image_normalize(kind: u32) -> usize {
         buffers.output.clear();
         buffers.width = 0;
         buffers.height = 0;
+        buffers.decoded_width = 0;
+        buffers.decoded_height = 0;
         let mime = match kind { 1 => "image/png", 2 => "image/jpeg", 3 => "image/webp", _ => return 0 };
-        let Ok(image) = media::normalize_image(&buffers.input, mime) else { return 0 };
+        let Ok((image, media::DecodedDimensions(decoded_width, decoded_height))) = media::normalize_image_for_edge(&buffers.input, mime, Some(1120)) else { return 0 };
+        buffers.decoded_width = decoded_width;
+        buffers.decoded_height = decoded_height;
         buffers.width = image.width;
         buffers.height = image.height;
         buffers.output = image.bytes;
@@ -67,6 +78,12 @@ pub extern "C" fn kael_image_width() -> u32 { BUFFERS.with_borrow(|buffers| buff
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kael_image_height() -> u32 { BUFFERS.with_borrow(|buffers| buffers.height) }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_image_decoded_width() -> u32 { BUFFERS.with_borrow(|buffers| buffers.decoded_width) }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_image_decoded_height() -> u32 { BUFFERS.with_borrow(|buffers| buffers.decoded_height) }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kael_request_input(size: usize) -> *mut u8 {

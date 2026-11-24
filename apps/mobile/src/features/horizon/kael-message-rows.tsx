@@ -69,8 +69,12 @@ function ConversationImage({ userId, mediaId }: { userId: string; mediaId: strin
 
 export const UserRow = memo(function UserRow({ message, userId }: { message: KaelChatMessage; userId?: string | null }) {
   return <View style={styles.user}>
-    {message.mediaId && userId && <ConversationImage userId={userId} mediaId={message.mediaId}/>}
+    {message.localImageUri
+      ? <Image source={{ uri: message.localImageUri }} accessibilityLabel="Ảnh đã chọn" style={styles.image}/>
+      : message.mediaId && userId ? <ConversationImage userId={userId} mediaId={message.mediaId}/> : null}
     {message.text !== '' && <ChatMessage role="user" text={message.text} sentAt={message.sentAt}/>}
+    {message.imageDelivery && <Text style={styles.imageNotice} accessibilityLiveRegion="polite">{message.imageDelivery === 'uploading'
+      ? 'Đang tải ảnh lên…' : message.imageDelivery === 'admitting' ? 'Đang gửi…' : 'Chưa xác nhận đã gửi. Bản nháp vẫn còn.'}</Text>}
   </View>;
 });
 

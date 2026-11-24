@@ -165,6 +165,33 @@ test('the isolated Edge media path binds storage to the verified customer and ha
   assert.equal(calls.slice(beforeOther).some(call => call.path.includes('/storage/') || call.path.endsWith('/kael_media_reserve')), false);
 });
 
+test('an interrupted Edge request body releases the upload without reserving media', async () => {
+  const controller = new AbortController();
+  let cancelled = false;
+  let reading;
+  const bodyStarted = new Promise(resolve => { reading = resolve; });
+  const fetcher = async url => {
+    assert.equal(new URL(String(url)).pathname, '/auth/v1/user');
+    return Response.json({ id: users.customer.id, is_anonymous: false });
+  };
+  const handle = createKaelHandler({ env: baseEnv, fetcher, log: event => {
+    if (event.next === 'body') reading();
+  }, edgeVision: { userId: users.customer.id, normalize: async () => assert.fail('Unexpected normalization') } });
+  const request = new Request('https://edge.test/functions/v1/kael', {
+    method: 'POST', duplex: 'half', signal: controller.signal,
+    headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload',
+      'x-kael-request-id': crypto.randomUUID(), 'x-kael-mode': 'client', 'content-type': 'image/png' },
+    body: new ReadableStream({ cancel() { cancelled = true; } }),
+  });
+  const pending = handle(request);
+  await bodyStarted;
+  controller.abort();
+  const response = await pending;
+  assert.equal(response.status, 504);
+  assert.match(response.headers.get('server-timing'), /media_body;dur=\d+/);
+  assert.equal(cancelled, true);
+});
+
 test('Edge image normalization bounds concurrency and releases permits after rejection', async () => {
   let release;
   let entered = 0;
