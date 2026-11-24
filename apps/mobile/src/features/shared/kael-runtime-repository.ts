@@ -19,19 +19,68 @@ export type KaelTurnOutcome =
 
 export type KaelImage = { uri: string; mimeType?: string; fileSize?: number };
 
+const imageUploadNotices = {
+  validation: 'Chưa gửi được ảnh. Vui lòng chọn ảnh JPEG, PNG hoặc WebP hợp lệ, tối đa 5 MB.',
+  source: 'Chưa đọc được ảnh đã chọn. Vui lòng chọn lại ảnh.',
+  authentication: 'Phiên đăng nhập đã hết hạn hoặc thay đổi. Vui lòng đăng nhập lại để gửi ảnh.',
+  consent: 'Bạn cần đồng ý chia sẻ dữ liệu với AI trước khi gửi ảnh cho Kael.',
+  access: 'Tài khoản này chưa được cấp quyền gửi ảnh cho Kael.',
+  routing: 'Điểm kết nối nhận ảnh của Kael chưa sẵn sàng. Vui lòng kiểm tra cấu hình bản xem trước.',
+  transport: 'Không kết nối được với Kael để gửi ảnh. Vui lòng thử lại.',
+  unavailable: 'Kael tạm thời không thể nhận ảnh. Vui lòng thử lại sau.',
+  limit: 'Kael đang giới hạn số ảnh có thể gửi. Vui lòng thử lại sau.',
+  response: 'Kael trả về phản hồi ảnh không hợp lệ. Vui lòng thử lại.',
+} as const;
+
+class KaelImageUploadError extends Error {
+  readonly reason: keyof typeof imageUploadNotices;
+
+  constructor(reason: keyof typeof imageUploadNotices) {
+    super(imageUploadNotices[reason]);
+    this.name = 'KaelImageUploadError';
+    this.reason = reason;
+  }
+}
+
+export function kaelImageUploadNotice(error: unknown): string {
+  return error instanceof KaelImageUploadError ? error.message : imageUploadNotices.unavailable;
+}
+
 export async function uploadKaelImage(userId: string, image: KaelImage, requestId: string, conversationId: string | null, signal: AbortSignal): Promise<string> {
   if (!image.mimeType || !['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType)
-    || (image.fileSize !== undefined && (image.fileSize <= 0 || image.fileSize > 5 * 1024 * 1024))) throw new Error('invalid image');
-  const source = await fetch(image.uri, { signal });
-  if (!source.ok) throw new Error('image unavailable');
-  const original = await source.blob();
-  if (original.size === 0 || original.size > 5 * 1024 * 1024) throw new Error('invalid image size');
+    || (image.fileSize !== undefined && (image.fileSize <= 0 || image.fileSize > 5 * 1024 * 1024))) throw new KaelImageUploadError('validation');
+  let original: Blob;
+  try {
+    const source = await fetch(image.uri, { signal });
+    if (!source.ok) throw new KaelImageUploadError('source');
+    original = await source.blob();
+  } catch {
+    throw new KaelImageUploadError('source');
+  }
+  if (original.size === 0 || original.size > 5 * 1024 * 1024) throw new KaelImageUploadError('validation');
   const body = original.type === image.mimeType ? original : new Blob([original], { type: image.mimeType });
-  const response = await authenticatedImageFunctionRequest(userId, visionCanaryPreviewEnabled() ? 'kael-vision-canary' : 'kael', body, requestId, conversationId, signal);
-  if (!response.ok) throw new Error(`image upload failed: ${response.status}`);
-  const result: unknown = await response.json();
+  let response: Response;
+  try {
+    response = await authenticatedImageFunctionRequest(userId, visionCanaryPreviewEnabled() ? 'kael-vision-canary' : 'kael', body, requestId, conversationId, signal);
+  } catch (error) {
+    if (error instanceof AuthSessionError) throw new KaelImageUploadError('authentication');
+    if (error instanceof ConfigError) throw new KaelImageUploadError('routing');
+    throw new KaelImageUploadError('transport');
+  }
+  let result: unknown;
+  try { result = await response.json(); } catch { result = undefined; }
+  if (!response.ok) {
+    const error = typeof result === 'object' && result !== null && 'error' in result ? result.error : null;
+    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
+    if (response.status === 401) throw new KaelImageUploadError('authentication');
+    if (response.status === 403) throw new KaelImageUploadError(code === 'consent_required' ? 'consent' : 'access');
+    if (response.status === 404 || response.status === 405 || code === 'provider_unavailable') throw new KaelImageUploadError('routing');
+    if ([400, 413, 415, 422].includes(response.status)) throw new KaelImageUploadError('validation');
+    if (response.status === 429) throw new KaelImageUploadError('limit');
+    throw new KaelImageUploadError('unavailable');
+  }
   if (typeof result !== 'object' || result === null || !('id' in result) || typeof result.id !== 'string'
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.id)) throw new Error('invalid image response');
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.id)) throw new KaelImageUploadError('response');
   return result.id;
 }
 

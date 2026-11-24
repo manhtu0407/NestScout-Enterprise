@@ -67,7 +67,7 @@ test('keeps an image out of the conversation when its upload fails', async () =>
   expect(accepted).toBe(false);
   expect(streamer).not.toHaveBeenCalled();
   expect(result.current.messages).toEqual([]);
-  expect(result.current.notice).toContain('Chưa gửi được ảnh');
+  expect(result.current.notice).toContain('Kael tạm thời không thể nhận ảnh');
 });
 
 test('does not send a completed upload after the account changes', async () => {

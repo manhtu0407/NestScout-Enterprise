@@ -1,4 +1,4 @@
-import { loadKaelConversation, streamKaelTurn, uploadKaelImage, type KaelTurnRequest } from './kael-runtime-repository';
+import { kaelImageUploadNotice, loadKaelConversation, streamKaelTurn, uploadKaelImage, type KaelTurnRequest } from './kael-runtime-repository';
 import type { KaelEvent } from './kael-events';
 import { ConfigError } from '@/lib/config';
 
@@ -88,8 +88,27 @@ test('the opted-in preview routes only image uploads and image turns to the cana
 test('rejects unsupported image types before reading or uploading', async () => {
   const fetcher = jest.spyOn(global, 'fetch');
   try {
-    await expect(uploadKaelImage('customer-a', { uri: 'file:///fixture.gif', mimeType: 'image/gif' }, request.requestId, null, new AbortController().signal)).rejects.toThrow('invalid image');
+    await expect(uploadKaelImage('customer-a', { uri: 'file:///fixture.gif', mimeType: 'image/gif' }, request.requestId, null, new AbortController().signal)).rejects.toMatchObject({ reason: 'validation' });
     expect(fetcher).not.toHaveBeenCalled();
+  } finally { fetcher.mockRestore(); }
+});
+
+test.each([
+  [404, { code: 'NOT_FOUND' }, 'routing'],
+  [503, { error: { code: 'provider_unavailable' } }, 'routing'],
+  [403, { error: { code: 'consent_required' } }, 'consent'],
+  [413, {}, 'validation'],
+  [503, { error: { code: 'internal', message: 'private upstream details' } }, 'unavailable'],
+])('sanitizes an image upload error with HTTP %s', async (status, payload, reason) => {
+  const blob = new Blob(['image bytes'], { type: 'image/png' });
+  const fetcher = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce({ ok: true, blob: async () => blob } as Response)
+    .mockResolvedValueOnce({ ok: false, status, json: async () => payload } as Response);
+  try {
+    const error = await uploadKaelImage('customer-a', { uri: 'file:///fixture.png', mimeType: 'image/png' },
+      request.requestId, null, new AbortController().signal).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ reason });
+    expect(kaelImageUploadNotice(error)).not.toContain('private upstream details');
   } finally { fetcher.mockRestore(); }
 });
 

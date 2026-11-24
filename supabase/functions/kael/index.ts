@@ -96,7 +96,12 @@ async function runMediaCleanup({ supabaseUrl, supabaseServiceKey }: NonNullable<
 Deno.serve(request => {
   const path = new URL(request.url).pathname;
   if (/^\/(?:functions\/v1\/)?kael-media-cleanup$/.test(path)) return cleanupMedia(request);
-  if (/^\/(?:functions\/v1\/)?kael-vision-canary(?:\/|$)/.test(path)) return canary(request);
+  if (/^\/(?:functions\/v1\/)?kael-vision-canary(?:\/|$)/.test(path)) {
+    return canary(request).then(response => {
+      if (deployment) response.headers.set('x-kael-deployment', deployment);
+      return response;
+    });
+  }
   if (/^\/(?:functions\/v1\/)?kael(?:\/|$)/.test(path)) return standard(request);
   return Promise.resolve(new Response(null, { status: 404 }));
 });

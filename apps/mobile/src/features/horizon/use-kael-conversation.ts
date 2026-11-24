@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { loadKaelConversation, openKaelConversation, setKaelFeedback, streamKaelTurn, uploadKaelImage, type KaelApproval, type KaelConversationSnapshot, type KaelEvent, type KaelFeedbackRating, type KaelFeedbackReason, type KaelImage, type KaelMode, type KaelQuestion, type KaelTask, type KaelTaskStatus, type KaelTurnAction, type KaelTurnOutcome } from '@/features/shared';
+import { kaelImageUploadNotice, loadKaelConversation, openKaelConversation, setKaelFeedback, streamKaelTurn, uploadKaelImage, type KaelApproval, type KaelConversationSnapshot, type KaelEvent, type KaelFeedbackRating, type KaelFeedbackReason, type KaelImage, type KaelMode, type KaelQuestion, type KaelTask, type KaelTaskStatus, type KaelTurnAction, type KaelTurnOutcome } from '@/features/shared';
 import type { Language } from '@/lib/preferences';
 import { usePreferences } from '@/lib/preferences-provider';
 
@@ -296,12 +296,12 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
         if (controller.signal.aborted || controllerRef.current !== controller) return false;
         action = { ...action, media_id: mediaId };
         setState(current => ({ ...current, messages: current.messages.map(message => message.id === `user-${requestId}` ? { ...message, mediaId } : message) }));
-      } catch {
+      } catch (error) {
         if (controllerRef.current !== controller) return false;
         controllerRef.current = null;
         runningRef.current = false;
         interruptedRef.current = null;
-        setState(current => ({ ...current, running: false, activity: null, notice: controller.signal.aborted ? null : 'Chưa gửi được ảnh. Vui lòng kiểm tra ảnh và thử lại.', messages: current.messages.filter(message => message.id !== `user-${requestId}`) }));
+        setState(current => ({ ...current, running: false, activity: null, notice: controller.signal.aborted ? null : kaelImageUploadNotice(error), messages: current.messages.filter(message => message.id !== `user-${requestId}`) }));
         return false;
       }
     }

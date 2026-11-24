@@ -457,7 +457,10 @@ before a new request. Canary tools cannot perform consequential effects.
 
 Before any authorized canary activation, record the exact deployment and user,
 verify the required migrations and private bucket, and confirm the budget session
-and the ability to disable the deployment-specific gate. On rollback, expire the
+and the ability to disable the deployment-specific gate. Hosted secret updates
+can advance Edge versions. After the last update, check the canary's
+`x-kael-deployment` header and verify that a signed-in synthetic upload succeeds
+with that exact binding. On rollback, expire the
 canary session first to refuse new reservations, then stop its route and restore
 the prior canary deployment if one existed. An attempt already reserved may still be in flight;
 wait for it to finish and reconcile its provider usage. A running Edge isolate may
