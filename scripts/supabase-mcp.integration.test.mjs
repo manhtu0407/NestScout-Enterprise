@@ -16,6 +16,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { root } from './tool-path.mjs';
 import { localTools } from './supabase-mcp.mjs';
+import { deleteOperatorEvents } from './local-test-accounts.mjs';
 
 const databaseCallLimitMs = 120000;
 const kaelTurnLimitMs = 150000;
@@ -4428,4 +4429,22 @@ after(async () => {
   } finally {
     await kaelEdge?.stop();
   }
+});
+
+test('local cleanup retains another user audit event with the same reference', async () => {
+  await withLocalLock(() => {
+    const database = localKnowledgeDatabase();
+    const run = randomUUID();
+    const owner = randomUUID();
+    const other = randomUUID();
+    const reference = sqlLiteral(`test-${run}`);
+    try {
+      database.query(`insert into nestscout_private.operator_grant_events(user_id,action,reference) values (${sqlLiteral(owner)},'granted',${reference}),(${sqlLiteral(other)},'granted',${reference});`);
+      deleteOperatorEvents(database, owner, run);
+      const remaining = database.query(`select user_id from nestscout_private.operator_grant_events where reference=${reference};`).trim();
+      assert.equal(remaining, other);
+    } finally {
+      database.query(`delete from nestscout_private.operator_grant_events where reference=${reference} and user_id in (${sqlLiteral(owner)},${sqlLiteral(other)});`);
+    }
+  });
 });

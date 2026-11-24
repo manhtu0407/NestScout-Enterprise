@@ -42,7 +42,7 @@
     "db:status": "node scripts/supabase-local.mjs status",
     "db:reset": "node scripts/supabase-local.mjs reset",
     "db:test": "node scripts/supabase-local.mjs test",
-    "db:mcp:test": "node scripts/run-tests.mjs scripts/supabase-mcp.integration.test.mjs scripts/local-test-accounts.integration.test.mjs",
+    "db:mcp:test": "node scripts/run-tests.mjs scripts/supabase-mcp.integration.test.mjs",
     "db:types": "node scripts/supabase-local.mjs types",
     "db:types:check": "node scripts/supabase-local.mjs check-types",
     "db:lint": "node scripts/supabase-local.mjs lint",
