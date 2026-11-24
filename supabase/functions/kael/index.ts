@@ -1,5 +1,6 @@
 import { readKaelConfig, readKaelEdgeEnvironment } from '../../../services/kael-core/src/config.ts';
 import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
+import type { Sql } from 'postgres';
 
 declare const Deno: {
   env: { get(name: string): string | undefined };
@@ -25,7 +26,29 @@ const edgeVision = deployment && deployment === canaryDeployment && canaryUser &
 
 const env = readKaelEdgeEnvironment(name => Deno.env.get(name));
 const standard = createKaelHandler({ env });
-const canary = createKaelHandler({ env, edgeVision, canaryOnly: true });
+const dbUrl = Deno.env.get('SUPABASE_DB_URL');
+const canaryInference = edgeVision?.inference;
+let readinessDatabase: Promise<Sql> | undefined;
+const canaryReservationStatus = canaryInference && dbUrl ? async () => {
+  const { sessionId, signingKey: key } = canaryInference;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', key));
+  const fingerprint = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+  readinessDatabase ??= import('postgres').then(({ default: postgres }) => postgres(dbUrl, {
+    prepare: false, max: 1, connect_timeout: 4, idle_timeout: 5,
+  }));
+  const sql = await readinessDatabase;
+  return sql.begin('read only', async transaction => {
+    await transaction`set local statement_timeout = '3000ms'`;
+    const [row] = await transaction<{ key_matches: boolean; expired: boolean; remaining: number }[]>`
+      select extensions.digest(signing_key, 'sha256') = decode(${fingerprint}, 'hex') as key_matches,
+        expires_at <= clock_timestamp() as expired, 3 - calls_used as remaining
+      from nestscout_private.kael_vision_canary_sessions where id = ${sessionId}::uuid`;
+    if (!row || !row.key_matches) return { status: 'disabled' as const };
+    if (row.expired) return { status: 'expired' as const };
+    return { status: 'active' as const, remaining: row.remaining };
+  });
+} : undefined;
+const canary = createKaelHandler({ env, edgeVision, canaryOnly: true, canaryReservationStatus });
 
 const cleanupKey = Deno.env.get('KAEL_MEDIA_CLEANUP_SIGNING_KEY');
 const cleanupConfig = readKaelConfig(env);

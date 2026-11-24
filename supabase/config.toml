@@ -51,15 +51,18 @@ enabled = true
 verify_jwt = false
 
 [functions.kael]
+import_map = "../scripts/kael-edge-imports.json"
 static_files = ["./functions/kael/edge_vision.wasm"]
 
 [functions.kael-vision-canary]
 entrypoint = "./functions/kael/index.ts"
+import_map = "../scripts/kael-edge-imports.json"
 verify_jwt = true
 static_files = ["./functions/kael/edge_vision.wasm"]
 
 [functions.kael-media-cleanup]
 entrypoint = "./functions/kael/index.ts"
+import_map = "../scripts/kael-edge-imports.json"
 verify_jwt = true
 
 [functions.kael.env]

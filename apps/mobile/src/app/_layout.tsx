@@ -3,6 +3,8 @@ import { View } from 'react-native';
 
 import { AccessProvider, AccessStack, getDefaultAccessServices } from '@/features/access';
 import { DeveloperPilotPanel, developerPilotEnabled } from '@/features/horizon';
+import { KaelVisionPreviewPanel } from '@/features/horizon/kael-vision-preview-panel';
+import { visionCanaryPreviewEnabled } from '@/lib/config';
 import { PreferencesProvider, usePreferences } from '@/lib/preferences-provider';
 import { useTypeface } from '@/theme/use-typeface';
 
@@ -22,6 +24,7 @@ export default function RootLayout() {
         <AppStatusBar />
         <View style={{ flex: 1 }}>
           {pilot && <DeveloperPilotPanel />}
+          {visionCanaryPreviewEnabled() && <KaelVisionPreviewPanel />}
           <AccessStack />
         </View>
       </AccessProvider>

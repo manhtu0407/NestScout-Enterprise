@@ -59,6 +59,66 @@ test('an unarmed canary is unavailable and an armed canary refuses text-only ope
   assert.equal(calls, 0);
 });
 
+test('canary readiness checks the authenticated Customer, consent and budget without a provider or reservation write', async () => {
+  const allowed = ['/auth/v1/user', '/rest/v1/rpc/kael_actor_capabilities', '/rest/v1/consent_events'];
+  const calls = [];
+  let subject = users.customer.id;
+  let customer = true;
+  let granted = true;
+  let reservation = { status: 'active', remaining: 2 };
+  let databaseUnavailable = false;
+  const handle = createKaelHandler({
+    env: { ...baseEnv, ANTHROPIC_API_KEY: 'fixture', KAEL_ANTHROPIC_MODEL: 'claude-haiku-4-5-20251001' },
+    canaryOnly: true,
+    edgeVision: { userId: users.customer.id, normalize: async () => assert.fail('Unexpected image'),
+      inference: { sessionId: crypto.randomUUID(), signingKey: new Uint8Array(32), checkedAt: 1, build: async () => assert.fail('Unexpected model') } },
+    canaryReservationStatus: async () => {
+      calls.push('read budget');
+      if (databaseUnavailable) throw Error('private database details');
+      return reservation;
+    },
+    fetcher: async url => {
+      const path = new URL(String(url)).pathname;
+      calls.push(path);
+      if (path === allowed[0]) return Response.json({ id: subject, is_anonymous: false });
+      if (path === allowed[1]) return Response.json({ customer });
+      if (path === allowed[2]) return Response.json([{ granted }]);
+      assert.fail('Unexpected write or provider call');
+    },
+  });
+  const send = async (http, status, remaining, handler = handle) => {
+    calls.length = 0;
+    const response = await handler(new Request('https://edge.test/functions/v1/kael-vision-canary', {
+      headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-readiness': 'vision-canary' },
+    }));
+    assert.equal(response.status, http);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { status, ...(remaining === undefined ? {} : { remaining }) });
+  };
+  await send(200, 'ready', 2);
+  assert.deepEqual(calls, [...allowed, 'read budget']);
+  subject = users.other.id;
+  await send(403, 'account_mismatch');
+  assert.deepEqual(calls, [allowed[0]]);
+  subject = users.customer.id;
+  customer = false;
+  await send(403, 'customer_required');
+  assert.deepEqual(calls, allowed.slice(0, 2));
+  customer = true;
+  granted = false;
+  await send(403, 'consent_required');
+  assert.deepEqual(calls, allowed);
+  granted = true;
+  reservation = { status: 'expired' };
+  await send(410, 'reservation_expired');
+  reservation = { status: 'active', remaining: 0 };
+  await send(429, 'budget_exhausted');
+  databaseUnavailable = true;
+  await send(503, 'backend_unavailable');
+  await send(503, 'disabled', undefined, createKaelHandler({ env: baseEnv, canaryOnly: true }));
+  assert.deepEqual(calls, []);
+});
+
 test('missing image routes fail with a sanitized diagnostic before forwarding', async () => {
   const events = [];
   const handle = createKaelHandler({ env: baseEnv, log: event => events.push(event) });

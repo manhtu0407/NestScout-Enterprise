@@ -32,6 +32,16 @@ export async function authenticatedRequest(userId: string, path: string, init: R
 
 export type FunctionFetch = (url: string, init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<Response>;
 
+export const kaelVisionCanaryFunction = 'kael-vision-canary';
+
+export async function authenticatedCanaryReadinessRequest(userId: string, signal: AbortSignal): Promise<Response> {
+  const { session, config } = await sessionFor(userId, signal);
+  return fetch(`${config.supabaseUrl}/functions/v1/${kaelVisionCanaryFunction}`, {
+    method: 'GET', cache: 'no-store', signal,
+    headers: { apikey: config.supabasePublishableKey, Authorization: `Bearer ${session.access_token}`, 'x-kael-readiness': 'vision-canary' },
+  });
+}
+
 export async function authenticatedFunctionRequest(userId: string, name: string, body: unknown, signal: AbortSignal, fetcher: FunctionFetch): Promise<Response> {
   const send = (accessToken: string, supabaseUrl: string, publishableKey: string) => fetcher(`${supabaseUrl}/functions/v1/${name}`, {
     method: 'POST',

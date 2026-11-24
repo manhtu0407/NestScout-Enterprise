@@ -73,9 +73,11 @@ test('Kael can serve on the isolated local stack without changing phone authenti
   assert.equal(config.auth.sms, undefined);
   assert.deepEqual(Object.keys(config.functions).sort(), ['kael', 'kael-media-cleanup', 'kael-vision-canary', 'send-sms-hook']);
   assert.deepEqual({ ...config.functions['send-sms-hook'] }, { verify_jwt: false });
-  assert.deepEqual({ ...config.functions['kael-media-cleanup'] }, { entrypoint: './functions/kael/index.ts', verify_jwt: true });
-  assert.deepEqual({ ...config.functions['kael-vision-canary'] }, { entrypoint: './functions/kael/index.ts', verify_jwt: true, static_files: ['./functions/kael/edge_vision.wasm'] });
-  assert.deepEqual(Object.keys(config.functions.kael), ['static_files', 'env']);
+  const importMap = '../scripts/kael-edge-imports.json';
+  assert.deepEqual({ ...config.functions['kael-media-cleanup'] }, { entrypoint: './functions/kael/index.ts', import_map: importMap, verify_jwt: true });
+  assert.deepEqual({ ...config.functions['kael-vision-canary'] }, { entrypoint: './functions/kael/index.ts', import_map: importMap, verify_jwt: true, static_files: ['./functions/kael/edge_vision.wasm'] });
+  assert.deepEqual(Object.keys(config.functions.kael), ['import_map', 'static_files', 'env']);
+  assert.equal(config.functions.kael.import_map, importMap);
   assert.deepEqual(config.functions.kael.static_files, ['./functions/kael/edge_vision.wasm']);
   assert.deepEqual({ ...config.functions.kael.env }, Object.fromEntries([
     'KAEL_DEVELOPER_PILOT', 'KAEL_DEVELOPER_PILOT_ID', 'KAEL_PILOT_GENERATION', 'KAEL_PILOT_WORKER_ID',

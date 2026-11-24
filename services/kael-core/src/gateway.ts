@@ -29,6 +29,7 @@ export type GatewayDependencies = {
   store?: (rest: Rest, userId: string) => KaelStore;
   edgeVision?: EdgeVision;
   canaryOnly?: boolean;
+  canaryReservationStatus?: () => Promise<{ status: 'active'; remaining: number } | { status: 'expired' | 'disabled' }>;
 };
 
 type Action =
@@ -56,6 +57,12 @@ function json(status: number, body: unknown): Response {
 
 function failure(status: number, code: KaelFailureCode): Response {
   return json(status, { error: { code, message: failureMessage(code), retryable: isRetryable(code) } });
+}
+
+function canaryStatus(http: number, status: string, remaining?: number): Response {
+  const response = json(http, { status, ...(remaining === undefined ? {} : { remaining }) });
+  response.headers.set('cache-control', 'no-store');
+  return response;
 }
 
 export function parseTurnRequest(raw: string, maxInputChars: number): TurnRequest | null {
@@ -442,6 +449,37 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
 
   return async function handle(request: Request): Promise<Response> {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
+    if (dependencies.canaryOnly && request.method === 'GET' && request.headers.get('x-kael-readiness') === 'vision-canary') {
+      const check = dependencies.canaryReservationStatus;
+      const vision = dependencies.edgeVision;
+      if (!vision?.inference || !check) return canaryStatus(503, 'disabled');
+      if (!config?.anthropic) return canaryStatus(503, 'backend_unavailable');
+      const token = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/.exec(request.headers.get('authorization') ?? '')?.[1];
+      if (!token) return canaryStatus(401, 'sign_in_required');
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
+      try {
+        const verdict = await verifyUser(config, token, fetcher, signal);
+        if (verdict.kind === 'unavailable') return canaryStatus(503, 'backend_unavailable');
+        if (verdict.kind !== 'verified') return canaryStatus(401, 'sign_in_required');
+        if (verdict.userId !== vision.userId) return canaryStatus(403, 'account_mismatch');
+        const rest = createRest(config, token, fetcher);
+        const capabilities = await createSupabaseStore(rest, createServerRpc(config, fetcher), verdict.userId).capabilities(signal);
+        if (!capabilities.has('customer')) return canaryStatus(403, 'customer_required');
+        const consent = await rest('consent_events?select=granted&purpose=eq.ai_sharing&order=id.desc&limit=1', { signal });
+        if (!consent.ok) return canaryStatus(503, 'backend_unavailable');
+        const entries: unknown = await consent.json();
+        if (!Array.isArray(entries)) return canaryStatus(503, 'backend_unavailable');
+        if (entries[0]?.granted !== true) return canaryStatus(403, 'consent_required');
+        const reservation = await check();
+        if (reservation.status === 'expired') return canaryStatus(410, 'reservation_expired');
+        if (reservation.status === 'disabled') return canaryStatus(503, 'disabled');
+        if (reservation.status !== 'active') return canaryStatus(503, 'backend_unavailable');
+        if (reservation.remaining === 0) return canaryStatus(429, 'budget_exhausted');
+        return canaryStatus(200, 'ready', reservation.remaining);
+      } catch {
+        return canaryStatus(503, 'backend_unavailable');
+      }
+    }
     if (dependencies.canaryOnly && !dependencies.edgeVision?.inference) return failure(503, 'provider_unavailable');
     if (dependencies.canaryOnly && request.method !== 'POST') return failure(403, 'invalid_request');
     if (request.method === 'GET' && dependencies.env.KAEL_DEVELOPER_PILOT && request.headers.get('x-kael-pilot-probe') === '1') {

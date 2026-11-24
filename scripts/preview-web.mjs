@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { localRuntime } from './supabase-local.mjs';
 import { root } from './tool-path.mjs';
@@ -33,6 +33,11 @@ export function previewEnvironment(mode, source, readLocalStack = () => {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const mode = process.argv[2] ?? 'local';
   const env = previewEnvironment(mode, process.env);
+  if (mode === 'canary') {
+    const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    if (git(['status', '--porcelain', '--untracked-files=no'])) throw new Error('Canary Preview requires a clean tracked revision.');
+    env.EXPO_PUBLIC_KAEL_PREVIEW_REVISION = git(['rev-parse', '--verify', 'HEAD']);
+  }
   const child = spawn('npm', ['run', 'start', '--workspace', 'apps/mobile', '--', '--web', '--localhost', '--clear', '--port', String(previews[mode].port)], {
     cwd: root, env, stdio: 'inherit', shell: true,
   });

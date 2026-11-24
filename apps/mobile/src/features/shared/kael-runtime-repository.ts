@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { AuthSessionError, authenticatedFunctionRequest, authenticatedImageFunctionRequest, authenticatedRequest, type FunctionFetch } from '@/lib/authenticated-rest';
+import { AuthSessionError, authenticatedCanaryReadinessRequest, authenticatedFunctionRequest, authenticatedImageFunctionRequest, authenticatedRequest, kaelVisionCanaryFunction, type FunctionFetch } from '@/lib/authenticated-rest';
 import { ConfigError, visionCanaryPreviewEnabled } from '@/lib/config';
 
 import { createKaelSequence, kaelFailureCodes, parseKaelConversationSnapshot, parseKaelEvent, type KaelConversationSnapshot, type KaelEvent, type KaelFailureCode } from './kael-events';
@@ -26,6 +26,12 @@ const imageUploadNotices = {
   authentication: 'Phiên đăng nhập đã hết hạn hoặc thay đổi. Vui lòng đăng nhập lại để gửi ảnh.',
   consent: 'Bạn cần đồng ý chia sẻ dữ liệu với AI trước khi gửi ảnh cho Kael.',
   access: 'Tài khoản này chưa được cấp quyền gửi ảnh cho Kael.',
+  account_mismatch: 'Hãy đăng xuất và đăng nhập bằng tài khoản Khách hàng thử nghiệm.',
+  customer_required: 'Tài khoản thử nghiệm chưa có quyền Khách hàng.',
+  reservation_expired: 'Phiên thử nghiệm Kael Vision đã hết hạn.',
+  budget_exhausted: 'Đã dùng hết lượt thử nghiệm Kael Vision.',
+  disabled: 'Phiên thử nghiệm Kael Vision chưa được kích hoạt.',
+  backend_unavailable: 'Chưa kiểm tra được Kael Vision. Vui lòng thử lại.',
   routing: 'Điểm kết nối nhận ảnh của Kael chưa sẵn sàng. Vui lòng kiểm tra cấu hình bản xem trước.',
   transport: 'Không kết nối được với Kael để gửi ảnh. Vui lòng thử lại.',
   unavailable: 'Kael tạm thời không thể nhận ảnh. Vui lòng thử lại sau.',
@@ -33,6 +39,37 @@ const imageUploadNotices = {
   timeout: 'Gửi ảnh quá thời gian chờ. Ảnh và nội dung vẫn ở bản nháp để bạn thử lại.',
   response: 'Kael trả về phản hồi ảnh không hợp lệ. Vui lòng thử lại.',
 } as const;
+
+const readinessFailures = {
+  sign_in_required: 401, account_mismatch: 403, customer_required: 403, consent_required: 403,
+  reservation_expired: 410, budget_exhausted: 429, disabled: 503, backend_unavailable: 503,
+} as const;
+type CanaryReadinessFailure = keyof typeof readinessFailures;
+export type CanaryReadiness = { status: 'ready'; remaining: number; deployment: string } | { status: CanaryReadinessFailure };
+
+export function kaelCanaryReadinessNotice(status: CanaryReadinessFailure): string {
+  return imageUploadNotices[status === 'sign_in_required' ? 'authentication' : status === 'consent_required' ? 'consent' : status];
+}
+
+export async function checkKaelCanaryReadiness(userId: string, signal: AbortSignal): Promise<CanaryReadiness> {
+  if (!visionCanaryPreviewEnabled()) return { status: 'disabled' };
+  try {
+    const response = await authenticatedCanaryReadinessRequest(userId, AbortSignal.any([signal, AbortSignal.timeout(12_000)]));
+    if (response.status === 401) return { status: 'sign_in_required' };
+    const body: { status?: unknown; remaining?: unknown } | null = await response.json();
+    const deployment = response.headers.get('x-kael-deployment');
+    if (response.status === 200 && body?.status === 'ready' && typeof body.remaining === 'number'
+      && Number.isInteger(body.remaining) && body.remaining >= 1 && body.remaining <= 3 && deployment) {
+      return { status: 'ready', remaining: body.remaining, deployment };
+    }
+    const status = body?.status;
+    return typeof status === 'string' && Object.hasOwn(readinessFailures, status)
+      && response.status === readinessFailures[status as CanaryReadinessFailure]
+      ? { status: status as CanaryReadinessFailure } : { status: 'backend_unavailable' };
+  } catch (error) {
+    return { status: error instanceof AuthSessionError ? 'sign_in_required' : 'backend_unavailable' };
+  }
+}
 
 class KaelImageUploadError extends Error {
   readonly reason: keyof typeof imageUploadNotices;
@@ -93,6 +130,11 @@ async function uploadPreparedImage(userId: string, image: KaelImage, requestId: 
     || (image.fileSize !== undefined && (image.fileSize <= 0 || image.fileSize > 5 * 1024 * 1024))) throw new KaelImageUploadError('validation');
   let original: Blob;
   const canary = visionCanaryPreviewEnabled();
+  if (canary) {
+    const readiness = await checkKaelCanaryReadiness(userId, signal);
+    if (readiness.status !== 'ready') throw new KaelImageUploadError(readiness.status === 'sign_in_required' ? 'authentication'
+      : readiness.status === 'consent_required' ? 'consent' : readiness.status);
+  }
   const measure = (name: string, start: number, detail?: Record<string, number | string>) => {
     if (canary && Platform.OS === 'web') performance.measure(`kael:image:${name}`, { start, end: performance.now(), detail });
   };
@@ -115,7 +157,7 @@ async function uploadPreparedImage(userId: string, image: KaelImage, requestId: 
   let response: Response;
   const transportStarted = performance.now();
   try {
-    response = await authenticatedImageFunctionRequest(userId, canary ? 'kael-vision-canary' : 'kael', body, requestId, conversationId, signal);
+    response = await authenticatedImageFunctionRequest(userId, canary ? kaelVisionCanaryFunction : 'kael', body, requestId, conversationId, signal);
   } catch (error) {
     if (error instanceof AuthSessionError) throw new KaelImageUploadError('authentication');
     if (error instanceof ConfigError) throw new KaelImageUploadError('routing');
