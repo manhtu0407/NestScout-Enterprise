@@ -175,6 +175,7 @@ export async function developerPilotCommand(args) {
     || (action === 'edge' && (!option || option === '--offline')) || (['preview', 'close', 'status', 'arm'].includes(action) && args.length === 1)),
   'Use prepare [authorization.json], reauthorize ABSOLUTE_APPROVAL_PATH, edge [--offline], status, arm, preview or close.');
   requireLocal(action !== 'arm', 'LOCAL_PILOT_OFFLINE: live provider secrets are available only to hosted Supabase Edge.');
+  requireLocal(action !== 'preview', 'LEGACY_PREVIEW_RETIRED: port 8085 is Production; use npm run preview:canary on 8086+.');
   const runtime = localRuntime();
   runtime.verify();
   if (action === 'prepare') return withLocalLock(() => prepare(runtime, option));
@@ -212,15 +213,6 @@ export async function developerPilotCommand(args) {
     }
     return;
   }
-  const edge = await probeEdge(runtime, value, pilotBudget(database, value));
-  requireLocal(edge.status === 'EDGE_READY', edge.status);
-  const status = runtime.status();
-  const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(EXPO_PUBLIC_|KAEL_|DEEPSEEK_|ANTHROPIC_|PERPLEXITY_|SUPABASE_)|(?:KEY|TOKEN|SECRET|PASSWORD)$/i.test(name)));
-  execFileSync(process.execPath, [path.join(root, 'node_modules/expo/bin/cli'), 'start', '--web', '--port', '8085', '--localhost'], {
-    cwd: path.join(root, 'apps/mobile'), windowsHide: true, stdio: 'inherit',
-    env: { ...environment, EXPO_NO_DOTENV: '1', EXPO_PUBLIC_NESTSCOUT_TARGET: 'local', EXPO_PUBLIC_SUPABASE_URL: value.origin,
-      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: status.env.PUBLISHABLE_KEY, EXPO_PUBLIC_KAEL_DEVELOPER_PILOT: '1' },
-  });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
