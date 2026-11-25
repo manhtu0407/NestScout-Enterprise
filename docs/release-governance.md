@@ -4,6 +4,18 @@ The root policy applies to people, Codex and Claude Code. This procedure uses
 the existing `.agents/skills` library and its Claude plugin adapter. Canary means
 an isolated hosted pre-production acceptance environment, not a rollout to users.
 
+## PR #201 acceptance scope
+
+The Founder excludes Phone OTP implementation, Phone OTP acceptance, SMS delivery,
+SMS provider setup and Claude runtime acceptance from this PR. These are
+NOT APPLICABLE gates for Issue #200; synthetic account authentication, revocation,
+environment isolation and Codex interactive Canary acceptance remain mandatory.
+Existing Phone OTP behavior and Production authentication must be preserved.
+Claude setup uses the canonical sources without requiring a runtime exercise:
+`claude --append-system-prompt-file AGENTS.md --plugin-dir ./.agents`.
+The installed CLI accepts these arguments and validates the skills directory.
+No second policy or skills tree is introduced.
+
 ## Audit snapshot: 2026-11-24
 
 | Component | Observed state and gap | Risk and remediation |
@@ -11,32 +23,19 @@ an isolated hosted pre-production acceptance environment, not a rollout to users
 | Hosted backend | The app's hosted Preview and native release targets use the same production origin. A dedicated Free Canary was provisioned on 2026-11-25; application deployment remains pending. | High: do not use hosted Preview for synthetic tests. Verify an isolated project or branch and every side effect before use. |
 | Local backend | Managed-stack tooling verifies worktree, branch, local Docker and loopback bindings. Local signup and SMS delivery are disabled by default. | Local tests cannot prove hosted isolation or OTP delivery. Add a scoped account lifecycle and exercise application login. |
 | GitHub | Main branch API reported `protected: false`; detailed protection and ruleset APIs returned 403. No deployment environments were listed. Checked-in CI has test jobs, not a deploy job. | High: inspect external integrations and owner controls. A CI result or this procedure cannot enforce approval against direct credentials. |
-| Skills | `.agents/skills` is canonical; Claude uses the existing plugin adapter. Static validation does not establish runtime discovery. | Exercise both agents in fresh sessions; no behavioral compatibility is inferred from files. |
+| Skills | `.agents/skills` is canonical; Claude uses the existing plugin adapter. Static validation does not establish runtime discovery. | Validate shared setup; Claude runtime acceptance is excluded by the Founder for this PR. Codex must operate Canary Preview. |
 | Kael | Legacy Edge and Rust durable paths have distinct tests and recovery behavior. PR #198 is open and has a narrowly scoped vision canary, not a separate environment. | Test each applicable runtime and provider honestly; preserve budgets and avoid overlapping changes. |
 | Recovery | Existing runbooks describe source and runtime recovery; hosted database, Storage and native recovery drills remain unverified. | Establish and exercise separate environment-specific recovery before release approval. |
 
-The Supabase connector returned access denied for the production project and listed
-only an unrelated project. The separately authenticated CLI listed Production and
-an inactive unrelated project, and returned an empty production branch inventory.
-Organization plan, provider secrets, jobs and GitHub/Supabase integration settings
-remain unverified.
-The coding session can use an authenticated Supabase CLI to list Production and
-the GitHub account has repository admin permission. This observation does not
-prove the Supabase token's write scope, but it also does not establish a separate
-Founder-only credential boundary. Do not treat local policy or a failed inspection
-as technical isolation. A separate Founder-controlled execution identity and
-credential store must be established and tested before claiming this gate passes.
-No paid resource or Production change was made during this audit. The Founder
-selected a dedicated `NestScout-Canary` project as the target architecture. Its
-organization plan, available quota and final cost must be confirmed before any
-billable provisioning. A branch is not the default and requires a separate decision.
-The CLI lists one healthy NestScout project and one unrelated inactive project in
-the observed organization. Supabase documents that paused Free projects do not
-count toward its two-active-project limit, but the inactive project's precise state,
-the account-wide quota and this organization's plan were not verified. The proposed
-region is `ap-northeast-2`, matching Production; no project has been created.
-See [billing](https://supabase.com/docs/guides/platform/billing-on-supabase) and
-[pricing](https://supabase.com/pricing) for current charges and quotas.
+The audit found two different authorization contexts: the Supabase connector did
+not expose NestScout, while the separately authenticated owner CLI could discover
+its organization. On 2026-11-25 the owner context verified the Free plan and created
+the dedicated Canary described below. Neither the connector denial nor filtered
+child-process credentials establishes independent Production protection. The
+current Windows identity can read the owner's management credential vault and the
+GitHub account has repository administration rights. A separate standard coding
+identity, restricted to Canary and without Production credentials or administration,
+is required before that acceptance gate can pass. No Production mutation was made.
 
 ## Boundaries and evidence
 
@@ -44,8 +43,8 @@ Local Supabase and `npm run preview:local` support development; their results ar
 not hosted Canary evidence. The existing `kael-hosted-preview` target points to
 Production and must not be used for synthetic testing. The configured TestFlight
 and App Store targets also point to Production. A distinct Edge name or feature
-flag is not isolation. Until a hosted Canary is independently verified, its
-deployment, accounts and acceptance gates are BLOCKED.
+flag is not isolation. Canary acceptance requires its own runtime and candidate-bound observations;
+Production access separation remains a separate mandatory gate.
 
 Start the verified local stack with `npm run db:start`, then use `npm run
 preview:local`. When its default port 8085 is occupied, `npm run preview:local --
@@ -79,14 +78,20 @@ printing credentials. `authenticate RUN_ID` exercises email/password Auth and
 logout through the local API without printing tokens; it does not replace app UI
 authentication. `cleanup RUN_ID` revokes stored sessions and deletes only
 matching run-owned identities; cleanup fails if dependent data prevents deletion.
-The run record remains after partial failure for retry. Runs expire after 24 hours
-for provisioning, and at most ten run records are allowed per worktree. Cleanup of
-expired records runs automatically before a new run is created, or manually via
-`expire RUN_ID` or `sweep`. The sweep validates all run records before cleanup
-and holds the local stack lock. It is not a background scheduler: expiry cleanup
-requires a subsequent create or sweep invocation. Fixture cleanup and phone OTP
-testing are not implemented. Existing access tokens may remain valid until their JWT expiry
-after session deletion. Never use this command as a hosted Canary account manager.
+The run record remains after partial failure for retry. Runs expire after 24 hours,
+with at most ten run records per worktree. `fixtures RUN_ID` creates a synthetic
+Customer request and avatar, a Worker profile and an authorized Operator case-list
+read through existing RPCs. Cleanup verifies administrative run/role ownership,
+revokes stored sessions, deletes owned media through Storage and removes known
+fixtures. Unknown dependencies stop cleanup for recovery. Sign-out also verifies
+that its refresh token is rejected. Existing access JWTs can remain valid until
+expiry; session revocation does not make a signed access JWT instantly invalid.
+
+Expired runs are swept before create or via `expire RUN_ID`/`sweep`. The separate
+Windows `schedule` adapter below enables automatic cleanup while its user is logged
+on. The same manager serves Local and the explicitly pinned Canary. Production is
+rejected before discovery. Phone OTP is excluded from this PR, with existing
+application behavior preserved.
 
 `npm run release:readiness -- <manifest.json>` checks a sanitized local evidence
 manifest against the current clean commit and tree and hashes the referenced files.
@@ -111,19 +116,25 @@ manifest directory, regular files and must not escape that directory.
 }
 ```
 
-Each evidence JSON must include `kind` matching its section, the same `commit`,
-`environment` and `deployment`, and `status: PASS`. Automated evidence also
-requires the command, times, counts with no failures or skips, and zero exit code.
-Preview evidence must match the manifest's
-agent, run ID and role and include tool, endpoint, expected and observed results,
-and at least one screenshot reference. These structural checks cannot authenticate
-the records, inspect screenshots or prove interactions; independent review remains
-required. `npm run evidence:local -- ABSOLUTE_OUTPUT_PATH` executes the existing
-local Supabase contract tests against a clean candidate and verified local stack,
-records timestamps, counts, exit code and redacted output in a new file outside the
-worktree, and prints its digest. Review and sanitize output before sharing it. This
-is local execution evidence, not hosted Canary or independently signed provenance.
-An interactive Preview collector and trusted provenance are not yet implemented.
+Every evidence JSON binds the clean candidate commit and tree, its kind, status,
+start/end timestamps and provenance. Local automated evidence remains labeled
+`local`, independently from hosted Canary Preview/readiness. The readiness checker
+requires all eight mandatory commands in order with successful execution logs,
+zero failures/skips and observed test counts. Preview records require the pinned
+Canary project/backend, all three role observations, cleanup observations and
+hashed PNG files stored beside the evidence. Operator uses the existing authorized
+operational RPC because there is no Operator screen; this must be disclosed rather
+than described as UI testing. Readiness requires isolation, Production protection,
+account lifecycle, recovery and exact-candidate CI checks to pass.
+
+`npm run evidence:local -- ABSOLUTE_OUTPUT_PATH` executes `check`,
+`verify:negative`, `db:history`, `db:test`, `db:mcp:test`, `db:lint`, `db:drift` and
+`db:types:check` against a clean candidate and verified local stack. It records
+child-process output, timestamps, counts and exit codes outside the worktree.
+Sanitize and review before sharing. Digests detect changed files; they do not prove
+that an author performed a journey. Browser-tool captures and exact-SHA GitHub CI
+must be cross-checked independently. No self-authored PASS, PNG signature or local
+manifest grants approval. A blocked independent-control gate rejects readiness.
 
 Missing or stale evidence is not acceptance. An independently controlled Founder
 must approve the exact candidate, artifact, manifest, scope and evidence before a
@@ -160,6 +171,55 @@ quota allowed this project; no unrelated project was changed. Free projects may
 pause after inactivity. No subscription upgrade or paid add-on is authorized.
 
 Provisioning does not establish application isolation or acceptance. Schema replay,
-Auth settings and isolated test OTP, Storage policies, Edge Functions, durable
+Synthetic Auth settings, Storage policies, Edge Functions, durable
 runtime routing, provider budgets, outbound effects and actual Preview verification
 remain mandatory before acceptance. Never copy Production user data or credentials.
+
+## Canary development commands
+
+The pinned Canary is `enrnsldktcgccgsqewqv`. The shared target definitions live in
+`apps/mobile/src/lib/environment-targets.ts`. `scripts/canary-environment.mjs`
+checks the live project name, ref, organization, region, state and database host.
+Canary app configuration rejects Production and lookalike origins and privileged
+keys. `node scripts/preview-web.mjs hosted-canary 8087` launches the real application
+with only the Canary public key, a filtered process environment and a visible
+Canary indicator plus its compiled commit/tree/backend identity. Run
+`npm run canary:bootstrap` only in the owner setup context; it verifies live project
+metadata and stores only Canary keys plus their identity digests in the Windows
+vault. Routine Preview/account/SQL commands read those scoped targets and do not
+invoke management discovery. The owner bootstrap remains separate from tests.
+This Windows account can still read the shared management vault, so independent
+Production credential isolation remains BLOCKED.
+
+Use the existing account manager with the `hosted-canary` prefix:
+`node scripts/local-test-accounts.mjs hosted-canary create`, then `provision`,
+`fixtures`, `authenticate`, `list` and `cleanup` with the run ID. The same lifecycle
+implementation serves Local and Canary. Fixtures use authenticated production
+RPC contracts: Customer request, Worker profile and an Operator case-list read.
+`acceptance` runs the shared controlled-interruption, concurrent-run, idempotency,
+fixtures, sign-out/revocation and cleanup verification against a clean candidate.
+It prints sanitized JSON and makes no browser or scheduler-execution claim.
+Run records are private, retain recovery data after failure and bind the exact
+worktree, branch and environment. A bounded lock wait serializes concurrent calls;
+it never removes an interrupted lock. Unknown dependent data stops cleanup safely.
+
+`node scripts/local-test-accounts.mjs hosted-canary schedule` registers a narrowly
+named current-user Windows task to run `sweep` every 30 minutes. This adapter
+requires the user to be logged on and the worktree/branch to remain available.
+Registration alone is not proof of execution; inspect its actual run result and
+verify an expired run is removed. Opportunistic sweep before `create` remains
+separate from this scheduler. Local scheduling uses the same command without the
+`hosted-canary` prefix and requires its verified stack to be running.
+
+Canary SQL uses its own database password in Windows Credential Manager, the
+verified project-specific pooler username, TLS hostname verification and Supabase's
+published CA. The public CA is pinned in `scripts/fixtures/supabase-root-2021.json`;
+its source URL is the one used by the official Supabase Dashboard. The SQL child
+receives no management access token. This credential filtering does not prevent a
+process running as the same Windows user from reading the owner's credential vault.
+
+`npm run canary:schema:test` runs the existing transaction-rolled-back pgTAP schema
+suite using only the pinned Canary database connection and verified CA. An optional
+safe test basename selects one existing file. It never links the worktree to a
+hosted project or changes the Local migration lock. The independent Local migration
+replay/history, Auth/REST integration and schema checks remain mandatory.

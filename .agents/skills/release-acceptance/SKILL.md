@@ -25,7 +25,9 @@ genuine provider results, and each runtime from its fallback. If any necessary
 environment or journey is unavailable, mark that gate BLOCKED or NOT VERIFIED.
 For local email accounts, use `npm run test:accounts -- create`, then `provision`
 with the returned run ID. Follow the documented cleanup and expiry limits. This
-command does not provision Canary accounts or verify phone OTP.
+same implementation supports Canary with the `hosted-canary` prefix. Phone OTP,
+SMS and Claude runtime acceptance are excluded from PR #201 by the Founder;
+synthetic authentication and Codex Canary interaction remain required.
 
 Investigate failures using `qa-error-prevention`, fix the cause and rerun affected
 checks and journeys. Assemble and hash candidate-bound evidence using the documented

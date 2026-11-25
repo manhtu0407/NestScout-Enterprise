@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { expiredRuns, findUser, validateRun } from './local-test-accounts.mjs';
+import { expiredRuns, findUser, validateRun, testAccounts, withAccountLock } from './local-test-accounts.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { withLocalLock } from './supabase-local.mjs';
+import { expiryTaskDefinition } from './test-account-expiry.mjs';
+import { canary } from './canary-environment.mjs';
 import { root } from './tool-path.mjs';
 
 test('local account records reject production, mismatched ownership and expired runs', () => {
@@ -44,4 +50,36 @@ test('expiry sweep selects only expired records and rejects an invalid batch bef
   assert.deepEqual(expiredRuns([active, expired, due], identity, now), [expired.id, due.id]);
   assert.throws(() => expiredRuns([expired, { ...active, stack: 'different' }], identity, now));
   assert.throws(() => expiredRuns([expired], { ...identity, endpoints: { 'rest.http': { url: 'https://production.supabase.co' } } }, now));
+});
+
+
+test('account operations reject Production before discovery and serialize overlapping runs', async () => {
+  await assert.rejects(testAccounts('create', undefined, 'production'), /Production testing is forbidden/);
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'nestscout-account-lock-'));
+  try {
+    const order = [];
+    const first = withLocalLock(async () => {
+      order.push('first');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      order.push('released');
+    }, directory);
+    const second = withAccountLock(() => order.push('second'), directory);
+    await Promise.all([first, second]);
+    assert.deepEqual(order, ['first', 'released', 'second']);
+  } finally { rmSync(directory, { recursive: true }); }
+});
+
+test('Canary records bind the exact project and expiry task identity stays scoped', () => {
+  const identity = { environment: 'hosted-canary', id: canary.ref, branch: 'refs/heads/test', endpoints: { 'rest.http': { url: canary.origin } } };
+  const id = randomUUID();
+  const run = { id, root, stack: canary.ref, branch: identity.branch, origin: canary.origin, expires: new Date(Date.now() + 60000).toISOString(),
+    accounts: ['customer', 'worker', 'operator'].map(role => ({ role, email: `test-${id}-${role}@example.invalid`, password: randomUUID() })) };
+  assert.equal(validateRun(run, identity), run);
+  assert.throws(() => validateRun(run, { ...identity, id: 'axpdymbusiwxfzurfclg' }));
+  assert.throws(() => validateRun(run, { ...identity, endpoints: { 'rest.http': { url: 'https://axpdymbusiwxfzurfclg.supabase.co' } } }));
+  const definition = expiryTaskDefinition('hosted-canary', identity.branch);
+  assert.match(definition.args, /hosted-canary sweep$/);
+  assert.notEqual(definition.name, expiryTaskDefinition('local', identity.branch).name);
+  assert.notEqual(definition.name, expiryTaskDefinition('hosted-canary', 'another-branch').name);
+  assert.throws(() => expiryTaskDefinition('production', identity.branch));
 });

@@ -180,3 +180,16 @@ test('admits the App Store target only in a release iOS build with dedicated var
     });
   }
 });
+
+
+test('Canary is opt-in and rejects Production, lookalike origins and privileged credentials', () => {
+  const canary = { ...valid, target: 'hosted-canary', supabaseUrl: 'https://enrnsldktcgccgsqewqv.supabase.co' };
+  expect(() => parseConfig(canary)).toThrow();
+  expect(parseConfig(canary, false, false, false, true).target).toBe('hosted-canary');
+  for (const supabaseUrl of [hosted.supabaseUrl, canary.supabaseUrl + '.example.org', 'http://127.0.0.1:54321']) {
+    expect(() => parseConfig({ ...canary, supabaseUrl }, false, false, false, true)).toThrow();
+  }
+  for (const supabaseKey of ['sb_secret_x', jwt('service_role'), jwt('anon')]) {
+    expect(() => parseConfig({ ...canary, supabaseKey }, false, false, false, true)).toThrow();
+  }
+});
