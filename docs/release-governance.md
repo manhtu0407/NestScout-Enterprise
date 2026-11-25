@@ -140,7 +140,6 @@ separate database, Storage, runtime and mobile considerations. Reverting code is
 not a data restore. Test rollback or forward recovery in Canary before approval;
 do not perform a Production drill without separate authorization.
 
-
 ## Dedicated Canary provisioning record
 
 On 2026-11-25, the authenticated CLI account and Management API identified
