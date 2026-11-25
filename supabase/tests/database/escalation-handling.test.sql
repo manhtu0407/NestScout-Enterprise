@@ -294,8 +294,11 @@ select throws_ok($$select nestscout_private.grant_beta_operator('00000000-0000-4
 select throws_ok($$select nestscout_private.grant_beta_operator('00000000-0000-4000-8000-00000000dead', 'beta operator', 30)$$, '22023', 'operator account unavailable', 'An unknown account cannot be granted');
 insert into auth.users (id, aud, role, is_anonymous) values ('00000000-0000-4000-8000-00000000b6f1', 'authenticated', 'authenticated', true);
 select throws_ok($$select nestscout_private.grant_beta_operator('00000000-0000-4000-8000-00000000b6f1', 'beta operator', 30)$$, '22023', 'operator account unavailable', 'A guest account cannot be granted');
-select is((select count(*) from nestscout_private.operator_grant_events where action = 'granted')::integer, 3, 'Each grant is logged');
-select is((select count(*) from nestscout_private.operator_grant_events where action = 'revoked')::integer, 2, 'Each revocation is logged');
+insert into nestscout_private.operator_grant_events (user_id, action, reference) values
+  ('00000000-0000-4000-8000-00000000b6c2', 'granted', 'unrelated audit fixture'),
+  ('00000000-0000-4000-8000-00000000b6c2', 'revoked', 'unrelated audit fixture');
+select is((select count(*) from nestscout_private.operator_grant_events where action = 'granted' and user_id in ('00000000-0000-4000-8000-00000000b6e1', '00000000-0000-4000-8000-00000000b6e2', '00000000-0000-4000-8000-00000000b6e3', '00000000-0000-4000-8000-00000000b6e4'))::integer, 3, 'Each grant is logged');
+select is((select count(*) from nestscout_private.operator_grant_events where action = 'revoked' and user_id in ('00000000-0000-4000-8000-00000000b6e1', '00000000-0000-4000-8000-00000000b6e2', '00000000-0000-4000-8000-00000000b6e3', '00000000-0000-4000-8000-00000000b6e4'))::integer, 2, 'Each revocation is logged');
 select ok(not nestscout_private.revoke_beta_operator('00000000-0000-4000-8000-00000000b6e2', 'second revoke'), 'Revoking twice changes nothing');
 select ok(nestscout_private.grant_beta_operator('00000000-0000-4000-8000-00000000b6c1', 'conflicted beta', 30) > clock_timestamp(), 'A customer can hold an operator grant for other cases');
 set local role authenticated;

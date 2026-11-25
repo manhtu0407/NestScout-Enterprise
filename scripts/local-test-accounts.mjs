@@ -90,7 +90,7 @@ async function api(runtime, identity, method, suffix, body) {
   requireLocal(typeof key === 'string' && key.length > 20, 'Local Auth administration key unavailable.');
   const response = await fetch(`${identity.endpoints['rest.http'].url}/auth/v1/admin/users${suffix}`, {
     method, redirect: 'error', signal: AbortSignal.timeout(15000),
-    headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    headers: { connection: 'close', apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   requireLocal(response.ok, `Local Auth operation failed (${response.status}).`);
@@ -102,7 +102,7 @@ async function authenticate(runtime, identity, account, user, operation = async 
   requireLocal(runtime.verify().id === identity.id && status.identity.id === identity.id
     && status.endpoints['rest.http'].url === identity.endpoints['rest.http'].url, 'Local Auth endpoint changed.');
   requireLocal(/^sb_publishable_[A-Za-z0-9_-]+$/u.test(status.env.PUBLISHABLE_KEY ?? ''), 'Local publishable key unavailable.');
-  const headers = { apikey: status.env.PUBLISHABLE_KEY, 'content-type': 'application/json' };
+  const headers = { connection: 'close', apikey: status.env.PUBLISHABLE_KEY, 'content-type': 'application/json' };
   const login = await fetch(`${identity.endpoints['rest.http'].url}/auth/v1/token?grant_type=password`, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), headers,
     body: JSON.stringify({ email: account.email, password: account.password }),
@@ -132,7 +132,7 @@ async function cleanupMedia(runtime, identity, database, user) {
     const key = runtime.status().env.SERVICE_ROLE_KEY;
     const response = await fetch(`${identity.endpoints['rest.http'].url}/storage/v1/object/${object.bucket}`, {
       method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(15000),
-      headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: [object.name] }),
+      headers: { connection: 'close', apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: [object.name] }),
     });
     requireLocal(response.ok, `Test media cleanup failed (${response.status}).`);
   }
@@ -143,7 +143,7 @@ async function testRpc(runtime, identity, session, name, body) {
   const key = runtime.status().env.PUBLISHABLE_KEY;
   const response = await fetch(`${identity.endpoints['rest.http'].url}/rest/v1/rpc/${name}`, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-    headers: { apikey: key, authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    headers: { connection: 'close', apikey: key, authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
   requireLocal(response.ok, `Synthetic fixture RPC failed (${response.status}).`);
   return response.json();
@@ -229,7 +229,7 @@ export async function testAccounts(action, id, environment = 'local', onProgress
             if (account.role === 'customer') {
               const upload = await fetch(`${identity.endpoints['rest.http'].url}/storage/v1/object/avatars/${user}/avatar`, {
                 method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-                headers: { apikey: runtime.status().env.PUBLISHABLE_KEY, authorization: `Bearer ${session.access_token}`, 'content-type': 'image/png', 'x-upsert': 'true' },
+                headers: { connection: 'close', apikey: runtime.status().env.PUBLISHABLE_KEY, authorization: `Bearer ${session.access_token}`, 'content-type': 'image/png', 'x-upsert': 'true' },
                 body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64'),
               });
               requireLocal(upload.ok, `Synthetic avatar upload failed (${upload.status}).`);
@@ -283,7 +283,7 @@ export async function testAccounts(action, id, environment = 'local', onProgress
     }
     if (action === 'sweep') return sweepExpired();
     return runAction(action, id);
-  });
+  }, environment === 'hosted-canary' ? path.join(root, '.cache', 'canary-operations') : root);
 }
 
 export async function accountAcceptance(environment, onProgress = async () => {}) {

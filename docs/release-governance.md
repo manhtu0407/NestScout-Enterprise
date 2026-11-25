@@ -122,9 +122,8 @@ start/end timestamps and provenance. Local automated evidence remains labeled
 requires all eight mandatory commands in order with successful execution logs,
 zero failures/skips and observed test counts. Preview records require the pinned
 Canary project/backend, all three role observations, cleanup observations and
-hashed PNG or JPEG files stored beside the evidence. Operator uses the existing authorized
-operational RPC because there is no Operator screen; this must be disclosed rather
-than described as UI testing. Readiness requires isolation, Production protection,
+hashed PNG or JPEG files stored beside the evidence. Operator uses its existing incident queue and complaint/warranty case screens,
+with authorized operational RPC checks as additional backend evidence. Readiness requires isolation, Production protection,
 account lifecycle, recovery and exact-candidate CI checks to pass.
 
 `npm run evidence:local -- ABSOLUTE_OUTPUT_PATH` executes `check`,
@@ -200,7 +199,8 @@ RPC contracts: Customer request, Worker profile and an Operator case-list read.
 fixtures, sign-out/revocation and cleanup verification against a clean candidate.
 It prints sanitized JSON and makes no browser or scheduler-execution claim.
 Run records are private, retain recovery data after failure and bind the exact
-worktree, branch and environment. A bounded lock wait serializes concurrent calls;
+worktree, branch and environment. A bounded lock wait serializes calls within each environment;
+Canary uses a separate lock namespace from the Local stack;
 it never removes an interrupted lock. Unknown dependent data stops cleanup safely.
 
 `node scripts/local-test-accounts.mjs hosted-canary schedule` registers a narrowly
