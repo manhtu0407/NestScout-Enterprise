@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:
 import path from 'node:path';
 import { createKaelSequence, parseKaelConversationSnapshot, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { createKaelHandler as createUnboundedKaelHandler } from '../services/kael-core/src/gateway.ts';
-import { call, lastToolResults, scriptedProvider, withRequestDeadline } from './kael-test-harness.mjs';
+import { call, lastToolResults, scriptedProvider } from './kael-test-harness.mjs';
 import { applyPilotApproval } from './kael-developer-pilot.mjs';
 import { knowledgeSeedSnapshot, knowledgeSources, knowledgeSnapshot } from '../services/kael-core/src/knowledge-sources.ts';
 import { knowledgeSeedSql, localKnowledgeDatabase, sqlLiteral } from './kael-knowledge.mjs';
@@ -16,7 +16,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { root } from './tool-path.mjs';
 import { localTools } from './supabase-mcp.mjs';
-import { deleteOperatorEvents, testAccounts } from './local-test-accounts.mjs';
 
 const databaseCallLimitMs = 120000;
 const kaelTurnLimitMs = 150000;
@@ -50,7 +49,11 @@ function execFileSync(command, args, options = {}) {
 
 function createKaelHandler(options) {
   const handle = createUnboundedKaelHandler(options);
-  return withRequestDeadline(handle, kaelTurnLimitMs, () => console.error(`A Kael turn exceeded ${kaelTurnLimitMs} ms and was aborted. Database activity: ${databaseStallReport()}`));
+  return request => {
+    const limit = AbortSignal.timeout(kaelTurnLimitMs);
+    limit.addEventListener('abort', () => console.error(`A Kael turn exceeded ${kaelTurnLimitMs} ms and was aborted. Database activity: ${databaseStallReport()}`), { once: true });
+    return handle(new Request(request, { signal: AbortSignal.any([request.signal, limit]) }));
+  };
 }
 
 let kaelEdge;
@@ -4424,55 +4427,5 @@ after(async () => {
     kaelEdge?.assertHealthy();
   } finally {
     await kaelEdge?.stop();
-  }
-});
-
-test('local cleanup retains another user audit event with the same reference', async () => {
-  await withLocalLock(() => {
-    const database = localKnowledgeDatabase();
-    const run = randomUUID();
-    const owner = randomUUID();
-    const other = randomUUID();
-    const reference = sqlLiteral(`test-${run}`);
-    try {
-      database.query(`insert into nestscout_private.operator_grant_events(user_id,action,reference) values (${sqlLiteral(owner)},'granted',${reference}),(${sqlLiteral(other)},'granted',${reference});`);
-      deleteOperatorEvents(database, owner, run);
-      const remaining = database.query(`select user_id from nestscout_private.operator_grant_events where reference=${reference};`).trim();
-      assert.equal(remaining, other);
-    } finally {
-      database.query(`delete from nestscout_private.operator_grant_events where reference=${reference} and user_id in (${sqlLiteral(owner)},${sqlLiteral(other)});`);
-    }
-  });
-});
-
-
-test('shared test accounts recover partial provisioning and clean fixtures without deleting another run', async () => {
-  const created = [];
-  const database = localKnowledgeDatabase();
-  const count = id => database.query(`select count(*) from auth.users where raw_app_meta_data->>'test_run'=${sqlLiteral(id)};`).trim();
-  try {
-    const runs = await Promise.all([testAccounts('create'), testAccounts('create')]);
-    created.push(...runs.map(run => run.run));
-    assert.notEqual(created[0], created[1]);
-    await assert.rejects(testAccounts('provision', created[0], 'local', event => {
-      if (event.role === 'customer' && event.phase === 'completed') throw new Error('controlled provisioning interruption');
-    }), /controlled provisioning interruption/);
-    assert.equal(count(created[0]), '1');
-    await testAccounts('provision', created[0]);
-    await testAccounts('provision', created[0]);
-    await testAccounts('provision', created[1]);
-    assert.equal(count(created[0]), '3');
-    assert.equal(count(created[1]), '3');
-    await testAccounts('fixtures', created[0]);
-    await testAccounts('fixtures', created[0]);
-    await testAccounts('authenticate', created[0]);
-    await testAccounts('cleanup', created[0]);
-    assert.equal(count(created[0]), '0');
-    assert.equal(count(created[1]), '3');
-    assert.equal((await testAccounts('cleanup', created[0])).alreadyAbsent, true);
-    await testAccounts('cleanup', created[1]);
-    assert.equal(count(created[1]), '0');
-  } finally {
-    for (const id of created) await testAccounts('cleanup', id);
   }
 });

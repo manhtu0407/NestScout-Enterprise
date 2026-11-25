@@ -4,31 +4,6 @@ import { ProviderError } from '../services/kael-core/src/model.ts';
 import { canTransition, isTerminal } from '../services/kael-core/src/tasks.ts';
 import { createKaelSequence, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 
-export function withRequestDeadline(handle, milliseconds, onTimeout) {
-  return async request => {
-    const deadline = new AbortController();
-    const timer = setTimeout(() => { deadline.abort(new DOMException('Test request deadline exceeded.', 'TimeoutError')); onTimeout(); }, milliseconds);
-    timer.unref();
-    const finish = () => clearTimeout(timer);
-    try {
-      const response = await handle(new Request(request, { signal: AbortSignal.any([request.signal, deadline.signal]) }));
-      if (!response.body) { finish(); return response; }
-      const reader = response.body.getReader();
-      const body = new ReadableStream({
-        async pull(controller) {
-          try {
-            const chunk = await reader.read();
-            if (chunk.done) { finish(); controller.close(); }
-            else controller.enqueue(chunk.value);
-          } catch (error) { finish(); controller.error(error); }
-        },
-        async cancel(reason) { finish(); await reader.cancel(reason); },
-      });
-      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
-    } catch (error) { finish(); throw error; }
-  };
-}
-
 export const users = {
   customer: { id: '00000000-0000-4000-8000-0000000000a1', token: 'token-customer-aaaaaaaaaaaaaaaaaaaa' },
   other: { id: '00000000-0000-4000-8000-0000000000b2', token: 'token-other-bbbbbbbbbbbbbbbbbbbbbbbbb' },

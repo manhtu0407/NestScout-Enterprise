@@ -15,30 +15,11 @@ import { findTool, toolRegistry, validateArguments } from '../services/kael-core
 import { configuredProviders, createKaelHandler, probeProvider } from '../services/kael-core/src/gateway.ts';
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing, parseZonedInstant, planScopeChangeDecision } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
-import { baseEnv, createDb, harness, scriptedProvider, users, withRequestDeadline } from './kael-test-harness.mjs';
+import { baseEnv, createDb, harness, scriptedProvider, users } from './kael-test-harness.mjs';
 import { developerPilotProviders, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
 import { parsePilotAuthorization, parsePilotRenewal } from './kael-developer-pilot.mjs';
 
 const encoder = new TextEncoder();
-
-test('test request deadlines finish with consumed or cancelled streams and still abort unfinished requests', async () => {
-  let timeouts = 0;
-  const request = () => new Request('https://example.invalid');
-  const consumed = withRequestDeadline(async () => new Response('complete'), 20, () => timeouts++);
-  assert.equal(await (await consumed(request())).text(), 'complete');
-  const cancelled = withRequestDeadline(async () => new Response(new ReadableStream()), 20, () => timeouts++);
-  await (await cancelled(request())).body.cancel();
-  const rejected = withRequestDeadline(async () => { throw new Error('expected handler failure'); }, 20, () => timeouts++);
-  await assert.rejects(rejected(request()), /expected handler failure/);
-  await new Promise(resolve => setTimeout(resolve, 40));
-  assert.equal(timeouts, 0);
-  const pending = withRequestDeadline(async incoming => new Response(new ReadableStream({
-    start(controller) { incoming.signal.addEventListener('abort', () => controller.error(incoming.signal.reason), { once: true }); },
-  })), 20, () => timeouts++);
-  const response = await pending(request());
-  await Promise.all([assert.rejects(response.text(), /deadline/), new Promise(resolve => setTimeout(resolve, 40))]);
-  assert.equal(timeouts, 1);
-});
 
 test('Anthropic receives the current saved language as policy and leaves explicit overrides in the latest request', async () => {
   const owner = users.customer.id;

@@ -14,7 +14,7 @@ The [Batch A record](skill-research-batch-a.md) is dated research, not adoption.
 The **NestScout Engineering Skills Library** (NESL) has machine ID
 `nestscout-engineering-skills` and semantic namespace `nestscout`.
 Its single canonical source is `.agents/skills/`: the existing lifecycle package
-plus the specialist packages listed below. The namespace is library identity,
+plus the 24 specialist packages listed below. The namespace is library identity,
 not a name prefix, native routing field or replacement for the plugin namespace.
 
 | Consumer | Native project package | V1 inventory |
@@ -38,8 +38,8 @@ applicable, legal notices, adaptation decision and individual quality assessment
 Packages use string metadata identifying this library, domain, specialty,
 consumers and version. Twenty-one specialists are `1.0.0`; `be-auth-rls` and
 `be-transaction-integrity` are `1.0.1`, and `be-edge-api` is `1.0.2`.
-The current inventory also includes `release-acceptance`; the original batch
-contained 25 packages including `skill-lifecycle`.
+There are 25 total packages including
+`skill-lifecycle`, whose files are unchanged.
 
 | Package | Responsibility | Source mode |
 | --- | --- | --- |
@@ -57,7 +57,6 @@ contained 25 packages including `skill-lifecycle`.
 | [kael-model-routing](../.agents/skills/kael-model-routing/SKILL.md) | Cost-first eligible Anthropic/DeepSeek/Perplexity routing | PROJECT_NATIVE |
 | [kael-agent-evaluation](../.agents/skills/kael-agent-evaluation/SKILL.md) | Task/trace/end-state evaluation | PROJECT_NATIVE |
 | [qa-error-prevention](../.agents/skills/qa-error-prevention/SKILL.md) | Causal diagnosis and evidence-based prevention | ADAPTED, Matt Pocock/Lauren Tan MIT |
-| [release-acceptance](../.agents/skills/release-acceptance/SKILL.md) | Candidate verification and Founder release evidence | PROJECT_NATIVE |
 | [qa-impact-review](../.agents/skills/qa-impact-review/SKILL.md) | Spec/contracts and downstream change impact | ADAPTED, Matt Pocock/Lauren Tan MIT |
 | [thermo-nuclear-code-quality-review](../.agents/skills/thermo-nuclear-code-quality-review/SKILL.md) | Explicit diff-scoped structural maintainability review | ADAPTED, Cursor MIT |
 | [codebase-graph](../.agents/skills/codebase-graph/SKILL.md) | Graph-based cross-file navigation with an owner-installed graphify CLI; no install, hooks or provider calls | ADAPTED, graphify Apache-2.0/MIT |

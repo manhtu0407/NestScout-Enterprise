@@ -107,11 +107,10 @@ actions. No hosted rollback or recovery drill has been run; the evidence is loca
 
 ## Kael hosted release contract
 
-The shared [release governance](release-governance.md) now requires isolated hosted
-Canary acceptance and candidate-specific Founder approval before Production
-promotion. The historical sequence below does not authorize deployment, synthetic
-tests on Hosted Preview, or an exception to those gates. Production deployment
-remains Founder-controlled while independent platform protection is unverified.
+Development Preview uses the independent [Canary environment](release-governance.md)
+on ports 8086+. Port 8085 remains the official Production application; do not use
+it for synthetic accounts or development tests. Production deployment requires
+separate explicit Founder approval. A merge or CI pass does not authorize it.
 
 One hosted backend, Supabase project `axpdymbusiwxfzurfclg`, serves Hosted
 Preview, TestFlight and the App Store. Clients differ only in build target

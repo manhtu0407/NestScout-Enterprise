@@ -6,7 +6,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { withLocalLock } from './supabase-local.mjs';
-import { expiryTaskDefinition, expiryTaskInvocation } from './test-account-expiry.mjs';
 import { canary } from './canary-environment.mjs';
 import { root } from './tool-path.mjs';
 
@@ -69,7 +68,7 @@ test('account operations reject Production before discovery and serialize overla
   } finally { rmSync(directory, { recursive: true }); }
 });
 
-test('Canary records bind the exact project and expiry task identity stays scoped', () => {
+test('Canary records bind the exact project', () => {
   const identity = { environment: 'hosted-canary', id: canary.ref, branch: 'refs/heads/test', endpoints: { 'rest.http': { url: canary.origin } } };
   const id = randomUUID();
   const run = { id, root, stack: canary.ref, branch: identity.branch, origin: canary.origin, expires: new Date(Date.now() + 60000).toISOString(),
@@ -77,21 +76,4 @@ test('Canary records bind the exact project and expiry task identity stays scope
   assert.equal(validateRun(run, identity), run);
   assert.throws(() => validateRun(run, { ...identity, id: 'axpdymbusiwxfzurfclg' }));
   assert.throws(() => validateRun(run, { ...identity, endpoints: { 'rest.http': { url: 'https://axpdymbusiwxfzurfclg.supabase.co' } } }));
-  const definition = expiryTaskDefinition('hosted-canary', identity.branch);
-  assert.match(definition.args, /hosted-canary sweep$/);
-  assert.notEqual(definition.name, expiryTaskDefinition('local', identity.branch).name);
-  assert.notEqual(definition.name, expiryTaskDefinition('hosted-canary', 'another-branch').name);
-  assert.throws(() => expiryTaskDefinition('production', identity.branch));
-});
-
-test('the expiry task isolates the hidden native child, both output streams and its exit status', () => {
-  const script = expiryTaskInvocation('hosted-canary', 'refs/heads/test');
-  assert.match(script, /Start-Process -FilePath/);
-  assert.match(script, /-WindowStyle Hidden -Wait -PassThru/);
-  assert.match(script, /-RedirectStandardOutput '[^']*test-account-expiry\.log'/);
-  assert.match(script, /-RedirectStandardError '[^']*test-account-expiry\.stderr\.log'/);
-  assert.match(script, /exit \$taskProcess\.ExitCode$/);
-  assert.match(script, /hosted-canary sweep'/);
-  assert.doesNotMatch(script, /\*>|\$LASTEXITCODE/);
-  assert.throws(() => expiryTaskInvocation('production', 'refs/heads/test'));
 });

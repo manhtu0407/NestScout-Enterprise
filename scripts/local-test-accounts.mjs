@@ -1,14 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync, existsSync, renameSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localRuntime, requireLocal, safeDiagnostic, withLocalLock, localLockStatus } from './supabase-local.mjs';
 import { localKnowledgeDatabase, sqlLiteral } from './kael-knowledge.mjs';
 import { root } from './tool-path.mjs';
 import { canary, canaryAccountRuntime, assertCanaryUrl } from './canary-environment.mjs';
-import { scheduleTestExpiry } from './test-account-expiry.mjs';
-import { gitEnvironment } from './git-environment.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const roles = ['customer', 'worker', 'operator'];
@@ -97,7 +95,7 @@ async function api(runtime, identity, method, suffix, body) {
   return method === 'DELETE' ? null : response.json();
 }
 
-async function authenticate(runtime, identity, account, user, operation = async () => {}) {
+async function authenticate(runtime, identity, account, user) {
   const status = runtime.status();
   requireLocal(runtime.verify().id === identity.id && status.identity.id === identity.id
     && status.endpoints['rest.http'].url === identity.endpoints['rest.http'].url, 'Local Auth endpoint changed.');
@@ -110,18 +108,16 @@ async function authenticate(runtime, identity, account, user, operation = async 
   requireLocal(login.ok, `Local authentication failed (${login.status}).`);
   const session = await login.json();
   requireLocal(typeof session.access_token === 'string' && typeof session.refresh_token === 'string' && session.user?.id === user && runtime.verify().id === identity.id, 'Local session or stack identity invalid.');
-  try { await operation(session); } finally {
-    const logout = await fetch(`${identity.endpoints['rest.http'].url}/auth/v1/logout`, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), headers: { ...headers, authorization: `Bearer ${session.access_token}` },
-    });
-    requireLocal(logout.ok, `Local logout failed (${logout.status}).`);
-    const revoked = await fetch(`${identity.endpoints['rest.http'].url}/auth/v1/token?grant_type=refresh_token`, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), headers,
-      body: JSON.stringify({ refresh_token: session.refresh_token }),
-    });
-    const result = await revoked.json();
-    requireLocal([400, 401].includes(revoked.status) && ['refresh_token_not_found', 'refresh_token_already_used', 'session_not_found'].includes(result.error_code ?? result.code), 'Test refresh session revocation was not verified.');
-  }
+  const logout = await fetch(`${identity.endpoints['rest.http'].url}/auth/v1/logout`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), headers: { ...headers, authorization: `Bearer ${session.access_token}` },
+  });
+  requireLocal(logout.ok, `Local logout failed (${logout.status}).`);
+  const revoked = await fetch(`${identity.endpoints['rest.http'].url}/auth/v1/token?grant_type=refresh_token`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), headers,
+    body: JSON.stringify({ refresh_token: session.refresh_token }),
+  });
+  const result = await revoked.json();
+  requireLocal([400, 401].includes(revoked.status) && ['refresh_token_not_found', 'refresh_token_already_used', 'session_not_found'].includes(result.error_code ?? result.code), 'Test refresh session revocation was not verified.');
 }
 
 async function cleanupMedia(runtime, identity, database, user) {
@@ -139,33 +135,15 @@ async function cleanupMedia(runtime, identity, database, user) {
   requireLocal(database.query(`select count(*) from storage.objects where owner_id=${sqlLiteral(user)};`).trim() === '0', 'Test media remains after cleanup.');
 }
 
-async function testRpc(runtime, identity, session, name, body) {
-  const key = runtime.status().env.PUBLISHABLE_KEY;
-  const response = await fetch(`${identity.endpoints['rest.http'].url}/rest/v1/rpc/${name}`, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-    headers: { connection: 'close', apikey: key, authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
-  });
-  requireLocal(response.ok, `Synthetic fixture RPC failed (${response.status}).`);
-  return response.json();
-}
-
 export function expiredRuns(runs, identity, now = Date.now()) {
   return runs.map(run => validateRun(run, identity, true, now)).filter(run => Date.parse(run.expires) <= now).map(run => run.id);
 }
 
 export async function testAccounts(action, id, environment = 'local', onProgress = async () => {}) {
   requireLocal(['local', 'hosted-canary'].includes(environment), 'Production testing is forbidden.');
-  if (action === 'acceptance') {
-    requireLocal(id === undefined, 'Acceptance does not take a run ID.');
-    return accountAcceptance(environment, onProgress);
-  }
   const directory = path.join(root, '.cache', environment === 'local' ? 'local-test-runs' : 'canary-test-runs');
-  requireLocal(['create', 'runs', 'sweep', 'schedule', 'provision', 'fixtures', 'authenticate', 'list', 'cleanup', 'expire'].includes(action), 'Use create, runs, sweep, schedule, provision RUN_ID, fixtures RUN_ID, authenticate RUN_ID, list RUN_ID, cleanup RUN_ID or expire RUN_ID.');
-  requireLocal(['create', 'runs', 'sweep', 'schedule'].includes(action) ? id === undefined : uuid.test(id ?? ''), 'Invalid run ID.');
-  if (action === 'schedule') {
-    const runtime = environment === 'hosted-canary' ? canaryAccountRuntime().runtime : localRuntime();
-    return scheduleTestExpiry(environment, runtime.verify().branch);
-  }
+  requireLocal(['create', 'runs', 'sweep', 'provision', 'authenticate', 'list', 'cleanup', 'expire'].includes(action), 'Use create, runs, sweep, provision RUN_ID, authenticate RUN_ID, list RUN_ID, cleanup RUN_ID or expire RUN_ID.');
+  requireLocal(['create', 'runs', 'sweep'].includes(action) ? id === undefined : uuid.test(id ?? ''), 'Invalid run ID.');
   return withAccountLock(async () => {
     const hosted = environment === 'hosted-canary' ? canaryAccountRuntime() : null;
     const runtime = hosted?.runtime ?? localRuntime();
@@ -219,37 +197,6 @@ export async function testAccounts(action, id, environment = 'local', onProgress
           requireLocal(user, 'Synthetic account is missing.');
           await authenticate(runtime, identity, account, user);
         }
-        if (action === 'fixtures') {
-          requireLocal(user, 'Provision accounts before fixtures.');
-          await authenticate(runtime, identity, account, user, async session => {
-            let resource;
-            if (account.role === 'customer') resource = await testRpc(runtime, identity, session, 'submit_service_request', {
-              p_submission_key: run.id, p_description: `Synthetic acceptance ${run.id}`, p_location: 'Khu vực kiểm thử', p_service_id: 'electric',
-            });
-            if (account.role === 'customer') {
-              const upload = await fetch(`${identity.endpoints['rest.http'].url}/storage/v1/object/avatars/${user}/avatar`, {
-                method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-                headers: { connection: 'close', apikey: runtime.status().env.PUBLISHABLE_KEY, authorization: `Bearer ${session.access_token}`, 'content-type': 'image/png', 'x-upsert': 'true' },
-                body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64'),
-              });
-              requireLocal(upload.ok, `Synthetic avatar upload failed (${upload.status}).`);
-              requireLocal(await testRpc(runtime, identity, session, 'set_customer_avatar', { p_has_avatar: true }) === user, 'Synthetic avatar owner mismatch.');
-            }
-            if (account.role === 'worker') resource = await testRpc(runtime, identity, session, 'save_worker_profile', {
-              p_display_name: `Canary Worker ${run.id.slice(0, 8)}`, p_trade: 'Điện', p_area: 'Khu vực kiểm thử', p_experience_years: 1, p_about: 'Synthetic acceptance fixture', p_skills: ['Điện'],
-            });
-            if (account.role === 'operator') {
-              const cases = await testRpc(runtime, identity, session, 'operator_open_service_cases', {});
-              requireLocal(Array.isArray(cases), 'Operator response is invalid.');
-            } else {
-              requireLocal(uuid.test(resource ?? ''), 'Fixture returned an invalid resource identity.');
-              run.fixtures = { ...run.fixtures, [account.role]: resource };
-              const temporary = `${runPath(id, directory)}.${randomUUID()}.tmp`;
-              writeFileSync(temporary, JSON.stringify(run), { flag: 'wx', mode: 0o600 });
-              renameSync(temporary, runPath(id, directory));
-            }
-          });
-        }
         if (['cleanup', 'expire'].includes(action) && user) {
           database.query(`delete from auth.sessions where user_id=${sqlLiteral(user)};`);
           await cleanupMedia(runtime, identity, database, user);
@@ -271,7 +218,7 @@ export async function testAccounts(action, id, environment = 'local', onProgress
       if (['cleanup', 'expire'].includes(action)) {
         unlinkSync(runPath(id, directory));
       }
-      return { run: id, environment, accounts, fixtures: run.fixtures ?? {}, expires: run.expires };
+      return { run: id, environment, accounts, expires: run.expires };
     }
     async function sweepExpired() {
       const runs = readdirSync(directory).filter(file => uuid.test(file.slice(0, -5)) && file.endsWith('.json'))
@@ -284,62 +231,6 @@ export async function testAccounts(action, id, environment = 'local', onProgress
     if (action === 'sweep') return sweepExpired();
     return runAction(action, id);
   }, environment === 'hosted-canary' ? path.join(root, '.cache', 'canary-operations') : root);
-}
-
-export async function accountAcceptance(environment, onProgress = async () => {}) {
-  requireLocal(['local', 'hosted-canary'].includes(environment), 'Production testing is forbidden.');
-  const git = args => execFileSync('git', args, { cwd: root, env: gitEnvironment(), encoding: 'utf8' }).trim();
-  const commit = git(['rev-parse', 'HEAD']);
-  const tree = git(['rev-parse', 'HEAD^{tree}']);
-  requireLocal(!git(['status', '--porcelain']), 'Acceptance requires a clean candidate.');
-  const started = new Date().toISOString();
-  const runs = [];
-  const events = [];
-  const capture = async event => { events.push(event); await onProgress(event); };
-  const perform = (action, run) => testAccounts(action, run, environment, capture);
-  try {
-    const created = await Promise.allSettled([perform('create'), perform('create')]);
-    runs.push(...created.filter(result => result.status === 'fulfilled').map(result => result.value.run));
-    const failed = created.find(result => result.status === 'rejected');
-    if (failed) throw failed.reason;
-    requireLocal(runs[0] !== runs[1], 'Concurrent run identities collided.');
-    let interrupted = false;
-    try {
-      await testAccounts('provision', runs[0], environment, async event => {
-        await capture(event);
-        if (event.phase === 'completed' && event.role === 'customer') { interrupted = true; throw new Error('Controlled provisioning interruption.'); }
-      });
-    } catch (error) { if (!interrupted || error.message !== 'Controlled provisioning interruption.') throw error; }
-    requireLocal(interrupted && (await perform('list', runs[0])).accounts.filter(account => account.present).length === 1, 'Partial-run recovery precondition failed.');
-    const provisioned = await perform('provision', runs[0]);
-    const repeated = await perform('provision', runs[0]);
-    requireLocal(JSON.stringify(provisioned.accounts) === JSON.stringify(repeated.accounts), 'Provisioning is not idempotent.');
-    await perform('provision', runs[1]);
-    const fixture = await perform('fixtures', runs[0]);
-    const duplicate = await perform('fixtures', runs[0]);
-    requireLocal(JSON.stringify(fixture.fixtures) === JSON.stringify(duplicate.fixtures), 'Fixture retry changed durable identities.');
-    await perform('fixtures', runs[1]);
-    await perform('authenticate', runs[0]);
-    interrupted = false;
-    try {
-      await testAccounts('cleanup', runs[0], environment, async event => {
-        await capture(event);
-        if (event.phase === 'completed' && event.role === 'customer') { interrupted = true; throw new Error('Controlled cleanup interruption.'); }
-      });
-    } catch (error) { if (!interrupted || error.message !== 'Controlled cleanup interruption.') throw error; }
-    requireLocal(interrupted && (await perform('list', runs[0])).accounts.filter(account => account.present).length === 2, 'Partial cleanup recovery precondition failed.');
-    await perform('cleanup', runs[0]);
-    requireLocal((await perform('cleanup', runs[0])).alreadyAbsent === true, 'Cleanup is not idempotent.');
-    requireLocal((await perform('list', runs[1])).accounts.every(account => account.present), 'Cleanup affected another run.');
-    await perform('authenticate', runs[1]);
-    await perform('cleanup', runs[1]);
-    requireLocal(!git(['status', '--porcelain']) && git(['rev-parse', 'HEAD']) === commit && git(['rev-parse', 'HEAD^{tree}']) === tree, 'Candidate changed during acceptance.');
-    return { kind: 'account-lifecycle', commit, tree, environment, started, finished: new Date().toISOString(), status: 'PASS',
-      runs, events, cleanup: 'Both owned runs removed; other-run presence and authentication verified before removal.',
-      provenance: 'Executed shared account lifecycle with live Auth, RPC, SQL and Storage; controlled interruption is deliberate; no browser or automatic-expiry claim.' };
-  } finally {
-    for (const run of runs) await perform('cleanup', run);
-  }
 }
 
 export const localTestAccounts = (action, id) => testAccounts(action, id);

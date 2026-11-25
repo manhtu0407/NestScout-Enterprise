@@ -4,7 +4,6 @@ import { View } from 'react-native';
 import { AccessProvider, AccessStack, getDefaultAccessServices } from '@/features/access';
 import { DeveloperPilotPanel, developerPilotEnabled } from '@/features/horizon';
 import { PreferencesProvider, usePreferences } from '@/lib/preferences-provider';
-import { EnvironmentIndicator } from '@/lib/environment-indicator';
 import { useTypeface } from '@/theme/use-typeface';
 
 export const unstable_settings = { anchor: 'index' };
@@ -22,7 +21,6 @@ export default function RootLayout() {
       <AccessProvider services={getDefaultAccessServices()}>
         <AppStatusBar />
         <View style={{ flex: 1 }}>
-          <EnvironmentIndicator />
           {pilot && <DeveloperPilotPanel />}
           <AccessStack />
         </View>

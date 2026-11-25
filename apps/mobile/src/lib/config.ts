@@ -96,6 +96,19 @@ export function parseConfig(raw: RawConfig, allowHostedPreview = false, allowTes
   return { target: raw.target, supabaseUrl: url.origin, supabasePublishableKey: key };
 }
 
+export function validateWebEnvironment(config: AppConfig, port: string): AppConfig {
+  if (port === '8085' && (config.target !== hostedPreviewTarget || config.supabaseUrl !== hostedTargets.production.origin)) {
+    throw new ConfigError('Port 8085 requires the official Production backend.');
+  }
+  if (/^\d+$/.test(port) && Number(port) >= 8086 && (config.target !== 'hosted-canary' || config.supabaseUrl !== hostedTargets.canary.origin)) {
+    throw new ConfigError('Development ports require the dedicated Canary backend.');
+  }
+  if (config.target === 'hosted-canary' && (!/^\d+$/.test(port) || Number(port) < 8086 || Number(port) > 65535)) {
+    throw new ConfigError('Canary requires a development port of 8086 or above.');
+  }
+  return config;
+}
+
 export function loadConfig(): AppConfig {
   const target = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
   const environments = {
@@ -103,9 +116,11 @@ export function loadConfig(): AppConfig {
     [appStoreTarget]: { url: process.env.EXPO_PUBLIC_APP_STORE_SUPABASE_URL, key: process.env.EXPO_PUBLIC_APP_STORE_SUPABASE_PUBLISHABLE_KEY },
   };
   const native = isHostedNative(target) ? environments[target] : null;
-  return parseConfig({
+  const config = parseConfig({
     target,
     supabaseUrl: native ? native.url : process.env.EXPO_PUBLIC_SUPABASE_URL,
     supabaseKey: native ? native.key : process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
   }, hostedKaelPreviewEnabled(), hostedTestFlightEnabled(), hostedAppStoreEnabled(), __DEV__ && Platform.OS === 'web');
+  return Platform.OS === 'web' && typeof window !== 'undefined'
+    ? validateWebEnvironment(config, window.location.port) : config;
 }
