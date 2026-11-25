@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:
 import path from 'node:path';
 import { createKaelSequence, parseKaelConversationSnapshot, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { createKaelHandler as createUnboundedKaelHandler } from '../services/kael-core/src/gateway.ts';
-import { call, lastToolResults, scriptedProvider } from './kael-test-harness.mjs';
+import { call, lastToolResults, scriptedProvider, withRequestDeadline } from './kael-test-harness.mjs';
 import { applyPilotApproval } from './kael-developer-pilot.mjs';
 import { knowledgeSeedSnapshot, knowledgeSources, knowledgeSnapshot } from '../services/kael-core/src/knowledge-sources.ts';
 import { knowledgeSeedSql, localKnowledgeDatabase, sqlLiteral } from './kael-knowledge.mjs';
@@ -50,11 +50,7 @@ function execFileSync(command, args, options = {}) {
 
 function createKaelHandler(options) {
   const handle = createUnboundedKaelHandler(options);
-  return request => {
-    const limit = AbortSignal.timeout(kaelTurnLimitMs);
-    limit.addEventListener('abort', () => console.error(`A Kael turn exceeded ${kaelTurnLimitMs} ms and was aborted. Database activity: ${databaseStallReport()}`), { once: true });
-    return handle(new Request(request, { signal: AbortSignal.any([request.signal, limit]) }));
-  };
+  return withRequestDeadline(handle, kaelTurnLimitMs, () => console.error(`A Kael turn exceeded ${kaelTurnLimitMs} ms and was aborted. Database activity: ${databaseStallReport()}`));
 }
 
 let kaelEdge;
