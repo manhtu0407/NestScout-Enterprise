@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { withLocalLock } from './supabase-local.mjs';
-import { expiryTaskDefinition } from './test-account-expiry.mjs';
+import { expiryTaskDefinition, expiryTaskInvocation } from './test-account-expiry.mjs';
 import { canary } from './canary-environment.mjs';
 import { root } from './tool-path.mjs';
 
@@ -82,4 +82,16 @@ test('Canary records bind the exact project and expiry task identity stays scope
   assert.notEqual(definition.name, expiryTaskDefinition('local', identity.branch).name);
   assert.notEqual(definition.name, expiryTaskDefinition('hosted-canary', 'another-branch').name);
   assert.throws(() => expiryTaskDefinition('production', identity.branch));
+});
+
+test('the expiry task isolates the hidden native child, both output streams and its exit status', () => {
+  const script = expiryTaskInvocation('hosted-canary', 'refs/heads/test');
+  assert.match(script, /Start-Process -FilePath/);
+  assert.match(script, /-WindowStyle Hidden -Wait -PassThru/);
+  assert.match(script, /-RedirectStandardOutput '[^']*test-account-expiry\.log'/);
+  assert.match(script, /-RedirectStandardError '[^']*test-account-expiry\.stderr\.log'/);
+  assert.match(script, /exit \$taskProcess\.ExitCode$/);
+  assert.match(script, /hosted-canary sweep'/);
+  assert.doesNotMatch(script, /\*>|\$LASTEXITCODE/);
+  assert.throws(() => expiryTaskInvocation('production', 'refs/heads/test'));
 });

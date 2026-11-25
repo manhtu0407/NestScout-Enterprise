@@ -11,13 +11,21 @@ export function expiryTaskDefinition(environment, branch, node = process.execPat
   return { name, node, repository, args };
 }
 
+export function expiryTaskInvocation(environment, branch, node = process.execPath, repository = root) {
+  const definition = expiryTaskDefinition(environment, branch, node, repository);
+  const quote = value => "'" + value.replaceAll("'", "''") + "'";
+  return `$ErrorActionPreference='Stop'\n$env:NODE_NO_WARNINGS='1'\n$env:NODE_OPTIONS=$null\n$taskProcess=Start-Process -FilePath ${quote(definition.node)} -ArgumentList ${quote(definition.args)} -WorkingDirectory ${quote(definition.repository)} -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput ${quote(path.join(definition.repository, '.cache', 'test-account-expiry.log'))} -RedirectStandardError ${quote(path.join(definition.repository, '.cache', 'test-account-expiry.stderr.log'))}\nexit $taskProcess.ExitCode`;
+}
+
 export function scheduleTestExpiry(environment, branch) {
   if (process.platform !== 'win32') throw new Error('The current expiry scheduler adapter requires Windows Task Scheduler.');
   const definition = expiryTaskDefinition(environment, branch);
   const quote = value => "'" + value.replaceAll("'", "''") + "'";
-  const invocation = `$ErrorActionPreference='Continue'\nSet-Location -LiteralPath ${quote(definition.repository)} -ErrorAction Stop\n$env:NODE_NO_WARNINGS='1'\n$env:NODE_OPTIONS=$null\n& ${quote(definition.node)} ${quote(path.join(root, 'scripts/local-test-accounts.mjs'))} ${environment === 'hosted-canary' ? "'hosted-canary' " : ''}'sweep' *> ${quote(path.join(root, '.cache', 'test-account-expiry.log'))}\nexit $LASTEXITCODE`;
+  const legacyInvocation = `$ErrorActionPreference='Continue'\nSet-Location -LiteralPath ${quote(definition.repository)} -ErrorAction Stop\n$env:NODE_NO_WARNINGS='1'\n$env:NODE_OPTIONS=$null\n& ${quote(definition.node)} ${quote(path.join(root, 'scripts/local-test-accounts.mjs'))} ${environment === 'hosted-canary' ? "'hosted-canary' " : ''}'sweep' *> ${quote(path.join(root, '.cache', 'test-account-expiry.log'))}\nexit $LASTEXITCODE`;
+  const invocation = expiryTaskInvocation(environment, branch);
   const execute = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
   const argumentsText = `-WindowStyle Hidden -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(invocation, 'utf16le').toString('base64')}`;
+  const legacyArguments = `-WindowStyle Hidden -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(legacyInvocation, 'utf16le').toString('base64')}`;
   const script = `$ErrorActionPreference='Stop'
 $name=${quote(definition.name)}
 $execute=${quote(execute)}
@@ -29,10 +37,12 @@ if($existing){
  $owner=$existing.Principal.UserId
  if($owner -notmatch '^S-1-'){ $owner=([Security.Principal.NTAccount]::new($owner)).Translate([Security.Principal.SecurityIdentifier]).Value }
  if($existing.Actions.Count -ne 1 -or $existing.Actions[0].WorkingDirectory -ne $working -or $owner -ne $sid){throw 'Existing expiry task identity mismatch'}
- if($existing.Actions[0].Execute -eq ${quote(definition.node)} -and $existing.Actions[0].Arguments -eq ${quote(definition.args)}) {
+ $legacyDirect=$existing.Actions[0].Execute -eq ${quote(definition.node)} -and $existing.Actions[0].Arguments -ceq ${quote(definition.args)}
+ $legacyPipe=$existing.Actions[0].Execute -eq $execute -and $existing.Actions[0].Arguments -ceq ${quote(legacyArguments)}
+ if($legacyDirect -or $legacyPipe) {
   $action=New-ScheduledTaskAction -Execute $execute -Argument $arguments -WorkingDirectory $working
   Set-ScheduledTask -TaskName $name -Action $action | Out-Null
- } elseif($existing.Actions[0].Execute -ne $execute -or $existing.Actions[0].Arguments -ne $arguments){throw 'Existing expiry task action mismatch'}
+ } elseif($existing.Actions[0].Execute -ne $execute -or $existing.Actions[0].Arguments -cne $arguments){throw 'Existing expiry task action mismatch'}
 } else {
  $action=New-ScheduledTaskAction -Execute $execute -Argument $arguments -WorkingDirectory $working
  $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 30)

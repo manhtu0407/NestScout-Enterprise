@@ -206,6 +206,10 @@ it never removes an interrupted lock. Unknown dependent data stops cleanup safel
 `node scripts/local-test-accounts.mjs hosted-canary schedule` registers a narrowly
 named current-user Windows task to run `sweep` every 30 minutes. This adapter
 requires the user to be logged on and the worktree/branch to remain available.
+The action launches a separate hidden native process, waits for its actual exit code
+and captures stdout/stderr separately. This avoids the native PowerShell pipeline
+used by an earlier interrupted adapter. Migration accepts only the exact previous
+action owned by the same user and checkout; an unrelated action is rejected.
 Registration alone is not proof of execution; inspect its actual run result and
 verify an expired run is removed. Opportunistic sweep before `create` remains
 separate from this scheduler. Local scheduling uses the same command without the
