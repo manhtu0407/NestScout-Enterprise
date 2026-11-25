@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localEnvironment, localRuntime, redactDiagnostic, safeDiagnostic } from './supabase-local.mjs';
+import { localEnvironment, localRuntime, redactDiagnostic, safeDiagnostic, requireLocal } from './supabase-local.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 import { root } from './tool-path.mjs';
 import { stripVTControlCharacters } from 'node:util';
@@ -81,11 +81,11 @@ export function collectLocalTests(file, suite = 'mandatory') {
     executions.push({ command: `npm run ${command}`, started: begin, finished: new Date().toISOString(), exitCode: result.status,
       status: passed ? 'PASS' : 'FAIL', countsRequired, counts, output });
     if (!passed) break;
-    if (runtime.verify().id !== identity.id || git(['rev-parse', 'HEAD']) !== commit || git(['status', '--porcelain'])) throw new Error('Candidate or local stack changed during execution.');
+    if (runtime.verify().id !== identity.id || git(['rev-parse', 'HEAD']) !== commit || git(['status', '--porcelain'])) requireLocal(false, 'Candidate or local stack changed during execution; no acceptance result emitted.');
   }
   const finished = new Date().toISOString();
   if (runtime.verify().id !== identity.id || git(['rev-parse', 'HEAD']) !== commit || git(['rev-parse', 'HEAD^{tree}']) !== tree || git(['status', '--porcelain'])) {
-    throw new Error('Candidate or local stack changed during verification.');
+    requireLocal(false, 'Candidate or local stack changed during verification; no acceptance result emitted.');
   }
   const counts = executions.reduce((sum, execution) => Object.fromEntries(Object.keys(sum).map(key => [key, sum[key] + (execution.counts[key] ?? 0)])), { tests: 0, passed: 0, failed: 0, skipped: 0 });
   const passed = executions.length === commands.length && executions.every(execution => execution.status === 'PASS');
