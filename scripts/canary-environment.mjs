@@ -5,6 +5,7 @@ import { lstatSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'n
 import { hostedTargets } from '../apps/mobile/src/lib/environment-targets.ts';
 import { root } from './tool-path.mjs';
 import { fileURLToPath } from 'node:url';
+import { redactDiagnostic } from './supabase-local.mjs';
 
 export const canary = hostedTargets.canary;
 
@@ -167,7 +168,12 @@ export function canarySchemaTests(file) {
     return execFileSync(process.execPath, [path.join(root, 'node_modules/supabase/dist/supabase.js'), ...args], {
       cwd: root, env: connection.env, encoding: 'utf8', timeout: 2700000, maxBuffer: 32 * 1024 * 1024, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
-  } catch { throw new Error('Canary pgTAP execution failed; credential-bearing upstream detail withheld.'); }
+  } catch (error) {
+    const output = redactDiagnostic(`${error.stdout ?? ''}\n${error.stderr ?? ''}`).replaceAll(connection.env.PGPASSWORD, '[redacted]');
+    const file = path.join(root, '.cache', 'canary-schema-failure.log');
+    writeFileSync(file, output, { mode: 0o600 });
+    throw new Error('Canary pgTAP execution failed; sanitized diagnostics are in .cache/canary-schema-failure.log.');
+  }
 }
 
 export function parseCanaryQueryOutput(output) {
