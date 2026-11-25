@@ -122,7 +122,7 @@ start/end timestamps and provenance. Local automated evidence remains labeled
 requires all eight mandatory commands in order with successful execution logs,
 zero failures/skips and observed test counts. Preview records require the pinned
 Canary project/backend, all three role observations, cleanup observations and
-hashed PNG files stored beside the evidence. Operator uses the existing authorized
+hashed PNG or JPEG files stored beside the evidence. Operator uses the existing authorized
 operational RPC because there is no Operator screen; this must be disclosed rather
 than described as UI testing. Readiness requires isolation, Production protection,
 account lifecycle, recovery and exact-candidate CI checks to pass.
@@ -133,7 +133,7 @@ account lifecycle, recovery and exact-candidate CI checks to pass.
 child-process output, timestamps, counts and exit codes outside the worktree.
 Sanitize and review before sharing. Digests detect changed files; they do not prove
 that an author performed a journey. Browser-tool captures and exact-SHA GitHub CI
-must be cross-checked independently. No self-authored PASS, PNG signature or local
+must be cross-checked independently. No self-authored PASS, image signature or local
 manifest grants approval. A blocked independent-control gate rejects readiness.
 
 Missing or stale evidence is not acceptance. An independently controlled Founder

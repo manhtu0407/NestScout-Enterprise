@@ -77,7 +77,10 @@ export function validateEvidence(manifest, directory, identity) {
     if (section === 'preview') {
       for (const screenshot of record.screenshots) {
         const content = evidenceFile(base, screenshot);
-        if (!content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error('Preview screenshots must be captured PNG files.');
+        const png = content.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+        const jpeg = content.length > 4 && content[0] === 255 && content[1] === 216 && content[2] === 255
+          && content.at(-2) === 255 && content.at(-1) === 217;
+        if (!png && !jpeg) throw new Error('Preview screenshots must be captured PNG or JPEG files.');
       }
       if (!Array.isArray(record.scenarios) || !['customer', 'worker', 'operator'].every(role => record.scenarios.some(scenario =>
         scenario.role === role && scenario.status === 'PASS' && [scenario.runId, scenario.expected, scenario.observed, scenario.tool].every(requiredText)))) {
