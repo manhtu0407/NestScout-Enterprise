@@ -1,12 +1,13 @@
 import { Platform } from 'react-native';
+import { hostedTargets } from './environment-targets';
 
 const hostedPreviewTarget = 'kael-hosted-preview';
 const testFlightTarget = 'testflight';
 const appStoreTarget = 'app-store';
-const hostedKaelOrigin = 'https://axpdymbusiwxfzurfclg.supabase.co';
+const hostedKaelOrigin = hostedTargets.production.origin;
 
 export type AppConfig = {
-  target: 'local' | typeof hostedPreviewTarget | typeof testFlightTarget | typeof appStoreTarget;
+  target: 'local' | 'hosted-canary' | typeof hostedPreviewTarget | typeof testFlightTarget | typeof appStoreTarget;
   supabaseUrl: string;
   supabasePublishableKey: string;
 };
@@ -60,8 +61,8 @@ function decodeJwtRole(token: string): string | undefined {
   }
 }
 
-export function parseConfig(raw: RawConfig, allowHostedPreview = false, allowTestFlight = false, allowAppStore = false): AppConfig {
-  if (raw.target !== 'local' && !(raw.target === hostedPreviewTarget && allowHostedPreview) && !(raw.target === testFlightTarget && allowTestFlight)
+export function parseConfig(raw: RawConfig, allowHostedPreview = false, allowTestFlight = false, allowAppStore = false, allowCanary = false): AppConfig {
+  if (raw.target !== 'local' && !(raw.target === 'hosted-canary' && allowCanary) && !(raw.target === hostedPreviewTarget && allowHostedPreview) && !(raw.target === testFlightTarget && allowTestFlight)
     && !(raw.target === appStoreTarget && allowAppStore)) {
     throw new ConfigError('The selected backend target is not available in this application environment.');
   }
@@ -78,6 +79,8 @@ export function parseConfig(raw: RawConfig, allowHostedPreview = false, allowTes
   if (raw.target === 'local' && !privateHost.test(url.hostname)) {
     throw new ConfigError('EXPO_PUBLIC_SUPABASE_URL must be a loopback or private-network host for the local target.');
   }
+  const canary = raw.target === 'hosted-canary';
+  if (canary && url.origin !== hostedTargets.canary.origin) throw new ConfigError('Canary requires its dedicated Supabase HTTPS origin.');
   const hostedTarget = raw.target === hostedPreviewTarget || isHostedNative(raw.target);
   if (hostedTarget && url.origin !== hostedKaelOrigin) {
     throw new ConfigError('The hosted target requires the approved NestScout Supabase HTTPS origin.');
@@ -87,10 +90,23 @@ export function parseConfig(raw: RawConfig, allowHostedPreview = false, allowTes
   if (key.startsWith('sb_secret_') || decodeJwtRole(key) === 'service_role') {
     throw new ConfigError('A secret or service_role key must never be embedded in the mobile app.');
   }
-  if (hostedTarget && !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) {
+  if ((hostedTarget || canary) && !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) {
     throw new ConfigError('The hosted target requires a Supabase publishable key.');
   }
   return { target: raw.target, supabaseUrl: url.origin, supabasePublishableKey: key };
+}
+
+export function validateWebEnvironment(config: AppConfig, port: string): AppConfig {
+  if (port === '8085' && (config.target !== hostedPreviewTarget || config.supabaseUrl !== hostedTargets.production.origin)) {
+    throw new ConfigError('Port 8085 requires the official Production backend.');
+  }
+  if (/^\d+$/.test(port) && Number(port) >= 8086 && (config.target !== 'hosted-canary' || config.supabaseUrl !== hostedTargets.canary.origin)) {
+    throw new ConfigError('Development ports require the dedicated Canary backend.');
+  }
+  if (config.target === 'hosted-canary' && (!/^\d+$/.test(port) || Number(port) < 8086 || Number(port) > 65535)) {
+    throw new ConfigError('Canary requires a development port of 8086 or above.');
+  }
+  return config;
 }
 
 export function loadConfig(): AppConfig {
@@ -100,9 +116,11 @@ export function loadConfig(): AppConfig {
     [appStoreTarget]: { url: process.env.EXPO_PUBLIC_APP_STORE_SUPABASE_URL, key: process.env.EXPO_PUBLIC_APP_STORE_SUPABASE_PUBLISHABLE_KEY },
   };
   const native = isHostedNative(target) ? environments[target] : null;
-  return parseConfig({
+  const config = parseConfig({
     target,
     supabaseUrl: native ? native.url : process.env.EXPO_PUBLIC_SUPABASE_URL,
     supabaseKey: native ? native.key : process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-  }, hostedKaelPreviewEnabled(), hostedTestFlightEnabled(), hostedAppStoreEnabled());
+  }, hostedKaelPreviewEnabled(), hostedTestFlightEnabled(), hostedAppStoreEnabled(), __DEV__ && Platform.OS === 'web');
+  return Platform.OS === 'web' && typeof window !== 'undefined'
+    ? validateWebEnvironment(config, window.location.port) : config;
 }

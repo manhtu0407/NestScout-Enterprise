@@ -1,28 +1,46 @@
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { localRuntime } from './supabase-local.mjs';
 import { root } from './tool-path.mjs';
+import { canary, canaryKeys, assertCanaryUrl, previewProcessEnvironment } from './canary-environment.mjs';
 
-export const previews = {
-  local: { port: 8085 },
-};
-
-export function previewEnvironment(mode, source, readLocalStack = () => {
-  const runtime = localRuntime();
-  return { origin: runtime.verify().endpoints['rest.http'].url.replace(/\/$/, ''), key: runtime.status().env.PUBLISHABLE_KEY };
-}) {
-  if (!Object.hasOwn(previews, mode)) throw new Error(`Unknown preview "${mode}"; use ${Object.keys(previews).join(' or ')}.`);
-  const base = { ...source, BROWSER: 'none', CI: '1' };
-  const { origin, key } = readLocalStack();
-  if (!key?.startsWith('sb_publishable_')) throw new Error('The local publishable key is unavailable; run npm run db:start first.');
-  return { ...base, EXPO_PUBLIC_NESTSCOUT_TARGET: 'local', EXPO_PUBLIC_SUPABASE_URL: origin, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: key };
+export function previewPort(value) {
+  if (value === undefined) return 8086;
+  if (!/^[0-9]{1,5}$/.test(value) || Number(value) < 8086 || Number(value) > 65535) throw new Error('Development Preview port must be between 8086 and 65535; 8085 is reserved for Production.');
+  return Number(value);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const mode = process.argv[2] ?? 'local';
-  const env = previewEnvironment(mode, process.env);
-  const child = spawn('npm', ['run', 'start', '--workspace', 'apps/mobile', '--', '--web', '--localhost', '--clear', '--port', String(previews[mode].port)], {
-    cwd: root, env, stdio: 'inherit', shell: true,
+export function previewEnvironment(mode, source) {
+  if (mode !== 'hosted-canary') throw new Error('Development Preview requires hosted-canary.');
+  const keys = canaryKeys(false, source);
+  return { ...previewProcessEnvironment(source), BROWSER: 'none', CI: '1', EXPO_NO_DOTENV: '1',
+    EXPO_PUBLIC_NESTSCOUT_TARGET: mode, EXPO_PUBLIC_SUPABASE_URL: assertCanaryUrl(canary.origin),
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: keys.publishable };
+}
+
+export function assertPreviewPortAvailable(port) {
+  previewPort(String(port));
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', () => reject(new Error('Preview port is unavailable; choose another port of 8086 or above.')));
+    server.listen(port, '127.0.0.1', () => server.close(error => error ? reject(error) : resolve()));
   });
-  child.on('exit', code => process.exit(code ?? 1));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.length > 4) throw new Error('Use preview-web.mjs hosted-canary [port].');
+  const port = previewPort(process.argv[3]);
+  const env = previewEnvironment(process.argv[2] ?? 'hosted-canary', process.env);
+  await assertPreviewPortAvailable(port);
+  const health = await fetch(assertCanaryUrl(canary.origin + '/auth/v1/health', '/auth/v1/health'), {
+    redirect: 'error', signal: AbortSignal.timeout(15000), headers: { apikey: env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY },
+  });
+  await health.body?.cancel();
+  if (!health.ok) throw new Error('Canary Auth readiness failed; verify the project and public key.');
+  const child = spawn(process.execPath, [path.join(root, 'node_modules/expo/bin/cli'), 'start', '--web', '--localhost', '--clear', '--port', String(port)], {
+    cwd: path.join(root, 'apps/mobile'), env, stdio: 'inherit', windowsHide: true,
+  });
+  child.on('error', error => { console.error(error.message); process.exitCode = 1; });
+  child.on('exit', code => { process.exitCode = code ?? 1; });
 }

@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { ConfigError, hostedKaelPreviewEnabled, hostedTestFlightEnabled, loadConfig, parseConfig } from './config';
+import { ConfigError, hostedKaelPreviewEnabled, hostedTestFlightEnabled, loadConfig, parseConfig, validateWebEnvironment } from './config';
 
 const valid = { target: 'local', supabaseUrl: 'http://127.0.0.1:54321', supabaseKey: 'sb_publishable_example' };
 const hosted = { ...valid, target: 'kael-hosted-preview', supabaseUrl: 'https://axpdymbusiwxfzurfclg.supabase.co' };
@@ -179,4 +179,29 @@ test('admits the App Store target only in a release iOS build with dedicated var
       else process.env[name] = value;
     });
   }
+});
+
+test('Canary is opt-in and rejects Production, lookalike origins and privileged credentials', () => {
+  const canary = { ...valid, target: 'hosted-canary', supabaseUrl: 'https://enrnsldktcgccgsqewqv.supabase.co' };
+  expect(() => parseConfig(canary)).toThrow();
+  expect(parseConfig(canary, false, false, false, true).target).toBe('hosted-canary');
+  for (const supabaseUrl of [hosted.supabaseUrl, canary.supabaseUrl + '.example.org', 'http://127.0.0.1:54321']) {
+    expect(() => parseConfig({ ...canary, supabaseUrl }, false, false, false, true)).toThrow();
+  }
+  for (const supabaseKey of ['sb_secret_x', jwt('service_role'), jwt('anon')]) {
+    expect(() => parseConfig({ ...canary, supabaseKey }, false, false, false, true)).toThrow();
+  }
+});
+
+test('browser ports enforce Production on 8085 and Canary on every development session', () => {
+  const production = parseConfig(hosted, true);
+  const canary = parseConfig({ ...valid, target: 'hosted-canary', supabaseUrl: 'https://enrnsldktcgccgsqewqv.supabase.co' }, false, false, false, true);
+  expect(validateWebEnvironment(production, '8085')).toBe(production);
+  for (const port of ['8086', '8087', '65535']) {
+    expect(validateWebEnvironment(canary, port)).toBe(canary);
+    expect(() => validateWebEnvironment(production, port)).toThrow(ConfigError);
+    expect(() => validateWebEnvironment(parseConfig(valid), port)).toThrow(ConfigError);
+  }
+  for (const port of ['', '8081', '8085', '65536']) expect(() => validateWebEnvironment(canary, port)).toThrow(ConfigError);
+  expect(() => validateWebEnvironment(parseConfig(valid), '8085')).toThrow(ConfigError);
 });

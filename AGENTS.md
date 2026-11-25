@@ -201,6 +201,19 @@ paths and `npm run check:languages` enforces them against the index and working 
 
 ## Verification and evidence
 
+Develop → Canary Preview → Founder Review → Approved Production Deployment.
+Port 8085 is the official application connected to the existing Hosted Production
+project; preserve its runtime, authentication, data and Storage. All development
+Preview sessions use ports 8086+ and the independent NestScout-Canary backend.
+Use `npm run preview:canary` (8086) or append an available port of 8087+.
+Never use Production data, synthetic accounts or development fixtures on 8085.
+Environment and project validation must fail safely on missing or mismatched
+configuration; port numbers alone are not a security boundary. This configuration
+does not establish independent credential isolation. Production deployment always
+requires explicit Founder approval; merging does not authorize deployment.
+Codex and Claude Code use this same policy and canonical `.agents/skills` library.
+See [Canary setup](docs/release-governance.md) for configuration and commands.
+
 Use commands from the current manifest. Setup is `npm ci --ignore-scripts` and,
 when needed, `npm run tools:install`; it changes dependencies/cache and downloads
 checksum-verified tools. Native tooling currently supports Windows/Linux x64.
@@ -299,6 +312,11 @@ hooks and successful workflows alone do not prove server-side enforcement.
   mandatory; local checks are distinct from hosted CI. If blocked, identify the root
   cause and report the exact failure; never bypass failing checks or disable
   safeguards.
+- Before each commit, validate the proposed message with
+  `node scripts/check-metadata.mjs --commit-msg <message-file>` and commit with
+  that same message file. Before every push, run `npm run check:metadata` to
+  validate the full candidate range. Both agents must perform these checks even
+  when optional Git hooks are not installed.
 - Before committing or pushing, stage an exact allow-list and inspect the index.
   Review the latest combined diff and checks. Self-review is not independent human
   approval; the owner decides merge. Report commit/push separately from merge and
