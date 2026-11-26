@@ -349,6 +349,15 @@ unban real users or rewrite their deletion status as an incidental repair.
 Production was not changed by the Canary mission. This correction requires
 separate review and authorization before any Production deployment.
 
+Fresh local replay also reproduced a separate deletion restriction for accounts
+with durable Kael history: after the journal is marked purged, Auth Admin can read
+the finite-ban account but deletion still returns HTTP 500 because retained Kael
+conversation and run records reference it. The timestamp correction does not
+change those foreign keys or the retention of audit, approval and operation-fence
+records. Do not treat the empty-history deletion smoke as proof that accounts with
+durable history are removable. That acceptance gate remains blocked pending a
+reviewed retention/deletion contract for the retained graph.
+
 ## Supabase Pro readiness
 
 Preparation only; no upgrade, billing, branch, addon or production change is
