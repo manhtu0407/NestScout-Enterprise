@@ -146,12 +146,15 @@ The Vision canary remains disabled unless its deployment, synthetic account,
 session, signing key, and recently verified price timestamp are configured; this
 does not establish production recovery readiness.
 
-For an authorized isolated Hosted canary, set `EXPO_PUBLIC_SUPABASE_URL` to the
-approved Hosted origin and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to its existing
-publishable key, then run `npm run preview:kael-canary`. The app validates the
-Hosted origin and selects `kael-vision-canary` only for image upload and image
-turns; text-only turns continue to use `kael`. This Preview mode does not create
-the account, schema, session, deployment or provider credentials.
+For an authorized Vision Preview, use the canonical `npm run preview:canary`
+command with the independent NestScout-Canary configuration described in
+[Canary setup](release-governance.md). Development uses port 8086 or an explicitly
+selected port of 8087+; 8085 remains reserved for Production. Set
+`EXPO_PUBLIC_KAEL_VISION_CANARY=enabled` only for an authorized Vision session.
+The flag is off by default and applies only to development web on
+`hosted-canary`. Image upload and image turns select `kael-vision-canary`;
+text-only turns continue to use `kael`. This opt-in does not create the account,
+schema, session, deployment or provider credentials.
 
 ```sh
 npm run db:start

@@ -26,7 +26,6 @@ const uiTextAttributes = new Set([
   'helperText', 'hint', 'label', 'loadingText', 'message', 'note', 'placeholder', 'summary', 'subtitle', 'title',
 ]);
 const messageCalls = new Set(['onInvalid', 'run', 'setComposerError', 'setDataNotice', 'setError', 'setFailure', 'setNotice']);
-const developerDiagnosticFiles = new Set(['developer-pilot-panel.tsx']);
 const sourceRoot = path.resolve(__dirname, '..');
 
 function filesIn(directory: string): string[] {
@@ -88,7 +87,7 @@ function renderedCopy(file: string): string[] {
 function screenCopy(): string[] {
   const roots = [path.join(sourceRoot, 'app'), path.join(sourceRoot, 'features')];
   return roots.flatMap(root => filesIn(root)
-    .filter(file => file.endsWith('.tsx') && !file.includes('.test.') && !developerDiagnosticFiles.has(path.basename(file)))
+    .filter(file => file.endsWith('.tsx') && !file.includes('.test.'))
     .flatMap(file => renderedCopy(file)));
 }
 

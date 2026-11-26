@@ -107,6 +107,11 @@ actions. No hosted rollback or recovery drill has been run; the evidence is loca
 
 ## Kael hosted release contract
 
+Development Preview uses the independent [Canary environment](release-governance.md)
+on ports 8086+. Port 8085 remains the official Production application; do not use
+it for synthetic accounts or development tests. Production deployment requires
+separate explicit Founder approval. A merge or CI pass does not authorize it.
+
 One hosted backend, Supabase project `axpdymbusiwxfzurfclg`, serves Hosted
 Preview, TestFlight and the App Store. Clients differ only in build target
 (`kael-hosted-preview`, `testflight`, `app-store`) and publish no AI
@@ -512,8 +517,11 @@ the app bundle or a log.
   months, so regenerate it and update Supabase before it expires, or web sign-in
   stops while native sign-in continues.
 - Redirect allow list in Supabase URL Configuration: `nestscout://auth/callback`
-  for native and `http://localhost:8085/**` for the local web preview. Remove the
-  localhost entry before any public web release.
+  for native. Port 8085 is the official Hosted Production application; any
+  existing `http://localhost:8085/**` entry belongs to that owner environment,
+  not a Supabase Local or development Preview. Preserve Production settings.
+  Configure development web redirects only in NestScout-Canary for the selected
+  ports 8086+; see [Canary setup](release-governance.md).
 - Identity linking: Supabase links OAuth identities only by a verified email.
   Phone users have no email, so a Google or Apple sign-in creates a separate
   account and never merges by name or unverified email. Adding a provider to an

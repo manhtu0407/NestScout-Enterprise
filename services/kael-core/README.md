@@ -44,13 +44,14 @@ The app sends its existing NestScout session; there is no provider key field.
 The hosted Supabase Edge Functions secret store supplies `DEEPSEEK_API_KEY`,
 `ANTHROPIC_API_KEY` and `PERPLEXITY_API_KEY`. Set `KAEL_MODEL_ROUTE` explicitly
 when using Anthropic or an ordered fallback, and configure `KAEL_ANTHROPIC_MODEL`
-for the approved model. Local Edge and the 8085 local pilot run offline.
+for the approved model. Local Edge and the legacy local pilot CLI run offline; the old browser Preview
+on port 8085 is retired because that port is now reserved for Production.
 
 After hosted setup or rotation, repeat a no-spend probe. With a signed-in
 NestScout session, call `GET /functions/v1/kael`
 with `x-kael-readiness: 1`. The result reports route and configuration state and
 verifies server RPC authorization with the database. It makes no model call.
-The 8085 launcher has its separate `status` command. Hosted Edge reads the
+The legacy local pilot CLI has its separate `status` command. Hosted Edge reads the
 default Supabase managed keys, while local Edge can use the legacy pair.
 
 Normal chat falls back only before visible output, on transient transport or

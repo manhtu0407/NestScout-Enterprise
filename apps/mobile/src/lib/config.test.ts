@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { ConfigError, hostedKaelPreviewEnabled, hostedTestFlightEnabled, loadConfig, parseConfig, visionCanaryPreviewEnabled } from './config';
+import { ConfigError, hostedKaelPreviewEnabled, hostedTestFlightEnabled, loadConfig, parseConfig, validateWebEnvironment, visionCanaryPreviewEnabled } from './config';
 
 const valid = { target: 'local', supabaseUrl: 'http://127.0.0.1:54321', supabaseKey: 'sb_publishable_example' };
 const hosted = { ...valid, target: 'kael-hosted-preview', supabaseUrl: 'https://axpdymbusiwxfzurfclg.supabase.co' };
@@ -147,12 +147,14 @@ test('admits the hosted Preview on web at any origin or build mode, only with it
   }
 });
 
-test('enables the Vision canary only in an explicitly opted-in hosted web Preview', () => {
+test('enables Vision only in an opted-in development web Canary', () => {
   const target = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
   const flag = process.env.EXPO_PUBLIC_KAEL_VISION_CANARY;
+  const dev = Object.getOwnPropertyDescriptor(globalThis, '__DEV__');
   const os = jest.replaceProperty(Platform, 'OS', 'web');
   try {
-    process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = hosted.target;
+    Object.defineProperty(globalThis, '__DEV__', { configurable: true, value: true });
+    process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = 'hosted-canary';
     delete process.env.EXPO_PUBLIC_KAEL_VISION_CANARY;
     expect(visionCanaryPreviewEnabled()).toBe(false);
     process.env.EXPO_PUBLIC_KAEL_VISION_CANARY = 'enabled';
@@ -160,10 +162,16 @@ test('enables the Vision canary only in an explicitly opted-in hosted web Previe
     os.replaceValue('ios');
     expect(visionCanaryPreviewEnabled()).toBe(false);
     os.replaceValue('web');
-    process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = 'local';
+    Object.defineProperty(globalThis, '__DEV__', { configurable: true, value: false });
     expect(visionCanaryPreviewEnabled()).toBe(false);
+    Object.defineProperty(globalThis, '__DEV__', { configurable: true, value: true });
+    for (const other of [hosted.target, 'local', 'testflight', 'app-store']) {
+      process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = other;
+      expect(visionCanaryPreviewEnabled()).toBe(false);
+    }
   } finally {
     os.restore();
+    if (dev) Object.defineProperty(globalThis, '__DEV__', dev);
     if (target === undefined) delete process.env.EXPO_PUBLIC_NESTSCOUT_TARGET; else process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = target;
     if (flag === undefined) delete process.env.EXPO_PUBLIC_KAEL_VISION_CANARY; else process.env.EXPO_PUBLIC_KAEL_VISION_CANARY = flag;
   }
@@ -201,4 +209,29 @@ test('admits the App Store target only in a release iOS build with dedicated var
       else process.env[name] = value;
     });
   }
+});
+
+test('Canary is opt-in and rejects Production, lookalike origins and privileged credentials', () => {
+  const canary = { ...valid, target: 'hosted-canary', supabaseUrl: 'https://enrnsldktcgccgsqewqv.supabase.co' };
+  expect(() => parseConfig(canary)).toThrow();
+  expect(parseConfig(canary, false, false, false, true).target).toBe('hosted-canary');
+  for (const supabaseUrl of [hosted.supabaseUrl, canary.supabaseUrl + '.example.org', 'http://127.0.0.1:54321']) {
+    expect(() => parseConfig({ ...canary, supabaseUrl }, false, false, false, true)).toThrow();
+  }
+  for (const supabaseKey of ['sb_secret_x', jwt('service_role'), jwt('anon')]) {
+    expect(() => parseConfig({ ...canary, supabaseKey }, false, false, false, true)).toThrow();
+  }
+});
+
+test('browser ports enforce Production on 8085 and Canary on every development session', () => {
+  const production = parseConfig(hosted, true);
+  const canary = parseConfig({ ...valid, target: 'hosted-canary', supabaseUrl: 'https://enrnsldktcgccgsqewqv.supabase.co' }, false, false, false, true);
+  expect(validateWebEnvironment(production, '8085')).toBe(production);
+  for (const port of ['8086', '8087', '65535']) {
+    expect(validateWebEnvironment(canary, port)).toBe(canary);
+    expect(() => validateWebEnvironment(production, port)).toThrow(ConfigError);
+    expect(() => validateWebEnvironment(parseConfig(valid), port)).toThrow(ConfigError);
+  }
+  for (const port of ['', '8081', '8085', '65536']) expect(() => validateWebEnvironment(canary, port)).toThrow(ConfigError);
+  expect(() => validateWebEnvironment(parseConfig(valid), '8085')).toThrow(ConfigError);
 });
