@@ -324,6 +324,31 @@ for database and Storage backup retention and restore objectives, health/error/c
 alert ownership and thresholds, and a native release/rollback drill. No new provider,
 environment, deployment automation or architecture is selected here.
 
+## Account-erasure Auth compatibility
+
+The Canary reconciliation on 2026-11-26 reproduced an Auth administrative read
+and deletion failure after `erase_account_data` set `auth.users.banned_until`
+to PostgreSQL `infinity`. A finite ban through `9999-12-31 23:59:59+00` retained
+the account restriction and restored Auth API compatibility. Migration
+`20261126054507_bound_account_erasure_ban_for_auth_compatibility.sql` initially
+used an older erasure definition. Regression verification caught its missing
+durable-run interruption and purge-queue updates. The forward migration
+`20261126054732_preserve_durable_erasure_with_finite_auth_ban.sql` restores the
+complete current definition with only the finite-ban assignment changed.
+Apply both in order; the first applied record remains immutable.
+The final definition preserves deletion operations, ownership, privileges,
+and the empty function search path. Neither migration backfills existing users.
+The durable-erasure SQL suite checks the finite ban and another user's isolation.
+
+Keep media cleanup running before processing media-bearing account erasures.
+Verify Storage deletion and absence before acknowledging cleanup. A successful
+erasure must also leave its Auth record administratively readable and removable.
+For recovery, prefer a reviewed correction to restoring the incompatible infinity
+assignment. Existing infinity values need separately scoped inspection; never
+unban real users or rewrite their deletion status as an incidental repair.
+Production was not changed by the Canary mission. This correction requires
+separate review and authorization before any Production deployment.
+
 ## Supabase Pro readiness
 
 Preparation only; no upgrade, billing, branch, addon or production change is

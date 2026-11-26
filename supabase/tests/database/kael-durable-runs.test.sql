@@ -184,6 +184,10 @@ select is(public.kael_durable_mark_purged((current_setting('test.second')::jsonb
 select is(public.kael_durable_erasure_pending('00000000-0000-4000-8000-0000000000a1'), 2, 'Erasure sees both live journals');
 reset role;
 select nestscout_private.erase_account_data('00000000-0000-4000-8000-0000000000a1');
+select ok((select isfinite(banned_until) and banned_until > clock_timestamp() + interval '100 years'
+  from auth.users where id = '00000000-0000-4000-8000-0000000000a1'), 'Erasure keeps the account banned with an Auth-compatible timestamp');
+select is((select banned_until from auth.users where id = '00000000-0000-4000-8000-0000000000b2'), null::timestamptz,
+  'Erasure does not ban another account');
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select is((select status from public.kael_runs where id = (current_setting('test.second')::jsonb ->> 'run_id')::uuid), 'interrupted', 'Erasure stops a running run');
