@@ -2,8 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 
 import { AccessProvider, AccessStack, getDefaultAccessServices } from '@/features/access';
-import { DeveloperPilotPanel, developerPilotEnabled, KaelVisionPreviewPanel } from '@/features/horizon';
-import { visionCanaryPreviewEnabled } from '@/lib/config';
+import { DeveloperPilotPanel, developerPilotEnabled } from '@/features/horizon';
 import { PreferencesProvider, usePreferences } from '@/lib/preferences-provider';
 import { useTypeface } from '@/theme/use-typeface';
 
@@ -23,7 +22,6 @@ export default function RootLayout() {
         <AppStatusBar />
         <View style={{ flex: 1 }}>
           {pilot && <DeveloperPilotPanel />}
-          {visionCanaryPreviewEnabled() && <KaelVisionPreviewPanel />}
           <AccessStack />
         </View>
       </AccessProvider>
