@@ -12,7 +12,7 @@ select is_empty($$
     and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))
 $$, 'No client role can execute a durable run operation');
 select is((select count(*)::integer from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname like 'kael\_durable\_%' and has_function_privilege('service_role', p.oid, 'execute')), 10,
+  where n.nspname = 'public' and p.proname like 'kael\_durable\_%' and has_function_privilege('service_role', p.oid, 'execute')), 11,
   'The trusted server role reaches each durable run operation');
 select ok(not has_table_privilege('authenticated', 'nestscout_private.kael_durable_runs', 'select'), 'Durable run bookkeeping is not client-readable');
 select ok(not has_function_privilege('authenticated', 'nestscout_private.kael_lease_ok(uuid)', 'execute'), 'The lease check is internal');

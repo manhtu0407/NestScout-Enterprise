@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "account_deletion_requests": {
                   Row: {
-                    "processed_at": string | null,"requested_at": string,"user_id": string
+                    "erasure_started_at": string | null,"processed_at": string | null,"requested_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "processed_at"?: string | null,"requested_at"?: string,"user_id"?: string
+                    "erasure_started_at"?: string | null,"processed_at"?: string | null,"requested_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "processed_at"?: string | null,"requested_at"?: string,"user_id"?: string
+                    "erasure_started_at"?: string | null,"processed_at"?: string | null,"requested_at"?: string,"user_id"?: string
                   }
                   Relationships: [
 
@@ -142,6 +142,32 @@ isOneToOne: false
                   }
                   Relationships: [
 
+                  ]
+                },"kael_media": {
+                  Row: {
+                    "byte_size": number,"cleanup_attempts": number,"cleanup_retry_at": string | null,"content_hash": string,"conversation_id": string | null,"created_at": string,"deleting_at": string | null,"id": string,"message_id": string | null,"mode": string,"owner_id": string | null,"path": string,"request_id": string,"requested_conversation_id": string | null,"state": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "byte_size": number,"cleanup_attempts"?: number,"cleanup_retry_at"?: string | null,"content_hash": string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode": string,"owner_id"?: string | null,"path": string,"request_id": string,"requested_conversation_id"?: string | null,"state"?: string
+                  }
+                  Update: {
+                    "byte_size"?: number,"cleanup_attempts"?: number,"cleanup_retry_at"?: string | null,"content_hash"?: string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode"?: string,"owner_id"?: string | null,"path"?: string,"request_id"?: string,"requested_conversation_id"?: string | null,"state"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "kael_media_conversation_id_fkey"
+      columns: ["conversation_id"]
+isOneToOne: false
+      referencedRelation: "kael_conversations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "kael_media_message_id_fkey"
+      columns: ["message_id"]
+isOneToOne: true
+      referencedRelation: "kael_messages"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"kael_memory_modes": {
                   Row: {
@@ -1057,8 +1083,14 @@ isOneToOne: false
 "kael_durable_release":
 { Args: { "p_actor": string,"p_epoch": number,"p_holder": string,"p_run_id": string }; Returns: boolean
                            },
+"kael_durable_start_media_run":
+{ Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_lease_seconds": number,"p_media_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
+                           },
 "kael_durable_start_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_lease_seconds": number,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
+                           },
+"kael_edge_start_media_run":
+{ Args: { "p_actor": string,"p_conversation_id": string,"p_media_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
 "kael_finish_run":
 { Args: { "p_actor": string,"p_complete": boolean,"p_error": string,"p_input_tokens": number,"p_model": string,"p_output_tokens": number,"p_provider": string,"p_run_id": string,"p_status": string,"p_steps": number,"p_text": string }; Returns: boolean
@@ -1071,6 +1103,29 @@ isOneToOne: false
                            },
 "kael_manage_memory":
 { Args: { "p_action": string,"p_mode": string,"p_preference"?: string,"p_previous"?: string,"p_value"?: string }; Returns: boolean
+                           },
+"kael_media_cleanup_done":
+{ Args: { "p_id": string }; Returns: boolean
+                           },
+"kael_media_cleanup_queue":
+{ Args: { "p_limit": number }; Returns: {
+              "id": string,"path": string
+            }[]
+                           },
+"kael_media_discard":
+{ Args: { "p_id": string }; Returns: boolean
+                           },
+"kael_media_for_history":
+{ Args: { "p_actor": string,"p_message_ids": (string)[],"p_run_id": string }; Returns: Json
+                           },
+"kael_media_for_run":
+{ Args: { "p_actor": string,"p_media_id": string,"p_run_id": string }; Returns: Json
+                           },
+"kael_media_reserve":
+{ Args: { "p_actor": string,"p_byte_size": number,"p_content_hash": string,"p_conversation_id": string,"p_mode": string,"p_request_id": string }; Returns: Json
+                           },
+"kael_media_uploaded":
+{ Args: { "p_actor": string,"p_id": string }; Returns: boolean
                            },
 "kael_open_conversation":
 { Args: { "p_conversation_id": string,"p_mode": string }; Returns: Json
@@ -1110,6 +1165,9 @@ isOneToOne: false
                            },
 "kael_start_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
+                           },
+"kael_vision_canary_reserve":
+{ Args: { "p_epoch": number,"p_mac": string,"p_nonce": string,"p_payload_hash": string,"p_session": string }; Returns: boolean
                            },
 "mark_notifications_read":
 { Args: { "p_ids": (string)[] }; Returns: number
