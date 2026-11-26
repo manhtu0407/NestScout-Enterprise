@@ -374,14 +374,17 @@ Native device behavior, live Auth/OTP and real SMS delivery are separate checks.
 ## Horizon development preview
 
 The offline design showcase, the Horizon sample preview and the Kael motion and workflow labs
-were removed; every design now runs in the live application. Run `npm run preview:local`
-for the local stack, or the hosted target below for the approved Supabase project.
+were removed; every design now runs in the live application. Run `npm run preview:canary`
+for the independent Canary backend on port 8086 (or use 8087+ for another session).
+`preview:local` is a compatibility alias for the same Canary Preview.
 
-For authorized Kael-only production verification, launch the web build with
+The legacy `kael-hosted-preview` target connects to Production and must not be
+used with synthetic accounts or development test data. For explicitly authorized,
+non-destructive Production verification only, launch the web build with
 `EXPO_PUBLIC_NESTSCOUT_TARGET=kael-hosted-preview`,
 `EXPO_PUBLIC_SUPABASE_URL=https://axpdymbusiwxfzurfclg.supabase.co`, and that
-project's `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Use an authorized disposable
-Supabase Auth account in the Preview sign-in dialog. This target mounts the
+project's `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Use an approved existing
+Production identity only when the Founder authorizes that verification. This target mounts the
 real Kael chat and memory settings with a separate Preview session. It omits
 business navigation and approval controls. The hosted target is available on
 web at any origin and in any build mode, but never to native builds, and still
@@ -661,26 +664,25 @@ runtime event that carries options with confidence, so it is not shown in the li
 
 ### Preview launch commands
 
-`npm run preview:local` serves the app on port 8085 against the Supabase Local stack of the
-current checkout (start it first with `npm run db:start`). It runs from the checkout that contains
-the script, so a Preview restarted from a worktree always serves that worktree's code,
-never another checkout's. It clears the Metro cache on start. A Preview configuration that
-points at a script outside the repository, or at a different checkout, can serve an older
-build that lacks the features merged since.
+`npm run preview:canary` launches the real application on port 8086 against
+the dedicated NestScout-Canary Supabase project. Additional development sessions
+use `npm run preview:canary -- 8087` (or another free port from 8086 onward).
+`npm run preview:local` is a compatibility alias for Canary; it no longer
+starts Supabase Local on port 8085.
 
-### Local Preview verification
+The launcher runs the current checkout, clears Metro cache, uses the exact
+Canary backend and public key, and fails if its requested port is unavailable.
+It never falls back to 8085. Port 8085 is exclusively the official
+Production application and must not receive synthetic accounts or test data.
+See [Canary development environment](release-governance.md) for setup.
 
-The Preview runs the real app against Supabase Local with
-`EXPO_PUBLIC_NESTSCOUT_TARGET=local`, the local API URL and the local publishable key,
-on port 8085. Disposable accounts are created through the local Auth admin API with
-email and password and signed in through the Email path. Worker grant, fixture
-eligibility, readiness documents and the fixture operator row are inserted in the local
-database because no client can grant them. Locally the Kael Edge function has no model
-credential, so a chat turn ends with `provider_unavailable`; the Kael-coordinated
-effects are verified by the real-gateway integration test in
-`scripts/supabase-mcp.integration.test.mjs`, where only the model turns are scripted.
-Fixture Worker accounts require a trusted active Worker grant and fixture eligibility,
-but can accept test invitations without uploading identity documents. A public Worker
-listing still requires an identity document. On web, the slide-to-confirm control needs
-a pointer drag with intermediate moves, and its accessibility action is available only
-to native assistive technologies.
+### Canary Preview verification
+
+Use synthetic Customer, Worker and Operator identities scoped to Canary.
+The `npm run test:accounts:canary` utility provisions and cleans up
+run-owned test accounts; no Production credentials or data are used.
+Supabase Local CLI integration commands remain available for isolated,
+non-browser tests, but the legacy local web preview on 8085 has been retired.
+The Kael model provider is not assumed to be configured on Canary; verify
+backend features separately when in scope. On web, slide-to-confirm requires
+a pointer drag with intermediate moves; native accessibility uses its action.

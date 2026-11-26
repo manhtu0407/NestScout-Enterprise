@@ -909,10 +909,14 @@ with the local schema and Runtime. Hosted deployment, applied migration
 history and Secret configuration require verification against the specific
 staging project.
 
-## Behavior-first local developer pilot on 8085
+## Archived local developer pilot (CLI-only)
 
-The local launcher runs offline. The routing and accounting contracts below
-remain in the runtime and database for regression coverage.
+The former browser Preview on port 8085 and its developer-only UI panel are retired:
+8085 is reserved for the official Production application, and web development
+must use the independent Canary on ports 8086+. The local pilot CLI still runs
+offline for historical routing and accounting regression coverage. Its
+`local_8085` identifiers and private record filenames are legacy names only,
+not permission to use port 8085 for development.
 
 This interactive developer profile reuses the authenticated Horizon route,
 existing Edge gateway, Runtime, tools and conversation storage. It is separate
@@ -932,7 +936,7 @@ optional retrieval retain their existing system prompt and tool policy.
 `deepseek-flash` is the default request model, with thinking explicitly disabled.
 An explicit request such as “suy nghĩ kỹ” or a comparison of risks/options
 selects thinking on the same Flash model. This inexpensive routing rule does
-not claim semantic difficulty detection. The panel reports this selection.
+not claim semantic difficulty detection. The original developer panel reported this selection; that panel is retired.
 The strict adapter checks actual served identity against `deepseek-flash` or
 the documented `DeepSeek-V4.1-Flash-1017`, refusing changes within a stream.
 Pro is unavailable until independent account/served-model evidence and new
@@ -970,7 +974,6 @@ The local launcher separates startup, authorization and spending.
 node scripts/kael-developer-pilot.mjs prepare
 node scripts/kael-developer-pilot.mjs edge --offline
 node scripts/kael-developer-pilot.mjs status
-node scripts/kael-developer-pilot.mjs preview
 node scripts/kael-developer-pilot.mjs close
 ```
 
@@ -979,11 +982,10 @@ through the existing local-fixture grant/eligibility mechanism. Their password
 credentials and the stable session ID are saved outside Git in
 `~/.codex/private/kael-behavior-8085/session.json`; Windows inheritance is removed
 and access is restricted to the current account. Reusing a session never resets
-its budget. `preview` starts the real app on `http://localhost:8085/`, strips
-provider/secret environment variables and disables dotenv loading. Its small
-dev-only expandable panel uses real password Auth; it never injects an identity
-or bypasses RLS. No production email/password UI is added. Existing mascot,
-conversation layout remains intact.
+its budget. The `preview` subcommand now fails before opening the local stack;
+it cannot be used to launch a web app on 8085 or redirected to Canary with
+local fixture credentials. Use `npm run preview:canary` for app Preview instead.
+No production email/password UI is introduced.
 
 An optional `prepare ABSOLUTE_AUTHORIZATION_JSON_PATH` provisions a disabled
 budget from an explicit private record with `purpose: kael_developer_8085`,

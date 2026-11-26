@@ -2,7 +2,6 @@ import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 
 import { AccessProvider, AccessStack, getDefaultAccessServices } from '@/features/access';
-import { DeveloperPilotPanel, developerPilotEnabled } from '@/features/horizon';
 import { PreferencesProvider, usePreferences } from '@/lib/preferences-provider';
 import { useTypeface } from '@/theme/use-typeface';
 
@@ -14,14 +13,12 @@ function AppStatusBar() {
 
 export default function RootLayout() {
   const typefaceReady = useTypeface();
-  const pilot = developerPilotEnabled();
   if (!typefaceReady) return null;
   return (
     <PreferencesProvider>
       <AccessProvider services={getDefaultAccessServices()}>
         <AppStatusBar />
         <View style={{ flex: 1 }}>
-          {pilot && <DeveloperPilotPanel />}
           <AccessStack />
         </View>
       </AccessProvider>

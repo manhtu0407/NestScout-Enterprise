@@ -108,6 +108,13 @@ test('local Kael only forwards pilot metadata and rejects shared or redirected b
   assert.throws(() => scopedLocalPilotEnvironment({ ...config, edge_runtime: { ...config.edge_runtime, secrets } }, settings), /hosted Supabase Edge/);
 });
 
+test('legacy local pilot web preview is rejected before opening a stack', () => {
+  const script = fileURLToPath(new URL('./kael-developer-pilot.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script, 'preview'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /LEGACY_PREVIEW_RETIRED/);
+});
+
 test('local pilot arming stops before opening a stack or accessing credentials', () => {
   const script = fileURLToPath(new URL('./kael-developer-pilot.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [script, 'arm'], { encoding: 'utf8' });
