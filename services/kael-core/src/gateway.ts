@@ -17,8 +17,9 @@ import type { Capability, KaelMode } from './tools.ts';
 type VisionRequestBuilder = (image: Uint8Array, body: string, imageMessage: number, now: number, checkedAt: number) => Promise<{ body: string; reservation: bigint } | null>;
 type MediaStage = (phase: string, details?: Record<string, string | number | null>) => void;
 
-type EdgeVision = { userId: string; normalize: (bytes: Uint8Array, mime: string, stage?: MediaStage) => Promise<{ bytes: Uint8Array<ArrayBuffer>; width: number; height: number } | null>;
-  inference?: { sessionId: string; signingKey: Uint8Array<ArrayBuffer>; checkedAt: number; build: VisionRequestBuilder } };
+type EdgeVision = { userId?: string; normalize: (bytes: Uint8Array, mime: string, stage?: MediaStage) => Promise<{ bytes: Uint8Array<ArrayBuffer>; width: number; height: number } | null>;
+  inference?: { sessionId?: string; signingKey?: Uint8Array<ArrayBuffer>; checkedAt: number; build: VisionRequestBuilder;
+    authorize?: (actor: string, run: string, media: string, payloadHash?: string) => Promise<number | null> } };
 
 export type GatewayDependencies = {
   env: Environment;
@@ -206,6 +207,8 @@ export function createEdgeVisionRequestBuilder(load: () => Promise<Uint8Array<Ar
 async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: string, userId: string, runId: string, mediaId: string,
   text: string, settings: NonNullable<EdgeVision['inference']>, signal: AbortSignal, now: () => Date): Promise<ModelProvider & { dispose(): void }> {
   if (!config.anthropic || config.anthropic.model !== 'claude-haiku-5-5') throw new ProviderError('anthropic', 'unavailable', 'Vision provider is unavailable.');
+  const checkedAt = settings.authorize ? await settings.authorize(userId, runId, mediaId) : settings.checkedAt;
+  if (!checkedAt) throw new ProviderError('anthropic', 'budget', 'Vision allowance is unavailable.');
   const setup = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
   const response = await createServerRpc(config, fetcher)('kael_media_for_run', { p_actor: userId, p_run_id: runId, p_media_id: mediaId }, setup);
   if (!response.ok) throw new ProviderError('anthropic', 'unavailable', 'Vision media is unavailable.');
@@ -222,10 +225,13 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
   if (!image || image.length !== media.byte_size) { image?.fill(0); throw new ProviderError('anthropic', 'unavailable', 'Vision media is unavailable.'); }
   const digest = (bytes: Uint8Array<ArrayBuffer>) => crypto.subtle.digest('SHA-256', bytes).then(hash =>
     [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join(''));
-  let key: CryptoKey;
+  let key: CryptoKey | undefined;
   try {
     if (await digest(image) !== media.content_hash) throw new ProviderError('anthropic', 'unavailable', 'Vision media is unavailable.');
-    key = await crypto.subtle.importKey('raw', settings.signingKey, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    if (!settings.authorize) {
+      if (!settings.signingKey || !settings.sessionId) throw new ProviderError('anthropic', 'budget', 'Vision reservation is unavailable.');
+      key = await crypto.subtle.importKey('raw', settings.signingKey, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    }
   } catch (error) { image.fill(0); throw error; }
   const bounded: Fetcher = async (url, init) => {
     if (url !== anthropicEndpoint || init.method !== 'POST' || typeof init.body !== 'string') throw new ProviderError('anthropic', 'budget', 'Vision request was refused.');
@@ -235,7 +241,7 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
     const index = messages.findLastIndex(message => message.role === 'user' && message.content === text);
     if (index < 0) throw new ProviderError('anthropic', 'budget', 'Vision request was refused.');
     const epoch = Math.floor(now().getTime() / 1000);
-    const built = await settings.build(image, init.body, index, epoch, settings.checkedAt);
+    const built = await settings.build(image, init.body, index, epoch, checkedAt);
     if (!built || built.reservation > 333_333n || built.reservation <= 0n) throw new ProviderError('anthropic', 'budget', 'Vision cost cannot be bounded.');
     const builtBody = JSON.parse(built.body) as Record<string, unknown>;
     const counted = await fetcher(anthropicEndpoint + '/count_tokens', { ...init, redirect: 'error',
@@ -247,6 +253,11 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
       || count.input_tokens <= 0 || count.input_tokens > 180_000) throw new ProviderError('anthropic', 'budget', 'Vision input exceeds the reserved token bound.');
     const nonce = crypto.randomUUID();
     const payloadHash = await digest(new TextEncoder().encode(built.body));
+    if (settings.authorize) {
+      if (!await settings.authorize(userId, runId, mediaId, payloadHash)) throw new ProviderError('anthropic', 'budget', 'Vision reservation was refused.');
+      return fetcher(url, { ...init, body: built.body, redirect: 'error' });
+    }
+    if (!key) throw new ProviderError('anthropic', 'budget', 'Vision signing key is unavailable.');
     const signed = new TextEncoder().encode(`kael-vision-canary-v1|${settings.sessionId}|${nonce}|${epoch}|${payloadHash}`);
     const mac = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, signed))].map(byte => byte.toString(16).padStart(2, '0')).join('');
     const reserved = await fetcher(`${config.supabaseUrl}/rest/v1/rpc/kael_vision_canary_reserve`, {
@@ -541,7 +552,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           const verdict = await verifyUser(config, token, fetcher, signal);
           if (verdict.kind === 'unavailable') response = failure(signal.aborted ? 504 : 503, 'internal');
           else if (verdict.kind !== 'verified') response = failure(401, 'unauthenticated');
-          else if (verdict.userId !== dependencies.edgeVision.userId) response = failure(403, 'invalid_request');
+          else if (dependencies.edgeVision.userId && verdict.userId !== dependencies.edgeVision.userId) response = failure(403, 'invalid_request');
           else response = await edgeMedia(request, token, verdict.userId, config, fetcher, dependencies.edgeVision.normalize, signal, stage);
         } catch {
           response = failure(signal.aborted ? 504 : 503, 'internal');
@@ -629,7 +640,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     }
     if (verdict.kind !== 'verified') return failure(401, 'unauthenticated');
     const userId = verdict.userId;
-    if (edgeImage && userId !== dependencies.edgeVision?.userId) return failure(403, 'invalid_request');
+    if (edgeImage && dependencies.edgeVision?.userId && userId !== dependencies.edgeVision.userId) return failure(403, 'invalid_request');
     if (config.developerPilotId && (turn.action.type !== 'message'
       || (request.headers.has('origin') && !/^http:\/\/(?:localhost|127\.0\.0\.1):8085$/.test(request.headers.get('origin') ?? '')))) {
       return failure(403, 'invalid_request');
@@ -672,7 +683,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const runConfig: KaelConfig = edgeImage ? { ...config, enabledEffects: new Set(), perplexity: null,
       limits: { ...config.limits, maxModelCalls: Math.min(config.limits.maxModelCalls, 3), maxOutputTokens: Math.min(config.limits.maxOutputTokens, 2048) } } : config;
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, request.signal]);
+    const signal = AbortSignal.any([controller.signal, request.signal, ...(edgeImage ? [AbortSignal.timeout(120_000)] : [])]);
     let seq = 0;
     let closed = false;
     let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -729,8 +740,9 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
             approvalId: turn.action.approval_id, fingerprint: turn.action.fingerprint, decision: turn.action.type,
             actor, config: config as KaelConfig, store, rest, runId, emit, signal,
           });
-      } catch {
-        result = { status: 'failed', text: '', complete: false, provider: null, model: null, requestedModel: null, inputTokens: 0, outputTokens: 0, steps: 0, error: 'internal' };
+      } catch (error) {
+        result = { status: 'failed', text: '', complete: false, provider: null, model: null, requestedModel: null, inputTokens: 0, outputTokens: 0, steps: 0,
+          error: error instanceof ProviderError && error.kind === 'budget' ? 'budget_exhausted' : 'internal' };
       } finally { imageProvider?.dispose(); }
       let persisted = false;
       let status: RunOutcome['status'] | 'interrupted' = result.status === 'completed'

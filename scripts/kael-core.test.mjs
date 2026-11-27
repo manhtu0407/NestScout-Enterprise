@@ -401,6 +401,80 @@ test('an Edge image run reserves each provider attempt and replays the persisted
   assert.equal(calls.filter(call => call.url.endsWith('/kael_vision_canary_reserve')).length, 4);
 });
 
+test('the official image handler authorizes Haiku while text stays on DeepSeek and exhausted grants stay closed', async () => {
+  const db = createDb();
+  const finished = [];
+  const mediaId = crypto.randomUUID();
+  const image = new Uint8Array([137, 80, 78, 71, 7]);
+  const hash = Buffer.from(await crypto.subtle.digest('SHA-256', image)).toString('hex');
+  const calls = [];
+  const reservations = new Set();
+  let allowed = true;
+  const fetcher = async (url, init = {}) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/auth/v1/user') return Response.json({ id: users.customer.id, is_anonymous: false });
+    if (path.endsWith('/kael_media_for_run')) return Response.json({ id: mediaId, path: `${users.customer.id}/${mediaId}.png`, byte_size: image.length, content_hash: hash });
+    if (path.includes('/storage/v1/object/authenticated/kael-media/')) return new Response(image);
+    const body = JSON.parse(init.body);
+    if (String(url) === anthropicEndpoint + '/count_tokens') return Response.json({ input_tokens: 10 });
+    calls.push({ url: String(url), model: body.model });
+    if (String(url) === anthropicEndpoint) {
+      assert.equal(body.model, 'claude-haiku-5-5');
+      assert.equal(body.messages.at(-1).content[1].type, 'image');
+      const frames = [
+        { type: 'message_start', message: { model: body.model, usage: { input_tokens: 10 } } },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Mình thấy một ống nước màu trắng.' } },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 10 } },
+        { type: 'message_stop' },
+      ];
+      return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join(''));
+    }
+    assert.equal(String(url), deepseekEndpoint);
+    assert.equal(body.model, 'deepseek-flash');
+    const frames = [
+      { model: body.model, choices: [{ delta: { content: 'Mình có thể giúp kiểm tra máy lạnh.' }, finish_reason: null }] },
+      { model: body.model, choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } },
+    ];
+    return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n');
+  };
+  const handler = createKaelHandler({ env: { ...baseEnv, KAEL_MODEL_ROUTE: 'deepseek', DEEPSEEK_API_KEY: 'fixture-deepseek', ANTHROPIC_API_KEY: 'fixture-anthropic', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5' },
+    fetcher, log: () => {}, store: (_rest, actor) => {
+      const store = memoryStore(db, actor);
+      return { ...store, startMediaRun: async (id, conversation, mode, text) => store.startRun(id, conversation, mode, text),
+        finishRun: async input => { finished.push(input); await store.finishRun(input); } };
+    }, edgeVision: { normalize: async () => null, inference: {
+      checkedAt: 0,
+      authorize: async (actor, run, media, payload) => {
+        assert.equal(actor, users.customer.id);
+        assert.equal(media, mediaId);
+        if (!allowed || (payload && reservations.has(`${run}:${payload}`))) return null;
+        if (payload) reservations.add(`${run}:${payload}`);
+        return Math.floor(Date.now() / 1000);
+      },
+      build: async (_image, raw, index) => {
+        const body = JSON.parse(raw);
+        assert.equal(body.max_tokens, 2048);
+        body.messages[index].content = [{ type: 'text', text: body.messages[index].content }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(image).toString('base64') } }];
+        return { body: JSON.stringify(body), reservation: 130120n };
+      },
+    } } });
+  const turn = { request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Ảnh này có gì?', media_id: mediaId } };
+  const send = body => handler(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body) }));
+  assert.match(await (await send(turn)).text(), /run_completed/);
+  assert.match(await (await send(turn)).text(), /run_completed/);
+  assert.equal(reservations.size, 1);
+  assert.deepEqual(calls.map(call => call.model), ['claude-haiku-5-5']);
+  allowed = false;
+  assert.match(await (await send({ ...turn, request_id: crypto.randomUUID() })).text(), /budget_exhausted/);
+  assert.equal(calls.length, 1);
+  assert.match(await (await send({ ...turn, request_id: crypto.randomUUID(), action: { type: 'message', text: 'Máy lạnh không mát.' } })).text(), /run_completed/);
+  assert.deepEqual(calls.map(call => call.model), ['claude-haiku-5-5', 'deepseek-flash']);
+  assert.equal(finished.filter(run => run.provider === 'anthropic' && run.model === 'claude-haiku-5-5').length, 1);
+  assert.equal(finished.filter(run => run.provider === 'deepseek' && run.model === 'deepseek-flash').length, 1);
+});
+
 test('Anthropic receives the current saved language as policy and leaves explicit overrides in the latest request', async () => {
   const owner = users.customer.id;
   const actor = { userId: owner, mode: 'client', capabilities: new Set(['customer']) };
@@ -1430,6 +1504,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   await server('kael_media_reserve', { p_actor: users.customer.id });
   await server('kael_media_uploaded', { p_actor: users.customer.id });
   await server('kael_media_for_run', { p_actor: users.customer.id });
+  await server('kael_vision_authorize', { p_actor: users.customer.id, p_run_id: id, p_media_id: id });
   const internal = calls.filter(entry => isServerOperation(entry.path));
   assert.deepEqual(internal.map(entry => entry.path.split('/rpc/')[1]).sort(), [...kaelServerOperations].sort());
   for (const entry of internal) {

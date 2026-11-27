@@ -1,13 +1,15 @@
-import { mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { createKaelSequence, parseKaelConversationSnapshot, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
-import { createKaelHandler as createUnboundedKaelHandler } from '../services/kael-core/src/gateway.ts';
+import { createKaelHandler as createUnboundedKaelHandler, createEdgeVisionNormalizer } from '../services/kael-core/src/gateway.ts';
 import { call, lastToolResults, scriptedProvider } from './kael-test-harness.mjs';
 import { applyPilotApproval } from './kael-developer-pilot.mjs';
 import { knowledgeSeedSnapshot, knowledgeSources, knowledgeSnapshot } from '../services/kael-core/src/knowledge-sources.ts';
 import { knowledgeSeedSql, localKnowledgeDatabase, sqlLiteral } from './kael-knowledge.mjs';
 import assert from 'node:assert/strict';
-import { execFileSync as execFileSyncUnbounded, spawn } from 'node:child_process';
+import { execFileSync as execFileSyncUnbounded, spawn, fork } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { localRuntime, withLocalLock } from './supabase-local.mjs';
@@ -52,7 +54,6 @@ function createKaelHandler(options) {
   const handle = createUnboundedKaelHandler(options);
   return request => {
     const limit = AbortSignal.timeout(kaelTurnLimitMs);
-    limit.addEventListener('abort', () => console.error(`A Kael turn exceeded ${kaelTurnLimitMs} ms and was aborted. Database activity: ${databaseStallReport()}`), { once: true });
     return handle(new Request(request, { signal: AbortSignal.any([request.signal, limit]) }));
   };
 }
@@ -4683,4 +4684,556 @@ after(async () => {
   } finally {
     await kaelEdge?.stop();
   }
+});
+
+function diagnosticImage() {
+  const chunk = (type, bytes) => {
+    const name = Buffer.from(type);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(bytes.length);
+    let crc = 0xffffffff;
+    for (const byte of Buffer.concat([name, bytes])) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE((crc ^ 0xffffffff) >>> 0);
+    return Buffer.concat([size, name, bytes, checksum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(2, 0);
+  header.writeUInt32BE(2, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.from([0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 0]))), chunk('IEND', Buffer.alloc(0))]);
+}
+test('the Supabase Edge isolate is abruptly terminated before persistence without repeating inference on replay', {
+  timeout: 180000
+}, async () => {
+  await withLocalLock(async () => {
+    const runtime = localRuntime();
+    const stack = runtime.verify();
+    const status = runtime.status();
+    const origin = stack.endpoints['rest.http'].url;
+    const publicKey = status.env.PUBLISHABLE_KEY;
+    const serviceKey = status.env.SERVICE_ROLE_KEY;
+    const database = execFileSync('docker', ['ps', '--filter', `label=com.supabase.stack=${stack.id}`, '--filter', 'label=com.supabase.service=database', '--format', '{{.ID}}'], {
+      encoding: 'utf8'
+    }).trim();
+    assert.match(database, /^[a-f0-9]{12,64}$/);
+    const query = sql => execFileSync('docker', ['exec', '-i', database, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-At'], {
+      input: sql,
+      encoding: 'utf8'
+    }).trim();
+    const headers = {
+      apikey: serviceKey,
+      authorization: `Bearer ${serviceKey}`,
+      'content-type': 'application/json'
+    };
+    const email = `${randomUUID()}@example.invalid`;
+    const password = randomUUID();
+    const created = await fetch(origin + '/auth/v1/admin/users', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        email,
+        password,
+        email_confirm: true
+      })
+    });
+    assert.equal(created.status, 200);
+    const owner = (await created.json()).id;
+    const slug = 'kael-fault-' + randomUUID().slice(0, 8);
+    const marker = slug.replaceAll('-', '_');
+    const directory = path.join(root, 'supabase/functions', slug);
+    let media;
+    mkdirSync(directory);
+    try {
+      query(`insert into public.consent_events(user_id,purpose,granted,policy_version) values('${owner}','ai_sharing',true,'2026-11-09');
+insert into nestscout_private.kael_vision_allowances(owner_id,valid_until,max_attempts,max_micro_usd,price_checked_at,reference)
+values('${owner}',clock_timestamp()+interval '1 hour',3,1000000,clock_timestamp(),'local-deno-crash');
+create function public.${marker}(p_run uuid) returns boolean language plpgsql security definer set search_path='' as $body$
+begin
+perform nestscout_private.kael_require_service();
+update public.kael_runs set error_code='fault_ready',steps=steps+1 where id=p_run and owner_id='${owner}' and status='running';
+return found;
+end;$body$;
+revoke all on function public.${marker}(uuid) from public,anon,authenticated;
+grant execute on function public.${marker}(uuid) to service_role;`);
+      const frames = [{
+        type: 'message_start',
+        message: {
+          model: 'claude-haiku-5-5',
+          usage: {
+            input_tokens: 10
+          }
+        }
+      }, {
+        type: 'content_block_start',
+        index: 0,
+        content_block: {
+          type: 'text',
+          text: ''
+        }
+      }, {
+        type: 'content_block_delta',
+        index: 0,
+        delta: {
+          type: 'text_delta',
+          text: 'Mình thấy ống nước màu trắng.'
+        }
+      }, {
+        type: 'content_block_stop',
+        index: 0
+      }, {
+        type: 'message_delta',
+        delta: {
+          stop_reason: 'end_turn'
+        },
+        usage: {
+          output_tokens: 10
+        }
+      }, {
+        type: 'message_stop'
+      }].map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('');
+      const wasm = readFileSync(path.join(root, 'supabase/functions/kael/edge_vision.wasm')).toString('base64');
+      writeFileSync(path.join(directory, 'index.ts'), `
+import {createKaelHandler,createEdgeVisionNormalizer,createEdgeVisionRequestBuilder} from '../../../services/kael-core/src/gateway.ts';
+import {readKaelConfig} from '../../../services/kael-core/src/config.ts';
+import {createRest,createServerRpc,createSupabaseStore} from '../../../services/kael-core/src/store.ts';
+const url=Deno.env.get('SUPABASE_URL')??'';
+if(new URL(url).protocol!=='http:'||!['localhost','127.0.0.1','host.docker.internal','host.supabase.internal'].includes(new URL(url).hostname))throw Error('Local crash fixture only');
+const env={SUPABASE_URL:url,SUPABASE_ANON_KEY:Deno.env.get('SUPABASE_ANON_KEY'),SUPABASE_SERVICE_ROLE_KEY:Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),DEEPSEEK_API_KEY:'fixture-no-provider-secret',KAEL_MODEL_ROUTE:'deepseek',ANTHROPIC_API_KEY:'fixture-no-provider-secret',KAEL_ANTHROPIC_MODEL:'claude-haiku-5-5'};
+const config=readKaelConfig(env);
+const load=async()=>Uint8Array.from(atob('${wasm}'),character=>character.charCodeAt(0));
+const fetcher=async(target,init)=>{
+if(new URL(target).origin===new URL(url).origin)return fetch(target,init);
+if(target==='https://api.anthropic.com/v1/messages/count_tokens')return Response.json({input_tokens:10});
+if(target!=='https://api.anthropic.com/v1/messages'||JSON.parse(init.body).model!=='claude-haiku-5-5')throw Error('Unexpected provider');
+return new Response(${JSON.stringify(frames)});
+};
+const server=createServerRpc(config,fetcher);
+Deno.serve(request=>{
+const token=(request.headers.get('authorization')??'').replace(/^Bearer /,'');
+return createKaelHandler({env,fetcher,log:()=>{},store:(_rest,actor)=>{
+const store=createSupabaseStore(createRest(config,token,fetcher),server,actor);
+return {...store,finishRun:async value=>{
+if(value.status!=='completed'||!value.complete)throw Error('Provider did not complete');
+const marked=await fetch(url+'/rest/v1/rpc/${marker}',{method:'POST',headers:{apikey:config.supabaseServiceKey,authorization:'Bearer '+config.supabaseServiceKey,'content-type':'application/json'},body:JSON.stringify({p_run:value.runId})});
+if(!marked.ok||await marked.json()!==true)throw Error('Fault marker unavailable');
+while(true){crypto.getRandomValues(new Uint8Array(1024));}
+}};
+},edgeVision:{normalize:createEdgeVisionNormalizer(load),inference:{checkedAt:0,build:createEdgeVisionRequestBuilder(load),authorize:async(actor,run,media,hash)=>{
+const result=await server('kael_vision_authorize',{p_actor:actor,p_run_id:run,p_media_id:media,p_payload_hash:hash??null});
+const body=await result.json();return body?.price_checked_at??null;
+}}}})(request);
+});
+`);
+      const login = await fetch(origin + '/auth/v1/token?grant_type=password', {
+        method: 'POST',
+        headers: {
+          apikey: publicKey,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          email,
+          password
+        })
+      });
+      assert.equal(login.status, 200);
+      const token = (await login.json()).access_token;
+      const userHeaders = {
+        apikey: publicKey,
+        authorization: `Bearer ${token}`
+      };
+      const requestId = randomUUID();
+      const upload = await fetch(origin + '/functions/v1/' + slug, {
+        method: 'POST',
+        headers: {
+          ...userHeaders,
+          'content-type': 'image/png',
+          'x-kael-operation': 'media-upload',
+          'x-kael-mode': 'client',
+          'x-kael-request-id': requestId
+        },
+        body: diagnosticImage(),
+        signal: AbortSignal.timeout(30000)
+      });
+      assert.equal(upload.status, 200);
+      media = await upload.json();
+      const turn = {
+        request_id: requestId,
+        conversation_id: null,
+        mode: 'client',
+        action: {
+          type: 'message',
+          text: 'Ảnh này có gì?',
+          media_id: media.id
+        }
+      };
+      const send = () => fetch(origin + '/functions/v1/' + slug, {
+        method: 'POST',
+        headers: {
+          ...userHeaders,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify(turn),
+        signal: AbortSignal.timeout(45000)
+      });
+      const response = await send();
+      assert.equal(response.status, 200);
+      const received = response.text().then(text => ({
+        text
+      }), error => ({
+        error: error.name
+      }));
+      let reached = false;
+      for (let attempt = 0; attempt < 50; attempt++) {
+        if (query(`select count(*) from public.kael_runs where owner_id='${owner}' and error_code='fault_ready';`) === '1') {
+          reached = true;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+      assert.equal(reached, true, 'Deno must finish parsing the provider reply before the abrupt fault');
+      assert.equal(query(`select count(*) from nestscout_private.kael_vision_reservations where owner_id='${owner}';`), '1');
+      const transport = await received;
+      assert.equal(transport.error, 'TypeError', 'The platform must abruptly terminate the isolate transport without a client timeout');
+      assert.equal(query(`select status from public.kael_runs where owner_id='${owner}';`), 'running');
+      query(`update public.kael_runs set started_at=clock_timestamp()-interval '4 minutes' where owner_id='${owner}';`);
+      let replay;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        try {
+          const retry = await send();
+          if (retry.status === 200) {
+            replay = await retry.text();
+            break;
+          }
+          await retry.body.cancel();
+        } catch (error) {
+          assert.ok(error instanceof Error);
+        }
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+      assert.match(replay ?? '', /run_failed/);
+      assert.doesNotMatch(replay, /run_completed/);
+      assert.equal(query(`select status from public.kael_runs where owner_id='${owner}';`), 'interrupted');
+      assert.equal(query(`select count(*) from public.kael_messages where owner_id='${owner}' and role='assistant';`), '0');
+      assert.equal(query(`select count(*) from nestscout_private.kael_vision_reservations where owner_id='${owner}';`), '1');
+      assert.equal(query(`select steps from public.kael_runs where owner_id='${owner}';`), '1');
+      kaelEdge.assertHealthy();
+    } finally {
+      query(`update public.kael_runs set status='interrupted',finished_at=clock_timestamp() where owner_id='${owner}' and status='running';
+delete from nestscout_private.kael_vision_reservations where owner_id='${owner}';delete from nestscout_private.kael_vision_allowances where owner_id='${owner}';drop function if exists public.${marker}(uuid);`);
+      if (media) {
+        const removed = await fetch(origin + '/storage/v1/object/kael-media', {
+          method: 'DELETE',
+          headers,
+          body: JSON.stringify({
+            prefixes: [`${owner}/${media.id}.png`]
+          })
+        });
+        assert.equal(removed.status, 200);
+        query(`delete from public.kael_media where owner_id='${owner}';`);
+      }
+      query(`delete from public.kael_messages where owner_id='${owner}';delete from public.kael_runs where owner_id='${owner}';delete from public.kael_conversations where owner_id='${owner}';delete from public.consent_events where user_id='${owner}';`);
+      const removed = await fetch(origin + '/auth/v1/admin/users/' + owner, {
+        method: 'DELETE',
+        headers
+      });
+      assert.equal(removed.status, 200);
+      rmSync(path.join(directory, 'index.ts'));
+      rmdirSync(directory);
+    }
+  });
+});
+test('abrupt Edge worker termination retains reservations and safely interrupts six inference windows', {
+  timeout: 240000
+}, async t => {
+  await withLocalLock(async () => {
+    const runtime = localRuntime();
+    const stack = runtime.verify();
+    const status = runtime.status();
+    const origin = stack.endpoints['rest.http'].url;
+    const service = status.env.SERVICE_ROLE_KEY;
+    const publishable = status.env.PUBLISHABLE_KEY;
+    const database = execFileSync('docker', ['ps', '--filter', `label=com.supabase.stack=${stack.id}`, '--filter', 'label=com.supabase.service=database', '--format', '{{.ID}}'], {
+      encoding: 'utf8'
+    }).trim();
+    assert.match(database, /^[a-f0-9]{12,64}$/);
+    const query = sql => execFileSync('docker', ['exec', '-i', database, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-At'], {
+      input: sql,
+      encoding: 'utf8'
+    }).trim();
+    const headers = {
+      apikey: service,
+      authorization: `Bearer ${service}`,
+      'content-type': 'application/json'
+    };
+    const rpc = async (name, body) => {
+      const response = await fetch(`${origin}/rest/v1/rpc/${name}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body)
+      });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-edge-crash-'));
+    const workerFile = path.join(directory, 'worker.mjs');
+    const gateway = pathToFileURL(path.join(root, 'services/kael-core/src/gateway.ts')).href;
+    const storeModule = pathToFileURL(path.join(root, 'services/kael-core/src/store.ts')).href;
+    const configModule = pathToFileURL(path.join(root, 'services/kael-core/src/config.ts')).href;
+    writeFileSync(workerFile, `
+import {readFile} from 'node:fs/promises';
+import {createKaelHandler,createEdgeVisionRequestBuilder} from ${JSON.stringify(gateway)};
+import {createRest,createServerRpc,createSupabaseStore} from ${JSON.stringify(storeModule)};
+import {readKaelConfig} from ${JSON.stringify(configModule)};
+const hold=async phase=>{process.send({phase});await new Promise(()=>{});};
+process.once('message',async data=>{
+const {env,token,turn,phase,wasm}=data;
+const cfg=readKaelConfig(env);
+const fetcher=async(url,init)=>{
+if(new URL(url).origin===env.SUPABASE_URL)return fetch(url,init);
+if(url==='https://api.anthropic.com/v1/messages/count_tokens')return Response.json({input_tokens:10});
+if(url!=='https://api.anthropic.com/v1/messages')throw Error('Unexpected provider');
+const body=JSON.parse(init.body);
+if(body.model!=='claude-haiku-5-5'||body.max_tokens!==2048)throw Error('Unbounded model');
+process.send({providerCall:true});
+if(phase==='provider_started')await hold(phase);
+const frames=[
+{type:'message_start',message:{model:'claude-haiku-5-5',usage:{input_tokens:10}}},
+{type:'content_block_start',index:0,content_block:{type:'text',text:''}},
+{type:'content_block_delta',index:0,delta:{type:'text_delta',text:'Mình thấy ống nước trắng trong ảnh.'}},
+{type:'content_block_stop',index:0},
+{type:'message_delta',delta:{stop_reason:'end_turn'},usage:{output_tokens:10}},
+{type:'message_stop'}];
+const first=frames.slice(0,3).map(x=>'data: '+JSON.stringify(x)+'\\n\\n').join('');
+const rest=frames.slice(3).map(x=>'data: '+JSON.stringify(x)+'\\n\\n').join('');
+const response=new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(first));if(phase==='partial')return;controller.enqueue(new TextEncoder().encode(rest));controller.close();}}));
+if(phase==='completed')await hold(phase);
+return response;
+};
+const server=createServerRpc(cfg,fetcher);
+const handler=createKaelHandler({env,fetcher,log:event=>process.send({diagnostic:event}),store:(_rest,actor)=>{
+const store=createSupabaseStore(createRest(cfg,token,fetcher),server,actor);
+return {...store,startMediaRun:async(...args)=>{const result=await store.startMediaRun(...args);if(phase==='accepted')await hold(phase);return result;},
+finishRun:async value=>{if(phase==='before_finish'){if(value.status!=='completed'||!value.complete)throw Error('Provider did not complete');await hold(phase);}await store.finishRun(value);if(phase==='saved_before_terminal')await hold(phase);}};
+},edgeVision:{normalize:async()=>null,inference:{checkedAt:0,build:createEdgeVisionRequestBuilder(async()=>new Uint8Array(await readFile(wasm))),
+authorize:async(actor,run,media,hash)=>{const response=await server('kael_vision_authorize',{p_actor:actor,p_run_id:run,p_media_id:media,p_payload_hash:hash??null});
+const result=await response.json();process.send({diagnostic:{authorization_status:response.status,price:result?.price_checked_at??null}});if(hash&&result&&phase==='reserved')await hold(phase);return result?.price_checked_at??null;}}}});
+const response=await handler(new Request('http://edge.test/functions/v1/kael',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify(turn)}));
+const reader=response.body.getReader();let text='';while(true){const item=await reader.read();if(item.done)break;text+=new TextDecoder().decode(item.value);if(phase==='partial'&&text.includes('message_delta'))await hold(phase);}
+process.send({unexpectedCompletion:true});
+});
+`);
+    try {
+      for (const phase of ['accepted', 'reserved', 'provider_started', 'partial', 'completed', 'before_finish', 'saved_before_terminal', 'concurrency']) {
+        await t.test(phase, async () => {
+          const password = randomUUID();
+          const email = `${randomUUID()}@example.invalid`;
+          const created = await fetch(origin + '/auth/v1/admin/users', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              email,
+              password,
+              email_confirm: true
+            })
+          });
+          assert.equal(created.status, 200);
+          const owner = (await created.json()).id;
+          let child;
+          let media;
+          try {
+            const login = await fetch(origin + '/auth/v1/token?grant_type=password', {
+              method: 'POST',
+              headers: {
+                apikey: publishable,
+                'content-type': 'application/json'
+              },
+              body: JSON.stringify({
+                email,
+                password
+              })
+            });
+            assert.equal(login.status, 200);
+            const token = (await login.json()).access_token;
+            query(`insert into public.consent_events(user_id,purpose,granted,policy_version) values('${owner}','ai_sharing',true,'2026-11-09');
+insert into nestscout_private.kael_vision_allowances(owner_id,valid_until,max_attempts,max_micro_usd,price_checked_at,reference) values('${owner}',clock_timestamp()+interval '1 hour',3,1000000,clock_timestamp(),'local-crash-fixture');`);
+            const requestId = randomUUID();
+            const normalize = createEdgeVisionNormalizer(async () => new Uint8Array(readFileSync(path.join(root, 'supabase/functions/kael/edge_vision.wasm'))));
+            const normalized = await normalize(diagnosticImage(), 'image/png');
+            assert.ok(normalized);
+            const image = normalized.bytes;
+            const hash = Buffer.from(await crypto.subtle.digest('SHA-256', image)).toString('hex');
+            media = await rpc('kael_media_reserve', {
+              p_actor: owner,
+              p_request_id: requestId,
+              p_conversation_id: null,
+              p_mode: 'client',
+              p_content_hash: hash,
+              p_byte_size: image.length
+            });
+            const upload = await fetch(origin + '/storage/v1/object/kael-media/' + media.path, {
+              method: 'POST',
+              headers: {
+                apikey: service,
+                authorization: `Bearer ${service}`,
+                'content-type': 'image/png'
+              },
+              body: image
+            });
+            assert.equal(upload.status, 200);
+            assert.equal(await rpc('kael_media_uploaded', {
+              p_actor: owner,
+              p_id: media.id
+            }), true);
+            const env = {
+              SUPABASE_URL: origin,
+              SUPABASE_ANON_KEY: publishable,
+              SUPABASE_SERVICE_ROLE_KEY: service,
+              ANTHROPIC_API_KEY: 'fixture-no-provider-secret',
+              KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5',
+              DEEPSEEK_API_KEY: 'fixture-no-provider-secret',
+              KAEL_MODEL_ROUTE: 'deepseek'
+            };
+            const turn = {
+              request_id: requestId,
+              conversation_id: null,
+              mode: 'client',
+              action: {
+                type: 'message',
+                text: 'Ảnh này có gì?',
+                media_id: media.id
+              }
+            };
+            if (phase === 'concurrency') {
+              const started = await rpc('kael_edge_start_media_run', {
+                p_actor: owner,
+                p_request_id: requestId,
+                p_conversation_id: null,
+                p_mode: 'client',
+                p_user_text: turn.action.text,
+                p_media_id: media.id
+              });
+              assert.equal(started.status, 'started');
+              const results = await Promise.all(Array.from({
+                length: 12
+              }, () => rpc('kael_vision_authorize', {
+                p_actor: owner,
+                p_run_id: started.run_id,
+                p_media_id: media.id,
+                p_payload_hash: 'b'.repeat(64)
+              })));
+              assert.equal(results.filter(Boolean).length, 1);
+              assert.equal(query(`select count(*) from nestscout_private.kael_vision_reservations where owner_id='${owner}';`), '1');
+              assert.equal(query(`select sum(reserved_micro_usd) from nestscout_private.kael_vision_reservations where owner_id='${owner}';`), '333333');
+              return;
+            }
+            let providerCalls = 0;
+            child = fork(workerFile, [], {
+              execArgv: [],
+              stdio: ['ignore', 'ignore', 'pipe', 'ipc']
+            });
+            let diagnostics = '';
+            child.stderr.on('data', bytes => {
+              diagnostics += bytes.toString();
+            });
+            const reached = new Promise((resolve, reject) => {
+              child.on('message', message => {
+                if (message.diagnostic) diagnostics += JSON.stringify(message.diagnostic);
+                if (message.providerCall) providerCalls++;
+                if (message.phase === phase) resolve();
+                if (message.unexpectedCompletion) reject(Error('Worker finished before fault: ' + diagnostics.slice(-2000)));
+              });
+              child.once('exit', () => reject(Error('Worker exited before fault: ' + diagnostics.slice(-1500))));
+            });
+            child.send({
+              env,
+              token,
+              turn,
+              phase,
+              wasm: path.join(root, 'supabase/functions/kael/edge_vision.wasm')
+            });
+            await Promise.race([reached, new Promise((_, reject) => {
+              const timer = setTimeout(() => reject(Error('Fault phase timeout')), 20000);
+              timer.unref();
+            })]);
+            const exited = new Promise(resolve => child.once('exit', resolve));
+            child.kill('SIGKILL');
+            await exited;
+            const saved = phase === 'saved_before_terminal';
+            assert.equal(query(`select status from public.kael_runs where owner_id='${owner}';`), saved ? 'completed' : 'running');
+            assert.equal(query(`select count(*) from nestscout_private.kael_vision_reservations where owner_id='${owner}';`), phase === 'accepted' ? '0' : '1');
+            assert.equal(providerCalls, ['accepted', 'reserved'].includes(phase) ? 0 : 1);
+            query(`update public.kael_runs set started_at=clock_timestamp()-interval '4 minutes' where owner_id='${owner}';`);
+            const replay = await rpc('kael_edge_start_media_run', {
+              p_actor: owner,
+              p_request_id: requestId,
+              p_conversation_id: null,
+              p_mode: 'client',
+              p_user_text: turn.action.text,
+              p_media_id: media.id
+            });
+            assert.equal(replay.run_status, saved ? 'completed' : 'interrupted');
+            assert.equal(query(`select count(*) from public.kael_messages where owner_id='${owner}' and role='user';`), '1');
+            assert.equal(query(`select count(*) from public.kael_messages where owner_id='${owner}' and role='assistant';`), saved ? '1' : '0');
+            assert.equal(query(`select count(*) from public.kael_runs where owner_id='${owner}';`), '1');
+            assert.equal(await rpc('kael_vision_authorize', {
+              p_actor: owner,
+              p_run_id: replay.run_id,
+              p_media_id: media.id,
+              p_payload_hash: 'b'.repeat(64)
+            }), null);
+            if (phase !== 'accepted' && !saved) {
+              const refused = await fetch(origin + '/storage/v1/object/kael-media', {
+                method: 'DELETE',
+                headers,
+                body: JSON.stringify({
+                  prefixes: [media.path]
+                })
+              });
+              assert.notEqual(refused.status, 200);
+              const retained = await fetch(origin + '/storage/v1/object/authenticated/kael-media/' + media.path, {
+                headers
+              });
+              assert.equal(retained.status, 200);
+              await retained.body.cancel();
+            }
+          } finally {
+            if (child && child.exitCode === null && child.signalCode === null) {
+              const stopped = new Promise(resolve => child.once('exit', resolve));
+              child.kill('SIGKILL');
+              await stopped;
+            }
+            query(`update public.kael_runs set status='interrupted',finished_at=clock_timestamp(),error_code='test_cleanup' where owner_id='${owner}' and status='running';`);
+            query(`delete from nestscout_private.kael_vision_reservations where owner_id='${owner}';delete from nestscout_private.kael_vision_allowances where owner_id='${owner}';`);
+            if (media) {
+              const deleted = await fetch(origin + '/storage/v1/object/kael-media', {
+                method: 'DELETE',
+                headers,
+                body: JSON.stringify({
+                  prefixes: [media.path]
+                })
+              });
+              assert.equal(deleted.status, 200);
+              query(`delete from public.kael_media where id='${media.id}';`);
+            }
+            query(`delete from public.kael_messages where owner_id='${owner}';delete from public.kael_runs where owner_id='${owner}';delete from public.kael_conversations where owner_id='${owner}';delete from public.consent_events where user_id='${owner}';`);
+            const removed = await fetch(origin + '/auth/v1/admin/users/' + owner, {
+              method: 'DELETE',
+              headers
+            });
+            assert.equal(removed.status, 200);
+          }
+        });
+      }
+    } finally {
+      assert.equal(path.dirname(directory), tmpdir());
+      rmSync(directory, {
+        recursive: true
+      });
+    }
+  });
 });

@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { ConfigError, hostedKaelPreviewEnabled, hostedTestFlightEnabled, loadConfig, parseConfig, validateWebEnvironment, visionCanaryPreviewEnabled } from './config';
+import { ConfigError, hostedKaelPreviewEnabled, hostedTestFlightEnabled, loadConfig, parseConfig, validateWebEnvironment } from './config';
 
 const valid = { target: 'local', supabaseUrl: 'http://127.0.0.1:54321', supabaseKey: 'sb_publishable_example' };
 const hosted = { ...valid, target: 'kael-hosted-preview', supabaseUrl: 'https://axpdymbusiwxfzurfclg.supabase.co' };
@@ -144,36 +144,6 @@ test('admits the hosted Preview on web at any origin or build mode, only with it
     if (dev) Object.defineProperty(globalThis, '__DEV__', dev);
     if (target === undefined) delete process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
     else process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = target;
-  }
-});
-
-test('enables Vision only in an opted-in development web Canary', () => {
-  const target = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
-  const flag = process.env.EXPO_PUBLIC_KAEL_VISION_CANARY;
-  const dev = Object.getOwnPropertyDescriptor(globalThis, '__DEV__');
-  const os = jest.replaceProperty(Platform, 'OS', 'web');
-  try {
-    Object.defineProperty(globalThis, '__DEV__', { configurable: true, value: true });
-    process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = 'hosted-canary';
-    delete process.env.EXPO_PUBLIC_KAEL_VISION_CANARY;
-    expect(visionCanaryPreviewEnabled()).toBe(false);
-    process.env.EXPO_PUBLIC_KAEL_VISION_CANARY = 'enabled';
-    expect(visionCanaryPreviewEnabled()).toBe(true);
-    os.replaceValue('ios');
-    expect(visionCanaryPreviewEnabled()).toBe(false);
-    os.replaceValue('web');
-    Object.defineProperty(globalThis, '__DEV__', { configurable: true, value: false });
-    expect(visionCanaryPreviewEnabled()).toBe(false);
-    Object.defineProperty(globalThis, '__DEV__', { configurable: true, value: true });
-    for (const other of [hosted.target, 'local', 'testflight', 'app-store']) {
-      process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = other;
-      expect(visionCanaryPreviewEnabled()).toBe(false);
-    }
-  } finally {
-    os.restore();
-    if (dev) Object.defineProperty(globalThis, '__DEV__', dev);
-    if (target === undefined) delete process.env.EXPO_PUBLIC_NESTSCOUT_TARGET; else process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = target;
-    if (flag === undefined) delete process.env.EXPO_PUBLIC_KAEL_VISION_CANARY; else process.env.EXPO_PUBLIC_KAEL_VISION_CANARY = flag;
   }
 });
 

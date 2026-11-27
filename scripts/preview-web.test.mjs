@@ -24,19 +24,6 @@ test('Preview selects the pinned Canary and filters inherited credentials and do
   for (const mode of ['local', 'production', 'design', 'toString']) assert.throws(() => previewEnvironment(mode, configured));
 });
 
-test('Vision opt-in uses the canonical isolated Preview and remains disabled by default', () => {
-  assert.equal(previewEnvironment('hosted-canary', configured).EXPO_PUBLIC_KAEL_VISION_CANARY, '');
-  for (const flag of ['', 'true', 'disabled', 'enabled']) {
-    const env = previewEnvironment('hosted-canary', { ...configured, EXPO_PUBLIC_KAEL_VISION_CANARY: flag,
-      EXPO_PUBLIC_NESTSCOUT_TARGET: 'kael-hosted-preview', EXPO_PUBLIC_KAEL_PREVIEW_REVISION: 'obsolete' });
-    assert.equal(env.EXPO_PUBLIC_KAEL_VISION_CANARY, flag === 'enabled' ? 'enabled' : '');
-    assert.equal(env.EXPO_PUBLIC_NESTSCOUT_TARGET, 'hosted-canary');
-    assert.equal(env.EXPO_PUBLIC_SUPABASE_URL, canary.origin);
-    assert.equal(env.EXPO_PUBLIC_KAEL_PREVIEW_REVISION, undefined);
-  }
-  assert.throws(() => previewEnvironment('canary', configured));
-});
-
 test('Canary configuration rejects missing values, Production, lookalikes and privileged credentials', () => {
   const project = { ref: canary.ref, name: 'NestScout-Canary', organization_id: canary.organization, region: canary.region, status: 'ACTIVE_HEALTHY', database: { host: 'db.' + canary.ref + '.supabase.co' } };
   assert.equal(validateCanaryProject(project), project);

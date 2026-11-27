@@ -16,8 +16,7 @@ export function previewEnvironment(mode, source) {
   const keys = canaryKeys(false, source);
   return { ...previewProcessEnvironment(source), BROWSER: 'none', CI: '1', EXPO_NO_DOTENV: '1',
     EXPO_PUBLIC_NESTSCOUT_TARGET: mode, EXPO_PUBLIC_SUPABASE_URL: assertCanaryUrl(canary.origin),
-    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: keys.publishable,
-    EXPO_PUBLIC_KAEL_VISION_CANARY: source.EXPO_PUBLIC_KAEL_VISION_CANARY === 'enabled' ? 'enabled' : '' };
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: keys.publishable };
 }
 
 export function assertPreviewPortAvailable(port) {

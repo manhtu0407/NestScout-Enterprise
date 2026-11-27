@@ -418,6 +418,52 @@ Keep the account's $0 Actions budget; do not use paid larger runners, native fal
 or hosted Supabase credentials to make checks pass. A hard cancellation/runner loss
 can prevent in-job cleanup; the hosted VM is disposable and no cloud DB is created.
 
+## Official Edge Vision authorization and recovery
+
+Customer image uploads and inference use the standard `kael` endpoint in each
+Supabase project. The Edge handler reuses Rust/WASM normalization and the bounded
+Haiku 5.5 request builder. Text requests retain DeepSeek Flash. Image requests
+remain on Anthropic and do not proxy to the standalone durable service.
+
+The Production policy has no per-Customer or periodic Vision quota, as approved
+by the Founder. The private `kael_vision_policy` row enables paid inference with a
+model price snapshot checked within 24 hours. Migrations install this row disabled.
+Activate it only after the official-route Canary release gate passes. Each request
+retains the existing three-model-call bound, token limits and execution deadline.
+
+Controlled Canary Customers instead receive an owner-provisioned row in
+`nestscout_private.kael_vision_allowances`. These bounded test allowances permit at
+most three attempts and USD 1 estimated spend. They cannot fall through to the
+Production policy when exhausted or expired. Client roles and the service role
+cannot edit or reset policy, allowance or reservation tables. The server RPC verifies
+the authenticated actor, AI consent, run ownership, attached media and current
+pricing before reserving. Each submission records a conservative USD 0.333333 debit,
+including uncertain outcomes. Production records these debits for accounting
+without imposing an aggregate Customer quota.
+
+The reservation identity is the run ID plus the hash of the exact provider body.
+Concurrent duplicate submissions serialize under the existing per-user Kael lock.
+Only the first identical submission is authorized. Additional agent steps require
+different provider bodies and consume the same test allowance when one exists. A retry with an already
+reserved body is refused. An unresolved reservation from an earlier run blocks
+further paid inference for that user. Changing a request ID cannot clear it.
+
+An Edge image turn has a two-minute execution deadline. Following abrupt worker
+termination, replay marks the existing run interrupted after its existing
+three-minute stale threshold. Before reservation, no provider debit exists.
+After reservation, provider start, partial output or completed output that has not
+been persisted, the reservation remains unresolved. Replay does not repeat the
+inference or invent an assistant response. Successful persisted completion resolves
+the run's reservations and replays its stored answer. This protocol provides safe
+interruption rather than a persistent streaming journal.
+
+Active media cannot enter deletion, and unresolved provider media cannot be
+physically deleted. Cleanup cannot acknowledge erasure while Storage still holds
+the object. The owner must reconcile an uncertain provider outcome before marking
+its private reservation resolved. Reconciliation does not refund or reset its
+debit. Preserve the request, provider usage and review evidence for that decision.
+The standalone Rust runtime and its journal/lease recovery remain available.
+
 ## Edge Vision canary recovery
 
 Before opening a Vision canary, verify the separate `kael-media-cleanup` Edge

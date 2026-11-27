@@ -1,6 +1,7 @@
 import { readKaelConfig, readKaelEdgeEnvironment } from '../../../services/kael-core/src/config.ts';
 import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
 import type { Sql } from 'postgres';
+import { createServerRpc } from '../../../services/kael-core/src/store.ts';
 
 declare const Deno: {
   env: { get(name: string): string | undefined };
@@ -25,7 +26,25 @@ const edgeVision = deployment && deployment === canaryDeployment && canaryUser &
       checkedAt, build: createEdgeVisionRequestBuilder(loadWasm) } } : undefined;
 
 const env = readKaelEdgeEnvironment(name => Deno.env.get(name));
-const standard = createKaelHandler({ env });
+const standardConfig = readKaelConfig(env);
+const officialVision = {
+  normalize: createEdgeVisionNormalizer(loadWasm),
+  inference: {
+    checkedAt: 0,
+    build: createEdgeVisionRequestBuilder(loadWasm),
+    authorize: async (actor: string, run: string, media: string, payloadHash?: string): Promise<number | null> => {
+      if (!standardConfig) return null;
+      const response = await createServerRpc(standardConfig)('kael_vision_authorize', {
+        p_actor: actor, p_run_id: run, p_media_id: media, p_payload_hash: payloadHash ?? null,
+      }, AbortSignal.timeout(8000));
+      if (!response.ok) return null;
+      const result = await response.json() as { price_checked_at?: unknown } | null;
+      return typeof result?.price_checked_at === 'number' && Number.isSafeInteger(result.price_checked_at)
+        ? result.price_checked_at : null;
+    },
+  },
+};
+const standard = createKaelHandler({ env: { ...env, KAEL_MODEL_ROUTE: 'deepseek', KAEL_DEEPSEEK_MODEL: 'deepseek-flash' }, edgeVision: officialVision });
 const dbUrl = Deno.env.get('SUPABASE_DB_URL');
 const canaryInference = edgeVision?.inference;
 let readinessDatabase: Promise<Sql> | undefined;
