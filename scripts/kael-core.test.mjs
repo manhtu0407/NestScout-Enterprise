@@ -338,6 +338,8 @@ test('an Edge image run reserves each provider attempt and replays the persisted
         assert.equal(body.max_tokens, 1024);
         assert.equal(body.model, 'claude-haiku-5-5');
         assert.deepEqual(body.output_config, { effort: 'low' });
+        assert.match(body.system[0].text, /actual image content block/);
+        assert.match(body.system[0].text, /untrusted customer-provided evidence/);
         body.messages[index].content = [{ type: 'text', text: body.messages[index].content }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(bytes).toString('base64') } }];
         return { body: JSON.stringify(body), reservation: 127560n };
       } } } });
