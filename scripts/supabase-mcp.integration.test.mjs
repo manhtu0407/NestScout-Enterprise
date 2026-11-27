@@ -1636,7 +1636,7 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
         const canarySession = randomUUID();
         const checkedAt = Math.floor(Date.now() / 1000);
         const frames = [
-          { type: 'message_start', message: { model: 'claude-haiku-4-5-20251001', usage: { input_tokens: 1 } } },
+          { type: 'message_start', message: { model: 'claude-haiku-5-5', usage: { input_tokens: 1 } } },
           { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
           { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Đây là phản hồi kiểm thử.' } },
           { type: 'content_block_stop', index: 0 },
@@ -1647,13 +1647,16 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
           "import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';",
           "const url = Deno.env.get('SUPABASE_URL') ?? '';",
           "if (new URL(url).protocol !== 'http:' || !['127.0.0.1', 'localhost', 'host.supabase.internal', 'host.docker.internal'].includes(new URL(url).hostname)) throw new Error('Local fixture only');",
-          "const env = { SUPABASE_URL: url, SUPABASE_ANON_KEY: Deno.env.get('SUPABASE_ANON_KEY'), SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), ANTHROPIC_API_KEY: 'fixture-no-provider-secret', KAEL_ANTHROPIC_MODEL: 'claude-haiku-4-5-20251001' };",
+          "const env = { SUPABASE_URL: url, SUPABASE_ANON_KEY: Deno.env.get('SUPABASE_ANON_KEY'), SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), ANTHROPIC_API_KEY: 'fixture-no-provider-secret', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5' };",
           `const load = async () => Uint8Array.from(atob('${wasm}'), value => value.charCodeAt(0));`,
           `const edgeVision = { userId: '${owner.id}', normalize: createEdgeVisionNormalizer(load), inference: { sessionId: '${canarySession}', signingKey: new Uint8Array(32).fill(7), checkedAt: ${checkedAt}, build: createEdgeVisionRequestBuilder(load) } };`,
           'const fetcher = (target, init) => {',
           "  if (new URL(target).origin === new URL(url).origin) return fetch(target, init);",
-          "  if (target !== 'https://api.anthropic.com/v1/messages' || new Headers(init.headers).get('x-api-key') !== 'fixture-no-provider-secret') throw new Error('Fixture denied outbound request');",
-          "  const body = JSON.parse(init.body); if (body.model !== 'claude-haiku-4-5-20251001' || body.max_tokens !== 1024 || !body.messages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'image' && block.source?.media_type === 'image/png'))) throw new Error('Image request missing');",
+          "  const count = target === 'https://api.anthropic.com/v1/messages/count_tokens';",
+          "  if ((!count && target !== 'https://api.anthropic.com/v1/messages') || new Headers(init.headers).get('x-api-key') !== 'fixture-no-provider-secret') throw new Error('Fixture denied outbound request');",
+          "  const body = JSON.parse(init.body); if (body.model !== 'claude-haiku-5-5' || !body.messages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'image' && block.source?.media_type === 'image/png'))) throw new Error('Image request missing');",
+          "  if (count) return Promise.resolve(Response.json({ input_tokens: 1 }));",
+          "  if (body.max_tokens !== 2048 || body.output_config?.effort !== 'low' || body.thinking?.type !== 'disabled') throw new Error('Unbounded Vision request');",
           `  return Promise.resolve(new Response(${JSON.stringify(frames)}, { headers: { 'content-type': 'text/event-stream' } }));`,
           '};',
           'const handler = createKaelHandler({ env, edgeVision, fetcher });',
