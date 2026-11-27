@@ -1,7 +1,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
-const MODEL: &str = "claude-haiku-4-5-20251001";
+const MODEL: &str = "claude-haiku-5-5";
 const MAX_REQUEST_BYTES: usize = 128 * 1024;
 const CANARY_TOOLS: &[&str] = &["task_create", "task_update", "service_request_draft", "ask_user_choice", "knowledge_search", "price_estimate_preview", "customer_requests"];
 
@@ -65,13 +65,17 @@ pub fn image_request(input: &[u8], png: &[u8], image_message: usize) -> Option<V
     }
     let mut body: Value = serde_json::from_slice(input).ok()?;
     let fields = body.as_object_mut()?;
-    if fields.keys().any(|key| !matches!(key.as_str(), "model" | "max_tokens" | "stream" | "system" | "messages" | "tools"))
+    if fields.keys().any(|key| !matches!(key.as_str(), "model" | "max_tokens" | "stream" | "system" | "messages" | "tools" | "output_config"))
         || fields.get("model")?.as_str()? != MODEL
         || !matches!(fields.get("max_tokens")?.as_u64()?, 1..=1024)
         || fields.get("stream")?.as_bool()? != true
-        || !valid_system(fields.get("system")?) || fields.get("tools").is_some_and(|tools| !valid_tools(tools)) {
+        || !valid_system(fields.get("system")?) || fields.get("tools").is_some_and(|tools| !valid_tools(tools))
+        || fields.get("output_config").is_some_and(|value| value.as_object().is_none_or(|config|
+            config.len() != 1 || config.get("effort").and_then(Value::as_str) != Some("low"))) {
         return None;
     }
+    fields.insert("output_config".to_owned(), json!({"effort":"low"}));
+    fields.insert("thinking".to_owned(), json!({"type":"disabled"}));
     let messages = fields.get_mut("messages")?.as_array_mut()?;
     if messages.is_empty() || messages.len() > 16 || image_message >= messages.len() { return None; }
     if !messages.iter().all(valid_message) { return None; }
@@ -93,7 +97,7 @@ mod tests {
     use super::image_request;
 
     fn request() -> Value {
-        json!({"model": "claude-haiku-4-5-20251001", "max_tokens": 1024, "stream": true,
+        json!({"model": "claude-haiku-5-5", "max_tokens": 1024, "stream": true,
             "system": "Use Vietnamese.", "messages": [{"role": "user", "content": "Bạn thấy gì?"}]})
     }
 
@@ -103,6 +107,9 @@ mod tests {
         let result = image_request(&serde_json::to_vec(&request()).expect("request"), bytes, 0).expect("image request");
         let parsed: Value = serde_json::from_slice(&result).expect("response");
         assert_eq!(parsed["system"], "Use Vietnamese.");
+        assert_eq!(parsed["model"], "claude-haiku-5-5");
+        assert_eq!(parsed["output_config"], json!({"effort":"low"}));
+        assert_eq!(parsed["thinking"], json!({"type":"disabled"}));
         assert_eq!(parsed["messages"][0]["content"][0]["text"], "Bạn thấy gì?");
         assert_eq!(parsed["messages"][0]["content"][1]["source"]["data"], STANDARD.encode(bytes));
         let mut image_only = request();
@@ -117,7 +124,9 @@ mod tests {
     fn rejects_unapproved_models_limits_tools_and_image_targets() {
         let png = b"fixture";
         for (field, value) in [("model", json!("other")), ("max_tokens", json!(0)), ("max_tokens", json!(1025)),
-            ("stream", json!(false)), ("tools", json!([{"name":"web_search"}])), ("fallbacks", json!("default")), ("url", json!("https://fixture.invalid"))] {
+            ("stream", json!(false)), ("tools", json!([{"name":"web_search"}])), ("fallbacks", json!("default")), ("url", json!("https://fixture.invalid")),
+            ("model", json!("claude-haiku-4-5-20251001")), ("output_config", json!({"effort":"high"})),
+            ("thinking", json!({"type":"adaptive"})), ("temperature", json!(0))] {
             let mut body = request();
             body[field] = value;
             assert!(image_request(&serde_json::to_vec(&body).expect("request"), png, 0).is_none());

@@ -452,6 +452,25 @@ fixed reservations total 999,999 microdollars; this bounds the estimate rather
 than guaranteeing the provider's final bill. The real provider must not be called
 when pricing, session, identity or reservation verification fails.
 
+The Customer Edge Vision path uses `claude-haiku-5-5`, low effort and disabled
+thinking with at most 1,024 output tokens. It retains the 128 KiB structured
+request limit and one normalized image with a maximum 1,120-pixel edge. Before
+every inference attempt it calls Anthropic's free token-counting endpoint with
+the actual model, system, tools and base64 image. Missing, invalid or over-180,000
+input-token estimates fail before a reservation or inference call. The reservation
+prices 200,000 input tokens, leaving 20,000 tokens of estimate headroom, at the
+higher Haiku 5.5 tier: USD 0.50 input, USD 0.625 five-minute cache write and
+USD 2.50 output per million tokens. Its conservative estimate is USD 0.127560;
+the database still reserves USD 0.333333 per attempt and permits at most three
+attempts. A failed token count does not authorize inference. These are estimated
+cost bounds, not a guarantee of the provider's final bill. Reverify the prices
+within 24 hours before opening each session. Keep `KAEL_MODEL_ROUTE=deepseek`
+and `KAEL_DEEPSEEK_MODEL=deepseek-flash` for normal Chat; Vision does not use or
+enable an Anthropic text fallback. Pricing, tokenizer and request references are
+the [Haiku 5.5 model](https://platform.claude.com/docs/en/models/haiku-5-5/overview),
+[token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting)
+and [effort](https://platform.claude.com/docs/en/build-with-claude/effort) documentation.
+
 An identical completed image request replays the stored response without a new
 attempt. A running replay reports busy; after three minutes an Edge-owned run is
 marked interrupted on replay and is not automatically executed again. Edge does

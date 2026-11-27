@@ -68,7 +68,7 @@ test('canary readiness checks the authenticated Customer, consent and budget wit
   let reservation = { status: 'active', remaining: 2 };
   let databaseUnavailable = false;
   const handle = createKaelHandler({
-    env: { ...baseEnv, ANTHROPIC_API_KEY: 'fixture', KAEL_ANTHROPIC_MODEL: 'claude-haiku-4-5-20251001' },
+    env: { ...baseEnv, ANTHROPIC_API_KEY: 'fixture', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5' },
     canaryOnly: true,
     edgeVision: { userId: users.customer.id, normalize: async () => assert.fail('Unexpected image'),
       inference: { sessionId: crypto.randomUUID(), signingKey: new Uint8Array(32), checkedAt: 1, build: async () => assert.fail('Unexpected model') } },
@@ -286,11 +286,13 @@ test('an Edge image run reserves each provider attempt and replays the persisted
   const calls = [];
   let attempts = 0;
   let reserveAllowed = true;
+  let countedTokens = 1;
+  let countAvailable = true;
   let storedImage = image;
   let blockProvider = false;
   let providerStarted;
   const stream = [
-    { type: 'message_start', message: { model: 'claude-haiku-4-5-20251001', usage: { input_tokens: 1 } } },
+    { type: 'message_start', message: { model: 'claude-haiku-5-5', usage: { input_tokens: 1 } } },
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
     { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Mình thấy một hình thử nghiệm.' } },
     { type: 'content_block_stop', index: 0 },
@@ -304,6 +306,13 @@ test('an Edge image run reserves each provider attempt and replays the persisted
     if (path.endsWith('/kael_media_for_run')) return Response.json({ id: mediaId, path: `${users.customer.id}/${mediaId}.png`, byte_size: image.length, content_hash: hash });
     if (path.includes('/storage/v1/object/authenticated/kael-media/')) return new Response(storedImage);
     if (path.endsWith('/kael_vision_canary_reserve')) return Response.json(reserveAllowed);
+    if (String(url) === anthropicEndpoint + '/count_tokens') {
+      const body = JSON.parse(init.body);
+      assert.equal(body.model, 'claude-haiku-5-5');
+      assert.equal(body.max_tokens, undefined);
+      assert.equal(body.messages[0].content[1].type, 'image');
+      return countAvailable ? Response.json({ input_tokens: countedTokens }) : new Response(null, { status: 503 });
+    }
     if (String(url) === anthropicEndpoint) {
       attempts += 1;
       if (blockProvider) {
@@ -318,7 +327,7 @@ test('an Edge image run reserves each provider attempt and replays the persisted
     }
     throw new Error('Unexpected outbound request');
   };
-  const handle = createKaelHandler({ env: { ...baseEnv, ANTHROPIC_API_KEY: 'fixture-anthropic-key', KAEL_ANTHROPIC_MODEL: 'claude-haiku-4-5-20251001' },
+  const handle = createKaelHandler({ env: { ...baseEnv, ANTHROPIC_API_KEY: 'fixture-anthropic-key', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5' },
     fetcher, log: () => {}, store: (_rest, userId) => {
       const store = memoryStore(db, userId);
       return { ...store, startMediaRun: async (id, conversation, mode, text) => store.startRun(id, conversation, mode, text) };
@@ -327,8 +336,10 @@ test('an Edge image run reserves each provider attempt and replays the persisted
         assert.deepEqual(bytes, image);
         const body = JSON.parse(raw);
         assert.equal(body.max_tokens, 1024);
+        assert.equal(body.model, 'claude-haiku-5-5');
+        assert.deepEqual(body.output_config, { effort: 'low' });
         body.messages[index].content = [{ type: 'text', text: body.messages[index].content }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(bytes).toString('base64') } }];
-        return { body: JSON.stringify(body), reservation: 255120n };
+        return { body: JSON.stringify(body), reservation: 127560n };
       } } } });
   const turn = { request_id: requestId, conversation_id: null, mode: 'client', action: { type: 'message', text: 'Bạn nhìn thấy gì?', media_id: mediaId } };
   const send = (body = turn) => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body) }));
@@ -346,6 +357,8 @@ test('an Edge image run reserves each provider attempt and replays the persisted
     assert.equal(data.p_payload_hash, Buffer.from(await crypto.subtle.digest('SHA-256', encoder.encode(sent))).toString('hex'));
     assert.equal(await crypto.subtle.verify('HMAC', hmacKey, Buffer.from(data.p_mac, 'hex'), encoder.encode(`kael-vision-canary-v1|${sessionId}|${data.p_nonce}|${data.p_epoch}|${data.p_payload_hash}`)), true);
     assert.ok(calls.indexOf(reservations[i]) < calls.indexOf(providerCalls[i]));
+    const countCall = calls.filter(call => call.url === anthropicEndpoint + '/count_tokens')[i];
+    assert.ok(calls.indexOf(countCall) < calls.indexOf(reservations[i]));
   }
   assert.equal(db.messages.at(-1).content, 'Mình thấy một hình thử nghiệm.');
   assert.match(await (await send()).text(), /run_completed/);
@@ -355,6 +368,18 @@ test('an Edge image run reserves each provider attempt and replays the persisted
   assert.match(await denied.text(), /budget_exhausted/);
   assert.equal(calls.filter(call => call.url === anthropicEndpoint).length, 2);
   reserveAllowed = true;
+  for (const value of [180001, 0, -1, 1.5, '1', null]) {
+    countedTokens = value;
+    const deniedCount = await send({ ...turn, request_id: crypto.randomUUID() });
+    assert.match(await deniedCount.text(), /budget_exhausted/);
+    assert.equal(calls.filter(call => call.url.endsWith('/kael_vision_canary_reserve')).length, 3);
+    assert.equal(calls.filter(call => call.url === anthropicEndpoint).length, 2);
+  }
+  countedTokens = 1;
+  countAvailable = false;
+  assert.match(await (await send({ ...turn, request_id: crypto.randomUUID() })).text(), /budget_exhausted/);
+  assert.equal(calls.filter(call => call.url.endsWith('/kael_vision_canary_reserve')).length, 3);
+  countAvailable = true;
   storedImage = new Uint8Array([1, 2]);
   const corrupt = await send({ ...turn, request_id: crypto.randomUUID() });
   assert.match(await corrupt.text(), /run_failed/);
