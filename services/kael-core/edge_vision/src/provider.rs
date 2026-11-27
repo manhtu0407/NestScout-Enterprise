@@ -67,7 +67,7 @@ pub fn image_request(input: &[u8], png: &[u8], image_message: usize) -> Option<V
     let fields = body.as_object_mut()?;
     if fields.keys().any(|key| !matches!(key.as_str(), "model" | "max_tokens" | "stream" | "system" | "messages" | "tools" | "output_config"))
         || fields.get("model")?.as_str()? != MODEL
-        || !matches!(fields.get("max_tokens")?.as_u64()?, 1..=1024)
+        || !matches!(fields.get("max_tokens")?.as_u64()?, 1..=2048)
         || fields.get("stream")?.as_bool()? != true
         || !valid_system(fields.get("system")?) || fields.get("tools").is_some_and(|tools| !valid_tools(tools))
         || fields.get("output_config").is_some_and(|value| value.as_object().is_none_or(|config|
@@ -97,7 +97,7 @@ mod tests {
     use super::image_request;
 
     fn request() -> Value {
-        json!({"model": "claude-haiku-5-5", "max_tokens": 1024, "stream": true,
+        json!({"model": "claude-haiku-5-5", "max_tokens": 2048, "stream": true,
             "system": "Use Vietnamese.", "messages": [{"role": "user", "content": "Bạn thấy gì?"}]})
     }
 
@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn rejects_unapproved_models_limits_tools_and_image_targets() {
         let png = b"fixture";
-        for (field, value) in [("model", json!("other")), ("max_tokens", json!(0)), ("max_tokens", json!(1025)),
+        for (field, value) in [("model", json!("other")), ("max_tokens", json!(0)), ("max_tokens", json!(2049)),
             ("stream", json!(false)), ("tools", json!([{"name":"web_search"}])), ("fallbacks", json!("default")), ("url", json!("https://fixture.invalid")),
             ("model", json!("claude-haiku-4-5-20251001")), ("output_config", json!({"effort":"high"})),
             ("thinking", json!({"type":"adaptive"})), ("temperature", json!(0))] {

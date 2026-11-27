@@ -58,12 +58,12 @@ assert.equal(instance.exports.kael_image_height(), 2);
 const output = Buffer.from(new Uint8Array(instance.exports.memory.buffer, instance.exports.kael_image_output(), length));
 assert.deepEqual(output.subarray(0, 8), pngHeader);
 assert.equal(output.includes(metadata), false);
-const body = { model: 'claude-haiku-5-5', max_tokens: 1024, stream: true, system: 'Trả lời bằng tiếng Việt.',
+const body = { model: 'claude-haiku-5-5', max_tokens: 2048, stream: true, system: 'Trả lời bằng tiếng Việt.',
   messages: [{ role: 'user', content: 'Bạn nhìn thấy gì?' }] };
 const build = createEdgeVisionRequestBuilder(async () => new Uint8Array(await readFile(file)));
 const built = await build(first.bytes, JSON.stringify(body), 0, 100_000, 99_999);
 assert.ok(built);
-assert.equal(built.reservation, 127_560n);
+assert.equal(built.reservation, 130_120n);
 assert.deepEqual(Buffer.from(JSON.parse(built.body).messages[0].content[1].source.data, 'base64'), Buffer.from(first.bytes));
 assert.equal(await build(first.bytes, JSON.stringify(body), 0, 100_000, 1), null);
 assert.equal(await build(first.bytes, JSON.stringify({ ...body, model: 'unapproved-model' }), 0, 100_000, 99_999), null);
@@ -79,7 +79,7 @@ assert.ok(requestLength > 0);
 const requestBody = JSON.parse(Buffer.from(new Uint8Array(instance.exports.memory.buffer, instance.exports.kael_request_output(), requestLength)).toString('utf8'));
 assert.equal(requestBody.messages[0].content[0].text, body.messages[0].content);
 assert.deepEqual(Buffer.from(requestBody.messages[0].content[1].source.data, 'base64'), output);
-assert.equal(instance.exports.kael_canary_max_reservation(100_000n, 99_999n, 500_000n, 625_000n, 2_500_000n), 127_560n);
+assert.equal(instance.exports.kael_canary_max_reservation(100_000n, 99_999n, 500_000n, 625_000n, 2_500_000n), 130_120n);
 assert.equal(instance.exports.kael_canary_max_reservation(100_000n, 1n, 500_000n, 625_000n, 2_500_000n), 0n);
 assert.equal(instance.exports.kael_canary_max_reservation(100_000n, 99_999n, 1_000_000n, 2_000_000n, 5_000_000n), 0n);
 assert.equal(request({ ...body, model: 'unapproved-model' }), 0);

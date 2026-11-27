@@ -257,7 +257,7 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
     return fetcher(url, { ...init, body: built.body, redirect: 'error' });
   };
   const provider = createAnthropicProvider({ ...config.anthropic, model: 'claude-haiku-5-5', effort: 'low', serverFallback: false }, bounded);
-  return { ...provider, complete: (request, onText) => provider.complete({ ...request, maxOutputTokens: Math.min(request.maxOutputTokens, 1024) }, onText),
+  return { ...provider, complete: (request, onText) => provider.complete({ ...request, maxOutputTokens: Math.min(request.maxOutputTokens, 2048) }, onText),
     dispose: () => image.fill(0) };
 }
 
@@ -670,7 +670,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     }
     const actor: Actor = { userId, capabilities, mode: turn.mode, autonomy };
     const runConfig: KaelConfig = edgeImage ? { ...config, enabledEffects: new Set(), perplexity: null,
-      limits: { ...config.limits, maxModelCalls: Math.min(config.limits.maxModelCalls, 3), maxOutputTokens: Math.min(config.limits.maxOutputTokens, 1024) } } : config;
+      limits: { ...config.limits, maxModelCalls: Math.min(config.limits.maxModelCalls, 3), maxOutputTokens: Math.min(config.limits.maxOutputTokens, 2048) } } : config;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, request.signal]);
     let seq = 0;

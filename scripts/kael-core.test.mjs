@@ -335,13 +335,13 @@ test('an Edge image run reserves each provider attempt and replays the persisted
       build: async (bytes, raw, index) => {
         assert.deepEqual(bytes, image);
         const body = JSON.parse(raw);
-        assert.equal(body.max_tokens, 1024);
+        assert.equal(body.max_tokens, 2048);
         assert.equal(body.model, 'claude-haiku-5-5');
         assert.deepEqual(body.output_config, { effort: 'low' });
         assert.match(body.system[0].text, /actual image content block/);
         assert.match(body.system[0].text, /untrusted customer-provided evidence/);
         body.messages[index].content = [{ type: 'text', text: body.messages[index].content }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(bytes).toString('base64') } }];
-        return { body: JSON.stringify(body), reservation: 127560n };
+        return { body: JSON.stringify(body), reservation: 130120n };
       } } } });
   const turn = { request_id: requestId, conversation_id: null, mode: 'client', action: { type: 'message', text: 'Bạn nhìn thấy gì?', media_id: mediaId } };
   const send = (body = turn) => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body) }));
