@@ -391,6 +391,7 @@ no hosted credentials, and these sequential commands:
 
 ```sh
 npm ci --ignore-scripts
+npm run build:kael-edge-vision
 npm run db:start
 npm run db:status
 npm run db:reset
@@ -416,6 +417,129 @@ future image changes or download failures. No cache or artifact upload is config
 Keep the account's $0 Actions budget; do not use paid larger runners, native fallback
 or hosted Supabase credentials to make checks pass. A hard cancellation/runner loss
 can prevent in-job cleanup; the hosted VM is disposable and no cloud DB is created.
+
+## Official Edge Vision authorization and recovery
+
+Customer image uploads and inference use the standard `kael` endpoint in each
+Supabase project. The Edge handler reuses Rust/WASM normalization and the bounded
+Haiku 5.5 request builder. Text requests retain DeepSeek Flash. Image requests
+remain on Anthropic and do not proxy to the standalone durable service.
+
+The Production policy has no per-Customer or periodic Vision quota, as approved
+by the Founder. The private `kael_vision_policy` row enables paid inference with a
+model price snapshot checked within 24 hours. Migrations install this row disabled.
+Activate it only after the official-route Canary release gate passes. Each request
+retains the existing three-model-call bound, token limits and execution deadline.
+
+Controlled Canary Customers instead receive an owner-provisioned row in
+`nestscout_private.kael_vision_allowances`. These bounded test allowances permit at
+most three attempts and USD 1 estimated spend. They cannot fall through to the
+Production policy when exhausted or expired. Client roles and the service role
+cannot edit or reset policy, allowance or reservation tables. The server RPC verifies
+the authenticated actor, AI consent, run ownership, attached media and current
+pricing before reserving. Each submission records a conservative USD 0.333333 debit,
+including uncertain outcomes. Production records these debits for accounting
+without imposing an aggregate Customer quota.
+
+The reservation identity is the run ID plus the hash of the exact provider body.
+Concurrent duplicate submissions serialize under the existing per-user Kael lock.
+Only the first identical submission is authorized. Additional agent steps require
+different provider bodies and consume the same test allowance when one exists. A retry with an already
+reserved body is refused. An unresolved reservation from an earlier run blocks
+further paid inference for that user. Changing a request ID cannot clear it.
+
+An Edge image turn has a two-minute execution deadline. Following abrupt worker
+termination, replay marks the existing run interrupted after its existing
+three-minute stale threshold. Before reservation, no provider debit exists.
+After reservation, provider start, partial output or completed output that has not
+been persisted, the reservation remains unresolved. Replay does not repeat the
+inference or invent an assistant response. Successful persisted completion resolves
+the run's reservations and replays its stored answer. This protocol provides safe
+interruption rather than a persistent streaming journal.
+
+Active media cannot enter deletion, and unresolved provider media cannot be
+physically deleted. Cleanup cannot acknowledge erasure while Storage still holds
+the object. The owner must reconcile an uncertain provider outcome before marking
+its private reservation resolved. Reconciliation does not refund or reset its
+debit. Preserve the request, provider usage and review evidence for that decision.
+The standalone Rust runtime and its journal/lease recovery remain available.
+
+## Edge Vision canary recovery
+
+Before opening a Vision canary, verify the separate `kael-media-cleanup` Edge
+function on the target. Keep gateway JWT verification enabled. The cleanup route
+also requires a short-lived HMAC signature from the scheduler. Keep its dedicated
+32-byte signing key in Edge as `KAEL_MEDIA_CLEANUP_SIGNING_KEY` and in Vault as
+`kael_media_cleanup_signing_key`. Provision the target project origin and its
+gateway anon JWT in Vault as `kael_media_cleanup_project_origin` and
+`kael_media_cleanup_gateway_anon_jwt`. The private maintenance schema limits
+the HTTP transport to the database operator. The dispatcher makes a bounded
+request for Edge admission and submits no service role key. Edge acknowledges
+admission with HTTP 202 and continues cleanup outside the scheduler call.
+
+After approval and isolated verification, register the job as the database
+operator with `cron.schedule('nestscout-kael-media-cleanup', '* * * * *',
+'select nestscout_private.kael_media_storage_scheduled()')`. Monitor Edge
+outcomes as well as Cron dispatches. A successful dispatch confirms admission
+only. Edge logs aggregate completed, retryable and operator failure
+counts. Investigate growing pending age, repeated operator failures, and missing
+successful worker invocations. A claim expires into retry with backoff capped at
+one hour. An interrupted deletion is replayed through Storage and the worker
+verifies absence again before acknowledging it. Stop the schedule and revoke
+its signing key for containment. Resume cleanup before reopening Vision. Do not
+mark an account completed manually or delete Storage metadata with SQL.
+
+The `kael-vision-canary` Edge endpoint is restricted to image operations from one
+configured synthetic account and one exact Edge deployment. It fails closed before
+that configuration exists and does not route text-only requests. It needs a private media schema, a short-lived canary
+session, a separate signing key and a price snapshot verified within 24 hours.
+Each provider attempt consumes a signed reservation, including retries. Three
+fixed reservations total 999,999 microdollars; this bounds the estimate rather
+than guaranteeing the provider's final bill. The real provider must not be called
+when pricing, session, identity or reservation verification fails.
+
+The Customer Edge Vision path uses `claude-haiku-5-5`, low effort and disabled
+thinking with at most 2,048 output tokens. It retains the 128 KiB structured
+request limit and one normalized image with a maximum 1,120-pixel edge. Before
+every inference attempt it calls Anthropic's free token-counting endpoint with
+the actual model, system, tools and base64 image. Missing, invalid or over-180,000
+input-token estimates fail before a reservation or inference call. The reservation
+prices 200,000 input tokens, leaving 20,000 tokens of estimate headroom, at the
+higher Haiku 5.5 tier: USD 0.50 input, USD 0.625 five-minute cache write and
+USD 2.50 output per million tokens. Its conservative estimate is USD 0.130120;
+the database still reserves USD 0.333333 per attempt and permits at most three
+attempts. A failed token count does not authorize inference. These are estimated
+cost bounds, not a guarantee of the provider's final bill. Reverify the prices
+within 24 hours before opening each session. Keep `KAEL_MODEL_ROUTE=deepseek`
+and `KAEL_DEEPSEEK_MODEL=deepseek-flash` for normal Chat; Vision does not use or
+enable an Anthropic text fallback. Pricing, tokenizer and request references are
+the [Haiku 5.5 model](https://platform.claude.com/docs/en/models/haiku-5-5/overview),
+[token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting)
+and [effort](https://platform.claude.com/docs/en/build-with-claude/effort) documentation.
+
+An identical completed image request replays the stored response without a new
+attempt. A running replay reports busy; after three minutes an Edge-owned run is
+marked interrupted on replay and is not automatically executed again. Edge does
+not take over durable runs. This limited recovery does not provide the durable
+runtime's event journal or lease guarantees and does not authorize production
+traffic. Review uncertain provider completion and any already persisted task state
+before a new request. Canary tools cannot perform consequential effects.
+
+Before any authorized canary activation, record the exact deployment and user,
+verify the required migrations and private bucket, and confirm the budget session
+and the ability to disable the deployment-specific gate. Hosted secret updates
+can advance Edge versions. After the last update, check the canary's
+`x-kael-deployment` header and verify that a signed-in synthetic upload succeeds
+with that exact binding. On rollback, expire the
+canary session first to refuse new reservations, then stop its route and restore
+the prior canary deployment if one existed. An attempt already reserved may still be in flight;
+wait for it to finish and reconcile its provider usage. A running Edge isolate may
+have cached its configuration, so changing an environment setting alone is not a
+reliable immediate stop. Do not change the global durable URL or remove the shared
+media bucket, schema, conversation history or production secrets. Preserve the
+reservation records until usage has been reconciled. Changes to project-wide
+secrets, routing or production data need the owner's explicit authorization and an
+impact review.
 
 ## Hosted RLS hook ACL proposal
 

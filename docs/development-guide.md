@@ -138,6 +138,25 @@ that cleanup. Production runtime code and Hosted configuration are not modified.
 
 Start and verify a branch-owned local stack before invoking the runner:
 
+The Kael Edge bundle includes a Rust/WASM image module. Install the Rust 1.90.0
+toolchain and its `wasm32-unknown-unknown` target, then run
+`npm run build:kael-edge-vision` before serving or packaging the function. The
+command checks the generated module before copying it into the ignored bundle path.
+The Vision canary remains disabled unless its deployment, synthetic account,
+session, signing key, and recently verified price timestamp are configured; this
+does not establish production recovery readiness.
+
+For an authorized Vision Preview, use the canonical `npm run preview:canary`
+command with the independent NestScout-Canary configuration described in
+[Canary setup](release-governance.md). Development uses port 8086 or an explicitly
+selected port of 8087+; 8085 remains reserved for Production. Image upload,
+image turns and text turns use the official `kael` endpoint. Paid image inference
+requires the server policy and a current model pricing snapshot. Fresh migrations
+keep paid inference disabled. Production has no per-user periodic quota. A
+controlled Canary Customer uses a separate test allowance of at most three attempts
+and USD 1 estimated spend. See the authorization and recovery contracts in
+[Operations](operations.md).
+
 ```sh
 npm run db:start
 npm run db:status

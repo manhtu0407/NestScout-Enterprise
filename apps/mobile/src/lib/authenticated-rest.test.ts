@@ -1,4 +1,4 @@
-import { AuthSessionError, authenticatedFunctionRequest, authenticatedStorageRequest, type FunctionFetch } from './authenticated-rest';
+import { AuthSessionError, authenticatedFunctionRequest, authenticatedImageFunctionRequest, authenticatedStorageRequest, type FunctionFetch } from './authenticated-rest';
 
 const mockGetSession = jest.fn();
 const mockRefreshSession = jest.fn();
@@ -27,6 +27,24 @@ test('retries the same request once with a refreshed session after a 401', async
   const response = await authenticatedFunctionRequest(user, 'kael', { request_id: 'r1' }, new AbortController().signal, fetcher);
   expect(response.status).toBe(200);
   expect(seen).toEqual(['Bearer expired|{"request_id":"r1"}', 'Bearer fresh|{"request_id":"r1"}']);
+});
+
+test('image upload keeps its request and conversation binding across an authenticated retry', async () => {
+  mockGetSession.mockResolvedValue({ data: { session: sessionOf('expired') }, error: null });
+  mockRefreshSession.mockResolvedValue({ data: { session: sessionOf('fresh') }, error: null });
+  const fetcher = jest.spyOn(global, 'fetch').mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+  const image = new Blob(['image bytes'], { type: 'image/png' });
+  try {
+    const response = await authenticatedImageFunctionRequest(user, 'kael', image, 'request-id', 'conversation-id', new AbortController().signal);
+    expect(response.status).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const first = fetcher.mock.calls[0]![1] as RequestInit;
+    const second = fetcher.mock.calls[1]![1] as RequestInit;
+    expect(first.body).toBe(image);
+    expect(second.body).toBe(image);
+    expect(first.headers).toMatchObject({ Authorization: 'Bearer expired', 'Content-Type': 'image/png', 'x-kael-request-id': 'request-id', 'x-kael-conversation-id': 'conversation-id' });
+    expect(second.headers).toMatchObject({ Authorization: 'Bearer fresh', 'x-kael-request-id': 'request-id', 'x-kael-conversation-id': 'conversation-id' });
+  } finally { fetcher.mockRestore(); }
 });
 
 test('does not loop: a second 401 is returned to the caller', async () => {

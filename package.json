@@ -16,6 +16,7 @@
     "tools:list": "node scripts/tool-library.mjs",
     "tools:doctor": "node scripts/tool-doctor.mjs",
     "tools:smoke": "node scripts/tool-smoke.mjs",
+    "build:kael-edge-vision": "cargo +1.90.0 build --locked --release --manifest-path services/kael-core/edge_vision/Cargo.toml --target wasm32-unknown-unknown && node scripts/verify-edge-vision-wasm.mjs services/kael-core/edge_vision/target/wasm32-unknown-unknown/release/kael_edge_vision.wasm supabase/functions/kael/edge_vision.wasm",
     "check:capabilities": "node scripts/tool-library.mjs --validate",
     "lint:markdown": "markdownlint-cli2",
     "lint:yaml": "node scripts/check-yaml.mjs",
@@ -115,5 +116,8 @@
         ]
       }
     }
+  },
+  "dependencies": {
+    "postgres": "3.4.9"
   }
 }

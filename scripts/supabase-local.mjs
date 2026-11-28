@@ -77,7 +77,8 @@ const localPilotSettings = [
 export function scopedLocalPilotEnvironment(config, settings) {
   const { functions: { kael, ...otherFunctions } = {}, ...otherConfig } = config;
   const bindings = kael?.env;
-  requireLocal(bindings && Object.keys(kael).length === 1 && Object.keys(bindings).length === localPilotSettings.length
+  requireLocal(bindings && Object.keys(kael).length === 3 && kael.import_map === '../scripts/kael-edge-imports.json'
+    && JSON.stringify(kael.static_files) === JSON.stringify(['./functions/kael/edge_vision.wasm']) && Object.keys(bindings).length === localPilotSettings.length
     && localPilotSettings.every(name => bindings[name] === `env(${localKaelPrefix}${name})`),
   'Kael local bindings must target only the default Kael function and its approved pilot metadata.');
   const outsideKael = JSON.stringify({ ...otherConfig, functions: otherFunctions });

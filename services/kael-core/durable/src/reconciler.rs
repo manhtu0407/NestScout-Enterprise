@@ -64,6 +64,8 @@ pub fn adopt_orphans(runtime: &Arc<Runtime>) -> usize {
             owner: row["owner_id"].as_str().unwrap_or_default().to_owned(),
             run_id: run_id.clone(),
             conversation_id: row["conversation_id"].as_str().unwrap_or_default().to_owned(),
+            media_id: None,
+            context_media: Vec::new(),
             mode: row["mode"].as_str().unwrap_or("client").to_owned(),
             capabilities: Default::default(),
         };
@@ -162,6 +164,34 @@ pub fn tick(runtime: &Arc<Runtime>) {
     purge_journals(runtime);
 }
 
+pub fn purge_media(runtime: &Runtime) -> usize {
+    let queue = match rpc(runtime, "kael_media_cleanup_queue", &json!({"p_limit": 50})) {
+        Ok(rows) => rows,
+        Err(_) => {
+            report("kael_media_cleanup_queue_failed", Value::Null);
+            return 0;
+        }
+    };
+    let mut purged = 0;
+    for row in queue.as_array().into_iter().flatten() {
+        let id = row["id"].as_str().unwrap_or_default();
+        let path = row["path"].as_str().unwrap_or_default();
+        if !valid_uuid(id) {
+            report("kael_media_cleanup_invalid", Value::Null);
+            continue;
+        }
+        if let Err(status) = runtime.backend.delete_kael_media(id, path) {
+            report("kael_media_cleanup_delete_failed", json!({"status": status}));
+            continue;
+        }
+        match rpc(runtime, "kael_media_cleanup_done", &json!({"p_id": id})) {
+            Ok(Value::Bool(true)) => purged += 1,
+            _ => report("kael_media_cleanup_ack_failed", Value::Null),
+        }
+    }
+    purged
+}
+
 pub fn spawn(runtime: Arc<Runtime>, interval: Duration) {
     thread::spawn(move || {
         let mut rounds = 0u64;
@@ -169,6 +199,7 @@ pub fn spawn(runtime: Arc<Runtime>, interval: Duration) {
             tick(&runtime);
             if rounds % 60 == 0 {
                 reap_orphan_files(&runtime);
+                purge_media(&runtime);
             }
             rounds += 1;
             thread::sleep(interval);

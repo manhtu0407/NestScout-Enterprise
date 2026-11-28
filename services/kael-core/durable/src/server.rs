@@ -7,21 +7,34 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::approval::{failure_message, is_retryable};
 use crate::backend::Verification;
 use crate::events::{EventLog, event_path};
+use crate::media::normalize_image;
 use crate::request::{MAX_BODY_CHARS, parse_turn_request};
 use crate::runner::{Admission, LiveRun, Runtime, read_meta};
+use crate::store::{Store, UserSession};
 use crate::util::valid_uuid;
 
 const MAX_HEADER_BYTES: usize = 32 * 1024;
 const MAX_BODY_BYTES: usize = 4 * MAX_BODY_CHARS;
+const MAX_MEDIA_BYTES: usize = 5 * 1024 * 1024;
 const MAX_ACTIVE_CONNECTIONS: usize = 32;
 const REQUEST_READ_LIMIT: Duration = Duration::from_secs(30);
 const SOCKET_IDLE_READ_LIMIT: Duration = Duration::from_secs(15);
 const IDLE_STREAM_LIMIT: Duration = Duration::from_secs(15 * 60);
 const REJECTION_DRAIN_LIMIT: Duration = Duration::from_millis(10);
+static ACTIVE_MEDIA: AtomicUsize = AtomicUsize::new(0);
+
+struct MediaPermit;
+
+impl Drop for MediaPermit {
+    fn drop(&mut self) {
+        ACTIVE_MEDIA.fetch_sub(1, Ordering::Release);
+    }
+}
 
 struct ConnectionPermit(Arc<AtomicUsize>);
 
@@ -72,6 +85,7 @@ struct Parsed {
     query: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
+    oversized: bool,
 }
 
 impl Parsed {
@@ -116,19 +130,20 @@ fn read_request_with_limit(stream: &TcpStream, read_limit: Duration) -> io::Resu
         .find(|(key, _)| key == "content-length")
         .and_then(|(_, value)| value.parse::<usize>().ok())
         .unwrap_or(0);
-    if length > MAX_BODY_BYTES {
-        return Ok(Some(Parsed { method: method.into(), path: path.into(), query: query.into(), headers, body: vec![0; MAX_BODY_BYTES + 1] }));
+    let limit = if path == "/v1/media" { MAX_MEDIA_BYTES } else { MAX_BODY_BYTES };
+    if length > limit {
+        return Ok(Some(Parsed { method: method.into(), path: path.into(), query: query.into(), headers, body: Vec::new(), oversized: true }));
     }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body)?;
-    Ok(Some(Parsed { method: method.into(), path: path.into(), query: query.into(), headers, body }))
+    Ok(Some(Parsed { method: method.into(), path: path.into(), query: query.into(), headers, body, oversized: false }))
 }
 
 fn read_request(stream: &TcpStream) -> io::Result<Option<Parsed>> {
     read_request_with_limit(stream, REQUEST_READ_LIMIT)
 }
 
-const CORS: &str = "access-control-allow-origin: *\r\naccess-control-allow-headers: authorization, apikey, content-type, x-client-info, x-kael-readiness\r\naccess-control-allow-methods: GET, POST, OPTIONS\r\n";
+const CORS: &str = "access-control-allow-origin: *\r\naccess-control-allow-headers: authorization, apikey, content-type, x-client-info, x-kael-readiness, x-kael-request-id, x-kael-conversation-id, x-kael-mode\r\naccess-control-allow-methods: GET, POST, OPTIONS\r\n";
 
 fn status_text(status: u16) -> &'static str {
     match status {
@@ -253,6 +268,70 @@ fn stream_log(
     }
 }
 
+fn handle_media(runtime: &Runtime, stream: &mut TcpStream, request: &Parsed) -> io::Result<()> {
+    let Some(token) = bearer(request) else { return failure(stream, 401, "unauthenticated") };
+    let Some(request_id) = request.header("x-kael-request-id").filter(|id| valid_uuid(id)) else {
+        return failure(stream, 400, "invalid_request");
+    };
+    if request.header("x-kael-mode") != Some("client") {
+        return failure(stream, 400, "invalid_request");
+    }
+    let conversation = match request.header("x-kael-conversation-id") {
+        None | Some("") => None,
+        Some(id) if valid_uuid(id) => Some(id.to_ascii_lowercase()),
+        _ => return failure(stream, 400, "invalid_request"),
+    };
+    let user_id = match runtime.backend.verify_user(&token) {
+        Verification::User(id) => id,
+        Verification::Rejected => return failure(stream, 401, "unauthenticated"),
+        Verification::Unavailable => return failure(stream, 503, "internal"),
+    };
+    let session = UserSession { backend: &runtime.backend, token: &token };
+    match session.capabilities() {
+        Ok(capabilities) if capabilities.iter().any(|name| name == "customer") => {}
+        Ok(_) => return failure(stream, 401, "unauthenticated"),
+        Err(_) => return failure(stream, 503, "internal"),
+    }
+    if ACTIVE_MEDIA.fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| (active < 2).then_some(active + 1)).is_err() {
+        return failure(stream, 429, "rate_limited");
+    }
+    let _permit = MediaPermit;
+    let image = match normalize_image(&request.body, request.header("content-type").unwrap_or("")) {
+        Ok(image) => image,
+        Err(_) => return failure(stream, 400, "invalid_request"),
+    };
+    let digest = format!("{:x}", Sha256::digest(&image.bytes));
+    let store = Store::new(runtime.backend.clone(), &user_id, None);
+    let reservation = match store.call("kael_media_reserve", json!({
+        "p_request_id": request_id.to_ascii_lowercase(), "p_conversation_id": conversation, "p_mode": "client",
+        "p_content_hash": digest, "p_byte_size": image.bytes.len(),
+    })) {
+        Ok(value) => value,
+        Err(_) => return failure(stream, 503, "internal"),
+    };
+    match reservation["status"].as_str() {
+        Some("consent_required") => return failure(stream, 403, "consent_required"),
+        Some("quota") => return failure(stream, 429, "rate_limited"),
+        Some("reserved" | "uploaded" | "attached") => {}
+        _ => return failure(stream, 400, "invalid_request"),
+    }
+    let id = reservation["id"].as_str().unwrap_or_default();
+    let path = reservation["path"].as_str().unwrap_or_default();
+    if !valid_uuid(id) || path != format!("{user_id}/{id}.png") {
+        return failure(stream, 503, "internal");
+    }
+    if reservation["status"] != "attached" {
+        if runtime.backend.put_kael_media(&user_id, id, path, &image.bytes).is_err() {
+            return failure(stream, 503, "internal");
+        }
+        match store.call("kael_media_uploaded", json!({"p_id": id})) {
+            Ok(Value::Bool(true)) => {}
+            _ => return failure(stream, 503, "internal"),
+        }
+    }
+    respond_json(stream, 200, &json!({"id": id, "width": image.width, "height": image.height}), "")
+}
+
 fn handle_turn(runtime: &Arc<Runtime>, stream: &mut TcpStream, request: &Parsed) -> io::Result<()> {
     let Some(token) = bearer(request) else { return failure(stream, 401, "unauthenticated") };
     let Ok(raw) = String::from_utf8(request.body.clone()) else { return failure(stream, 400, "invalid_request") };
@@ -346,16 +425,17 @@ fn handle_ready(runtime: &Arc<Runtime>, stream: &mut TcpStream) -> io::Result<()
 
 fn handle(runtime: &Arc<Runtime>, mut stream: TcpStream) -> io::Result<()> {
     let Some(request) = read_request(&stream)? else { return Ok(()) };
-    if request.body.len() > MAX_BODY_BYTES {
+    if request.oversized {
         return failure(&mut stream, 413, "invalid_request");
     }
     match (request.method.as_str(), request.path.as_str()) {
         ("OPTIONS", _) => respond(&mut stream, 204, "text/plain", "", ""),
         ("GET", "/health") => respond_json(&mut stream, 200, &json!({"status": "ok"}), ""),
         ("GET", "/ready") => handle_ready(runtime, &mut stream),
+        ("POST", "/v1/media") => handle_media(runtime, &mut stream, &request),
         ("POST", "/v1/turn") => handle_turn(runtime, &mut stream, &request),
         ("GET", path) if path.starts_with("/v1/runs/") && path.ends_with("/events") => handle_events(runtime, &mut stream, &request),
-        (_, "/v1/turn" | "/ready" | "/health") => failure(&mut stream, 405, "invalid_request"),
+        (_, "/v1/media" | "/v1/turn" | "/ready" | "/health") => failure(&mut stream, 405, "invalid_request"),
         _ => failure(&mut stream, 404, "invalid_request"),
     }
 }

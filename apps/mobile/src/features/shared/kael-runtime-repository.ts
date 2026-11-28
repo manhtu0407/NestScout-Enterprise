@@ -1,4 +1,5 @@
-import { AuthSessionError, authenticatedFunctionRequest, authenticatedRequest, type FunctionFetch } from '@/lib/authenticated-rest';
+import { Platform } from 'react-native';
+import { AuthSessionError, authenticatedFunctionRequest, authenticatedImageFunctionRequest, authenticatedRequest, type FunctionFetch } from '@/lib/authenticated-rest';
 import { ConfigError } from '@/lib/config';
 
 import { createKaelSequence, kaelFailureCodes, parseKaelConversationSnapshot, parseKaelEvent, type KaelConversationSnapshot, type KaelEvent, type KaelFailureCode } from './kael-events';
@@ -6,7 +7,7 @@ import { createKaelSequence, kaelFailureCodes, parseKaelConversationSnapshot, pa
 export type KaelMode = 'client' | 'worker';
 
 export type KaelTurnAction =
-  | { type: 'message'; text: string }
+  | { type: 'message'; text: string; media_id?: string }
   | { type: 'approve' | 'reject' | 'reconcile'; approval_id: string; fingerprint: string };
 
 export type KaelTurnRequest = { requestId: string; conversationId: string | null; mode: KaelMode; action: KaelTurnAction };
@@ -16,6 +17,128 @@ export type KaelTurnOutcome =
   | { kind: 'refused'; code: KaelFailureCode; message: string; retryable: boolean }
   | { kind: 'interrupted' }
   | { kind: 'cancelled' };
+
+export type KaelImage = { uri: string; mimeType?: string; fileSize?: number };
+
+const imageUploadNotices = {
+  validation: 'Chưa gửi được ảnh. Vui lòng chọn ảnh JPEG, PNG hoặc WebP hợp lệ, tối đa 5 MB.',
+  source: 'Chưa đọc được ảnh đã chọn. Vui lòng chọn lại ảnh.',
+  authentication: 'Phiên đăng nhập đã hết hạn hoặc thay đổi. Vui lòng đăng nhập lại để gửi ảnh.',
+  consent: 'Bạn cần đồng ý chia sẻ dữ liệu với AI trước khi gửi ảnh cho Kael.',
+  access: 'Tài khoản này chưa được cấp quyền gửi ảnh cho Kael.',
+  routing: 'Điểm kết nối nhận ảnh của Kael chưa sẵn sàng. Vui lòng kiểm tra cấu hình bản xem trước.',
+  transport: 'Không kết nối được với Kael để gửi ảnh. Vui lòng thử lại.',
+  unavailable: 'Kael tạm thời không thể nhận ảnh. Vui lòng thử lại sau.',
+  limit: 'Kael đang giới hạn số ảnh có thể gửi. Vui lòng thử lại sau.',
+  timeout: 'Gửi ảnh quá thời gian chờ. Ảnh và nội dung vẫn ở bản nháp để bạn thử lại.',
+  response: 'Kael trả về phản hồi ảnh không hợp lệ. Vui lòng thử lại.',
+} as const;
+
+class KaelImageUploadError extends Error {
+  readonly reason: keyof typeof imageUploadNotices;
+
+  constructor(reason: keyof typeof imageUploadNotices) {
+    super(imageUploadNotices[reason]);
+    this.name = 'KaelImageUploadError';
+    this.reason = reason;
+  }
+}
+
+export function kaelImageUploadNotice(error: unknown): string {
+  return error instanceof KaelImageUploadError ? error.message : imageUploadNotices.unavailable;
+}
+
+async function prepareWebImage(original: Blob, signal: AbortSignal): Promise<Blob> {
+  if (Platform.OS !== 'web' || original.size < 512 * 1024 || typeof createImageBitmap !== 'function') return original;
+  const image = await createImageBitmap(original);
+  try {
+    if (signal.aborted) throw new KaelImageUploadError('timeout');
+    const scale = Math.min(1, 1120 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) return original;
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>(resolve => canvas.toBlob(blob =>
+      resolve(blob && blob.type === 'image/jpeg' && blob.size > 0 && blob.size < original.size ? blob : original), 'image/jpeg', 0.85));
+  } finally { image.close(); }
+}
+
+export async function uploadKaelImage(userId: string, image: KaelImage, requestId: string, conversationId: string | null, signal: AbortSignal): Promise<string> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal.aborted) abort();
+  signal.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, 35_000);
+  let rejectDeadline: (() => void) | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    rejectDeadline = () => reject(new KaelImageUploadError('timeout'));
+    if (controller.signal.aborted) rejectDeadline();
+    else controller.signal.addEventListener('abort', rejectDeadline, { once: true });
+  });
+  try {
+    return await Promise.race([deadline, uploadPreparedImage(userId, image, requestId, conversationId, controller.signal)]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+    if (rejectDeadline) controller.signal.removeEventListener('abort', rejectDeadline);
+  }
+}
+
+async function uploadPreparedImage(userId: string, image: KaelImage, requestId: string, conversationId: string | null, signal: AbortSignal): Promise<string> {
+  if (!image.mimeType || !['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType)
+    || (image.fileSize !== undefined && (image.fileSize <= 0 || image.fileSize > 5 * 1024 * 1024))) throw new KaelImageUploadError('validation');
+  let original: Blob;
+  const measure = (name: string, start: number, detail?: Record<string, number | string>) => {
+    if (Platform.OS === 'web') performance.measure(`kael:image:${name}`, { start, end: performance.now(), detail });
+  };
+  const sourceStarted = performance.now();
+  try {
+    const source = await fetch(image.uri, { signal });
+    if (!source.ok) throw new KaelImageUploadError('source');
+    original = await source.blob();
+  } catch {
+    throw new KaelImageUploadError('source');
+  }
+  measure('blob', sourceStarted, { bytes: original.size, mime: image.mimeType });
+  if (original.size === 0 || original.size > 5 * 1024 * 1024) throw new KaelImageUploadError('validation');
+  const source = original.type === image.mimeType ? original : new Blob([original], { type: image.mimeType });
+  let body: Blob;
+  const preparationStarted = performance.now();
+  try { body = await prepareWebImage(source, signal); } catch { throw new KaelImageUploadError(signal.aborted ? 'timeout' : 'validation'); }
+  measure('preparation', preparationStarted, { bytes: body.size, mime: body.type });
+  if (signal.aborted) throw new KaelImageUploadError('timeout');
+  let response: Response;
+  const transportStarted = performance.now();
+  try {
+    response = await authenticatedImageFunctionRequest(userId, 'kael', body, requestId, conversationId, signal);
+  } catch (error) {
+    if (error instanceof AuthSessionError) throw new KaelImageUploadError('authentication');
+    if (error instanceof ConfigError) throw new KaelImageUploadError('routing');
+    throw new KaelImageUploadError('transport');
+  } finally {
+    measure('authenticated_transport', transportStarted);
+  }
+  let result: unknown;
+  try { result = await response.json(); } catch { result = undefined; }
+  if (!response.ok) {
+    const error = typeof result === 'object' && result !== null && 'error' in result ? result.error : null;
+    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
+    if (response.status === 401) throw new KaelImageUploadError('authentication');
+    if (response.status === 504) throw new KaelImageUploadError('timeout');
+    if (response.status === 403) throw new KaelImageUploadError(code === 'consent_required' ? 'consent' : 'access');
+    if (response.status === 404 || response.status === 405 || code === 'provider_unavailable') throw new KaelImageUploadError('routing');
+    if ([400, 413, 415, 422].includes(response.status)) throw new KaelImageUploadError('validation');
+    if (response.status === 429) throw new KaelImageUploadError('limit');
+    throw new KaelImageUploadError('unavailable');
+  }
+  if (typeof result !== 'object' || result === null || !('id' in result) || typeof result.id !== 'string'
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.id)) throw new KaelImageUploadError('response');
+  return result.id;
+}
 
 function refused(code: KaelFailureCode, message: string, retryable: boolean): KaelTurnOutcome {
   return { kind: 'refused', code, message, retryable };
@@ -69,7 +192,8 @@ async function attemptKaelTurn(
 ): Promise<KaelAttempt> {
   let response: Response;
   try {
-    response = await authenticatedFunctionRequest(userId, 'kael', {
+    const functionName = 'kael';
+    response = await authenticatedFunctionRequest(userId, functionName, {
       request_id: request.requestId,
       conversation_id: request.conversationId,
       mode: request.mode,

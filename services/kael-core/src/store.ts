@@ -29,6 +29,7 @@ export function createRest(config: KaelConfig, accessToken: string, fetcher: Fet
 export const kaelServerOperations = [
   'kael_start_run', 'kael_finish_run', 'kael_save_task', 'kael_record_tool',
   'kael_request_approval', 'kael_consume_approval', 'kael_complete_approval', 'kael_reject_approval', 'kael_conclude_effect',
+  'kael_media_reserve', 'kael_media_uploaded', 'kael_edge_start_media_run', 'kael_media_for_run', 'kael_vision_authorize',
 ] as const;
 
 export type KaelServerOperation = typeof kaelServerOperations[number] | 'kael_runtime_ready' | 'kael_claim_provider_probe';
@@ -148,6 +149,7 @@ export type KaelStore = {
   capabilities(signal: AbortSignal): Promise<Set<Capability>>;
   autonomy?(mode: KaelMode, signal: AbortSignal): Promise<'ask' | 'auto'>;
   startRun(requestId: string, conversationId: string | null, mode: KaelMode, userText: string, signal: AbortSignal): Promise<RunStart>;
+  startMediaRun(requestId: string, conversationId: string | null, mode: KaelMode, userText: string, mediaId: string, signal: AbortSignal): Promise<RunStart>;
   finishRun(input: { runId: string; status: 'completed' | 'failed' | 'cancelled' | 'interrupted'; text: string; complete: boolean; provider: string | null; model: string | null; inputTokens: number; outputTokens: number; steps: number; error: string | null }): Promise<void>;
   loadContext(conversationId: string, mode: KaelMode, historyLimit: number, signal: AbortSignal): Promise<ConversationContext>;
   loadPersonalContext?(conversationId: string, mode: KaelMode, history: readonly HistoryMessage[], maxHistoryChars: number, signal: AbortSignal, onFailure: (part: string) => void): Promise<PersonalContext>;
@@ -194,6 +196,10 @@ export function createSupabaseStore(rest: Rest, server: ServerRpc, actorId: stri
     },
     startRun(requestId, conversationId, mode, userText, signal) {
       return internal<RunStart>('kael_start_run', { p_request_id: requestId, p_conversation_id: conversationId, p_mode: mode, p_user_text: userText }, signal);
+    },
+    startMediaRun(requestId, conversationId, mode, userText, mediaId, signal) {
+      return internal<RunStart>('kael_edge_start_media_run', { p_request_id: requestId, p_conversation_id: conversationId,
+        p_mode: mode, p_user_text: userText, p_media_id: mediaId }, signal);
     },
     async finishRun(input) {
       const finished = await internal<boolean>('kael_finish_run', {

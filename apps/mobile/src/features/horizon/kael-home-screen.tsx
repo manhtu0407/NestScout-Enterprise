@@ -46,6 +46,7 @@ type Props = {
   onClearComposerError: () => void;
   draftImages?: readonly ComposerImage[];
   onDraftImagesChange?: (images: readonly ComposerImage[]) => void;
+  mediaOwnerId?: string | null;
   autonomy?: ComposerAutonomy;
   resolveCitations?: CitationResolver;
   draftLocked?: boolean;
@@ -82,7 +83,7 @@ function sameQuestions(before: readonly ChatHistoryEntry[], after: readonly Chat
 const noTasks: readonly KaelTask[] = [];
 const noApprovals: readonly KaelApproval[] = [];
 
-export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, autonomy, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null }: Props) {
+export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null }: Props) {
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
   const reduceMotion = useReduceMotion();
@@ -273,7 +274,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
       <Animated.View testID="kael-conversation-viewport" style={[styles.viewport, { top: Animated.add(inset, metrics.navHeight) }]}>
       <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { cancelPendingScroll(); cancelHold(); anchor.current = dragBegan(anchor.current); }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={styles.conversationContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {messages.map(m => {
-          if (m.role === 'user') return <UserRow key={m.id} message={m}/>;
+          if (m.role === 'user') return <UserRow key={m.id} message={m} userId={mediaOwnerId}/>;
           const isLast = m.id === lastMessage?.id;
           return <ReplyRow
             key={m.id}

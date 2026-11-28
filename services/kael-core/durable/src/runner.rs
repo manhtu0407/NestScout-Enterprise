@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use crate::approval::{Resolution, failure_message, is_retryable, resolve_approval};
 use crate::backend::{Backend, Lease};
 use crate::config::Config;
-use crate::context::{build_system_prompt, build_user_input};
+use crate::context::{build_system_prompt, build_user_input, select_history};
 use crate::events::{EventLog, event_path};
 use crate::journal;
 use crate::models::{RunModels, primary_ref};
@@ -34,7 +34,7 @@ use crate::request::{Action, TurnRequest, user_text_for};
 use crate::runctx::{Execution, RunContext, lock};
 use crate::store::{Outcome, Store, UserSession};
 use crate::tools::execute_tool;
-use crate::util::{fingerprint, now_ms, vietnam_date};
+use crate::util::{fingerprint, now_ms, valid_uuid, vietnam_date};
 
 const DENIED_NOTICE: &str = "Only this operation was refused. Keep helping with everything else the user asked, without this data or action.";
 
@@ -50,6 +50,8 @@ pub struct Identity {
     pub owner: String,
     pub run_id: String,
     pub conversation_id: String,
+    pub media_id: Option<String>,
+    pub context_media: Vec<String>,
     pub mode: String,
     pub capabilities: HashSet<String>,
 }
@@ -262,6 +264,8 @@ impl Runtime {
             actor,
             run_id: identity.run_id.clone(),
             conversation_id: identity.conversation_id.clone(),
+            media_id: identity.media_id.clone(),
+            context_media: Mutex::new(identity.context_media.clone()),
             log,
             token: Mutex::new(token),
             tasks: Mutex::new(HashMap::new()),
@@ -290,14 +294,12 @@ impl Runtime {
             return Admission::Reject { status: 401, code: "unauthenticated" };
         }
         let admission_store = Store::new(self.backend.clone(), user_id, None);
-        let started = match admission_store.durable_start_run(
-            &turn.request_id,
-            turn.conversation_id.as_deref(),
-            &turn.mode,
-            &user_text_for(&turn.action),
-            &self.config.holder,
-            self.config.lease_seconds,
-        ) {
+        let started = match match &turn.action {
+            Action::ImageMessage { text, media_id } => admission_store.durable_start_media_run(
+                &turn.request_id, turn.conversation_id.as_deref(), &turn.mode, text, media_id, &self.config.holder, self.config.lease_seconds),
+            _ => admission_store.durable_start_run(
+                &turn.request_id, turn.conversation_id.as_deref(), &turn.mode, &user_text_for(&turn.action), &self.config.holder, self.config.lease_seconds),
+        } {
             Ok(started) => started,
             Err(_) => return Admission::Reject { status: 503, code: "internal" },
         };
@@ -317,6 +319,8 @@ impl Runtime {
             owner: user_id.to_owned(),
             run_id: run_id.clone(),
             conversation_id: conversation_id.clone(),
+            media_id: match &turn.action { Action::ImageMessage { media_id, .. } => Some(media_id.clone()), _ => None },
+            context_media: Vec::new(),
             mode: turn.mode.clone(),
             capabilities: capabilities.into_iter().collect(),
         };
@@ -326,10 +330,12 @@ impl Runtime {
                 Ok(log) => Arc::new(log),
                 Err(_) => return Admission::Reject { status: 503, code: "internal" },
             };
-            let kind = if matches!(turn.action, Action::Message(_)) { "message" } else { "approval" };
+            let kind = if matches!(turn.action, Action::Message(_) | Action::ImageMessage { .. }) { "message" } else { "approval" };
             let meta = json!({
                 "run_id": run_id, "owner_id": user_id, "conversation_id": conversation_id, "mode": turn.mode,
                 "capabilities": identity.capabilities.iter().collect::<Vec<_>>(), "request_id": turn.request_id, "kind": kind,
+                "media_id": identity.media_id,
+                "context_media": [],
                 "journal_conversation_id": Value::Null, "started_ms": now_ms(),
             });
             if write_meta(&self.config, &run_id, &meta).is_err() {
@@ -415,6 +421,9 @@ impl Runtime {
         let meta = read_meta(&self.config, run_id);
         let kind = meta.as_ref().and_then(|meta| meta["kind"].as_str()).unwrap_or("").to_owned();
         let mut identity = identity.clone();
+        identity.media_id = meta.as_ref().and_then(|value| value["media_id"].as_str()).filter(|id| valid_uuid(id)).map(str::to_owned);
+        identity.context_media = meta.as_ref().and_then(|value| value["context_media"].as_array())
+            .map(|items| items.iter().filter_map(Value::as_str).filter(|id| valid_uuid(id)).map(str::to_owned).collect()).unwrap_or_default();
         if identity.capabilities.is_empty() {
             identity.capabilities = meta
                 .as_ref()
@@ -485,6 +494,7 @@ impl Runtime {
                 resolve_approval(&live.ctx, &Resolution { approval_id: &approval_id, fingerprint: &fingerprint, decision: &decision })
             }
             Some(Action::Message(text)) => self.run_message(live, Some(&text)),
+            Some(Action::ImageMessage { text, .. }) => self.run_message(live, Some(&text)),
             None => self.run_message(live, None),
         };
         let persisted_status = if live.cancel.is_cancelled() && !live.ctx.lease_lost.load(Ordering::SeqCst) { "interrupted" } else { "" };
@@ -504,10 +514,30 @@ impl Runtime {
                 None => return Outcome::failed("internal"),
             };
             let session = UserSession { backend: &self.backend, token: &token };
-            let (history, tasks) = match session.load_context(&ctx.conversation_id, &ctx.actor.mode, self.config.limits.history_messages) {
+            let (mut history, tasks) = match session.load_context(&ctx.conversation_id, &ctx.actor.mode, self.config.limits.history_messages) {
                 Ok(loaded) => loaded,
                 Err(_) => return Outcome::failed("internal"),
             };
+            let selected = select_history(&history, self.config.limits.history_chars);
+            let message_ids: Vec<String> = selected.iter().filter_map(|row| row["id"].as_str()).filter(|id| valid_uuid(id)).map(str::to_owned).collect();
+            if message_ids.len() != selected.len() { return Outcome::failed("internal"); }
+            let attachments = match ctx.store.call("kael_media_for_history", json!({"p_run_id": ctx.run_id, "p_message_ids": message_ids})) {
+                Ok(Value::Array(rows)) if rows.len() <= 4 => rows,
+                _ => return Outcome::failed("invalid_request"),
+            };
+            let mut media_ids = Vec::new();
+            for attachment in attachments {
+                let (Some(id), Some(message_id)) = (attachment["id"].as_str(), attachment["message_id"].as_str()) else { return Outcome::failed("internal") };
+                if !valid_uuid(id) || !message_ids.iter().any(|selected_id| selected_id == message_id) || media_ids.iter().any(|existing| existing == id) { return Outcome::failed("internal"); }
+                let Some(message) = history.iter_mut().find(|row| row["id"].as_str() == Some(message_id)) else { return Outcome::failed("internal") };
+                message["attachment_id"] = json!(id);
+                media_ids.push(id.to_owned());
+            }
+            if ctx.media_id.as_ref().is_some_and(|id| !media_ids.contains(id)) { return Outcome::failed("internal"); }
+            *lock(&ctx.context_media) = media_ids.clone();
+            let Some(mut meta) = read_meta(&self.config, &ctx.run_id) else { return Outcome::failed("internal") };
+            meta["context_media"] = json!(media_ids);
+            if write_meta(&self.config, &ctx.run_id, &meta).is_err() { return Outcome::failed("internal"); }
             let mut degraded = Vec::new();
             let personal = session.load_personal(&ctx.conversation_id, &ctx.actor.mode, &history, self.config.limits.history_chars, &mut degraded);
             for part in degraded {
@@ -515,7 +545,7 @@ impl Runtime {
             }
             ctx.adopt_tasks(&tasks);
             let latest = history.last().and_then(|row| row["content"].as_str()).unwrap_or("").to_owned();
-            let system = build_system_prompt(&ctx.actor, &ctx.offered, &tasks, &ctx.conversation_id, &vietnam_date(now_ms()), &personal, &latest);
+            let system = build_system_prompt(&ctx.actor, &ctx.offered, &tasks, &ctx.conversation_id, &vietnam_date(now_ms()), &personal, &latest, !lock(&ctx.context_media).is_empty());
             let Some(input) = build_user_input(&history, self.config.limits.history_chars, &personal) else {
                 return Outcome::failed("invalid_request");
             };

@@ -50,6 +50,21 @@ enabled = true
 [functions.send-sms-hook]
 verify_jwt = false
 
+[functions.kael]
+import_map = "../scripts/kael-edge-imports.json"
+static_files = ["./functions/kael/edge_vision.wasm"]
+
+[functions.kael-vision-canary]
+entrypoint = "./functions/kael/index.ts"
+import_map = "../scripts/kael-edge-imports.json"
+verify_jwt = true
+static_files = ["./functions/kael/edge_vision.wasm"]
+
+[functions.kael-media-cleanup]
+entrypoint = "./functions/kael/index.ts"
+import_map = "../scripts/kael-edge-imports.json"
+verify_jwt = true
+
 [functions.kael.env]
 KAEL_DEVELOPER_PILOT = "env(NESTSCOUT_LOCAL_KAEL_DEVELOPER_PILOT)"
 KAEL_DEVELOPER_PILOT_ID = "env(NESTSCOUT_LOCAL_KAEL_DEVELOPER_PILOT_ID)"

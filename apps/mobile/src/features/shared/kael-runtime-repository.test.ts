@@ -1,4 +1,4 @@
-import { loadKaelConversation, streamKaelTurn, type KaelTurnRequest } from './kael-runtime-repository';
+import { kaelImageUploadNotice, loadKaelConversation, streamKaelTurn, uploadKaelImage, type KaelTurnRequest } from './kael-runtime-repository';
 import type { KaelEvent } from './kael-events';
 import { ConfigError } from '@/lib/config';
 
@@ -49,6 +49,75 @@ test('posts the turn to the Kael function with the session token and streams ord
   expect(init.headers.Authorization).toBe('Bearer token-a');
   expect(JSON.parse(init.body)).toEqual({ request_id: request.requestId, conversation_id: null, mode: 'client', action: { type: 'message', text: 'Xin chào' } });
   expect(cancel).toHaveBeenCalled();
+});
+
+test('uploads image bytes before returning the bound media id', async () => {
+  const blob = new Blob(['real image bytes'], { type: 'image/png' });
+  const fetcher = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce({ ok: true, blob: async () => blob } as Response)
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: runId }) } as Response);
+  try {
+    await expect(uploadKaelImage('customer-a', { uri: 'file:///fixture.png', mimeType: 'image/png' }, request.requestId, conversation, new AbortController().signal)).resolves.toBe(runId);
+    expect(fetcher.mock.calls[1]![1]).toMatchObject({ body: blob, headers: expect.objectContaining({ 'x-kael-request-id': request.requestId, 'x-kael-conversation-id': conversation, 'x-kael-operation': 'media-upload' }) });
+  } finally { fetcher.mockRestore(); }
+});
+
+test('the preview routes image uploads, image turns and text through the official endpoint', async () => {
+  const blob = new Blob(['image bytes'], { type: 'image/png' });
+  const upload = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce({ ok: true, blob: async () => blob } as Response)
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: runId }) } as Response);
+  try {
+    await uploadKaelImage('customer-a', { uri: 'file:///fixture.png', mimeType: 'image/png' }, request.requestId, null, new AbortController().signal);
+    expect(upload.mock.calls[1]![0]).toBe('http://127.0.0.1:54321/functions/v1/kael');
+  } finally { upload.mockRestore(); }
+  const events = line(1, { type: 'run_started', conversation_id: conversation, request_id: request.requestId, replayed: false })
+    + line(2, { type: 'run_completed', text: 'Đã nhận.' });
+  const image = streamed([events]);
+  const imageRequest: KaelTurnRequest = { ...request, action: { type: 'message', text: 'Xem ảnh', media_id: runId } };
+  await streamKaelTurn('customer-a', imageRequest, () => undefined, new AbortController().signal, image.fetcher);
+  expect((image.fetcher.mock.calls[0] as unknown as [string])[0]).toBe('http://127.0.0.1:54321/functions/v1/kael');
+  const text = streamed([events]);
+  await streamKaelTurn('customer-a', request, () => undefined, new AbortController().signal, text.fetcher);
+  expect((text.fetcher.mock.calls[0] as unknown as [string])[0]).toBe('http://127.0.0.1:54321/functions/v1/kael');
+});
+
+test('the official endpoint refuses image admission for an unauthorized account', async () => {
+  const fetcher = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce({ ok: true, blob: async () => new Blob(['image bytes'], { type: 'image/png' }) } as Response)
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'invalid_request' } }), { status: 403 }));
+  try {
+    await expect(uploadKaelImage('customer-a', { uri: 'file:///fixture.png', mimeType: 'image/png' },
+      request.requestId, null, new AbortController().signal)).rejects.toMatchObject({ reason: 'access' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally { fetcher.mockRestore(); }
+});
+
+test('rejects unsupported image types before reading or uploading', async () => {
+  const fetcher = jest.spyOn(global, 'fetch');
+  try {
+    await expect(uploadKaelImage('customer-a', { uri: 'file:///fixture.gif', mimeType: 'image/gif' }, request.requestId, null, new AbortController().signal)).rejects.toMatchObject({ reason: 'validation' });
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally { fetcher.mockRestore(); }
+});
+
+test.each([
+  [404, { code: 'NOT_FOUND' }, 'routing'],
+  [503, { error: { code: 'provider_unavailable' } }, 'routing'],
+  [403, { error: { code: 'consent_required' } }, 'consent'],
+  [413, {}, 'validation'],
+  [503, { error: { code: 'internal', message: 'private upstream details' } }, 'unavailable'],
+])('sanitizes an image upload error with HTTP %s', async (status, payload, reason) => {
+  const blob = new Blob(['image bytes'], { type: 'image/png' });
+  const fetcher = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce({ ok: true, blob: async () => blob } as Response)
+    .mockResolvedValueOnce({ ok: false, status, json: async () => payload } as Response);
+  try {
+    const error = await uploadKaelImage('customer-a', { uri: 'file:///fixture.png', mimeType: 'image/png' },
+      request.requestId, null, new AbortController().signal).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ reason });
+    expect(kaelImageUploadNotice(error)).not.toContain('private upstream details');
+  } finally { fetcher.mockRestore(); }
 });
 
 const snapshotBody = {

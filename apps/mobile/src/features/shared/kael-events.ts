@@ -138,7 +138,7 @@ export function createKaelSequence(): (event: Pick<KaelEvent, 'run_id' | 'seq'>)
   };
 }
 
-export type KaelStoredMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete: boolean; sentAt?: number };
+export type KaelStoredMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete: boolean; sentAt?: number; mediaId?: string };
 
 export type KaelConversationSnapshot = {
   conversationId: string | null;
@@ -150,10 +150,11 @@ export type KaelConversationSnapshot = {
 
 function parseStoredMessage(value: unknown): KaelStoredMessage | null {
   if (!isObject(value)) return null;
-  const { id, role, content, status, created_at: createdAt } = value;
+  const { id, role, content, status, created_at: createdAt, media_id: mediaId } = value;
   if (!isId(id) || (role !== 'user' && role !== 'assistant') || !isText(content) || (status !== 'complete' && status !== 'incomplete')) return null;
+  if (mediaId !== undefined && (!isId(mediaId) || role !== 'user')) return null;
   const sentAt = typeof createdAt === 'string' ? Date.parse(createdAt) : Number.NaN;
-  return { id, role, text: content, incomplete: status === 'incomplete', ...(Number.isFinite(sentAt) ? { sentAt } : {}) };
+  return { id, role, text: content, incomplete: status === 'incomplete', ...(Number.isFinite(sentAt) ? { sentAt } : {}), ...(typeof mediaId === 'string' ? { mediaId } : {}) };
 }
 
 function parseAll<T>(value: unknown, limit: number, parse: (item: unknown) => T | null): T[] | null {

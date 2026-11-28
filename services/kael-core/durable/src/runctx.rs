@@ -47,6 +47,8 @@ pub struct RunContext {
     pub actor: Actor,
     pub run_id: String,
     pub conversation_id: String,
+    pub media_id: Option<String>,
+    pub context_media: Mutex<Vec<String>>,
     pub log: Arc<EventLog>,
     pub token: Mutex<Option<String>>,
     pub tasks: Mutex<HashMap<String, Value>>,

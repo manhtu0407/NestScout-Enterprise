@@ -101,6 +101,14 @@ impl Store {
         )
     }
 
+    pub fn durable_start_media_run(&self, request_id: &str, conversation_id: Option<&str>, mode: &str,
+        user_text: &str, media_id: &str, holder: &str, lease_seconds: u32) -> Result<Value, StoreError> {
+        self.call("kael_durable_start_media_run", json!({
+            "p_request_id": request_id, "p_conversation_id": conversation_id, "p_mode": mode,
+            "p_user_text": user_text, "p_media_id": media_id, "p_holder": holder, "p_lease_seconds": lease_seconds,
+        }))
+    }
+
     pub fn heartbeat(&self, run_id: &str, lease: &Lease, lease_seconds: u32) -> Result<bool, StoreError> {
         let value = self.call(
             "kael_durable_heartbeat",
@@ -165,7 +173,7 @@ impl UserSession<'_> {
 
     pub fn load_context(&self, conversation_id: &str, mode: &str, limit: usize) -> Result<(Vec<Value>, Vec<Value>), StoreError> {
         let rows = self.get(&format!(
-            "kael_messages?select=seq,role,content,status&conversation_id=eq.{conversation_id}&order=seq.desc&limit={limit}"
+            "kael_messages?select=id,seq,role,content,status&conversation_id=eq.{conversation_id}&order=seq.desc&limit={limit}"
         ))?;
         let mut history = rows.as_array().cloned().unwrap_or_default();
         history.reverse();

@@ -37,6 +37,15 @@ test('opens a conversation by identifier and refuses a snapshot for a different 
   await expect(openKaelConversation('user-a', 'client', first, signal, reply(snapshot(second)))).rejects.toMatchObject({ failure: 'failed' });
 });
 
+test('reopens a user image reference and rejects malformed or assistant attachments', async () => {
+  const message = { id: '44444444-4444-4444-8444-444444444444', role: 'user', content: '', status: 'complete', media_id: second };
+  const snapshot = (item: unknown) => ({ conversation_id: first, busy: false, messages: [item], tasks: [], approvals: [] });
+  const opened = await openKaelConversation('user-a', 'client', first, signal, reply(snapshot(message)));
+  expect(opened.messages[0]?.mediaId).toBe(second);
+  await expect(openKaelConversation('user-a', 'client', first, signal, reply(snapshot({ ...message, media_id: 'invalid' })))).rejects.toMatchObject({ failure: 'failed' });
+  await expect(openKaelConversation('user-a', 'client', first, signal, reply(snapshot({ ...message, role: 'assistant' })))).rejects.toMatchObject({ failure: 'failed' });
+});
+
 test('a stored message carries its send time and tolerates a snapshot without one', async () => {
   const message = (extra: Record<string, unknown>) => ({ id: '44444444-4444-4444-8444-444444444444', role: 'user', content: 'Xin chào', status: 'complete', ...extra });
   const snapshot = (messages: unknown[]) => ({ conversation_id: first, busy: false, messages, tasks: [], approvals: [] });
