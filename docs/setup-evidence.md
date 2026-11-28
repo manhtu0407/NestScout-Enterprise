@@ -8,6 +8,19 @@ security and operations documents, not to an earlier snapshot in this file.
 Latest Supabase results: [GitHub protection and Linux CI, 2026-10-25](#github-protection-and-linux-ci-2026-10-25).
 Earlier dated test counts and agent limitations below are historical observations.
 
+## Archived architecture evidence — 2026-11-06
+
+The architecture snapshot for `e5a35c8` recorded in the former root policy
+covered Expo Customer/Worker, phone OTP, workflow, and the TypeScript Kael Edge
+runtime. Its evidence included local Auth, REST, database and workflow contracts,
+limited hosted provider checks and JWT denials in PR #102, and applied runtime,
+knowledge, pricing-protection and memory migrations. The snapshot reported
+closed pilot spend windows, no authenticated hosted Preview of memory,
+no general-purpose fact memory or retention jobs, and pending live model
+evaluation and review of human anchors. The then-current EAS profile was
+configuration evidence. Native signing, TestFlight delivery, device operation
+and real SMS delivery remained unverified in that snapshot.
+
 ## Supersession note — 2026-10-24
 
 This file preserves historical observations, not current agent instructions or
