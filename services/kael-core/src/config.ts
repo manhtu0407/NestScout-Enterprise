@@ -139,6 +139,13 @@ function list(env: Environment, name: string): string[] {
   return (value(env, name) ?? '').split(',').map(item => item.trim()).filter(Boolean);
 }
 
+export function readPerplexityConfig(env: Environment): PerplexityConfig | null {
+  const apiKey = value(env, 'PERPLEXITY_API_KEY');
+  return apiKey && value(env, 'KAEL_WEB_SEARCH') === 'enabled' && /^[\x21-\x7e]+$/.test(apiKey)
+    ? { apiKey, maxResults: 5, timeoutMs: 15_000 }
+    : null;
+}
+
 export function readKaelConfig(env: Environment): KaelConfig | null {
   const supabaseUrl = value(env, 'SUPABASE_URL');
   const managedSupabase = value(env, 'SUPABASE_PUBLISHABLE_KEY') !== undefined || value(env, 'SUPABASE_SECRET_KEY') !== undefined;
@@ -186,10 +193,7 @@ export function readKaelConfig(env: Environment): KaelConfig | null {
     ...(order.includes('anthropic') && anthropic ? ['anthropic' as const] : []),
   ];
 
-  const perplexityKey = value(env, 'PERPLEXITY_API_KEY');
-  const perplexity = perplexityKey && value(env, 'KAEL_WEB_SEARCH') === 'enabled'
-    ? { apiKey: perplexityKey, maxResults: 5, timeoutMs: 15_000 }
-    : null;
+  const perplexity = readPerplexityConfig(env);
 
   const enabledEffects = new Set(list(env, 'KAEL_ENABLED_EFFECTS')
     .filter((id): id is ConsequentialEffect => (consequentialEffects as readonly string[]).includes(id)));

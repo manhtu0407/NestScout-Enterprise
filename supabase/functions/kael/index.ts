@@ -1,4 +1,4 @@
-import { readKaelConfig, readKaelEdgeEnvironment } from '../../../services/kael-core/src/config.ts';
+import { readKaelConfig, readKaelEdgeEnvironment, readPerplexityConfig } from '../../../services/kael-core/src/config.ts';
 import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
 import type { Sql } from 'postgres';
 import { searchWeb } from '../../../services/kael-core/src/perplexity.ts';
@@ -140,9 +140,10 @@ async function runMediaCleanup({ supabaseUrl, supabaseServiceKey }: NonNullable<
 
 async function durableResearch(request: Request): Promise<Response> {
   const config = standardConfig;
+  const provider = readPerplexityConfig(env);
   const serviceRole = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   const fail = (status: number, reason: string) => Response.json({ reason }, { status });
-  if (!config?.perplexity || !config.canaryTextPilot || config.supabaseUrl !== 'https://enrnsldktcgccgsqewqv.supabase.co') {
+  if (!provider || !config?.canaryTextPilot || config.supabaseUrl !== 'https://enrnsldktcgccgsqewqv.supabase.co') {
     return fail(404, 'not_configured');
   }
   if (request.method !== 'POST' || !serviceRole || request.headers.get('authorization') !== 'Bearer ' + serviceRole) {
@@ -173,7 +174,7 @@ async function durableResearch(request: Request): Promise<Response> {
     }
   };
   if (!await rpc('reserve')) return fail(403, 'budget_or_lease');
-  const result = await searchWeb(config.perplexity, body.query, request.signal, fetch, true);
+  const result = await searchWeb(provider, body.query, request.signal, fetch, true);
   const outcome = result.status === 'ok' ? (result.requestId ? 'ok' : 'invalid_response') : result.reason;
   const id = result.status === 'ok' ? result.requestId : undefined;
   if (!await rpc('complete', outcome, id)) return fail(503, 'accounting');
