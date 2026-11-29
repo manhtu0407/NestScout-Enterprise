@@ -4,8 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { hasVerifiedProductionPricing, Icon, isFixtureBasis, type IconName } from '@/features/shared';
-import { decideQuoteScope, readQuoteScopeProposals, type QuoteScopeProposal } from '@/features/shared/worker-repository';
+import { decideQuoteScope, hasVerifiedProductionPricing, Icon, isFixtureBasis, readQuoteScopeProposals, type IconName, type QuoteScopeProposal } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
