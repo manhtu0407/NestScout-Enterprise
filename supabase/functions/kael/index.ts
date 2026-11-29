@@ -1,5 +1,5 @@
 import { readKaelConfig, readKaelEdgeEnvironment } from '../../../services/kael-core/src/config.ts';
-import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
+import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
 import type { Sql } from 'postgres';
 import { createServerRpc } from '../../../services/kael-core/src/store.ts';
 
@@ -31,6 +31,7 @@ const officialVision = {
   normalize: createEdgeVisionNormalizer(loadWasm),
   inference: {
     checkedAt: 0,
+    domain: createEdgeVisionDomain(loadWasm),
     build: createEdgeVisionRequestBuilder(loadWasm),
     authorize: async (actor: string, run: string, media: string, payloadHash?: string): Promise<number | null> => {
       if (!standardConfig) return null;

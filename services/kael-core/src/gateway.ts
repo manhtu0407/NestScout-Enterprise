@@ -15,10 +15,12 @@ import type { KaelStore, Rest, RunStart } from './store.ts';
 import type { Capability, KaelMode } from './tools.ts';
 
 type VisionRequestBuilder = (image: Uint8Array, body: string, imageMessage: number, now: number, checkedAt: number) => Promise<{ body: string; reservation: bigint } | null>;
+type VisionDomain = { instruction: string; audit: string; redirect: string; allowsReply(verdict: string): boolean };
 type MediaStage = (phase: string, details?: Record<string, string | number | null>) => void;
 
 type EdgeVision = { userId?: string; normalize: (bytes: Uint8Array, mime: string, stage?: MediaStage) => Promise<{ bytes: Uint8Array<ArrayBuffer>; width: number; height: number } | null>;
   inference?: { sessionId?: string; signingKey?: Uint8Array<ArrayBuffer>; checkedAt: number; build: VisionRequestBuilder;
+    domain?: () => Promise<VisionDomain>;
     authorize?: (actor: string, run: string, media: string, payloadHash?: string) => Promise<number | null> } };
 
 export type GatewayDependencies = {
@@ -204,9 +206,43 @@ export function createEdgeVisionRequestBuilder(load: () => Promise<Uint8Array<Ar
   };
 }
 
+export function createEdgeVisionDomain(load: () => Promise<Uint8Array<ArrayBuffer>>): () => Promise<VisionDomain> {
+  let compiled: Promise<WebAssembly.Module> | undefined;
+  return async () => {
+    compiled ??= load().then(source => WebAssembly.compile(source));
+    const instance = await WebAssembly.instantiate(await compiled);
+    const wasm = instance.exports as unknown as {
+      memory: WebAssembly.Memory;
+      kael_domain_text(kind: number): number;
+      kael_domain_text_size(kind: number): number;
+      kael_request_input(size: number): number;
+      kael_domain_allows_reply(): number;
+      kael_image_clear(): void;
+    };
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const read = (kind: number) => decoder.decode(new Uint8Array(wasm.memory.buffer, wasm.kael_domain_text(kind), wasm.kael_domain_text_size(kind)));
+    return {
+      instruction: read(1), audit: read(2), redirect: read(3),
+      allowsReply(verdict) {
+        const data = new TextEncoder().encode(verdict);
+        if (!data.length || data.length > 32) return false;
+        const input = wasm.kael_request_input(data.length);
+        if (!input) return false;
+        try {
+          new Uint8Array(wasm.memory.buffer, input, data.length).set(data);
+          return wasm.kael_domain_allows_reply() === 1;
+        } finally { wasm.kael_image_clear(); }
+      },
+    };
+  };
+}
+
 async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: string, userId: string, runId: string, mediaId: string,
-  text: string, settings: NonNullable<EdgeVision['inference']>, signal: AbortSignal, now: () => Date): Promise<ModelProvider & { dispose(): void }> {
+  text: string, settings: NonNullable<EdgeVision['inference']>, signal: AbortSignal, now: () => Date, scopeRequired: boolean, log: (event: Record<string, string | number | null>) => void): Promise<ModelProvider & { dispose(): void }> {
   if (!config.anthropic || config.anthropic.model !== 'claude-haiku-5-5') throw new ProviderError('anthropic', 'unavailable', 'Vision provider is unavailable.');
+  const domain = scopeRequired ? await settings.domain?.() : undefined;
+  const judge = domain && config.deepseek ? createDeepSeekProvider({ ...config.deepseek, thinking: false }, fetcher) : undefined;
+  if (scopeRequired && (!domain || !judge)) throw new ProviderError('anthropic', 'unavailable', 'Vision scope protection is unavailable.');
   const checkedAt = settings.authorize ? await settings.authorize(userId, runId, mediaId) : settings.checkedAt;
   if (!checkedAt) throw new ProviderError('anthropic', 'budget', 'Vision allowance is unavailable.');
   const setup = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
@@ -268,8 +304,32 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
     return fetcher(url, { ...init, body: built.body, redirect: 'error' });
   };
   const provider = createAnthropicProvider({ ...config.anthropic, model: 'claude-haiku-5-5', effort: 'low', serverFallback: false }, bounded);
-  return { ...provider, complete: (request, onText) => provider.complete({ ...request, maxOutputTokens: Math.min(request.maxOutputTokens, 2048) }, onText),
-    dispose: () => image.fill(0) };
+  return {
+    ...provider,
+    async complete(request, onText) {
+      const limited = { ...request, maxOutputTokens: Math.min(request.maxOutputTokens, 2048) };
+      if (!domain || !judge) return provider.complete(limited, onText);
+      const turn = await provider.complete({ ...limited, system: domain.instruction, tools: [], transcript: [{ role: 'user', text }] }, () => undefined);
+      let accepted = domain.redirect;
+      if (turn.stopReason === 'end_turn' && !turn.toolCalls.length && turn.text.trim()) {
+        try {
+          const verdict = await judge.complete({
+            system: domain.audit, transcript: [{ role: 'user', text: JSON.stringify({ request: text, reply: turn.text }) }], tools: [],
+            maxOutputTokens: 24, signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
+          }, () => undefined);
+          const allowed = verdict.stopReason === 'end_turn' && !verdict.toolCalls.length && domain.allowsReply(verdict.text);
+          if (allowed) accepted = turn.text;
+          log({ event: 'kael_vision_scope', run_id: runId, model: verdict.model, verdict: allowed ? 'allowed' : 'denied',
+            input_tokens: verdict.usage.inputTokens, output_tokens: verdict.usage.outputTokens });
+        } catch {
+          log({ event: 'kael_vision_scope', run_id: runId, model: judge.model, verdict: 'unavailable' });
+        }
+      }
+      onText(accepted);
+      return { ...turn, text: accepted, toolCalls: [], stopReason: 'end_turn', providerState: null };
+    },
+    dispose: () => image.fill(0),
+  };
 }
 
 async function readMediaBody(request: Request | Response, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
@@ -393,15 +453,16 @@ export function durableServiceUrl(raw: string | undefined): string | null {
   return /^https:\/\/[^/\s]+$/.test(value) || /^http:\/\/(?:localhost|127\.0\.0\.1|host\.docker\.internal)(?::\d{1,5})?$/.test(value) ? value : null;
 }
 
-async function proxyDurableTurn(url: string, request: Request, token: string, raw: string, fetcher: Fetcher, log: (event: Record<string, string | number | null>) => void): Promise<Response | null> {
+async function proxyDurableTurn(url: string, request: Request, token: string, raw: string, scopeRequired: boolean, fetcher: Fetcher, log: (event: Record<string, string | number | null>) => void): Promise<Response | null> {
   const controller = new AbortController();
   const connectTimer = setTimeout(() => controller.abort(), durableConnectLimitMs);
   const disconnect = () => controller.abort();
   request.signal.addEventListener('abort', disconnect, { once: true });
   let upstream: Response;
   try {
-    upstream = await fetcher(`${url}/v1/turn`, {
+    upstream = await fetcher(`${url}/v1/${scopeRequired ? 'sovereign-turn' : 'turn'}`, {
       method: 'POST',
+      redirect: 'error',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: raw,
       signal: controller.signal,
@@ -457,6 +518,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
   const log = dependencies.log ?? (event => console.log(JSON.stringify(event)));
   const config = readKaelConfig(dependencies.env);
   const durableUrl = durableServiceUrl(dependencies.env.KAEL_DURABLE_URL);
+  const scopeRequired = dependencies.env.KAEL_SOVEREIGNTY?.trim() === 'enabled';
   const generation = dependencies.env.KAEL_PILOT_GENERATION;
   const pilotGeneration = generation && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(generation)
     ? generation : undefined;
@@ -629,10 +691,11 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const edgeImage = imageTurn && dependencies.edgeVision?.inference !== undefined;
     if (imageTurn && !edgeImage && (!durableUrl || config.developerPilotId || dependencies.edgeVision)) return failure(503, 'provider_unavailable');
     if (durableUrl && !config.developerPilotId && !edgeImage) {
-      const proxied = await proxyDurableTurn(durableUrl, request, token, raw, fetcher, log);
+      const proxied = await proxyDurableTurn(durableUrl, request, token, raw, scopeRequired, fetcher, log);
       if (proxied) return proxied;
       if (imageTurn) return failure(503, 'provider_unavailable');
     }
+    if (scopeRequired && !edgeImage) return failure(503, 'provider_unavailable');
     const verdict = await verifyUser(config, token, fetcher);
     if (verdict.kind === 'unavailable') {
       log({ event: 'kael_auth_unavailable', deployment, request_id: turn.request_id, reason: verdict.reason });
@@ -681,7 +744,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     }
     const actor: Actor = { userId, capabilities, mode: turn.mode, autonomy };
     const runConfig: KaelConfig = edgeImage ? { ...config, enabledEffects: new Set(), perplexity: null,
-      limits: { ...config.limits, maxModelCalls: Math.min(config.limits.maxModelCalls, 3), maxOutputTokens: Math.min(config.limits.maxOutputTokens, 2048) } } : config;
+      limits: { ...config.limits, maxModelCalls: Math.min(config.limits.maxModelCalls, scopeRequired ? 1 : 3), maxOutputTokens: Math.min(config.limits.maxOutputTokens, 2048) } } : config;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, request.signal, ...(edgeImage ? [AbortSignal.timeout(120_000)] : [])]);
     let seq = 0;
@@ -703,7 +766,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         streamController = controllerRef;
         emit({ type: 'run_started', conversation_id: conversationId, request_id: turn.request_id, replayed: replay !== null });
         if (replay) {
-          if (replay.run_status === 'completed' && replay.assistant_text !== null) emit({ type: 'run_completed', text: replay.assistant_text });
+          if (replay.run_status === 'completed' && replay.assistant_text !== null && !(scopeRequired && edgeImage)) emit({ type: 'run_completed', text: replay.assistant_text });
           else if (replay.run_status === 'running') emit({ type: 'run_failed', code: 'busy', message: failureMessage('busy'), retryable: true });
           else emit({ type: 'run_failed', code: 'incomplete_output', message: failureMessage('incomplete_output'), retryable: false });
           return;
@@ -722,13 +785,14 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
       try {
         if (edgeImage && turn.action.type === 'message' && turn.action.media_id && dependencies.edgeVision?.inference) {
           imageProvider = await visionProvider(config as KaelConfig, fetcher, accessToken, userId, runId, turn.action.media_id, turn.action.text,
-            dependencies.edgeVision.inference, signal, now);
+            dependencies.edgeVision.inference, signal, now, scopeRequired, log);
         }
         if (edgeImage && !imageProvider) throw new Error('Vision provider is unavailable.');
         result = turn.action.type === 'message'
           ? await runAgentTurn({
             actor, config: runConfig, store, rest,
             imageEvidence: edgeImage,
+            scopeProtectedImage: edgeImage && scopeRequired,
             providers: imageProvider ? [imageProvider] : config?.developerPilotId
               ? developerPilotProviders(config, actor.userId, runId, turn.action.text, fetcher,
                 (kind, httpStatus) => log({ event: 'kael_pilot_provider_failure', run_id: runId, kind, http_status: httpStatus ?? null }), pilotGeneration)

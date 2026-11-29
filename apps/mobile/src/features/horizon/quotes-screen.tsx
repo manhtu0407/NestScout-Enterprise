@@ -110,7 +110,8 @@ type CardProps = {
 function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCancelReview, onDecide, onAskKael }: CardProps) {
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
-  const canAccept = canDecide && hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified);
+  const verified = hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified);
+  const canAccept = canDecide && verified;
   const amount = formatMoney(quote.amountMinor, quote.currency);
   return (
     <View style={styles.card}>
@@ -120,12 +121,13 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
           <Text style={styles.versionText}>Phiên bản {quote.version}</Text>
         </View>
       </View>
-      <Text style={styles.notice}>{recognised ? 'Báo giá thử nghiệm — không phải giá hay cam kết thật.' : 'Báo giá chưa có xác minh nguồn giá production.'}</Text>
-      <View>
+      {!verified ? <Text style={styles.notice}>{recognised ? 'Báo giá thử nghiệm.' : 'Chưa xác minh nguồn giá của báo giá này.'}</Text> : null}
+      {verified ? <View>
         <Text style={styles.label}>Giá báo</Text>
         <Text accessibilityLabel={`Giá báo ${amount}`} style={styles.amount}>{amount}</Text>
-        {earlier ? <Text style={styles.earlier}>Thay phiên bản {earlier.version} ({formatMoney(earlier.amountMinor, earlier.currency)})</Text> : null}
-      </View>
+        {earlier && hasVerifiedProductionPricing(earlier.basis, earlier.productionPriceVerified)
+          ? <Text style={styles.earlier}>Thay phiên bản {earlier.version} ({formatMoney(earlier.amountMinor, earlier.currency)})</Text> : null}
+      </View> : null}
       <View>
         <Text style={styles.label}>Báo giá này gồm</Text>
         <Text style={styles.scope}>{quote.scope}</Text>
@@ -163,12 +165,13 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
       ) : null}
       {status === 'pending' && !quote.expired && confirming ? (
         <View style={styles.consent}>
-          <Text style={styles.consentTitle}>Trước khi chấp nhận</Text>
+          <Text style={styles.consentTitle}>{verified ? "Trước khi chấp nhận" : "Trạng thái báo giá"}</Text>
+          {verified ? <>
           <Text style={styles.consentLine}>• Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
           <Text style={styles.consentLine}>• Chấp nhận chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.</Text>
           <Text style={styles.consentLine}>• Chưa có thợ được giao. Việc ghép thợ phụ thuộc vào trạng thái điều phối của yêu cầu.</Text>
-          <Text style={styles.changeNote}>{acceptanceUnavailableMessage(quote.basis)}</Text>
           <SlideToConfirm label="Trượt để chấp nhận" accessibilityLabel={`Xác nhận chấp nhận báo giá ${amount}`} disabled={busy || !canAccept} onConfirm={() => onDecide(quote.id, 'accepted')} />
+          </> : <Text style={styles.changeNote}>{acceptanceUnavailableMessage(quote.basis)}</Text>}
           <PressScale accessibilityRole="button" accessibilityLabel="Quay lại, chưa chấp nhận" accessibilityState={{ disabled: busy }} disabled={busy} onPress={onCancelReview} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>Quay lại</Text>
           </PressScale>

@@ -81,3 +81,25 @@ Do not duplicate broad database, role-journey or provider campaigns locally.
 No AI provider, Kael Vision, Phone OTP, SMS, Claude runtime, independent credential
 isolation or release-evidence framework is an acceptance requirement for PR #201.
 Existing product functionality and repository checks remain intact.
+
+## Kael sovereignty candidate
+
+Use the same reviewed source for the existing Durable runtime, official Edge
+function and Edge Vision WASM. Set `KAEL_SOVEREIGNTY=enabled` in both backends
+only after confirming the selected Canary configuration and existing provider
+limits. With the switch enabled, the Edge text route requires the Durable
+sovereignty entry point and treats the legacy fallback as unavailable. Official
+Vision retains its existing per-payload reservation and private media path.
+The scoped image turn buffers the Vision reply before a single bounded text-model
+review. Budget that review alongside the existing Vision call.
+
+Perplexity remains behind `KAEL_WEB_SEARCH=enabled` and its server key.
+The scoped Rust estimator issues at most one public search per run, from a
+fixed service-and-locality query. It returns a preliminary labor range only
+when dated comparable sources from independent publishers agree on scope and
+unit. These controls do not authorize spending or activate financial effects.
+
+Check the actual gateway and Rust routes before accepting the candidate.
+Exercise both signed-in roles in Canary. Verify persisted provider evidence,
+source attribution, application behavior and guard rejections against the
+same deployed source. Preserve the current pricing and booking authorities.

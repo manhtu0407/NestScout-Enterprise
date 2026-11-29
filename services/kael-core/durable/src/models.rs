@@ -7,7 +7,7 @@ use pi_durable::ai::event_stream::AssistantMessageEventStream;
 use pi_durable::ai::models::{Models, ModelsError};
 use pi_durable::ai::registry::{Auth, Providers};
 use pi_durable::ai::stream::error_stream;
-use pi_durable::ai::types::{AssistantMessage, AssistantMessageEvent, DeferredHandle, Message, Model, SimpleStreamOptions, TranscriptContext, UserBlock, UserContent};
+use pi_durable::ai::types::{AssistantBlock, AssistantMessage, AssistantMessageEvent, DoneReason, DeferredHandle, Message, Model, SimpleStreamOptions, TranscriptContext, UserBlock, UserContent};
 use pi_durable::cancel::CancelToken;
 use serde_json::{Value, json};
 
@@ -184,11 +184,60 @@ fn publish_text(ctx: &RunContext, delta: &str, separated: &mut bool) {
     }
 }
 
-fn account_usage(ctx: &RunContext, message: &AssistantMessage) {
+fn account_tokens(ctx: &RunContext, message: &AssistantMessage) {
     let value = serde_json::to_value(message).unwrap_or(Value::Null);
     ctx.input_tokens.fetch_add(value["usage"]["input"].as_u64().unwrap_or(0) as usize, Ordering::SeqCst);
     ctx.output_tokens.fetch_add(value["usage"]["output"].as_u64().unwrap_or(0) as usize, Ordering::SeqCst);
+}
+
+fn account_usage(ctx: &RunContext, message: &AssistantMessage) {
+    account_tokens(ctx, message);
     *lock(&ctx.served) = Some((message.provider.clone(), message.model.clone()));
+}
+
+pub fn judge_scope(
+    providers: &dyn Models, ctx: &RunContext, instructions: &str, input: Value, with_image: bool, cancel: &CancelToken,
+) -> Option<String> {
+    let calls = ctx.model_calls.fetch_add(1, Ordering::SeqCst) + 1;
+    if calls > ctx.config.limits.max_model_calls {
+        ctx.budget_hit.store(true, Ordering::SeqCst);
+        return None;
+    }
+    let model = if with_image {
+        let model = ctx.config.anthropic.as_ref()?;
+        providers.get_model("anthropic", &model.model).and_then(vision_model)?
+    } else {
+        let (provider, model) = primary_ref(&ctx.config)?;
+        providers.get_model(&provider, &model)?
+    };
+    let mut context = TranscriptContext { messages: vec![
+        serde_json::from_value(json!({"role": "system", "content": instructions, "timestamp": 0})).ok()?,
+        serde_json::from_value(json!({"role": "user", "content": input.to_string(), "timestamp": 0})).ok()?,
+    ] };
+    if with_image {
+        attach_run_image(ctx, &mut context).ok()?;
+    }
+    let options = SimpleStreamOptions {
+        signal: Some(cancel.clone()), max_tokens: Some(24), timeout_ms: Some(10_000), max_retries: Some(0),
+        temperature: Some(0.0), ..Default::default()
+    };
+    let stream = providers.stream_simple(&model, context, options);
+    while let Some(event) = stream.next_event() {
+        match event {
+            AssistantMessageEvent::Done { reason, message } => {
+                account_tokens(ctx, &message);
+                if reason != DoneReason::Stop { return None; }
+                eprintln!("{}", json!({"event":"kael_scope_model","run_id":ctx.run_id,"provider":message.provider,"model":message.model}));
+                return match message.content.as_slice() {
+                    [AssistantBlock::Text(text)] => Some(text.text.trim().to_owned()),
+                    _ => None,
+                };
+            }
+            AssistantMessageEvent::Error { error, .. } => { account_tokens(ctx, &error); return None; }
+            _ => {}
+        }
+    }
+    None
 }
 
 impl Models for RunModels {
@@ -196,9 +245,9 @@ impl Models for RunModels {
         self.inner.get_model(provider, id)
     }
 
-    fn stream_simple(&self, model: &Model, mut context: TranscriptContext, options: SimpleStreamOptions) -> AssistantMessageEventStream {
+    fn stream_simple(&self, model: &Model, mut context: TranscriptContext, mut options: SimpleStreamOptions) -> AssistantMessageEventStream {
         let calls = self.ctx.model_calls.fetch_add(1, Ordering::SeqCst) + 1;
-        if calls > self.ctx.config.limits.max_model_calls {
+        if calls > self.ctx.config.limits.max_model_calls.saturating_sub(u32::from(self.ctx.config.sovereignty_enabled)) {
             self.ctx.budget_hit.store(true, Ordering::SeqCst);
             return error_stream(model, "model call budget exhausted".to_owned());
         }
@@ -220,6 +269,7 @@ impl Models for RunModels {
         let Some(requested) = requested else {
             return error_stream(model, "no configured model supports image input".to_owned());
         };
+        if self.ctx.config.sovereignty_enabled { options.max_retries = Some(0); }
         let out = AssistantMessageEventStream::new();
         if let Some(signal) = &options.signal {
             out.bind_cancel(signal);
@@ -248,11 +298,16 @@ impl Models for RunModels {
                         if let Some((provider, id)) = next
                             && let Some(alternative) = inner.get_model(provider, id).and_then(|candidate| if has_image { vision_model(candidate) } else { Some(candidate) })
                         {
-                            switched = true;
-                            let mut unreasoned = options.clone();
-                            unreasoned.reasoning = None;
-                            stream = inner.stream_simple(&alternative, context.clone(), unreasoned);
-                            continue;
+                            let allowed = !ctx.config.sovereignty_enabled || ctx.model_calls.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+                                (count < ctx.config.limits.max_model_calls.saturating_sub(1)).then_some(count + 1)
+                            }).is_ok();
+                            if allowed {
+                                switched = true;
+                                let mut unreasoned = options.clone();
+                                unreasoned.reasoning = None;
+                                stream = inner.stream_simple(&alternative, context.clone(), unreasoned);
+                                continue;
+                            }
                         }
                         account_usage(&ctx, error);
                     }
@@ -431,7 +486,7 @@ mod tests {
             config: Arc::clone(&config), backend: backend.clone(), store: Store::new(backend, owner, None),
             catalog: Vec::new(), offered: Vec::new(), actor: Actor { user_id: owner.into(), capabilities: HashSet::new(), mode: "client".into() },
             run_id: run.into(), conversation_id: owner.into(), media_id: Some(media.into()), context_media: Mutex::new(vec![media.into()]), log: Arc::new(EventLog::memory(run, Vec::new())),
-            token: Mutex::new(None), tasks: Mutex::new(HashMap::new()), tasks_loaded: AtomicBool::new(false), hold_text: AtomicBool::new(false),
+            token: Mutex::new(None), tasks: Mutex::new(HashMap::new()), tasks_loaded: AtomicBool::new(false), scope: Mutex::new(None), latest_text: Mutex::new(String::new()), research_started: AtomicBool::new(false), hold_text: AtomicBool::new(false),
             executed: Mutex::new(HashMap::new()), tool_calls: AtomicU32::new(0), model_calls: AtomicU32::new(0), text_chars: AtomicUsize::new(0),
             overflow: AtomicBool::new(false), budget_hit: AtomicBool::new(false), lease_lost: AtomicBool::new(false), input_tokens: AtomicUsize::new(0),
             output_tokens: AtomicUsize::new(0), served: Mutex::new(None),

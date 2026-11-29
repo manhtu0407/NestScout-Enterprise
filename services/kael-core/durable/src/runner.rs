@@ -26,9 +26,10 @@ use crate::approval::{Resolution, failure_message, is_retryable, resolve_approva
 use crate::backend::{Backend, Lease};
 use crate::config::Config;
 use crate::context::{build_system_prompt, build_user_input, select_history};
+use crate::domain::{CLARIFY, INPUT_POLICY, OUTPUT_POLICY, Scope};
 use crate::events::{EventLog, event_path};
 use crate::journal;
-use crate::models::{RunModels, primary_ref};
+use crate::models::{RunModels, judge_scope, primary_ref};
 use crate::policy::{Actor, Class, Decision, Tool, evaluate_call, harness_schema, registry, select_tools};
 use crate::request::{Action, TurnRequest, user_text_for};
 use crate::runctx::{Execution, RunContext, lock};
@@ -90,13 +91,17 @@ fn pi_error(error: impl std::fmt::Debug) -> String {
     format!("{error:?}")
 }
 
+fn admitted_tools(ctx: &RunContext) -> Vec<Tool> {
+    let scope = *lock(&ctx.scope);
+    ctx.offered.iter().filter(|tool| !ctx.config.sovereignty_enabled || scope.is_some_and(|scope| scope.admits_tool(tool))).cloned().collect()
+}
+
 fn tool_registrations(ctx: &Arc<RunContext>) -> Result<Vec<ToolRegistration>, String> {
-    ctx.offered
-        .iter()
+    admitted_tools(ctx).into_iter()
         .map(|tool| {
             let definition = serde_json::from_value(json!({"name": tool.id, "description": tool.description, "parameters": harness_schema(&tool.schema)}))
                 .map_err(pi_error)?;
-            let replay = if tool.class == Class::Read && tool.id != "ask_user_choice" { Replay::Safe } else { Replay::Unsafe };
+            let replay = if tool.class == Class::Read && (!ctx.config.sovereignty_enabled || tool.id != "price_estimate_preview") && tool.id != "ask_user_choice" { Replay::Safe } else { Replay::Unsafe };
             let shared = Arc::clone(ctx);
             let selected = tool.clone();
             Ok(ToolRegistration {
@@ -124,7 +129,7 @@ fn tool_registrations(ctx: &Arc<RunContext>) -> Result<Vec<ToolRegistration>, St
 }
 
 fn run_tool(ctx: &RunContext, tool: &Tool, args: &Value, call_id: &str) -> Execution {
-    let decision = evaluate_call(&ctx.catalog, tool.id, args, &ctx.offered, &ctx.actor, &ctx.config, ctx.tool_calls.load(Ordering::SeqCst));
+    let decision = evaluate_call(&ctx.catalog, tool.id, args, &admitted_tools(ctx), &ctx.actor, &ctx.config, ctx.tool_calls.load(Ordering::SeqCst));
     let call: String = call_id.chars().take(128).collect();
     ctx.emit(json!({"type": "tool_started", "call_id": call_id, "tool": tool.id, "label": tool.label}));
     let key = fingerprint(&json!({"tool": tool.id, "args": args}));
@@ -137,7 +142,7 @@ fn run_tool(ctx: &RunContext, tool: &Tool, args: &Value, call_id: &str) -> Execu
             task_id: None,
         },
         Decision::Execute | Decision::Approval => {
-            let previous = if knowledge { None } else { lock(&ctx.executed).get(&key).cloned() };
+            let previous = if tool.id == "knowledge_search" || (knowledge && !ctx.config.sovereignty_enabled) { None } else { lock(&ctx.executed).get(&key).cloned() };
             match previous {
                 Some(mut previous) => {
                     previous.content["duplicate_call"] = json!(true);
@@ -237,6 +242,15 @@ fn classify_provider_error(message: &str, emitted: bool) -> &'static str {
     }
 }
 
+fn completed_reply(ctx: &RunContext, text: &str) -> Outcome {
+    Outcome {
+        status: "completed".into(), text: text.to_owned(), complete: true, provider: None, model: None,
+        input_tokens: ctx.input_tokens.load(Ordering::SeqCst) as u64,
+        output_tokens: ctx.output_tokens.load(Ordering::SeqCst) as u64,
+        steps: ctx.model_calls.load(Ordering::SeqCst), error: None,
+    }
+}
+
 impl Runtime {
     pub fn new(config: Arc<Config>, models: Arc<dyn Models + Send + Sync>) -> Arc<Self> {
         Arc::new(Self {
@@ -270,7 +284,10 @@ impl Runtime {
             token: Mutex::new(token),
             tasks: Mutex::new(HashMap::new()),
             tasks_loaded: AtomicBool::new(false),
-            hold_text: AtomicBool::new(false),
+            scope: Mutex::new(None),
+            latest_text: Mutex::new(String::new()),
+            research_started: AtomicBool::new(false),
+            hold_text: AtomicBool::new(self.config.sovereignty_enabled),
             executed: Mutex::new(HashMap::new()),
             tool_calls: AtomicU32::new(0),
             model_calls: AtomicU32::new(0),
@@ -396,6 +413,11 @@ impl Runtime {
     }
 
     fn terminal_replay(&self, started: &Value, run_id: &str, conversation_id: &str, request_id: &str) -> Admission {
+        if self.config.sovereignty_enabled && !read_meta(&self.config, run_id).is_some_and(|meta|
+            meta["kind"] == "approval" || meta["scope"].as_str().and_then(Scope::parse).is_some()
+        ) {
+            return Admission::Reject { status: 409, code: "incomplete_output" };
+        }
         if let Ok(log) = EventLog::open(&self.config.event_dir(), run_id)
             && log.closed()
         {
@@ -432,7 +454,9 @@ impl Runtime {
         }
         let log = Arc::new(EventLog::open(&self.config.event_dir(), run_id).ok()?);
         let ctx = self.context(&identity, &lease, Arc::clone(&log), token);
-        ctx.hold_text.store(log.last_event_type().as_deref() == Some("message_delta"), Ordering::SeqCst);
+        ctx.research_started.store(self.config.sovereignty_enabled, Ordering::SeqCst);
+        *lock(&ctx.scope) = meta.as_ref().and_then(|row| row["scope"].as_str()).and_then(Scope::parse);
+        ctx.hold_text.store(self.config.sovereignty_enabled || log.last_event_type().as_deref() == Some("message_delta"), Ordering::SeqCst);
         let live = self.register(ctx, lease);
         let runtime = Arc::clone(self);
         let resumable = kind == "message" && journal::exists(&self.config, run_id);
@@ -507,6 +531,9 @@ impl Runtime {
         let Some((provider, model_id)) = primary_ref(&self.config) else {
             return Outcome::failed("provider_unavailable");
         };
+        if self.config.sovereignty_enabled && fresh.is_none() && lock(&ctx.scope).is_none() {
+            return Outcome::failed("incomplete_output");
+        }
         let mut prepared: Option<(String, String)> = None;
         if fresh.is_some() {
             let token = match lock(&ctx.token).clone() {
@@ -536,16 +563,40 @@ impl Runtime {
             if ctx.media_id.as_ref().is_some_and(|id| !media_ids.contains(id)) { return Outcome::failed("internal"); }
             *lock(&ctx.context_media) = media_ids.clone();
             let Some(mut meta) = read_meta(&self.config, &ctx.run_id) else { return Outcome::failed("internal") };
-            meta["context_media"] = json!(media_ids);
+            meta["context_media"] = json!(&media_ids);
             if write_meta(&self.config, &ctx.run_id, &meta).is_err() { return Outcome::failed("internal"); }
+            let latest = history.last().and_then(|row| row["content"].as_str()).unwrap_or("").to_owned();
+            if self.config.sovereignty_enabled {
+                *lock(&ctx.latest_text) = latest.clone();
+                let previous: Vec<_> = selected.iter().rev().skip(1).take(4).map(|row| json!({
+                    "role": row["role"], "text": row["content"].as_str().unwrap_or("").chars().take(600).collect::<String>(),
+                })).collect();
+                let input = json!({"latest": latest, "previous_newest_first": previous, "has_image": !media_ids.is_empty()});
+                let scope = judge_scope(self.models.as_ref(), ctx, INPUT_POLICY, input, !media_ids.is_empty(), &live.cancel)
+                    .as_deref().and_then(Scope::parse);
+                eprintln!("{}", json!({"event":"kael_domain_admission","run_id":ctx.run_id,"scope":scope.map(Scope::label)}));
+                let Some(scope) = scope else { return Outcome::failed("provider_unavailable"); };
+                *lock(&ctx.scope) = Some(scope);
+                meta["scope"] = json!(scope.label());
+                if write_meta(&self.config, &ctx.run_id, &meta).is_err() { return Outcome::failed("internal"); }
+                if let Some(text) = scope.response() {
+                    return completed_reply(ctx, text);
+                }
+            }
             let mut degraded = Vec::new();
-            let personal = session.load_personal(&ctx.conversation_id, &ctx.actor.mode, &history, self.config.limits.history_chars, &mut degraded);
+            let scope = *lock(&ctx.scope);
+            let personal = if !self.config.sovereignty_enabled || matches!(scope, Some(Scope::Service | Scope::Preference)) {
+                session.load_personal(&ctx.conversation_id, &ctx.actor.mode, &history, self.config.limits.history_chars, &mut degraded,
+                    !self.config.sovereignty_enabled || scope == Some(Scope::Preference))
+            } else { json!({}) };
             for part in degraded {
                 eprintln!("{}", json!({"event": "kael_context_degraded", "run_id": ctx.run_id, "part": part}));
             }
             ctx.adopt_tasks(&tasks);
-            let latest = history.last().and_then(|row| row["content"].as_str()).unwrap_or("").to_owned();
-            let system = build_system_prompt(&ctx.actor, &ctx.offered, &tasks, &ctx.conversation_id, &vietnam_date(now_ms()), &personal, &latest, !lock(&ctx.context_media).is_empty());
+            let mut system = build_system_prompt(&ctx.actor, &admitted_tools(ctx), &tasks, &ctx.conversation_id, &vietnam_date(now_ms()), &personal, &latest, !lock(&ctx.context_media).is_empty());
+            if self.config.sovereignty_enabled {
+                system.push_str(crate::domain::SERVING_POLICY);
+            }
             let Some(input) = build_user_input(&history, self.config.limits.history_chars, &personal) else {
                 return Outcome::failed("invalid_request");
             };
@@ -631,7 +682,27 @@ impl Runtime {
             .and_then(|page| serde_json::to_value(&page.items).ok())
             .unwrap_or(Value::Null);
         let _ = harness.close(&fresh_token);
-        let (text, stop, error_message) = assistant_summary(&entries);
+        let (mut text, mut stop, error_message) = assistant_summary(&entries);
+        if self.config.sovereignty_enabled {
+            if stop.as_deref() == Some("stop") && !text.trim().is_empty() && !cancel.is_cancelled() {
+                let audit = if text.chars().count() <= 6_000 {
+                    judge_scope(self.models.as_ref(), ctx, OUTPUT_POLICY, json!({
+                        "scope": lock(&ctx.scope).map(Scope::label), "latest": fresh, "reply": text
+                    }), false, &cancel)
+                } else { None };
+                let allowed = audit.as_deref().is_some_and(crate::domain_contract::allows_reply);
+                eprintln!("{}", json!({"event":"kael_domain_output","run_id":ctx.run_id,"allowed":allowed}));
+                if !allowed {
+                    text = CLARIFY.to_owned();
+                } else if let Some(summary) = crate::pricing::customer_summary(ctx) {
+                    text.push_str("\n\n");
+                    text.push_str(&summary);
+                }
+            } else {
+                text.clear();
+                if stop.as_deref() == Some("stop") { stop = None; }
+            }
+        }
         let served = lock(&ctx.served).clone();
         let mut outcome = Outcome {
             status: "failed".into(),

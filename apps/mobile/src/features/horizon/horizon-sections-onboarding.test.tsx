@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import { TextInput } from 'react-native';
 
-import { contextualGuides, journeyGuides, takeOnboardingReplay } from '@/features/onboarding';
+import { journeyGuides, takeOnboardingReplay } from '@/features/onboarding';
 
 import { SectionRoute } from './horizon-sections';
 
@@ -14,7 +14,7 @@ jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access
 
 jest.mock('./use-customer-data', () => ({
   useCustomerData: () => ({
-    data: { requests: [], quotes: [], pinnedIds: new Set(), notifications: [], profile: null, avatar: null, settings: null, activity: { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } },
+    data: { requests: [], quotes: [], savedWorkers: [], pinnedIds: new Set(), notifications: [], profile: null, avatar: null, settings: null, activity: { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } },
     status: 'ready', loaded: true, refresh: jest.fn(),
   }),
 }));
@@ -80,36 +80,10 @@ async function openSection(id: string) {
   await elapse(1000);
 }
 
-test('the requests screen offers its guide once the data has loaded and remembers a skip', async () => {
-  await openSection('requests');
-  expect(mockService.evaluate).toHaveBeenCalledWith('customer-a', contextualGuides.requests.ref, expect.any(AbortSignal));
-  expect(screen.getByText(contextualGuides.requests.steps[0]!.copy.vi.title)).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Để sau'));
-  await elapse(400);
-  expect(mockService.conclude).toHaveBeenCalledWith('customer-a', contextualGuides.requests.ref, 'skipped');
+test.each(['requests', 'quotes', 'saved', 'notifications', 'settings'])('%s loads without an unsolicited guide', async id => {
+  await openSection(id);
   expect(screen.queryByTestId('screen-guide')).toBeNull();
-});
-
-test('the quotes screen has its own guide, separate from the requests guide', async () => {
-  await openSection('quotes');
-  expect(mockService.evaluate).toHaveBeenCalledWith('customer-a', contextualGuides.quotes.ref, expect.any(AbortSignal));
-  expect(mockService.evaluate).not.toHaveBeenCalledWith('customer-a', contextualGuides.requests.ref, expect.anything());
-});
-
-test('a screen with a guide already seen stays clean', async () => {
-  mockService.evaluate.mockResolvedValue({ show: false });
-  await openSection('requests');
-  expect(screen.queryByTestId('screen-guide')).toBeNull();
-});
-
-test('a screen without a guide never asks the service', async () => {
-  await openSection('settings');
   expect(mockService.evaluate).not.toHaveBeenCalled();
-});
-
-test('the guide step link opens the screen it names without recording anything', async () => {
-  await openSection('requests');
-  await fireEvent.press(screen.getByLabelText('Mở Yêu cầu của tôi'));
   expect(mockService.conclude).not.toHaveBeenCalled();
 });
 
@@ -120,10 +94,10 @@ test('Help lists the detailed guides and a customer link from the customer guide
   for (let count = 0; count < index; count += 1) await fireEvent.press(screen.getByLabelText('Tiếp'));
   await fireEvent.press(screen.getByLabelText('Mở Báo giá'));
   await elapse(1000);
-  expect(screen.getByLabelText(`Hướng dẫn: ${contextualGuides.quotes.title.vi}`)).toBeTruthy();
+  expect(screen.getByText('Báo giá', { exact: true })).toBeTruthy();
+  expect(screen.queryByTestId('screen-guide')).toBeNull();
   expect(screen.queryByLabelText(`Hướng dẫn: ${journeyGuides.client.title.vi}`)).toBeNull();
-  expect(mockService.evaluate).toHaveBeenCalledWith('customer-a', contextualGuides.quotes.ref, expect.any(AbortSignal));
-  expect(mockService.evaluate).not.toHaveBeenCalledWith('customer-a', journeyGuides.client.ref, expect.anything());
+  expect(mockService.evaluate).not.toHaveBeenCalled();
   expect(mockService.conclude).not.toHaveBeenCalled();
   expect(mockService.progress).not.toHaveBeenCalled();
 });

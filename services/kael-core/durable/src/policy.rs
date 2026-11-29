@@ -311,7 +311,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "price_estimate_preview",
-            description: "Read-only experimental estimate from one retrieved synthetic case ID. Numeric display is disabled except explicitly configured loopback evaluation. scope_confirmed means user supplied bounded scope, never authorization. No quote, worker correction, payment or workflow mutation.",
+            description: "Read-only market estimate for a retrieved in-domain case with user-confirmed work scope and units. Requires configured research and comparable labor evidence. Use scope_confirmed only when the user supplied the service scope; it is never authorization. No quote, payment or workflow mutation.",
             schema: schema(vec![
                 ("case_id", json!({"type": "string", "pattern": "^[a-z_]+\\.[a-z0-9-]+$", "maxLength": 120})),
                 ("scope_confirmed", json!({"type": "boolean"})),

@@ -188,6 +188,7 @@ impl UserSession<'_> {
         history: &[Value],
         max_history_chars: usize,
         degraded: &mut Vec<&'static str>,
+        allow_preference_change: bool,
     ) -> Value {
         let selected = select_history(history, max_history_chars);
         let before = selected.first().and_then(|row| row["seq"].as_i64()).unwrap_or(1);
@@ -197,7 +198,7 @@ impl UserSession<'_> {
             .and_then(|row| row["content"].as_str())
             .unwrap_or("")
             .to_owned();
-        let correction = memory_correction(&query);
+        let correction = allow_preference_change.then(|| memory_correction(&query)).flatten();
         let mut memory_change = correction.as_ref().map(|_| "not_saved");
         let summary = if before > 1 {
             self.rpc(

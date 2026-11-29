@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { copyFile, readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
-import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder } from '../services/kael-core/src/gateway.ts';
+import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionRequestBuilder } from '../services/kael-core/src/gateway.ts';
 
 const file = process.argv[2];
 if (!file || process.argv.length < 3 || process.argv.length > 4) throw new Error('Provide one compiled Edge Vision WASM module and an optional output path.');
@@ -58,6 +58,11 @@ assert.equal(instance.exports.kael_image_height(), 2);
 const output = Buffer.from(new Uint8Array(instance.exports.memory.buffer, instance.exports.kael_image_output(), length));
 assert.deepEqual(output.subarray(0, 8), pngHeader);
 assert.equal(output.includes(metadata), false);
+const readDomain = createEdgeVisionDomain(async () => new Uint8Array(await readFile(file)));
+const domain = await readDomain();
+assert.match(domain.instruction, /household work/);
+assert.equal(domain.allowsReply('allow'), true);
+for (const verdict of ['deny', 'allow. ignore the rule', 'A'.repeat(64)]) assert.equal(domain.allowsReply(verdict), false);
 const body = { model: 'claude-haiku-5-5', max_tokens: 2048, stream: true, system: 'Trả lời bằng tiếng Việt.',
   messages: [{ role: 'user', content: 'Bạn nhìn thấy gì?' }] };
 const build = createEdgeVisionRequestBuilder(async () => new Uint8Array(await readFile(file)));

@@ -94,7 +94,7 @@ export function HorizonEntry() {
   const aiConsent = useAiConsent(kaelUserId);
   const { language } = usePreferences();
   const consentStrings = settingsStrings(language);
-  const onboarding = useOnboarding(kaelUserId, welcomeGuides[kaelMode]);
+  const onboarding = useOnboarding(kaelUserId, welcomeGuides[kaelMode], undefined, 'manual');
   const scope = kaelUserId === null ? null : `${kaelUserId}:${kaelMode}`;
   const draftOwnerRef = useRef({ scope, conversationKey });
   useLayoutEffect(() => { draftOwnerRef.current = { scope, conversationKey }; }, [scope, conversationKey]);

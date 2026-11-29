@@ -385,6 +385,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
   const { stage } = job;
   const step = job.step ?? 0;
   const amount = formatMoney(job.amountMinor, 'VND');
+  const showPrice = stage !== 'offer' || hasVerifiedProductionPricing(job.priceBasis, job.productionPriceVerified);
   const tag = tagOf(job);
   const note = noteOf(job);
   const caption = `Bước ${step + 1}/${workerJobSteps.length} · ${workerJobSteps[step]}`;
@@ -410,8 +411,10 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
       {stage === 'offer' ? <Text numberOfLines={3} style={styles.description}>{job.description}</Text> : null}
       {job.preferredVisitLabel ? <Text style={styles.description}>{`Khách mong muốn: ${job.preferredVisitLabel} · chưa phải lịch hẹn đã xác nhận`}</Text> : null}
       <View style={styles.amountBlock}>
-        <Text style={styles.amountLabel}>{stage === 'offer' && isFixtureBasis(job.priceBasis ?? '') ? 'Giá thử nghiệm' : 'Giá khách đã chấp nhận'}</Text>
-        <Text accessibilityLabel={`${stage === 'offer' && isFixtureBasis(job.priceBasis ?? '') ? 'Giá thử nghiệm' : 'Giá khách đã chấp nhận'} ${amount}`} style={styles.amount}>{amount}</Text>
+        {showPrice ? <>
+        <Text style={styles.amountLabel}>Giá khách đã chấp nhận</Text>
+        <Text accessibilityLabel={`Giá khách đã chấp nhận ${amount}`} style={styles.amount}>{amount}</Text>
+      </> : <Text style={styles.amountLabel}>Giá chưa xác minh</Text>}
       </View>
       {stage === 'assigned' || stage === 'active' ? (
         <View style={styles.facts}>

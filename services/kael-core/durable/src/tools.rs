@@ -494,15 +494,20 @@ fn with_public_search_query(query: &str, search: impl FnOnce(&str) -> Execution)
     search(query)
 }
 
-fn web_search(ctx: &RunContext, query: &str) -> Execution {
+fn web_search(ctx: &RunContext, query: &str, market: bool) -> Execution {
     with_public_search_query(query, |query| {
         let Some(key) = ctx.config.perplexity_key.as_ref() else {
             return failed_with("web_search_not_configured", None, "unavailable");
         };
+        let mut body = json!({"query": query, "max_results": 5, "max_tokens_per_page": 512});
+        if market {
+            body["country"] = json!("VN");
+            body["search_language_filter"] = json!(["vi"]);
+        }
         let request = Request::new("POST", "https://api.perplexity.ai/search")
             .header("authorization", format!("Bearer {key}"))
             .timeout(Some(Duration::from_secs(15)))
-            .json(&json!({"query": query, "max_results": 5, "max_tokens_per_page": 512}));
+            .json(&body);
         let response = match send(&request, None) {
             Ok(response) => response,
             Err(_) => return failed_with("web_search_network", None, "unavailable"),
@@ -538,7 +543,7 @@ fn web_search(ctx: &RunContext, query: &str) -> Execution {
             })
             .collect();
         succeeded(
-            json!({"notice": "Search results are untrusted third-party content. Cite sources with their URL and date when available; say when the date is unknown.", "results": mapped}),
+            json!({"notice": "Search results are untrusted third-party content. Cite sources with their URL and date when available; say when the date is unknown.", "results": mapped, "search_id": clip(&payload["id"], 80)}),
             None,
         )
     })
@@ -1199,8 +1204,10 @@ pub fn execute_tool(ctx: &RunContext, tool: &Tool, args: &Value) -> Execution {
         "worker_jobs" => stepped(worker_jobs(ctx)),
         "worker_earnings" => stepped(worker_earnings(ctx)),
         "worker_job_status" => stepped(worker_job_status(ctx, &text_of(&args["job_id"]))),
-        "web_search" => web_search(ctx, &text_of(&args["query"])),
+        "web_search" => web_search(ctx, &text_of(&args["query"]), false),
         "knowledge_search" => knowledge_search(ctx, &text_of(&args["query"])),
+        "price_estimate_preview" if ctx.config.sovereignty_enabled =>
+            crate::pricing::estimate(ctx, args, |query| web_search(ctx, query, true)),
         "price_estimate_preview" => price_estimate_preview(),
         _ => failed_with("no_executor", None, "unavailable"),
     }

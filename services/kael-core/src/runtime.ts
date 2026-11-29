@@ -19,6 +19,7 @@ export type RunInput = {
   rest: Rest;
   providers: readonly ModelProvider[];
   imageEvidence?: boolean;
+  scopeProtectedImage?: boolean;
   fetcher: Fetcher;
   runId: string;
   conversationId: string;
@@ -102,8 +103,8 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
   try {
     const context = await store.loadContext(input.conversationId, actor.mode, config.limits.historyMessages, signal);
     const tasks = new Map<string, TaskRecord>(context.tasks.map(task => [task.id, task]));
-    const offered = selectTools(actor, config);
-    const personal = await store.loadPersonalContext?.(input.conversationId, actor.mode, context.history, config.limits.historyChars,
+    const offered = input.scopeProtectedImage ? [] : selectTools(actor, config);
+    const personal = input.scopeProtectedImage ? undefined : await store.loadPersonalContext?.(input.conversationId, actor.mode, context.history, config.limits.historyChars,
       AbortSignal.any([signal, AbortSignal.timeout(1600)]), part => input.log?.({ event: 'kael_context_degraded', run_id: input.runId, part }));
     const message = context.history.at(-1)?.content ?? '';
     const reply = replyLanguage(message, personal);
@@ -156,7 +157,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       }, undefined, (failure, requestedModel, fallback) => input.log?.({
         event: 'kael_provider_failure', run_id: input.runId, provider: failure.provider, requested_model: requestedModel,
         kind: failure.kind, http_status: failure.httpStatus ?? null, output_started: Number(failure.outputStarted), fallback: Number(fallback),
-      }));
+      }), input.scopeProtectedImage ? 0 : 1);
       input.log?.({ event: 'kael_provider_terminal', run_id: input.runId, provider: turn.provider,
         requested_model: turn.requestedModel, served_model: turn.model, reason: turn.stopReason, http_status: turn.httpStatus ?? null,
         latency_ms: Math.round(performance.now() - modelStarted) });

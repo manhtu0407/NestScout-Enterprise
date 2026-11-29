@@ -1,5 +1,8 @@
 #[path = "../../durable/src/media.rs"]
 mod media;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/domain_contract.rs"]
+mod domain_contract;
 mod pricing;
 mod provider;
 
@@ -124,6 +127,32 @@ pub extern "C" fn kael_canary_max_reservation(now: u64, checked_at: u64, input_r
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kael_image_clear() { BUFFERS.with_borrow_mut(Buffers::clear); }
+
+#[cfg(target_arch = "wasm32")]
+fn domain_policy(kind: u32) -> &'static str {
+    match kind {
+        1 => domain_contract::VISION_POLICY,
+        2 => domain_contract::OUTPUT_POLICY,
+        3 => domain_contract::REDIRECT,
+        _ => "",
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_domain_text(kind: u32) -> *const u8 { domain_policy(kind).as_ptr() }
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_domain_text_size(kind: u32) -> usize { domain_policy(kind).len() }
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_domain_allows_reply() -> u32 {
+    BUFFERS.with_borrow(|buffers| {
+        u32::from(buffers.request.len() <= 32 && std::str::from_utf8(&buffers.request).is_ok_and(domain_contract::allows_reply))
+    })
+}
 
 #[cfg(test)]
 mod tests {
