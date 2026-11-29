@@ -594,7 +594,9 @@ fn draft_service_request(ctx: &RunContext, args: &Value) -> Execution {
         artifact = json!({});
     }
     if artifact["draft"] != draft {
-        artifact.as_object_mut().expect("draft artifact is an object").remove("diagnostic_readiness");
+        let fields = artifact.as_object_mut().expect("draft artifact is an object");
+        fields.remove("diagnostic_readiness");
+        fields.remove("price_offer");
     }
     artifact["draft"] = draft;
     save_task(
@@ -694,7 +696,11 @@ fn next_stage(stage: &str) -> Option<&'static str> {
 }
 
 fn basis_label(basis: &Value) -> &'static str {
-    if basis == "local_fixture" { "Dữ liệu thử nghiệm, không phải giao dịch thật" } else { "Không rõ" }
+    match basis.as_str() {
+        Some("local_fixture") => "Dữ liệu thử nghiệm, không phải giao dịch thật",
+        Some("kael_evidence") => "Đề xuất có nguồn, thợ đã đồng ý phạm vi và giá",
+        _ => "Không rõ",
+    }
 }
 
 struct Plan {
@@ -987,7 +993,9 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
             return Ok(Err("quote_not_current"));
         }
         let accept = args["decision"] == "accepted";
-        if !commercial_decision_allowed(quote, accept) {
+        let evidence_ready = quote["basis"] == "kael_evidence" && ctx.post("rpc/kael_evidence_quote_ready",
+            &json!({"p_quote_id":quote["id"],"p_version":quote["version"]}))? == true;
+        if !evidence_ready && !commercial_decision_allowed(quote, accept) {
             return Ok(Err("production_pricing_unavailable"));
         }
         return Ok(Ok(Plan {
@@ -998,7 +1006,8 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
                 "Sau khi xác nhận": if accept { "Chưa có thợ, lịch hẹn hay thanh toán nào được xác nhận." } else { "Báo giá này không còn được dùng; yêu cầu vẫn được giữ." },
             }),
             approval_args: json!({"task_id": task["id"], "quote_id": quote["id"], "quote_version": quote["version"], "decision": args["decision"],
-                "pricing_basis": quote["basis"], "production_price_verified": quote["production_price_verified"] == true}),
+                "pricing_basis": quote["basis"], "production_price_verified": quote["production_price_verified"] == true,
+                "kael_evidence_ready":evidence_ready}),
         }));
     }
     if tool == "work_submission_decision" {
@@ -1053,7 +1062,9 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
             return Ok(Err("offer_not_open"));
         }
         let accept = args["decision"] == "accept";
-        if !commercial_decision_allowed(offer, accept) {
+        let evidence_ready = offer["basis"] == "kael_evidence" && ctx.post("rpc/kael_evidence_quote_ready",
+            &json!({"p_quote_id":offer["quote_id"],"p_version":offer["quote_version"]}))? == true;
+        if !evidence_ready && !commercial_decision_allowed(offer, accept) {
             return Ok(Err("production_pricing_unavailable"));
         }
         let mut details = json!({
@@ -1061,7 +1072,11 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
             "Lời mời hết hạn": vietnam_time(&text_of(&offer["expires_at"])), "Cơ sở báo giá": basis_label(&offer["basis"]),
         });
         if accept {
-            details["Sau khi xác nhận"] = json!("Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh.");
+            details["Sau khi xác nhận"] = if evidence_ready {
+                json!("Hệ thống sẽ kiểm tra lời mời và xác nhận việc được giao. Chưa phát sinh thanh toán.")
+            } else {
+                json!("Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh.")
+            };
         }
         return Ok(Ok(Plan {
             summary: if accept { "Nhận việc" } else { "Từ chối lời mời" }.to_owned(),
@@ -1070,6 +1085,7 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
                 "task_id": task["id"], "invitation_id": offer["invitation_id"], "quote_id": offer["quote_id"],
                 "quote_version": offer["quote_version"], "decision": args["decision"],
                 "pricing_basis": offer["basis"], "production_price_verified": offer["production_price_verified"] == true,
+                "kael_evidence_ready":evidence_ready,
             }),
         }));
     }
@@ -1222,6 +1238,9 @@ pub fn execute_tool(ctx: &RunContext, tool: &Tool, args: &Value) -> Execution {
         "worker_job_status" => stepped(worker_job_status(ctx, &text_of(&args["job_id"]))),
         "web_search" => web_search(ctx, &text_of(&args["query"]), false),
         "knowledge_search" => knowledge_search(ctx, &text_of(&args["query"])),
+        "price_proposal_prepare" => crate::pricing::prepare_offer(ctx, args),
+        "price_counter_read" => crate::pricing::read_counter(ctx, args),
+        "price_counter_evaluate" => crate::pricing::evaluate_counter(ctx, args),
         "price_estimate_preview" if ctx.config.sovereignty_enabled =>
             crate::pricing::estimate(ctx, args, |query| web_search(ctx, query, true)),
         "price_estimate_preview" => price_estimate_preview(),

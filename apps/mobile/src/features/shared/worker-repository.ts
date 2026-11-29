@@ -16,6 +16,7 @@ export type Offer = {
 };
 
 export type QuoteScopeProposal = {
+  basis?: string;
   quote_id: string;
   version: number;
   scope: string;
@@ -105,6 +106,14 @@ export async function decideQuoteScope(userId: string, proposal: QuoteScopePropo
   const status = (result as { status?: unknown } | null)?.status;
   if (status === (agreed ? 'agreed' : 'declined')) return;
   throw new WorkflowError(status === 'stale' || status === 'unavailable' ? status : 'unknown');
+}
+
+export async function counterQuoteScope(userId: string, proposal: QuoteScopeProposal, amount: number, reason: string, signal: AbortSignal): Promise<void> {
+  const result = await rpc(userId, 'worker_counter_quote_scope', {
+    p_quote_id: proposal.quote_id, p_version: proposal.version, p_amount_minor: amount, p_reason: reason,
+  }, signal);
+  const status = (result as { status?: unknown } | null)?.status;
+  if (status !== 'countered') throw new WorkflowError(status === 'stale' || status === 'unavailable' ? status : 'unknown');
 }
 
 export async function readOffers(userId: string, signal: AbortSignal): Promise<Offer[]> {

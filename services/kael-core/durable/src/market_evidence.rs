@@ -147,6 +147,34 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
     })
 }
 
+pub(crate) fn validated_offer(market: &Value, args: &Value) -> Option<Value> {
+    if market["kind"] != "market_estimate" || args["standard_scope_confirmed"] != true {
+        return None;
+    }
+    let rationale = args["rationale"].as_str()?.trim();
+    let units = market["units"].as_u64().filter(|units| (1..=10).contains(units))?;
+    let amount = args["amount_minor"].as_u64().filter(|amount| (10_000..=100_000_000).contains(amount))?;
+    let urls: HashSet<_> = args["comparable_urls"].as_array()?.iter().map(Value::as_str).collect::<Option<_>>()?;
+    if !(35..=500).contains(&rationale.chars().count()) || !(2..=5).contains(&urls.len()) {
+        return None;
+    }
+    let mut publishers = HashSet::new();
+    let mut supported = Vec::new();
+    for source in market["selected"].as_array()? {
+        let url = source["url"].as_str()?;
+        let low = source["min_vnd"].as_u64()?.checked_mul(units)?;
+        let high = source["max_vnd"].as_u64()?.checked_mul(units)?;
+        if urls.contains(url) && (low..=high).contains(&amount) && publishers.insert(source_host(url)?) {
+            supported.push(url);
+        }
+    }
+    if supported.len() != urls.len() {
+        return None;
+    }
+    Some(json!({"kind":"kael_price_proposal","algorithm":"comparable-labor-v1","binding":false,
+        "amount_minor":amount,"scope":market["scope"],"rationale":rationale,"comparable_urls":supported}))
+}
+
 pub(crate) fn request_matches_quantity(scope: &Scope, latest_text: &str, units: u64) -> bool {
     static PRICE_REQUEST: OnceLock<Regex> = OnceLock::new();
     static QUANTITY: OnceLock<Regex> = OnceLock::new();
@@ -179,6 +207,33 @@ pub(crate) fn draft_matches(task: &Value, conversation: &str, case: &str) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn specific_offer_requires_comparables_that_support_the_exact_total() {
+        let market = json!({
+            "kind":"market_estimate","units":2,"scope":"Standard tap repair",
+            "min_vnd":200000,"max_vnd":500000,
+            "selected":[
+                {"url":"https://first.example.vn/taps","min_vnd":100000,"max_vnd":200000},
+                {"url":"https://second.vn/prices","min_vnd":140000,"max_vnd":250000},
+            ],
+        });
+        let mut args = json!({
+            "amount_minor":330000,"standard_scope_confirmed":true,
+            "rationale":"Both comparable labor listings cover the two tap repairs at this total. Replacement parts are excluded.",
+            "comparable_urls":["https://first.example.vn/taps","https://second.vn/prices"],
+        });
+        let offer = validated_offer(&market, &args).unwrap();
+        assert_eq!(offer["amount_minor"], 330000);
+        assert_eq!(offer["binding"], false);
+        for unsupported in [200000, 500000] {
+            args["amount_minor"] = json!(unsupported);
+            assert!(validated_offer(&market, &args).is_none());
+        }
+        args["amount_minor"] = json!(330000);
+        args["standard_scope_confirmed"] = json!(false);
+        assert!(validated_offer(&market, &args).is_none());
+    }
 
     #[test]
     fn scoped_price_requires_two_fresh_independent_sources_and_multiplies_units() {

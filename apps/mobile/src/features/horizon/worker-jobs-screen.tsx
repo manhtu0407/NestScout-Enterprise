@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { decideQuoteScope, hasVerifiedProductionPricing, Icon, isFixtureBasis, readQuoteScopeProposals, type IconName, type QuoteScopeProposal } from '@/features/shared';
+import { counterQuoteScope, decideQuoteScope, hasCommercialQuoteTerms, Icon, isFixtureBasis, readQuoteScopeProposals, type IconName, type QuoteScopeProposal } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -191,6 +191,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
 
 function QuoteScopeReviews({ userId }: { userId: string }) {
   const [proposals, setProposals] = useState<QuoteScopeProposal[]>([]);
+  const [counter, setCounter] = useState<{ quoteId: string; amount: string; reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const session = useRef<AbortController | null>(null);
@@ -206,17 +207,26 @@ function QuoteScopeReviews({ userId }: { userId: string }) {
     return () => controller.abort();
   }, [userId]);
 
-  const decide = async (proposal: QuoteScopeProposal, agreed: boolean) => {
+  const decide = async (proposal: QuoteScopeProposal, agreed: boolean | 'counter') => {
     const signal = session.current?.signal;
     if (!signal || signal.aborted || deciding.current) return;
+    const amount = Number(counter?.amount);
+    const reason = counter?.reason.trim() ?? '';
+    if (agreed === 'counter' && (counter?.quoteId !== proposal.quote_id || !Number.isSafeInteger(amount)
+      || amount < 10000 || amount > 100000000 || amount === proposal.amount_minor || Array.from(reason).length < 12)) {
+      setMessage('Nhập tổng tiền khác và nêu rõ lý do đề xuất.');
+      return;
+    }
     deciding.current = true;
     setBusy(true);
     setMessage(null);
     try {
-      await decideQuoteScope(userId, proposal, agreed, signal);
+      if (agreed === 'counter') await counterQuoteScope(userId, proposal, amount, reason, signal);
+      else await decideQuoteScope(userId, proposal, agreed, signal);
       if (signal.aborted) return;
       setProposals(current => current.filter(item => item.quote_id !== proposal.quote_id));
-      setMessage(agreed ? 'Đã ghi nhận phạm vi và giá đề xuất.' : 'Đã từ chối phạm vi và giá.');
+      setCounter(null);
+      setMessage(agreed === 'counter' ? 'Đã gửi giá đề xuất lại để Kael xem xét.' : agreed ? 'Đã ghi nhận phạm vi và giá đề xuất.' : 'Đã từ chối phạm vi và giá.');
     } catch (failure) {
       if (!signal.aborted) setMessage(workflowMessage(failure));
     } finally {
@@ -239,6 +249,14 @@ function QuoteScopeReviews({ userId }: { userId: string }) {
           <ActionButton disabled={busy} label="Đồng ý" accessibilityLabel={`Đồng ý phạm vi và giá: ${proposal.scope}`} onPress={() => void decide(proposal, true)} />
           <ActionButton secondary disabled={busy} label="Từ chối" accessibilityLabel={`Từ chối phạm vi và giá: ${proposal.scope}`} onPress={() => void decide(proposal, false)} />
         </View>
+        {proposal.basis === 'kael_evidence' && (counter?.quoteId === proposal.quote_id ? (
+          <View style={styles.form}>
+            <TextInput style={styles.field} editable={!busy} keyboardType="number-pad" accessibilityLabel="Tổng tiền đề xuất lại (VND)" placeholder="Tổng tiền đề xuất lại (VND)" value={counter.amount} onChangeText={amount => setCounter({ ...counter, amount })} />
+            <TextInput style={[styles.field, styles.fieldMultiline]} editable={!busy} multiline accessibilityLabel="Lý do đề xuất lại" placeholder="Lý do đề xuất lại" maxLength={500} value={counter.reason} onChangeText={reason => setCounter({ ...counter, reason })} />
+            <ActionButton disabled={busy} label="Gửi giá đề xuất lại" accessibilityLabel="Gửi giá đề xuất lại" onPress={() => void decide(proposal, 'counter')} />
+            <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel="Hủy đề xuất lại" onPress={() => setCounter(null)} />
+          </View>
+        ) : <ActionButton secondary disabled={busy} label="Đề xuất giá khác" accessibilityLabel="Đề xuất giá khác" onPress={() => setCounter({ quoteId: proposal.quote_id, amount: '', reason: '' })} />)}
       </View>
     ))}
   </>;
@@ -359,7 +377,7 @@ function tagOf(job: WorkerJob): Tag | null {
 
 function noteOf(job: WorkerJob): string | null {
   switch (job.stage) {
-    case 'offer': return isFixtureBasis(job.priceBasis ?? '')
+    case 'offer': return hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified) ? null : isFixtureBasis(job.priceBasis ?? '')
       ? 'Lời mời dùng giá thử nghiệm, chưa có nguồn giá production được xác minh. Chỉ có thể nhận việc sau khi backend xác nhận giá production.'
       : 'Nguồn giá của lời mời chưa được backend xác minh cho production. Chỉ có thể nhận việc sau khi điều kiện này được đáp ứng.';
     case 'holding': return 'Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.';
@@ -379,7 +397,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
     case 'offer':
       return (
         <View style={styles.offerActions}>
-          <SlideToConfirm key={actions.refusals} label="Trượt để đồng ý nhận" accessibilityLabel={`Nhận việc ${title}` } disabled={busy || actions.sample || !hasVerifiedProductionPricing(job.priceBasis, job.productionPriceVerified)} onConfirm={actions.onAccept} />
+          <SlideToConfirm key={actions.refusals} label="Trượt để đồng ý nhận" accessibilityLabel={`Nhận việc ${title}` } disabled={busy || actions.sample || !hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified)} onConfirm={actions.onAccept} />
           <ActionButton secondary disabled={busy} label="Từ chối" accessibilityLabel={`Từ chối ${title}`} onPress={actions.onDecline} />
         </View>
       );
@@ -442,7 +460,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
   const { stage } = job;
   const step = job.step ?? 0;
   const amount = formatMoney(job.amountMinor, 'VND');
-  const showPrice = stage !== 'offer' || hasVerifiedProductionPricing(job.priceBasis, job.productionPriceVerified);
+  const showPrice = stage !== 'offer' || hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified);
   const tag = tagOf(job);
   const note = noteOf(job);
   const caption = `Bước ${step + 1}/${workerJobSteps.length} · ${workerJobSteps[step]}`;

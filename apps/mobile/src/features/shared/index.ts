@@ -6,7 +6,7 @@ export { Screen } from './ui/screen';
 export { AppText, BodyText, ErrorText, Heading, type TextVariant } from './ui/text';
 export { readScopeChanges, type ScopeChange } from './scope-changes';
 export { readJobReports, type JobReport } from './job-reports';
-export { WorkerSnapshotChangedError, acceptOffer, advanceJob, decideQuoteScope, declineOffer, pauseJob, proposeScope, readJobs, readOffers, readQuoteScopeProposals, readWorkerChanges, readWorkerCorrections, readWorkerPauses, readWorkerJobCards, readWorkerReports, readWorkerSnapshot, releaseJob, releaseOfferHold, releaseReasons, reportJob, requestResume, submitWork, type Correction, type Job, type Offer, type Pause, type QuoteScopeProposal, type ReleaseReason, type WorkerJobCard } from './worker-repository';
+export { WorkerSnapshotChangedError, acceptOffer, advanceJob, counterQuoteScope, decideQuoteScope, declineOffer, pauseJob, proposeScope, readJobs, readOffers, readQuoteScopeProposals, readWorkerChanges, readWorkerCorrections, readWorkerPauses, readWorkerJobCards, readWorkerReports, readWorkerSnapshot, releaseJob, releaseOfferHold, releaseReasons, reportJob, requestResume, submitWork, type Correction, type Job, type Offer, type Pause, type QuoteScopeProposal, type ReleaseReason, type WorkerJobCard } from './worker-repository';
 export { readPayoutQrSource, readWorkerPayout, removeWorkerPayout, saveWorkerPayout, type WorkerPayoutInput, type WorkerPayoutRecord, type WorkerPayoutStatus } from './worker-payout-repository';
 export { addWorkerCertificate, readWorkerProfile, removeWorkerCertificate, removeWorkerDocument, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, uploadWorkerDocument, type WorkerCertificateRecord, type WorkerCertificateStatus, type WorkerDocumentKind, type WorkerDocumentRecord, type WorkerMissingItem, type WorkerProfileInput, type WorkerProfileRecord } from './worker-profile-repository';
 export { readWorkerEarnings, type WorkerEarningRecord } from './worker-earnings-repository';
@@ -31,7 +31,7 @@ export { consentResume, decideScope, decideSubmission, openAftercare, readCustom
 export { consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, type BookingPhase, type CustomerBookingStatus, type CustomerSettlementStatus, type DepositTerms } from './booking-repository';
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
-export { FIXTURE_BASIS, hasVerifiedProductionPricing, isFixtureBasis } from './fixture-basis';
+export { FIXTURE_BASIS, hasCommercialQuoteTerms, hasVerifiedProductionPricing, isFixtureBasis } from './fixture-basis';
 export { useDraftRecovery } from './use-draft-recovery';
 export { WorkflowError, workflowErrorFrom, failureMessage, isDefinitiveFailure, type WorkflowFailure } from './workflow-error';
 export { TextField } from './ui/text-field';

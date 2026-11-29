@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { Badge, Icon, hasVerifiedProductionPricing, isDefinitiveFailure, isFixtureBasis, PressScale } from '@/features/shared';
+import { Badge, Icon, hasCommercialQuoteTerms, isDefinitiveFailure, isFixtureBasis, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -48,7 +48,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
       setFailure({ id, message: 'Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.' });
       return;
     }
-    if (status === 'accepted' && !hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified)) {
+    if (status === 'accepted' && !hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified)) {
       setFailure({ id, message: acceptanceUnavailableMessage(quote.basis) });
       return;
     }
@@ -110,7 +110,7 @@ type CardProps = {
 function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCancelReview, onDecide, onAskKael }: CardProps) {
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
-  const verified = hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified);
+  const verified = hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified);
   const canAccept = canDecide && verified;
   const amount = formatMoney(quote.amountMinor, quote.currency);
   return (
@@ -121,11 +121,11 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
           <Text style={styles.versionText}>Phiên bản {quote.version}</Text>
         </View>
       </View>
-      {!verified ? <Text style={styles.notice}>{recognised ? 'Báo giá thử nghiệm.' : 'Chưa xác minh nguồn giá của báo giá này.'}</Text> : null}
+      {!verified ? <Text style={styles.notice}>{recognised ? 'Báo giá thử nghiệm.' : quote.basis === 'kael_evidence' && status === 'pending' && !quote.expired ? 'Đề xuất của Kael cần thợ xác nhận phạm vi và giá.' : 'Chưa xác minh nguồn giá của báo giá này.'}</Text> : null}
       {verified ? <View>
         <Text style={styles.label}>Giá báo</Text>
         <Text accessibilityLabel={`Giá báo ${amount}`} style={styles.amount}>{amount}</Text>
-        {earlier && hasVerifiedProductionPricing(earlier.basis, earlier.productionPriceVerified)
+        {earlier && hasCommercialQuoteTerms(earlier.basis, earlier.productionPriceVerified)
           ? <Text style={styles.earlier}>Thay phiên bản {earlier.version} ({formatMoney(earlier.amountMinor, earlier.currency)})</Text> : null}
       </View> : null}
       <View>

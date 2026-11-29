@@ -477,6 +477,8 @@ fn pricing_gate_allows(tool: &str, args: &Value) -> bool {
         || (tool == "scope_change_decision" && args["decision"] == "approved");
     !requires_verified_pricing
         || (args["pricing_basis"] == "production_catalog" && args["production_price_verified"] == true)
+        || (matches!(tool, "service_quote_decision" | "worker_offer_decision")
+            && args["pricing_basis"] == "kael_evidence" && args["kael_evidence_ready"] == true)
 }
 
 pub fn execute_approved_effect(ctx: &RunContext, approval_id: &str, approval: &Value) -> Effect {
@@ -702,6 +704,10 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
             (true, Some(resource), true) => {
                 let message = format!("Yêu cầu này đã được gửi trước đó (mã {}). Kael không gửi lại lần nữa.", resource.chars().take(8).collect::<String>());
                 say(&mut outcome, &message);
+                if let Some(task) = ctx.known_task(&consumed["task_id"])
+                    && crate::pricing::issue_offer(ctx, &task, resource) {
+                    say(&mut outcome, "Đề xuất giá đang chờ thợ xác nhận phạm vi và giá.");
+                }
             }
             _ if consumed["outcome"] == "not_applied" => say(&mut outcome, WORKFLOW_NOT_APPLIED),
             _ => say(&mut outcome, "Xác nhận này đã được xử lý trước đó. Kael không thực hiện lại."),
@@ -788,6 +794,9 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
                 done
             };
             say(&mut outcome, &message);
+            if submit && !is_closed && crate::pricing::issue_offer(ctx, &completion["task"], &resource_id) {
+                say(&mut outcome, "Đề xuất giá đang chờ thợ xác nhận phạm vi và giá.");
+            }
             outcome
         }
         Verdict::Failed => {

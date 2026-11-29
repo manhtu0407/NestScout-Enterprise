@@ -7,3 +7,7 @@ export function isFixtureBasis(basis: string): boolean {
 export function hasVerifiedProductionPricing(basis: unknown, verified: unknown): boolean {
   return basis === 'production_catalog' && verified === true;
 }
+
+export function hasCommercialQuoteTerms(basis: unknown, verified: unknown): boolean {
+  return verified === true && (basis === 'kael_evidence' || hasVerifiedProductionPricing(basis, verified));
+}

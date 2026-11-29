@@ -1092,8 +1092,14 @@ isOneToOne: false
 "kael_edge_start_media_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_media_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
+"kael_evidence_quote_ready":
+{ Args: { "p_quote_id": string,"p_version": number }; Returns: boolean
+                           },
 "kael_finish_run":
 { Args: { "p_actor": string,"p_complete": boolean,"p_error": string,"p_input_tokens": number,"p_model": string,"p_output_tokens": number,"p_provider": string,"p_run_id": string,"p_status": string,"p_steps": number,"p_text": string }; Returns: boolean
+                           },
+"kael_issue_evidence_quote":
+{ Args: { "p_actor": string,"p_amount_minor": number,"p_counter_offer"?: Json,"p_request_id": string,"p_research_run_id": string,"p_run_id": string,"p_scope": string,"p_task_id": string,"p_task_version": number }; Returns: Json
                            },
 "kael_knowledge_search":
 { Args: { "p_limit"?: number,"p_query": string,"p_source_id"?: string,"p_strategy"?: string }; Returns: Json
@@ -1141,6 +1147,9 @@ isOneToOne: false
                            },
 "kael_read_context":
 { Args: { "p_kind": string,"p_resource_id": string }; Returns: Json
+                           },
+"kael_read_quote_counter":
+{ Args: { "p_actor": string,"p_run_id": string,"p_task_id": string }; Returns: Json
                            },
 "kael_record_tool":
 { Args: { "p_actor": string,"p_call_id": string,"p_error": string,"p_fingerprint": string,"p_outcome": string,"p_run_id": string,"p_side_effect": string,"p_task_id": string,"p_tool": string }; Returns: boolean
@@ -1429,6 +1438,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "job_id": string,"note": string,"submitted_from_version": number
             }[]
+                           },
+"worker_counter_quote_scope":
+{ Args: { "p_amount_minor": number,"p_quote_id": string,"p_reason": string,"p_version": number }; Returns: Json
                            },
 "worker_decide_quote_scope":
 { Args: { "p_agreed": boolean,"p_quote_id": string,"p_version": number }; Returns: Json
