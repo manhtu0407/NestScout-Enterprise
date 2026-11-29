@@ -150,6 +150,9 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
     if (!visible) setSearchOpen(false);
     else setLockupReplay(count => count + 1);
   }
+  useEffect(() => {
+    if (!visible && sessionQuery !== '') onSessionQuery?.('');
+  }, [visible, sessionQuery, onSessionQuery]);
   const menuItems: readonly SidebarItem[] = [
     ...(sidebarGroups[0]?.items ?? []),
     ...quickServices.map(service => ({ id: service.id, title: service.title, icon: service.icon })),

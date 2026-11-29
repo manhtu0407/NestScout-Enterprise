@@ -10,11 +10,11 @@ import type { RecentSession } from './recent-session';
 
 const initialMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } };
 
-type Harness = { onClose?: () => void; onNavigate?: (screen: string) => void; onSelectService?: (id: string) => void; onQuery?: (query: string) => void; mode?: 'client' | 'worker'; sessions?: readonly RecentSession[] };
+type Harness = { visible?: boolean; onClose?: () => void; onNavigate?: (screen: string) => void; onSelectService?: (id: string) => void; onQuery?: (query: string) => void; mode?: 'client' | 'worker'; sessions?: readonly RecentSession[] };
 
-function SearchableSidebar({ onClose = jest.fn(), onNavigate = jest.fn(), onSelectService, onQuery = jest.fn(), mode = 'client', sessions = [] }: Harness) {
+function SearchableSidebar({ visible = true, onClose = jest.fn(), onNavigate = jest.fn(), onSelectService, onQuery = jest.fn(), mode = 'client', sessions = [] }: Harness) {
   const [query, setQuery] = useState('');
-  return <Sidebar visible onClose={onClose} onNavigate={onNavigate} onSelectService={onSelectService} mode={mode} modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} recentSessions={sessions} sessionQuery={query} onSessionQuery={value => { onQuery(value); setQuery(value); }} onToggleArchivedView={jest.fn()}/>;
+  return <Sidebar visible={visible} onClose={onClose} onNavigate={onNavigate} onSelectService={onSelectService} mode={mode} modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} recentSessions={sessions} sessionQuery={query} onSessionQuery={value => { onQuery(value); setQuery(value); }} onToggleArchivedView={jest.fn()}/>;
 }
 
 function renderSidebar(props: Harness = {}) {
@@ -68,6 +68,16 @@ test('cancelling search clears the query and brings the regular menu back', asyn
   expect(screen.queryByTestId('sidebar-search')).toBeNull();
   expect(screen.getByText('Gần đây')).toBeTruthy();
   expect(screen.getByTestId('sidebar-actions')).toBeTruthy();
+});
+
+test('a conversation opened from search clears the query, so the menu reopens unfiltered', async () => {
+  const onQuery = jest.fn();
+  const view = await renderSidebar({ onQuery });
+  await act(async () => { fireEvent.press(within(screen.getByTestId('sidebar-actions')).getByLabelText('Tìm kiếm')); });
+  await act(async () => { fireEvent.changeText(screen.getByLabelText('Tìm cuộc trò chuyện và mục trong menu'), 'điện'); });
+  onQuery.mockClear();
+  await act(async () => { view.rerender(<SafeAreaProvider initialMetrics={initialMetrics}><SearchableSidebar visible={false} onQuery={onQuery}/></SafeAreaProvider>); });
+  expect(onQuery).toHaveBeenCalledWith('');
 });
 
 test('search lists matching conversations from the server answer', async () => {
