@@ -9,7 +9,7 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 use crate::runctx::{Execution, RunContext, lock, succeeded};
 use crate::util::{iso_from_ms, now_ms, parse_iso_ms, sha256_hex};
 
-const RULE: &str = "hcm-labor-v1";
+const RULE: &str = "hcm-labor-v2";
 const MAX_SOURCE_AGE_MS: i64 = 365 * 86_400_000;
 
 struct Scope {
@@ -84,8 +84,9 @@ fn compare_source(scope: &Scope, row: &Value, now: i64) -> Result<(String, Value
     let title = row["title"].as_str().filter(|text| !text.trim().is_empty()).ok_or("missing_title")?;
     let snippet = row["snippet"].as_str().ok_or("missing_source_text")?;
     let date = row["lastUpdated"].as_str().or_else(|| row["date"].as_str()).ok_or("undated_source")?;
-    let day = date.get(..10).ok_or("invalid_date")?;
-    let retrieved_date = parse_iso_ms(&format!("{day}T00:00:00Z")).ok_or("invalid_date")?;
+    let retrieved_date = parse_iso_ms(&format!("{date}T00:00:00Z"))
+        .filter(|time| iso_from_ms(*time).get(..10) == Some(date))
+        .ok_or("invalid_date")?;
     if retrieved_date > now || now - retrieved_date > MAX_SOURCE_AGE_MS { return Err("stale_or_future_source"); }
     let plain_title = normalize(title);
     let plain = normalize(snippet);
@@ -107,7 +108,7 @@ fn compare_source(scope: &Scope, row: &Value, now: i64) -> Result<(String, Value
     Ok((host, json!({"url":url,"title":title,"date":row["date"],"last_updated":row["lastUpdated"],"min_vnd":low,"max_vnd":high})))
 }
 
-fn proposal(scope: &Scope, case: &str, units: u64, result: &Value, now: i64) -> Value {
+fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u64, result: &Value, now: i64) -> Value {
     let mut hosts = HashSet::new();
     let mut source_texts = HashSet::new();
     let mut selected = Vec::new();
@@ -131,15 +132,18 @@ fn proposal(scope: &Scope, case: &str, units: u64, result: &Value, now: i64) -> 
         let public_url = row["url"].as_str().and_then(|url| url.split(['?', '#']).next()).filter(|url| source_host(url).is_some());
         rejected.push(json!({"url":public_url,"reason":excluded}));
     }
-    let evidence_complete = selected.len() >= 2;
+    let search_id = result["search_id"].as_str().filter(|id| {
+        !id.is_empty() && id.len() <= 80 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+    });
+    let evidence_complete = selected.len() >= 2 && search_id.is_some();
     let min = selected.iter().filter_map(|row| row["min_vnd"].as_u64()).min().filter(|_| evidence_complete).and_then(|amount| amount.checked_mul(units));
     let max = selected.iter().filter_map(|row| row["max_vnd"].as_u64()).max().filter(|_| evidence_complete).and_then(|amount| amount.checked_mul(units));
     json!({
         "kind": if min.is_some() && max.is_some() { "market_estimate" } else { "insufficient" },
         "research_attempt":true, "binding":false,"quote_created":false,"production_price_verified":false,
-        "case_id":case,"geography":"Ho Chi Minh City","currency":"VND","unit":scope.unit,
+        "case_id":case,"knowledge_ref":knowledge_ref,"geography":"Ho Chi Minh City","currency":"VND","unit":scope.unit,
         "scope":scope.title,"units":units,"formula":RULE,"retrieved_at":iso_from_ms(now),"query":scope.query,
-        "perplexity_id":result["search_id"],"selected":selected,"rejected":rejected,
+        "perplexity_id":search_id,"selected":selected,"rejected":rejected,
         "min_vnd":min,"max_vnd":max,"exclusions":scope.exclusions,
         "uncertainty":"Giá công công khai tại thời điểm tra cứu. Điều kiện thực tế cần được kiểm tra trước khi báo giá.",
     })
@@ -165,15 +169,16 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
     if !price_requested || confirmed_units.len() != 1 || !confirmed_units.contains(&units) {
         return succeeded(json!({"kind":"insufficient","reason":"explicit_current_price_request_and_quantity_required","binding":false}), None);
     }
-    let prior = lock(&ctx.executed);
-
-    let grounded = prior.values().any(|run| run.content["items"].as_array().is_some_and(|items|
-        items.iter().any(|item| item["source_id"] == case && item["source_kind"] == "synthetic_case")
-    ));
-    drop(prior);
-    if !grounded {
+    let knowledge_refs: HashSet<String> = lock(&ctx.executed).values()
+        .filter_map(|run| run.content["items"].as_array())
+        .flatten()
+        .filter(|item| item["source_id"] == case && item["source_kind"] == "synthetic_case")
+        .filter_map(|item| item["citation_ref"].as_str().map(str::to_owned))
+        .collect();
+    let mut knowledge_refs = knowledge_refs.into_iter();
+    let (Some(knowledge_ref), None) = (knowledge_refs.next(), knowledge_refs.next()) else {
         return succeeded(json!({"kind":"insufficient","reason":"retrieve_relevant_case_first","binding":false}), None);
-    }
+    };
     if ctx.research_started.swap(true, Ordering::SeqCst) {
         return succeeded(json!({"kind":"insufficient","reason":"one_research_request_per_turn","binding":false}), None);
     }
@@ -181,7 +186,7 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
     if response.outcome != "succeeded" {
         return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":response.content["error"],"binding":false}), None);
     }
-    let result = proposal(&scope, case, units, &response.content, now_ms() as i64);
+    let result = proposal(&scope, case, &knowledge_ref, units, &response.content, now_ms() as i64);
     eprintln!("{}", json!({"event":"kael_market_estimate","run_id":ctx.run_id,"evidence":result}));
     succeeded(result, None)
 }
@@ -217,11 +222,22 @@ mod tests {
         let expired = source("https://old.vn/gia", "Tiền công thay vòi: 150.000 đ/vòi", "2024-10-01");
         let fixture = source("https://sale.vn/gia", "Khuyến mãi thay vòi trọn gói: 90.000 đ/vòi", "2026-11-20");
         let now = parse_iso_ms("2026-11-28T03:00:00Z").unwrap();
-        let insufficient = proposal(&scope, "plumbing.tap-replace", 2, &json!({"results":[first,second,expired,fixture]}), now);
+        let knowledge_ref = "kael:plumbing.tap-replace@1#test";
+        let search_id = "be216b53-a2d7-48ab-bac4-0145370f5810";
+        let insufficient = proposal(&scope, "plumbing.tap-replace", knowledge_ref, 2,
+            &json!({"search_id":search_id,"results":[first,second,expired,fixture]}), now);
         assert!(insufficient["min_vnd"].is_null(), "{insufficient}");
-        let actual = proposal(&scope, "plumbing.tap-replace", 2, &json!({"results":[first,independent,expired,fixture]}), now);
+        let missing_request_id = proposal(&scope, "plumbing.tap-replace", knowledge_ref, 2,
+            &json!({"results":[first,independent]}), now);
+        assert!(missing_request_id["min_vnd"].is_null(), "{missing_request_id}");
+        let invalid_date = source("https://date.vn/gia", "Tiền công thay vòi: 150.000 đ/vòi", "2026-11-20trailing");
+        let actual = proposal(&scope, "plumbing.tap-replace", knowledge_ref, 2,
+            &json!({"search_id":search_id,"results":[first,independent,expired,fixture,invalid_date]}), now);
         assert_eq!(actual["min_vnd"], 220_000, "{actual}");
         assert_eq!(actual["max_vnd"], 400_000);
+        assert_eq!(actual["knowledge_ref"], knowledge_ref);
+        assert_eq!(actual["perplexity_id"], search_id);
+        assert_eq!(actual["rejected"][2]["reason"], "invalid_date");
         assert_eq!(actual["production_price_verified"], false);
     }
 }
