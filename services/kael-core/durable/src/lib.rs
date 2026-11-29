@@ -10,6 +10,7 @@ pub mod knowledge;
 pub mod media;
 pub mod models;
 pub mod policy;
+mod market_evidence;
 pub mod pricing;
 pub mod reconciler;
 pub mod request;

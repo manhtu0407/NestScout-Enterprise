@@ -700,12 +700,7 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
         let submitted = consumed["result"]["resource_kind"] == "service_request";
         match (consumed["outcome"] == "succeeded", resource, submitted) {
             (true, Some(resource), true) => {
-                let mut message = format!("Yêu cầu này đã được gửi trước đó (mã {}). Kael không gửi lại lần nữa.", resource.chars().take(8).collect::<String>());
-                if ctx.known_task(&consumed["task_id"]).is_some_and(|task| {
-                    task["artifact"]["effect_result"]["resource_id"] == resource && crate::pricing::propose_quote(ctx, &task)
-                }) {
-                    message.push_str(" Kael đã gửi phạm vi và giá đề xuất để thợ xem xét.");
-                }
+                let message = format!("Yêu cầu này đã được gửi trước đó (mã {}). Kael không gửi lại lần nữa.", resource.chars().take(8).collect::<String>());
                 say(&mut outcome, &message);
             }
             _ if consumed["outcome"] == "not_applied" => say(&mut outcome, WORKFLOW_NOT_APPLIED),
@@ -785,16 +780,13 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
     match verdict {
         Verdict::Succeeded(_) => {
             let done = effect_done(&tool, &consumed["args"], &resource_id);
-            let mut message = if is_closed && submit {
+            let message = if is_closed && submit {
                 format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận (mã {}). Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.", resource_id.chars().take(8).collect::<String>())
             } else if is_closed {
                 format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.")
             } else {
                 done
             };
-            if submit && crate::pricing::propose_quote(ctx, &completion["task"]) {
-                message.push_str(" Kael đã gửi phạm vi và giá đề xuất để thợ xem xét.");
-            }
             say(&mut outcome, &message);
             outcome
         }

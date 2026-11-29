@@ -13,60 +13,24 @@ insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, activ
   ('10000000-0000-4000-8000-000000006203', 'local_fixture', true);
 insert into public.worker_public_profiles (worker_id, display_name, trade, area, experience_years, about, skills, service_ids, accepting_jobs)
 values ('10000000-0000-4000-8000-000000006202','Test Worker','Plumbing','District 7',5,'Test plumbing',array['Tap repairs'],array['water'],true);
-insert into public.consent_events (user_id, purpose, granted, policy_version)
-values ('10000000-0000-4000-8000-000000006201','ai_sharing',true,'2026-11-29');
-insert into public.kael_knowledge_sources (source_id, revision, is_current, source_kind, publication, visibility, locale, region, provenance, review_state,
-  effective_at, content_hash, corpus_version, source, normalized_text, normalized_aliases)
-values ('plumbing.quote-test', 1, true, 'synthetic_case', 'published', 'customer', 'vi-VN', 'Ho Chi Minh City', 'synthetic_seed',
-  'agent_validated_provisional', now() - interval '1 day', repeat('b',64), 'db-test',
-  '{"source_uri":null,"case_data":{"case_id":"plumbing.quote-test","revision":1,"provenance_type":"synthetic_seed","review_state":"agent_validated_provisional","safety_tags":["safe"]}}',
-  'fixture only', array['fixture']);
-insert into public.kael_conversations (id, owner_id, mode)
-values ('10000000-0000-4000-8000-000000006204','10000000-0000-4000-8000-000000006201','client');
-insert into public.kael_runs (id, conversation_id, owner_id, request_id, status, finished_at) values
-  ('10000000-0000-4000-8000-000000006205','10000000-0000-4000-8000-000000006204','10000000-0000-4000-8000-000000006201',gen_random_uuid(),'completed',now()),
-  ('10000000-0000-4000-8000-000000006206','10000000-0000-4000-8000-000000006204','10000000-0000-4000-8000-000000006201',gen_random_uuid(),'running',null);
-insert into nestscout_private.kael_durable_runs (run_id, owner_id, conversation_id, mode, holder, lease_expires_at)
-values ('10000000-0000-4000-8000-000000006206','10000000-0000-4000-8000-000000006201',
-  '10000000-0000-4000-8000-000000006204','client','quote-test',now() + interval '5 minutes');
-insert into nestscout_private.kael_pilot_budgets (id, actors, expires_at, cap_micro_usd, max_calls, input_rate, cached_rate,
-  output_rate, rate_source, rates_checked_at, source_sha, stack_id)
-values ('10000000-0000-4000-8000-000000006207',array['10000000-0000-4000-8000-000000006201']::uuid[],now() + interval '10 minutes',
-  10000,1,1,1,1,'https://api-docs.deepseek.com/quick_start/pricing/',now(),repeat('a',40),'hosted-canary:enrnsldktcgccgsqewqv');
-insert into nestscout_private.kael_pilot_search_attempts (run_id, pilot_id, actor_id, outcome, provider_request_id, market_evidence)
-values ('10000000-0000-4000-8000-000000006205','10000000-0000-4000-8000-000000006207','10000000-0000-4000-8000-000000006201',
-  'ok','test-transport-id',jsonb_build_object('kind','market_estimate','binding',false,'currency','VND','scope','Tap seal labor',
-    'units',1,'exclusions','Parts excluded','min_vnd',120000,'formula','hcm-labor-v2','case_id','plumbing.quote-test',
-    'knowledge_ref','kael:plumbing.quote-test@1#' || repeat('b',64)));
 insert into public.service_requests (id, owner_id, submission_key, service_id, description, location)
 values ('10000000-0000-4000-8000-000000006208','10000000-0000-4000-8000-000000006201',gen_random_uuid(),'water','Repair one leaking tap','District 7');
-insert into public.kael_tasks (id, conversation_id, owner_id, title, kind, status, artifact)
-values ('10000000-0000-4000-8000-000000006209','10000000-0000-4000-8000-000000006204','10000000-0000-4000-8000-000000006201',
-  'Repair drip','service_request','completed',jsonb_build_object(
-    'draft',jsonb_build_object('description','Repair one leaking tap','location','District 7'),
-    'effect_result',jsonb_build_object('status','succeeded','resource_kind','service_request','resource_id','10000000-0000-4000-8000-000000006208'),
-    'diagnostic_readiness',jsonb_build_object('market_evidence_persisted',true,'comparable_market_evidence',true,'price_rule','hcm-labor-v2',
-      'research_run_id','10000000-0000-4000-8000-000000006205','scope','Tap seal labor','units',1,'provider_request_id','test-transport-id',
-      'case_id','plumbing.quote-test','knowledge_ref','kael:plumbing.quote-test@1#' || repeat('b',64))));
-
 select ok(not has_function_privilege('authenticated','public.kael_write_market_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text)','execute'),
-  'Client sessions cannot call the trusted writer');
-create function pg_temp.propose(p_version integer, p_amount bigint) returns jsonb language sql as $$
-  select public.kael_write_market_quote('10000000-0000-4000-8000-000000006201','10000000-0000-4000-8000-000000006206',
-    '10000000-0000-4000-8000-000000006209',p_version,'10000000-0000-4000-8000-000000006208','10000000-0000-4000-8000-000000006205',p_amount,'Tap seal labor');
-$$;
-set local role service_role;
-set local request.jwt.claims = '{"role":"service_role"}';
-set local request.headers = '{"x-kael-lease":"wrong:1"}';
-select throws_ok($$select pg_temp.propose(1,120000)$$,'42501','run lease not held','An unrelated lease cannot write a quote');
-set local request.headers = '{"x-kael-lease":"quote-test:1"}';
-select is(pg_temp.propose(2,120000)->>'status','stale_draft','A stale task revision cannot write a quote');
-select is(pg_temp.propose(1,120001)->>'status','evidence_unavailable','The writer refuses a substituted price');
-select is(pg_temp.propose(1,120000)->>'status','proposed','Exact versioned evidence writes a proposal');
-select is(pg_temp.propose(1,120000)->>'version','1','Writer replay preserves the version');
-reset role;
-select is((select count(*) from public.service_quotes where request_id='10000000-0000-4000-8000-000000006208'),1::bigint,
-  'Retry does not write a second quote');
+  'Client sessions cannot call the old range-to-quote writer');
+select ok(not has_function_privilege('service_role','public.kael_write_market_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text)','execute'),
+  'The runtime cannot convert a researched minimum to a fixed quote');
+select ok(not has_function_privilege('service_role','nestscout_private.kael_write_market_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text)','execute'),
+  'The private writer cannot bypass the public restriction');
+select is((select count(*) from public.service_quotes where request_id='10000000-0000-4000-8000-000000006208'),0::bigint,
+  'No fixed market quote is issued');
+
+insert into public.service_quotes (id,request_id,version,scope,amount_minor,currency,expires_at,basis,price_provenance)
+values ('10000000-0000-4000-8000-000000006210','10000000-0000-4000-8000-000000006208',
+  1,'Historical tap seal labor',120000,'VND',clock_timestamp()+interval '1 hour','market_research',
+  '{"units":1,"exclusions":"Parts excluded","binding":false,"min_vnd":120000,"max_vnd":210000}');
+insert into nestscout_private.service_quote_scope_reviews (quote_id,worker_id)
+values ('10000000-0000-4000-8000-000000006210','10000000-0000-4000-8000-000000006202');
+
 select set_config('kael_test.quote_id',(select id::text from public.service_quotes where request_id='10000000-0000-4000-8000-000000006208'),true);
 
 set local role authenticated;
