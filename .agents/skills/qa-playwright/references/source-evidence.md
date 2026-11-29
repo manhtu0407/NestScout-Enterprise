@@ -22,8 +22,15 @@ Installed: `@playwright/test` 1.65.1 as an exact development dependency, which
 locks `playwright` and `playwright-core` at 1.65.1. Their license and notice files
 stay in the installed packages. Their registry integrity values match the lockfile
 and the packed tarballs that were reviewed, the three packages declare no install
-scripts, and the repository's npm audit
-counts did not change with the install. An audit count is not a code review.
+scripts. An `npm audit` comparison is not a code review. On 2026-11-30 the lockfiles
+at base `3e9109189d13627fd5c30ee6913bbc978e64fd1b` and at this change reported the
+same nine advisory IDs with the same package ranges and install paths, 29 moderate
+package entries in total and 20 with development dependencies omitted. The change
+adds only the three Playwright lockfile entries, all development entries, and none
+is reported. In six runs per unchanged lockfile, the derived `effects` and
+`fixAvailable` fields varied, including those of Jest entries, so a difference in
+them alone is not an exposure change. The advisories predate this change and remain
+open; this change neither fixes nor accepts them.
 
 Reviewed: for both repositories, license identifier, release and tag metadata and
 the count of published repository advisories (none on 2026-11-29); the packed npm

@@ -1,6 +1,6 @@
 # Source evidence: engineering-memory
 
-Reviewed 2026-11-29. Local version 1.0.0; adoption mode **ADAPTED** knowledge
+Reviewed 2026-11-29. Local version 1.0.1; adoption mode **ADAPTED** knowledge
 curation principles. No upstream plugin or file is installed.
 
 ## Source identity and reviewed files
@@ -29,6 +29,9 @@ curation principles. No upstream plugin or file is installed.
 The local format, validator, staleness report and tests are NestScout work.
 Remaining risk: pattern checks miss paraphrased sensitive or authority-changing
 text, and a plausible but wrong cause can pass them. Review stays necessary.
+Version 1.0.1 adds a claim-by-claim evidence step after a 2026-11-30 revalidation:
+one seeded lesson had no evidence another agent could reach and was removed, and
+another stated a failure that a replay of the earlier code did not reproduce.
 
 ## Update and rollback
 
