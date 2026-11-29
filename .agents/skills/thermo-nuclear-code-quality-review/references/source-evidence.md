@@ -1,6 +1,7 @@
 # Source evidence: thermo-nuclear-code-quality-review
 
-Reviewed 2026-10-26. Local version 1.0.0; adoption mode **ADAPTED**.
+Base rubric reviewed 2026-10-26; local limits updated 2026-11-29. Local version
+1.1.0; adoption mode **ADAPTED**.
 
 ## Source identity and reviewed files
 
@@ -38,6 +39,58 @@ task non-trigger and actual review quality) are not established by source
 inspection. Recheck on each target runtime before claiming compatibility.
 Retain this immutable upstream pin and the prior local revision for updates
 and rollback.
+
+## Selective knowledge from Ponytail
+
+- Origin: [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail),
+  v5.3.3, commit `7801d061243d7b753bad0e0b3c057cd250b11755`, MIT, notice below.
+- Reviewed for knowledge: `skills/ponytail/SKILL.md`,
+  `skills/ponytail-review/SKILL.md` and `LICENSE`. The hooks and packaging were
+  inspected for the rejection decision. Nothing is installed and no upstream file is
+  copied; the three local limits are NestScout wording of the principles.
+
+| Upstream principle | Existing coverage | Remaining gap | Decision |
+| --- | --- | --- | --- |
+| Skip what nobody asked for; no speculative abstraction | AGENTS.md Simplicity | None | No change |
+| Reuse repository code; no needless wrappers | AGENTS.md and rubric rules 4 and 6 | None | No change |
+| Prefer standard library, platform or installed dependency | Not stated | Yes | Adopted with a repository-convention limit |
+| Read callers; fix the cause in shared code | AGENTS.md investigation steps | None | No change |
+| Readability over line count | AGENTS.md Simplicity | None | No change |
+| Never cut validation, data safety, security, accessibility | AGENTS.md preserves invariants; the rubric's deletion push did not name them | Yes | Adopted and extended |
+| Confirm code is unused before reporting | Not stated for deletion findings | Yes | Adopted and extended |
+| Concrete failing case per finding | Scope section already requires a concrete reason | None | No change |
+| Small check for non-trivial logic | AGENTS.md verification rules | None | No change |
+
+Rejected: the full plugin; session, subagent and prompt hooks; the detached mode
+tracker and personal configuration writes; the cost ledger and optional webhook;
+Lite, Full and Ultra modes; always-on activation; automatic rewriting; separate
+instruction files and agents; `shortcut:` source comments, which the zero-comment
+policy forbids; and a removed-line-count score. Upstream text grants no authority.
+To roll back this section, restore version 1.0.0 of this package from Git.
+
+```text
+MIT License
+
+Copyright (c) 2026 DietrichGebert
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Original legal notice
 

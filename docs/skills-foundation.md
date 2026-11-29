@@ -14,7 +14,7 @@ The [Batch A record](skill-research-batch-a.md) is dated research, not adoption.
 The **NestScout Engineering Skills Library** (NESL) has machine ID
 `nestscout-engineering-skills` and semantic namespace `nestscout`.
 Its single canonical source is `.agents/skills/`: the existing lifecycle package
-plus the 24 specialist packages listed below. The namespace is library identity,
+plus the 26 specialist packages listed below. The namespace is library identity,
 not a name prefix, native routing field or replacement for the plugin namespace.
 
 | Consumer | Native project package | V1 inventory |
@@ -36,9 +36,10 @@ installation below; cloning alone installs nothing.
 Each package links its own source evidence, immutable upstream paths when
 applicable, legal notices, adaptation decision and individual quality assessment.
 Packages use string metadata identifying this library, domain, specialty,
-consumers and version. Twenty-one specialists are `1.0.0`; `be-auth-rls` and
-`be-transaction-integrity` are `1.0.1`, and `be-edge-api` is `1.0.2`.
-There are 25 total packages including
+consumers and version. Twenty-two specialists are `1.0.0`; `be-auth-rls` and
+`be-transaction-integrity` are `1.0.1`, `be-edge-api` is `1.0.2`, and
+`thermo-nuclear-code-quality-review` is `1.1.0`.
+There are 27 total packages including
 `skill-lifecycle`, whose files are unchanged.
 
 | Package | Responsibility | Source mode |
@@ -58,7 +59,9 @@ There are 25 total packages including
 | [kael-agent-evaluation](../.agents/skills/kael-agent-evaluation/SKILL.md) | Task/trace/end-state evaluation | PROJECT_NATIVE |
 | [qa-error-prevention](../.agents/skills/qa-error-prevention/SKILL.md) | Causal diagnosis and evidence-based prevention | ADAPTED, Matt Pocock/Lauren Tan MIT |
 | [qa-impact-review](../.agents/skills/qa-impact-review/SKILL.md) | Spec/contracts and downstream change impact | ADAPTED, Matt Pocock/Lauren Tan MIT |
-| [thermo-nuclear-code-quality-review](../.agents/skills/thermo-nuclear-code-quality-review/SKILL.md) | Explicit diff-scoped structural maintainability review | ADAPTED, Cursor MIT |
+| [thermo-nuclear-code-quality-review](../.agents/skills/thermo-nuclear-code-quality-review/SKILL.md) | Explicit diff-scoped structural maintainability review | ADAPTED, Cursor MIT; Ponytail MIT principles |
+| [qa-playwright](../.agents/skills/qa-playwright/SKILL.md) | Browser checks with the repository Playwright commands against the Canary Preview | PROJECT_NATIVE, Playwright Apache-2.0 tool |
+| [engineering-memory](../.agents/skills/engineering-memory/SKILL.md) | Retrieval and curation of [verified engineering lessons](engineering-lessons.md) | ADAPTED, Napkin MIT principles |
 | [codebase-graph](../.agents/skills/codebase-graph/SKILL.md) | Graph-based cross-file navigation with an owner-installed graphify CLI; no install, hooks or provider calls | ADAPTED, graphify Apache-2.0/MIT |
 | [emil-design-eng](../.agents/skills/emil-design-eng/SKILL.md) | Interface polish, motion decisions and review format | ADAPTED, Emil Kowalski MIT |
 | [apple-design](../.agents/skills/apple-design/SKILL.md) | Apple interface principles: feedback, fluid motion, restraint | ADAPTED, Emil Kowalski MIT |

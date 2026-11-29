@@ -13,10 +13,10 @@ test('aggregate verification retains Foundation, hygiene and existing checks', (
   const { scripts } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
   const checks = scripts.check.split(' && ');
   for (const name of ['check:reserved', 'check:hygiene', 'check:comments', 'check:format', 'check:metadata', 'check:test-selection', 'lint:markdown',
-    'lint:yaml', 'lint:workflows', 'scan:secrets', 'verify:supabase', 'typecheck:db', 'verify:foundation']) {
+    'lint:yaml', 'lint:workflows', 'scan:secrets', 'verify:supabase', 'typecheck:db', 'check:lessons', 'verify:foundation']) {
     assert.ok(checks.includes(`npm run ${name}`), `Aggregate dropped ${name}.`);
   }
-  assert.equal(scripts['verify:foundation'], 'node scripts/run-tests.mjs scripts/backup.test.mjs scripts/agent-evaluation.test.mjs scripts/git-environment.test.mjs scripts/tool-workflows.test.mjs scripts/advisory-workflows.test.mjs scripts/check-skills.test.mjs scripts/test-integrity-reporter.test.mjs scripts/send-sms-hook.test.mjs scripts/kael-core.test.mjs scripts/kael-evaluation.test.mjs scripts/kael-knowledge.test.mjs scripts/kael-live-evaluation.test.mjs scripts/kael-security-evaluation.test.mjs scripts/review-diff.test.mjs scripts/dead-code-evaluation.test.mjs scripts/preview-web.test.mjs scripts/local-test-accounts.test.mjs');
+  assert.equal(scripts['verify:foundation'], 'node scripts/run-tests.mjs scripts/backup.test.mjs scripts/agent-evaluation.test.mjs scripts/git-environment.test.mjs scripts/tool-workflows.test.mjs scripts/advisory-workflows.test.mjs scripts/check-skills.test.mjs scripts/test-integrity-reporter.test.mjs scripts/send-sms-hook.test.mjs scripts/kael-core.test.mjs scripts/kael-evaluation.test.mjs scripts/kael-knowledge.test.mjs scripts/kael-live-evaluation.test.mjs scripts/kael-security-evaluation.test.mjs scripts/review-diff.test.mjs scripts/dead-code-evaluation.test.mjs scripts/preview-web.test.mjs scripts/local-test-accounts.test.mjs scripts/playwright-guard.test.mjs scripts/check-lessons.test.mjs');
   assert.equal(scripts['agents:evaluate'], 'node scripts/agent-evaluation.mjs');
   assert.equal(scripts['verify:negative'], 'node scripts/verify-negative.mjs && node scripts/run-tests.mjs scripts/check-hygiene.test.mjs scripts/check-verification.test.mjs scripts/test-lifecycle.test.mjs scripts/check-comments.test.mjs scripts/check-format.test.mjs scripts/check-languages.test.mjs scripts/tool-library.test.mjs');
 });
