@@ -1,7 +1,8 @@
 import { horizonLayout } from '@/theme/layout';
-import React, { useCallback, useEffect, useState } from 'react';
-import { Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { GlassCapsuleButton, GlassIconButton, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
+import { ScrollEdgeFade } from './scroll-edge-fade';
 import { quickServices, sidebarGroups } from './content';
 import type { SidebarItem } from './content';
 import { horizonColors, horizonColors as colors } from '@/theme/palette';
@@ -9,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ModePicker, type HorizonMode, type ModeNotice } from './mode-picker';
 import { AccountSheet } from './account-sheet';
 import { AvatarImage } from './avatar-image';
-import { WorkerSidebarBody, type WorkerSidebarState } from './worker-sidebar-body';
+import { WorkerSidebarBody, sidebarHeadingSpan, type WorkerSidebarState } from './worker-sidebar-body';
 import { CollapsibleGroup } from './sidebar-group';
 import { PopBadge } from './motion-count';
 import { SkeletonReveal } from './skeleton';
@@ -17,6 +18,8 @@ import { RecentSkeleton } from './skeleton-layouts';
 import { RecentSessionRow } from './recent-session';
 import type { RecentSession } from './recent-session';
 import { SessionActions, type SessionActionResult } from './session-actions';
+import { matchingItems } from './sidebar-search';
+import { NestScoutLockup } from './nestscout-lockup';
 
 export type SessionHandlers = {
   rename: (id: string, title: string | null) => Promise<SessionActionResult>;
@@ -57,10 +60,10 @@ type Props = {
   archivedView?: boolean;
   onToggleArchivedView?: () => void;
   onRetrySessions?: () => void;
+  onRefreshSessions?: () => void;
 };
 
 const listColors = horizonColors.sidebarList;
-const lockupWidth = horizonLayout.lockup.height * horizonLayout.lockup.aspect;
 const drawerEasing = Easing.bezier(0.23, 1, 0.32, 1);
 
 function Group({ title, first, children }: { title?: string; first?: boolean; children: React.ReactNode }) {
@@ -82,7 +85,7 @@ function ItemRow({ item, onPress, badge = 0 }: { item: SidebarItem; onPress: () 
   </Animated.View>;
 }
 
-export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onTogglePin, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions }: Props) {
+export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onTogglePin, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const topInset = Platform.select({ web: 0, default: insets.top }) ?? 0;
@@ -93,6 +96,18 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountCloseRequest, setAccountCloseRequest] = useState(0);
   const [menuSessionId, setMenuSessionId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [lockupReplay, setLockupReplay] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (refreshTimer.current !== null) clearTimeout(refreshTimer.current); }, []);
+  const refresh = () => {
+    setLockupReplay(count => count + 1);
+    onRefreshSessions?.();
+    setRefreshing(true);
+    if (refreshTimer.current !== null) clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => { refreshTimer.current = null; setRefreshing(false); }, horizonLayout.lockup.refreshHold);
+  };
   const { reduceMotion } = useGlassAccessibility();
   const [mounted, setMounted] = useState(visible);
   const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
@@ -124,7 +139,33 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   };
   const closeAccount = useCallback(() => setAccountOpen(false), []);
   const chooseMode = () => { onDismissModeNotice(); setRequestedWorker(false); setModeOpen(true); };
-  const closeSidebar = () => { closePicker(); closeAccount(); setMenuSessionId(null); onClose(); };
+  const leaveSearch = () => {
+    setSearchOpen(false);
+    if (sessionQuery !== '') onSessionQuery?.('');
+  };
+  const closeSidebar = () => { closePicker(); closeAccount(); setMenuSessionId(null); leaveSearch(); onClose(); };
+  const [seenVisible, setSeenVisible] = useState(visible);
+  if (seenVisible !== visible) {
+    setSeenVisible(visible);
+    if (!visible) setSearchOpen(false);
+    else setLockupReplay(count => count + 1);
+  }
+  const menuItems: readonly SidebarItem[] = [
+    ...(sidebarGroups[0]?.items ?? []),
+    ...quickServices.map(service => ({ id: service.id, title: service.title, icon: service.icon })),
+    ...(sidebarGroups[1]?.items ?? []),
+    { id: 'mode', title: 'Đổi vai trò', icon: 'user' },
+    { id: 'account', title: 'Tài khoản và đăng nhập', icon: 'login' },
+  ];
+  const openItem = (item: SidebarItem) => {
+    leaveSearch();
+    if (item.id === 'mode') { chooseMode(); return; }
+    if (item.id === 'account') { onNavigate('profile'); return; }
+    if (quickServices.some(service => service.id === item.id)) { (onSelectService ?? onNavigate)(item.id); return; }
+    onNavigate(item.id);
+  };
+  const foundItems = searchOpen ? matchingItems(menuItems, sessionQuery) : [];
+  const canSearch = mode !== 'worker' && onSessionQuery !== undefined;
   const menuSession = menuSessionId === null ? undefined : recentSessions.find(session => session.id === menuSessionId);
   const searching = sessionQuery.trim() !== '';
   const emptySessions = archivedView ? 'Chưa có cuộc trò chuyện nào được lưu trữ.' : searching ? 'Không có cuộc trò chuyện nào khớp với tên bạn tìm.' : 'Chưa có cuộc trò chuyện nào. Gửi tin nhắn đầu tiên để bắt đầu.';
@@ -134,37 +175,54 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
     else setModeOpen(false);
     onModeSelect(next);
   };
-  const drawerWidth = Math.min(width * horizonLayout.sidebar.drawerWidthRatio, horizonLayout.sidebar.drawerMaxWidth);
+  const drawerWidth = width;
   const drawerMotion = reduceMotion
     ? { opacity: progress }
     : { opacity: drawerOpacity(progress), transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-drawerWidth, 0] }) }] };
   return <Modal visible={mounted} transparent animationType="none" onRequestClose={pickerVisible ? closePicker : accountOpen ? () => setAccountCloseRequest(value => value + 1) : closeSidebar} statusBarTranslucent>
     <View pointerEvents={visible ? 'auto' : 'none'} style={styles.full}>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, { opacity: progress }]}/>
       <Animated.View pointerEvents={pickerVisible || accountOpen ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || accountOpen} importantForAccessibility={pickerVisible || accountOpen ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || accountOpen} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
-        {mode === 'worker' ? <WorkerSidebarBody onNavigate={onNavigate} onOpenAccount={() => { setAccountCloseRequest(0); setAccountOpen(true); }} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting}/> : <>
-        <View style={styles.heading}>
-          <View style={styles.brand}>
-            <View accessible accessibilityRole="header" accessibilityLabel="NestScout Horizon" style={styles.lockup}>
-              <Image source={require('../../../assets/horizon/nestscout-lockup.png')} style={styles.lockupImage} resizeMode="contain"/>
-            </View>
+        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={() => { setAccountCloseRequest(0); setAccountOpen(true); }} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting}/> : <>
+        {searchOpen ? <View testID="sidebar-search" style={[styles.heading, { top: topInset }]}>
+          <View style={styles.searchField}>
+            <Icon name="search" size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
+            <TextInput accessibilityLabel="Tìm cuộc trò chuyện và mục trong menu" autoFocus value={sessionQuery} onChangeText={onSessionQuery} placeholder="Tìm cuộc trò chuyện, dịch vụ" placeholderTextColor={horizonColors.supportScreens.searchPlaceholder} selectionColor={horizonColors.chatComposer.activeSendSurface} autoCorrect={false} returnKeyType="search" maxLength={80} style={[styles.sessionSearchInput, webInputStyle]}/>
           </View>
-        </View>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <Pressable accessibilityRole="button" accessibilityLabel="Hủy tìm kiếm" hitSlop={horizonLayout.sidebar.cancelHitSlop} onPress={leaveSearch} style={styles.cancel}>
+            <Text style={styles.cancelLabel}>Hủy</Text>
+          </Pressable>
+        </View> : <View style={[styles.heading, { top: topInset }]}>
+          <View style={styles.brand}>
+            <NestScoutLockup label="NestScout Horizon" replayKey={lockupReplay}/>
+          </View>
+        </View>}
+        <View style={styles.scrollFrame}>
+        <ScrollView testID="sidebar-scroll" style={styles.scroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" refreshControl={searchOpen ? undefined : <RefreshControl testID="sidebar-refresh" refreshing={refreshing} onRefresh={refresh} tintColor="transparent" colors={refreshTint} progressBackgroundColor="transparent"/>}>
+          {searchOpen ? <>
+            <Group first title="Cuộc trò chuyện">
+              <SkeletonReveal loading={sessionsStatus === 'loading' && recentSessions.length === 0} skeleton={<RecentSkeleton label="Đang tìm cuộc trò chuyện"/>}>
+                {sessionsStatus === 'error'
+                  ? <View accessibilityLiveRegion="polite"><Text style={styles.emptyText}>Chưa tải được danh sách cuộc trò chuyện.</Text>{onRetrySessions && <Pressable accessibilityRole="button" accessibilityLabel="Thử tải lại danh sách cuộc trò chuyện" onPress={onRetrySessions} style={styles.retry}><Text style={styles.retryLabel}>Thử lại</Text></Pressable>}</View>
+                  : recentSessions.length === 0
+                    ? <Text style={styles.emptyText}>{searching ? 'Không có cuộc trò chuyện nào khớp với từ bạn tìm.' : 'Chưa có cuộc trò chuyện nào.'}</Text>
+                    : recentSessions.map(renderSession)}
+              </SkeletonReveal>
+            </Group>
+            {foundItems.length > 0 && <Group title="Trong menu">
+              {foundItems.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => openItem(item)}/>)}
+            </Group>}
+          </> : <>
           <CollapsibleGroup first title={sidebarGroups[0]?.title ?? ''} expanded={activityOpen} onToggle={() => setActivityOpen(open => !open)} badge={(sidebarGroups[0]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
             {sidebarGroups[0]?.items.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
           </CollapsibleGroup>
           {!archivedView && pinnedSessions.length > 0 && <Group title="Đã ghim">
             {pinnedSessions.map(renderSession)}
           </Group>}
-          <Group title={archivedView ? 'Lưu trữ' : 'Gần đây'}>
-            {onSessionQuery && <View style={styles.sessionTools}>
-              <View style={styles.sessionSearch}>
-                <Icon name="search" size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
-                <TextInput accessibilityLabel="Tìm cuộc trò chuyện theo tên" value={sessionQuery} onChangeText={onSessionQuery} placeholder="Tìm theo tên" placeholderTextColor={horizonColors.supportScreens.searchPlaceholder} autoCorrect={false} maxLength={80} style={[styles.sessionSearchInput, webInputStyle]}/>
-              </View>
+          <View style={styles.group}>
+            <View style={styles.recentHeader}>
+              <Text accessibilityRole="header" style={[styles.groupTitle, styles.recentTitle]}>{archivedView ? 'Lưu trữ' : 'Gần đây'}</Text>
               {onToggleArchivedView && <Pressable accessibilityRole="button" accessibilityState={{ selected: archivedView }} accessibilityLabel={archivedView ? 'Quay lại cuộc trò chuyện gần đây' : 'Xem cuộc trò chuyện đã lưu trữ'} onPress={onToggleArchivedView} style={styles.archiveToggle}><Icon name={archivedView ? 'back' : 'archive'} size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/></Pressable>}
-            </View>}
+            </View>
             <SkeletonReveal loading={recentLoading === true || (sessionsStatus === 'loading' && recentSessions.length === 0)} skeleton={<RecentSkeleton label="Đang tải cuộc trò chuyện gần đây"/>}>
               {sessionsStatus === 'error'
                 ? <View accessibilityLiveRegion="polite"><Text style={styles.emptyText}>Chưa tải được danh sách cuộc trò chuyện.</Text>{onRetrySessions && <Pressable accessibilityRole="button" accessibilityLabel="Thử tải lại danh sách cuộc trò chuyện" onPress={onRetrySessions} style={styles.retry}><Text style={styles.retryLabel}>Thử lại</Text></Pressable>}</View>
@@ -172,7 +230,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
                   ? <Text style={styles.emptyText}>{emptySessions}</Text>
                   : (archivedView ? recentSessions : unpinnedSessions).map(renderSession)}
             </SkeletonReveal>
-          </Group>
+          </View>
           <CollapsibleGroup title="Dịch vụ" expanded={servicesOpen} onToggle={() => setServicesOpen(open => !open)}>
             {quickServices.map(service => <ItemRow key={service.id} item={{ id: service.id, title: service.title, icon: service.icon }} onPress={() => (onSelectService ?? onNavigate)(service.id)}/>)}
           </CollapsibleGroup>
@@ -181,16 +239,26 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
             <ItemRow item={{ id: 'mode', title: 'Đổi vai trò', icon: 'user' }} onPress={chooseMode}/>
             <ItemRow item={{ id: 'account', title: 'Tài khoản và đăng nhập', icon: 'login' }} onPress={() => onNavigate('profile')}/>
           </CollapsibleGroup>
+          </>}
         </ScrollView>
-        <View pointerEvents="box-none" style={styles.floating}>
+        </View>
+        {!searchOpen && <View pointerEvents="box-none" style={styles.floating}>
           <GlassIconButton label={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} hint="Mở tài khoản và chuyển vai trò" onPress={() => { setAccountCloseRequest(0); setAccountOpen(true); }}><View style={styles.avatarDisc}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={avatarPlaceholder}/> : avatarPlaceholder}</View></GlassIconButton>
           <GlassCapsuleButton label="Chat" tone="light" radius={horizonLayout.sidebarList.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
             <Icon name="plus" size={22} color={listColors.onAccent} strokeWidth={2}/><Text style={styles.newChatLabel}>Chat</Text>
           </GlassCapsuleButton>
-        </View>
+        </View>}
         </>}
+        <ScrollEdgeFade testID="sidebar-edge-top" edge="top" solid={topInset + sidebarHeadingSpan - horizonLayout.sidebar.edgeFadeLength} fade={horizonLayout.sidebar.edgeFadeLength}/>
+        {!searchOpen && <View testID="sidebar-actions" pointerEvents="box-none" style={[styles.actions, { top: topInset + horizonLayout.sidebar.headingMarginTop }]}>
+          {canSearch && <GlassIconButton label="Tìm kiếm" hint="Tìm cuộc trò chuyện và mục trong menu" onPress={() => setSearchOpen(true)}>
+            <Icon name="search" size={horizonLayout.sidebar.actionIconSize} color={colors.text} strokeWidth={horizonLayout.sidebar.actionIconStroke}/>
+          </GlassIconButton>}
+          <GlassIconButton label="Đóng menu" onPress={closeSidebar}>
+            <Icon name="close" size={horizonLayout.sidebar.actionIconSize} color={colors.text} strokeWidth={horizonLayout.sidebar.actionIconStroke}/>
+          </GlassIconButton>
+        </View>}
       </Animated.View>
-      <Pressable style={styles.scrim} onPress={closeSidebar} accessibilityLabel="Đóng menu" importantForAccessibility={pickerVisible || accountOpen ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || accountOpen} pointerEvents={pickerVisible || accountOpen ? 'none' : 'auto'}/>
       {visible && accountOpen && <AccountSheet closeRequest={accountCloseRequest} reduceMotion={reduceMotion} profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} modeLabel={modeLabel} onClose={closeAccount}/>}
       {visible && menuSession && sessionHandlers && <SessionActions key={menuSession.id} title={menuSession.title} pinned={menuSession.pinned} archived={archivedView} onClose={() => setMenuSessionId(null)} onRename={title => sessionHandlers.rename(menuSession.id, title)} onPin={() => sessionHandlers.setPinned(menuSession.id, !menuSession.pinned)} onArchive={() => sessionHandlers.setArchived(menuSession.id, !archivedView)} onDelete={() => sessionHandlers.remove(menuSession.id)}/>}
       {pickerVisible && <ModePicker mode={mode} pending={requestedWorker && !modeNotice} notice={modeNotice} onSelect={selectMode} onClose={closePicker}/>}
@@ -203,24 +271,29 @@ function drawerOpacity(progress: Animated.Value): Animated.AnimatedInterpolation
 }
 
 const webInputStyle = { outlineStyle: 'solid', outlineWidth: 0 } as const;
+const refreshTint = ['transparent'];
+
 
 const styles = StyleSheet.create({
   full: { flex: 1, flexDirection: 'row' },
-  dim: { backgroundColor: colors.scrim },
-  scrim: { flex: 1 },
-  drawer: { backgroundColor: horizonColors.sidebarComponent.drawerBackgroundColor, paddingHorizontal: horizonLayout.sidebar.drawerPaddingHorizontal, borderRightWidth: horizonLayout.sidebar.drawerBorderRightWidth, borderRightColor: horizonColors.sidebarComponent.drawerBorderRightColor },
-  heading: { height: horizonLayout.sidebar.headingHeight, flexDirection: 'row', alignItems: 'center', marginTop: horizonLayout.sidebar.headingMarginTop, marginBottom: horizonLayout.sidebar.headingMarginBottom },
+  drawer: { backgroundColor: horizonColors.sidebarComponent.drawerBackgroundColor, paddingHorizontal: horizonLayout.sidebar.drawerPaddingHorizontal },
+  actions: { position: 'absolute', right: horizonLayout.sidebar.drawerPaddingHorizontal, height: horizonLayout.sidebar.headingHeight, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebar.actionGap, zIndex: 3 },
+  searchField: { flex: 1, height: horizonLayout.sidebar.searchHeight, borderRadius: horizonLayout.sidebar.searchBorderRadius, backgroundColor: horizonColors.supportScreens.searchFill, paddingHorizontal: horizonLayout.sidebar.searchPaddingHorizontal, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebar.searchGap },
+  cancel: { minHeight: horizonLayout.sidebar.searchHeight, justifyContent: 'center', marginLeft: horizonLayout.sidebar.actionGap },
+  cancelLabel: { color: colors.text, fontSize: horizonLayout.sidebar.cancelFontSize, fontWeight: horizonLayout.sidebar.cancelFontWeight },
+  recentHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: horizonLayout.sidebarList.rowPadding, marginBottom: horizonLayout.sidebarList.groupTitleMarginBottom },
+  recentTitle: { marginBottom: 0 },
+  heading: { height: horizonLayout.sidebar.headingHeight, flexDirection: 'row', alignItems: 'center', marginTop: horizonLayout.sidebar.headingMarginTop, marginBottom: horizonLayout.sidebar.headingMarginBottom, position: 'absolute', left: horizonLayout.sidebar.drawerPaddingHorizontal, right: horizonLayout.sidebar.drawerPaddingHorizontal, zIndex: 2 },
   brandIcon: { width: horizonLayout.sidebar.brandIconWidth, height: horizonLayout.sidebar.brandIconHeight, borderRadius: horizonLayout.sidebar.brandIconBorderRadius, backgroundColor: horizonColors.sidebarComponent.brandIconBackgroundColor, alignItems: 'center', justifyContent: 'center', marginRight: horizonLayout.sidebar.brandIconMarginRight },
   brand: { flex: 1 },
-  lockup: { width: lockupWidth, height: horizonLayout.lockup.height },
-  lockupImage: { width: lockupWidth, height: horizonLayout.lockup.height },
   brandName: { color: colors.label, fontSize: horizonLayout.sidebarList.titleFontSize, fontWeight: horizonLayout.sidebarList.titleFontWeight, flex: 1 },
-  listContent: { paddingBottom: horizonLayout.sidebarList.listBottomPadding, paddingHorizontal: horizonLayout.sidebar.drawerPaddingHorizontal },
+  listContent: { paddingTop: sidebarHeadingSpan, paddingBottom: horizonLayout.sidebarList.listBottomPadding, paddingHorizontal: horizonLayout.sidebar.drawerPaddingHorizontal },
   floating: { position: 'absolute', left: horizonLayout.sidebar.drawerPaddingHorizontal, right: horizonLayout.sidebar.drawerPaddingHorizontal, bottom: horizonLayout.sidebarList.floatingBottom, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   close: { height: horizonLayout.sidebar.closeHeight, width: horizonLayout.sidebar.closeWidth, borderRadius: horizonLayout.sidebar.closeBorderRadius, backgroundColor: horizonColors.sidebarComponent.closeBackgroundColor, alignItems: 'center', justifyContent: 'center' },
   search: { height: horizonLayout.sidebar.searchHeight, borderRadius: horizonLayout.sidebar.searchBorderRadius, backgroundColor: horizonColors.sidebarComponent.searchBackgroundColor, paddingHorizontal: horizonLayout.sidebar.searchPaddingHorizontal, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebar.searchGap, marginBottom: horizonLayout.sidebar.searchMarginBottom },
   searchText: { color: colors.mutedSecondary, fontSize: horizonLayout.sidebar.searchTextFontSize },
-  scroll: { flex: 1, marginHorizontal: -horizonLayout.sidebar.drawerPaddingHorizontal },
+  scrollFrame: { flex: 1, marginHorizontal: -horizonLayout.sidebar.drawerPaddingHorizontal },
+  scroll: { flex: 1 },
   navRow: { minHeight: horizonLayout.sidebar.navRowMinHeight, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebar.navRowGap, paddingHorizontal: horizonLayout.sidebar.navRowPaddingHorizontal, borderRadius: horizonLayout.sidebar.navRowBorderRadius },
   selected: { backgroundColor: horizonColors.sidebarComponent.selectedBackgroundColor, borderWidth: horizonLayout.sidebar.selectedBorderWidth, borderColor: horizonColors.sidebarComponent.selectedBorderColor },
   selectedLabel: { color: horizonColors.sidebarComponent.selectedLabelColor },
@@ -239,7 +312,7 @@ const styles = StyleSheet.create({
   archiveToggle: { width: horizonLayout.supportScreens.notificationActionHeight, height: horizonLayout.supportScreens.notificationActionHeight, alignItems: 'center', justifyContent: 'center' },
   retry: { minHeight: horizonLayout.supportScreens.notificationActionHeight, justifyContent: 'center', paddingHorizontal: horizonLayout.sidebarList.rowPadding },
   retryLabel: { color: horizonColors.supportScreens.actionLabel, fontSize: horizonLayout.supportScreens.notificationActionSize, fontWeight: horizonLayout.supportScreens.notificationActionWeight },
-  groupTitle: { color: colors.text, fontSize: horizonLayout.sidebarList.groupTitleFontSize, fontWeight: horizonLayout.sidebarList.groupTitleFontWeight, marginBottom: horizonLayout.sidebarList.groupTitleMarginBottom, paddingHorizontal: horizonLayout.sidebarList.rowPadding },
+  groupTitle: { color: colors.sidebarList.groupTitle, fontSize: horizonLayout.sidebarList.groupTitleFontSize, fontWeight: horizonLayout.sidebarList.groupTitleFontWeight, marginBottom: horizonLayout.sidebarList.groupTitleMarginBottom, paddingHorizontal: horizonLayout.sidebarList.rowPadding },
   itemRow: { minHeight: horizonLayout.sidebarList.rowHeight, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebarList.rowGap, paddingHorizontal: horizonLayout.sidebarList.rowPadding, paddingVertical: horizonLayout.sidebarList.rowPaddingVertical },
   badge: { minWidth: horizonLayout.sidebarList.badgeSize, height: horizonLayout.sidebarList.badgeSize, paddingHorizontal: horizonLayout.sidebarList.badgePaddingHorizontal, borderRadius: horizonLayout.sidebarList.badgeRadius, backgroundColor: listColors.badge, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: listColors.onBadge, fontSize: horizonLayout.sidebarList.badgeFontSize, fontWeight: horizonLayout.sidebarList.badgeFontWeight },

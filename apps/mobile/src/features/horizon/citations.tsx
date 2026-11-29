@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { FileText, Users, X } from 'lucide-react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -13,7 +13,7 @@ export type Citation = Readonly<{ id: string; kind: CitationKind; label: string;
 
 export type CitedSegment = Readonly<{ text: string }> | Readonly<{ cite: Citation }>;
 
-const kindTone: Readonly<Record<CitationKind, { fg: string; bg: string; heading: string }>> = {
+const kindTone: Readonly<Record<CitationKind, { fg: ColorValue; bg: ColorValue; heading: string }>> = {
   source: { fg: colors.infoFg, bg: colors.infoBg, heading: 'Căn cứ của Kael' },
   community: { fg: colors.successFg, bg: colors.successBg, heading: 'Tổng hợp từ người dùng NestScout' },
 };
@@ -40,7 +40,7 @@ function CitationCard({ citation, onClose }: { citation: Citation; onClose: () =
   </View>;
 }
 
-type Props = { segments: readonly CitedSegment[]; color?: string };
+type Props = { segments: readonly CitedSegment[]; color?: ColorValue };
 
 export function CitedText({ segments, color = colors.text }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);

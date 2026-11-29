@@ -82,7 +82,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
   {
     id: 'aircon',
     title: 'Máy lạnh',
-    icon: 'grid',
+    icon: 'aircon',
     intro: 'Cho biết loại máy và hiện tượng. Số máy chỉ cần nhập nếu bạn biết.',
     descriptionLabel: 'Mô tả sự cố hoặc nhu cầu',
     descriptionPlaceholder: 'Ví dụ: máy lạnh phòng ngủ chạy nhưng không mát',
@@ -96,7 +96,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
   {
     id: 'house-cleaning',
     title: 'Vệ sinh nhà',
-    icon: 'home',
+    icon: 'houseClean',
     intro: 'Cho biết quy mô và loại vệ sinh. Bạn có thể bỏ qua phần chưa biết.',
     descriptionLabel: 'Mô tả nhu cầu',
     descriptionPlaceholder: 'Ví dụ: vệ sinh căn hộ sau khi sửa nhà',
@@ -110,7 +110,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
   {
     id: 'sofa-cleaning',
     title: 'Vệ sinh sofa',
-    icon: 'sofa',
+    icon: 'sofaClean',
     intro: 'Cho biết số chỗ ngồi và loại vết bẩn. Chất liệu chỉ cần chọn nếu bạn biết.',
     descriptionLabel: 'Mô tả nhu cầu',
     descriptionPlaceholder: 'Ví dụ: giặt sofa phòng khách bị ố vết cà phê',

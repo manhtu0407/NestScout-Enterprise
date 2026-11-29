@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { horizonColors, useHorizonPalette } from '@/theme/palette';
 import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { findKaelPhaseEntry, kaelPhaseLabels } from './kael-phase';
 import type { KaelPhase } from './kael-phase';
@@ -17,6 +17,7 @@ type Props = { session: RecentSession; active?: boolean; onPress: () => void; on
 
 export function RecentSessionRow({ session, active = false, onPress, onMore, onTogglePin }: Props) {
   const { reduceMotion } = useGlassAccessibility();
+  const busyText = useHorizonPalette().recentSession.busyText;
   const [hovered, setHovered] = useState(false);
   const release = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelRelease = () => {
@@ -47,7 +48,7 @@ export function RecentSessionRow({ session, active = false, onPress, onMore, onT
     <PressScale wrapperStyle={styles.mainWrap} accessibilityRole="button" accessibilityLabel={`${session.title}, ${subtitle}, ${session.timeLabel}`} accessibilityState={{ selected: active }} onPress={onPress} onLongPress={onMore} style={styles.main}>
       <Text numberOfLines={1} style={styles.title}>{session.title}</Text>
       {thinking
-        ? <Text numberOfLines={1} style={[styles.preview, styles.previewBusy]}><KaelShimmerText baseColor={colors.busyText}>{subtitle}</KaelShimmerText></Text>
+        ? <Text numberOfLines={1} style={[styles.preview, styles.previewBusy]}><KaelShimmerText baseColor={busyText}>{subtitle}</KaelShimmerText></Text>
         : <Text numberOfLines={1} style={[styles.preview, busy && styles.previewBusy]}>{subtitle}</Text>}
     </PressScale>
     <Animated.View pointerEvents={revealed ? 'auto' : 'none'} style={[styles.actions, { opacity: reveal }]}>

@@ -171,7 +171,7 @@ test('ordinary Vietnamese and English UI copy avoids internal technology names a
 test('Kael home screen uses natural Vietnamese copy', () => {
   const values = screenCopy();
   expect(values).toContain('Hôm nay bạn cần\nKael giúp gì?');
-  expect(values).toContain('Bạn cần hỗ trợ việc gì trong nhà?');
+  expect(values).toContain('Bạn cần hỗ trợ việc gì?');
   expect(values.filter(value => /What would you\s+like to get done|What's on your home today/i.test(value))).toEqual([]);
 });
 
@@ -184,11 +184,11 @@ test('the regression matcher catches vendor names, technical terms and internal 
 test('Kael consent copy explains the data, recipient, choice, and consequence', () => {
   const vi = settingsStrings('vi');
   const en = settingsStrings('en');
-  expect(vi.consentBody.join(' ')).toMatch(/tin nhắn.*thông tin yêu cầu hoặc công việc.*dịch vụ AI bên ngoài/i);
-  expect(vi.consentBody.join(' ')).toMatch(/tắt chia sẻ.*Kael sẽ không thể trả lời.*Chính sách quyền riêng tư/i);
+  expect(vi.consentBody.join(' ')).toMatch(/tin nhắn.*ngữ cảnh trò chuyện.*dịch vụ AI bên ngoài/i);
+  expect(vi.consentBody.join(' ')).toMatch(/Tắt bất cứ lúc nào.*Kael sẽ không trả lời được.*mật khẩu/i);
   expect(vi.consentNeeded).toMatch(/Tin nhắn chưa được gửi/i);
-  expect(en.consentBody.join(' ')).toMatch(/your message.*related request or job details.*external AI service/i);
-  expect(en.consentBody.join(' ')).toMatch(/turn sharing off.*Kael cannot reply.*Privacy Policy/i);
+  expect(en.consentBody.join(' ')).toMatch(/your messages.*chat context.*external AI service/i);
+  expect(en.consentBody.join(' ')).toMatch(/Turn it off anytime.*Kael then cannot reply.*passwords/i);
   expect(en.consentNeeded).toMatch(/Your message was not sent/i);
 });
 

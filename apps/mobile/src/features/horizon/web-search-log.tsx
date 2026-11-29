@@ -7,7 +7,7 @@ import { KaelShimmerText } from './kael-shimmer-text';
 import { SourceStack, useGlassAccessibility } from '@/features/shared';
 import type { SearchSource } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { horizonColors, useHorizonPalette } from '@/theme/palette';
 import { AgentThinking } from './agent-thinking';
 
 const metrics = horizonLayout.designKit;
@@ -48,13 +48,14 @@ function Reveal({ children, still }: { children: ReactNode; still: boolean }) {
 }
 
 function StepRow({ step, active }: { step: SearchStep; active: boolean }) {
+  const shimmer = useHorizonPalette().designKit;
   const Glyph = step.icon ?? Search;
   const label = step.query === undefined ? step.label : `${step.label} “${step.query}”`;
   return <View style={styles.step}>
     <Glyph size={metrics.chipGlyph + metrics.tiny} color={step.heading === true ? colors.text : colors.muted}/>
     <View style={styles.copy}>
       {active
-        ? <KaelShimmerText baseColor={colors.faint} highlightColor={colors.text} style={styles.label}>{label}</KaelShimmerText>
+        ? <KaelShimmerText baseColor={shimmer.faint} highlightColor={shimmer.text} style={styles.label}>{label}</KaelShimmerText>
         : <Text style={[styles.label, step.heading === true && styles.heading]}>{label}</Text>}
     </View>
     {step.meta !== undefined && <Text style={styles.meta}>{step.meta}</Text>}

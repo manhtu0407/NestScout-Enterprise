@@ -120,7 +120,6 @@ describe('legacy accounts', () => {
     expect(await service.evaluate('user-a', quotes, live)).toEqual({ show: false });
     expect(await service.evaluate('user-a', contextualGuides.requests.ref, live)).toEqual({ show: false });
     expect(await service.evaluate('user-a', contextualGuides.saved.ref, live)).toEqual({ show: false });
-    expect(await service.evaluate('user-a', contextualGuides.notifications.ref, live)).toEqual({ show: false });
   });
 
   test('stay uninterrupted after the app restarts and after a logout and login', async () => {

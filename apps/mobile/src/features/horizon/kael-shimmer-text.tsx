@@ -2,11 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, Text } from 'react-native';
 import type { StyleProp, TextStyle } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { useHorizonPalette } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
 
 const metrics = horizonLayout.kaelMotion;
-const colors = horizonColors.kaelMotion;
 
 export function shimmerStops(index: number, count: number, span: number): [number, number, number] {
   const center = count <= 1 ? 0.5 : index / (count - 1);
@@ -16,7 +15,10 @@ export function shimmerStops(index: number, count: number, span: number): [numbe
 
 type Props = { children: string; style?: StyleProp<TextStyle>; active?: boolean; baseColor?: string; highlightColor?: string };
 
-export function KaelShimmerText({ children, style, active = true, baseColor = colors.shimmerBase, highlightColor = colors.shimmerHighlight }: Props) {
+export function KaelShimmerText({ children, style, active = true, baseColor: baseOverride, highlightColor: highlightOverride }: Props) {
+  const colors = useHorizonPalette().kaelMotion;
+  const baseColor = baseOverride ?? colors.shimmerBase;
+  const highlightColor = highlightOverride ?? colors.shimmerHighlight;
   const { reduceMotion } = useGlassAccessibility();
   const [sweep] = useState(() => new Animated.Value(0));
   const moving = active && !reduceMotion;

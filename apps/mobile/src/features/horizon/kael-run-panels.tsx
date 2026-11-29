@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 
 import type { KaelApproval, KaelTask, KaelTaskStatus } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -23,7 +23,7 @@ export const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
   cancelled: 'Đã hủy',
 };
 
-const dotColors: Readonly<Record<KaelTaskStatus, string>> = {
+const dotColors: Readonly<Record<KaelTaskStatus, ColorValue>> = {
   pending: colors.dotStopped,
   running: colors.dotActive,
   waiting_for_input: colors.dotStopped,

@@ -28,7 +28,7 @@ export function GlassSurface({ variant, radius, interactive = false, tone = 'neu
   const shape = { borderRadius: radius, borderCurve: 'continuous' } as const;
   const accent = tone === 'accent';
   if (!reduceTransparency && isLiquidGlassAvailable() && isGlassEffectAPIAvailable()) {
-    return <GlassView {...rest} glassEffectStyle="regular" colorScheme="light" isInteractive={interactive} tintColor={colors.tint[tone]} onLayout={onLayout} style={[styles.surface, shape, style]}>{children}</GlassView>;
+    return <GlassView {...rest} glassEffectStyle="regular" colorScheme="auto" isInteractive={interactive} tintColor={colors.tint[tone]} onLayout={onLayout} style={[styles.surface, shape, style]}>{children}</GlassView>;
   }
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;

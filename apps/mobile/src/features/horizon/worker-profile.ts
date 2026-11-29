@@ -119,9 +119,9 @@ export type WorkerServiceOption = { id: string; label: string; icon: IconName };
 export const workerServiceOptions: readonly WorkerServiceOption[] = [
   { id: 'electric', label: 'Sửa điện', icon: 'bolt' },
   { id: 'water', label: 'Sửa nước', icon: 'drop' },
-  { id: 'aircon', label: 'Vệ sinh máy lạnh', icon: 'wrench' },
+  { id: 'aircon', label: 'Vệ sinh máy lạnh', icon: 'aircon' },
   { id: 'paint', label: 'Sơn và chống thấm', icon: 'paint' },
-  { id: 'sofa', label: 'Vệ sinh sofa', icon: 'sofa' },
+  { id: 'sofa', label: 'Vệ sinh sofa', icon: 'sofaClean' },
   { id: 'other', label: 'Dịch vụ khác', icon: 'grid' },
 ];
 

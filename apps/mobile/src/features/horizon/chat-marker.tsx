@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, type ColorValue } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -8,7 +8,7 @@ const colors = horizonColors.designKit;
 
 export type MarkerTone = 'neutral' | 'info' | 'success' | 'warning';
 
-const toneColor: Readonly<Record<MarkerTone, string>> = {
+const toneColor: Readonly<Record<MarkerTone, ColorValue>> = {
   neutral: colors.neutralFg,
   info: colors.infoFg,
   success: colors.successFg,

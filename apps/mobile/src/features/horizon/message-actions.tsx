@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { ChevronLeft, ChevronRight, Check, Copy, RefreshCw, TextSelect, ThumbsDown, ThumbsUp, Volume2 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useGlassAccessibility } from '@/features/shared';
@@ -60,7 +60,7 @@ function ActionButton({ label, onPress, pressed = false, locked = false, childre
   </Pressable>;
 }
 
-const ratingStyles: Readonly<Record<FeedbackKind, { icon: LucideIcon; tint: string; fill: string }>> = {
+const ratingStyles: Readonly<Record<FeedbackKind, { icon: LucideIcon; tint: ColorValue; fill: ColorValue }>> = {
   up: { icon: ThumbsUp, tint: colors.accent, fill: colors.accentSoft },
   down: { icon: ThumbsDown, tint: colors.error, fill: colors.errorFill },
 };

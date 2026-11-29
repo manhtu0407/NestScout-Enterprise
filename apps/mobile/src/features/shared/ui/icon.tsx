@@ -1,15 +1,17 @@
 import type { LucideIcon } from 'lucide-react-native';
-import { Archive, ArrowRight, ArrowUp, Bell, Briefcase, Calendar, Camera, Check, ChevronLeft, ChevronRight, CircleQuestionMark, Clock, ClipboardList, Droplet, Ellipsis, Eye, Globe, History, Heart, House, Image, LayoutGrid, LogIn, Mic, MessageSquare, Paperclip, PaintRoller, Phone, Pin, Plus, Receipt, Search, Send, Settings, Share, Sofa, SquarePen, Star, TextAlignStart, Trash, User, Wallet, Wrench, X, Zap } from 'lucide-react-native';
+import type { ColorValue } from 'react-native';
+import { AirVent, Archive, ArrowRight, ArrowUp, Bell, Brain, Briefcase, Calendar, Camera, Check, ChevronLeft, ChevronRight, CircleQuestionMark, Clock, ClipboardList, Droplet, Ellipsis, Eye, Globe, History, Heart, House, Image, LayoutGrid, LogIn, Mic, MessageSquare, Paperclip, PaintRoller, Phone, Pin, Plus, Receipt, Search, Send, Settings, Share, Sofa, SquarePen, Star, TextAlignStart, Trash, User, Wallet, Wrench, X, Zap } from 'lucide-react-native';
 import { horizonColors } from '@/theme/palette';
+import { HouseClean, SofaClean } from './cleaning-icons';
 
-export type IconName = 'login' | 'eye' | 'attach' | 'image' | 'globe' | 'camera' | 'menu' | 'plus' | 'arrowUp' | 'arrowRight' | 'chevron' | 'close' | 'mic' | 'search' | 'chat' | 'home' | 'briefcase' | 'clock' | 'heart' | 'wrench' | 'drop' | 'sofa' | 'paint' | 'grid' | 'gear' | 'bolt' | 'user' | 'help' | 'bell' | 'requests' | 'receipt' | 'compose' | 'history' | 'back' | 'check' | 'send' | 'more' | 'share' | 'pin' | 'archive' | 'trash' | 'wallet' | 'star' | 'calendar' | 'phone';
+export type IconName = 'login' | 'eye' | 'attach' | 'image' | 'globe' | 'camera' | 'menu' | 'plus' | 'arrowUp' | 'arrowRight' | 'chevron' | 'close' | 'mic' | 'search' | 'chat' | 'home' | 'briefcase' | 'clock' | 'heart' | 'wrench' | 'drop' | 'sofa' | 'paint' | 'grid' | 'gear' | 'bolt' | 'user' | 'help' | 'bell' | 'requests' | 'receipt' | 'compose' | 'history' | 'back' | 'check' | 'send' | 'more' | 'share' | 'pin' | 'archive' | 'trash' | 'wallet' | 'star' | 'calendar' | 'phone' | 'aircon' | 'memory' | 'houseClean' | 'sofaClean';
 
 type Props = {
   name: IconName;
   size?: number;
-  color?: string;
+  color?: ColorValue;
   strokeWidth?: number;
-  fill?: string;
+  fill?: ColorValue;
 };
 
 const glyphs: Record<IconName, LucideIcon> = {
@@ -37,6 +39,10 @@ const glyphs: Record<IconName, LucideIcon> = {
   sofa: Sofa,
   paint: PaintRoller,
   grid: LayoutGrid,
+  aircon: AirVent,
+  memory: Brain,
+  houseClean: HouseClean,
+  sofaClean: SofaClean,
   gear: Settings,
   bolt: Zap,
   user: User,

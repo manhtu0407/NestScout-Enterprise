@@ -70,7 +70,7 @@ export function ChatHistory({ entries, onPick, disabled = false }: Props) {
 }
 
 const styles = StyleSheet.create({
-  trigger: { height: composer.mediaSize, width: composer.mediaSize, borderRadius: composer.mediaRadius, alignItems: 'center', justifyContent: 'center' },
+  trigger: { height: composer.mediaSize, width: composer.mediaSize, borderRadius: composer.mediaRadius, alignItems: 'center', justifyContent: 'center', borderWidth: composer.frameBorderWidth, borderColor: horizonColors.chatComposer.surfaceBorder, backgroundColor: horizonColors.chatComposer.surface, boxShadow: horizonColors.chatComposer.surfaceShadow },
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
   menu: { position: 'absolute', width: metrics.menuWidth, padding: metrics.menuPadding, borderRadius: metrics.menuRadius, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.menuBorder, backgroundColor: colors.menuSurface, boxShadow: colors.menuShadow },
   header: { paddingHorizontal: metrics.headerPaddingHorizontal, paddingTop: metrics.headerPaddingTop, paddingBottom: metrics.headerPaddingBottom, color: colors.header, fontSize: metrics.headerFontSize, fontWeight: metrics.headerFontWeight, letterSpacing: metrics.headerTracking },

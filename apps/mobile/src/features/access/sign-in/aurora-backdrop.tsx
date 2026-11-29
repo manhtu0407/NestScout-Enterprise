@@ -4,17 +4,31 @@ import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { useHorizonPalette } from '@/theme/palette';
 
 import { signInRoles, type SignInRole } from './sign-in-types';
 
 const metrics = horizonLayout.signIn;
-const colors = horizonColors.signIn;
 
-export function AuroraBackdrop({ role }: { role: SignInRole }) {
+const auroraLayers = [...signInRoles, 'success'] as const;
+
+export function AuroraBackdrop({ role, success = false }: { role: SignInRole; success?: boolean }) {
   const { reduceMotion } = useGlassAccessibility();
+  const aurora = useHorizonPalette().signIn.aurora;
   const [drift] = useState(() => new Animated.Value(0));
   const [crossfade] = useState(() => new Animated.Value(role === 'worker' ? 1 : 0));
+  const [celebrate] = useState(() => new Animated.Value(success ? 1 : 0));
+
+  useEffect(() => {
+    const target = success ? 1 : 0;
+    if (reduceMotion) {
+      celebrate.setValue(target);
+      return;
+    }
+    const fade = Animated.timing(celebrate, { toValue: target, duration: metrics.auroraCrossfade, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    fade.start();
+    return () => fade.stop();
+  }, [celebrate, reduceMotion, success]);
 
   useEffect(() => {
     if (reduceMotion) return;
@@ -39,11 +53,16 @@ export function AuroraBackdrop({ role }: { role: SignInRole }) {
     return () => fade.stop();
   }, [crossfade, reduceMotion, role]);
 
-  const layerOpacity = { client: crossfade.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), worker: crossfade };
+  const resting = celebrate.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
+  const layerOpacity = {
+    client: Animated.multiply(crossfade.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), resting),
+    worker: Animated.multiply(crossfade, resting),
+    success: celebrate,
+  };
 
   return (
     <View pointerEvents="none" style={styles.fill}>
-      {signInRoles.map((layer) => {
+      {auroraLayers.map((layer) => {
         return (
           <Animated.View key={layer} style={[styles.fill, { opacity: layerOpacity[layer] }]}>
             {metrics.auroraPlacements.map((placement, index) => {
@@ -55,8 +74,8 @@ export function AuroraBackdrop({ role }: { role: SignInRole }) {
                   <Svg width={metrics.auroraSize} height={metrics.auroraSize}>
                     <Defs>
                       <RadialGradient id={`${layer}-${index}`} cx="50%" cy="50%" r="50%">
-                        <Stop offset="0%" stopColor={colors.aurora[layer][index]} stopOpacity={metrics.auroraCenterOpacity} />
-                        <Stop offset="100%" stopColor={colors.aurora[layer][index]} stopOpacity={0} />
+                        <Stop offset="0%" stopColor={aurora[layer][index]} stopOpacity={metrics.auroraCenterOpacity} />
+                        <Stop offset="100%" stopColor={aurora[layer][index]} stopOpacity={0} />
                       </RadialGradient>
                     </Defs>
                     <Circle cx="50%" cy="50%" r="50%" fill={`url(#${layer}-${index})`} />

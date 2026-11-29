@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -39,7 +39,7 @@ export function PasswordStrength({ password, onSuggest, disabled = false }: Prop
   );
 }
 
-function Segment({ active, color, delay }: { active: boolean; color: string; delay: number }) {
+function Segment({ active, color, delay }: { active: boolean; color: ColorValue; delay: number }) {
   const { reduceMotion } = useGlassAccessibility();
   const [fill] = useState(() => new Animated.Value(active ? 1 : 0));
   useEffect(() => {
@@ -59,7 +59,7 @@ function Segment({ active, color, delay }: { active: boolean; color: string; del
   );
 }
 
-function Word({ text, color }: { text: string; color: string }) {
+function Word({ text, color }: { text: string; color: ColorValue }) {
   const { reduceMotion } = useGlassAccessibility();
   const [progress] = useState(() => new Animated.Value(1));
   useEffect(() => {

@@ -136,7 +136,7 @@ test('when AI sharing is not yet on, the composer step explains it and does not 
   mockConsent.granted = false;
   mockService.evaluate.mockResolvedValue({ show: true, step: 1 });
   await openTour();
-  expect(screen.getByText(/Chia sẻ dữ liệu với AI/)).toBeTruthy();
+  expect(screen.getByText(/Chia sẻ dữ liệu với Kael/)).toBeTruthy();
 });
 
 test('the sidebar step can open the real sidebar', async () => {
