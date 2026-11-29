@@ -2,14 +2,13 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { Animated, Dimensions, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { Animated, Dimensions, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { composerImageLimit, useComposerMedia, type ComposerImage } from './composer-media';
 import { Icon, PressScale, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
 import { AttachmentStrip } from './attachment-strip';
 import { AutonomyPicker } from './autonomy-picker';
-import { ChatHistory } from './chat-history';
-import type { ChatHistoryEntry } from './chat-history';
 import { ComposerMenu } from './composer-menu';
 import type { KaelAutonomy, KaelAutonomyMode } from './kael-autonomy';
 import { Presence, useRetained } from './motion-presence';
@@ -33,7 +32,7 @@ type Props = {
   onFocus?: () => void;
   onBlur?: () => void;
   autonomy?: ComposerAutonomy;
-  history?: readonly ChatHistoryEntry[];
+  holdOpen?: boolean;
 };
 
 const metrics = horizonLayout.chatComposer;
@@ -41,7 +40,7 @@ const menu = horizonLayout.composerMenu;
 const colors = horizonColors.chatComposer;
 const webScrollbarStyle = { outlineStyle: 'solid', outlineWidth: 0, scrollbarWidth: 'none' } as const;
 
-export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, history }: Props) {
+export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false }: Props) {
   const media = useComposerMedia(initialImages, onImagesChange, mediaExternallyManaged);
   const composerTarget = useOnboardingTarget('composer');
   const autonomyTarget = useOnboardingTarget('autonomy');
@@ -62,8 +61,52 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     node.style.height = shown;
     setInputHeight(Math.min(metrics.inputMaxHeight, Math.max(metrics.inputMinHeight, content)));
   }, [value, inputWidth]);
-  const submit = () => { if (canSend) onSubmit(media.images); };
+  const submit = () => {
+    if (!canSend) return;
+    if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onSubmit(media.images);
+  };
   const { reduceMotion } = useGlassAccessibility();
+  const [ready] = useState(() => new Animated.Value(canSend ? 1 : 0));
+  useEffect(() => {
+    const target = canSend ? 1 : 0;
+    if (reduceMotion) { ready.setValue(target); return undefined; }
+    const reveal = Animated.spring(ready, { toValue: target, ...metrics.sendRevealSpring, useNativeDriver: true });
+    reveal.start();
+    return () => reveal.stop();
+  }, [canSend, ready, reduceMotion]);
+  const [focused, setFocused] = useState(false);
+  const [focus] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const target = focused ? 1 : 0;
+    if (reduceMotion) { focus.setValue(target); return undefined; }
+    const fade = Animated.timing(focus, { toValue: target, duration: metrics.focusRingDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    fade.start();
+    return () => fade.stop();
+  }, [focused, focus, reduceMotion]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const controlTouched = useRef(false);
+  const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelCollapse = () => {
+    if (collapseTimer.current === null) return;
+    clearTimeout(collapseTimer.current);
+    collapseTimer.current = null;
+  };
+  useEffect(() => () => { if (collapseTimer.current !== null) clearTimeout(collapseTimer.current); }, []);
+  const enterField = () => { cancelCollapse(); controlTouched.current = false; setFocused(true); onFocus?.(); };
+  const leaveField = () => {
+    onBlur?.();
+    cancelCollapse();
+    if (!controlTouched.current) { setFocused(false); return; }
+    controlTouched.current = false;
+    collapseTimer.current = setTimeout(() => { collapseTimer.current = null; setFocused(false); }, metrics.controlCollapseDelay);
+  };
+  const noteControlTouch = () => { controlTouched.current = true; return false; };
+  const readyLevel = canSend ? 1 : 0;
+  const ringOpacity = reduceMotion ? (focused ? 1 : 0) : focus;
+  const fillOpacity = reduceMotion ? readyLevel : ready.interpolate({ ...metrics.sendRevealFadeIn, inputRange: [...metrics.sendRevealFadeIn.inputRange], outputRange: [...metrics.sendRevealFadeIn.outputRange] });
+  const idleOpacity = reduceMotion ? 1 - readyLevel : ready.interpolate({ ...metrics.sendRevealFadeOut, inputRange: [...metrics.sendRevealFadeOut.inputRange], outputRange: [...metrics.sendRevealFadeOut.outputRange] });
+  const readyScale = reduceMotion ? 1 : ready.interpolate({ inputRange: [0, 1], outputRange: [metrics.sendRevealScale, 1] });
   const micFeedback = usePressFeedback(reduceMotion);
   const valueRef = useRef(value);
   useEffect(() => { valueRef.current = value; });
@@ -75,6 +118,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     return () => clearTimeout(timer);
   }, [voiceNotice]);
   const { trigger, anchor: menuAnchor, open: openMenu, close: closeMenu } = usePopoverAnchor<ComposerMenuAnchor>(frame => frame === null ? { x: menu.fallbackX, bottom: menu.fallbackBottom } : { x: frame.x, bottom: Dimensions.get('window').height - frame.y + menu.anchorGap });
+  const expanded = holdOpen || focused || value !== '' || pickerOpen || menuAnchor !== null;
   const photoUnavailable = locked || media.images.length >= composerImageLimit;
   const menuItems: readonly ComposerMenuItem[] = [
     { id: 'photos', label: 'Thêm ảnh/tệp', icon: 'attach', disabled: photoUnavailable, onPress: () => { onMediaChange?.(); setTimeout(() => { void media.pick(); }, menu.pickerLaunchDelay); } },
@@ -85,20 +129,23 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
       <Text accessibilityLiveRegion="polite" style={styles.error}>{retainedError}</Text>
     </Presence>
     <View {...composerTarget} style={styles.frame}>
+    <Animated.View testID="composer-focus-ring" pointerEvents="none" style={[styles.focusRing, { opacity: ringOpacity }]}/>
     <AttachmentStrip files={media.images.map((item, index) => ({ id: String(index), name: `Ảnh ${index + 1}`, kind: 'image', progress: undefined, uri: item.uri, removeLabel: `Xóa ảnh ${index + 1}` }))} onRemove={id => { media.remove(Number(id)); onMediaChange?.(); }}/>
     <View style={styles.controls}>
-    <View style={styles.inputSlot}>
+    <View testID="composer-input" style={[styles.inputSlot, expanded ? styles.inputExpanded : styles.inputCollapsed]}>
       <TextInput
         ref={inputRef}
         accessibilityLabel="Nhắn Kael"
-        style={[styles.input, Platform.OS === 'web' && webScrollbarStyle, Platform.OS === 'web' && { height: value ? inputHeight : metrics.inputMinHeight }]}
+        style={[styles.input, Platform.OS === 'web' && webScrollbarStyle, Platform.OS === 'web' && value !== '' && { height: inputHeight }, !value && styles.emptyInput]}
         value={value}
         editable={!locked}
         onChangeText={onChange}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        placeholder="Bạn cần hỗ trợ việc gì trong nhà?"
-        placeholderTextColor={colors.placeholder}
+        onFocus={enterField}
+        onBlur={leaveField}
+        placeholder="Bạn cần hỗ trợ việc gì?"
+        placeholderTextColor="transparent"
+        selectionColor={colors.activeSendSurface}
+        cursorColor={colors.activeSendSurface}
         multiline
         maxLength={5000}
         numberOfLines={1}
@@ -112,19 +159,19 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
         autoCorrect
         spellCheck={false}
       />
+      {!value && <Text testID="composer-placeholder" pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden numberOfLines={1} ellipsizeMode="tail" style={[styles.placeholder, expanded && styles.placeholderExpanded]}>Bạn cần hỗ trợ việc gì?</Text>}
     </View>
-    <View style={styles.actions}>
+    <View testID="composer-row" pointerEvents="box-none" onStartShouldSetResponderCapture={noteControlTouch} style={styles.row}>
     <View ref={trigger} collapsable={false}>
       <PressScale accessibilityRole="button" accessibilityLabel="Đính kèm" accessibilityState={{ expanded: menuAnchor !== null }} onPress={openMenu} style={styles.media}>
         <Icon name="plus" size={metrics.mediaIconSize} strokeWidth={metrics.mediaIconStroke} color={colors.mediaIcon} />
       </PressScale>
     </View>
     {menuAnchor && <ComposerMenu anchor={menuAnchor} items={menuItems} onClose={closeMenu}/>}
-    {autonomy && <View {...autonomyTarget}>
-      <AutonomyPicker mode={autonomy.mode} value={autonomy.value} onChange={autonomy.onChange} failed={autonomy.failed} disabled={locked}/>
+    {expanded && autonomy && <View {...autonomyTarget}>
+      <AutonomyPicker mode={autonomy.mode} value={autonomy.value} onChange={autonomy.onChange} failed={autonomy.failed} disabled={locked} onOpenChange={setPickerOpen}/>
     </View>}
-    <View style={styles.actionSpacer}/>
-    {history && <ChatHistory entries={history} onPick={onChange} disabled={locked}/>}
+    <View pointerEvents="none" style={styles.rowSpacer}/>
     <Animated.View style={{ transform: [{ scale: micFeedback.scale }] }}>
       <Pressable
         accessibilityRole="button"
@@ -140,8 +187,14 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
       </Pressable>
     </Animated.View>
     <View style={styles.sendSlot}>
-      <PressScale accessibilityRole="button" accessibilityLabel="Gửi" accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={submit} style={[styles.send, canSend && styles.sendActive]}>
-        <Icon name="arrowUp" color={canSend ? colors.activeSendIcon : colors.idleSendIcon} size={metrics.sendIconSize} strokeWidth={metrics.sendIconStroke} />
+      <PressScale accessibilityRole="button" accessibilityLabel="Gửi" accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={submit} style={styles.send}>
+        <Animated.View testID="composer-send-fill" pointerEvents="none" style={[styles.sendFill, { opacity: fillOpacity, transform: [{ scale: readyScale }] }]}/>
+        <Animated.View style={{ opacity: idleOpacity }}>
+          <Icon name="arrowUp" color={colors.idleSendIcon} size={metrics.sendIconSize} strokeWidth={metrics.sendIconStroke} />
+        </Animated.View>
+        <Animated.View style={[styles.sendGlyph, { opacity: fillOpacity, transform: [{ scale: readyScale }] }]}>
+          <Icon name="arrowUp" color={colors.activeSendIcon} size={metrics.sendIconSize} strokeWidth={metrics.sendIconStroke} />
+        </Animated.View>
       </PressScale>
     </View>
     </View>
@@ -154,15 +207,22 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
 const styles = StyleSheet.create({
   frame: { minHeight: metrics.frameMinHeight, padding: metrics.framePadding, borderRadius: metrics.frameRadius, borderWidth: metrics.frameBorderWidth, borderColor: colors.surfaceBorder, backgroundColor: colors.surface, boxShadow: colors.surfaceShadow },
   controls: { gap: metrics.controlGap },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: metrics.controlGap },
-  actionSpacer: { flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: metrics.controlGap },
+  rowSpacer: { flex: 1 },
+  inputCollapsed: { position: 'absolute', left: metrics.mediaSize + metrics.controlGap, right: metrics.mediaSize + metrics.sendSlotSize + metrics.controlGap + metrics.controlGap, bottom: 0 },
+  inputExpanded: { paddingHorizontal: metrics.expandedInputInset },
+  placeholderExpanded: { left: metrics.inputPaddingHorizontal + metrics.expandedInputInset },
   errorSlot: { position: 'absolute', left: metrics.errorInsetLeft, right: 0, bottom: metrics.errorBottom, marginBottom: metrics.errorGap },
   error: { color: colors.noticeText, fontSize: metrics.errorSize, lineHeight: metrics.errorLineHeight, textAlign: 'right' },
   media: { height: metrics.mediaSize, width: metrics.mediaSize, borderRadius: metrics.mediaRadius, alignItems: 'center', justifyContent: 'center' },
   input: { alignSelf: 'stretch', minWidth: 0, minHeight: metrics.inputMinHeight, maxHeight: metrics.inputMaxHeight, fontSize: metrics.inputFontSize, lineHeight: metrics.inputLineHeight, paddingHorizontal: metrics.inputPaddingHorizontal, paddingVertical: metrics.inputPaddingVertical, color: colors.inputText, textAlignVertical: 'top', outlineWidth: 0, outlineColor: 'transparent' },
-  inputSlot: { alignSelf: 'stretch', minWidth: 0, justifyContent: 'center' },
+  inputSlot: { minWidth: 0, justifyContent: 'flex-end' },
+  emptyInput: { height: metrics.inputMinHeight },
+  placeholder: { position: 'absolute', left: metrics.inputPaddingHorizontal, right: metrics.inputPaddingHorizontal, bottom: metrics.inputPaddingVertical, fontSize: metrics.inputFontSize, lineHeight: metrics.inputLineHeight, color: colors.placeholder },
   voiceLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, flexDirection: 'row' },
   sendSlot: { height: metrics.sendSlotSize, width: metrics.sendSlotSize, alignItems: 'center', justifyContent: 'center' },
   send: { height: metrics.sendSize, width: metrics.sendSize, borderRadius: metrics.sendRadius, borderWidth: metrics.sendBorderWidth, borderColor: colors.idleSendBorder, backgroundColor: colors.idleSendSurface, alignItems: 'center', justifyContent: 'center' },
-  sendActive: { borderColor: colors.activeSendBorder, backgroundColor: colors.activeSendSurface },
+  sendFill: { position: 'absolute', top: -metrics.sendBorderWidth, right: -metrics.sendBorderWidth, bottom: -metrics.sendBorderWidth, left: -metrics.sendBorderWidth, borderRadius: metrics.sendRadius, backgroundColor: colors.activeSendSurface },
+  sendGlyph: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  focusRing: { position: 'absolute', top: -metrics.frameBorderWidth, right: -metrics.frameBorderWidth, bottom: -metrics.frameBorderWidth, left: -metrics.frameBorderWidth, borderRadius: metrics.frameRadius, borderWidth: metrics.frameBorderWidth, borderColor: colors.focusedBorder },
 });

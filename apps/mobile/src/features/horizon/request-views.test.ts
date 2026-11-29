@@ -38,7 +38,8 @@ test('title is the first non-empty line and is truncated', () => {
 test('icon follows the service keyword and falls back to requests', () => {
   expect(requestIcon('Thay bóng đèn')).toBe('bolt');
   expect(requestIcon('Vòi nước rò')).toBe('drop');
-  expect(requestIcon('Giặt sofa')).toBe('sofa');
+  expect(requestIcon('Giặt sofa')).toBe('sofaClean');
+  expect(requestIcon('Dọn nhà cuối tuần')).toBe('houseClean');
   expect(requestIcon('Việc khác')).toBe('requests');
 });
 

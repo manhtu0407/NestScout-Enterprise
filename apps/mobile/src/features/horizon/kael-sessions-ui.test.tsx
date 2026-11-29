@@ -107,7 +107,7 @@ test('choosing a session loads that conversation by id and the next message cont
   await waitFor(() => expect(screen.getByText('Đã ghi nhận sofa')).toBeTruthy());
   expect(screen.queryByText('Đã ghi nhận vòi nước')).toBeNull();
   expect(mockOpen).toHaveBeenCalledWith('customer-a', 'client', sessionB, expect.any(AbortSignal));
-  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), 'Thêm ghế bọc da');
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Thêm ghế bọc da');
   await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
   expect(requests[0]?.conversationId).toBe(sessionB);
 });
@@ -117,13 +117,13 @@ test('a new session starts blank, creates its conversation only when a message i
   scripted(requests, '55555555-5555-4555-8555-555555555555');
   await renderEntry();
   await act(async () => { await Promise.resolve(); });
-  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), 'Nháp của phiên A');
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Nháp của phiên A');
   await openSidebar();
   await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
   expect(screen.queryByText('Đã ghi nhận vòi nước')).toBeNull();
   expect(mockStream).not.toHaveBeenCalled();
   expect(screen.queryByDisplayValue('Nháp của phiên A')).toBeNull();
-  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), 'Tin của phiên mới');
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Tin của phiên mới');
   await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
   expect(requests[0]?.conversationId).toBeNull();
   expect(requests[0]?.action).toEqual({ type: 'message', text: 'Tin của phiên mới' });
@@ -133,11 +133,11 @@ test('a new session starts blank, creates its conversation only when a message i
 test('an unsent draft stays with its own session across another session and back, and every new chat is blank', async () => {
   await renderEntry();
   await act(async () => { await Promise.resolve(); });
-  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), 'Nháp của phiên A');
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Nháp của phiên A');
   await openSidebar();
   await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
   expect(screen.queryByDisplayValue('Nháp của phiên A')).toBeNull();
-  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), 'Nháp chat mới');
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Nháp chat mới');
   await openSidebar();
   await waitFor(() => expect(screen.getByLabelText(/^Vệ sinh sofa, /)).toBeTruthy());
   await act(async () => { fireEvent.press(screen.getByLabelText(/^Vệ sinh sofa, /)); });
@@ -152,7 +152,7 @@ test('an unsent draft stays with its own session across another session and back
   await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
   expect(screen.queryByDisplayValue('Nháp chat mới')).toBeNull();
   expect(screen.queryByDisplayValue('Nháp của phiên A')).toBeNull();
-  expect(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?').props.value).toBe('');
+  expect(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?').props.value).toBe('');
 });
 
 test('tapping New in a chat that is already new clears its unsent text instead of restoring it', async () => {
@@ -160,11 +160,11 @@ test('tapping New in a chat that is already new clears its unsent text instead o
   await act(async () => { await Promise.resolve(); });
   await openSidebar();
   await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
-  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), 'Chưa gửi trong chat mới');
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Chưa gửi trong chat mới');
   await openSidebar();
   await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
   expect(screen.queryByDisplayValue('Chưa gửi trong chat mới')).toBeNull();
-  expect(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?').props.value).toBe('');
+  expect(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?').props.value).toBe('');
   expect(mockAccess.clearHorizonDraft).toHaveBeenCalled();
 });
 
@@ -185,7 +185,7 @@ test('a failed open is reported with a retry that does not silently start anothe
   await waitFor(() => expect(screen.getByLabelText(/^Vệ sinh sofa, /)).toBeTruthy());
   await act(async () => { fireEvent.press(screen.getByLabelText(/^Vệ sinh sofa, /)); });
   await waitFor(() => expect(screen.getByText(/Chưa mở được cuộc trò chuyện này/)).toBeTruthy());
-  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), 'Tin này không được tạo phiên mới');
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Tin này không được tạo phiên mới');
   await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
   expect(mockStream).not.toHaveBeenCalled();
   await act(async () => { fireEvent.press(screen.getByLabelText('Thử mở lại cuộc trò chuyện')); });
@@ -198,7 +198,8 @@ test('typing a name searches conversations on the server', async () => {
   await openSidebar();
   await waitFor(() => expect(mockList).toHaveBeenCalled());
   mockList.mockResolvedValue([row(sessionB, 'Vệ sinh sofa')]);
-  await fireEvent.changeText(screen.getByLabelText('Tìm cuộc trò chuyện theo tên'), 'sofa');
+  await act(async () => { fireEvent.press(screen.getByLabelText('Tìm kiếm')); });
+  await fireEvent.changeText(screen.getByLabelText('Tìm cuộc trò chuyện và mục trong menu'), 'sofa');
   await waitFor(() => expect(mockList).toHaveBeenLastCalledWith('customer-a', 'client', { search: 'sofa', archived: false, limit: 50 }, expect.any(AbortSignal)));
   await waitFor(() => expect(screen.queryByLabelText(/^Sửa vòi nước, /)).toBeNull());
 });
@@ -268,7 +269,7 @@ test('a refused delete explains why and keeps the conversation', async () => {
 
 const plumbingOpening = 'Kael ơi, mình đang gặp vấn đề về nước ở nhà. Bạn giúp mình nhé.';
 const airconOpening = 'Kael ơi, mình cần hỗ trợ về máy lạnh. Bạn tư vấn giúp mình nhé.';
-const composer = () => screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?');
+const composer = () => screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?');
 
 async function chooseService(title: string) {
   await openSidebar();

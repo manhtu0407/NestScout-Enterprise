@@ -232,7 +232,7 @@ describe('onboarding tour', () => {
     const service = fakeService({ show: true, step: 1 });
     const onOpenPrivacy = jest.fn();
     await open({ service, consentNeeded: true, onOpenPrivacy });
-    expect(screen.getByText(/Chia sẻ dữ liệu với AI/)).toBeTruthy();
+    expect(screen.getByText(/Chia sẻ dữ liệu với Kael/)).toBeTruthy();
     await fireEvent.press(screen.getByLabelText('Tiếp'));
     await elapse(400);
     await fireEvent.press(screen.getByLabelText('Tiếp'));

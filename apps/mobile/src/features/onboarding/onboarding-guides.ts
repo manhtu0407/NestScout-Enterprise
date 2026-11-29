@@ -152,8 +152,8 @@ const customerSteps = {
     { title: 'Kể việc cần làm cho Kael', body: 'Mô tả bằng lời của bạn, ví dụ “vòi nước bếp bị rò”. Kael hỏi lại những gì còn thiếu rồi chuẩn bị bản nháp yêu cầu. Chọn một dịch vụ trong menu cũng điền sẵn phần mở đầu cho bạn.' },
     { title: 'Tell Kael what needs doing', body: 'Describe it in your own words, like “the kitchen tap is leaking”. Kael asks about anything missing, then prepares a draft request. Picking a service in the menu also fills in an opening line for you.' }),
   confirm: step('confirm', 'check', null,
-    { title: 'Bạn xác nhận trước khi gửi', body: 'Kael chỉ chuẩn bị bản nháp. Yêu cầu chỉ được gửi đi sau khi bạn tự xác nhận trong ứng dụng.', note: 'Để Kael trả lời, hãy bật “Chia sẻ dữ liệu với AI” trong Cài đặt › Quyền riêng tư.' },
-    { title: 'You confirm before anything is sent', body: 'Kael only prepares the draft. The request is sent only after you confirm it yourself in the app.', note: 'For Kael to reply, turn on “Share data with AI” in Settings › Privacy.' },
+    { title: 'Bạn xác nhận trước khi gửi', body: 'Kael chỉ chuẩn bị bản nháp. Yêu cầu chỉ được gửi đi sau khi bạn tự xác nhận trong ứng dụng.', note: 'Để Kael trả lời, hãy bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư.' },
+    { title: 'You confirm before anything is sent', body: 'Kael only prepares the draft. The request is sent only after you confirm it yourself in the app.', note: 'For Kael to reply, turn on “Share data with Kael” in Settings › Privacy.' },
     { kind: 'openSettings', vi: 'Mở Cài đặt', en: 'Open Settings' }),
   dispatch: step('dispatch', 'bolt', null,
     { title: 'Theo dõi ghép thợ', body: 'Sau khi gửi, yêu cầu nằm ở tab Đang chờ. Khi điều phối khả dụng, hệ thống có thể mời thợ phù hợp. Bạn có thể mời lại, chọn loại dịch vụ hoặc hủy khi các nút đó hiện ra.' },
@@ -242,8 +242,8 @@ const kael = {
     { title: 'Kael là gì', body: 'Kael là trợ lý trong NestScout: giải thích, hỏi lại điều còn thiếu, chuẩn bị bản nháp và tra cứu công việc của chính bạn. Kael có thể sai, hãy kiểm tra những gì quan trọng.' },
     { title: 'What Kael is', body: 'Kael is the assistant inside NestScout: it explains, asks about what is missing, prepares drafts and looks up your own work. Kael can be wrong, so check anything important.' }),
   consent: step('consent', 'gear', null,
-    { title: 'Bật chia sẻ dữ liệu với AI', body: 'Kael chỉ trả lời khi bạn đã bật “Chia sẻ dữ liệu với AI” trong Cài đặt › Quyền riêng tư. Bạn có thể tắt bất cứ lúc nào.' },
-    { title: 'Turn on data sharing with AI', body: 'Kael only replies once you turn on “Share data with AI” in Settings › Privacy. You can turn it off at any time.' },
+    { title: 'Bật chia sẻ dữ liệu với Kael', body: 'Kael chỉ trả lời khi bạn đã bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư. Bạn có thể tắt bất cứ lúc nào.' },
+    { title: 'Turn on data sharing with Kael', body: 'Kael only replies once you turn on “Share data with Kael” in Settings › Privacy. You can turn it off at any time.' },
     { kind: 'openSettings', vi: 'Mở Cài đặt', en: 'Open Settings' }),
   confirm: step('confirm', 'check', null,
     { title: 'Kael chuẩn bị, bạn quyết định', body: 'Gửi yêu cầu, quyết định báo giá, nhận việc hay nghiệm thu đều cần bạn xác nhận trong ứng dụng. Kael không thanh toán, không phán quyết khiếu nại và không hoàn tiền.' },
@@ -288,10 +288,6 @@ export const contextualGuides = {
     { vi: 'Thợ đã lưu', en: 'Saved workers' },
     { vi: 'Tìm lại thợ bạn tin tưởng.', en: 'Find the workers you trust again.' },
     [customer.review]),
-  notifications: contextual('client', 'notifications',
-    { vi: 'Thông báo', en: 'Notifications' },
-    { vi: 'Không bỏ lỡ cập nhật về yêu cầu của bạn.', en: 'Never miss an update on your requests.' },
-    [customer.notify]),
   readiness: contextual('worker', 'readiness',
     { vi: 'Hồ sơ nghề', en: 'Trade profile' },
     { vi: 'Những gì cần có để nhận việc.', en: 'What you need before taking work.' },
@@ -336,7 +332,6 @@ export function sectionGuide(role: OnboardingRole, sectionId: string): GuideDefi
     if (sectionId === 'requests') return contextualGuides.requests;
     if (sectionId === 'quotes') return contextualGuides.quotes;
     if (sectionId === 'saved') return contextualGuides.saved;
-    if (sectionId === 'notifications') return contextualGuides.notifications;
     return null;
   }
   if (sectionId === 'worker-profile' || sectionId === 'worker-areas') return contextualGuides.readiness;

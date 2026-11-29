@@ -53,7 +53,7 @@ export function RequestsRoute() {
   const askKael = useAskKael();
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <StatusBar style="dark" />
+      <StatusBar style="auto" />
       <CustomerSection id="requests" focusId={focus} onBack={() => router.back()} onNavigate={navigate} onAskKael={askKael} />
     </SafeAreaView>
   );
@@ -69,7 +69,7 @@ export function SectionRoute() {
   if (id === 'profile') {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+        <StatusBar style="auto" />
         <AccountSection onBack={() => router.back()} />
       </SafeAreaView>
     );
@@ -77,7 +77,7 @@ export function SectionRoute() {
   if (isCustomerSection(id)) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+        <StatusBar style="auto" />
         <CustomerSection id={id} onBack={() => router.back()} onNavigate={navigate} onOpenTarget={target => router.push({ pathname: '/section', params: { id: target } })} onAskKael={askKael} onReplayTour={replayTour} />
       </SafeAreaView>
     );
@@ -85,7 +85,7 @@ export function SectionRoute() {
   if (id === operatorEscalationsSectionId) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+        <StatusBar style="auto" />
         <OperatorEscalationsSection onBack={() => router.back()} onOpenDesk={desk => router.push({ pathname: '/section', params: { id: desk } })} />
       </SafeAreaView>
     );
@@ -93,7 +93,7 @@ export function SectionRoute() {
   if (id === operatorCasesSectionId) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+        <StatusBar style="auto" />
         <OperatorCaseDeskSection onBack={() => router.back()} />
       </SafeAreaView>
     );
@@ -101,7 +101,7 @@ export function SectionRoute() {
   if (id === operatorFinanceSectionId) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+        <StatusBar style="auto" />
         <OperatorFinanceDeskSection onBack={() => router.back()} />
       </SafeAreaView>
     );
@@ -109,14 +109,14 @@ export function SectionRoute() {
   if (isWorkerSection(id)) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+        <StatusBar style="auto" />
         <WorkerSection id={id} onBack={() => router.back()} onAskKael={askKael} onNavigate={target => router.push({ pathname: '/section', params: { id: target } })} />
       </SafeAreaView>
     );
   }
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <StatusBar style="dark" />
+      <StatusBar style="auto" />
       <View style={styles.placeholder}>
         <Pressable style={styles.back} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Quay về">
           <Icon name="back" />

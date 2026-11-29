@@ -45,7 +45,7 @@ type Props = {
   dataExport?: DataExportApi;
 };
 
-function OptionList<T extends string>({ options, labels, value, onSelect, note, strings }: { options: readonly T[]; labels: Record<T, string>; value: T; onSelect: (next: T) => void; note: string; strings: SettingsStrings }) {
+function OptionList<T extends string>({ options, labels, value, onSelect, note, strings }: { options: readonly T[]; labels: Record<T, string>; value: T; onSelect: (next: T) => void; note?: string; strings: SettingsStrings }) {
   return (
     <>
       <SupportSection>
@@ -58,7 +58,7 @@ function OptionList<T extends string>({ options, labels, value, onSelect, note, 
           ))}
         </SupportCard>
       </SupportSection>
-      <Text style={styles.note}>{note}</Text>
+      {note ? <Text style={styles.note}>{note}</Text> : null}
     </>
   );
 }
@@ -66,7 +66,7 @@ function OptionList<T extends string>({ options, labels, value, onSelect, note, 
 function LegalView({ id, language, strings, onBack }: { id: LegalDocumentId; language: Language; strings: SettingsStrings; onBack: () => void }) {
   const document = legalDocument(language, id);
   return (
-    <SupportShell backLabel={strings.back} title={document.title} subtitle={document.version} onBack={onBack}>
+    <SupportShell backLabel={strings.back} title={id === 'privacy' ? strings.privacyHeader : document.title} subtitle={document.version} onBack={onBack}>
       <View style={styles.notice}><Text style={styles.noticeText}>{document.notice}</Text></View>
       {document.summary.length > 0 ? (
         <SupportSection title={strings.legalSummary}>
@@ -199,7 +199,7 @@ export function SettingsScreen({ onBack, profile, onEditProfile, settings, onCha
         <SupportSection>
           <ThemeSwitch theme={resolvedAppearance} onThemeChange={appearance => update({ appearance })} label={resolvedAppearance === 'dark' ? strings.themeToLight : strings.themeToDark} accessibilityLabel={resolvedAppearance === 'dark' ? strings.themeToLight : strings.themeToDark} />
         </SupportSection>
-        <OptionList<Appearance> options={appearances} labels={strings.appearanceNames} value={preferences.appearance} onSelect={appearance => update({ appearance })} note={strings.appearanceNote} strings={strings} />
+        <OptionList<Appearance> options={appearances} labels={strings.appearanceNames} value={preferences.appearance} onSelect={appearance => update({ appearance })} strings={strings} />
       </SupportShell>
     );
   }

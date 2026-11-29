@@ -293,9 +293,9 @@ test('AI data sharing is a separate explicit privacy choice', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller());
   await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
   expect(screen.getByText('Cách Kael sử dụng dữ liệu')).toBeTruthy();
-  expect(screen.getByText(/tin nhắn của bạn.*dịch vụ AI bên ngoài/)).toBeTruthy();
-  expect(screen.getByText(/tắt chia sẻ.*Kael sẽ không thể trả lời/)).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Chia sẻ dữ liệu với AI'));
+  expect(screen.getByText(/tin nhắn.*dịch vụ AI bên ngoài/)).toBeTruthy();
+  expect(screen.getByText(/Tắt bất cứ lúc nào.*Kael sẽ không trả lời được/)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Chia sẻ dữ liệu với Kael'));
   expect(mockSetAiConsent).toHaveBeenCalledWith(true);
 });
 

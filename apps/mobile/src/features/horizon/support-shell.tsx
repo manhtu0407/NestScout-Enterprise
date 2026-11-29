@@ -1,4 +1,4 @@
-import { Children, Fragment, type ReactNode } from 'react';
+import { Children, Fragment, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
@@ -6,6 +6,8 @@ import { useOnboardingTarget } from '@/features/onboarding';
 import { GlassIconButton, Icon, type IconName, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+
+import { ScrollEdgeFade } from './scroll-edge-fade';
 
 const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
@@ -33,15 +35,19 @@ export function ScreenHeader({ title, onBack, action, backLabel = 'Quay về' }:
 }
 
 export function SupportShell({ title, subtitle, onBack, backLabel, headerAction, memory, children }: ShellProps) {
+  const [headerHeight, setHeaderHeight] = useState(0);
   const remember = memory ? (event: NativeSyntheticEvent<NativeScrollEvent>) => memory.write(event.nativeEvent.contentOffset.y) : undefined;
   const initialOffset = memory?.read() ?? 0;
   return (
     <View style={styles.root}>
-      <ScreenHeader title={title} onBack={onBack} action={headerAction} backLabel={backLabel} />
-      {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-      <ScrollView testID="support-scroll" style={styles.scroll} contentContainerStyle={styles.content} contentOffset={initialOffset ? { x: 0, y: initialOffset } : undefined} onScroll={remember} scrollEventThrottle={64} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView testID="support-scroll" style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: headerHeight + metrics.contentPaddingTop }]} contentOffset={initialOffset ? { x: 0, y: initialOffset } : undefined} onScroll={remember} scrollEventThrottle={64} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
+      <ScrollEdgeFade testID="support-edge-top" edge="top" solid={headerHeight + metrics.contentPaddingTop - metrics.edgeFadeLength} fade={metrics.edgeFadeLength} />
+      <View testID="support-header" style={styles.header} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
+        <ScreenHeader title={title} onBack={onBack} action={headerAction} backLabel={backLabel} />
+        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      </View>
     </View>
   );
 }
@@ -122,13 +128,14 @@ export const supportStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  root: { flex: 1, paddingHorizontal: metrics.paddingHorizontal },
+  root: { flex: 1 },
+  header: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: metrics.paddingHorizontal },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: metrics.headerGap, marginTop: metrics.backMarginTop },
   back: { marginLeft: metrics.backMarginLeft },
   title: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight },
   subtitle: { color: horizonColors.muted, fontSize: metrics.subtitleSize, lineHeight: metrics.subtitleLineHeight, marginTop: metrics.titleMarginBottom, marginLeft: metrics.subtitleInset, marginBottom: metrics.subtitleMarginBottom },
   scroll: { flex: 1 },
-  content: { paddingTop: metrics.contentPaddingTop, paddingBottom: metrics.scrollBottom },
+  content: { paddingHorizontal: metrics.paddingHorizontal, paddingBottom: metrics.scrollBottom },
   section: { marginBottom: metrics.sectionGap },
   sectionTitle: { color: colors.sectionTitle, fontSize: metrics.sectionTitleSize, fontWeight: metrics.sectionTitleWeight, marginBottom: metrics.sectionTitleGap, marginLeft: metrics.sectionTitleInset },
   card: { borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, overflow: 'hidden' },

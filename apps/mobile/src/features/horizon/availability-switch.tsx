@@ -3,7 +3,7 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-nativ
 
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { horizonColors, useHorizonPalette } from '@/theme/palette';
 
 type Props = {
   online: boolean;
@@ -27,7 +27,8 @@ export function AvailabilitySwitch({ online, onToggle, hint, missingCount = 0 }:
     motion.start();
     return () => motion.stop();
   }, [online, position, reduceMotion]);
-  const trackColor = position.interpolate({ inputRange: [0, 1], outputRange: [colors.switchOff, colors.online] });
+  const trackColors = useHorizonPalette().workerSidebar;
+  const trackColor = position.interpolate({ inputRange: [0, 1], outputRange: [trackColors.switchOff, trackColors.online] });
   const thumbShift = position.interpolate({ inputRange: [0, 1], outputRange: [0, travel] });
   const stretch = pressed ? metrics.switchPressStretch : 0;
   return <Pressable

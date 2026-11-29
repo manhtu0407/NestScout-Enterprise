@@ -36,7 +36,7 @@ jest.setTimeout(20000);
 
 const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 const renderEntry = () => render(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
-const composer = () => screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?');
+const composer = () => screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?');
 const pause = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
 
 beforeEach(() => {

@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
   group: { marginTop: metrics.groupMarginTop },
   toggle: { minHeight: metrics.groupToggleHeight, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: metrics.groupToggleGap, paddingHorizontal: metrics.rowPadding, borderRadius: metrics.groupToggleRadius },
   pressed: { backgroundColor: listColors.pressed },
-  title: { color: horizonColors.text, fontSize: metrics.groupTitleFontSize, fontWeight: metrics.groupTitleFontWeight },
+  title: { color: horizonColors.sidebarList.groupTitle, fontSize: metrics.groupTitleFontSize, fontWeight: metrics.groupTitleFontWeight },
   chevron: { marginTop: metrics.groupChevronNudge },
   badge: { minWidth: metrics.badgeSize, height: metrics.badgeSize, paddingHorizontal: metrics.badgePaddingHorizontal, borderRadius: metrics.badgeRadius, backgroundColor: listColors.badge, alignItems: 'center', justifyContent: 'center', marginLeft: metrics.groupToggleGap },
   badgeText: { color: listColors.onBadge, fontSize: metrics.badgeFontSize, fontWeight: metrics.badgeFontWeight },

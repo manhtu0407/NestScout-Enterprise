@@ -219,7 +219,6 @@ describe('section to guide mapping', () => {
     ['client', 'requests', contextualGuides.requests],
     ['client', 'quotes', contextualGuides.quotes],
     ['client', 'saved', contextualGuides.saved],
-    ['client', 'notifications', contextualGuides.notifications],
     ['worker', 'worker-profile', contextualGuides.readiness],
     ['worker', 'worker-areas', contextualGuides.readiness],
     ['worker', 'worker-offers', contextualGuides.offers],
@@ -236,6 +235,7 @@ describe('section to guide mapping', () => {
   test.each([
     ['client', 'help'],
     ['client', 'settings'],
+    ['client', 'notifications'],
     ['client', 'worker-profile'],
     ['worker', 'requests'],
     ['worker', 'quotes'],

@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 
 import { PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -164,7 +164,7 @@ export function ConfirmMorph({
   );
 }
 
-type HoldProps = { label: string; fill: string; ink: string; onComplete: () => void };
+type HoldProps = { label: string; fill: ColorValue; ink: ColorValue; onComplete: () => void };
 
 function HoldButton({ label, fill, ink, onComplete }: HoldProps) {
   const { reduceMotion } = useGlassAccessibility();
@@ -214,7 +214,7 @@ function fillWidth(progress: Animated.Value): Animated.AnimatedInterpolation<str
   return progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
 }
 
-function toneColors(tone: 'danger' | 'neutral'): readonly [string, string] {
+function toneColors(tone: 'danger' | 'neutral'): readonly [ColorValue, ColorValue] {
   return tone === 'danger' ? [colors.dangerFill, colors.dangerLabel] : [colors.neutralFill, colors.neutralLabel];
 }
 

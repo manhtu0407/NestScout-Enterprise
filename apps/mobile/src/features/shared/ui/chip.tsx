@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -13,7 +13,7 @@ export type StatusDotColor = 'green' | 'yellow' | 'indigo' | 'red' | 'gray';
 export const chipColors: readonly ChipColor[] = ['lime', 'rose', 'yellow', 'cyan', 'neutral', 'gray', 'soft'];
 export const chipVariants: readonly ChipVariant[] = ['bold', 'subtle', 'caption'];
 
-const pairs: Readonly<Record<ChipColor, { fg: string; bg: string }>> = {
+const pairs: Readonly<Record<ChipColor, { fg: ColorValue; bg: ColorValue }>> = {
   lime: colors.chipLime,
   rose: colors.chipRose,
   yellow: colors.chipYellow,
@@ -24,7 +24,7 @@ const pairs: Readonly<Record<ChipColor, { fg: string; bg: string }>> = {
   ink: { fg: colors.solidFg, bg: colors.solidBg },
 };
 
-const dotColors: Readonly<Record<StatusDotColor, string>> = {
+const dotColors: Readonly<Record<StatusDotColor, ColorValue>> = {
   green: colors.dotGreen,
   yellow: colors.dotYellow,
   indigo: colors.dotIndigo,

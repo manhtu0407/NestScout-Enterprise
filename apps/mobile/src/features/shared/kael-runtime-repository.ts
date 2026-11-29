@@ -24,7 +24,7 @@ const imageUploadNotices = {
   validation: 'Chưa gửi được ảnh. Vui lòng chọn ảnh JPEG, PNG hoặc WebP hợp lệ, tối đa 5 MB.',
   source: 'Chưa đọc được ảnh đã chọn. Vui lòng chọn lại ảnh.',
   authentication: 'Phiên đăng nhập đã hết hạn hoặc thay đổi. Vui lòng đăng nhập lại để gửi ảnh.',
-  consent: 'Bạn cần đồng ý chia sẻ dữ liệu với AI trước khi gửi ảnh cho Kael.',
+  consent: 'Bạn cần bật “Chia sẻ dữ liệu với Kael” trước khi gửi ảnh.',
   access: 'Tài khoản này chưa được cấp quyền gửi ảnh cho Kael.',
   routing: 'Điểm kết nối nhận ảnh của Kael chưa sẵn sàng. Vui lòng kiểm tra cấu hình bản xem trước.',
   transport: 'Không kết nối được với Kael để gửi ảnh. Vui lòng thử lại.',

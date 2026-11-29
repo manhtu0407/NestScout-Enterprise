@@ -67,7 +67,7 @@ export function EmailGate(props: EmailGateProps) {
 
   return (
     <View style={styles.root}>
-      <AuroraBackdrop role={role} />
+      <AuroraBackdrop role={role} success={confirmationEmail !== null} />
       <SafeAreaView style={styles.safe}>
         <Pressable accessibilityRole="button" accessibilityLabel={signInCopy.back} onPress={props.onBack} style={styles.back}>
           <Icon name="back" size={metrics.backIconSize} color={colors.backIcon} />
@@ -80,7 +80,7 @@ export function EmailGate(props: EmailGateProps) {
                 {confirmationEmail !== null ? (
                   <>
                     <View style={styles.copy}>
-                      <Text accessibilityRole="header" style={styles.title}>{emailCopy.sentTitle}</Text>
+                      <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={metrics.sentTitleMinScale} style={[styles.title, styles.sentTitle]}>{emailCopy.sentTitle}</Text>
                       <Text style={styles.subtitle}>{emailCopy.sentBody(confirmationEmail)}</Text>
                     </View>
                     <PressScale accessibilityRole="button" accessibilityLabel={emailCopy.signIn} onPress={() => props.onModeChange(emailModes.signIn)} style={[styles.cta, styles.ctaOn]}>
@@ -193,6 +193,7 @@ const styles = StyleSheet.create({
   copy: { gap: metrics.copyGap },
   fields: { gap: metrics.copyGap },
   title: { fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight, letterSpacing: metrics.titleTracking, color: colors.title },
+  sentTitle: { fontSize: metrics.sentTitleSize, lineHeight: metrics.sentTitleLineHeight },
   subtitle: { fontSize: metrics.subtitleSize, lineHeight: metrics.subtitleLineHeight, color: colors.body },
   error: { fontSize: metrics.noteSize, lineHeight: metrics.noteLineHeight, color: colors.error },
   cta: { minHeight: metrics.ctaHeight, borderRadius: metrics.ctaRadius, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: metrics.ctaGap },

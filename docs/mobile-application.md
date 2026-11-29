@@ -23,6 +23,11 @@ of the third, white-background mascot variant in the owner-supplied
 The opaque 1024-pixel PNG has SHA-256
 `23f1f799222a6c5746227a9c580e388bd1883265ea60d0487d6b97ed40c39277`.
 
+The sidebar lockup is the NestScout wordmark alone, set as text in the app's system
+typeface and the screen-title size and weight, so it matches the rest of the app. It
+shares the drawer's left inset with the menu rows below it. It has no raster mark or
+mascot image.
+
 ### Design foundation
 
 The [Apple HIG accessibility guidance](https://developer.apple.com/design/human-interface-guidelines/accessibility)
@@ -40,6 +45,58 @@ accent and foreground. Other semantic colors remain application values; an exact
 approved dark, high-contrast and component-state specification was not found.
 The supplied iOS foundation ZIP explicitly marks its example colors provisional.
 Native fidelity and the role mappings remain subject to visual review.
+
+Dark Mode follows Apple's Human Interface Guidelines (Dark Mode, Color, Materials
+and Accessibility pages, read 2026-11-29). Dark Mode is an opt-in appearance
+setting: the app opens in its original light appearance (the default preference is
+Light), and the Settings > Appearance choice of Light, Dark or System is applied
+through `Appearance.setColorScheme` (`userInterfaceStyle: automatic` permits it). `horizonLight` and `horizonDark`
+in `palette.ts` hold one light and one dark value per token; on iOS every token that
+differs becomes a `DynamicColorIOS` pair, so static styles switch natively, like an
+asset-catalog Color Set. Dark backgrounds use Apple's base and elevated levels
+(`#000000`, `#1C1C1E`, `#2C2C2E`, `#3A3A3C`). Text follows the UIKit label hierarchy:
+`label` is white, `secondaryLabel` is `rgba(235,235,245,0.6)`, and `tertiaryLabel`
+(`rgba(235,235,245,0.3)`) is kept for chevrons, handles and disabled glyphs, because
+it falls below 4.5:1. Translucent labels keep their relative contrast on each
+elevated level. Dividers use the system `separator` value `rgba(84,84,88,0.65)`.
+Fills roughly double their light opacity. Accents use the current HIG dark system
+values (orange `#FF9230`, yellow `#FFD600`, indigo `#6D7CFF`). Primary actions invert
+to a light fill with dark ink. Apple documents these values for reference and may
+change them between releases. Placeholder text stays at `#7C7C82` rather than the
+system 0.3 opacity so that it keeps the 4.5:1 minimum. On iOS each color also carries
+an Increase Contrast variant (`highContrastLight` / `highContrastDark`):
+
+- neutral translucent colors (labels, separators, fills, scrims) gain 30% opacity;
+- dark accents move to their HIG increased-contrast values;
+- mid-tone light grays darken by 25%;
+- backgrounds stay unchanged.
+
+Text pairs are tested against the 4.5:1 minimum in both standard and increased
+contrast. SVG gradients and animated color interpolation need plain strings, so they
+read the resolved standard-contrast palette through `useHorizonPalette()`. Box-shadow
+strings resolve once at launch. On web every color resolves at launch from the stored
+choice (a `nestscout.launch-appearance` hint mirrored from the preference), and
+changing the choice saves it and reloads the page.
+The Kael conversation follows the HIG scroll edge effect (Scroll views and Toolbars
+pages, read 2026-11-29). Content scrolls behind the floating glass nav, the seated
+mascot and the composer. A soft fade from the page background
+(`ScrollEdgeFade`) keeps those controls legible, replacing the hard clip and the opaque
+backing that used to sit behind the nav buttons. Content padding keeps the latest
+message clear of the mascot at rest.
+The same treatment applies to the sidebar and to every screen built on `SupportShell`
+(Settings, Help, legal pages and the other menu sections). The header floats above the
+scroll view, the content starts below the header at rest and scrolls behind it, and
+the page background covers the header area before fading out, instead of the solid
+strip that used to cut the content off.
+The eight seated Kael images (`kael-plush-transparent.png` and the seven
+`kael-expression-*.png` faces) had an opaque light patch left behind the waving hand
+by the original background removal. On 2026-11-29 that patch was made transparent.
+The hand, the arm and the wave marks were kept, with the marks' glow converted to
+alpha so they read on both light and dark backgrounds.
+The same day the pasted rounded "N" badge was removed from the chest, along with
+the fragment of the original wave mark that showed past its left edge. The chest
+was filled smoothly from the surrounding plush. No complete source of the original
+chest mark exists in the repository: the phone covers it in both sign-in images.
 Text uses the platform system font and React Native's default font scaling.
 Text styles are semantic roles rather than a claim of native Dynamic Type ramps.
 
@@ -637,7 +694,7 @@ testing.
 
 Authorizing Kael provider requests is a separate, explicit choice. A signed-in account
 without an `ai_sharing` record sees no card or dialog; sending a message sends nothing and
-the composer explains that the Share data with AI switch in Settings › Privacy must be turned
+the composer explains that the Share data with Kael switch in Settings › Privacy must be turned
 on first. The same choice can be changed at any time with that switch. Before the switch, the screen explains that prompts, conversation
 history, related request and job details, and reply preferences may be sent to the
 configured model provider. When web search is enabled, the search query may also be sent
