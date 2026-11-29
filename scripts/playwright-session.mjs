@@ -77,7 +77,21 @@ function report(result) {
   process.stdout.write(result.stdout ?? '');
   process.stderr.write(result.stderr ?? '');
   if (result.error) throw result.error;
+  if (result.status === null) throw new Error(`Playwright CLI did not complete (${result.signal ?? 'no exit status'}).`);
   if (result.status !== 0) throw new Error(`Playwright CLI exited with status ${result.status}.`);
+}
+
+function confirmedClosure(invoke, session) {
+  const result = invoke(['close']);
+  report(result);
+  const lines = String(result.stdout ?? '').split(/\r?\n/);
+  if (lines.includes(`Browser '${session}' closed`)) return 'closed';
+  if (lines.includes(`Browser '${session}' is not open.`)) return 'not-open';
+  throw new Error('The CLI reply did not name this session as closed.');
+}
+
+function unconfirmedClosure(session, reason, cause) {
+  return new Error(`${reason} Browser closure was not confirmed for ${session}; its session record is kept. Run close again for this session.`, { cause });
 }
 
 function retire(directory, session) {
@@ -108,13 +122,25 @@ export async function runInteraction(args, { run = nativeRunner, verify = verify
     await verify(port);
     ownedDirectory(directory);
     mkdirSync(folder, { mode: 0o700 });
+    const config = path.join(folder, 'cli.config.json');
+    let launched = false;
+    let completed = false;
     try {
-      const config = path.join(folder, 'cli.config.json');
       writeFileSync(config, JSON.stringify(sessionConfig({ port, outputDir: path.join(folder, 'output'), secrets: credentials })), { flag: 'wx', mode: 0o600 });
       writeFileSync(stateFile, JSON.stringify({ port }), { flag: 'wx', mode: 0o600 });
-      report(invoke(['open', `${origin}/`, `--config=${config}`, '--browser=chromium', ...options.filter(option => option === '--headed')]));
+      launched = true;
+      const result = invoke(['open', `${origin}/`, `--config=${config}`, '--browser=chromium', ...options.filter(option => option === '--headed')]);
+      completed = !result.error && Number.isInteger(result.status);
+      report(result);
     } catch (error) {
-      invoke(['close']);
+      if (launched) {
+        try {
+          if (confirmedClosure(invoke, session) === 'not-open' && !completed) throw new Error('The interrupted open may still be starting its browser.');
+        } catch (closeError) {
+          rmSync(config, { force: true });
+          throw unconfirmedClosure(session, `Open failed: ${error.message} Cleanup failed: ${closeError.message}`, error);
+        }
+      }
       retire(folder, session);
       throw error;
     }
@@ -124,8 +150,12 @@ export async function runInteraction(args, { run = nativeRunner, verify = verify
   const { port } = JSON.parse(readFileSync(stateFile, 'utf8'));
   previewOrigin(port);
   if (command === 'close') {
-    try { report(invoke(['close'])); }
-    finally { retire(folder, session); }
+    try {
+      confirmedClosure(invoke, session);
+    } catch (error) {
+      throw unconfirmedClosure(session, `Close failed: ${error.message}`, error);
+    }
+    retire(folder, session);
     return { session, command, port };
   }
   const forwarded = options.map(option => {

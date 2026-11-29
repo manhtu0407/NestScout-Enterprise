@@ -1,25 +1,38 @@
 # Source evidence: qa-playwright
 
-Reviewed 2026-11-29. Local version 1.0.0; mode **PROJECT_NATIVE** workflow over an
+Reviewed 2026-11-29; provenance re-verified 2026-11-30. Local version 1.0.1; mode **PROJECT_NATIVE** workflow over an
 installed third-party tool. No upstream skill text or bundle is copied.
 
 ## Upstream identity
 
-- [microsoft/playwright](https://github.com/microsoft/playwright), release v1.65.1,
-  commit `bbd948344ea9a60bf1e6f125c02ca99b2b51593b`, Apache-2.0.
-- [microsoft/playwright-cli](https://github.com/microsoft/playwright-cli), v0.1.25,
-  commit `dc5f4d5616ab5a28ded12fd7101a4d49bd59a820`, Apache-2.0.
+- [microsoft/playwright](https://github.com/microsoft/playwright), Apache-2.0.
+  Release tag v1.65.1 resolves to `bbd948344ea9a60bf1e6f125c02ca99b2b51593b`,
+  which is also the npm `gitHead` of the three installed 1.65.1 packages.
+- [microsoft/playwright-cli](https://github.com/microsoft/playwright-cli),
+  Apache-2.0. Release tag v0.1.25 resolves to
+  `c872a33cec77fa03c28fa7c6d1ad99d15d04ce42`, which is also the npm `gitHead` of
+  `@playwright/cli` 0.1.25.
+- The default branch head observed during the 2026-11-29 review was
+  `dc5f4d5616ab5a28ded12fd7101a4d49bd59a820`. An earlier version of this file
+  wrongly recorded it as the v0.1.25 commit. It is two commits after the tag and
+  changes only upstream `README.md`, `AGENTS.md` and one workflow. It is not the
+  source of the reviewed package and nothing was adopted from it.
 
 Installed: `@playwright/test` 1.65.1 as an exact development dependency, which
 locks `playwright` and `playwright-core` at 1.65.1. Their license and notice files
-stay in the installed packages. The registry integrity values matched the lockfile,
-the three packages declared no install scripts, and the repository's npm audit
+stay in the installed packages. Their registry integrity values match the lockfile
+and the packed tarballs that were reviewed, the three packages declare no install
+scripts, and the repository's npm audit
 counts did not change with the install. An audit count is not a code review.
 
-Reviewed: both repositories' README, license and published advisories; the packed
-release packages; and in the installed `playwright-core`, the CLI command surface,
-configuration loading and merging, session daemon, secret substitution and
-redaction, browser registry download hosts and network origin filtering.
+Reviewed: for both repositories, license identifier, release and tag metadata and
+the count of published repository advisories (none on 2026-11-29); the packed npm
+tarballs of `@playwright/cli` 0.1.25 and of the three 1.65.1 packages, including the
+`@playwright/cli` manifest and entry script; and in the installed
+`playwright-core`, the CLI command surface, configuration loading and merging,
+session daemon, secret substitution and redaction, browser registry download hosts
+and network origin filtering. The repository source trees were not reviewed line by
+line.
 
 ## Adoption decisions
 
@@ -27,7 +40,7 @@ redaction, browser registry download hosts and network origin filtering.
 | --- | --- | --- |
 | `@playwright/test` and its bundled Chromium | Install, pinned | Needed for assertions and repeatable runs |
 | Bundled `playwright cli` command | Use through a deny-by-default wrapper | Agent interaction without a second package |
-| `@playwright/cli` package | Reject | Reviewed releases 0.1.19 to 0.1.25 depend on a prerelease `playwright-core` and add a background update check |
+| `@playwright/cli` package | Reject | npm metadata for 0.1.19 to 0.1.25 declares prerelease `playwright` and `playwright-core` (0.1.25: `1.66.0-alpha-2026-11-18`); the packed 0.1.25 entry script spawns `npm view` as an update check unless `CI` or `NO_UPDATE_NOTIFIER` is set |
 | Upstream CLI skill and `install --skills` | Reject | Copies skills into agent-specific directories |
 | MCP server, browser extension, attach and persistent profiles | Reject | Can reach personal browser state; not needed |
 | System Chrome default channel | Override | Sessions use the bundled Chromium |
@@ -43,8 +56,11 @@ file-access restriction, so file upload is not an allowed command. The raw CLI
 remains installed and is not blocked by the repository; using only the wrapper is a
 workflow requirement, not a sandbox.
 
-Secret masking is literal-text matching. WebSocket restriction in CLI sessions
-depends on the browser host resolver rule.
+Secret masking is literal-text matching. In the locked Chromium, request routing did
+not intercept redirect hops in a loopback reproduction on 2026-11-30, so
+redirect-hop and CLI WebSocket restriction depend on the browser host resolver rule,
+which names only the Preview loopback port and the Canary host. The offline smoke
+checks the redirect case.
 
 ## Update and rollback
 

@@ -53,12 +53,16 @@ export function isAllowedRequest(value, origins) {
   return !url.username && !url.password && origins.includes(url.origin);
 }
 
-export function browserLaunchArgs(hosts = [new URL(canary.origin).hostname]) {
-  const exclusions = ['localhost', ...hosts].map(host => `EXCLUDE ${host}`).join(', ');
-  return [`--host-resolver-rules=MAP * ~NOTFOUND, ${exclusions}`, '--no-proxy-server'];
+export function browserLaunchArgs(port, hosts = [new URL(canary.origin).hostname]) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || port === 8085) throw new Error('The resolver rule needs one loopback port other than the reserved 8085.');
+  const rules = [`MAP localhost:${port} localhost:${port}`, 'MAP * ~NOTFOUND', ...hosts.map(host => `EXCLUDE ${host}`)];
+  return [`--host-resolver-rules=${rules.join(', ')}`, '--no-proxy-server'];
 }
 
 export async function guardContext(context, origins, record = () => {}) {
+  context.on('request', request => {
+    if (request.redirectedFrom() && !isAllowedRequest(request.url(), origins)) record(request.url(), false);
+  });
   await context.route('**/*', route => {
     const url = route.request().url();
     const allowed = isAllowedRequest(url, origins);
@@ -78,7 +82,7 @@ export function sessionConfig({ port, outputDir, secrets }) {
     browser: {
       browserName: 'chromium',
       isolated: true,
-      launchOptions: { channel: browserChannel, headless: true, args: browserLaunchArgs() },
+      launchOptions: { channel: browserChannel, headless: true, args: browserLaunchArgs(Number(port)) },
       contextOptions: { acceptDownloads: false, serviceWorkers: 'block' },
     },
     network: { allowedOrigins: allowedBrowserOrigins(port) },

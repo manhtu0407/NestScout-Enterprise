@@ -11,9 +11,9 @@ exact pin is `@playwright/test` in `package.json` and its lockfile; the bundled
 Chromium revision comes from the locked `playwright-core`.
 
 The agent browser interface is the `playwright cli` command already bundled in
-`playwright-core`. The separate `@playwright/cli` package is not installed: the
-releases reviewed on 2026-11-29 depended on a prerelease `playwright-core` and added
-a background update check. No global Playwright, MCP server, browser extension or
+`playwright-core`. The separate `@playwright/cli` package is not installed:
+registry metadata for releases 0.1.19 to 0.1.25 declares a prerelease
+`playwright-core`, and the packed 0.1.25 entry script adds an update check. No global Playwright, MCP server, browser extension or
 upstream skill bundle is installed. Do not run upstream `install --skills`.
 
 ## Bootstrap and discovery
@@ -35,8 +35,9 @@ overrides are not inherited. Hosted CI does not install a browser.
 ## Offline smoke
 
 `npm run playwright:smoke` serves a synthetic loopback page, proves a fixture host
-is reachable without the guard and blocked with it, checks the request guard, drives
-a click with a real assertion and writes a screenshot. It contacts no NestScout
+is reachable without the guard and blocked with it, checks the request guard, proves
+that fetch and navigation redirects never reach a second loopback port, drives a
+click with a real assertion and writes a screenshot. It contacts no NestScout
 service.
 
 ## Guarded agent sessions
@@ -64,8 +65,10 @@ and option is rejected.
 
 `open` fails unless the served bundle declares the `hosted-canary` target and the
 approved Canary origin, with no Production reference. Port 8085 and ports below 8086
-are rejected. The browser resolves only `localhost` and the Canary host, and uses no
-proxy. HTTP requests are additionally limited to the Preview and Canary origins.
+are rejected. The browser resolves only `localhost` on the Preview port and the
+Canary host, and uses no proxy. HTTP requests are additionally limited to the
+Preview and Canary origins. Request routing does not see redirect hops, so the
+resolver rule is what stops a redirect from reaching another host or loopback port.
 `open` also fails while a personal `~/.playwright/cli.config.json` exists; report
 that conflict instead of editing the file.
 
@@ -101,7 +104,9 @@ npm run playwright:e2e:canary -- authenticated
 ```
 
 The smoke owns its Preview on port 8095, or on a port given as the second argument.
-Both modes verify the served backend, load the application, navigate through the UI
+The smoke polls its Preview for readiness without following redirects and fails on
+any redirect, because another process may own the port. Both modes then verify the
+served backend, load the application, navigate through the UI
 to email sign-in, confirm that an in-page request to Production is blocked, check
 that application traffic stayed on the Preview and Canary origins, write
 screenshots and stop the Preview.
@@ -132,10 +137,31 @@ required UI step.
 
 Missing browser: run `playwright:install`. Version mismatch: reinstall from the
 lockfile. Blocked backend verification: confirm the Preview is the Canary Preview
-from this checkout. A stale session directory means `close` did not finish: run
-`close` again.
+from this checkout.
+
+### Recovering a session
+
+A session record under `.cache/playwright/sessions/<session>/` is removed only after
+the CLI replies that this session is closed or is not open. A failed, interrupted or
+unrecognized `close` keeps the record and exits non-zero; run `close` again for
+the same session. When `open` fails and its cleanup cannot be confirmed, the
+generated configuration, including any synthetic secrets, is deleted and the rest
+of the record is kept. An interrupted `open` that first replies `not open` needs a
+second `close`, because its browser may still have been starting.
+
+A `not open` reply is what the CLI reports; it also appears when it cannot reach a
+session daemon. If `close` keeps failing, or a browser outlives its session, find
+the `node` process whose command line contains this worktree's
+`playwright-core` `cliDaemon.js` and exactly your session name, stop only that
+process, then run `close` again. Never use `kill-all` or stop processes by name:
+both end other agents' sessions.
+
+### Limits
 
 Sessions, secrets and evidence live under the ignored `.cache/playwright/`. Close
 sessions you opened; do not kill browsers or servers owned by other tasks. WebSocket
-blocking in CLI sessions relies on the host resolver rule, not on request routing,
-and traffic to the two allowed hosts is not filtered by path.
+and redirect-hop blocking in CLI sessions rely on the host resolver rule, not on
+request routing. The rule applies to this Chromium only, does not restrict ports on
+the Canary host, and traffic to the allowed destinations is not filtered by path.
+These guards constrain the guarded browser; they are not a security sandbox for the
+agent, its shell or Node processes.

@@ -1,18 +1,37 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, realpathSync, lstatSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { canary } from './canary-environment.mjs';
 import { allowedBrowserOrigins, assertAppUrl, assertServedBackend, browserLaunchArgs, canarySecrets, guardContext, isAllowedRequest, playwrightEnvironment, sessionName, verifyPreviewBackend } from './playwright-guard.mjs';
 import { assertNoGlobalOverride, parseInteraction, runInteraction } from './playwright-session.mjs';
-import { productionProbe, redact, runCanarySmoke } from './playwright-canary-smoke.mjs';
+import { awaitPreviewReady, productionProbe, redact, runCanarySmoke } from './playwright-canary-smoke.mjs';
 import { root } from './tool-path.mjs';
 
 const production = 'https://axpdymbusiwxfzurfclg.supabase.co';
 const port = 8095;
 const prelude = values => `process.env=Object.defineProperties(process.env, {${Object.entries(values).map(([key, value]) => `${JSON.stringify(key)}: { enumerable: true, value: ${JSON.stringify(value)} }`).join(',')}});`;
 const canaryValues = { EXPO_PUBLIC_NESTSCOUT_TARGET: 'hosted-canary', EXPO_PUBLIC_SUPABASE_URL: canary.origin, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
+
+const named = args => args[0].slice('-s='.length);
+const confirmed = (args, state = 'closed') => ({ status: 0, stdout: state === 'closed' ? `Browser '${named(args)}' closed\n\n` : `Browser '${named(args)}' is not open.\n`, stderr: '' });
+const succeeded = args => (args[1] === 'close' ? confirmed(args) : { status: 0, stdout: '', stderr: '' });
+const failed = { status: 1, stdout: '### Error\n', stderr: 'boom' };
+const interrupted = { status: null, signal: 'SIGTERM', stdout: '', stderr: '' };
+
+function scripted(directory, outcomes = {}) {
+  const calls = [];
+  const sessions = path.join(directory, 'sessions');
+  const run = args => {
+    calls.push(`${named(args)} ${args[1]}`);
+    const next = outcomes[args[1]]?.shift();
+    if (!next) return succeeded(args);
+    return typeof next === 'function' ? next(args) : next;
+  };
+  return { calls, sessions, options: { run, directory: sessions, home: directory, verify: async () => {}, secrets: () => ({ NS_EMAIL: 'fixture@example.invalid', NS_PASSWORD: 'fixture-secret' }) } };
+}
 
 function temporary(run) {
   const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-playwright-'));
@@ -33,7 +52,7 @@ test('browser targets accept only the owned development Preview and reject Produ
   assert.throws(() => allowedBrowserOrigins(8085), /reserved/);
 });
 
-test('network allowlist covers HTTP and WebSocket and the resolver rule names only localhost and Canary', () => {
+test('network allowlist covers HTTP and WebSocket and the resolver rule names only the Preview port and Canary', () => {
   const origins = allowedBrowserOrigins(port);
   for (const url of [`http://localhost:${port}/x`, `ws://localhost:${port}/hot`, `${canary.origin}/auth/v1/token`, `wss://${new URL(canary.origin).hostname}/realtime/v1`, 'data:text/plain,x', 'blob:http://localhost/1']) {
     assert.equal(isAllowedRequest(url, origins), true, url);
@@ -41,15 +60,16 @@ test('network allowlist covers HTTP and WebSocket and the resolver rule names on
   for (const url of [`${production}/rest/v1/`, production.replace('https', 'wss'), 'https://example.com/', `http://localhost:8085/`, `${canary.origin}.example.com/`, 'not a url', 'file:///x']) {
     assert.equal(isAllowedRequest(url, origins), false, url);
   }
-  const [rules, proxy] = browserLaunchArgs();
-  assert.equal(rules, `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE ${new URL(canary.origin).hostname}`);
+  const [rules, proxy] = browserLaunchArgs(port);
+  assert.equal(rules, `--host-resolver-rules=MAP localhost:${port} localhost:${port}, MAP * ~NOTFOUND, EXCLUDE ${new URL(canary.origin).hostname}`);
   assert.equal(proxy, '--no-proxy-server');
+  for (const reserved of [8085, 0, 65536, undefined, '8095']) assert.throws(() => browserLaunchArgs(reserved), /8085/, String(reserved));
 });
 
 test('guarded contexts abort and record non-allowlisted HTTP and WebSocket traffic', async () => {
   const handlers = {};
   const log = [];
-  await guardContext({ route: async (pattern, handler) => { handlers.http = handler; }, routeWebSocket: async (pattern, handler) => { handlers.socket = handler; } }, allowedBrowserOrigins(port), (url, allowed) => log.push(allowed));
+  await guardContext({ on: (event, handler) => { handlers[event] = handler; }, route: async (pattern, handler) => { handlers.http = handler; }, routeWebSocket: async (pattern, handler) => { handlers.socket = handler; } }, allowedBrowserOrigins(port), (url, allowed) => log.push(allowed));
   const calls = [];
   const route = url => ({ request: () => ({ url: () => url }), continue: () => calls.push('continue'), abort: reason => calls.push(reason) });
   const socket = url => ({ url: () => url, connectToServer: () => calls.push('connect'), close: () => calls.push('close') });
@@ -59,6 +79,11 @@ test('guarded contexts abort and record non-allowlisted HTTP and WebSocket traff
   handlers.socket(socket(production.replace('https', 'wss')));
   assert.deepEqual(calls, ['continue', 'blockedbyclient', 'connect', 'close']);
   assert.deepEqual(log, [true, false, true, false]);
+  const observed = (url, hop) => handlers.request({ url: () => url, redirectedFrom: () => (hop ? {} : null) });
+  observed(`${production}/auth/v1/health`, false);
+  observed(`${canary.origin}/auth/v1/health`, true);
+  observed(`http://localhost:${port + 1}/hop`, true);
+  assert.deepEqual(log, [true, false, true, false, false], 'Only a redirect hop outside the allowlist is recorded from request events.');
 });
 
 test('served backend identity fails closed on missing, mismatched, duplicated and Production values', async () => {
@@ -105,7 +130,7 @@ test('guarded sessions force isolated Chromium, verify the backend first, keep s
     calls.push(args);
     const config = args.find(value => value.startsWith('--config='));
     if (config) configs.push(JSON.parse(readFileSync(config.slice('--config='.length), 'utf8')));
-    return { status: 0, stdout: '', stderr: '' };
+    return succeeded(args);
   };
   const order = [];
   const sessions = path.join(directory, 'sessions');
@@ -139,11 +164,77 @@ test('guarded sessions force isolated Chromium, verify the backend first, keep s
 
 test('a failed open closes the session and removes its secret-bearing configuration', async () => temporary(async directory => {
   const calls = [];
-  const run = args => { calls.push(args[1]); return args[1] === 'open' ? { status: 1, stdout: '', stderr: 'boom' } : { status: 0, stdout: '', stderr: '' }; };
+  const run = args => { calls.push(args[1]); return args[1] === 'open' ? failed : succeeded(args); };
   const sessions = path.join(directory, 'sessions');
   await assert.rejects(runInteraction(['codex', 'unit', 'guest', 'open', String(port)], { run, directory: sessions, home: directory, verify: async () => {} }), /status 1/);
   assert.deepEqual(calls, ['open', 'close']);
   assert.deepEqual(readdirSync(sessions), []);
+}));
+
+test('a failed close keeps the recovery record until a retry confirms closure', async () => temporary(async directory => {
+  const harness = scripted(directory, { close: [failed] });
+  const folder = path.join(harness.sessions, 'ns-claude-retry-guest');
+  const session = ['claude', 'retry', 'guest'];
+  await runInteraction([...session, 'open', String(port)], harness.options);
+  await assert.rejects(runInteraction([...session, 'close'], harness.options), /closure was not confirmed[\s\S]*close again/);
+  assert.ok(existsSync(path.join(folder, 'session.json')), 'The recovery record was destroyed.');
+  await assert.rejects(runInteraction([...session, 'open', String(port)], harness.options), /already exists/);
+  await runInteraction([...session, 'snapshot'], harness.options);
+  await runInteraction([...session, 'close'], harness.options);
+  assert.ok(!existsSync(folder));
+}));
+
+test('a zero exit without this session closure confirmation keeps the session', async () => temporary(async directory => {
+  const replies = { silent: '', foreign: "Browser 'ns-codex-other-guest' closed\n" };
+  for (const [task, stdout] of Object.entries(replies)) {
+    const harness = scripted(directory, { close: [{ status: 0, stdout, stderr: '' }] });
+    await runInteraction(['claude', task, 'guest', 'open', String(port)], harness.options);
+    await assert.rejects(runInteraction(['claude', task, 'guest', 'close'], harness.options), /closure was not confirmed/);
+    assert.ok(existsSync(path.join(harness.sessions, `ns-claude-${task}-guest`, 'session.json')));
+  }
+}));
+
+test('a failed open whose cleanup fails stays recoverable and drops the secret configuration', async () => temporary(async directory => {
+  const throwing = () => { throw new Error('spawn failed'); };
+  for (const [task, cleanup] of [['nonzero', failed], ['thrown', throwing]]) {
+    const harness = scripted(directory, { open: [failed], close: [cleanup] });
+    const folder = path.join(harness.sessions, `ns-codex-${task}-customer`);
+    const session = ['codex', task, 'customer'];
+    await assert.rejects(runInteraction([...session, 'open', String(port), '--run=00000000-0000-4000-8000-000000000000'], harness.options),
+      error => /status 1/.test(error.message) && /closure was not confirmed/.test(error.message) && !error.message.includes('fixture-secret'));
+    assert.ok(existsSync(path.join(folder, 'session.json')), 'The recovery record was destroyed.');
+    assert.ok(!existsSync(path.join(folder, 'cli.config.json')), 'The secret configuration was retained.');
+    await runInteraction([...session, 'close'], harness.options);
+    assert.ok(!existsSync(folder));
+  }
+}));
+
+test('an interrupted open is not retired on a not-open reply alone', async () => temporary(async directory => {
+  const notOpen = args => confirmed(args, 'not-open');
+  const harness = scripted(directory, { open: [interrupted], close: [notOpen, notOpen] });
+  const folder = path.join(harness.sessions, 'ns-claude-slow-guest');
+  await assert.rejects(runInteraction(['claude', 'slow', 'guest', 'open', String(port)], harness.options), /closure was not confirmed[\s\S]*close again/);
+  assert.ok(existsSync(path.join(folder, 'session.json')));
+  await runInteraction(['claude', 'slow', 'guest', 'close'], harness.options);
+  assert.ok(!existsSync(folder));
+  const settled = scripted(directory, { open: [interrupted] });
+  await assert.rejects(runInteraction(['claude', 'ended', 'guest', 'open', String(port)], settled.options), /did not complete/);
+  assert.ok(!existsSync(path.join(settled.sessions, 'ns-claude-ended-guest')));
+}));
+
+test('closing or failing one session never touches another agent session', async () => temporary(async directory => {
+  const harness = scripted(directory, { close: [failed] });
+  const mine = ['claude', 'pair', 'guest'];
+  await runInteraction([...mine, 'open', String(port)], harness.options);
+  await runInteraction(['codex', 'pair', 'guest', 'open', String(port)], harness.options);
+  const other = path.join(harness.sessions, 'ns-codex-pair-guest');
+  const snapshot = () => readdirSync(other).sort().map(name => [name, readFileSync(path.join(other, name), 'utf8')]);
+  const before = snapshot();
+  await assert.rejects(runInteraction([...mine, 'close'], harness.options), /closure was not confirmed/);
+  await runInteraction([...mine, 'close'], harness.options);
+  assert.deepEqual(snapshot(), before);
+  assert.deepEqual(readdirSync(harness.sessions), ['ns-codex-pair-guest']);
+  assert.ok(harness.calls.filter(call => call.endsWith(' close')).every(call => call.startsWith('ns-claude-pair-guest ')));
 }));
 
 test('a personal global CLI configuration blocks guarded sessions instead of merging into them', async () => temporary(directory => {
@@ -232,4 +323,65 @@ test('smoke reports an unverified cleanup as failure and redacts synthetic value
 test('the Production rejection probe addresses the real Production host', () => {
   assert.equal(productionProbe, 'https://axpdymbusiwxfzurfclg.supabase.co/auth/v1/health');
   assert.equal(isAllowedRequest(productionProbe, allowedBrowserOrigins(8095)), false);
+});
+
+async function localServer(handle) {
+  const requests = [];
+  const server = createServer((request, response) => {
+    requests.push(request.url);
+    handle(request, response);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const close = () => new Promise(resolve => {
+    server.closeAllConnections();
+    server.close(resolve);
+  });
+  return { port: server.address().port, requests, close };
+}
+
+test('Preview readiness accepts a direct local success and keeps waiting through startup errors', async () => {
+  let attempts = 0;
+  const preview = await localServer((request, response) => {
+    attempts += 1;
+    response.writeHead(attempts < 3 ? 503 : 200).end('ready');
+  });
+  try {
+    await awaitPreviewReady(preview.port, { timeout: 5000, interval: 10 });
+    assert.deepEqual(preview.requests, ['/', '/', '/']);
+    await assert.rejects(awaitPreviewReady(preview.port, { stopped: () => true, timeout: 5000, interval: 10 }), /exited before it was ready/);
+    await assert.rejects(awaitPreviewReady(8085, { timeout: 50, interval: 10 }), /reserved/);
+  } finally {
+    await preview.close();
+  }
+});
+
+test('Preview readiness rejects every redirect without contacting its destination', async () => {
+  const destination = await localServer((request, response) => response.writeHead(200).end('elsewhere'));
+  try {
+    for (const status of [301, 302, 303, 307, 308]) {
+      const preview = await localServer((request, response) => response.writeHead(status, { location: `http://127.0.0.1:${destination.port}/captured` }).end());
+      try {
+        await assert.rejects(awaitPreviewReady(preview.port, { timeout: 2000, interval: 10 }), /redirect/, `status ${status}`);
+        assert.equal(preview.requests.length, 1, 'A redirect must fail at once instead of being retried.');
+      } finally {
+        await preview.close();
+      }
+    }
+    assert.deepEqual(destination.requests, [], 'The redirect destination was contacted.');
+  } finally {
+    await destination.close();
+  }
+});
+
+test('a rejected readiness stops the smoke before verification or browsing and still stops the Preview', async () => {
+  const events = [];
+  const overrides = {
+    portAvailable: async () => {},
+    accounts: async action => { events.push(action); },
+    preview: async () => ({ ready: async () => { throw new Error('Preview readiness received an unsafe redirect.'); }, stop: async () => { events.push('stop'); } }),
+    verify: async () => { events.push('verify'); },
+    drive: async () => { events.push('drive'); },
+  };
+  await assert.rejects(runCanarySmoke({ mode: 'guest', port }, overrides), /unsafe redirect.*STOPPED_AND_PORT_RELEASED/);
+  assert.deepEqual(events, ['stop']);
 });

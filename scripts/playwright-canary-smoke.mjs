@@ -52,18 +52,22 @@ async function startPreview(port) {
       }
     }
   }
-  async function ready() {
-    const deadline = Date.now() + 240000;
-    while (Date.now() < deadline) {
-      if (failure || exited()) throw new Error(`Canary Preview exited before it was ready; see .cache/playwright/preview-${port}.log.`);
-      const response = await fetch(`${previewOrigin(port)}/`, { signal: AbortSignal.timeout(240000) }).catch(error => ({ ok: false, error }));
-      await response.body?.cancel();
-      if (response.ok) return;
-      await delay(1000);
-    }
-    throw new Error('Canary Preview did not become ready in time.');
-  }
+  const ready = () => awaitPreviewReady(port, { stopped: () => Boolean(failure) || exited() });
   return { ready, stop };
+}
+
+export async function awaitPreviewReady(port, { stopped = () => false, timeout = 240000, interval = 1000 } = {}) {
+  const origin = previewOrigin(port);
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (stopped()) throw new Error(`Canary Preview exited before it was ready; see .cache/playwright/preview-${port}.log.`);
+    const response = await fetch(`${origin}/`, { redirect: 'manual', signal: AbortSignal.timeout(timeout) }).catch(error => ({ ok: false, error }));
+    await response.body?.cancel();
+    if (response.status >= 300 && response.status < 400) throw new Error(`Preview readiness on ${origin} received an unsafe redirect (${response.status}); another process may own the port.`);
+    if (response.ok) return;
+    await delay(interval);
+  }
+  throw new Error('Canary Preview did not become ready in time.');
 }
 
 export async function driveApplication({ mode, port, credentials }) {
@@ -77,7 +81,7 @@ export async function driveApplication({ mode, port, credentials }) {
   const screenshots = [];
   const checks = [];
   const origin = previewOrigin(port);
-  const browser = await chromium.launch({ channel: browserChannel, headless: true, args: browserLaunchArgs() });
+  const browser = await chromium.launch({ channel: browserChannel, headless: true, args: browserLaunchArgs(Number(port)) });
   let page;
   async function capture(name) {
     const file = path.join(evidence, `${name}.png`);

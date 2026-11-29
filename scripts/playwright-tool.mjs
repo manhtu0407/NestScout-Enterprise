@@ -42,9 +42,17 @@ const fixturePage = '<!doctype html><title>NestScout browser smoke</title><h1>Br
 export async function offlineSmoke() {
   const { chromium } = require('playwright-core');
   const { expect } = require('@playwright/test');
-  const hits = [];
+  const outsideRequests = [];
+  const outside = await listen((request, response) => {
+    outsideRequests.push(request.url);
+    response.writeHead(200, { 'access-control-allow-origin': '*' }).end('outside');
+  });
+  const outsideOrigin = `http://localhost:${outside.address().port}`;
   const server = await listen((request, response) => {
-    hits.push(request.headers.host);
+    if (request.url.startsWith('/redirect-outside')) {
+      response.writeHead(302, { location: `${outsideOrigin}/captured${request.url.slice('/redirect-outside'.length)}`, 'access-control-allow-origin': '*' }).end();
+      return;
+    }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'access-control-allow-origin': '*' });
     response.end(fixturePage);
   });
@@ -63,7 +71,7 @@ export async function offlineSmoke() {
     checks.push('positive-control-reachable-without-rules');
     await browser.close();
 
-    browser = await chromium.launch({ channel: browserChannel, headless: true, args: browserLaunchArgs([]) });
+    browser = await chromium.launch({ channel: browserChannel, headless: true, args: browserLaunchArgs(port, []) });
     const unguarded = await browser.newContext({ serviceWorkers: 'block' });
     const resolverPage = await unguarded.newPage();
     await resolverPage.goto(`${allowed}/`);
@@ -81,6 +89,17 @@ export async function offlineSmoke() {
     checks.push('page-load-click-assertion');
     if (await reach(page, `http://127.0.0.1:${port}/`) !== 'blocked' || !requests.some(entry => !entry.ok)) throw new Error('Route guard did not block a non-allowlisted origin.');
     checks.push('route-guard-blocks-non-allowlisted-origin');
+    await reach(page, `${allowed}/redirect-outside?via=fetch`);
+    const redirected = await context.newPage();
+    await redirected.goto(`${allowed}/redirect-outside?via=navigation`).catch(error => {
+      if (!/net::ERR_/.test(error.message)) throw error;
+    });
+    await redirected.close();
+    if (outsideRequests.length) throw new Error(`A redirect reached a non-allowlisted loopback port ${outsideRequests.length} time(s).`);
+    for (const via of ['fetch', 'navigation']) {
+      if (!requests.some(entry => !entry.ok && entry.url === `${outsideOrigin}/captured?via=${via}`)) throw new Error(`The redirected ${via} request was not recorded as blocked.`);
+    }
+    checks.push('redirect-hops-never-reach-another-loopback-port');
     mkdirSync(evidence, { recursive: true });
     const screenshot = path.join(evidence, 'offline-smoke.png');
     await page.screenshot({ path: screenshot });
@@ -92,7 +111,10 @@ export async function offlineSmoke() {
       limitations: 'Synthetic loopback fixture only. No NestScout application, Canary, authentication or native device coverage.' };
   } finally {
     await browser?.close();
-    await new Promise(resolve => server.close(resolve));
+    for (const listener of [server, outside]) {
+      listener.closeAllConnections();
+      await new Promise(resolve => listener.close(resolve));
+    }
   }
 }
 

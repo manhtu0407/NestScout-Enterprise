@@ -7,7 +7,7 @@ metadata:
   domain: shared-qa
   specialty: browser-verification
   consumer: codex,claude-code
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 # Browser verification with Playwright
 
@@ -66,8 +66,10 @@ whether signing in is both needed and permitted for you.
 A blocked backend check, missing Canary configuration or busy port is BLOCKED: fix
 configuration through its owner or choose a free port, never weaken the guard. A
 rejected command is out of scope; do not call the raw CLI to get it. On a failure,
-keep the sanitized reason and screenshot, run `close` and report what cleanup
-remains. Never commit snapshots, traces, screenshots, cookies, tokens or session
+keep the sanitized reason and screenshot and run `close`. A non-zero `close` keeps
+the session record: run it again, then follow “Recovering a session” in
+`docs/tool-library/playwright.md`. Report cleanup as complete only after a
+successful `close`, and report what remains otherwise. Never commit snapshots, traces, screenshots, cookies, tokens or session
 files.
 
 ## Output and completion
