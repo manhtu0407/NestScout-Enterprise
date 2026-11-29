@@ -141,12 +141,13 @@ async function runMediaCleanup({ supabaseUrl, supabaseServiceKey }: NonNullable<
 async function durableResearch(request: Request): Promise<Response> {
   const config = standardConfig;
   const provider = readPerplexityConfig(env);
-  const serviceRole = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const authorization = request.headers.get('authorization') ?? '';
+  const serviceRole = /^Bearer ([A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})$/.exec(authorization)?.[1];
   const fail = (status: number, reason: string) => Response.json({ reason }, { status });
   if (!provider || !config?.canaryTextPilot || config.supabaseUrl !== 'https://enrnsldktcgccgsqewqv.supabase.co') {
     return fail(404, 'not_configured');
   }
-  if (request.method !== 'POST' || !serviceRole || request.headers.get('authorization') !== 'Bearer ' + serviceRole) {
+  if (request.method !== 'POST' || !serviceRole || serviceRole.length > 4096) {
     return fail(403, 'forbidden');
   }
   const lease = request.headers.get('x-kael-lease') ?? '';
@@ -163,7 +164,7 @@ async function durableResearch(request: Request): Promise<Response> {
     try {
       const response = await fetch(config.supabaseUrl + '/rest/v1/rpc/kael_pilot_search', {
         method: 'POST', redirect: 'error',
-        headers: { apikey: serviceRole, authorization: 'Bearer ' + serviceRole, 'content-type': 'application/json', 'x-kael-lease': lease },
+        headers: { apikey: serviceRole, authorization, 'content-type': 'application/json', 'x-kael-lease': lease },
         body: JSON.stringify({ p_actor: body.actor, p_pilot: body.pilot, p_run_id: body.run, p_action: action,
           ...(outcome ? { p_outcome: outcome, p_provider_request_id: providerId ?? null } : {}) }),
         signal: AbortSignal.timeout(5000),
