@@ -241,7 +241,10 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
   text: string, settings: NonNullable<EdgeVision['inference']>, signal: AbortSignal, now: () => Date, scopeRequired: boolean, log: (event: Record<string, string | number | null>) => void): Promise<ModelProvider & { dispose(): void }> {
   if (!config.anthropic || config.anthropic.model !== 'claude-haiku-5-5') throw new ProviderError('anthropic', 'unavailable', 'Vision provider is unavailable.');
   const domain = scopeRequired ? await settings.domain?.() : undefined;
-  const judge = domain && config.deepseek ? createDeepSeekProvider({ ...config.deepseek, thinking: false }, fetcher) : undefined;
+  const judge = domain && config.deepseek
+    ? config.canaryVisionActor ? developerPilotProviders(config, userId, runId, '', fetcher)[0]
+      : createDeepSeekProvider({ ...config.deepseek, thinking: false }, fetcher)
+    : undefined;
   if (scopeRequired && (!domain || !judge)) throw new ProviderError('anthropic', 'unavailable', 'Vision scope protection is unavailable.');
   const checkedAt = settings.authorize ? await settings.authorize(userId, runId, mediaId) : settings.checkedAt;
   if (!checkedAt) throw new ProviderError('anthropic', 'budget', 'Vision allowance is unavailable.');
@@ -279,6 +282,11 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
     const epoch = Math.floor(now().getTime() / 1000);
     const built = await settings.build(image, init.body, index, epoch, checkedAt);
     if (!built || built.reservation > 333_333n || built.reservation <= 0n) throw new ProviderError('anthropic', 'budget', 'Vision cost cannot be bounded.');
+    const payloadHash = await digest(new TextEncoder().encode(built.body));
+    const authorize = settings.authorize;
+    if (config.canaryVisionActor && (!authorize || !await authorize(userId, runId, mediaId, payloadHash))) {
+      throw new ProviderError('anthropic', 'budget', 'Vision reservation was refused.');
+    }
     const builtBody = JSON.parse(built.body) as Record<string, unknown>;
     const counted = await fetcher(anthropicEndpoint + '/count_tokens', { ...init, redirect: 'error',
       body: JSON.stringify({ model: builtBody.model, system: builtBody.system, messages: builtBody.messages,
@@ -288,9 +296,8 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
     if (typeof count.input_tokens !== 'number' || !Number.isSafeInteger(count.input_tokens)
       || count.input_tokens <= 0 || count.input_tokens > 180_000) throw new ProviderError('anthropic', 'budget', 'Vision input exceeds the reserved token bound.');
     const nonce = crypto.randomUUID();
-    const payloadHash = await digest(new TextEncoder().encode(built.body));
-    if (settings.authorize) {
-      if (!await settings.authorize(userId, runId, mediaId, payloadHash)) throw new ProviderError('anthropic', 'budget', 'Vision reservation was refused.');
+    if (authorize) {
+      if (!config.canaryVisionActor && !await authorize(userId, runId, mediaId, payloadHash)) throw new ProviderError('anthropic', 'budget', 'Vision reservation was refused.');
       return fetcher(url, { ...init, body: built.body, redirect: 'error' });
     }
     if (!key) throw new ProviderError('anthropic', 'budget', 'Vision signing key is unavailable.');
@@ -585,7 +592,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     if (!token) return failure(401, 'unauthenticated');
     const accessToken = token;
     if (request.method === 'POST' && request.headers.get('x-kael-operation') === 'media-upload') {
-      if ((!durableUrl && !dependencies.edgeVision) || config.developerPilotId) {
+      if ((!durableUrl && !dependencies.edgeVision) || (config.developerPilotId && !config.canaryVisionActor)) {
         log({ event: 'kael_media_route_unavailable', deployment, reason: config.developerPilotId ? 'pilot' : dependencies.env.KAEL_DURABLE_URL?.trim() ? 'invalid_route' : 'missing_route' });
         return failure(503, 'provider_unavailable');
       }
@@ -688,7 +695,10 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     if (!parsed) return failure(400, 'invalid_request');
     const turn: TurnRequest = parsed;
     const imageTurn = turn.action.type === 'message' && turn.action.media_id !== undefined;
-    if (config.canaryTextPilot && imageTurn) return failure(503, 'provider_unavailable');
+    if (config.canaryTextPilot && imageTurn && (!config.canaryVisionActor
+      || dependencies.edgeVision?.userId !== config.canaryVisionActor || !dependencies.edgeVision.inference?.authorize)) {
+      return failure(503, 'provider_unavailable');
+    }
     if (dependencies.canaryOnly && !imageTurn) return failure(403, 'invalid_request');
     const edgeImage = imageTurn && dependencies.edgeVision?.inference !== undefined;
     if (imageTurn && !edgeImage && (!durableUrl || config.developerPilotId || dependencies.edgeVision)) return failure(503, 'provider_unavailable');

@@ -632,6 +632,12 @@ test('hosted text pilot is restricted to the managed Canary project and cannot m
   assert.equal(readKaelConfig({ ...env, SUPABASE_URL: baseEnv.SUPABASE_URL }), null);
   assert.equal(readKaelConfig({ ...env, KAEL_CANARY_TEXT_PILOT_ID: '' }), null);
   assert.equal(readKaelConfig({ ...env, KAEL_DEPLOYMENT: undefined }), null);
+  const vision = { ...env, KAEL_CANARY_VISION_ACTOR: users.customer.id, KAEL_SOVEREIGNTY: 'enabled' };
+  assert.equal(readKaelConfig(vision).canaryVisionActor, users.customer.id);
+  assert.equal(readKaelConfig(vision).anthropic.model, 'claude-haiku-5-5');
+  assert.equal(readKaelConfig({ ...vision, KAEL_CANARY_VISION_ACTOR: '' }), null);
+  assert.equal(readKaelConfig({ ...vision, KAEL_CANARY_TEXT_PILOT_ID: undefined }), null);
+  assert.equal(readKaelConfig({ ...vision, KAEL_SOVEREIGNTY: undefined }), null);
   const handler = createKaelHandler({ env, fetcher: async () => { throw new Error('Unexpected provider probe'); } });
   const reply = await handler(new Request(env.SUPABASE_URL + '/functions/v1/kael', {
     headers: { 'x-kael-readiness': 'providers' },

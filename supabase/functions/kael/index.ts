@@ -28,6 +28,7 @@ const edgeVision = deployment && deployment === canaryDeployment && canaryUser &
 const env = readKaelEdgeEnvironment(name => Deno.env.get(name));
 const standardConfig = readKaelConfig(env);
 const officialVision = {
+  userId: standardConfig?.canaryVisionActor,
   normalize: createEdgeVisionNormalizer(loadWasm),
   inference: {
     checkedAt: 0,
