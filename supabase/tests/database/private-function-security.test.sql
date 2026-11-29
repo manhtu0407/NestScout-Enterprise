@@ -23,6 +23,7 @@ select is_empty($$
   where n.nspname='nestscout_private' and has_function_privilege('authenticated',p.oid,'execute')
     and p.proname not in ('accept_service_quote','reject_service_quote','current_worker_eligible',
       'worker_offers','worker_jobs','accept_service_invitation','decline_service_invitation',
+      'kael_evidence_quote_ready','worker_scope_proposals','worker_decide_quote_scope','worker_counter_quote_scope',
       'advance_service_job','submit_service_work','decide_service_submission','open_service_aftercare',
       'kael_read_context','propose_service_scope','decide_service_scope','report_service_job',
       'pause_service_job','request_service_resume','consent_service_resume','save_worker','saved_workers','account_phone','add_request_photo','job_worker_cards','review_job_worker','worker_job_cards','save_worker_profile','save_worker_coverage','set_worker_accepting','add_worker_certificate','remove_worker_certificate','my_worker_profile','worker_earnings',
@@ -42,6 +43,7 @@ select is_empty($$
   where n.nspname='nestscout_private' and has_function_privilege('service_role',p.oid,'execute')
     and p.proname not in ('kael_start_run','kael_finish_run','kael_save_task','kael_record_tool',
       'kael_request_approval','kael_consume_approval','kael_complete_approval','kael_conclude_effect','kael_reject_approval','kael_pilot_charge',
+      'kael_pilot_search','kael_issue_evidence_quote','kael_read_quote_counter',
       'kael_durable_start_run','kael_durable_claim','kael_durable_heartbeat','kael_durable_release','kael_durable_claim_next','kael_durable_expire',
       'kael_durable_purge_queue','kael_durable_mark_purged','kael_durable_known','kael_durable_erasure_pending',
       'kael_media_reserve','kael_media_uploaded','kael_media_cleanup_queue','kael_media_cleanup_done','kael_media_for_run','kael_media_for_history',
