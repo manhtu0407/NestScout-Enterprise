@@ -76,6 +76,14 @@ impl Store {
         if reply.ok() { Ok(reply.body) } else { Err(failure(operation, reply.status)) }
     }
 
+    pub fn market_research(&self, pilot: &str, run: &str, query: &str) -> Result<Value, StoreError> {
+        let operation = "market_research";
+        let lease = self.lease.as_ref().ok_or_else(|| failure(operation, 403))?;
+        let reply = self.backend.market_research(&self.actor, pilot, run, query, lease)
+            .map_err(|_| failure(operation, 0))?;
+        if reply.ok() { Ok(reply.body) } else { Err(failure(operation, reply.status)) }
+    }
+
     pub fn durable_start_run(
         &self,
         request_id: &str,

@@ -1,6 +1,7 @@
 import { readKaelConfig, readKaelEdgeEnvironment } from '../../../services/kael-core/src/config.ts';
 import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
 import type { Sql } from 'postgres';
+import { searchWeb } from '../../../services/kael-core/src/perplexity.ts';
 import { createServerRpc } from '../../../services/kael-core/src/store.ts';
 
 declare const Deno: {
@@ -137,6 +138,49 @@ async function runMediaCleanup({ supabaseUrl, supabaseServiceKey }: NonNullable<
   }
 }
 
+async function durableResearch(request: Request): Promise<Response> {
+  const config = standardConfig;
+  const serviceRole = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const fail = (status: number, reason: string) => Response.json({ reason }, { status });
+  if (!config?.perplexity || !config.canaryTextPilot || config.supabaseUrl !== 'https://enrnsldktcgccgsqewqv.supabase.co') {
+    return fail(404, 'not_configured');
+  }
+  if (request.method !== 'POST' || !serviceRole || request.headers.get('authorization') !== 'Bearer ' + serviceRole) {
+    return fail(403, 'forbidden');
+  }
+  const lease = request.headers.get('x-kael-lease') ?? '';
+  if (!/^[a-zA-Z0-9._-]{1,80}:[1-9][0-9]{0,18}$/.test(lease)) return fail(403, 'lease');
+  const raw = await request.text().catch(() => '');
+  if (!raw || raw.length > 1500) return fail(400, 'invalid_request');
+  let body: { actor?: unknown; pilot?: unknown; run?: unknown; query?: unknown } | null;
+  try { body = JSON.parse(raw); } catch { return fail(400, 'invalid_request'); }
+  if (!body || typeof body.actor !== 'string' || !uuid.test(body.actor) || typeof body.run !== 'string' || !uuid.test(body.run)
+    || body.pilot !== config.developerPilotId || typeof body.query !== 'string' || body.query.length < 2 || body.query.length > 300) {
+    return fail(400, 'invalid_request');
+  }
+  const rpc = async (action: 'reserve' | 'complete', outcome?: string, providerId?: string) => {
+    try {
+      const response = await fetch(config.supabaseUrl + '/rest/v1/rpc/kael_pilot_search', {
+        method: 'POST', redirect: 'error',
+        headers: { apikey: serviceRole, authorization: 'Bearer ' + serviceRole, 'content-type': 'application/json', 'x-kael-lease': lease },
+        body: JSON.stringify({ p_actor: body.actor, p_pilot: body.pilot, p_run_id: body.run, p_action: action,
+          ...(outcome ? { p_outcome: outcome, p_provider_request_id: providerId ?? null } : {}) }),
+        signal: AbortSignal.timeout(5000),
+      });
+      return response.ok && await response.json() === true;
+    } catch {
+      return false;
+    }
+  };
+  if (!await rpc('reserve')) return fail(403, 'budget_or_lease');
+  const result = await searchWeb(config.perplexity, body.query, request.signal, fetch, true);
+  const outcome = result.status === 'ok' ? (result.requestId ? 'ok' : 'invalid_response') : result.reason;
+  const id = result.status === 'ok' ? result.requestId : undefined;
+  if (!await rpc('complete', outcome, id)) return fail(503, 'accounting');
+  if (result.status !== 'ok' || !id) return fail(502, outcome);
+  return Response.json({ search_id: id, results: result.results }, { headers: { 'cache-control': 'no-store' } });
+}
+
 Deno.serve(request => {
   const path = new URL(request.url).pathname;
   if (/^\/(?:functions\/v1\/)?kael-media-cleanup$/.test(path)) return cleanupMedia(request);
@@ -146,6 +190,9 @@ Deno.serve(request => {
       return response;
     });
   }
-  if (/^\/(?:functions\/v1\/)?kael(?:\/|$)/.test(path)) return standard(request);
+  if (/^\/(?:functions\/v1\/)?kael(?:\/|$)/.test(path)) {
+    if (request.headers.get('x-kael-operation') === 'durable-research') return durableResearch(request);
+    return standard(request);
+  }
   return Promise.resolve(new Response(null, { status: 404 }));
 });

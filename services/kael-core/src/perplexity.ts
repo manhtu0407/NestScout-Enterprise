@@ -7,7 +7,7 @@ export type PerplexityConfig = { apiKey: string; maxResults: number; timeoutMs: 
 export type SearchResult = { title: string; url: string; snippet: string; date: string | null; lastUpdated: string | null };
 
 export type SearchOutcome =
-  | { status: 'ok'; results: SearchResult[] }
+  | { status: 'ok'; results: SearchResult[]; requestId?: string }
   | { status: 'failed'; reason: 'auth' | 'rate_limit' | 'server' | 'network' | 'invalid_response' | 'sensitive_query' };
 
 const snippetLimit = 600;
@@ -83,14 +83,15 @@ function optionalText(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value.slice(0, 40) : null;
 }
 
-export async function searchWeb(config: PerplexityConfig, query: string, signal: AbortSignal, fetcher: Fetcher = fetch): Promise<SearchOutcome> {
+export async function searchWeb(config: PerplexityConfig, query: string, signal: AbortSignal, fetcher: Fetcher = fetch, market = false): Promise<SearchOutcome> {
   if (hasSensitiveQueryContent(query)) return { status: 'failed', reason: 'sensitive_query' };
   let response: Response;
   try {
     response = await fetcher(perplexitySearchEndpoint, {
       method: 'POST', redirect: 'error',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ query, max_results: config.maxResults, max_tokens_per_page: 512 }),
+      body: JSON.stringify({ query, max_results: config.maxResults, max_tokens_per_page: 512,
+        ...(market ? { country: 'VN', search_language_filter: ['vi'] } : {}) }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]),
     });
   } catch {
@@ -108,15 +109,18 @@ export async function searchWeb(config: PerplexityConfig, query: string, signal:
   } catch {
     return { status: 'failed', reason: 'invalid_response' };
   }
-  const results = (payload as { results?: unknown } | null)?.results;
+  const parsed = payload as { results?: unknown; id?: unknown } | null;
+  const results = parsed?.results;
+  const requestId = typeof parsed?.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(parsed.id) ? parsed.id : undefined;
   if (!Array.isArray(results)) return { status: 'failed', reason: 'invalid_response' };
   return {
     status: 'ok',
+    ...(requestId ? { requestId } : {}),
     results: results.slice(0, config.maxResults).flatMap((row: unknown) => {
       const item = (row ?? {}) as Record<string, unknown>;
       const url = text(item.url, 500);
       if (!/^https?:\/\//.test(url)) return [];
-      return [{ title: text(item.title, 200), url, snippet: text(item.snippet, snippetLimit), date: optionalText(item.date), lastUpdated: optionalText(item.last_updated) }];
+      return [{ title: text(item.title, 200), url, snippet: text(item.snippet, market ? 1800 : snippetLimit), date: optionalText(item.date), lastUpdated: optionalText(item.last_updated) }];
     }),
   };
 }

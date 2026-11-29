@@ -31,7 +31,7 @@ fn rows(value: Value) -> Vec<Value> {
     value.as_array().cloned().unwrap_or_default()
 }
 
-fn save_task(ctx: &RunContext, task: Option<&Value>, fields: Value) -> Execution {
+pub(crate) fn save_task(ctx: &RunContext, task: Option<&Value>, fields: Value) -> Execution {
     let mut body = json!({
         "p_task_id": task.map(|row| row["id"].clone()).unwrap_or(Value::Null),
         "p_conversation_id": task.map_or_else(|| json!(ctx.conversation_id), |row| row["conversation_id"].clone()),
@@ -496,6 +496,19 @@ fn with_public_search_query(query: &str, search: impl FnOnce(&str) -> Execution)
 
 fn web_search(ctx: &RunContext, query: &str, market: bool) -> Execution {
     with_public_search_query(query, |query| {
+        if ctx.config.supabase_url == crate::config::CANARY_SUPABASE_URL {
+            let Some(pilot) = ctx.config.research_pilot.as_deref().filter(|_| market) else {
+                return failed_with("web_search_not_configured", None, "unavailable");
+            };
+            return match ctx.store.market_research(pilot, &ctx.run_id, query) {
+                Ok(data) if data["search_id"].as_str().is_some() && data["results"].is_array() => succeeded(data, None),
+                Ok(_) => failed_with("web_search_invalid_response", None, "unavailable"),
+                Err(error) => failed_with(
+                    if error.status == 403 { "web_search_budget_or_lease" } else { "web_search_unavailable" },
+                    None, "unavailable",
+                ),
+            };
+        }
         let Some(key) = ctx.config.perplexity_key.as_ref() else {
             return failed_with("web_search_not_configured", None, "unavailable");
         };
@@ -579,6 +592,9 @@ fn draft_service_request(ctx: &RunContext, args: &Value) -> Execution {
     let mut artifact = task["artifact"].clone();
     if !artifact.is_object() {
         artifact = json!({});
+    }
+    if artifact["draft"] != draft {
+        artifact.as_object_mut().expect("draft artifact is an object").remove("diagnostic_readiness");
     }
     artifact["draft"] = draft;
     save_task(

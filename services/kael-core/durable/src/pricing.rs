@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::runctx::{Execution, RunContext, lock, succeeded};
-use crate::util::{iso_from_ms, now_ms, parse_iso_ms, sha256_hex};
+use crate::util::{fingerprint, iso_from_ms, now_ms, parse_iso_ms, sha256_hex};
 
 const RULE: &str = "hcm-labor-v2";
 const MAX_SOURCE_AGE_MS: i64 = 365 * 86_400_000;
@@ -149,6 +149,20 @@ fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u64, result: 
     })
 }
 
+fn draft_matches(task: &Value, conversation: &str, case: &str) -> bool {
+    let draft = &task["artifact"]["draft"];
+    let service = match case.split_once('.') {
+        Some(("air_conditioning", _)) => "aircon",
+        Some(("plumbing", _)) => "water",
+        _ => return false,
+    };
+    task["conversation_id"] == conversation && task["kind"] == "service_request"
+        && matches!(task["status"].as_str(), Some("running" | "waiting_for_input"))
+        && draft["service_id"] == service
+        && draft["description"].as_str().is_some_and(|description| !description.trim().is_empty())
+        && draft["missing"].as_array().is_some_and(Vec::is_empty)
+}
+
 pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Execution) -> Execution {
     let case = args["case_id"].as_str().unwrap_or("");
     let units = args["units"].as_u64().filter(|units| (1..=10).contains(units));
@@ -179,6 +193,14 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
     let (Some(knowledge_ref), None) = (knowledge_refs.next(), knowledge_refs.next()) else {
         return succeeded(json!({"kind":"insufficient","reason":"retrieve_relevant_case_first","binding":false}), None);
     };
+    let linked = if let Some(id) = args.get("task_id") {
+        let Some(task) = ctx.known_task(id).filter(|task| draft_matches(task, &ctx.conversation_id, case)) else {
+            return succeeded(json!({"kind":"insufficient","reason":"current_matching_service_draft_required","binding":false}), None);
+        };
+        Some(task)
+    } else {
+        None
+    };
     if ctx.research_started.swap(true, Ordering::SeqCst) {
         return succeeded(json!({"kind":"insufficient","reason":"one_research_request_per_turn","binding":false}), None);
     }
@@ -187,6 +209,32 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
         return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":response.content["error"],"binding":false}), None);
     }
     let result = proposal(&scope, case, &knowledge_ref, units, &response.content, now_ms() as i64);
+    if let Some(pilot) = ctx.config.research_pilot.as_deref() {
+        let saved = ctx.store.call("kael_pilot_search", json!({
+            "p_pilot": pilot, "p_run_id": ctx.run_id, "p_action": "record", "p_evidence": result,
+        }));
+        if !matches!(saved, Ok(Value::Bool(true))) {
+            if let Err(error) = &saved { ctx.note_store_error(error); }
+            return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":"market_evidence_not_persisted","binding":false}), None);
+        }
+    }
+    if let Some(task) = linked {
+        let mut artifact = task["artifact"].clone();
+        artifact["diagnostic_readiness"] = json!({
+            "case_id": case, "knowledge_ref": knowledge_ref, "scope": scope.title, "units": units,
+            "draft_fingerprint": fingerprint(&artifact["draft"]), "research_run_id": ctx.run_id,
+            "price_rule": RULE, "provider_request_id": result["perplexity_id"],
+            "market_evidence_persisted": ctx.config.research_pilot.is_some(),
+            "comparable_market_evidence": result["kind"] == "market_estimate", "binding": false,
+        });
+        let updated = crate::tools::save_task(ctx, Some(&task), json!({
+            "p_title": task["title"], "p_kind": task["kind"], "p_status": task["status"], "p_summary": task["summary"],
+            "p_artifact": artifact, "p_event": "diagnostic_research_recorded",
+        }));
+        if updated.outcome != "succeeded" {
+            return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":"diagnostic_draft_changed","binding":false}), None);
+        }
+    }
     eprintln!("{}", json!({"event":"kael_market_estimate","run_id":ctx.run_id,"evidence":result}));
     succeeded(result, None)
 }
@@ -209,6 +257,22 @@ pub fn customer_summary(ctx: &RunContext) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_readiness_only_attaches_to_a_current_matching_complete_draft() {
+        let mut task = json!({
+            "conversation_id":"conversation-a","kind":"service_request","status":"running",
+            "artifact":{"draft":{"description":"One leaking kitchen tap","service_id":"water","missing":[]}}
+        });
+        assert!(draft_matches(&task, "conversation-a", "plumbing.tap-drip"));
+        assert!(!draft_matches(&task, "conversation-b", "plumbing.tap-drip"));
+        assert!(!draft_matches(&task, "conversation-a", "air_conditioning.indoor-water"));
+        task["artifact"]["draft"]["missing"] = json!(["scope"]);
+        assert!(!draft_matches(&task, "conversation-a", "plumbing.tap-drip"));
+        task["artifact"]["draft"]["missing"] = json!([]);
+        task["status"] = json!("waiting_for_approval");
+        assert!(!draft_matches(&task, "conversation-a", "plumbing.tap-drip"));
+    }
 
     #[test]
     fn scoped_price_requires_two_fresh_independent_sources_and_multiplies_units() {

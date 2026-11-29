@@ -311,17 +311,21 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "price_estimate_preview",
-            description: "Read-only market estimate for a retrieved in-domain case with user-confirmed work scope and units. Requires configured research and comparable labor evidence. Use scope_confirmed only when the user supplied the service scope; it is never authorization. No quote, payment or workflow mutation.",
-            schema: schema(vec![
-                ("case_id", json!({"type": "string", "pattern": "^[a-z_]+\\.[a-z0-9-]+$", "maxLength": 120})),
-                ("scope_confirmed", json!({"type": "boolean"})),
-                ("area_m2", json!({"type": "integer", "minimum": 0, "maximum": 1000, "description": "User-supplied surface area, rounded up; 0 if unknown."})),
-                ("units", json!({"type": "integer", "minimum": 0, "maximum": 100, "description": "User-supplied count; 0 if unknown."})),
-                ("material", json!({"type": "string", "enum": material_options()})),
-                ("floor_access", json!({"type": "boolean"})),
-                ("clear_surface", json!({"type": "boolean"})),
-                ("no_visible_damage", json!({"type": "boolean"})),
-            ]),
+            description: "Market estimate for a retrieved in-domain case with user-confirmed work scope and units. Include task_id only for the current service request draft to record diagnostic readiness. Use scope_confirmed only when the user supplied the service scope; it is never authorization. No quote, payment or dispatch.",
+            schema: {
+                let mut terms = schema(vec![
+                    ("case_id", json!({"type": "string", "pattern": "^[a-z_]+\\.[a-z0-9-]+$", "maxLength": 120})),
+                    ("scope_confirmed", json!({"type": "boolean"})),
+                    ("area_m2", json!({"type": "integer", "minimum": 0, "maximum": 1000, "description": "User-supplied surface area, rounded up; 0 if unknown."})),
+                    ("units", json!({"type": "integer", "minimum": 0, "maximum": 100, "description": "User-supplied count; 0 if unknown."})),
+                    ("material", json!({"type": "string", "enum": material_options()})),
+                    ("floor_access", json!({"type": "boolean"})),
+                    ("clear_surface", json!({"type": "boolean"})),
+                    ("no_visible_damage", json!({"type": "boolean"})),
+                ]);
+                terms["properties"]["task_id"] = uuid();
+                terms
+            },
             side_effect: "read", class: Class::Read, requires: Some("customer"), modes: BOTH, effect: None, needs_web: false,
             label: "Đang xem giả định ước tính",
         }),

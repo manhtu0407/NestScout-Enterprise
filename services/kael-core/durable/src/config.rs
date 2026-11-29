@@ -53,6 +53,8 @@ pub struct ProviderConfig {
     pub base_url: Option<String>,
 }
 
+pub const CANARY_SUPABASE_URL: &str = "https://enrnsldktcgccgsqewqv.supabase.co";
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub supabase_url: String,
@@ -63,6 +65,7 @@ pub struct Config {
     pub route: Vec<String>,
     pub sovereignty_enabled: bool,
     pub perplexity_key: Option<String>,
+    pub research_pilot: Option<String>,
     pub deepseek_thinking: bool,
     pub anthropic_fallback_models: Vec<String>,
     pub knowledge_enabled: bool,
@@ -195,7 +198,12 @@ impl Config {
                 route.push("anthropic".to_owned());
             }
         }
-        let perplexity_key = if value("KAEL_WEB_SEARCH").as_deref() == Some("enabled") {
+        let web_enabled = value("KAEL_WEB_SEARCH").as_deref() == Some("enabled");
+        let research_pilot = value("KAEL_RESEARCH_PILOT_ID");
+        if research_pilot.as_deref().is_some_and(|id| supabase_url != CANARY_SUPABASE_URL || !crate::util::valid_uuid(id)) {
+            return Err("KAEL_RESEARCH_PILOT_ID requires the pinned Canary project and a valid UUID".into());
+        }
+        let perplexity_key = if web_enabled && supabase_url != CANARY_SUPABASE_URL {
             value("PERPLEXITY_API_KEY")
         } else {
             None
@@ -217,6 +225,7 @@ impl Config {
             route,
             sovereignty_enabled: value("KAEL_SOVEREIGNTY").as_deref() == Some("enabled"),
             perplexity_key,
+            research_pilot: research_pilot.filter(|_| web_enabled),
             deepseek_thinking: value("KAEL_DEEPSEEK_THINKING").as_deref() == Some("enabled"),
             anthropic_fallback_models,
             knowledge_enabled,
