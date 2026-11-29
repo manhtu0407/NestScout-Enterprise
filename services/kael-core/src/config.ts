@@ -35,6 +35,7 @@ export type KaelConfig = {
   localEstimatePreview: boolean;
   limits: KaelLimits;
   developerPilotId?: string;
+  canaryTextPilot?: boolean;
 };
 
 export const defaultLimits: KaelLimits = {
@@ -65,7 +66,7 @@ const localEdgeSettings = [
   'KAEL_DEVELOPER_PILOT', 'KAEL_DEVELOPER_PILOT_ID', 'KAEL_PILOT_GENERATION', 'KAEL_PILOT_WORKER_ID',
   'KAEL_DURABLE_URL', 'KAEL_SOVEREIGNTY',
 ] as const;
-const hostedEdgeSettings = ['KAEL_KNOWLEDGE', 'KAEL_ESTIMATE_PREVIEW', 'KAEL_DURABLE_URL', 'KAEL_SOVEREIGNTY'] as const;
+const hostedEdgeSettings = ['KAEL_KNOWLEDGE', 'KAEL_ESTIMATE_PREVIEW', 'KAEL_DURABLE_URL', 'KAEL_SOVEREIGNTY', 'KAEL_CANARY_TEXT_PILOT_ID'] as const;
 const hostedProviderSettings = [
   'DEEPSEEK_API_KEY', 'ANTHROPIC_API_KEY', 'PERPLEXITY_API_KEY', 'KAEL_MODEL_ROUTE',
   'KAEL_DEEPSEEK_MODEL', 'KAEL_DEEPSEEK_THINKING', 'KAEL_ANTHROPIC_MODEL', 'KAEL_ANTHROPIC_EFFORT',
@@ -157,11 +158,16 @@ export function readKaelConfig(env: Environment): KaelConfig | null {
   } : null;
 
   const deepseekKey = value(env, 'DEEPSEEK_API_KEY');
-  const pilotFlag = value(env, 'KAEL_DEVELOPER_PILOT');
-  const pilotId = value(env, 'KAEL_DEVELOPER_PILOT_ID');
+  const localPilot = value(env, 'KAEL_DEVELOPER_PILOT');
+  const canaryTextPilot = env.KAEL_CANARY_TEXT_PILOT_ID !== undefined;
+  const pilotFlag = localPilot || canaryTextPilot;
+  const pilotId = value(env, canaryTextPilot ? 'KAEL_CANARY_TEXT_PILOT_ID' : 'KAEL_DEVELOPER_PILOT_ID');
   const deepseekModel = value(env, 'KAEL_DEEPSEEK_MODEL') ?? deepseekFlashModel;
-  if (pilotFlag && (pilotFlag !== 'local_8085' || !pilotId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(pilotId)
-    || deepseekModel !== deepseekFlashModel
+  if (pilotFlag && (!pilotId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(pilotId)
+    || deepseekModel !== deepseekFlashModel)) return null;
+  if (canaryTextPilot && (localPilot || !managedSupabase || !value(env, 'KAEL_DEPLOYMENT')
+    || !/^https:\/\/enrnsldktcgccgsqewqv\.supabase\.co\/?$/.test(supabaseUrl))) return null;
+  if (localPilot && (localPilot !== 'local_8085'
     || !/^http:\/\/(?:127\.0\.0\.1|localhost|host\.docker\.internal|host\.supabase\.internal)(?::\d+)?\/?$/.test(supabaseUrl))) return null;
   const deepseekModelStatus = providerStatus(deepseekKey, deepseekModel, deepseekModelId);
   const deepseek = deepseekKey && deepseekModelStatus === 'configured' ? {
@@ -192,6 +198,7 @@ export function readKaelConfig(env: Environment): KaelConfig | null {
     knowledgeEnabled, localEstimatePreview: pilotFlag ? false : localEstimatePreview,
     limits: pilotFlag ? { ...defaultLimits, maxModelCalls: 3 } : defaultLimits,
     ...(pilotFlag ? { developerPilotId: pilotId } : {}),
+    ...(canaryTextPilot ? { canaryTextPilot: true } : {}),
   };
 }
 

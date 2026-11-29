@@ -617,6 +617,28 @@ test('developer pilot requires local identity and isolates all unapproved provid
   assert.equal(pilotRoute('Hãy suy nghĩ kỹ về hai phương án').thinking, true);
 });
 
+test('hosted text pilot is restricted to the managed Canary project and cannot make provider probes', async () => {
+  const env = { SUPABASE_URL: 'https://enrnsldktcgccgsqewqv.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', SUPABASE_SECRET_KEY: 'sb_secret_test',
+    KAEL_DEPLOYMENT: 'test-deployment', KAEL_CANARY_TEXT_PILOT_ID: pilotEnv.KAEL_DEVELOPER_PILOT_ID,
+    DEEPSEEK_API_KEY: 'test-deepseek-key', ANTHROPIC_API_KEY: 'test-key', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5',
+    PERPLEXITY_API_KEY: 'test-key', KAEL_WEB_SEARCH: 'enabled', KAEL_ENABLED_EFFECTS: 'service_request_submit' };
+  const config = readKaelConfig(env);
+  assert.equal(config.canaryTextPilot, true);
+  assert.deepEqual(config.route, ['deepseek']);
+  assert.equal(config.anthropic, null);
+  assert.equal(config.perplexity, null);
+  assert.equal(config.enabledEffects.size, 0);
+  assert.equal(readKaelConfig({ ...env, SUPABASE_URL: baseEnv.SUPABASE_URL }), null);
+  assert.equal(readKaelConfig({ ...env, KAEL_CANARY_TEXT_PILOT_ID: '' }), null);
+  assert.equal(readKaelConfig({ ...env, KAEL_DEPLOYMENT: undefined }), null);
+  const handler = createKaelHandler({ env, fetcher: async () => { throw new Error('Unexpected provider probe'); } });
+  const reply = await handler(new Request(env.SUPABASE_URL + '/functions/v1/kael', {
+    headers: { 'x-kael-readiness': 'providers' },
+  }));
+  assert.equal(reply.status, 403);
+});
+
 test('developer pilot authorization has no implicit cap, price, model, provider or lifetime', () => {
   const now = new Date('2026-11-05T04:00:00Z');
   const valid = { purpose: 'kael_developer_8085', model: 'deepseek-flash', provider: 'deepseek', owner_approved: true,

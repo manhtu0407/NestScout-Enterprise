@@ -26,7 +26,8 @@ export function developerPilotProviders(config: KaelConfig, actorId: string, run
     try {
       const response = await fetcher(`${config.supabaseUrl}/rest/v1/rpc/kael_pilot_charge`, {
         method: 'POST', redirect: 'error',
-        headers: { 'content-type': 'application/json', apikey: config.supabaseServiceKey, authorization: `Bearer ${config.supabaseServiceKey}`,
+        headers: { 'content-type': 'application/json', apikey: config.supabaseServiceKey,
+          ...(!config.supabaseServiceKey.startsWith('sb_secret_') ? { authorization: `Bearer ${config.supabaseServiceKey}` } : {}),
           ...(generation ? { 'x-kael-pilot-generation': generation } : {}) },
         body: JSON.stringify({ p_pilot: config.developerPilotId, p_actor: actorId, p_run: runId, p_call: callId, p_action: action,
           p_thinking: route.thinking, p_model: model, p_input: input, p_cached: cached, p_output: output }),

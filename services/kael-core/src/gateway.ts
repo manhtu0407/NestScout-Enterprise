@@ -580,6 +580,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
       log({ event: 'kael_misconfigured', deployment, ...configurationReport(dependencies.env) });
       return failure(503, 'provider_unavailable');
     }
+    if (config.canaryTextPilot && readinessMode === 'providers') return failure(403, 'invalid_request');
     const token = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/.exec(request.headers.get('authorization') ?? '')?.[1];
     if (!token) return failure(401, 'unauthenticated');
     const accessToken = token;
@@ -687,6 +688,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     if (!parsed) return failure(400, 'invalid_request');
     const turn: TurnRequest = parsed;
     const imageTurn = turn.action.type === 'message' && turn.action.media_id !== undefined;
+    if (config.canaryTextPilot && imageTurn) return failure(503, 'provider_unavailable');
     if (dependencies.canaryOnly && !imageTurn) return failure(403, 'invalid_request');
     const edgeImage = imageTurn && dependencies.edgeVision?.inference !== undefined;
     if (imageTurn && !edgeImage && (!durableUrl || config.developerPilotId || dependencies.edgeVision)) return failure(503, 'provider_unavailable');
@@ -705,7 +707,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const userId = verdict.userId;
     if (edgeImage && dependencies.edgeVision?.userId && userId !== dependencies.edgeVision.userId) return failure(403, 'invalid_request');
     if (config.developerPilotId && (turn.action.type !== 'message'
-      || (request.headers.has('origin') && !/^http:\/\/(?:localhost|127\.0\.0\.1):8085$/.test(request.headers.get('origin') ?? '')))) {
+      || (!config.canaryTextPilot && request.headers.has('origin') && !/^http:\/\/(?:localhost|127\.0\.0\.1):8085$/.test(request.headers.get('origin') ?? '')))) {
       return failure(403, 'invalid_request');
     }
 
