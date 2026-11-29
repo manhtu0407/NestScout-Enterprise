@@ -691,14 +691,14 @@ isOneToOne: true
                   ]
                 },"service_quotes": {
                   Row: {
-                    "accepted_at": string | null,"accepted_by": string | null,"amount_minor": number,"basis": string,"currency": string,"expires_at": string,"id": string,"issue_key": string | null,"issued_by": string | null,"rejected_at": string | null,"rejected_by": string | null,"request_id": string,"scope": string,"version": number
+                    "accepted_at": string | null,"accepted_by": string | null,"amount_minor": number,"basis": string,"currency": string,"expires_at": string,"id": string,"issue_key": string | null,"issued_by": string | null,"price_provenance": Json | null,"rejected_at": string | null,"rejected_by": string | null,"request_id": string,"scope": string,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "accepted_at"?: string | null,"accepted_by"?: string | null,"amount_minor": number,"basis"?: string,"currency": string,"expires_at": string,"id"?: string,"issue_key"?: string | null,"issued_by"?: string | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"request_id": string,"scope": string,"version": number
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"amount_minor": number,"basis"?: string,"currency": string,"expires_at": string,"id"?: string,"issue_key"?: string | null,"issued_by"?: string | null,"price_provenance"?: Json | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"request_id": string,"scope": string,"version": number
                   }
                   Update: {
-                    "accepted_at"?: string | null,"accepted_by"?: string | null,"amount_minor"?: number,"basis"?: string,"currency"?: string,"expires_at"?: string,"id"?: string,"issue_key"?: string | null,"issued_by"?: string | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"request_id"?: string,"scope"?: string,"version"?: number
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"amount_minor"?: number,"basis"?: string,"currency"?: string,"expires_at"?: string,"id"?: string,"issue_key"?: string | null,"issued_by"?: string | null,"price_provenance"?: Json | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"request_id"?: string,"scope"?: string,"version"?: number
                   }
                   Relationships: [
                     {
@@ -1133,6 +1133,9 @@ isOneToOne: false
 "kael_pilot_charge":
 { Args: { "p_action": string,"p_actor": string,"p_cached": number,"p_call": string,"p_input": number,"p_model": string,"p_output": number,"p_pilot": string,"p_run": string,"p_thinking": boolean }; Returns: Json
                            },
+"kael_pilot_search":
+{ Args: { "p_action": string,"p_actor": string,"p_evidence"?: Json,"p_outcome"?: string,"p_pilot": string,"p_provider_request_id"?: string,"p_run_id": string }; Returns: boolean
+                           },
 "kael_pilot_status":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
@@ -1171,6 +1174,9 @@ isOneToOne: false
                            },
 "kael_vision_canary_reserve":
 { Args: { "p_epoch": number,"p_mac": string,"p_nonce": string,"p_payload_hash": string,"p_session": string }; Returns: boolean
+                           },
+"kael_write_market_quote":
+{ Args: { "p_actor": string,"p_amount_minor": number,"p_request_id": string,"p_research_run_id": string,"p_run_id": string,"p_scope": string,"p_task_id": string,"p_task_version": number }; Returns: Json
                            },
 "mark_notifications_read":
 { Args: { "p_ids": (string)[] }; Returns: number
@@ -1424,6 +1430,9 @@ isOneToOne: false
               "job_id": string,"note": string,"submitted_from_version": number
             }[]
                            },
+"worker_decide_quote_scope":
+{ Args: { "p_agreed": boolean,"p_quote_id": string,"p_version": number }; Returns: Json
+                           },
 "worker_earnings":
 { Args: Record<PropertyKey, never>; Returns: {
               "accepted_at": string,"amount_minor": number,"completed_on": string,"currency": string,"job_id": string,"title": string
@@ -1448,6 +1457,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean,"safety_cleared": boolean
             }[]
+                           },
+"worker_scope_proposals":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "worker_settlement_status":
 { Args: Record<PropertyKey, never>; Returns: {

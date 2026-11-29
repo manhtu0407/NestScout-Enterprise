@@ -15,6 +15,17 @@ export type Offer = {
   basis: string;
 };
 
+export type QuoteScopeProposal = {
+  quote_id: string;
+  version: number;
+  scope: string;
+  amount_minor: number;
+  currency: 'VND';
+  expires_at: string;
+  units: number;
+  exclusions: string;
+};
+
 export type Job = {
   job_id: string;
   stage: 'assigned' | 'en_route' | 'arrived' | 'working' | 'paused' | 'submitted' | 'completed';
@@ -73,6 +84,27 @@ async function rpc(userId: string, name: string, body: object, signal: AbortSign
 
 function terms(value: Record<string, unknown>): boolean {
   return typeof value.scope === 'string' && Number.isSafeInteger(value.amount_minor) && value.currency === 'VND';
+}
+
+export async function readQuoteScopeProposals(userId: string, signal: AbortSignal): Promise<QuoteScopeProposal[]> {
+  const result = await rpc(userId, 'worker_scope_proposals', {}, signal);
+  if (!Array.isArray(result) || !result.every((value: unknown) => {
+    if (typeof value !== 'object' || value === null) return false;
+    const row = value as Record<string, unknown>;
+    return typeof row.quote_id === 'string' && Number.isSafeInteger(row.version)
+      && Number.isSafeInteger(row.units) && typeof row.exclusions === 'string'
+      && typeof row.expires_at === 'string' && terms(row);
+  })) throw new Error('Invalid quote scope proposals');
+  return complete(result as QuoteScopeProposal[]);
+}
+
+export async function decideQuoteScope(userId: string, proposal: QuoteScopeProposal, agreed: boolean, signal: AbortSignal): Promise<void> {
+  const result = await rpc(userId, 'worker_decide_quote_scope', {
+    p_quote_id: proposal.quote_id, p_version: proposal.version, p_agreed: agreed,
+  }, signal);
+  const status = (result as { status?: unknown } | null)?.status;
+  if (status === (agreed ? 'agreed' : 'declined')) return;
+  throw new WorkflowError(status === 'stale' || status === 'unavailable' ? status : 'unknown');
 }
 
 export async function readOffers(userId: string, signal: AbortSignal): Promise<Offer[]> {

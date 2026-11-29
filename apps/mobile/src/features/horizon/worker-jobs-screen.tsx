@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { hasVerifiedProductionPricing, Icon, isFixtureBasis, type IconName } from '@/features/shared';
+import { decideQuoteScope, readQuoteScopeProposals, type QuoteScopeProposal } from '@/features/shared/worker-repository';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -30,6 +31,7 @@ type Props = {
   initialStage: WorkerJobStage;
   jobs: readonly WorkerJob[];
   perform: WorkerPerform;
+  quoteReviewerId?: string;
   jobChanges?: { userId: string; api: JobChangesApi };
   onBack: () => void;
   onAskKael?: (job: WorkerJob) => void;
@@ -59,7 +61,7 @@ type CardProps = { job: WorkerJob; actions: Actions; form: FormState | null; bus
 
 const maxText = 4000;
 
-export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, onBack, onAskKael, sample = false }: Props) {
+export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId, jobChanges, onBack, onAskKael, sample = false }: Props) {
   const [stage, setStage] = useState(initialStage);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +160,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, onBa
             <Text style={styles.problemText}>{error}</Text>
           </View>
         ) : null}
+        {stage === 'offer' && quoteReviewerId ? <QuoteScopeReviews userId={quoteReviewerId} /> : null}
         {visible.length > 0 ? (
           visible.map((job, position) => (
             <GuideTarget key={job.id} id="jobs-first" active={position === 0}>
@@ -185,6 +188,61 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, onBa
       </ScrollView>
     </View>
   );
+}
+
+function QuoteScopeReviews({ userId }: { userId: string }) {
+  const [proposals, setProposals] = useState<QuoteScopeProposal[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const session = useRef<AbortController | null>(null);
+  const deciding = useRef(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    session.current = controller;
+    void readQuoteScopeProposals(userId, controller.signal).then(items => {
+      if (!controller.signal.aborted) setProposals(items);
+    }).catch(() => {
+      if (!controller.signal.aborted) setMessage('Không tải được phạm vi và giá đề xuất. Mở lại mục Công việc để thử lại.');
+    });
+    return () => controller.abort();
+  }, [userId]);
+
+  const decide = async (proposal: QuoteScopeProposal, agreed: boolean) => {
+    const signal = session.current?.signal;
+    if (!signal || signal.aborted || deciding.current) return;
+    deciding.current = true;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await decideQuoteScope(userId, proposal, agreed, signal);
+      if (signal.aborted) return;
+      setProposals(current => current.filter(item => item.quote_id !== proposal.quote_id));
+      setMessage(agreed ? 'Đã ghi nhận phạm vi và giá đề xuất.' : 'Đã từ chối phạm vi và giá.');
+    } catch (failure) {
+      if (!signal.aborted) setMessage(workflowMessage(failure));
+    } finally {
+      deciding.current = false;
+      if (!signal.aborted) setBusy(false);
+    }
+  };
+
+  return <>
+    {message ? <Text accessibilityLiveRegion="polite" style={styles.noticeText}>{message}</Text> : null}
+    {proposals.map(proposal => (
+      <View key={proposal.quote_id} style={styles.card}>
+        <Text style={styles.formTitle}>Xác nhận phạm vi và giá</Text>
+        <Text>{proposal.scope}</Text>
+        <Text>Số lượng {proposal.units}</Text>
+        <Text>{proposal.exclusions}</Text>
+        <Text>{formatMoney(proposal.amount_minor, proposal.currency)}</Text>
+        <Text>Bước này chỉ xác nhận phạm vi và giá đề xuất.</Text>
+        <View style={styles.actions}>
+          <ActionButton disabled={busy} label="Đồng ý" accessibilityLabel={`Đồng ý phạm vi và giá: ${proposal.scope}`} onPress={() => void decide(proposal, true)} />
+          <ActionButton secondary disabled={busy} label="Từ chối" accessibilityLabel={`Từ chối phạm vi và giá: ${proposal.scope}`} onPress={() => void decide(proposal, false)} />
+        </View>
+      </View>
+    ))}
+  </>;
 }
 
 function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormProps) {

@@ -163,6 +163,34 @@ fn draft_matches(task: &Value, conversation: &str, case: &str) -> bool {
         && draft["missing"].as_array().is_some_and(Vec::is_empty)
 }
 
+pub(crate) fn propose_quote(ctx: &RunContext, task: &Value) -> bool {
+    let readiness = &task["artifact"]["diagnostic_readiness"];
+    let effect = &task["artifact"]["effect_result"];
+    if ctx.config.research_pilot.is_none() || task["status"] != "completed"
+        || task["kind"] != "service_request" || task["conversation_id"] != ctx.conversation_id
+        || effect["status"] != "succeeded" || effect["resource_kind"] != "service_request"
+        || !effect["resource_id"].is_string() || !readiness["research_run_id"].is_string()
+        || readiness["market_evidence_persisted"] != true || readiness["comparable_market_evidence"] != true
+        || readiness["price_rule"] != RULE
+        || readiness["draft_fingerprint"] != fingerprint(&task["artifact"]["draft"])
+        || readiness["proposal_amount_minor"].as_u64().is_none()
+    {
+        return false;
+    }
+    match ctx.store.call("kael_write_market_quote", json!({
+        "p_run_id": ctx.run_id, "p_task_id": task["id"], "p_task_version": task["version"],
+        "p_request_id": effect["resource_id"], "p_research_run_id": readiness["research_run_id"],
+        "p_amount_minor": readiness["proposal_amount_minor"], "p_scope": readiness["scope"],
+    })) {
+        Ok(result) => result["status"] == "proposed" && result["quote_id"].is_string()
+            && result["version"].as_u64().is_some_and(|version| version > 0),
+        Err(error) => {
+            ctx.note_store_error(&error);
+            false
+        }
+    }
+}
+
 pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Execution) -> Execution {
     let case = args["case_id"].as_str().unwrap_or("");
     let units = args["units"].as_u64().filter(|units| (1..=10).contains(units));
@@ -224,6 +252,7 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
             "case_id": case, "knowledge_ref": knowledge_ref, "scope": scope.title, "units": units,
             "draft_fingerprint": fingerprint(&artifact["draft"]), "research_run_id": ctx.run_id,
             "price_rule": RULE, "provider_request_id": result["perplexity_id"],
+            "proposal_amount_minor": result["min_vnd"],
             "market_evidence_persisted": ctx.config.research_pilot.is_some(),
             "comparable_market_evidence": result["kind"] == "market_estimate", "binding": false,
         });
