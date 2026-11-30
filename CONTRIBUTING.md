@@ -52,12 +52,12 @@ in the existing module. Do not add a source file merely to split a short functio
 
 | Existing category | Naming accepted by `check:hygiene` |
 | --- | --- |
-| Node ESM tooling and tests | `scripts/<kebab-name>.mjs`, optional `.test`, `.spec`, `.integration.test`, `.integration.spec` suffix; lowercase kebab directories |
+| Node ESM tooling and tests | `scripts/<kebab-name>.mjs` for inventoried tooling or approved exceptions. New tests use `.test`, `.spec`, `.integration.test` or `.integration.spec` before `.mjs`. JavaScript test fixtures belong under `scripts/fixtures/`. Use lowercase kebab directories |
 | Tool data | `scripts/<kebab-name>.json` in lowercase kebab directories |
 | Technical documentation | `docs/<kebab-name>.md`; dotted technical names such as `claude.architecture.md` remain valid |
 | Mobile application | `apps/mobile/{package,app,tsconfig}.json`, `eslint.config.mjs`, `.env.example`; `apps/mobile/src/**/<kebab-name>[.test].ts[x]`; routes `apps/mobile/src/app/**/<kebab-name>.tsx`, `_layout.tsx` and `(group)` directories only under `src/app` |
-| Kael backend sources | Rust, Python and Go source files use lowercase snake_case names under `services/kael-core/` or `supabase/functions/kael/`; Rust crate roots may use `lib.rs`, `main.rs` or `mod.rs`, Python packages may use `__init__.py`, and Go tests may use `_test.go` |
-| Kael backend manifests | Cargo, Rust toolchain, Python and Go manifests are accepted by exact basename only under `services/kael-core/` or `supabase/functions/kael/` |
+| Kael backend sources | Rust uses lowercase snake_case names in the existing durable and Edge Vision crates. Crate sources may use `lib.rs`, `main.rs` and `mod.rs`. The language manifest inventories the legacy TypeScript adapters |
+| Kael backend manifests | Cargo and Rust toolchain manifests belong at the roots of the existing crates |
 | Mobile visual assets | `apps/mobile/assets/feature/semantic-purpose.ext` (PNG, JPEG, WebP or JSON); lowercase kebab-case, no standalone numeric or temporary/revision labels |
 | Empty process folder | `docs/processes/.gitkeep`, exactly 0 bytes; nothing else may live in `docs/processes/` |
 | Workflows and Issue Forms | `.github/workflows/<kebab-name>.yml`, `.github/ISSUE_TEMPLATE/<kebab-name>.yml` |
@@ -211,6 +211,8 @@ A new source language needs a comment inspector in `scripts/check-hygiene.mjs` i
 same change as its naming rule. It also needs a justified, architecture-approved exception in
 `scripts/language-policy.json`; `npm run check:languages` rejects unlisted source languages,
 language manifests and runtime setup actions, and exceptions that nothing uses.
+Architecture review verifies that file roles match their owner, test fixtures are
+test-only, and approved language changes affect the real serving path.
 
 The gate inspects JavaScript, TypeScript, Rust, Python and Go sources; SQL; YAML
 (including shell inside `run:` block scalars); TOML and the exact admitted Kael backend
