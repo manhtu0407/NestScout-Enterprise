@@ -7,10 +7,28 @@ import { completeWithFallback, ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider, ProviderId, ToolResult, TranscriptItem } from './model.ts';
 import { confirmableTools, evaluateCall, fingerprint, selectTools } from './policy.ts';
 import type { Actor } from './policy.ts';
-import type { ApprovalCompletion, EffectConclusion, KaelStore, Rest } from './store.ts';
+import type { ApprovalCompletion, EffectConclusion, KaelStore, Rest, ServerRpc } from './store.ts';
 import { toTaskView } from './tasks.ts';
 import type { TaskArtifact, TaskRecord } from './tasks.ts';
 import { findTool, toDefinition } from './tools.ts';
+import type { ToolContract } from './tools.ts';
+
+type Commercial = {
+  evaluate<T>(fields: Record<string, unknown>): T | null;
+  rpc: ServerRpc;
+};
+
+async function commercialRpc(commercial: Commercial, actor: Actor, runId: string, signal: AbortSignal,
+  operation: 'kael_issue_evidence_quote' | 'kael_read_quote_counter', body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  try {
+    const response = await commercial.rpc(operation, { ...body, p_actor: actor.userId, p_run_id: runId }, signal);
+    if (response.ok) return await response.json();
+    await response.body?.cancel();
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 export type RunInput = {
   actor: Actor;
@@ -28,6 +46,7 @@ export type RunInput = {
     allowsReply(verdict: string): boolean;
     evaluate<T>(fields: Record<string, unknown>): T | null;
     review: ModelProvider;
+    commercial?: Commercial;
     research?: {
       search(query: string, signal: AbortSignal): Promise<Record<string, unknown> | null>;
       record(evidence: Record<string, unknown>): Promise<boolean>;
@@ -138,6 +157,9 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     let offered = input.scopeProtectedImage ? [] : selectTools(actor, config);
     let scope: string | undefined;
     if (sovereign) {
+      if (sovereign.commercial && sovereign.research && actor.mode === 'client' && actor.capabilities.has('customer') && config.knowledgeEnabled) {
+        offered.push(...(sovereign.evaluate<ToolContract[]>({ operation: 'commercial_tools' }) ?? []));
+      }
       const tools = offered.map(tool => ({ id: tool.id, read_only: tool.executionClass === 'authorized_read' }));
       const inputState = { operation: 'admit', latest: message, tools };
       type Admission = { scope: string; tools: string[]; reply: string | null };
@@ -184,6 +206,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     };
     const executed = new Map<string, ToolExecution>();
     let estimate: Record<string, unknown> | null = null;
+    let priceOffer: Record<string, unknown> | null = null;
     let researchAttempted = false;
     const runKnowledge = async (args: Record<string, unknown>): Promise<ToolExecution> => {
       const response = await input.rest('rpc/kael_knowledge_search', {
@@ -229,6 +252,39 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         provider_id: String(evidence.perplexity_id), knowledge_ref: String(evidence.knowledge_ref) });
       return { outcome: 'succeeded', content: evidence, taskId: task?.id ?? null };
     };
+    const runCommercial = async (name: string, args: Record<string, unknown>, commercial: Commercial): Promise<ToolExecution> => {
+      const denied = (reason: string): ToolExecution => ({ outcome: 'denied', content: { error: reason }, taskId: null });
+      if (!commercial.evaluate<boolean>({ operation: 'commercial_args', id: name, args })) return denied('invalid_commercial_arguments');
+      const task = typeof args.task_id === 'string' ? tasks.get(args.task_id) : undefined;
+      if (task?.conversation_id !== input.conversationId) return denied('current_service_task_required');
+      if (name === 'price_proposal_prepare') {
+        const artifact = commercial.evaluate<TaskArtifact>({ operation: 'prepare_price',
+          task, args, evidence: estimate, conversation: input.conversationId, run_id: input.runId });
+        if (!artifact?.price_offer) return denied('exact_price_lacks_comparable_support');
+        const saved = await store.saveTask({ taskId: task.id, conversationId: input.conversationId, runId: input.runId,
+          expectedVersion: task.version, title: task.title, kind: task.kind, status: task.status, summary: task.summary,
+          artifact, event: 'price_proposal_prepared' });
+        if (saved.status !== 'ok') return denied('stale_draft');
+        tasks.set(saved.task.id, saved.task);
+        emit({ type: 'task_updated', task: toTaskView(saved.task) });
+        priceOffer = artifact.price_offer;
+        return { outcome: 'succeeded', content: priceOffer, taskId: task.id };
+      }
+      if (name === 'price_counter_read') {
+        const counter = await commercialRpc(commercial, actor, input.runId, signal, 'kael_read_quote_counter', { p_task_id: task.id });
+        return counter ? { outcome: 'succeeded', content: { kind: 'worker_counterproposal', counter }, taskId: task.id }
+          : denied('current_counter_unavailable');
+      }
+      if (name === 'price_counter_evaluate') {
+        const counter = [...executed.values()].find(entry => entry.taskId === task.id && entry.content.kind === 'worker_counterproposal')?.content.counter;
+        const body = commercial.evaluate<Record<string, unknown>>({ operation: 'evaluate_counter', task, args, counter });
+        if (!body) return denied('counter_lacks_comparable_support');
+        const quote = await commercialRpc(commercial, actor, input.runId, signal, 'kael_issue_evidence_quote', body);
+        return quote?.status === 'proposed' ? { outcome: 'succeeded', content: quote, taskId: task.id }
+          : denied('current_counter_quote_unavailable');
+      }
+      return denied('unknown_commercial_tool');
+    };
     let toolCallsUsed = 0;
     let providers = input.providers;
     let retryLanguageAt = 0;
@@ -241,6 +297,9 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         else if (estimate) {
           const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: estimate });
           if (summary) outcome.text += `\n\n${summary}`;
+        }
+        if (priceOffer && typeof priceOffer.amount_minor === 'number') {
+          outcome.text += `\n\n**Mức Kael đề xuất:** ${priceOffer.amount_minor} VND cho phạm vi đã nêu. Đây là đề xuất chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.`;
         }
       }
       return done();
@@ -326,7 +385,9 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
             execution = { ...previous, content: { ...previous.content, duplicate_call: true } };
           } else {
             toolCallsUsed += 1;
-            execution = sovereign && call.name === 'knowledge_search' ? await runKnowledge(decision.args)
+            execution = sovereign?.commercial && ['price_proposal_prepare', 'price_counter_read', 'price_counter_evaluate'].includes(call.name)
+              ? await runCommercial(call.name, decision.args, sovereign.commercial)
+              : sovereign && call.name === 'knowledge_search' ? await runKnowledge(decision.args)
               : sovereign && call.name === 'price_estimate_preview' ? await runMarket(decision.args)
               : await executeDecision(decision, toolContext);
             executed.set(key, execution);
@@ -372,6 +433,8 @@ export type ApprovalInput = {
   runId: string;
   emit: KaelEmitter;
   signal: AbortSignal;
+  conversationId?: string;
+  commercial?: Commercial;
 };
 
 const invalidApproval: Record<string, string> = {
@@ -495,6 +558,15 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
     input.emit({ type: 'message_delta', text });
   };
   const publish = (task: TaskRecord | null) => { if (task) input.emit({ type: 'task_updated', task: toTaskView(task) }); };
+  const issuePrice = async (task: TaskRecord, request: string) => {
+    if (!input.commercial || task.conversation_id !== input.conversationId) return;
+    const body = input.commercial.evaluate<Record<string, unknown>>({ operation: 'issue_price', task, request });
+    if (!body) return;
+    const quote = await commercialRpc(input.commercial, input.actor, input.runId, input.signal, 'kael_issue_evidence_quote', body);
+    say(quote?.status === 'proposed'
+      ? '\n\nĐề xuất giá đã được ghi nhận để thợ xem xét phạm vi và giá. Chưa có thợ được giao việc.'
+      : '\n\nChưa xác nhận được đề xuất giá cho thợ. Yêu cầu dịch vụ đã được ghi nhận.');
+  };
   const refuse = (status: string): RunOutcome => {
     say(invalidApproval[status] ?? failureMessages.approval_invalid);
     return { ...outcome, status: 'failed', complete: true, error: 'approval_invalid' };
@@ -516,6 +588,11 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
       ? `Yêu cầu này đã được gửi trước đó (mã ${resource.slice(0, 8)}). Kael không gửi lại lần nữa.`
       : consumed.outcome === 'not_applied' ? notApplied
       : 'Xác nhận này đã được xử lý trước đó. Kael không thực hiện lại.');
+    if (consumed.outcome === 'succeeded' && resource && submitted && input.commercial && input.conversationId) {
+      const context = await input.store.loadContext(input.conversationId, input.actor.mode, 1, input.signal);
+      const task = context.tasks.find(row => row.id === consumed.task_id);
+      if (task) await issuePrice(task, resource);
+    }
     return outcome;
   }
   if (consumed.status !== 'ok' && consumed.status !== 'reconcile') return refuse(consumed.status);
@@ -554,6 +631,7 @@ export async function resolveApproval(input: ApprovalInput): Promise<RunOutcome>
     say(closed && submit
       ? `Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận (mã ${verdict.resourceId.slice(0, 8)}). Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.`
       : closed ? `${copy.done(verdict.resourceId)} Việc Kael theo dõi thao tác này đã được đóng trước đó.` : copy.done(verdict.resourceId));
+    if (submit && completion.status !== 'invalid') await issuePrice(completion.task, verdict.resourceId);
     return outcome;
   }
   if (verdict.outcome === 'failed') {

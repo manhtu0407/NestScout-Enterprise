@@ -10,6 +10,12 @@ mod market_evidence;
 #[path = "../../durable/src/knowledge.rs"]
 mod knowledge;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/policy.rs"]
+mod policy;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/tasks.rs"]
+mod tasks;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/util.rs"]
 mod util;
 #[cfg(target_arch = "wasm32")]

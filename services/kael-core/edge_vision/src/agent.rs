@@ -2,7 +2,8 @@ use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, parse_retrieval, tool_result};
-use crate::market_evidence::{proposal, render_market_estimate, research_artifact, research_intent, validated_offer};
+use crate::market_evidence::{counter_arguments, prepare_offer_artifact, proposal, quote_arguments, render_market_estimate, research_artifact, research_intent};
+use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::util::fingerprint;
 
 pub(crate) fn evaluate(input: &Value) -> Option<Value> {
@@ -38,8 +39,25 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         }
         "diagnostic" => research_artifact(&input["task"], &input["evidence"], input["run_id"].as_str()?, true),
         "market_summary" => Some(json!(render_market_estimate(&input["evidence"])?)),
-        "price_offer" => validated_offer(&input["evidence"], &input["args"]),
+        "commercial_tools" => Some(Value::Array(registry().into_iter().filter(|tool| commerce(tool.id)).map(|tool| json!({
+            "id":tool.id,"description":tool.description,"inputSchema":tool.schema,"sideEffect":tool.side_effect,
+            "executionClass":if tool.class == Class::Read { "authorized_read" } else { "internal_prepare" },
+            "resource":"knowledge","requires":tool.requires,"modes":tool.modes,"effect":tool.effect,"needsWebSearch":tool.needs_web,
+            "label":tool.label,"timeoutMs":8000,"retry":"none",
+        })).collect())),
+        "commercial_args" => {
+            let id = input["id"].as_str()?;
+            Some(json!(commerce(id) && find_tool(&registry(), id).is_some_and(|tool| validate_arguments(tool, &input["args"]))))
+        }
+        "prepare_price" => prepare_offer_artifact(&input["task"], &input["evidence"], &input["args"],
+            input["conversation"].as_str()?, input["run_id"].as_str()?),
+        "issue_price" => quote_arguments(&input["task"], &input["task"]["artifact"]["price_offer"], input["request"].as_str()?),
+        "evaluate_counter" => counter_arguments(&input["task"], &input["counter"], &input["args"]),
         "fingerprint" => Some(json!(fingerprint(&input["value"]))),
         _ => None,
     }
+}
+
+fn commerce(id: &str) -> bool {
+    matches!(id, "price_proposal_prepare" | "price_counter_read" | "price_counter_evaluate")
 }

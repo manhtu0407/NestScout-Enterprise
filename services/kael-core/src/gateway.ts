@@ -16,7 +16,7 @@ import type { KaelStore, Rest, RunStart } from './store.ts';
 import type { Capability, KaelMode } from './tools.ts';
 
 type VisionRequestBuilder = (image: Uint8Array, body: string, imageMessage: number, now: number, checkedAt: number) => Promise<{ body: string; reservation: bigint } | null>;
-type EdgeAgentCore = Omit<NonNullable<RunInput['sovereign']>, 'review'>;
+type EdgeAgentCore = Omit<NonNullable<RunInput['sovereign']>, 'review'> & { memoryBytes?(): number };
 type VisionDomain = { instruction: string; audit: string; redirect: string; allowsReply(verdict: string): boolean; outletHazardReply?(text: string): string | null;
   agent?: EdgeAgentCore };
 type MediaStage = (phase: string, details?: Record<string, string | number | null>) => void;
@@ -254,7 +254,7 @@ export function createEdgeVisionDomain(load: () => Promise<Uint8Array<ArrayBuffe
       instruction: read(1), audit: read(2), redirect: read(3),
       allowsReply,
       ...(wasm.kael_agent_eval ? { agent: { admission: read(5), instruction: read(6), audit: read(2),
-        clarify: read(7), allowsReply, evaluate } } : {}),
+        clarify: read(7), allowsReply, evaluate, memoryBytes: () => wasm.memory.buffer.byteLength } } : {}),
       outletHazardReply(text) {
         return check(text, 16_384, wasm.kael_domain_active_outlet_hazard) ? read(4) : null;
       },
@@ -857,8 +857,14 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
             dependencies.edgeVision.inference, signal, now, scopeRequired, log);
         }
         if (edgeImage && !imageProvider) throw new Error('Vision provider is unavailable.');
-        const core = edgeAgent && turn.action.type === 'message' ? (await edgeAgent()).agent : undefined;
-        if (edgeAgent && turn.action.type === 'message' && (!core || !runConfig.deepseek || !edgePilot)) throw new Error('Agent core is unavailable.');
+        const wasmCore = edgeAgent ? (await edgeAgent()).agent : undefined;
+        let wasmSyncMs = 0;
+        const core = wasmCore ? { ...wasmCore, evaluate<T>(fields: Record<string, unknown>): T | null {
+          const start = performance.now();
+          try { return wasmCore.evaluate<T>(fields); } finally { wasmSyncMs += performance.now() - start; }
+        } } : undefined;
+        if (edgeAgent && (!core || !runConfig.deepseek || !edgePilot)) throw new Error('Agent core is unavailable.');
+        const commercial = core && holder ? { evaluate: core.evaluate, rpc } : undefined;
         const routing = core && runConfig.deepseek && edgePilot ? { actor: userId, pilot: edgePilot, run: runId } : undefined;
         const perplexity = runConfig.perplexity;
         const research = routing && perplexity ? (() => {
@@ -881,7 +887,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           };
         })() : undefined;
         const sovereign = core && routing && runConfig.deepseek
-          ? { ...core, research, review: campaignDeepSeek(runConfig.deepseek, rpc, fetcher, routing, 'review') } : undefined;
+          ? { ...core, research, commercial, review: campaignDeepSeek(runConfig.deepseek, rpc, fetcher, routing, 'review') } : undefined;
         result = turn.action.type === 'message'
           ? await runAgentTurn({
             actor, config: runConfig, store, rest,
@@ -898,8 +904,10 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           })
           : await resolveApproval({
             approvalId: turn.action.approval_id, fingerprint: turn.action.fingerprint, decision: turn.action.type,
-            actor, config: config as KaelConfig, store, rest, runId, emit, signal,
+            actor, config: config as KaelConfig, store, rest, runId, emit, signal, commercial, conversationId,
           });
+        if (core?.memoryBytes) log({ event: 'kael_edge_wasm_metrics', run_id: runId, wasm_sync_ms: Math.round(wasmSyncMs * 1000) / 1000,
+          wasm_linear_bytes: core.memoryBytes() });
       } catch (error) {
         result = { status: 'failed', text: '', complete: false, provider: null, model: null, requestedModel: null, inputTokens: 0, outputTokens: 0, steps: 0,
           error: error instanceof ProviderError && error.kind === 'budget' ? 'budget_exhausted' : 'internal' };

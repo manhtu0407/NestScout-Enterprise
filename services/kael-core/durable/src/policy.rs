@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::config::Config;
 use crate::knowledge::SCOPE_MATERIALS;
 use crate::tasks::{MODEL_SETTABLE, TASK_KINDS};
@@ -373,6 +374,7 @@ pub fn find_tool<'a>(tools: &'a [Tool], id: &str) -> Option<&'a Tool> {
     tools.iter().find(|candidate| candidate.id == id)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn permitted(tool: &Tool, actor: &Actor, config: &Config) -> Option<&'static str> {
     if !tool.modes.contains(&actor.mode.as_str()) {
         return Some("not_offered");
@@ -426,10 +428,12 @@ pub fn harness_schema(schema: &Value) -> Value {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn select_tools(tools: &[Tool], actor: &Actor, config: &Config) -> Vec<Tool> {
     tools.iter().filter(|tool| permitted(tool, actor, config).is_none()).cloned().collect()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn confirmable_tools(tools: &[Tool], actor: &Actor, config: &Config) -> Vec<String> {
     tools
         .iter()
@@ -438,6 +442,7 @@ pub fn confirmable_tools(tools: &[Tool], actor: &Actor, config: &Config) -> Vec<
         .collect()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn evaluate_call(
     tools: &[Tool],
     name: &str,

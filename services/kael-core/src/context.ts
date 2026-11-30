@@ -51,8 +51,9 @@ function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly Too
       : 'The user is in Customer mode.',
     serving.sovereignty && has('price_estimate_preview')
       ? 'Current public market research is available through price_estimate_preview for eligible service scopes. When the customer explicitly asks for market pricing, retrieve the case within this turn using knowledge_search and call price_estimate_preview with the case, confirmed unit count and scope. A previous reply or knowledge result does not establish current market availability. If a result lacks comparables, report that limitation.'
-      : has('web_search') ? 'Web search is available for fresh information. Search only for public topics; do not include contact details, credentials or exact home addresses. If a query is blocked, remove those details and continue with the public topic.' : 'Web search is unavailable for this turn.',
-    serving.image ? 'Inspect the attached image evidence supplied in this turn.' : 'No image evidence is available in this turn.',
+      : has('web_search') ? 'Web search is available for fresh information. Search only for public topics; do not include contact details, credentials or exact home addresses. If a query is blocked, remove those details and continue with the public topic.' : serving.sovereignty ? 'Web search is unavailable for this turn.' : 'Web search is not configured; say when an answer may be outdated and cannot be verified online.',
+    serving.image ? 'Inspect the attached image evidence supplied in this turn.'
+      : serving.sovereignty ? 'No image evidence is available in this turn.' : 'Image analysis is not connected; if the user mentions photos, explain that Kael cannot see them yet.',
   ];
   if (actor.mode === 'client') {
     notes.push(has('service_request_submit')
@@ -66,6 +67,9 @@ function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly Too
     notes.push(serving.sovereignty
       ? 'Only authoritative app records can establish a Worker-agreed price, Customer approval, dispatch or booking. Estimates and proposals do not change workflow state. Never use a fixture price, and keep all payment features inactive.'
       : 'The current backend has no verified production pricing contract. Never prepare or report acceptance of a quote, Worker offer or scope price when its basis is local_fixture, missing, malformed or unverified. Explain that production pricing is not connected; the user can review or reject the quote or scope change, and the actual QR deposit interface remains Coming Soon.');
+    if (has('price_proposal_prepare')) {
+      notes.push('For a customer seeking a proposal on a current request, prepare its draft before running market research and pass the current task ID to price_estimate_preview so NestScout can persist readiness. If comparable evidence supports an exact justified price, call price_proposal_prepare before showing the request confirmation. Only the app confirmation submits the draft. The runtime displays any validated amount.');
+    }
     if (has('job_change_request') || has('job_change_decision') || has('scope_change_decision') || has('service_dispute_open') || has('service_aftercare_open')) {
       notes.push("To propose a reschedule or cancellation, answer a change proposal, decide a worker's scope and price proposal, open a dispute about submitted work, or file an aftercare request for a completed job, read customer_requests, create a workflow_action task, then call job_change_request, job_change_decision, scope_change_decision, service_dispute_open or service_aftercare_open with the exact ids, versions and amounts returned; the app shows a confirmation control. A change proposal has no effect until the other party agrees. A dispute or aftercare request only asks for human review: it is not a refund, a warranty promise or a ruling. Approving a scope change is not a payment. Kael never decides for the user, never resolves a case and cannot clear a safety stop.");
     }

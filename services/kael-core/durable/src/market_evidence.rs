@@ -247,6 +247,53 @@ pub(crate) fn research_artifact(task: &Value, evidence: &Value, run_id: &str, pe
     Some(artifact)
 }
 
+pub(crate) fn prepare_offer_artifact(task: &Value, evidence: &Value, args: &Value, conversation: &str, run_id: &str) -> Option<Value> {
+    let mut artifact = task["artifact"].clone();
+    let ready = &artifact["diagnostic_readiness"];
+    let case = ready["case_id"].as_str()?;
+    if !draft_matches(task, conversation, case) || task["id"] != args["task_id"]
+        || ready["research_run_id"] != run_id || ready["market_evidence_persisted"] != true
+        || ready["draft_fingerprint"] != fingerprint(&artifact["draft"])
+        || ready["provider_request_id"] != evidence["perplexity_id"] || ready["knowledge_ref"] != evidence["knowledge_ref"] {
+        return None;
+    }
+    let mut offer = validated_offer(evidence, args)?;
+    offer["draft_fingerprint"] = ready["draft_fingerprint"].clone();
+    offer["research_run_id"] = json!(run_id);
+    artifact["price_offer"] = offer;
+    Some(artifact)
+}
+
+pub(crate) fn quote_arguments(task: &Value, offer: &Value, request: &str) -> Option<Value> {
+    let artifact = &task["artifact"];
+    if task["status"] != "completed" || task["kind"] != "service_request"
+        || artifact["effect_result"]["status"] != "succeeded"
+        || artifact["effect_result"]["resource_kind"] != "service_request"
+        || artifact["effect_result"]["resource_id"] != request || offer["kind"] != "kael_price_proposal"
+        || artifact["diagnostic_readiness"]["draft_fingerprint"] != fingerprint(&artifact["draft"]) {
+        return None;
+    }
+    Some(json!({
+        "p_task_id":task["id"],"p_task_version":task["version"],"p_request_id":request,
+        "p_research_run_id":offer["research_run_id"],"p_amount_minor":offer["amount_minor"],"p_scope":offer["scope"],
+    }))
+}
+
+pub(crate) fn counter_arguments(task: &Value, counter: &Value, args: &Value) -> Option<Value> {
+    if counter["quote_id"] != args["quote_id"] || counter["amount_minor"] != args["amount_minor"]
+        || task["id"] != args["task_id"] {
+        return None;
+    }
+    let ready = &task["artifact"]["diagnostic_readiness"];
+    let mut offer = validated_offer(&counter["evidence"], args)?;
+    offer["draft_fingerprint"] = ready["draft_fingerprint"].clone();
+    offer["research_run_id"] = ready["research_run_id"].clone();
+    offer["counter_quote_id"] = counter["quote_id"].clone();
+    let mut body = quote_arguments(task, &offer, task["artifact"]["effect_result"]["resource_id"].as_str()?)?;
+    body["p_counter_offer"] = offer;
+    Some(body)
+}
+
 pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     if estimate["kind"] != "market_estimate" {
         return Some("Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn có thể xác nhận phạm vi với thợ trước khi nhận báo giá.".to_owned());
