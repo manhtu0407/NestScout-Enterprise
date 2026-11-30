@@ -252,8 +252,18 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if (!sovereign?.research || researchAttempted) return unavailable('research_unavailable_or_already_attempted');
       const items = [...executed.values()].flatMap(entry => Array.isArray(entry.content.items) ? entry.content.items : []);
       let task = typeof args.task_id === 'string' ? tasks.get(args.task_id) : undefined;
-      const marketInput = { args, latest: message, items, task, conversation: input.conversationId };
-      const initial = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...marketInput });
+      let marketInput = { args, latest: message, items, task, conversation: input.conversationId };
+      let initial = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...marketInput });
+      if (task && initial?.reason === 'current_matching_service_draft_required') {
+        const readOnly = Object.fromEntries(Object.entries(args).filter(([name]) => name !== 'task_id'));
+        const standalone = { ...marketInput, args: readOnly, task: undefined };
+        const plan = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...standalone });
+        if (plan?.kind === 'research_plan') {
+          task = undefined;
+          marketInput = standalone;
+          initial = plan;
+        }
+      }
       let previous: Record<string, unknown>[] = [];
       let researchStrategy = '';
       if (initial?.kind === 'research_plan' && typeof initial.case_id === 'string' && typeof initial.units === 'number') {

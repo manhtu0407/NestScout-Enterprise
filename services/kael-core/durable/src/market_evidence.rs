@@ -74,7 +74,8 @@ const SCOPES: &[Scope] = &[
         exclusions: "Không gồm nạp gas, thay linh kiện, sửa chữa, tháo lắp hay di dời máy, hoặc vị trí cần thang dây, giàn giáo.",
         service_labor: true,
         excluded: &["am tran", "tu dung", "ap tran", "cassette", "giau tran", "ong gio", "multi", "trung tam",
-            "cong nghiep", "di dong", "cua so", "noi ong", "gas", "inverter", "thao lap", "di doi", "sua ", "thay "],
+            "cong nghiep", "di dong", "cua so", "noi ong", "gas", "inverter", "thao lap", "di doi", "sua ", "thay ",
+            "co ban", "chuyen sau", "tay dan", "hoa chat", "combo", "dinh ky", "rieng le"],
         capacity: true,
     },
     Scope {
@@ -159,7 +160,7 @@ impl Scope {
         variants.next().is_none().then_some(*name)
     }
 
-    fn matches_row(&self, label: &str, heading: Option<&str>, variant: Option<&str>) -> bool {
+    fn matches_row(&self, label: &str, line: &str, heading: Option<&str>, variant: Option<&str>) -> bool {
         if !self.service_labor {
             return self.matches_market(label, variant);
         }
@@ -169,7 +170,7 @@ impl Scope {
         if !subject || !action || self.excluded.iter().any(|word| label.contains(word)) {
             return false;
         }
-        let ranges = capacity_ranges(label);
+        let ranges = capacity_ranges(line);
         if !self.capacity || ranges.is_empty() {
             return true;
         }
@@ -367,11 +368,14 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
         .ok_or(if dates.iter().all(|(_, date)| date.is_none()) { "undated_source" } else { "invalid_date" })?;
     if now - time > MAX_SOURCE_AGE_MS { return Err("stale_or_future_source"); }
     let text = normalize(&format!("{title} {snippet}"));
-    if !["tp.hcm", "tp hcm", "tphcm", "ho chi minh", "sai gon"].iter().any(|label| text.contains(label)) {
+    if !["tp.hcm", "tp hcm", "tphcm", "ho chi minh", "sai gon"].iter().any(|label| text.contains(label))
+        && !text.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| word == "hcm") {
         return Err("outside_hcm");
     }
     let mut candidates = Vec::new();
-    let mut header: Option<(usize, Option<usize>, usize, &str, Option<&str>, usize, bool)> = None;
+    let mut header: Option<(usize, Option<usize>, usize, &str, Option<&str>, usize, bool, bool)> = None;
+    let per_unit = |column: &str| scope.unit.aliases().iter().any(|word| [format!("/{word}"), format!("moi{word}")].iter()
+        .any(|unit| column.split([')', ',', ';', '|']).map(|label| label.replace([' ', '\t'], "")).any(|label| label.ends_with(unit.as_str()))));
     let mut saw_scope = false;
     let mut saw_price = false;
     let lines: Vec<_> = snippet.lines().collect();
@@ -382,7 +386,7 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
             cells.iter().find(|cell| cell.contains(|ch: char| ch.is_ascii_alphabetic())).copied().unwrap_or_default()
         } else { &line };
         let heading = header.map(|(_, _, _, heading, ..)| normalize(heading));
-        let matched = scope.matches_row(label, heading.as_deref(), variant);
+        let matched = scope.matches_row(label, &line, heading.as_deref(), variant);
         saw_scope |= matched;
         saw_price |= matched && line.chars().filter(char::is_ascii_digit).count() >= 4;
         if cells.len() >= 2 {
@@ -390,20 +394,22 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
             let unique_unit = cells.iter().filter(|column| unit_heading(column)).count() <= 1;
             let has_currency = |column: &str| ["vnd", "dong", "₫"].iter().any(|currency| column.contains(currency));
             let mut price_columns = cells.iter().enumerate().filter(|(_, column)| matches!(**column, "gia" | "don gia")
-                || (has_currency(column) && (labor_only(column) || column.contains("gia"))));
+                || (has_currency(column) && (labor_only(column) || column.contains("gia")))
+                || (column.starts_with("gia ") && per_unit(column)));
             let price_column = price_columns.next().filter(|_| price_columns.next().is_none()).map(|(position, _)| position);
             if unit_column.is_some() || price_column.is_some() { header = None; }
+            let capacity_keyed = scope.capacity && cells.iter().any(|column| column.contains("cong suat") || column.contains("loai may"));
             if let Some(price_column) = price_column.filter(|_| unique_unit)
-                && (unit_column.is_some() || scope.unit.aliases().iter().any(|word|
-                    [format!("/{word}"), format!("moi {word}")].iter().any(|unit| cells[price_column].split([')', ',', ';', '|'])
-                        .map(str::trim_end).any(|label| label.ends_with(unit))))) {
+                && (unit_column.is_some() || per_unit(cells[price_column]) || capacity_keyed) {
                 let preface = lines[..index].iter().rev().find(|line| !line.trim().is_empty())
                     .copied().filter(|line| table_labor_preface(line));
-                header = Some((price_column, unit_column, cells.len(), original, preface, index, has_currency(cells[price_column])));
+                let needs_capacity = unit_column.is_none() && !per_unit(cells[price_column]);
+                header = Some((price_column, unit_column, cells.len(), original, preface, index, has_currency(cells[price_column]), needs_capacity));
                 continue;
             }
-            if let Some((price_column, unit_column, columns, heading, preface, heading_index, header_currency)) = header
+            if let Some((price_column, unit_column, columns, heading, preface, heading_index, header_currency, needs_capacity)) = header
                 && columns == cells.len() && matched && !incompatible_price(&line)
+                && (!needs_capacity || !capacity_ranges(&line).is_empty())
                 && !incompatible_price(&normalize(heading))
                 && unit_column.is_none_or(|index| cells.get(index).is_some_and(|cell| scope.unit.matches(cell)))
                 && let Some((low, high)) = cells.get(price_column).and_then(|cell| amounts(cell, scope.unit, true, header_currency)) {
@@ -453,10 +459,12 @@ fn bounded_source_text(value: &Value, limit: usize) -> Option<String> {
 fn rejection_sample(scope: &Scope, row: &Value, url: &str, reason: &str) -> Option<Value> {
     let snippet = row["snippet"].as_str()?;
     let lines: Vec<_> = snippet.lines().collect();
-    let focus = lines.iter().position(|line| {
+    let priced = |line: &&str| {
         let text = normalize(line);
         scope.matches(&text) && text.chars().filter(char::is_ascii_digit).count() >= 4
-    });
+    };
+    let focus = lines.iter().position(|line| table_cells(line).count() >= 2 && priced(line))
+        .or_else(|| lines.iter().position(|line| priced(line)));
     let focused = focus.map(|index| {
         let row = lines[index];
         lines[..index].iter().rev().take(32).find(|line| {
@@ -721,7 +729,7 @@ pub(crate) fn research_intent<'a, 'b>(
         let confirmed = explicit_quantity(scope, &normalize(desc));
         !confirmed.is_empty() && (confirmed.len() != 1 || !confirmed.contains(&units))
     }) { return Err("update_service_draft_quantity_first"); }
-    if !scope.subjects.is_empty() && !description.is_some_and(|desc| scope.matches(&normalize(desc))) {
+    if !scope.subjects.is_empty() && !scope.matches(&normalize(description.unwrap_or(latest))) {
         return Err("current_matching_service_draft_required");
     }
     let variant = scope.variant(description.unwrap_or(latest));
@@ -813,6 +821,16 @@ pub(crate) fn render_market_summary(evidence: &Value) -> Option<String> {
     Some(format!("**Giá công bố từ một nguồn:** {host} ({date}) niêm yết {price} VND/{unit} cho hạng mục {scope}. {exclusions} Giá áp dụng theo điều kiện trong bảng giá và có thể thay đổi sau khi thợ kiểm tra. [Xem bảng giá]({url})\n\n{summary}"))
 }
 
+fn vnd(amount: u64) -> String {
+    let digits = amount.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 { grouped.push('.'); }
+        grouped.push(digit);
+    }
+    grouped
+}
+
 pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     if estimate["kind"] != "market_estimate" {
         return Some(match estimate["reason"].as_str() {
@@ -836,8 +854,9 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     let urls: Vec<_> = estimate["selected"].as_array()?.iter().filter_map(|row| row["url"].as_str()).collect();
     let unit = match estimate["unit"].as_str() { Some("may") => "máy", Some("voi") => "vòi", Some("met") => "mét tới", _ => "hạng mục" };
     let bands = estimate["observed_bands"].as_array().filter(|bands| bands.len() > 1);
-    let price = bands.map_or_else(|| format!("{min}–{max} VND"), |bands| {
-        bands.iter().filter_map(|band| Some(format!("{}–{} VND", band[0].as_u64()?, band[1].as_u64()?)))
+    let span = |low: u64, high: u64| if low == high { format!("{} VND", vnd(low)) } else { format!("{}–{} VND", vnd(low), vnd(high)) };
+    let price = bands.map_or_else(|| span(min, max), |bands| {
+        bands.iter().filter_map(|band| Some(span(band[0].as_u64()?, band[1].as_u64()?)))
             .collect::<Vec<_>>().join(" và ")
     });
     let gap = if bands.is_some() { " Các nguồn đưa ra những khoảng tách biệt; giá nằm giữa các khoảng này chưa có căn cứ." } else { "" };
@@ -1001,6 +1020,43 @@ Vệ sinh máy lạnh treo tường | 160.000đ/bộ");
     }
 
     #[test]
+    fn capacity_keyed_cleaning_tables_supply_per_machine_prices() {
+        let scope = scope_for("air_conditioning.deep-clean").unwrap();
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        let source = |url: &str, title: &str, snippet: &str| json!({"url":url,"title":title,"lastUpdated":"2026-11-20","snippet":snippet});
+        let keyed = source("https://keyed.vn/gia", "Bảng giá vệ sinh máy lạnh TPHCM",
+            "| Dịch vụ vệ sinh máy lạnh | Công suất/Loại máy | Đơn giá (VNĐ) | Ghi chú |\n| Vệ sinh máy lạnh treo tường | Dưới 1.5 HP | 150.000 | Vệ sinh dàn lạnh – cục nóng, kiểm tra gas |\n| Vệ sinh máy lạnh treo tường | Trên 3.0 HP | 150.000 | Vệ sinh tất cả vị trí |\n| Combo vệ sinh + bơm gas nhẹ | Máy lạnh treo tường | 150.000 – 200.000 | |");
+        assert_eq!(compare_source(scope, &keyed, now, Some("1 HP")).unwrap().1["min_vnd"], 150_000);
+        assert!(compare_source(scope, &keyed, now, Some("2 HP")).is_err());
+        let spaced = source("https://spaced.vn/", "Vệ sinh máy lạnh TP.HCM",
+            "| Loại máy lạnh | Công suất | Giá vệ sinh / máy |\n| Máy lạnh treo tường | 1 – 1,5 HP | 150.000đ |\n| | 2 – 2,5 HP | 180.000đ |\n| Máy lạnh âm trần (cassette) | 2 – 3 HP | 350.000đ |");
+        assert_eq!(compare_source(scope, &spaced, now, Some("1 HP")).unwrap().1["max_vnd"], 150_000);
+        let regional = source("https://regional.vn/gia", "Bảng giá vệ sinh máy lạnh tại nhà khu vực HCM",
+            "| Gói dịch vụ | Loại máy lạnh | Đơn giá (VNĐ) | Ghi chú |\n| Vệ Sinh Máy Lạnh Cơ bản | 1HP - 1.5HP | 150,000 | Vệ sinh dàn lạnh |\n| Vệ Sinh Máy Lạnh Treo tường | 1HP - 2.5HP | 250,000 | Vệ sinh dàn lạnh + dàn nóng |\n| Vệ Sinh Máy Lạnh Chuyên sâu và Tẩy dàn | 1HP - 2.5HP | 650,000 | |");
+        assert_eq!(compare_source(scope, &regional, now, Some("1 HP")).unwrap().1["min_vnd"], 250_000);
+        let per_visit = source("https://visit.vn/gia", "Bảng giá vệ sinh máy lạnh tại nhà TP.HCM",
+            "| Hạng mục | Đơn vị | Đơn giá (VNĐ) | Ghi chú |\n| Máy lạnh treo tường 1HP – 1.5HP | Lần | 100,000 – 150,000 | |");
+        assert!(compare_source(scope, &per_visit, now, Some("1 HP")).is_err());
+        let unkeyed = source("https://unkeyed.vn/gia", "Bảng giá vệ sinh máy lạnh TP.HCM",
+            "| Dịch vụ | Đơn giá (VNĐ) |\n| Vệ sinh máy lạnh treo tường | 150.000 |");
+        assert!(compare_source(scope, &unkeyed, now, Some("1 HP")).is_err());
+        let outside = source("https://outside.vn/gia", "Bảng giá vệ sinh máy lạnh Hà Nội",
+            "| Loại máy lạnh | Công suất | Giá vệ sinh / máy |\n| Máy lạnh treo tường | 1 – 1,5 HP | 150.000đ |");
+        assert_eq!(compare_source(scope, &outside, now, Some("1 HP")).unwrap_err(), "outside_hcm");
+        let evidence = proposal(scope, scope.case, "kael:air_conditioning.deep-clean@1#test", 2,
+            &json!({"search_id":"provider-fixture","results":[keyed, spaced, regional, per_visit]}), now, Some("1 HP"));
+        assert_eq!(evidence["kind"], "market_estimate", "{evidence}");
+        assert_eq!((evidence["min_vnd"].as_u64(), evidence["max_vnd"].as_u64()), (Some(300_000), Some(500_000)));
+        let offer = validated_offer(&evidence, &json!({"amount_minor":300_000,"standard_scope_confirmed":true,
+            "rationale":"Hai nguồn độc lập cùng công bố 150.000 đồng mỗi máy treo tường 1 HP gồm dàn lạnh và dàn nóng.",
+            "comparable_urls":["https://keyed.vn/gia","https://spaced.vn/"]})).unwrap();
+        assert_eq!(offer["amount_minor"], 300_000);
+        assert!(validated_offer(&evidence, &json!({"amount_minor":400_000,"standard_scope_confirmed":true,
+            "rationale":"Mức này nằm giữa các nguồn nhưng không nguồn nào công bố mức đó cho hai máy treo tường.",
+            "comparable_urls":["https://keyed.vn/gia","https://regional.vn/gia"]})).is_none());
+    }
+
+    #[test]
     fn cleaning_requests_resolve_case_quantity_and_capacity() {
         let scope = scope_for("air_conditioning.deep-clean").unwrap();
         assert!(request_matches_quantity(scope, "Vệ sinh 2 máy lạnh treo tường 1HP giá bao nhiêu?", 2));
@@ -1012,6 +1068,17 @@ Vệ sinh máy lạnh treo tường | 160.000đ/bộ");
         assert_eq!(capacity_ranges("treo tuong duoi 2hp"), vec![(5, 20)]);
         assert!(scope.query(Some("1 HP"), false).contains("1 HP"));
         assert_eq!(case_pricing_route(scope.case, &json!(["water_near_electricity"])), "potentially_standardized_scope");
+        let args = json!({"case_id":"air_conditioning.deep-clean","units":2,"scope_confirmed":true});
+        let item = json!({"source_id":"air_conditioning.deep-clean","source_kind":"synthetic_case","citation_ref":"kael:example"});
+        let latest = "Vệ sinh 2 máy lạnh treo tường 1HP thì giá bao nhiêu? Tôi chưa muốn đặt lịch.";
+        let intent = research_intent(&args, latest, [&item].into_iter(), None, "conversation").unwrap();
+        assert_eq!((intent.units, intent.variant), (2, Some("1 HP")));
+        assert!(matches!(research_intent(&args, "Vệ sinh 2 cái giá bao nhiêu?", [&item].into_iter(), None, "conversation"),
+            Err("explicit_current_price_request_and_quantity_required")));
+        let sink = json!({"case_id":"plumbing.sink-seal","units":2,"scope_confirmed":true});
+        let sink_item = json!({"source_id":"plumbing.sink-seal","source_kind":"synthetic_case","citation_ref":"kael:example"});
+        assert!(matches!(research_intent(&sink, "Thay keo 2 mét tới giá bao nhiêu?", [&sink_item].into_iter(), None, "conversation"),
+            Err("current_matching_service_draft_required")));
     }
 
     #[test]
@@ -1095,7 +1162,9 @@ Vệ sinh máy lạnh treo tường | 160.000đ/bộ");
         assert_eq!(actual["min_vnd"], 220_000, "{actual}");
         assert_eq!(actual["max_vnd"], 400_000);
         assert_eq!(actual["observed_bands"], json!([[220000,220000],[350000,400000]]));
-        assert!(render_market_estimate(&actual).unwrap().contains("những khoảng tách biệt"));
+        let rendered = render_market_estimate(&actual).unwrap();
+        assert!(rendered.contains("những khoảng tách biệt"));
+        assert!(rendered.contains("220.000 VND và 350.000–400.000 VND cho 2 vòi"), "{rendered}");
         assert!(validated_offer(&actual, &json!({"amount_minor":300000,"standard_scope_confirmed":true,
             "rationale":"The observed bands leave this requested amount unsupported by either source.",
             "comparable_urls":["https://a.example.vn/bang-gia","https://other.vn/gia"]})).is_none());
