@@ -78,7 +78,7 @@ const SCOPES: &[Scope] = &[
         case: "plumbing.sink-seal", service: "water",
         focus: "cạo keo cũ và trám lại viền chậu rửa bếp bằng keo khách chuẩn bị",
         title: "Tháo keo cũ và trám lại viền chậu rửa bếp",
-        unit: Unit::LinearMeter, actions: &["thay keo", "thay silicon", "cao keo cu"],
+        unit: Unit::LinearMeter, actions: &["thay keo", "thay silicon", "cao keo cu va tram", "cao keo cu va ban"],
         subjects: &["chau rua", "bon rua", "chau bep"], variants: &[],
         exclusions: "Không gồm keo, vật tư, nâng hoặc thay chậu, xử lý mặt bàn mục hoặc sửa ống.",
     },
@@ -603,6 +603,8 @@ mod tests {
         row["snippet"] = json!("Hạng mục | ĐVT | Đơn giá VNĐ | Ghi chú\nThay keo viền chậu rửa | Cái | 90.000–130.000 | Chưa bao gồm vật tư");
         assert!(compare_source(scope, &row, now).is_err());
         row["snippet"] = json!("Hạng mục | ĐVT | Đơn giá VNĐ | Ghi chú\nThay keo cửa kính | Mét tới | 90.000–130.000 | Chưa bao gồm vật tư");
+        assert!(compare_source(scope, &row, now).is_err());
+        row["snippet"] = json!("Hạng mục | ĐVT | Đơn giá VNĐ | Ghi chú\nCạo keo cũ viền chậu rửa | Mét tới | 90.000–130.000 | Chưa bao gồm vật tư");
         assert!(compare_source(scope, &row, now).is_err());
         assert!(request_matches_quantity(scope, "Tra giá công cho 2 mét tới", 2));
         assert!(!request_matches_quantity(scope, "Tra giá công cho 2 cái", 2));
