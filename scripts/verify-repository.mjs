@@ -7,7 +7,7 @@ const cwd = fileURLToPath(new URL('../', import.meta.url));
 const run = (command, args) => execFileSync(command, args, { cwd, env: gitEnvironment(), encoding: 'utf8' }).trim();
 export const repositoryIdentity = Object.freeze({
   fullName: 'manhtu0407/NestScout-Enterprise', id: 1432052547,
-  account: 'manhtu0407', defaultBranch: 'main', private: true,
+  account: 'manhtu0407', defaultBranch: 'main', private: false,
 });
 export const acceptedOriginUrls = new Set([
   `https://github.com/${repositoryIdentity.fullName}.git`, `https://github.com/${repositoryIdentity.fullName}`,

@@ -18,11 +18,11 @@ import { validateOriginUrls, validateRepositoryIdentity } from './verify-reposit
 
 verifySuiteGitIsolation();
 
-test('repository identity requires the private repository and authorized admin account', () => {
-  const repo = { id: 1432052547, full_name: 'manhtu0407/NestScout-Enterprise', private: true, default_branch: 'main', permissions: { admin: true } };
+test('repository identity requires the public repository and authorized admin account', () => {
+  const repo = { id: 1432052547, full_name: 'manhtu0407/NestScout-Enterprise', private: false, default_branch: 'main', permissions: { admin: true } };
   const user = { login: 'manhtu0407' };
   assert.doesNotThrow(() => validateRepositoryIdentity(repo, user));
-  for (const change of [{ id: 1 }, { full_name: 'other/repo' }, { private: false }, { default_branch: 'other' }]) {
+  for (const change of [{ id: 1 }, { full_name: 'other/repo' }, { private: true }, { default_branch: 'other' }]) {
     assert.throws(() => validateRepositoryIdentity({ ...repo, ...change }, user), /identity, visibility, or default branch/);
   }
   assert.throws(() => validateRepositoryIdentity(repo, { login: 'other' }), /Unexpected account/);

@@ -12,7 +12,7 @@ or upload is verified. See the [mobile application guide](mobile-application.md)
 - Owner/repository: `manhtu0407/NestScout-Enterprise`
 - GitHub repository ID: `1432052547`
 - Default branch: `main`
-- Visibility: private (explicitly approved by the owner)
+- Visibility: public (explicitly approved by the owner)
 
 Run `npm run identity` before remote writes. It verifies both origin URLs,
 repository ID, visibility, default branch, authenticated account, and admin access.
@@ -26,7 +26,7 @@ backend authorization, and iOS-first delivery. The mobile client includes email 
 phone Auth flows, Customer service intake, Worker work areas and Kael chat/session
 management. Ordinary development and tests use Supabase Local; the connected hosted
 Supabase project is the app backend, and there is no Staging Project. Repository
-visibility is private by owner decision. No native iOS build or TestFlight
+visibility is public by owner decision. No native iOS build or TestFlight
 upload is verified.
 
 The [foundation contracts](foundation-contracts.md) describe environment inputs,
