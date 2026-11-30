@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, parse_retrieval, tool_result};
-use crate::market_evidence::{counter_arguments, prepare_offer_artifact, proposal, quote_arguments, render_market_estimate, research_artifact, research_intent};
+use crate::market_evidence::{counter_arguments, draft_matches, prepare_offer_artifact, proposal, quote_arguments, render_market_estimate, research_artifact, research_intent, scope_for};
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::util::fingerprint;
 
@@ -22,11 +22,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         }
         "admission_draft" => {
             let conversation = input["conversation"].as_str()?;
-            let drafts: Vec<_> = input["tasks"].as_array()?.iter()
-                .filter(|task| task["conversation_id"] == conversation
-                    && task["kind"] == "service_request"
-                    && matches!(task["status"].as_str(), Some("running" | "waiting_for_input")))
-                .collect();
+            let drafts = active_drafts(input, conversation);
             let [task] = drafts.as_slice() else { return None; };
             let draft = &task["artifact"]["draft"];
             Some(json!({
@@ -38,6 +34,24 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             Retrieval::Found { status, items } => tool_result(status, &items),
             Retrieval::Unavailable(reason) => json!({"kind":"unavailable","error":reason}),
         }),
+        "market_retry" => {
+            let conversation = input["conversation"].as_str()?;
+            let latest = input["latest"].as_str()?;
+            let drafts = active_drafts(input, conversation);
+            let [task] = drafts.as_slice() else { return None; };
+            let ready = &task["artifact"]["diagnostic_readiness"];
+            let case = ready["case_id"].as_str()?;
+            if !draft_matches(task, conversation, case) || ready["scope_ready"] != true
+                || ready["draft_fingerprint"] != fingerprint(&task["artifact"]["draft"])
+                || ready["market_evidence_persisted"] != true || ready["comparable_market_evidence"] == true {
+                return None;
+            }
+            let scope = scope_for(case)?;
+            let args = json!({"task_id":task["id"],"case_id":case,"units":ready["units"],"scope_confirmed":true});
+            let safe_case = json!({"source_id":case,"source_kind":"synthetic_case","citation_ref":ready["knowledge_ref"]});
+            research_intent(&args, latest, std::iter::once(&safe_case), Some(task), conversation).ok()?;
+            Some(json!({"args":args,"case_id":case,"query":scope.title,"already_refined":ready["refined_research"] == true}))
+        }
         "market_intent" | "market_evidence" => {
             let intent = research_intent(&input["args"], input["latest"].as_str()?,
                 input["items"].as_array()?.iter(), input.get("task"), input["conversation"].as_str()?);
@@ -85,6 +99,12 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "fingerprint" => Some(json!(fingerprint(&input["value"]))),
         _ => None,
     }
+}
+
+fn active_drafts<'a>(input: &'a Value, conversation: &str) -> Vec<&'a Value> {
+    input["tasks"].as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation
+        && task["kind"] == "service_request"
+        && matches!(task["status"].as_str(), Some("running" | "waiting_for_input"))).collect()
 }
 
 fn parse_verdict(raw: &str) -> Option<Scope> {

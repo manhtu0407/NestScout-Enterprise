@@ -220,9 +220,10 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     let estimate: Record<string, unknown> | null = null;
     let priceOffer: Record<string, unknown> | null = null;
     let researchAttempted = false;
-    const runKnowledge = async (args: Record<string, unknown>): Promise<ToolExecution> => {
+    let researchRejected = false;
+    const runKnowledge = async (args: Record<string, unknown>, source: string | null = null): Promise<ToolExecution> => {
       const response = await input.rest('rpc/kael_knowledge_search', {
-        method: 'POST', body: { p_query: args.query, p_limit: 5, p_source_id: null }, signal,
+        method: 'POST', body: { p_query: args.query, p_limit: 5, p_source_id: source }, signal,
       });
       if (!response.ok) {
         await response.body?.cancel();
@@ -249,6 +250,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         plan = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...request });
       }
       if (plan?.kind !== 'research_plan' || typeof plan.query !== 'string') {
+        researchRejected = true;
         input.log?.({ event: 'kael_market_intent', run_id: input.runId, reason: String(plan?.reason ?? 'invalid') });
         return { outcome: 'succeeded', content: plan ?? { kind: 'insufficient', binding: false }, taskId: null };
       }
@@ -309,7 +311,30 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     let providers = input.providers;
     let retryLanguageAt = 0;
 
+    const unsearched = 'Kael chưa thực hiện lượt tìm giá mới cho yêu cầu này. Phạm vi đã lưu vẫn được giữ. Chưa có căn cứ để đề xuất một mức giá.';
+    if (scope === 'service' && sovereign?.research) {
+      const retry = sovereign.evaluate<{ args: Record<string, unknown>; case_id: string; query: string; already_refined: boolean }>({
+        operation: 'market_retry', latest: message, conversation: input.conversationId, tasks: context.tasks,
+      });
+      if (retry) {
+        if (retry.already_refined) {
+          say('Lượt tra cứu bổ sung cho phạm vi này đã hoàn tất. Kael vẫn chưa có đủ nguồn giá công phù hợp để báo giá.');
+          return done();
+        }
+        executed.set('confirmed_market_scope', await runKnowledge({ query: retry.query }, retry.case_id));
+        const result = await runMarket(retry.args);
+        const summary = estimate && sovereign.evaluate<string>({ operation: 'market_summary', evidence: estimate });
+        input.log?.({ event: 'kael_market_refinement', run_id: input.runId, provider_attempt: Number(researchAttempted), outcome: result.outcome });
+        say(summary || (researchAttempted ? 'Kael chưa thể xác nhận kết quả của lượt tra giá. Bản nháp vẫn được giữ.' : unsearched));
+        return done();
+      }
+    }
+
     const completeReply = async () => {
+      if (sovereign && researchRejected && !researchAttempted) {
+        outcome.text = unsearched;
+        return done();
+      }
       if (sovereign) {
         const allowed = outcome.text.length <= 6000 && sovereign.allowsReply(await judge(sovereign.audit, { latest: message, scope, reply: outcome.text }));
         input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), runtime: 'edge_wasm' });
