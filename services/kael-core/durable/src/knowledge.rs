@@ -127,6 +127,10 @@ pub fn tool_result(status: &str, items: &[Value]) -> Value {
         compact.insert("excerpt".into(), json!(clip(item["excerpt"].as_str().unwrap_or(""), 1000)));
         compact.insert("questions".into(), json!(questions));
         compact.insert("safety_tags".into(), json!(tags));
+        if item["source_kind"] == "synthetic_case" {
+            let case = item["source_id"].as_str().unwrap_or_default();
+            compact.insert("pricing_route".into(), json!(crate::market_evidence::case_pricing_route(case, &data["safety_tags"])));
+        }
         compact.insert("safe_response".into(), data["safe_response"].as_str().map_or(Value::Null, |text| json!(clip(text, 400))));
         let rendered = Value::Object(compact);
         used += utf16_len(&rendered.to_string());

@@ -88,6 +88,24 @@ pub(crate) fn scope_for(case: &str) -> Option<&'static Scope> {
     SCOPES.iter().find(|scope| scope.case == case)
 }
 
+pub(crate) fn case_pricing_route(case: &str, tags: &Value) -> &'static str {
+    let emergency_risk = tags.as_array().into_iter().flatten().any(|tag| {
+        matches!(tag.as_str(), Some("gas_emergency" | "electric_shock" | "fire_risk" | "toxic_fumes"))
+    });
+    if emergency_risk {
+        return "assess_immediate_safety";
+    }
+    if scope_for(case).is_some() {
+        return "potentially_standardized_scope";
+    }
+    if tags.as_array().is_some_and(|tags| !tags.is_empty() && tags.iter().all(|tag| {
+        matches!(tag.as_str(), Some("routine_caution" | "chemical_caution" | "material_damage" | "unknown_coating"))
+    })) {
+        return "scope_details_required";
+    }
+    "professional_assessment_required"
+}
+
 impl Scope {
     fn matches(&self, text: &str) -> bool {
         self.actions.iter().any(|value| text.contains(value))
@@ -347,6 +365,7 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
     }
     let mut evidence = json!({
         "kind": if sufficient { "market_estimate" } else { "insufficient" },
+        "reason": if sufficient { None } else { Some("insufficient_independent_scope_comparables") },
         "research_attempt":true, "binding":false,"quote_created":false,"production_price_verified":false,
         "case_id":case,"knowledge_ref":knowledge_ref,"geography":"Ho Chi Minh City","currency":"VND","unit":scope.unit.key(),
         "scope":scope.title,"units":units,"formula":RULE,"retrieved_at":iso_from_ms(now),"query":scope.query(None, false),
@@ -443,6 +462,15 @@ pub(crate) fn research_intent<'a, 'b>(
     task: Option<&Value>, conversation: &str,
 ) -> Result<ResearchIntent<'a>, &'static str> {
     let case = args["case_id"].as_str().unwrap_or_default();
+    let mut items = items.filter(|item| item["source_id"] == case && item["source_kind"] == "synthetic_case");
+    let item = items.next().ok_or("retrieve_relevant_case_first")?;
+    let knowledge_ref = item["citation_ref"].as_str().ok_or("retrieve_relevant_case_first")?;
+    if items.any(|other| other["citation_ref"] != knowledge_ref) {
+        return Err("retrieve_relevant_case_first");
+    }
+    if scope_for(case).is_none() {
+        return Err(case_pricing_route(case, &item["safety_tags"]));
+    }
     let units = args["units"].as_u64().filter(|units| (1..=10).contains(units));
     let (scope, units) = scope_for(case).zip(units).filter(|_| args["scope_confirmed"] == true)
         .ok_or("bounded_scope_or_quantity_required")?;
@@ -460,11 +488,6 @@ pub(crate) fn research_intent<'a, 'b>(
     }) {
         return Err("explicit_current_price_request_and_quantity_required");
     }
-    let refs: HashSet<_> = items.filter(|item| item["source_id"] == case && item["source_kind"] == "synthetic_case")
-        .filter_map(|item| item["citation_ref"].as_str()).collect();
-    let [knowledge_ref] = refs.into_iter().collect::<Vec<_>>()[..] else {
-        return Err("retrieve_relevant_case_first");
-    };
     if let Some(id) = args.get("task_id")
         && !task.is_some_and(|task| task["id"] == *id && draft_matches(task, conversation, case)) {
         return Err("current_matching_service_draft_required");
@@ -486,7 +509,7 @@ pub(crate) fn research_artifact(task: &Value, evidence: &Value, run_id: &str, pe
     artifact.as_object_mut()?.remove("price_offer");
     artifact["diagnostic_readiness"] = json!({
         "case_id": evidence["case_id"], "knowledge_ref": evidence["knowledge_ref"], "scope": evidence["scope"], "units": evidence["units"],
-        "draft_fingerprint": fingerprint(&artifact["draft"]), "research_run_id": run_id, "price_rule": RULE,
+        "draft_fingerprint": fingerprint(&artifact["draft"]), "research_run_id": persisted.then_some(run_id), "price_rule": RULE,
         "provider_request_id": evidence["perplexity_id"], "min_vnd": evidence["min_vnd"], "max_vnd": evidence["max_vnd"],
         "uncertainty": evidence["uncertainty"], "exclusions": evidence["exclusions"], "market_evidence_persisted": persisted,
         "scope_ready":true, "market_estimate_ready":persisted && evidence["kind"] == "market_estimate",
@@ -545,7 +568,16 @@ pub(crate) fn counter_arguments(task: &Value, counter: &Value, args: &Value) -> 
 
 pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     if estimate["kind"] != "market_estimate" {
-        return Some("Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn có thể xác nhận phạm vi với thợ trước khi nhận báo giá.".to_owned());
+        return Some(match estimate["reason"].as_str() {
+            Some("assess_immediate_safety") => "Kael cần làm rõ dấu hiệu nguy hiểm trước khi xem xét giá. Nếu nguy hiểm đang xảy ra, hãy rời vị trí không an toàn và gọi hỗ trợ khẩn cấp từ nơi an toàn.",
+            Some("professional_assessment_required") => "Hạng mục này cần người có chuyên môn kiểm tra điều kiện thực tế trước khi có thể ước tính chi phí.",
+            Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required") =>
+                "Kael chưa tra giá cho yêu cầu này. Cần làm rõ phạm vi, điều kiện và số lượng để tìm mức giá phù hợp.",
+            Some("current_matching_service_draft_required" | "update_service_draft_quantity_first") =>
+                "Kael chưa tra giá. Hãy xác nhận phạm vi và số lượng trong bản nháp hiện tại trước khi tiếp tục.",
+            Some("retrieve_relevant_case_first") => "Kael cần làm rõ vấn đề để xác định đúng hạng mục trước khi tra giá.",
+            _ => "Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn có thể xác nhận phạm vi với thợ trước khi nhận báo giá.",
+        }.to_owned());
     }
     let min = estimate["min_vnd"].as_u64()?;
     let max = estimate["max_vnd"].as_u64()?;

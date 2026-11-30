@@ -744,16 +744,19 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     }
     if (dependencies.canaryOnly && !imageTurn) return failure(403, 'invalid_request');
     const edgeImage = imageTurn && dependencies.edgeVision?.inference !== undefined;
-    const edgeAgent = scopeRequired && !edgeImage && !nativeSelected && !dependencies.canaryOnly
-      && config.supabaseUrl === 'https://enrnsldktcgccgsqewqv.supabase.co' && edgePilot && uuidPattern.test(edgePilot)
-      && config.deepseek?.model === deepseekFlashModel && dependencies.edgeVision?.inference?.domain;
+    const canaryDomain = scopeRequired && !imageTurn && !nativeSelected && !dependencies.canaryOnly
+      && config.supabaseUrl === 'https://enrnsldktcgccgsqewqv.supabase.co' && dependencies.edgeVision?.inference?.domain;
+    const edgeAgent = canaryDomain && edgePilot && uuidPattern.test(edgePilot)
+      && config.deepseek?.model === deepseekFlashModel ? canaryDomain : undefined;
     if (imageTurn && !edgeImage && (!durableUrl || config.developerPilotId || dependencies.edgeVision)) return failure(503, 'provider_unavailable');
     if (durableUrl && !config.developerPilotId && !edgeImage) {
       const proxied = await proxyDurableTurn(durableUrl, request, token, raw, scopeRequired, fetcher, log, nativeReady ? nativeKey : undefined);
       if (proxied) return proxied;
       if (imageTurn) return failure(503, 'provider_unavailable');
     }
-    if (scopeRequired && !edgeImage && !edgeAgent) return failure(503, 'provider_unavailable');
+    if (scopeRequired && !edgeImage && !edgeAgent && (!canaryDomain || turn.action.type !== 'message')) {
+      return failure(503, 'provider_unavailable');
+    }
     const verdict = await verifyUser(config, token, fetcher);
     if (verdict.kind === 'unavailable') {
       log({ event: 'kael_auth_unavailable', deployment, request_id: turn.request_id, reason: verdict.reason });
@@ -767,11 +770,25 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
       return failure(403, 'invalid_request');
     }
 
-    if (turn.action.type === 'message' && config.route.length === 0 && !dependencies.providers) {
+    let safetyReply: string | null = null;
+    let safetyMetrics: { wasm_sync_ms: number; wasm_linear_bytes: number | null } | undefined;
+    if (canaryDomain && turn.action.type === 'message') {
+      try {
+        const domain = await canaryDomain();
+        const startedAt = performance.now();
+        safetyReply = domain.outletHazardReply?.(turn.action.text) ?? null;
+        if (safetyReply) safetyMetrics = { wasm_sync_ms: Math.round((performance.now() - startedAt) * 1000) / 1000,
+          wasm_linear_bytes: domain.agent?.memoryBytes?.() ?? null };
+      } catch {
+        return failure(503, 'provider_unavailable');
+      }
+    }
+    if (scopeRequired && !edgeImage && !edgeAgent && !safetyReply) return failure(503, 'provider_unavailable');
+    if (!safetyReply && turn.action.type === 'message' && config.route.length === 0 && !dependencies.providers) {
       log({ event: 'kael_provider_not_ready', request_id: turn.request_id, ...configurationReport(dependencies.env) });
     }
     const rest = createRest(config, token, fetcher);
-    const holder = edgeAgent ? `edge-${crypto.randomUUID()}` : null;
+    const holder = edgeAgent && !safetyReply ? `edge-${crypto.randomUUID()}` : null;
     const rpc = createServerRpc(config, fetcher, holder ? `${holder}:1` : undefined);
     const store = dependencies.store ? dependencies.store(rest, userId) : createSupabaseStore(rest, rpc, userId);
     const setup = AbortSignal.timeout(10_000);
@@ -835,7 +852,8 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         streamController = controllerRef;
         emit({ type: 'run_started', conversation_id: conversationId, request_id: turn.request_id, replayed: replay !== null });
         if (replay) {
-          if (replay.run_status === 'completed' && replay.assistant_text !== null && !(scopeRequired && edgeImage)) emit({ type: 'run_completed', text: replay.assistant_text });
+          if (replay.run_status === 'completed' && replay.assistant_text !== null && !(scopeRequired && edgeImage)
+            && (!safetyReply || replay.assistant_text === safetyReply)) emit({ type: 'run_completed', text: replay.assistant_text });
           else if (replay.run_status === 'running') emit({ type: 'run_failed', code: 'busy', message: failureMessage('busy'), retryable: true });
           else emit({ type: 'run_failed', code: 'incomplete_output', message: failureMessage('incomplete_output'), retryable: false });
           return;
@@ -852,6 +870,17 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
       let result: RunOutcome;
       let imageProvider: (ModelProvider & { dispose(): void }) | undefined;
       try {
+        result = safetyReply ? {
+          status: 'completed', text: safetyReply, complete: true, provider: null, model: null, requestedModel: null,
+          inputTokens: 0, outputTokens: 0, steps: 0, error: null,
+        } : await runProvider();
+      } catch (error) {
+        result = { status: 'failed', text: '', complete: false, provider: null, model: null, requestedModel: null, inputTokens: 0, outputTokens: 0, steps: 0,
+          error: error instanceof ProviderError && error.kind === 'budget' ? 'budget_exhausted' : 'internal' };
+      } finally { imageProvider?.dispose(); }
+
+      async function runProvider(): Promise<RunOutcome> {
+        if (!config) throw new Error('Kael configuration is unavailable.');
         if (edgeImage && turn.action.type === 'message' && turn.action.media_id && dependencies.edgeVision?.inference) {
           imageProvider = await visionProvider(config as KaelConfig, fetcher, accessToken, userId, runId, turn.action.media_id, turn.action.text,
             dependencies.edgeVision.inference, signal, now, scopeRequired, log);
@@ -888,7 +917,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         })() : undefined;
         const sovereign = core && routing && runConfig.deepseek
           ? { ...core, research, commercial, review: campaignDeepSeek(runConfig.deepseek, rpc, fetcher, routing, 'review') } : undefined;
-        result = turn.action.type === 'message'
+        const outcome = turn.action.type === 'message'
           ? await runAgentTurn({
             actor, config: sovereign ? { ...runConfig, limits: { ...runConfig.limits, maxModelCalls: 8 } } : runConfig, store, rest,
             sovereign,
@@ -908,10 +937,8 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           });
         if (core?.memoryBytes) log({ event: 'kael_edge_wasm_metrics', run_id: runId, wasm_sync_ms: Math.round(wasmSyncMs * 1000) / 1000,
           wasm_linear_bytes: core.memoryBytes() });
-      } catch (error) {
-        result = { status: 'failed', text: '', complete: false, provider: null, model: null, requestedModel: null, inputTokens: 0, outputTokens: 0, steps: 0,
-          error: error instanceof ProviderError && error.kind === 'budget' ? 'budget_exhausted' : 'internal' };
-      } finally { imageProvider?.dispose(); }
+        return outcome;
+      }
       let persisted = false;
       let status: RunOutcome['status'] | 'interrupted' = result.status === 'completed'
         ? 'completed' : signal.aborted ? 'interrupted' : result.status;
@@ -936,8 +963,10 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           log({ event: 'kael_edge_lease_release_failed', run_id: runId });
         }
       }
+      if (safetyMetrics) log({ event: 'kael_edge_wasm_metrics', run_id: runId, ...safetyMetrics });
       log({
-        event: 'kael_run', deployment, latency_ms: Math.round(performance.now() - runStartedAt), run_id: runId, request_id: turn.request_id, action: turn.action.type, status, persisted: Number(persisted), provider: result.provider, model: result.model, requested_model: result.requestedModel,
+        event: 'kael_run', deployment, latency_ms: Math.round(performance.now() - runStartedAt), run_id: runId, request_id: turn.request_id, action: turn.action.type, status, persisted: Number(persisted), runtime: safetyReply || edgeAgent ? 'edge_wasm' : null,
+        safety: safetyReply ? 'active_outlet_hazard' : null, provider: result.provider, model: result.model, requested_model: result.requestedModel,
         steps: result.steps, input_tokens: result.inputTokens, output_tokens: result.outputTokens, error: result.error,
       });
       if (result.status === 'completed') emit({ type: 'run_completed', text: result.text });
@@ -950,7 +979,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     return new Response(body, {
       status: 200,
       headers: { ...corsHeaders, 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-kael-run-id': runId, 'x-kael-deployment': deployment,
-        ...(edgeAgent ? { 'x-kael-runtime': 'edge-wasm' } : {}) },
+        ...(edgeAgent || safetyReply ? { 'x-kael-runtime': 'edge-wasm' } : {}) },
     });
   };
 }
