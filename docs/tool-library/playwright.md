@@ -69,6 +69,8 @@ are rejected. The browser resolves only `localhost` on the Preview port and the
 Canary host, and uses no proxy. HTTP requests are additionally limited to the
 Preview and Canary origins. Request routing does not see redirect hops, so the
 resolver rule is what stops a redirect from reaching another host or loopback port.
+On Windows the guarded Chromium uses software rendering to avoid stalled frame
+callbacks in the local graphics environment.
 `open` also fails while a personal `~/.playwright/cli.config.json` exists; report
 that conflict instead of editing the file.
 

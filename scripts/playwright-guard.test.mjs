@@ -60,9 +60,10 @@ test('network allowlist covers HTTP and WebSocket and the resolver rule names on
   for (const url of [`${production}/rest/v1/`, production.replace('https', 'wss'), 'https://example.com/', `http://localhost:8085/`, `${canary.origin}.example.com/`, 'not a url', 'file:///x']) {
     assert.equal(isAllowedRequest(url, origins), false, url);
   }
-  const [rules, proxy] = browserLaunchArgs(port);
+  const [rules, proxy, ...platformArgs] = browserLaunchArgs(port);
   assert.equal(rules, `--host-resolver-rules=MAP localhost:${port} localhost:${port}, MAP * ~NOTFOUND, EXCLUDE ${new URL(canary.origin).hostname}`);
   assert.equal(proxy, '--no-proxy-server');
+  assert.deepEqual(platformArgs, process.platform === 'win32' ? ['--disable-gpu'] : []);
   for (const reserved of [8085, 0, 65536, undefined, '8095']) assert.throws(() => browserLaunchArgs(reserved), /8085/, String(reserved));
 });
 

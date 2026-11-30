@@ -56,7 +56,7 @@ export function isAllowedRequest(value, origins) {
 export function browserLaunchArgs(port, hosts = [new URL(canary.origin).hostname]) {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || port === 8085) throw new Error('The resolver rule needs one loopback port other than the reserved 8085.');
   const rules = [`MAP localhost:${port} localhost:${port}`, 'MAP * ~NOTFOUND', ...hosts.map(host => `EXCLUDE ${host}`)];
-  return [`--host-resolver-rules=${rules.join(', ')}`, '--no-proxy-server'];
+  return [`--host-resolver-rules=${rules.join(', ')}`, '--no-proxy-server', ...(process.platform === 'win32' ? ['--disable-gpu'] : [])];
 }
 
 export async function guardContext(context, origins, record = () => {}) {
