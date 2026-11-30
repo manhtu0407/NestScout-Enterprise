@@ -16,8 +16,8 @@ export function AccessStack() {
       </Stack.Protected>
       <Stack.Protected guard={canEnterArea(access, 'auth')}>
         <Stack.Screen name="(auth)/phone" />
-        <Stack.Screen name="(auth)/verify" />
-        <Stack.Screen name="(auth)/email" />
+        <Stack.Screen name="(auth)/verify" options={{ animation: 'fade' }} />
+        <Stack.Screen name="(auth)/email" options={{ animation: 'fade' }} />
       </Stack.Protected>
       <Stack.Protected guard={canEnterArea(access, 'client')}>
         <Stack.Screen name="(client)/client-home" />

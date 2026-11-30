@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
-import { Animated, Easing, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, TextInput, View, type ColorValue, type TextInputProps } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -16,15 +16,18 @@ type Props = Omit<TextInputProps, 'style'> & {
   value: string;
   hint?: string;
   error?: string;
+  invalid?: boolean;
+  accent?: ColorValue;
   leading?: ReactNode;
   trailing?: ReactNode;
   ref?: Ref<ComponentRef<typeof TextInput>>;
 };
 
-export function FloatingField({ label, value, hint, error, leading, trailing, placeholder, multiline, editable = true, onFocus, onBlur, ref, ...props }: Props) {
+export function FloatingField({ label, value, hint, error, invalid = false, accent, leading, trailing, placeholder, multiline, editable = true, onFocus, onBlur, ref, ...props }: Props) {
   const { reduceMotion } = useGlassAccessibility();
   const [focused, setFocused] = useState(false);
   const floated = focused || value !== '' || Boolean(leading);
+  const wrong = invalid || Boolean(error);
   const [progress] = useState(() => new Animated.Value(floated ? 1 : 0));
 
   useEffect(() => {
@@ -38,7 +41,7 @@ export function FloatingField({ label, value, hint, error, leading, trailing, pl
 
   return (
     <View style={styles.field}>
-      <View style={[styles.box, multiline && styles.boxMultiline, focused && styles.boxActive, Boolean(error) && styles.boxError, !editable && styles.boxLocked]}>
+      <View style={[styles.box, multiline && styles.boxMultiline, focused && styles.boxActive, focused && accent !== undefined && { borderColor: accent }, wrong && styles.boxError, !editable && styles.boxLocked]}>
         {leading}
         <TextInput
           {...props}
@@ -49,7 +52,7 @@ export function FloatingField({ label, value, hint, error, leading, trailing, pl
           editable={editable}
           multiline={multiline}
           value={value}
-          placeholder={focused ? placeholder : undefined}
+          placeholder={floated ? placeholder : undefined}
           placeholderTextColor={colors.placeholder}
           onFocus={event => { setFocused(true); onFocus?.(event); }}
           onBlur={event => { setFocused(false); onBlur?.(event); }}
@@ -57,7 +60,7 @@ export function FloatingField({ label, value, hint, error, leading, trailing, pl
         />
         {trailing}
         <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.labelSlot, { transform: [{ translateY: lift }, { scale: shrink }] }]}>
-          <Text numberOfLines={1} style={[styles.label, focused && styles.labelActive, Boolean(error) && styles.labelError]}>{label}</Text>
+          <Text numberOfLines={1} style={[styles.label, focused && styles.labelActive, focused && accent !== undefined && { color: accent }, wrong && styles.labelError]}>{label}</Text>
         </Animated.View>
       </View>
       {error
