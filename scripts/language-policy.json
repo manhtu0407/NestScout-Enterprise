@@ -168,7 +168,38 @@
       "supabase/functions/kael/index.ts"
     ]
   },
-  "exceptions": [],
+  "exceptions": [
+    {
+      "path": "scripts/check-lessons.mjs",
+      "language": "javascript",
+      "justification": "Development-only validator for the repository engineering lessons document and its evidence structure.",
+      "approval": "Founder approved these five exact development tooling paths on 2026-11-30."
+    },
+    {
+      "path": "scripts/playwright-canary-smoke.mjs",
+      "language": "javascript",
+      "justification": "Development-only Canary browser smoke runner using the pinned project-local Playwright tooling.",
+      "approval": "Founder approved these five exact development tooling paths on 2026-11-30."
+    },
+    {
+      "path": "scripts/playwright-guard.mjs",
+      "language": "javascript",
+      "justification": "Development-only browser guard for Canary identity, approved origins and isolated Playwright sessions.",
+      "approval": "Founder approved these five exact development tooling paths on 2026-11-30."
+    },
+    {
+      "path": "scripts/playwright-session.mjs",
+      "language": "javascript",
+      "justification": "Development-only guarded Playwright session lifecycle and recoverable browser cleanup wrapper.",
+      "approval": "Founder approved these five exact development tooling paths on 2026-11-30."
+    },
+    {
+      "path": "scripts/playwright-tool.mjs",
+      "language": "javascript",
+      "justification": "Development-only pinned Playwright version, installation and synthetic loopback smoke tooling.",
+      "approval": "Founder approved these five exact development tooling paths on 2026-11-30."
+    }
+  ],
   "legacyJavaScript": [
     "apps/mobile/eslint.config.mjs",
     "scripts/advisory-workflows.mjs",
