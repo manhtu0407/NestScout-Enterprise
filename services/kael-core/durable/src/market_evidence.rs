@@ -160,7 +160,7 @@ fn amounts(line: &str, unit: Unit, currency_column: bool) -> Option<(u64, u64)> 
 
 const MATERIAL_EXCLUSIONS: &[&str] = &[
     "khong gom vat tu", "khong bao gom vat tu", "khong kem vat tu",
-    "chua gom vat tu", "chua bao gom vat tu", "vat tu tinh rieng",
+    "chua gom vat tu", "chua bao gom vat tu", "chua bao gom tien vat tu", "vat tu tinh rieng",
     "khong gom linh kien", "khong bao gom linh kien", "chua bao gom linh kien", "linh kien tinh rieng",
 ];
 
@@ -174,6 +174,23 @@ fn incompatible_price(text: &str) -> bool {
     let text = MATERIAL_EXCLUSIONS.iter().fold(text.to_owned(), |value, phrase| value.replace(phrase, ""));
     ["khuyen mai", "giam gia", "uu dai", "gia tu", " tu ", "tron goi", "vat tu", "linh kien", "mien phi"]
         .iter().any(|marker| text.contains(marker))
+}
+
+fn table_cells(line: &str) -> impl Iterator<Item = &str> {
+    line.trim().trim_matches('|').split('|').map(str::trim)
+}
+
+fn attached_labor_note<'a>(following: &[&'a str], columns: usize) -> Option<&'a str> {
+    let note = following.iter().skip_while(|line| {
+        let normalized = normalize(line);
+        table_cells(line).count() == columns
+            && !["don gia", "hang muc", "don vi tinh"].iter().any(|heading| normalized.contains(heading))
+    }).find(|line| !line.trim().is_empty())?;
+    let statement = note.trim().trim_start_matches('>').trim().split('.').next()?.trim();
+    let normalized = normalize(statement);
+    let qualifier = normalized.strip_prefix("luu y: ").unwrap_or(&normalized);
+    ((qualifier.starts_with("bang gia tren ") || qualifier.starts_with("gia tren "))
+        && labor_only(qualifier) && !incompatible_price(qualifier)).then_some(statement)
 }
 
 fn compare_source(scope: &Scope, row: &Value, now: i64) -> Result<(String, Value), &'static str> {
@@ -197,9 +214,10 @@ fn compare_source(scope: &Scope, row: &Value, now: i64) -> Result<(String, Value
     }
     let mut candidates = Vec::new();
     let mut header: Option<(usize, Option<usize>, usize, &str)> = None;
-    for original in snippet.lines() {
+    let lines: Vec<_> = snippet.lines().collect();
+    for (index, &original) in lines.iter().enumerate() {
         let line = normalize(original);
-        let cells: Vec<_> = line.trim().trim_matches('|').split('|').map(str::trim).collect();
+        let cells: Vec<_> = table_cells(&line).collect();
         let matched = scope.matches(&line);
         if cells.len() >= 2 {
             let unit_column = cells.iter().position(|column| matches!(*column, "dvt" | "don vi" | "don vi tinh"));
@@ -214,12 +232,19 @@ fn compare_source(scope: &Scope, row: &Value, now: i64) -> Result<(String, Value
             }
             if let Some((price_column, unit_column, columns, heading)) = header
                 && columns == cells.len() && matched && !incompatible_price(&line)
-                && (labor_only(&line) || labor_only(&normalize(heading)))
                 && !incompatible_price(&normalize(heading))
                 && unit_column.is_none_or(|index| cells.get(index).is_some_and(|cell| scope.unit.matches(cell)))
                 && let Some((low, high)) = cells.get(price_column).and_then(|cell| amounts(cell, scope.unit, true)) {
-                candidates.push((low, high, format!("{heading}\n{original}")));
-                continue;
+                let excerpt = if labor_only(&line) || labor_only(&normalize(heading)) {
+                    Some(format!("{heading}\n{original}"))
+                } else {
+                    attached_labor_note(&lines[index + 1..], columns)
+                        .map(|note| format!("{heading}\n{original}\n{note}"))
+                };
+                if let Some(excerpt) = excerpt {
+                    candidates.push((low, high, excerpt));
+                    continue;
+                }
             }
         } else {
             header = None;
@@ -609,6 +634,19 @@ mod tests {
         assert!(request_matches_quantity(scope, "Tra giá công cho 2 mét tới", 2));
         assert!(!request_matches_quantity(scope, "Tra giá công cho 2 cái", 2));
         assert!(scope_for("air_conditioning.filter-clean").is_none());
+    }
+
+    #[test]
+    fn a_labor_footer_applies_only_to_the_attached_price_table() {
+        let scope = scope_for("plumbing.tap-replace").unwrap();
+        let now = parse_iso_ms("2026-11-28T03:00:00Z").unwrap();
+        let mut row = json!({"url":"https://labor.example.vn/prices","title":"Bảng giá TP.HCM","date":"2026-11-20",
+            "snippet":"Hạng mục | Đơn vị tính | Đơn giá tham khảo (VNĐ)\nThay vòi chậu rửa | Cái | 100.000–200.000\nLắp bóng đèn | Bộ | 90.000\nLưu ý: Bảng giá trên chưa bao gồm tiền vật tư (nếu có). Hãy hỏi đơn vị cung cấp."});
+        let (_, source) = compare_source(scope, &row, now).unwrap();
+        assert_eq!(source["min_vnd"], 100_000);
+        assert!(source["excerpt"].as_str().unwrap().contains("Bảng giá trên chưa bao gồm tiền vật tư"));
+        row["snippet"] = json!("Hạng mục | Đơn vị tính | Đơn giá tham khảo (VNĐ)\nThay vòi chậu rửa | Cái | 100.000–200.000\nHạng mục | Đơn vị tính | Đơn giá (VNĐ)\nLắp bóng đèn | Bộ | 90.000\nLưu ý: Bảng giá trên chưa bao gồm tiền vật tư.");
+        assert!(compare_source(scope, &row, now).is_err());
     }
 
     #[test]
