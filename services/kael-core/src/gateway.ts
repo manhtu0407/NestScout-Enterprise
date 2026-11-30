@@ -15,7 +15,7 @@ import type { KaelStore, Rest, RunStart } from './store.ts';
 import type { Capability, KaelMode } from './tools.ts';
 
 type VisionRequestBuilder = (image: Uint8Array, body: string, imageMessage: number, now: number, checkedAt: number) => Promise<{ body: string; reservation: bigint } | null>;
-type VisionDomain = { instruction: string; audit: string; redirect: string; allowsReply(verdict: string): boolean };
+type VisionDomain = { instruction: string; audit: string; redirect: string; allowsReply(verdict: string): boolean; outletHazardReply?(text: string): string | null };
 type MediaStage = (phase: string, details?: Record<string, string | number | null>) => void;
 
 type EdgeVision = { userId?: string; normalize: (bytes: Uint8Array, mime: string, stage?: MediaStage) => Promise<{ bytes: Uint8Array<ArrayBuffer>; width: number; height: number } | null>;
@@ -217,21 +217,26 @@ export function createEdgeVisionDomain(load: () => Promise<Uint8Array<ArrayBuffe
       kael_domain_text_size(kind: number): number;
       kael_request_input(size: number): number;
       kael_domain_allows_reply(): number;
+      kael_domain_active_outlet_hazard(): number;
       kael_image_clear(): void;
     };
     const decoder = new TextDecoder('utf-8', { fatal: true });
     const read = (kind: number) => decoder.decode(new Uint8Array(wasm.memory.buffer, wasm.kael_domain_text(kind), wasm.kael_domain_text_size(kind)));
+    const check = (text: string, limit: number, evaluate: () => number): boolean => {
+      const data = new TextEncoder().encode(text);
+      if (!data.length || data.length > limit) return false;
+      const input = wasm.kael_request_input(data.length);
+      if (!input) return false;
+      try {
+        new Uint8Array(wasm.memory.buffer, input, data.length).set(data);
+        return evaluate() === 1;
+      } finally { wasm.kael_image_clear(); }
+    };
     return {
       instruction: read(1), audit: read(2), redirect: read(3),
-      allowsReply(verdict) {
-        const data = new TextEncoder().encode(verdict);
-        if (!data.length || data.length > 32) return false;
-        const input = wasm.kael_request_input(data.length);
-        if (!input) return false;
-        try {
-          new Uint8Array(wasm.memory.buffer, input, data.length).set(data);
-          return wasm.kael_domain_allows_reply() === 1;
-        } finally { wasm.kael_image_clear(); }
+      allowsReply: verdict => check(verdict, 32, wasm.kael_domain_allows_reply),
+      outletHazardReply(text) {
+        return check(text, 16_384, wasm.kael_domain_active_outlet_hazard) ? read(4) : null;
       },
     };
   };
@@ -317,6 +322,12 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
       const limited = { ...request, maxOutputTokens: Math.min(request.maxOutputTokens, 2048) };
       if (!domain || !judge) return provider.complete(limited, onText);
       const turn = await provider.complete({ ...limited, system: domain.instruction, tools: [], transcript: [{ role: 'user', text }] }, () => undefined);
+      const outletHazard = domain.outletHazardReply?.(text);
+      if (outletHazard) {
+        log({ event: 'kael_vision_safety_reply', run_id: runId, category: 'active_outlet_hazard' });
+        onText(outletHazard);
+        return { ...turn, text: outletHazard, toolCalls: [], stopReason: 'end_turn', providerState: null };
+      }
       let accepted = domain.redirect;
       if (turn.stopReason === 'end_turn' && !turn.toolCalls.length && turn.text.trim()) {
         try {

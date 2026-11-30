@@ -134,6 +134,7 @@ fn domain_policy(kind: u32) -> &'static str {
         1 => domain_contract::VISION_POLICY,
         2 => domain_contract::OUTPUT_POLICY,
         3 => domain_contract::REDIRECT,
+        4 => domain_contract::OUTLET_HAZARD_REPLY,
         _ => "",
     }
 }
@@ -151,6 +152,15 @@ pub extern "C" fn kael_domain_text_size(kind: u32) -> usize { domain_policy(kind
 pub extern "C" fn kael_domain_allows_reply() -> u32 {
     BUFFERS.with_borrow(|buffers| {
         u32::from(buffers.request.len() <= 32 && std::str::from_utf8(&buffers.request).is_ok_and(domain_contract::allows_reply))
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_domain_active_outlet_hazard() -> u32 {
+    BUFFERS.with_borrow(|buffers| {
+        u32::from(buffers.request.len() <= 16_384
+            && std::str::from_utf8(&buffers.request).is_ok_and(domain_contract::active_outlet_hazard))
     })
 }
 
