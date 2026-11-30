@@ -16,12 +16,13 @@ unverified. See [architecture decisions](architecture.md),
 
 ## Design fidelity contract
 
-The iOS icon `apps/mobile/assets/horizon/app-icon.png` is a reconstructed render
-of the third, white-background mascot variant in the owner-supplied
-`NestScout Kael Mascot Style Guide.png` (source SHA-256
-`b15f95e9b647f80a9809bb238e692f2263b23271d931e5d4a2671d97b34bc0cf`).
-The opaque 1024-pixel PNG has SHA-256
-`23f1f799222a6c5746227a9c580e388bd1883265ea60d0487d6b97ed40c39277`.
+The iOS app icon `apps/mobile/assets/horizon/app-icon.png` uses Option 02
+(Pearl Halo) from the user-supplied `NestScout_AppIcon_Option02` asset set.
+The `ios.icon` setting in `apps/mobile/app.json` selects this opaque
+1024 × 1024 PNG (SHA-256
+`266183ecb97d8fa8e971e3c555693e89b55d91a2630742bf96310f52d0e79c26`).
+The EAS `testflight` and `app-store` profiles share this app config; a new iOS
+build is required before the updated icon appears in TestFlight or the App Store.
 
 The sidebar lockup is the NestScout wordmark alone, set as text in the app's system
 typeface and the screen-title size and weight, so it matches the rest of the app. It
