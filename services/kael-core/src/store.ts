@@ -30,17 +30,18 @@ export const kaelServerOperations = [
   'kael_start_run', 'kael_finish_run', 'kael_save_task', 'kael_record_tool',
   'kael_request_approval', 'kael_consume_approval', 'kael_complete_approval', 'kael_reject_approval', 'kael_conclude_effect',
   'kael_media_reserve', 'kael_media_uploaded', 'kael_edge_start_media_run', 'kael_media_for_run', 'kael_vision_authorize',
-  'kael_edge_start_leased_run', 'kael_native_model_attempt', 'kael_pilot_search', 'kael_issue_evidence_quote',
-  'kael_read_quote_counter', 'kael_durable_release',
 ] as const;
 
-export type KaelServerOperation = typeof kaelServerOperations[number] | 'kael_runtime_ready' | 'kael_claim_provider_probe';
+const kaelLeasedOperations = ['kael_edge_start_leased_run', 'kael_native_model_attempt', 'kael_pilot_search', 'kael_durable_release'] as const;
+export type KaelServerOperation = typeof kaelServerOperations[number] | typeof kaelLeasedOperations[number] | 'kael_runtime_ready' | 'kael_claim_provider_probe';
 
 export type ServerRpc = (operation: KaelServerOperation, body: Record<string, unknown>, signal?: AbortSignal) => Promise<Response>;
 
 export function createServerRpc(config: KaelConfig, fetcher: Fetcher = fetch, lease?: string): ServerRpc {
   return (operation, body, signal) => {
-    if (operation !== 'kael_runtime_ready' && operation !== 'kael_claim_provider_probe' && !(kaelServerOperations as readonly string[]).includes(operation)) throw new StoreError(String(operation), 403);
+    if (operation !== 'kael_runtime_ready' && operation !== 'kael_claim_provider_probe'
+      && !(kaelServerOperations as readonly string[]).includes(operation)
+      && !(lease && (kaelLeasedOperations as readonly string[]).includes(operation))) throw new StoreError(String(operation), 403);
     return fetcher(`${config.supabaseUrl}/rest/v1/rpc/${operation}`, {
       method: 'POST', redirect: 'error',
       headers: {
