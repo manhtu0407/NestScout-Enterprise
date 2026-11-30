@@ -106,6 +106,11 @@ assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: {
 assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: null, evidence: { kind: 'insufficient', min_vnd: 1 } }), []);
 assert.match(domain.agent.admission, /nonbinding price proposal for a household service or the authorized draft is service, never mixed/);
 assert.match(domain.agent.audit, /verified_amounts/);
+const offerLine = domain.agent.evaluate({ operation: 'offer_summary', evidence: { kind: 'market_estimate', units: 2, unit: 'may' },
+  offer: { kind: 'kael_price_proposal', binding: false, amount_minor: 300000, comparable_urls: ['https://a.example.vn/gia', 'https://b.vn/gia'] } });
+assert.match(offerLine, /300\.000 VND cho 2 máy.*2 nguồn độc lập/);
+assert.equal(domain.agent.evaluate({ operation: 'offer_summary', evidence: { kind: 'market_estimate', units: 2, unit: 'may' },
+  offer: { kind: 'kael_price_proposal', binding: true, amount_minor: 300000, comparable_urls: ['https://a.example.vn/gia', 'https://b.vn/gia'] } }), null);
 const tapResearch = latest => domain.agent.evaluate({
   operation: 'market_intent',
   latest,

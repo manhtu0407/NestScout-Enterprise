@@ -130,8 +130,8 @@ pub fn customer_summary(ctx: &RunContext) -> Option<String> {
     let estimate = &results.values().find(|entry| entry.content["research_attempt"] == true)?.content;
     let mut summary = crate::market_evidence::render_market_estimate(estimate)?;
     if let Some(offer) = results.values().find(|entry| entry.content["kind"] == "kael_price_proposal")
-        && let Some(amount) = offer.content["amount_minor"].as_u64() {
-        summary.push_str(&format!("\n\n**Mức Kael đề xuất:** {amount} VND cho phạm vi trên. Đây là đề xuất chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời."));
+        && let Some(line) = crate::market_evidence::render_offer(estimate, &offer.content) {
+        summary.push_str(&format!("\n\n{line}"));
     }
     Some(summary)
 }

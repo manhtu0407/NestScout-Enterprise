@@ -902,6 +902,19 @@ fn vnd(amount: u64) -> String {
     grouped
 }
 
+pub(crate) fn render_offer(market: &Value, offer: &Value) -> Option<String> {
+    if offer["kind"] != "kael_price_proposal" || offer["binding"] != false || market["kind"] != "market_estimate" {
+        return None;
+    }
+    let amount = offer["amount_minor"].as_u64()?;
+    let units = market["units"].as_u64()?;
+    let unit = match market["unit"].as_str() { Some("may") => "máy", Some("voi") => "vòi", Some("met") => "mét tới", _ => "hạng mục" };
+    let mut hosts: Vec<String> = offer["comparable_urls"].as_array()?.iter().filter_map(|url| source_host(url.as_str()?)).collect();
+    hosts.dedup();
+    (hosts.len() >= 2).then(|| format!("**Mức Kael đề xuất:** {} VND cho {units} {unit}. Mức này nằm trong giá công bố của cả {} nguồn độc lập ({}) cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.",
+        vnd(amount), hosts.len(), hosts.join(", ")))
+}
+
 pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     if estimate["kind"] != "market_estimate" {
         return Some(match estimate["reason"].as_str() {
@@ -1156,6 +1169,20 @@ Vệ sinh máy lạnh treo tường | 160.000đ/bộ");
             &json!({"search_id":"provider-fixture","results":[source("https://single.vn/gia", "| Dịch vụ vệ sinh máy lạnh | Công suất/Loại máy | Đơn giá (VNĐ) |\n| Vệ sinh máy lạnh treo tường | Dưới 1.5 HP | 150.000 |"),
                 source("https://higher.vn/gia", "| Gói dịch vụ | Loại máy lạnh | Đơn giá (VNĐ) |\n| Vệ Sinh Máy Lạnh Treo tường | 1HP - 2.5HP | 250,000 |")]}), now, Some("1 HP"));
         assert_eq!(disjoint["supported_totals"], json!([]));
+    }
+
+    #[test]
+    fn a_validated_offer_renders_from_trusted_fields_only() {
+        let market = json!({"kind":"market_estimate","units":2,"unit":"may"});
+        let offer = json!({"kind":"kael_price_proposal","binding":false,"amount_minor":300000,
+            "rationale":"untrusted model text is not rendered here",
+            "comparable_urls":["https://dienlanhquanly.com.vn/dich-vu/bang-gia","https://suadienlanhsaigonlimosa.com/bang-gia/"]});
+        let text = render_offer(&market, &offer).unwrap();
+        assert!(text.contains("300.000 VND cho 2 máy") && text.contains("2 nguồn độc lập") && text.contains("chưa ràng buộc"), "{text}");
+        assert!(text.contains("dienlanhquanly.com.vn") && !text.contains("untrusted"));
+        assert!(render_offer(&market, &json!({"kind":"kael_price_proposal","binding":true,"amount_minor":300000,"comparable_urls":["https://a.vn/x","https://b.vn/y"]})).is_none());
+        assert!(render_offer(&market, &json!({"kind":"kael_price_proposal","binding":false,"amount_minor":300000,"comparable_urls":["https://a.vn/x","https://a.vn/y"]})).is_none());
+        assert!(render_offer(&json!({"kind":"insufficient"}), &offer).is_none());
     }
 
     #[test]

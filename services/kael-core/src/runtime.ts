@@ -401,9 +401,8 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         const summary = marketState ? sovereign.evaluate<string>({ operation: 'market_summary', evidence: marketState }) : null;
         if (!allowed) outcome.text = summary ?? (scope === 'service' && sovereign.withheld ? sovereign.withheld : sovereign.clarify);
         else if (summary) outcome.text += `\n\n${summary}`;
-        if (priceOffer && typeof priceOffer.amount_minor === 'number') {
-          outcome.text += `\n\n**Mức Kael đề xuất:** ${new Intl.NumberFormat('vi-VN').format(priceOffer.amount_minor)} VND cho phạm vi đã nêu. Đây là đề xuất chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.`;
-        }
+        const offerLine = priceOffer && estimate ? sovereign.evaluate<string>({ operation: 'offer_summary', evidence: estimate, offer: priceOffer }) : null;
+        if (offerLine) outcome.text += `\n\n${offerLine}`;
       }
       return done();
     };
@@ -520,10 +519,12 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       }
       transcript.push({ role: 'tool', results });
     }
-    if (sovereign && estimate && !priceOffer && !signal.aborted) {
+    if (sovereign && estimate && !signal.aborted) {
       const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: estimate });
+      const offerLine = priceOffer ? sovereign.evaluate<string>({ operation: 'offer_summary', evidence: estimate, offer: priceOffer }) : null;
       if (summary) {
-        outcome.text = summary;
+        input.log?.({ event: 'kael_step_limit_summary', run_id: input.runId, offer: Number(Boolean(offerLine)) });
+        outcome.text = offerLine ? `${summary}\n\n${offerLine}` : summary;
         return done();
       }
     }
