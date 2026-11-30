@@ -94,6 +94,26 @@ assert.equal(marketCase('Sửa 2 vòi đang rỉ thì tiền công bao nhiêu?')
 assert.equal(marketCase('Tra giá thay vòi bếp, tôi chưa biết số lượng.'), null);
 assert.equal(marketCase('Tôi không tra giá thay vòi bếp cho 1 cái.'), null);
 assert.equal(marketCase('Thay vòi hoặc sửa vòi đang chảy, tra giá cho 1 cái.'), null);
+const tapResearch = latest => domain.agent.evaluate({
+  operation: 'market_intent',
+  latest,
+  args: { case_id: 'plumbing.tap-replace', units: 1, scope_confirmed: true },
+  items: [{ source_id: 'plumbing.tap-replace', source_kind: 'synthetic_case', citation_ref: 'kael:plumbing.tap-replace@1' }],
+  conversation: 'test-conversation',
+});
+const tapPlan = tapResearch('Thay 1 vòi bếp thì giá công bao nhiêu?');
+const tapRefinement = tapResearch('Tìm thêm nguồn khác về giá công thay 1 vòi bếp. Nhà ở 424 đường thử nghiệm.');
+assert.equal(tapPlan?.kind, 'research_plan');
+assert.equal(tapRefinement?.kind, 'research_plan');
+assert.notEqual(tapRefinement.query, tapPlan.query);
+assert.ok(tapRefinement.query.includes('vòi bếp'));
+assert.ok(!tapRefinement.query.includes('424'));
+const readOnlyRetry = latest => domain.agent.evaluate({ operation: 'market_retry', latest, tasks: [], conversation: 'test-conversation' });
+const retry = readOnlyRetry('Tìm thêm nguồn khác về giá công thay 1 vòi bếp.');
+assert.deepEqual(retry?.args, { case_id: 'plumbing.tap-replace', units: 1, scope_confirmed: true });
+assert.equal(retry?.read_only, true);
+assert.equal(readOnlyRetry('Thay 1 vòi bếp thì giá công bao nhiêu?'), null);
+assert.equal(readOnlyRetry('Không cần tìm thêm nguồn giá công thay 1 vòi bếp.'), null);
 assert.equal(routes.get('potentially_standardized_scope'), 4);
 for (const expected of ['assess_immediate_safety', 'scope_details_required', 'professional_assessment_required']) {
   assert.ok(routes.get(expected) > 0);

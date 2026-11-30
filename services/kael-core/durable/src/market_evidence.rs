@@ -134,6 +134,10 @@ impl Scope {
     }
 
     fn query(&self, variant: Option<&str>, refined: bool) -> String {
+        if self.case == "plumbing.tap-replace" && refined {
+            let fixture = variant.unwrap_or("vòi nước lavabo bồn rửa chén");
+            return format!("TP.HCM bảng đơn giá thợ điện nước, thay vòi nước lavabo bồn rửa chén, {fixture}, giá công theo cái chưa bao gồm vật tư");
+        }
         let terms = if refined { "bảng đơn giá nhân công, điều kiện báo giá" } else { "bảng giá tiền công" };
         format!("TP.HCM {terms} {}{} theo từng {} VND, không gồm vật tư, không gói dịch vụ",
             self.focus, variant.map_or(String::new(), |name| format!(", {name}")), self.unit.label())
@@ -469,6 +473,23 @@ pub(crate) struct ResearchIntent<'a> {
 
 impl ResearchIntent<'_> {
     pub fn query(&self, refined: bool) -> String { self.scope.query(self.variant, refined) }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn faucet_refinement(latest: &str) -> Option<u64> {
+    let (case, _) = research_case(latest)?;
+    if case != "plumbing.tap-replace" {
+        return None;
+    }
+    let normalized = normalize(latest);
+    let retry = ["tim them", "tra them", "tra lai"].iter().any(|phrase| normalized.contains(phrase));
+    let denied = ["khong tim", "dung tim", "khong tra", "dung tra", "khong can tra", "khong can tim"]
+        .iter().any(|phrase| normalized.contains(phrase));
+    if !retry || denied {
+        return None;
+    }
+    let scope = scope_for(case)?;
+    explicit_quantity(scope, &normalized).into_iter().find(|units| request_matches_quantity(scope, latest, *units))
 }
 
 pub(crate) fn research_intent<'a, 'b>(

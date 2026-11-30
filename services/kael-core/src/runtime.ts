@@ -328,7 +328,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
 
     const unsearched = 'Kael chưa thực hiện lượt tìm giá mới cho yêu cầu này. Phạm vi đã lưu vẫn được giữ. Chưa có căn cứ để đề xuất một mức giá.';
     if (scope === 'service' && sovereign?.research) {
-      const retry = sovereign.evaluate<{ args: Record<string, unknown>; case_id: string; query: string; already_refined: boolean }>({
+      const retry = sovereign.evaluate<{ args: Record<string, unknown>; case_id: string; query: string; already_refined: boolean; read_only?: boolean }>({
         operation: 'market_retry', latest: message, conversation: input.conversationId, tasks: context.tasks,
       });
       if (retry) {
@@ -340,12 +340,16 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         const result = await runMarket(retry.args);
         const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: result.content });
         input.log?.({ event: 'kael_market_refinement', run_id: input.runId, provider_attempt: Number(researchAttempted), outcome: result.outcome });
-        if (result.content.kind !== 'market_estimate' || !result.taskId || !summary || !sovereign.commercial) {
+        if (retry.read_only && summary && estimate) {
+          offered = [];
+          transcript.push({ role: 'assistant', text: JSON.stringify(result.content), toolCalls: [], providerState: null });
+        } else if (result.content.kind !== 'market_estimate' || !result.taskId || !summary || !sovereign.commercial) {
           say((result.outcome === 'succeeded' && estimate && summary)
             || (researchAttempted ? 'Kael chưa thể xác nhận kết quả của lượt tra giá. Bản nháp vẫn được giữ.' : unsearched));
           return done();
+        } else {
+          transcript.push({ role: 'assistant', text: summary, toolCalls: [], providerState: null });
         }
-        transcript.push({ role: 'assistant', text: summary, toolCalls: [], providerState: null });
       }
     }
 
@@ -356,12 +360,10 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
           latest: message, scope, research_state: researchState, reply: outcome.text,
         }));
         input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), runtime: 'edge_wasm' });
-        if (!allowed) outcome.text = sovereign.clarify;
         const marketState = estimate ?? (researchAttempted ? null : marketRefusal);
-        if (marketState) {
-          const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: marketState });
-          if (summary) outcome.text += `\n\n${summary}`;
-        }
+        const summary = marketState ? sovereign.evaluate<string>({ operation: 'market_summary', evidence: marketState }) : null;
+        if (!allowed) outcome.text = summary ?? sovereign.clarify;
+        else if (summary) outcome.text += `\n\n${summary}`;
         if (priceOffer && typeof priceOffer.amount_minor === 'number') {
           outcome.text += `\n\n**Mức Kael đề xuất:** ${priceOffer.amount_minor} VND cho phạm vi đã nêu. Đây là đề xuất chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.`;
         }

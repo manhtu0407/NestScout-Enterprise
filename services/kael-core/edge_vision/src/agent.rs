@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, parse_retrieval, tool_result};
-use crate::market_evidence::{counter_arguments, draft_matches, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_estimate, research_artifact, research_case, research_intent, scope_for};
+use crate::market_evidence::{counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_estimate, research_artifact, research_case, research_intent, scope_for};
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::util::fingerprint;
 
@@ -42,6 +42,12 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let conversation = input["conversation"].as_str()?;
             let latest = input["latest"].as_str()?;
             let drafts = active_drafts(input, conversation);
+            if drafts.is_empty() {
+                let units = faucet_refinement(latest)?;
+                let (case, query) = research_case(latest)?;
+                return Some(json!({"args":{"case_id":case,"units":units,"scope_confirmed":true},
+                    "case_id":case,"query":query,"already_refined":false,"read_only":true}));
+            }
             let [task] = drafts.as_slice() else { return None; };
             let ready = &task["artifact"]["diagnostic_readiness"];
             let case = ready["case_id"].as_str()?;
@@ -65,12 +71,14 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             };
             let task = &input["task"];
             let ready = &task["artifact"]["diagnostic_readiness"];
-            let refined = ready["scope_ready"] == true && ready["case_id"] == intent.case
+            let draft_refinement = ready["scope_ready"] == true && ready["case_id"] == intent.case
                 && ready["draft_fingerprint"] == fingerprint(&task["artifact"]["draft"])
                 && ready["market_evidence_persisted"] == true && ready["comparable_market_evidence"] != true;
-            if input["operation"] == "market_intent" && refined && ready["refined_research"] == true {
+            if input["operation"] == "market_intent" && draft_refinement && ready["refined_research"] == true {
                 return Some(json!({"kind":"insufficient","reason":"bounded_research_completed","binding":false}));
             }
+            let refined = draft_refinement || (task.is_null()
+                && faucet_refinement(input["latest"].as_str()?) == Some(intent.units));
             let query = intent.query(refined);
             if input["operation"] == "market_intent" {
                 return Some(json!({"kind":"research_plan","query":query,"knowledge_ref":intent.knowledge_ref,
