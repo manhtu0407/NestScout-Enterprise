@@ -16,6 +16,7 @@ import { configuredProviders, createKaelHandler, parseTurnRequest, probeProvider
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing, parseZonedInstant, planScopeChangeDecision } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, createDb, harness, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
+import { splitWebSources, withoutWebSourceMarkers } from '../apps/mobile/src/features/horizon/web-sources.ts';
 import { developerPilotProviders, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
 import { parsePilotAuthorization, parsePilotRenewal } from './kael-developer-pilot.mjs';
 
@@ -2153,6 +2154,15 @@ test('Ask and Auto change how Kael paces the process but never who confirms the 
   assert.match(promptFor(customer), /For everyday home-service and account requests, use plain, natural language in the chosen reply language/);
   assert.match(promptFor(customer), /Avoid naming AI companies or using developer terms unless the user asks about the technology/);
   assert.match(promptFor(customer), /Keep required explanations about data sharing and user choice clear/);
+  assert.match(promptFor(customer), /Never put tool names, field names, status codes, ids, true\/false values, JSON or code formatting in a reply/);
+  assert.match(promptFor(customer), /Name app screens as the app shows them: Yêu cầu của tôi, Báo giá, Hoạt động/);
+  assert.doesNotMatch(promptFor(customer), /Requests screen/);
+  const offered = selectTools(customer, cfg);
+  const withControls = buildSystemPrompt(customer, cfg, offered, [], crypto.randomUUID(), '2026-11-12', undefined, 'Cần thợ điện');
+  assert.match(withControls, /Whenever a missing detail has short answers or is a day or time, ask it with ask_user_choice, one detail per call/);
+  assert.match(withControls, /create the service_request task and save what you already know with service_request_draft in that same turn/);
+  assert.match(withControls, /Say a card or confirmation is shown only when that tool succeeded in this run/);
+  assert.doesNotMatch(withControls, /When you need one missing detail/);
   assert.match(promptFor({ ...customer, autonomy: 'ask' }), /one small step at a time/);
   const auto = promptFor({ ...customer, autonomy: 'auto' });
   assert.match(auto, /chose Auto mode/);
@@ -2289,4 +2299,68 @@ test('Worker settlements report a payout only from backend payout status and nev
   assert.equal(unpaid.payout_enabled, false);
   assert.equal(unpaid.customer_settled, true);
   assert.match(unpaid.notice, /no payout, means money has not reached the Worker/);
+});
+
+const webSearchEnv = { KAEL_WEB_SEARCH: 'enabled', PERPLEXITY_API_KEY: 'fixture-perplexity-key' };
+const searchStep = { tools: [{ id: 'call_web', name: 'web_search', input: { query: 'giá điện sinh hoạt' } }] };
+
+test('a completed web search reply carries the searched pages and the model never sees their marker', async () => {
+  const provider = scriptedProvider('deepseek', [searchStep, { text: ['Đây là thông tin mình tìm được.'] }, { text: ['Không có gì thêm.'] }]);
+  const app = harness({ env: webSearchEnv, providers: () => [provider], fixtures: { search: () => json({ results: [
+    { title: 'Biểu giá [mới] "2026"', url: 'https://www.example.test/gia_(dien)', snippet: 's', date: '2026-11-01T00:00:00Z' },
+    { title: 'Trùng', url: 'https://www.example.test/gia_(dien)', snippet: 's' },
+    { title: 'Không an toàn', url: 'http://insecure.example.test/a', snippet: 's' },
+    { title: 'Có mật khẩu', url: 'https://user:secret@example.test/a', snippet: 's' },
+    { title: '', url: 'https://other.example.test/b', snippet: 's', date: 'hôm qua' },
+  ] }) } });
+  const first = await app.message(users.customer, 'Giá điện sinh hoạt hiện nay thế nào?');
+  const done = first.events.at(-1);
+  assert.equal(done.type, 'run_completed');
+  assert.equal(done.text, [
+    'Đây là thông tin mình tìm được.',
+    '',
+    'Nguồn web đã tra cứu:',
+    '- [Biểu giá mới 2026](https://www.example.test/gia_%28dien%29 "kael-web 2026-11-01")',
+    '- [other.example.test](https://other.example.test/b "kael-web")',
+  ].join(String.fromCharCode(10)));
+  assert.equal(first.events.filter(event => event.type === 'message_delta').map(event => event.text).join(''), done.text);
+  assert.equal(app.db.messages.at(-1).content, done.text);
+  assert.deepEqual(splitWebSources(done.text), { body: 'Đây là thông tin mình tìm được.', sources: [
+    { url: 'https://www.example.test/gia_%28dien%29', title: 'Biểu giá mới 2026', domain: 'example.test', date: '2026-11-01' },
+    { url: 'https://other.example.test/b', title: 'other.example.test', domain: 'other.example.test', date: null },
+  ] });
+  await app.message(users.customer, 'Còn gì nữa không?', { conversation: first.events[0].conversation_id });
+  const replayed = provider.requests.at(-1).transcript.find(item => item.role === 'assistant').text;
+  assert.equal(replayed, withoutWebSourceMarkers(done.text));
+  assert.doesNotMatch(replayed, /kael-web/);
+});
+
+test('sources the reply cites lead the block ahead of search order', async () => {
+  const answer = 'Theo Named.example.org và https://quoted.example.net/gia.';
+  const secondSearch = { tools: [{ id: 'call_web_again', name: 'web_search', input: { query: 'biểu giá điện mới' } }] };
+  const provider = scriptedProvider('deepseek', [searchStep, secondSearch, { text: [answer] }]);
+  const pages = [
+    [1, 2, 3, 4, 5].map(index => ({ title: 'Tìm trước', url: `https://first.example.test/${index}`, snippet: 's' })),
+    [
+      { title: 'Nhắc tên', url: 'https://www.named.example.org/bai', snippet: 's' },
+      { title: 'Cùng trang', url: 'https://named.example.org/khac', snippet: 's' },
+      { title: 'Dẫn link', url: 'https://quoted.example.net/gia', snippet: 's' },
+    ],
+  ];
+  const app = harness({ env: webSearchEnv, providers: () => [provider], fixtures: { search: () => json({ results: pages.shift() }) } });
+  const result = await app.message(users.customer, 'Giá điện sinh hoạt hiện nay thế nào?');
+  assert.deepEqual(splitWebSources(result.events.at(-1).text).sources.map(source => source.url), [
+    'https://quoted.example.net/gia',
+    'https://www.named.example.org/bai',
+    'https://first.example.test/1',
+    'https://first.example.test/2',
+    'https://first.example.test/3',
+  ]);
+});
+
+test('a reply whose web search failed gets no source block', async () => {
+  const provider = scriptedProvider('deepseek', [searchStep, { text: ['Mình chưa tra cứu được.'] }]);
+  const app = harness({ env: webSearchEnv, providers: () => [provider], fixtures: { search: () => json({}, 500) } });
+  const result = await app.message(users.customer, 'Giá điện sinh hoạt hiện nay thế nào?');
+  assert.equal(result.events.at(-1).text, 'Mình chưa tra cứu được.');
 });

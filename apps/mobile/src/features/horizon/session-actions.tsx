@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
-import { Icon, type IconName, type KaelSessionFailure } from '@/features/shared';
+import { GlassSurface, Icon, type IconName, type KaelSessionFailure, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import type { TriggerFrame } from './popover-anchor';
+import type { SessionMenuTrigger } from './recent-session';
 
 export type SessionActionResult = { ok: true } | { ok: false; failure: KaelSessionFailure };
 
@@ -21,6 +23,7 @@ type Props = {
   title: string;
   pinned: boolean;
   archived: boolean;
+  trigger: SessionMenuTrigger;
   onClose: () => void;
   onRename: (title: string | null) => Promise<SessionActionResult>;
   onPin: () => Promise<SessionActionResult>;
@@ -30,16 +33,74 @@ type Props = {
 
 type Step = 'menu' | 'rename' | 'delete';
 
-const metrics = horizonLayout.modePicker;
-const fieldMetrics = horizonLayout.supportScreens;
-const colors = horizonColors.modePicker;
-const fieldColors = horizonColors.supportScreens;
+export type SessionMenuPlacement = { top: number; right: number; width: number; opensUp: boolean };
 
-export function SessionActions({ title, pinned, archived, onClose, onRename, onPin, onArchive, onDelete }: Props) {
+const metrics = horizonLayout.conversationMenu;
+const placementMetrics = horizonLayout.sessionMenu;
+const glass = horizonLayout.glass;
+const colors = horizonColors.conversationMenu;
+const fieldMetrics = horizonLayout.supportScreens;
+const fieldColors = horizonColors.supportScreens;
+const webInputStyle = { outlineStyle: 'solid', outlineWidth: 0 } as const;
+
+export function placeSessionMenu(frame: TriggerFrame | null, menuHeight: number, window: { width: number; height: number }): SessionMenuPlacement {
+  const edge = placementMetrics.edgeGap;
+  const width = Math.min(metrics.width, window.width - edge * 2);
+  if (frame === null) return { top: placementMetrics.fallbackTop, right: edge, width, opensUp: false };
+  const right = Math.min(Math.max(edge, window.width - frame.x - frame.width), window.width - width - edge);
+  const below = frame.y + frame.height + placementMetrics.anchorGap;
+  const fitsBelow = below + menuHeight <= window.height - edge;
+  const above = frame.y - placementMetrics.anchorGap - menuHeight;
+  const opensUp = !fitsBelow && above >= edge;
+  const top = opensUp ? above : Math.max(edge, Math.min(below, window.height - edge - menuHeight));
+  return { top, right, width, opensUp };
+}
+
+export function SessionActions({ title, pinned, archived, trigger, onClose, onRename, onPin, onArchive, onDelete }: Props) {
+  const { reduceMotion } = useGlassAccessibility();
+  const window = useWindowDimensions();
   const [step, setStep] = useState<Step>('menu');
   const [name, setName] = useState(title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [frame, setFrame] = useState<TriggerFrame | null | undefined>(undefined);
+  const [menuHeight, setMenuHeight] = useState(0);
+  const [progress] = useState(() => new Animated.Value(0));
+  const leaving = useRef(false);
+  const alive = useRef(true);
+  const animation = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const fallback = setTimeout(() => { if (active) setFrame(current => current === undefined ? null : current); }, placementMetrics.measureTimeout);
+    trigger?.measureInWindow((x, y, width, height) => {
+      if (!active) return;
+      clearTimeout(fallback);
+      setFrame(width > 0 && height > 0 ? { x, y, width, height } : null);
+    });
+    return () => { active = false; clearTimeout(fallback); };
+  }, [trigger]);
+
+  const placed = frame !== undefined && menuHeight > 0;
+  useEffect(() => {
+    alive.current = true;
+    if (!placed || leaving.current) return () => { alive.current = false; };
+    const entrance = reduceMotion
+      ? Animated.timing(progress, { toValue: 1, duration: glass.reducedDuration, useNativeDriver: true })
+      : Animated.spring(progress, { toValue: 1, ...glass.popSpring, useNativeDriver: true });
+    animation.current = entrance;
+    entrance.start();
+    return () => { alive.current = false; entrance.stop(); };
+  }, [placed, progress, reduceMotion]);
+
+  const dismiss = () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    animation.current?.stop();
+    const exit = Animated.timing(progress, { toValue: 0, duration: reduceMotion ? glass.reducedDuration : glass.exitDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    animation.current = exit;
+    exit.start(({ finished }) => { if (finished && alive.current) onClose(); });
+  };
 
   const run = async (action: () => Promise<SessionActionResult>) => {
     if (busy) return;
@@ -58,46 +119,60 @@ export function SessionActions({ title, pinned, archived, onClose, onRename, onP
     { id: 'delete', label: 'Xóa', icon: 'trash', danger: true, onPress: () => { setError(null); setStep('delete'); } },
   ];
 
+  const placement = placeSessionMenu(frame ?? null, menuHeight, window);
+  const scale = progress.interpolate({ inputRange: [0, 1], outputRange: [glass.popFromScale, 1] });
+  const contentOpacity = progress.interpolate({ inputRange: [...metrics.contentFadeInput], outputRange: [...metrics.contentFadeOutput] });
+
   return <View style={styles.overlay}>
-    <View style={styles.scrim}><Pressable style={styles.scrimTarget} onPress={busy ? undefined : onClose} accessibilityRole="button" accessibilityLabel="Đóng tùy chọn cuộc trò chuyện"/></View>
-    <View style={styles.surface} role="dialog" accessibilityLabel={`Tùy chọn cho ${title}`}>
-      <Text numberOfLines={1} style={styles.heading}>{title}</Text>
-      {step === 'menu' && items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label} disabled={busy} onPress={item.onPress} style={({ pressed }) => [styles.option, pressed && styles.optionActive]}>
-        <Icon name={item.icon} size={metrics.optionIconSize} color={item.danger ? fieldColors.danger : colors.optionIcon}/>
-        <Text style={[styles.optionLabel, item.danger && styles.danger]}>{item.label}</Text>
-      </Pressable>)}
-      {step === 'rename' && <View style={styles.body}>
-        <TextInput accessibilityLabel="Tên cuộc trò chuyện" autoFocus value={name} onChangeText={setName} maxLength={maxSessionTitleLength} placeholder="Để trống để dùng tên mặc định" placeholderTextColor={fieldColors.searchPlaceholder} style={styles.input}/>
-        <View style={styles.actions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Hủy đổi tên" disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>Hủy</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Lưu tên" disabled={busy} onPress={() => void run(() => onRename(name.trim() === '' ? null : name.trim()))} style={styles.primary}><Text style={styles.primaryLabel}>Lưu</Text></Pressable>
-        </View>
-      </View>}
-      {step === 'delete' && <View style={styles.body}>
-        <Text style={styles.copy}>Xóa vĩnh viễn cuộc trò chuyện này? Tin nhắn và công việc của Kael trong cuộc trò chuyện sẽ bị xóa và không khôi phục được. Yêu cầu dịch vụ, báo giá và công việc đã tạo không bị ảnh hưởng.</Text>
-        <View style={styles.actions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Giữ lại cuộc trò chuyện" disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>Giữ lại</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Xác nhận xóa cuộc trò chuyện" disabled={busy} onPress={() => void run(onDelete)} style={[styles.primary, styles.destructive]}><Text style={styles.primaryLabel}>Xóa</Text></Pressable>
-        </View>
-      </View>}
-      {busy && <ActivityIndicator size="small" color={colors.popoverCheck}/>}
-      <View accessibilityLiveRegion="polite">{error !== null && <Text style={styles.error}>{error}</Text>}</View>
-    </View>
+    <Animated.View style={[styles.scrim, { opacity: progress }]}>
+      <Pressable style={styles.scrimTarget} onPress={busy ? undefined : dismiss} accessibilityRole="button" accessibilityLabel="Đóng tùy chọn cuộc trò chuyện"/>
+    </Animated.View>
+    <Animated.View
+      testID="session-actions-menu"
+      onLayout={event => setMenuHeight(event.nativeEvent.layout.height)}
+      style={[styles.menu, { top: placement.top, right: placement.right, width: placement.width, opacity: placed ? 1 : 0, transformOrigin: placement.opensUp ? 'bottom right' : 'top right', transform: [{ scale }] }]}>
+      <GlassSurface variant="sheet" radius={glass.sheetRadius} role="dialog" accessibilityLabel={`Tùy chọn cho ${title}`} style={styles.surface}>
+        <Animated.View style={{ opacity: contentOpacity }}>
+          <Text numberOfLines={1} style={styles.heading}>{title}</Text>
+          {step === 'menu' && items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label} disabled={busy} onPress={item.onPress} style={({ pressed }) => [styles.option, pressed && styles.optionActive]}>
+            <Icon name={item.icon} size={metrics.iconSize} color={item.danger ? colors.danger : colors.icon}/>
+            <Text style={[styles.optionLabel, item.danger && styles.danger]}>{item.label}</Text>
+          </Pressable>)}
+          {step === 'rename' && <View style={styles.body}>
+            <TextInput accessibilityLabel="Tên cuộc trò chuyện" autoFocus value={name} onChangeText={setName} maxLength={maxSessionTitleLength} placeholder="Để trống để dùng tên mặc định" placeholderTextColor={fieldColors.searchPlaceholder} style={[styles.input, webInputStyle]}/>
+            <View style={styles.actions}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Hủy đổi tên" disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>Hủy</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Lưu tên" disabled={busy} onPress={() => void run(() => onRename(name.trim() === '' ? null : name.trim()))} style={styles.primary}><Text style={styles.primaryLabel}>Lưu</Text></Pressable>
+            </View>
+          </View>}
+          {step === 'delete' && <View style={styles.body}>
+            <Text style={styles.copy}>Xóa vĩnh viễn cuộc trò chuyện này? Tin nhắn và công việc của Kael trong cuộc trò chuyện sẽ bị xóa và không khôi phục được. Yêu cầu dịch vụ, báo giá và công việc đã tạo không bị ảnh hưởng.</Text>
+            <View style={styles.actions}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Giữ lại cuộc trò chuyện" disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>Giữ lại</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Xác nhận xóa cuộc trò chuyện" disabled={busy} onPress={() => void run(onDelete)} style={[styles.primary, styles.destructive]}><Text style={styles.primaryLabel}>Xóa</Text></Pressable>
+            </View>
+          </View>}
+          {busy && <ActivityIndicator size="small" color={colors.icon}/>}
+          <View accessibilityLiveRegion="polite">{error !== null && <Text style={styles.error}>{error}</Text>}</View>
+        </Animated.View>
+      </GlassSurface>
+    </Animated.View>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
-  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.popoverScrim },
+  overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
   scrimTarget: { flex: 1 },
-  surface: { width: metrics.popoverWidth, padding: metrics.popoverPadding, borderRadius: metrics.popoverRadius, backgroundColor: colors.popoverFill, boxShadow: colors.popoverShadow },
-  heading: { color: horizonColors.muted, fontSize: metrics.optionDetailSize, paddingHorizontal: metrics.popoverRowPadding, paddingVertical: metrics.noticeGap },
-  option: { minHeight: metrics.popoverRowHeight, flexDirection: 'row', alignItems: 'center', gap: metrics.optionGap, paddingHorizontal: metrics.popoverRowPadding, borderRadius: metrics.popoverRowRadius },
-  optionActive: { backgroundColor: colors.popoverPressed },
-  optionLabel: { color: horizonColors.text, fontSize: metrics.optionLabelSize, fontWeight: metrics.optionLabelWeight },
-  danger: { color: fieldColors.danger },
-  body: { paddingHorizontal: metrics.popoverRowPadding, paddingBottom: metrics.popoverRowPadding, gap: metrics.noticeGap },
-  copy: { color: horizonColors.text, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight },
+  menu: { position: 'absolute' },
+  surface: { padding: metrics.padding },
+  heading: { color: colors.title, fontSize: metrics.titleFontSize, fontWeight: metrics.titleFontWeight, paddingHorizontal: metrics.titlePaddingHorizontal, paddingTop: metrics.titlePaddingTop, paddingBottom: metrics.titlePaddingBottom },
+  option: { minHeight: metrics.rowHeight, flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap, paddingHorizontal: metrics.rowPaddingHorizontal, borderRadius: metrics.rowRadius },
+  optionActive: { backgroundColor: colors.pressed },
+  optionLabel: { flex: 1, color: horizonColors.text, fontSize: metrics.labelFontSize, fontWeight: metrics.labelFontWeight },
+  danger: { color: colors.danger },
+  body: { paddingHorizontal: metrics.rowPaddingHorizontal, paddingBottom: metrics.rowPaddingHorizontal, gap: placementMetrics.bodyGap },
+  copy: { color: horizonColors.text, fontSize: placementMetrics.copySize, lineHeight: placementMetrics.copyLineHeight },
   input: { height: fieldMetrics.fieldHeight, borderRadius: fieldMetrics.fieldRadius, paddingHorizontal: fieldMetrics.fieldPaddingHorizontal, backgroundColor: fieldColors.searchFill, color: horizonColors.text, fontSize: fieldMetrics.fieldFontSize },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: fieldMetrics.buttonGap },
   secondary: { minHeight: fieldMetrics.buttonHeight, borderRadius: fieldMetrics.buttonRadius, paddingHorizontal: fieldMetrics.consentPadding, backgroundColor: fieldColors.secondaryFill, alignItems: 'center', justifyContent: 'center' },
@@ -105,5 +180,5 @@ const styles = StyleSheet.create({
   primary: { minHeight: fieldMetrics.buttonHeight, borderRadius: fieldMetrics.buttonRadius, paddingHorizontal: fieldMetrics.consentPadding, backgroundColor: fieldColors.primaryFill, alignItems: 'center', justifyContent: 'center' },
   primaryLabel: { color: fieldColors.primaryLabel, fontSize: fieldMetrics.buttonSize, fontWeight: fieldMetrics.primaryWeight },
   destructive: { backgroundColor: fieldColors.danger },
-  error: { color: colors.notice, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight, paddingHorizontal: metrics.popoverRowPadding, paddingBottom: metrics.noticeGap },
+  error: { color: colors.danger, fontSize: placementMetrics.copySize, lineHeight: placementMetrics.copyLineHeight, paddingHorizontal: metrics.rowPaddingHorizontal, paddingBottom: placementMetrics.bodyGap },
 });

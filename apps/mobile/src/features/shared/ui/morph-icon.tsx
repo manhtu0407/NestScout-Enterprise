@@ -41,6 +41,7 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
   aircon: { motion: 'pop', label: 'Nảy khi chọn' },
   houseClean: { motion: 'pop', label: 'Nảy khi chọn' },
   sofaClean: { motion: 'pop', label: 'Nảy khi chọn' },
+  helping: { motion: 'pop', label: 'Nảy khi chọn' },
   memory: { motion: 'pop', label: 'Nảy khi mở' },
   paint: { motion: 'pop', label: 'Nảy khi chọn' },
   grid: { motion: 'swap', alt: List, label: 'Lưới ↔ Danh sách' },

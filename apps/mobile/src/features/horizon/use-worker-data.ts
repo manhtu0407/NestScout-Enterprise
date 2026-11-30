@@ -34,7 +34,7 @@ type Loaded = { owner: string | null; generation: number; data: WorkerData; load
 
 const sources: readonly WorkerDataSource[] = ['snapshot', 'cards', 'profile', 'earnings', 'payout', 'notifications'];
 const emptyLoaded: Loaded = { owner: null, generation: 0, data: emptyData, loaded: false };
-const loadingFor = (owner: string, generation: number): Loaded => ({ owner, generation, data: { ...emptyData, pending: sources, unavailable: [] }, loaded: true });
+const loadingFor = (owner: string, generation: number, previous?: Loaded): Loaded => ({ owner, generation, data: { ...emptyData, profile: previous?.owner === owner ? previous.data.profile : null, pending: sources, unavailable: [] }, loaded: true });
 
 const accepted = 'Đã nhận việc. Xem trong mục Đã nhận.';
 const held = 'Đã giữ chỗ cho khách. Đơn chưa được xác nhận; chờ khách đặt cọc và hệ thống xác minh thanh toán.';
@@ -49,7 +49,7 @@ export function useWorkerData(userId: string | null): WorkerDataController {
   const activeCommand = useRef<AbortController | null>(null);
   const queuedRefresh = useRef(false);
   const authority = useRef<{ owner: string; generation: number; snapshot: WorkerSnapshot } | null>(null);
-  const current = userId === null ? emptyLoaded : loaded.owner === userId && loaded.generation === reloadKey ? loaded : loadingFor(userId, reloadKey);
+  const current = userId === null ? emptyLoaded : loaded.owner === userId && loaded.generation === reloadKey ? loaded : loadingFor(userId, reloadKey, loaded);
   const status: WorkerDataStatus = userId === null ? 'idle' : current.loaded ? 'ready' : 'loading';
   const { snapshot, pending, unavailable } = current.data;
   const workReady = current.loaded && !pending?.some(isWorkSource) && !unavailable?.some(isWorkSource);
@@ -86,7 +86,7 @@ export function useWorkerData(userId: string | null): WorkerDataController {
       if (denied) deniedWork = true;
       setLoaded(previous => {
         if (controller.signal.aborted) return previous;
-        const base = previous.owner === userId && previous.generation === reloadKey ? previous : loadingFor(userId, reloadKey);
+        const base = previous.owner === userId && previous.generation === reloadKey ? previous : loadingFor(userId, reloadKey, previous);
         if (denied) return { ...base, data: { ...base.data, snapshot: emptyData.snapshot, snapshotChanged: false, cards: emptyData.cards,
           pending: (base.data.pending ?? []).filter(item => !isWorkSource(item)),
           unavailable: [...(base.data.unavailable ?? []).filter(item => !isWorkSource(item)), 'snapshot', 'cards'] } };

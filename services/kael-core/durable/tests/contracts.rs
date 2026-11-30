@@ -6,11 +6,13 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use kael_durable::config::Config;
+use kael_durable::context::build_system_prompt;
 use kael_durable::events::{EventLog, event_path, is_terminal, remove_event_file};
 use kael_durable::policy::{Actor, Decision, evaluate_call, harness_schema, registry, select_tools, validate_arguments};
 use kael_durable::request::{Action, parse_turn_request};
 use kael_durable::tasks::{can_transition, check_model_transition, is_terminal as task_is_terminal};
 use kael_durable::util::{canonical_json, fingerprint, valid_uuid};
+use kael_durable::web_sources::{WebSources, strip_web_source_markers, web_source_block};
 use serde_json::{Value, json};
 
 const OWNER: &str = "00000000-0000-4000-8000-0000000000a1";
@@ -770,4 +772,64 @@ fn journals_are_kept_per_epoch_retired_when_superseded_and_purged_with_their_com
     assert!(journal::newest_age(&settings, JOURNAL_RUN).is_none());
     let left: Vec<String> = fs::read_dir(settings.journal_dir()).expect("list").flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(left, vec![format!("{other}.e1.sqlite")]);
+}
+
+#[test]
+fn the_web_source_block_matches_the_legacy_runtime_and_its_marker_is_stripped_from_history() {
+    let sources = WebSources {
+        english: false,
+        results: vec![
+            json!({"title": "Biểu giá [mới] \"2026\"", "url": "https://www.example.test/gia_(dien)", "date": "2026-11-01T00:00:00Z"}),
+            json!({"title": "Trùng", "url": "https://www.example.test/gia_(dien)"}),
+            json!({"title": "Không an toàn", "url": "http://insecure.example.test/a"}),
+            json!({"title": "Có mật khẩu", "url": "https://user:secret@example.test/a"}),
+            json!({"title": "", "url": "https://other.example.test/b", "date": "hôm qua"}),
+        ],
+    };
+    let block = web_source_block(&sources, "");
+    let expected = [
+        "",
+        "",
+        "Nguồn web đã tra cứu:",
+        r#"- [Biểu giá mới 2026](https://www.example.test/gia_%28dien%29 "kael-web 2026-11-01")"#,
+        r#"- [other.example.test](https://other.example.test/b "kael-web")"#,
+    ]
+    .join(&char::from(10).to_string());
+    assert_eq!(block, expected);
+    let replayed = strip_web_source_markers(&block);
+    assert!(!replayed.contains("kael-web"), "the model never sees the marker");
+    assert!(replayed.contains("(https://other.example.test/b)"));
+    assert_eq!(web_source_block(&WebSources::default(), ""), "");
+}
+
+#[test]
+fn sources_the_reply_cites_lead_the_block_ahead_of_search_order() {
+    let mut results: Vec<Value> = (1..=5).map(|index| json!({"title": "Tìm trước", "url": format!("https://first.example.test/{index}")})).collect();
+    results.push(json!({"title": "Nhắc tên", "url": "https://www.named.example.org/bai"}));
+    results.push(json!({"title": "Cùng trang", "url": "https://named.example.org/khac"}));
+    results.push(json!({"title": "Dẫn link", "url": "https://quoted.example.net/gia"}));
+    let block = web_source_block(&WebSources { english: false, results }, "Theo Named.example.org và https://quoted.example.net/gia.");
+    let links: Vec<&str> = block.lines().filter_map(|line| line.split_once("](").and_then(|(_, rest)| rest.split_once(' ')).map(|(url, _)| url)).collect();
+    assert_eq!(links, vec![
+        "https://quoted.example.net/gia",
+        "https://www.named.example.org/bai",
+        "https://first.example.test/1",
+        "https://first.example.test/2",
+        "https://first.example.test/3",
+    ]);
+}
+
+#[test]
+fn the_prompt_keeps_replies_plain_and_uses_app_controls_for_the_process() {
+    let catalog = registry();
+    let settings = config(&[]);
+    let customer = actor("client", &["customer"]);
+    let offered = select_tools(&catalog, &customer, &settings);
+    let prompt = build_system_prompt(&customer, &offered, &[], OWNER, "2026-11-30", &json!({}), "Cần thợ điện", false);
+    assert!(prompt.contains("Never put tool names, field names, status codes, ids, true/false values, JSON or code formatting in a reply"));
+    assert!(prompt.contains("Name app screens as the app shows them: Yêu cầu của tôi, Báo giá, Hoạt động"));
+    assert!(prompt.contains("ask it with ask_user_choice, one detail per call"));
+    assert!(prompt.contains("save what you already know with service_request_draft in that same turn"));
+    assert!(!prompt.contains("Requests screen"));
+    assert!(!prompt.contains("When you need one missing detail"));
 }

@@ -14,7 +14,7 @@ const chipEasing = Easing.bezier(0.23, 1, 0.32, 1);
 
 type Frame = { x: number; width: number; height: number };
 
-export type SlidingChipItem = { key: string; label: string; count?: number; accessibilityLabel?: string };
+export type SlidingChipItem = { key: string; label: string; count?: number; note?: string; accessibilityLabel?: string };
 
 type Props = {
   items: readonly SlidingChipItem[];
@@ -121,11 +121,12 @@ function Chip({ item, role, selected, reduceMotion, onPress, onFrame }: ChipProp
   const labelColor = progress.interpolate({ inputRange: [0, 1], outputRange: [chipColors.chipText, chipColors.chipActiveText] });
   const countFill = progress.interpolate({ inputRange: [0, 1], outputRange: [chipColors.chipCountFill, chipColors.chipActiveCountFill] });
   const countColor = progress.interpolate({ inputRange: [0, 1], outputRange: [chipColors.chipCountText, chipColors.chipActiveText] });
-  const hasCount = item.count !== undefined;
+  const hasCount = item.count !== undefined && (item.note === undefined || item.count > 0);
+  const spoken = [item.label, item.count !== undefined ? String(item.count) : null, item.note ?? null].filter(part => part !== null).join(', ');
   return (
     <Pressable
       accessibilityRole={role}
-      accessibilityLabel={item.accessibilityLabel ?? (hasCount ? `${item.label}, ${item.count}` : item.label)}
+      accessibilityLabel={item.accessibilityLabel ?? spoken}
       accessibilityState={role === 'tab' ? { selected } : { checked: selected }}
       onPress={onPress}
       onLayout={event => onFrame(event.nativeEvent.layout)}
@@ -135,6 +136,11 @@ function Chip({ item, role, selected, reduceMotion, onPress, onFrame }: ChipProp
         {hasCount ? (
           <Animated.View style={[styles.count, { backgroundColor: countFill }]}>
             <Animated.Text style={[styles.countText, { color: countColor }]}>{item.count}</Animated.Text>
+          </Animated.View>
+        ) : null}
+        {item.note !== undefined ? (
+          <Animated.View style={[styles.count, styles.note, { backgroundColor: countFill }]}>
+            <Animated.Text style={[styles.noteText, { color: countColor }]}>{item.note}</Animated.Text>
           </Animated.View>
         ) : null}
       </Animated.View>
@@ -150,5 +156,7 @@ const styles = StyleSheet.create({
   chip: { minHeight: metrics.chipHeight, flexDirection: 'row', alignItems: 'center', gap: metrics.chipInnerGap, paddingHorizontal: metrics.chipPaddingHorizontal, borderRadius: metrics.chipRadius },
   label: { fontSize: metrics.chipFontSize, fontWeight: metrics.chipFontWeight },
   count: { minWidth: metrics.chipCountMinWidth, height: metrics.chipCountHeight, paddingHorizontal: metrics.chipCountPadding, borderRadius: metrics.chipCountRadius, alignItems: 'center', justifyContent: 'center' },
+  note: { paddingHorizontal: metrics.chipNotePadding },
+  noteText: { fontSize: metrics.chipNoteSize, fontWeight: metrics.chipFontWeight },
   countText: { fontSize: metrics.chipCountSize, fontWeight: metrics.chipFontWeight, fontVariant: ['tabular-nums'] },
 });

@@ -25,16 +25,17 @@ use serde_json::{Value, json};
 use crate::approval::{Resolution, failure_message, is_retryable, resolve_approval};
 use crate::backend::{Backend, Lease};
 use crate::config::Config;
-use crate::context::{build_system_prompt, build_user_input, select_history};
+use crate::context::{build_system_prompt, build_user_input, reply_language, select_history};
 use crate::events::{EventLog, event_path};
 use crate::journal;
-use crate::models::{RunModels, primary_ref};
+use crate::models::{RunModels, TEXT_CAP, primary_ref};
 use crate::policy::{Actor, Class, Decision, Tool, evaluate_call, harness_schema, registry, select_tools};
 use crate::request::{Action, TurnRequest, user_text_for};
 use crate::runctx::{Execution, RunContext, lock};
 use crate::store::{Outcome, Store, UserSession};
 use crate::tools::execute_tool;
 use crate::util::{fingerprint, now_ms, valid_uuid, vietnam_date};
+use crate::web_sources::web_source_block;
 
 const DENIED_NOTICE: &str = "Only this operation was refused. Keep helping with everything else the user asked, without this data or action.";
 
@@ -123,6 +124,17 @@ fn tool_registrations(ctx: &Arc<RunContext>) -> Result<Vec<ToolRegistration>, St
         .collect()
 }
 
+fn append_web_sources(ctx: &RunContext, text: &mut String) {
+    let block = web_source_block(&lock(&ctx.web_sources), text);
+    if block.is_empty() || text.chars().count() + block.chars().count() > TEXT_CAP {
+        return;
+    }
+    text.push_str(&block);
+    if !ctx.hold_text.load(Ordering::SeqCst) {
+        ctx.emit(json!({"type": "message_delta", "text": block}));
+    }
+}
+
 fn run_tool(ctx: &RunContext, tool: &Tool, args: &Value, call_id: &str) -> Execution {
     let decision = evaluate_call(&ctx.catalog, tool.id, args, &ctx.offered, &ctx.actor, &ctx.config, ctx.tool_calls.load(Ordering::SeqCst));
     let call: String = call_id.chars().take(128).collect();
@@ -152,6 +164,11 @@ fn run_tool(ctx: &RunContext, tool: &Tool, args: &Value, call_id: &str) -> Execu
             }
         }
     };
+    if tool.id == "web_search" && execution.outcome == "succeeded" {
+        if let Some(results) = execution.content["results"].as_array() {
+            lock(&ctx.web_sources).results.extend(results.iter().cloned());
+        }
+    }
     let error = execution.content["error"].as_str().map(|text| text.chars().take(120).collect::<String>());
     if let Err(failure) = ctx.store.call(
         "kael_record_tool",
@@ -281,6 +298,7 @@ impl Runtime {
             input_tokens: AtomicUsize::new(0),
             output_tokens: AtomicUsize::new(0),
             served: Mutex::new(None),
+            web_sources: Mutex::default(),
         })
     }
 
@@ -545,6 +563,8 @@ impl Runtime {
             }
             ctx.adopt_tasks(&tasks);
             let latest = history.last().and_then(|row| row["content"].as_str()).unwrap_or("").to_owned();
+            let saved_language = personal["preferences"].as_array().and_then(|rows| rows.iter().find(|row| row["preference"] == "language")).and_then(|row| row["value"].as_str());
+            lock(&ctx.web_sources).english = reply_language(&latest, saved_language).0 == Some("en");
             let system = build_system_prompt(&ctx.actor, &ctx.offered, &tasks, &ctx.conversation_id, &vietnam_date(now_ms()), &personal, &latest, !lock(&ctx.context_media).is_empty());
             let Some(input) = build_user_input(&history, self.config.limits.history_chars, &personal) else {
                 return Outcome::failed("invalid_request");
@@ -660,6 +680,7 @@ impl Runtime {
         };
         match code {
             None => {
+                append_web_sources(ctx, &mut outcome.text);
                 outcome.status = "completed".into();
                 outcome.complete = true;
             }

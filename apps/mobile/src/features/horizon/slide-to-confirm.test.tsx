@@ -41,23 +41,31 @@ test('a plain tap does not confirm', async () => {
   expect(onConfirm).not.toHaveBeenCalled();
 });
 
-test('only a deliberate rightward movement claims the thumb and confirms once', async () => {
+test('the thumb is claimed on touch, follows the finger from its start and confirms once past the threshold', async () => {
   jest.useFakeTimers();
   const create = jest.spyOn(PanResponder, 'create');
   const onConfirm = jest.fn();
-  const view = await render(<SlideToConfirm label="Trượt" accessibilityLabel="Xác nhận" onConfirm={onConfirm} />);
-  await fireEvent(screen.getByLabelText('Xác nhận'), 'layout', { nativeEvent: { layout: { width: 300 } } });
-  const responder = create.mock.calls.at(-1)?.[0];
-  if (!responder) throw new Error('Missing pan responder');
+  const view = await render(<SlideToConfirm label="Trượt" accessibilityLabel="Xác nhận" onConfirm={() => onConfirm()} />);
   const event = {} as GestureResponderEvent;
   const gesture = (dx: number, dy: number) => ({ dx, dy }) as PanResponderGestureState;
-  expect(responder.onMoveShouldSetPanResponder?.(event, gesture(4, 0))).toBe(false);
-  expect(responder.onMoveShouldSetPanResponder?.(event, gesture(15, 30))).toBe(false);
-  expect(responder.onMoveShouldSetPanResponder?.(event, gesture(-30, 0))).toBe(false);
-  expect(responder.onMoveShouldSetPanResponder?.(event, gesture(30, 3))).toBe(true);
-  await act(() => { responder.onPanResponderGrant?.(event, gesture(0, 0)); responder.onPanResponderRelease?.(event, gesture(5, 0)); });
+  expect(create.mock.calls.at(-1)?.[0].onStartShouldSetPanResponder?.(event, gesture(0, 0))).toBe(false);
+  await fireEvent(screen.getByLabelText('Xác nhận'), 'layout', { nativeEvent: { layout: { width: 300 } } });
+  const created = create.mock.calls.length;
+  await view.rerender(<SlideToConfirm label="Trượt" accessibilityLabel="Xác nhận" onConfirm={() => onConfirm()} />);
+  expect(create).toHaveBeenCalledTimes(created);
+  const responder = create.mock.calls.at(-1)?.[0];
+  if (!responder) throw new Error('Missing pan responder');
+  expect(responder.onStartShouldSetPanResponder?.(event, gesture(0, 0))).toBe(true);
+  expect(responder.onStartShouldSetPanResponderCapture?.(event, gesture(0, 0))).toBe(true);
+  expect(responder.onMoveShouldSetPanResponderCapture?.(event, gesture(12, 9))).toBe(true);
+  expect(responder.onPanResponderTerminationRequest?.(event, gesture(0, 0))).toBe(false);
+  const travel = 300 - horizonLayout.slideConfirm.thumb - horizonLayout.slideConfirm.inset * 2;
+  await act(() => { responder.onPanResponderGrant?.(event, gesture(0, 0)); responder.onPanResponderMove?.(event, gesture(-40, 0)); responder.onPanResponderRelease?.(event, gesture(Math.floor(travel * 0.5), 2)); });
   expect(onConfirm).not.toHaveBeenCalled();
-  await act(() => { responder.onPanResponderGrant?.(event, gesture(0, 0)); responder.onPanResponderRelease?.(event, gesture(1000, 0)); });
+  await act(() => { jest.runOnlyPendingTimers(); });
+  await act(() => { responder.onPanResponderGrant?.(event, gesture(0, 0)); responder.onPanResponderRelease?.(event, gesture(travel, 6)); });
+  expect(onConfirm).toHaveBeenCalledTimes(1);
+  expect(create.mock.calls.at(-1)?.[0].onStartShouldSetPanResponder?.(event, gesture(0, 0))).toBe(false);
   await fireEvent(screen.getByLabelText('Xác nhận'), 'accessibilityAction', activate);
   expect(onConfirm).toHaveBeenCalledTimes(1);
   await view.unmount();
@@ -65,6 +73,15 @@ test('only a deliberate rightward movement claims the thumb and confirms once', 
   jest.useRealTimers();
 });
 
+test('a disabled control never claims the thumb', async () => {
+  const create = jest.spyOn(PanResponder, 'create');
+  await render(<SlideToConfirm disabled label="Trượt" accessibilityLabel="Xác nhận" onConfirm={jest.fn()} />);
+  await fireEvent(screen.getByLabelText('Xác nhận'), 'layout', { nativeEvent: { layout: { width: 300 } } });
+  const responder = create.mock.calls.at(-1)?.[0];
+  expect(responder?.onStartShouldSetPanResponder?.({} as GestureResponderEvent, { dx: 0, dy: 0 } as PanResponderGestureState)).toBe(false);
+  expect(screen.getByTestId('confirmation-thumb').props.onResponderGrant).toBeUndefined();
+  create.mockRestore();
+});
 
 test('reduced motion resets an incomplete drag and completes an accessible confirmation once', async () => {
   mockReduceMotion = true;

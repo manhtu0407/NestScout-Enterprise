@@ -17,3 +17,4 @@ pub mod store;
 pub mod tasks;
 pub mod tools;
 pub mod util;
+pub mod web_sources;
