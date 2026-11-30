@@ -90,9 +90,11 @@ npm run check
 npm run verify:negative
 ```
 
-These Node/npm commands set up repository tooling and the mobile workspace. Kael
-runs through Supabase Edge Functions; there is no separate application server. No
-native iOS build or store release has been verified. `npm run check` includes the mobile
+These Node/npm commands set up repository tooling and the mobile workspace. The
+mobile client calls Kael through Supabase Edge. The gateway can serve legacy text
+and Edge Vision or route supported traffic to the configured Rust durable runtime.
+Check the deployed function and routes before making runtime or release claims.
+`npm run check` includes the mobile
 typecheck, lint and unit tests (`check:mobile`); tooling unit tests, database artifact
 typechecking and disposable local SQL checks also exist. `npm run check:languages` enforces the language ownership map in
 `scripts/language-policy.json`. Use the commands in `package.json`. Tool downloads
