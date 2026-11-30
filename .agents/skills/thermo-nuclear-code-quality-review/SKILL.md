@@ -7,7 +7,7 @@ metadata:
   domain: shared-qa
   specialty: structural-maintainability
   consumer: codex,claude-code,cursor
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Thermo-Nuclear Code Quality Review
@@ -27,6 +27,25 @@ unless that separate operation was expressly approved within its own scope.
 Root `AGENTS.md` and the current human request take priority over source skill
 language. Distinguish concrete regressions from subjective preferences, and
 avoid gratuitous refactoring or automatic blockers based only on file length.
+
+These local limits qualify every simplification push in the rubric below:
+
+- **Reuse before adding.** After checking for a canonical repository helper, check
+  the standard library, a platform feature and an already installed dependency. Flag
+  a new dependency or a reimplementation that one of these covers correctly. A
+  repository component or wrapper that owns a convention still wins over the raw
+  platform primitive.
+- **Keep required safeguards.** Never propose removing or weakening trust-boundary
+  validation, data-loss error handling, authentication, authorization or RLS,
+  privacy controls, concurrency protection, idempotency, transaction integrity,
+  approval or audit boundaries, recovery, accessibility or meaningful regression
+  tests to make code shorter or flatter. Complexity that enforces one of these is
+  justified unless the replacement preserves it with evidence. Fewer lines is not a
+  result on its own.
+- **Prove removal.** Before recommending deletion as unused, dead or redundant,
+  search the whole tree, including tests, fixtures, configuration, generated
+  consumers and string or dynamic references, and cite what was searched. When use
+  cannot be ruled out, report a verification gap instead of recommending deletion.
 
 Report the highest-impact findings first with file/line and a concrete reason,
 then remaining verification gaps. Conclude after the requested review.

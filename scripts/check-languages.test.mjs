@@ -27,7 +27,7 @@ function fixture(operation, policy = actualPolicy) {
     run(['init', '--quiet']);
     run(['config', 'core.autocrlf', 'false']);
     write(policyPath, `${JSON.stringify(policy, null, 2)}\n`);
-    for (const file of [...actualPolicy.kaelBackend.legacyTypeScript, ...actualPolicy.legacyJavaScript]) {
+    for (const file of [...actualPolicy.kaelBackend.legacyTypeScript, ...actualPolicy.legacyJavaScript, ...actualPolicy.exceptions.map(exception => exception.path)]) {
       write(file, readFileSync(path.join(root, file)));
     }
     run(['add', '--all']);
@@ -60,7 +60,7 @@ test('governed modules accept their approved languages', () => {
     write('.githooks/pre-commit', '#!/bin/sh\nexit 0\n');
     write('docs/example.md', '# Example\n');
     run(['add', '--all']);
-    const expected = actualPolicy.kaelBackend.legacyTypeScript.length + actualPolicy.legacyJavaScript.length + 13;
+    const expected = actualPolicy.kaelBackend.legacyTypeScript.length + actualPolicy.legacyJavaScript.length + actualPolicy.exceptions.length + 13;
     assert.deepEqual(checkLanguages(repository), [expected, expected]);
   });
 });
@@ -171,7 +171,7 @@ test('accept workflows that only use Node.js and checkout actions', () => {
   fixture(({ repository, write, run }) => {
     write('.github/workflows/build.yml', 'name: build\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: actions/setup-node@v6\n');
     run(['add', '--all']);
-    const expected = actualPolicy.kaelBackend.legacyTypeScript.length + actualPolicy.legacyJavaScript.length;
+    const expected = actualPolicy.kaelBackend.legacyTypeScript.length + actualPolicy.legacyJavaScript.length + actualPolicy.exceptions.length;
     assert.deepEqual(checkLanguages(repository), [expected, expected]);
   });
 });
@@ -198,7 +198,7 @@ test('a justified, architecture-approved exception permits a conditional languag
   fixture(({ repository, write, run }) => {
     write('services/kael-ml/train.py', 'print(1)\n');
     run(['add', '--all']);
-    const expected = actualPolicy.kaelBackend.legacyTypeScript.length + actualPolicy.legacyJavaScript.length + 1;
+    const expected = actualPolicy.kaelBackend.legacyTypeScript.length + actualPolicy.legacyJavaScript.length + actualPolicy.exceptions.length + 1;
     assert.deepEqual(checkLanguages(repository), [expected, expected]);
     write('services/kael-ml/requirements.txt', 'torch\n');
     assert.throws(() => checkLanguages(repository), /requirements.txt: python is not approved/);
