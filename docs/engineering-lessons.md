@@ -90,6 +90,6 @@ a test does not mean it was run again when the lesson was written.
   This constrains that Chromium only and is not a sandbox.
 - Evidence: commit 627d717; source scripts/playwright-guard.mjs;
   source scripts/playwright-tool.mjs
-- Revision: 627d717
+- Revision: 530786d
 - Revalidate: When the locked Playwright or Chromium version or the guard changes.
 - Watch: scripts/playwright-guard.mjs; scripts/playwright-tool.mjs; package-lock.json

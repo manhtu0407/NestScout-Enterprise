@@ -73,6 +73,9 @@ Clean up each run after use; do not copy Production data or credentials.
 Codex reads root `AGENTS.md` and the canonical `.agents/skills/` library.
 Claude Code uses the existing adapter:
 `claude --append-system-prompt-file AGENTS.md --plugin-dir ./.agents`.
+Automatic loading of the root policy depends on the Claude Code version; see the
+dated observations in [skills foundation](skills-foundation.md). The flag stays the
+explicit form when a version's behavior has not been observed.
 Do not add a second policy, skill tree or platform-specific execution identity.
 
 For this environment-only change, inspect the full diff, run targeted configuration,

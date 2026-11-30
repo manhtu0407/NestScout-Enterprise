@@ -140,6 +140,15 @@ normal session lists the 17 then-installed packages as `nestscout-skills:<name>`
 `references/` files from `.agents/skills`; it loads the root `AGENTS.md` without any
 `CLAUDE.md`. Re-observe after upgrading either runtime.
 
+On 2026-11-30, Claude Code 2.1.323 on Windows was observed in noninteractive
+sessions with no tools, project and local settings only, in a clone whose parent
+directories held no instruction file. Without `--append-system-prompt-file`, it
+reported repository identity, Preview ports and language order from the root
+`AGENTS.md`; its session metadata listed a built-in `agents-md` plugin. The same
+session in a copy without that file answered unknown to each, and passing the file
+through the flag supplied them again. This observation does not cover interactive,
+user-settings or managed configurations.
+
 One-time Claude Code installation per clone, run from the repository root. The local scope
 records the machine-specific path in the ignored `.claude/settings.local.json`, and the
 plugin reads `.agents` in place, so skill edits need no reinstall:
@@ -262,6 +271,20 @@ Keep permanent resource-validation tests in the existing `scripts/` runner. Do n
 put unregistered `.test.mjs` or `.spec.mjs` files inside a skill package. When
 combining changes to runner manifests and exact runner assertions, preserve every
 registered suite and the skill check rather than choosing one branch's full line.
+
+## Codex fresh-session sandbox on Windows
+
+On 2026-11-30 with Codex CLI 0.171.0-alpha.13.2, `codex exec --sandbox read-only`
+combined with `--ignore-user-config` rejected every shell command as blocked by
+policy, so the session could not read a skill. Adding only
+`-c windows.sandbox="elevated"` let it run commands under the same read-only
+sandbox. That option normally comes from the user configuration being ignored. Do
+not widen the sandbox to full access for this.
+
+Inside that sandbox, commands run as a separate account. Repository validators that
+call Git then stop on Git's ownership check, and with the `unelevated` backend
+Node could not start Git. Run those validators outside the agent sandbox, or report
+them BLOCKED. Changing Git trust or user configuration needs the owner's decision.
 
 ## Claude authentication and discovery gates
 
