@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Animated, PanResponder, type GestureResponderEvent, type PanResponderGestureState } from 'react-native';
+import { Animated, PanResponder, Platform, type GestureResponderEvent, type PanResponderGestureState } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 
@@ -39,6 +39,35 @@ test('a plain tap does not confirm', async () => {
   await render(<SlideToConfirm label="Trượt" accessibilityLabel="Xác nhận" onConfirm={onConfirm} />);
   await fireEvent.press(screen.getByLabelText('Xác nhận'));
   expect(onConfirm).not.toHaveBeenCalled();
+});
+
+test('only an intentional key on the focused web confirmation can activate it once', async () => {
+  const web = jest.replaceProperty(Platform, 'OS', 'web');
+  jest.useFakeTimers();
+  try {
+    const onConfirm = jest.fn();
+    const onDisabled = jest.fn();
+    const view = await render(<>
+      <SlideToConfirm label="Trượt" accessibilityLabel="Xác nhận" onConfirm={onConfirm} />
+      <SlideToConfirm disabled label="Trượt" accessibilityLabel="Đã khóa" onConfirm={onDisabled} />
+    </>);
+    const target = {};
+    const event = { nativeEvent: { key: 'Enter' }, target, currentTarget: target, preventDefault: jest.fn() };
+    const control = screen.getByLabelText('Xác nhận');
+    await fireEvent(control, 'keyDown', { ...event, target: {} });
+    await fireEvent(control, 'keyDown', { ...event, nativeEvent: { key: 'Enter', repeat: true } });
+    await fireEvent(control, 'keyDown', { ...event, nativeEvent: { key: 'ArrowRight' } });
+    expect(onConfirm).not.toHaveBeenCalled();
+    await fireEvent(screen.getByLabelText('Đã khóa'), 'keyDown', event);
+    expect(onDisabled).not.toHaveBeenCalled();
+    await fireEvent(control, 'keyDown', event);
+    await fireEvent(control, 'keyDown', { ...event, nativeEvent: { key: ' ' } });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  } finally {
+    jest.useRealTimers();
+    web.restore();
+  }
 });
 
 test('only a deliberate rightward movement claims the thumb and confirms once', async () => {

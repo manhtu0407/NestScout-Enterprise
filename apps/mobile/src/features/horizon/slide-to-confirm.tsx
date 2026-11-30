@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useMemo, useState } from 'react';
-import { Animated, PanResponder, StyleSheet, View } from 'react-native';
-import type { LayoutChangeEvent } from 'react-native';
+import { Animated, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import type { LayoutChangeEvent, ViewProps } from 'react-native';
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -60,6 +60,14 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
     onConfirm();
   };
 
+  const onKeyDown: ViewProps['onKeyDown'] = Platform.OS === 'web' ? event => {
+    const key = event.nativeEvent;
+    if (event.target !== event.currentTarget || event.defaultPrevented || key.repeat || key.isComposing
+      || key.altKey || key.ctrlKey || key.metaKey || key.shiftKey || (key.key !== 'Enter' && key.key !== ' ')) return;
+    event.preventDefault();
+    complete(0);
+  } : undefined;
+
   const responder = PanResponder.create({
     onStartShouldSetPanResponder: () => false,
     onMoveShouldSetPanResponder: (_event, gesture) => !locked && dragReady && gesture.dx > 8 && gesture.dx > Math.abs(gesture.dy) * 1.5,
@@ -99,6 +107,7 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
 
   return (
     <View
+      onKeyDown={onKeyDown}
       accessible
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
