@@ -62,7 +62,7 @@ test('typing 120 characters re-renders no other access consumer until the draft 
   jest.mocked(streamKaelTurn).mockResolvedValue({ kind: 'cancelled' });
   const fake = createFakeAccessServices({ session: { userId: 'user-a' } });
   await render(<SafeAreaProvider initialMetrics={metrics}><AccessProvider services={fake.services}><OtherConsumer/><Gate/></AccessProvider></SafeAreaProvider>);
-  const input = await waitFor(() => screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), { timeout: 20_000 });
+  const input = await waitFor(() => screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), { timeout: 20_000 });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
   otherRenders = 0;
   let typed = '';

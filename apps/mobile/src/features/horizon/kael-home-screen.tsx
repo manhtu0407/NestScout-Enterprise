@@ -1,12 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
 import { Animated, AppState, Easing, Keyboard, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors, horizonColors as colors } from '@/theme/palette';
 import type { KaelApproval, KaelQuestion, KaelTask } from '@/features/shared';
 import { ChatComposer, type ComposerAutonomy } from './chat-composer';
-import { recentQuestions } from './chat-history';
+import { ChatHistory, recentQuestions } from './chat-history';
 import type { ChatHistoryEntry } from './chat-history';
 import type { FeedbackKind, FeedbackReason } from './message-actions';
 import { ReplyRow, UserRow } from './kael-message-rows';
@@ -29,6 +30,7 @@ import { KaelApprovalCard, KaelRunActivity, KaelTaskList } from './kael-run-pane
 import type { CitationResolver } from './citation-resolver';
 import { isKaelThinking, KaelThinkingRow } from './kael-thinking-row';
 import { KaelStage } from './kael-stage';
+import { ScrollEdgeFade } from './scroll-edge-fade';
 import { contentChanged, dragBegan, initialAnchor, keyboardSettled, keyboardStarted, messageSent, scrolled, sessionRestored, viewportChanged } from './kael-scroll-anchor';
 import type { Transition } from './kael-scroll-anchor';
 
@@ -48,6 +50,7 @@ type Props = {
   onDraftImagesChange?: (images: readonly ComposerImage[]) => void;
   mediaOwnerId?: string | null;
   autonomy?: ComposerAutonomy;
+  composerOpen?: boolean;
   resolveCitations?: CitationResolver;
   draftLocked?: boolean;
   conversationKey: number;
@@ -83,7 +86,7 @@ function sameQuestions(before: readonly ChatHistoryEntry[], after: readonly Chat
 const noTasks: readonly KaelTask[] = [];
 const noApprovals: readonly KaelApproval[] = [];
 
-export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null }: Props) {
+export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null }: Props) {
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
   const reduceMotion = useReduceMotion();
@@ -218,7 +221,16 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     if (chatActive && expression !== null) react();
   }, [chatActive, expression, react]);
 
-  const seatTop = rootHeight > 0 && footerHeight > 0 ? Math.max(0, rootHeight - footerHeight) : null;
+  const safeArea = useSafeAreaInsets();
+  const [keyboardShown, setKeyboardShown] = useState(false);
+  useEffect(() => {
+    const showing = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardShown(true));
+    const hiding = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardShown(false));
+    return () => { showing.remove(); hiding.remove(); };
+  }, []);
+  const footerBottom = keyboardShown ? metrics.footerBottomInset : Math.max(metrics.footerBottomInset, safeArea.bottom - metrics.disclaimerTop - bubbles.disclaimerLineHeight);
+
+  const seatTop =rootHeight > 0 && footerHeight > 0 ? Math.max(0, rootHeight - footerHeight) : null;
   const mascotDocked = seatTop === null || seatTop - metrics.navHeight - topInset - mascotClearance >= metrics.conversationMinHeight;
   const conversationBottom = footerHeight + (mascotDocked ? mascotClearance : 0);
 
@@ -262,7 +274,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     { id: 'new', label: 'Trò chuyện mới', icon: 'compose', onPress: startNew },
     { id: 'share', label: 'Chia sẻ', icon: 'share', onPress: share },
     ...(requestProgress === undefined ? [] : [{ id: 'timeline', label: 'Tiến độ', icon: 'clock' as const, onPress: () => setTimelineOpen(true) }]),
-    ...(onMemory ? [{ id: 'memory', label: 'Bộ nhớ Kael', icon: 'clock' as const, onPress: () => { setMenuOpen(false); onMemory(); } }] : []),
+    ...(onMemory ? [{ id: 'memory', label: 'Bộ nhớ Kael', icon: 'memory' as const, onPress: () => { setMenuOpen(false); onMemory(); } }] : []),
   ];
   const firstUserMessage = messages.find(m => m.role === 'user');
   const title = sessionTitle?.trim() || firstUserMessage?.text.trim() || 'Cuộc trò chuyện mới';
@@ -270,9 +282,10 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   const chatShift = progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.chatEnterOffset, 0] });
 
   return <View ref={rootRef} testID="kael-home-layout" style={styles.root} onLayout={event => setRootHeight(event.nativeEvent.layout.height)}>
-    <Animated.View testID="kael-conversation-layer" pointerEvents={chatActive ? 'box-none' : 'none'} style={[styles.layer, { bottom: conversationBottom, opacity: chatOpacity, transform: [{ translateY: chatShift }] }]}>
-      <Animated.View testID="kael-conversation-viewport" style={[styles.viewport, { top: Animated.add(inset, metrics.navHeight) }]}>
-      <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { cancelPendingScroll(); cancelHold(); anchor.current = dragBegan(anchor.current); }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={styles.conversationContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <Animated.View testID="kael-conversation-layer" pointerEvents={chatActive ? 'box-none' : 'none'} style={[styles.layer, { opacity: chatOpacity, transform: [{ translateY: chatShift }] }]}>
+      <Animated.View testID="kael-conversation-viewport" style={styles.viewport}>
+      <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { cancelPendingScroll(); cancelHold(); anchor.current = dragBegan(anchor.current); }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={[styles.conversationContent, { paddingBottom: bubbles.chatContentPaddingBottom + conversationBottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <Animated.View testID="kael-conversation-header-space" style={{ height: Animated.add(inset, metrics.navHeight - metrics.chatGap) }}/>
         {messages.map(m => {
           if (m.role === 'user') return <UserRow key={m.id} message={m} userId={mediaOwnerId}/>;
           const isLast = m.id === lastMessage?.id;
@@ -297,10 +310,15 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
       </Animated.ScrollView>
       </Animated.View>
     </Animated.View>
+    {chatActive && <ScrollEdgeFade testID="kael-edge-top" edge="top" solid={topInset} fade={metrics.navHeight + metrics.edgeFade.top}/>}
+    {chatActive && footerHeight > 0 && <ScrollEdgeFade testID="kael-edge-bottom" edge="bottom" solid={footerHeight} fade={metrics.edgeFade.bottom}/>}
     <SteadyIntro progress={progress} footerHeight={footerHeight} interactive={!chatActive}/>
-    <SteadyStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} seatTop={seatTop} navHeight={metrics.navHeight} hidden={chatActive && !mascotDocked}/>
-    <View ref={footerRef} testID="kael-footer-layout" style={styles.footer} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
-      <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} onMediaChange={mediaChanged} initialImages={draftImages} autonomy={autonomy} history={history} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked}/>
+    <SteadyStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} seatHeight={footerHeight > 0 ? footerHeight : null} stageHeight={rootHeight > 0 ? rootHeight : null} navHeight={metrics.navHeight} hidden={chatActive && !mascotDocked}/>
+    {chatActive && mascotDocked && footerHeight > 0 && history.length > 0 && <View testID="kael-history-dock" style={[styles.historyDock, { bottom: footerHeight + metrics.historyDockGap }]}>
+      <ChatHistory entries={history} onPick={changeInput} disabled={draftLocked}/>
+    </View>}
+    <View ref={footerRef} testID="kael-footer-layout" style={[styles.footer, { paddingBottom: footerBottom }]} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
+      <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} onMediaChange={mediaChanged} initialImages={draftImages} autonomy={autonomy} holdOpen={composerOpen} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked}/>
       <Text style={styles.disclaimer}>Kael có thể mắc sai sót. Hãy kiểm tra thông tin quan trọng.</Text>
     </View>
     {chatActive && <SteadyNav title={title} onMenu={onMenu} onOptions={toggleMenu}/>}
@@ -311,10 +329,11 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg, justifyContent: 'flex-end', overflow: 'hidden' },
-  layer: { position: 'absolute', top: 0, left: 0, right: 0 },
-  viewport: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  layer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  viewport: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   conversation: { position: 'absolute', top: 0, left: metrics.conversationSideInset, right: metrics.conversationSideInset, bottom: 0 },
   conversationContent: { gap: metrics.chatGap, paddingTop: metrics.conversationTop, paddingBottom: bubbles.chatContentPaddingBottom },
   footer: { paddingHorizontal: metrics.composerSideInset, paddingBottom: metrics.footerBottomInset },
+  historyDock: { position: 'absolute', right: metrics.composerSideInset + horizonLayout.chatComposer.framePadding + horizonLayout.chatComposer.frameBorderWidth },
   disclaimer: { color: bubbleColors.disclaimerColor, fontSize: bubbles.disclaimerFontSize, lineHeight: bubbles.disclaimerLineHeight, textAlign: 'center', marginTop: metrics.disclaimerTop },
 });

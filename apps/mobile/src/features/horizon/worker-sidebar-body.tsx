@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics';
+import { NestScoutLockup } from './nestscout-lockup';
 import { useState } from 'react';
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -14,6 +15,7 @@ import type { SidebarItem } from './content';
 import { GlassCapsuleButton, GlassIconButton, Icon, useGlassAccessibility, usePressFeedback, type WorkerMissingItem } from '@/features/shared';
 
 type Props = {
+  lockupReplay?: number;
   profileAvatarUri?: string;
   profileAvatarHeaders?: Readonly<Record<string, string>>;
   onNavigate: (id: string) => void;
@@ -36,7 +38,6 @@ const colors = horizonColors.workerSidebar;
 const listColors = horizonColors.sidebarList;
 const avatarColors = horizonColors.accountSheet;
 const supportGroupTitle = workerSidebarGroups[workerSidebarGroups.length - 1]?.title;
-const lockupWidth = horizonLayout.lockup.height * horizonLayout.lockup.aspect;
 
 function WorkerRow({ item, badge = 0, onPress }: { item: SidebarItem; badge?: number; onPress: () => void }) {
   const { reduceMotion } = useGlassAccessibility();
@@ -85,7 +86,7 @@ function onlineOf(profile: WorkerSidebarState | undefined, sampleOnline: boolean
   return profile !== null && profile !== 'loading' && profile !== 'unavailable' && profile.accepting;
 }
 
-export function WorkerSidebarBody({ onNavigate, onOpenAccount, onChooseMode, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, onSetAccepting }: Props) {
+export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount, onChooseMode, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, onSetAccepting }: Props) {
   const [sampleOnline, setSampleOnline] = useState(true);
   const [pending, setPending] = useState<{ value: boolean; from: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -115,9 +116,7 @@ export function WorkerSidebarBody({ onNavigate, onOpenAccount, onChooseMode, pro
   return <>
     <View style={styles.heading}>
       <View style={styles.brand}>
-        <View accessible accessibilityRole="header" accessibilityLabel="NestScout Horizon cho Thợ" style={styles.lockup}>
-          <Image source={require('../../../assets/horizon/nestscout-lockup.png')} style={styles.lockupImage} resizeMode="contain"/>
-        </View>
+        <NestScoutLockup label="NestScout Horizon cho Thợ" replayKey={lockupReplay}/>
       </View>
     </View>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -141,13 +140,13 @@ export function WorkerSidebarBody({ onNavigate, onOpenAccount, onChooseMode, pro
   </>;
 }
 
+export const sidebarHeadingSpan = horizonLayout.sidebar.headingMarginTop + horizonLayout.sidebar.headingHeight + horizonLayout.sidebar.headingMarginBottom;
+
 const styles = StyleSheet.create({
-  heading: { height: horizonLayout.sidebar.headingHeight, flexDirection: 'row', alignItems: 'center', marginTop: horizonLayout.sidebar.headingMarginTop, marginBottom: horizonLayout.sidebar.headingMarginBottom },
+  heading: { height: horizonLayout.sidebar.headingHeight, flexDirection: 'row', alignItems: 'center', marginTop: horizonLayout.sidebar.headingMarginTop, marginBottom: horizonLayout.sidebar.headingMarginBottom, zIndex: 2 },
   brand: { flex: 1 },
-  lockup: { width: lockupWidth, height: horizonLayout.lockup.height },
-  lockupImage: { width: lockupWidth, height: horizonLayout.lockup.height },
-  scroll: { flex: 1 },
-  content: { paddingTop: metrics.contentTop, paddingBottom: list.listBottomPadding },
+  scroll: { flex: 1, marginTop: -sidebarHeadingSpan },
+  content: { paddingTop: metrics.contentTop + sidebarHeadingSpan, paddingBottom: list.listBottomPadding },
   profile: { gap: metrics.profileGap, paddingBottom: metrics.profileGap, borderBottomWidth: metrics.hairlineWidth, borderBottomColor: colors.hairline },
   identity: { flexDirection: 'row', alignItems: 'center', gap: metrics.identityGap },
   avatar: { width: metrics.avatarSize, height: metrics.avatarSize, borderRadius: metrics.avatarRadius, backgroundColor: avatarColors.avatarFill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

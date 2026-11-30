@@ -7,7 +7,6 @@ import { useOnboardingTarget } from '@/features/onboarding';
 
 const metrics = horizonLayout.kaelCompanion;
 const colors = horizonColors.kaelNav;
-const backing = { backgroundColor: horizonColors.bg, borderRadius: horizonLayout.glass.controlRadius };
 
 type ChatProps = {
   title: string;
@@ -32,7 +31,7 @@ export function KaelChatNav({ title, onMenu, onOptions }: ChatProps) {
   }, [opacity, reduceMotion, title]);
   return <View style={styles.bar}>
     <View {...menuTarget}>
-      <GlassIconButton label="Mở menu" onPress={onMenu} style={backing}><Icon name="menu" size={horizonLayout.glass.iconSize}/></GlassIconButton>
+      <GlassIconButton label="Mở menu" onPress={onMenu}><Icon name="menu" size={horizonLayout.glass.iconSize}/></GlassIconButton>
     </View>
     <View pointerEvents="none" style={styles.titleSlot}>
       <GlassPill style={styles.pill}>
@@ -41,7 +40,7 @@ export function KaelChatNav({ title, onMenu, onOptions }: ChatProps) {
         </Animated.View>
       </GlassPill>
     </View>
-    <GlassIconButton label="Tùy chọn cuộc trò chuyện" onPress={onOptions} style={backing}><Icon name="compose" size={horizonLayout.glass.iconSize}/></GlassIconButton>
+    <GlassIconButton label="Tùy chọn cuộc trò chuyện" onPress={onOptions}><Icon name="compose" size={horizonLayout.glass.iconSize}/></GlassIconButton>
   </View>;
 }
 

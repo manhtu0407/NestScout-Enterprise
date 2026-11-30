@@ -1,46 +1,72 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useColorScheme } from 'react-native';
+import { Appearance, Platform, useColorScheme } from 'react-native';
 
 import { deviceStorage } from './device-storage';
-import { createPreferencesStore, defaultPreferences, type Preferences, type PreferencesStore } from './preferences';
+import { createPreferencesStore, defaultPreferences, parseLaunchAppearance, webLaunchAppearanceKey, type Appearance as AppearanceChoice, type Preferences, type PreferencesStore, type ResolvedAppearance } from './preferences';
 
-type PreferencesContextValue = Preferences & { resolvedAppearance: 'light' | 'dark'; update: (patch: Partial<Preferences>) => void };
+type PreferencesContextValue = Preferences & { resolvedAppearance: ResolvedAppearance; update: (patch: Partial<Preferences>) => void };
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 
 const defaultStore = createPreferencesStore(deviceStorage);
 
+function applyNativeAppearance(choice: AppearanceChoice) {
+  if (Platform.OS === 'web' || typeof Appearance.setColorScheme !== 'function') return;
+  Appearance.setColorScheme(choice === 'system' ? 'unspecified' : choice);
+}
+
+function reconcileWebAppearance(resolved: ResolvedAppearance, saved: Promise<void>) {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  const launched = parseLaunchAppearance(window.localStorage.getItem(webLaunchAppearanceKey));
+  window.localStorage.setItem(webLaunchAppearanceKey, resolved);
+  if (launched !== resolved) void saved.finally(() => window.location.reload());
+}
+
+applyNativeAppearance(defaultPreferences.appearance);
+
 type ProviderProps = { store?: PreferencesStore; children: ReactNode };
 
 export function PreferencesProvider({ store = defaultStore, children }: ProviderProps) {
   const [preferences, setPreferences] = useState<Preferences>(defaultPreferences);
+  const [settled, setSettled] = useState(false);
   const touched = useRef(false);
   const latest = useRef(defaultPreferences);
+  const saving = useRef<Promise<void>>(Promise.resolve());
   const system = useColorScheme();
 
   useEffect(() => {
     let active = true;
     store.load().then(loaded => {
-      if (!active || touched.current) return;
-      latest.current = loaded;
-      setPreferences(loaded);
+      if (!active) return;
+      if (!touched.current) {
+        latest.current = loaded;
+        setPreferences(loaded);
+      }
+      setSettled(true);
     });
     return () => { active = false; };
   }, [store]);
+
+  useEffect(() => {
+    applyNativeAppearance(preferences.appearance);
+  }, [preferences.appearance]);
 
   const update = useCallback((patch: Partial<Preferences>) => {
     touched.current = true;
     const next = { ...latest.current, ...patch };
     latest.current = next;
     setPreferences(next);
-    store.save(next).catch(() => undefined);
+    setSettled(true);
+    saving.current = store.save(next).catch(() => undefined);
   }, [store]);
 
-  const value = useMemo<PreferencesContextValue>(() => ({
-    ...preferences,
-    resolvedAppearance: preferences.appearance === 'system' ? (system === 'dark' ? 'dark' : 'light') : preferences.appearance,
-    update,
-  }), [preferences, system, update]);
+  const resolvedAppearance: ResolvedAppearance = preferences.appearance === 'system' ? (system === 'dark' ? 'dark' : 'light') : preferences.appearance;
+
+  useEffect(() => {
+    if (settled) reconcileWebAppearance(resolvedAppearance, saving.current);
+  }, [resolvedAppearance, settled]);
+
+  const value = useMemo<PreferencesContextValue>(() => ({ ...preferences, resolvedAppearance, update }), [preferences, resolvedAppearance, update]);
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }

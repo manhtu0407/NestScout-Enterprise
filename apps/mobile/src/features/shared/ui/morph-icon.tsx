@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, StyleSheet, View, type ColorValue } from 'react-native';
 import { ArchiveX, CalendarCheck, CameraOff, Check, ClipboardCheck, EyeOff, ImageOff, List, LogOut, MicOff, PinOff, Square, UserCheck, X } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Icon } from './icon';
@@ -38,6 +38,10 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
   wrench: { motion: 'shake', label: 'Lắc khi đang sửa' },
   drop: { motion: 'fill', label: 'Chọn: rỗng → đầy' },
   sofa: { motion: 'pop', label: 'Nảy khi chọn' },
+  aircon: { motion: 'pop', label: 'Nảy khi chọn' },
+  houseClean: { motion: 'pop', label: 'Nảy khi chọn' },
+  sofaClean: { motion: 'pop', label: 'Nảy khi chọn' },
+  memory: { motion: 'pop', label: 'Nảy khi mở' },
   paint: { motion: 'pop', label: 'Nảy khi chọn' },
   grid: { motion: 'swap', alt: List, label: 'Lưới ↔ Danh sách' },
   gear: { motion: 'spin', label: 'Xoay khi mở cài đặt' },
@@ -65,7 +69,7 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
 
 export const morphNames = Object.keys(iconMorphs) as readonly IconName[];
 
-type Props = { name: IconName; active: boolean; size?: number; color?: string; activeColor?: string };
+type Props = { name: IconName; active: boolean; size?: number; color?: ColorValue; activeColor?: ColorValue };
 
 export function MorphIcon({ name, active, size = metrics.morphIcon, color = colors.muted, activeColor = colors.text }: Props) {
   const spec = iconMorphs[name];

@@ -5,7 +5,7 @@ import type { DimensionValue, LayoutChangeEvent } from 'react-native';
 import { KaelShimmerText } from './kael-shimmer-text';
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { horizonColors, useHorizonPalette } from '@/theme/palette';
 
 const metrics = horizonLayout.affectLab;
 const colors = horizonColors.affectLab;
@@ -42,7 +42,8 @@ export function Bone({ width = metrics.fullSize, height = metrics.skeletonLine, 
 }
 
 export function ShimmerText({ children }: { children: string }) {
-  return <KaelShimmerText baseColor={colors.shimmerBase} highlightColor={colors.shimmerHighlight} style={styles.text}>{children}</KaelShimmerText>;
+  const shimmer = useHorizonPalette().affectLab;
+  return <KaelShimmerText baseColor={shimmer.shimmerBase} highlightColor={shimmer.shimmerHighlight} style={styles.text}>{children}</KaelShimmerText>;
 }
 
 const styles = StyleSheet.create({

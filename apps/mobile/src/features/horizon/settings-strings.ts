@@ -19,6 +19,7 @@ export type SettingsStrings = {
   about: string;
   terms: string;
   privacyPolicy: string;
+  privacyHeader: string;
   version: string;
   editProfile: string;
   profileLabel: (name: string) => string;
@@ -26,7 +27,6 @@ export type SettingsStrings = {
   appearanceNames: Record<Appearance, string>;
   languageNames: Record<Language, string>;
   languageNote: string;
-  appearanceNote: string;
   themeToDark: string;
   themeToLight: string;
   selected: string;
@@ -97,6 +97,7 @@ const vi: SettingsStrings = {
   about: 'Giới thiệu',
   terms: 'Điều khoản dịch vụ',
   privacyPolicy: 'Chính sách quyền riêng tư',
+  privacyHeader: 'Chính sách',
   version: 'Phiên bản',
   editProfile: 'Chỉnh sửa',
   profileLabel: name => `Thông tin cá nhân, ${name}`,
@@ -104,7 +105,6 @@ const vi: SettingsStrings = {
   appearanceNames: { system: 'Theo hệ thống', light: 'Sáng', dark: 'Tối' },
   languageNames: { vi: 'Tiếng Việt', en: 'English' },
   languageNote: 'Cài đặt và tài liệu pháp lý sẽ theo lựa chọn này. Một số màn hình khác hiện vẫn chỉ có tiếng Việt.',
-  appearanceNote: 'Giao diện tối chưa áp dụng cho tất cả màn hình.',
   themeToDark: 'Chuyển sang giao diện tối',
   themeToLight: 'Chuyển sang giao diện sáng',
   selected: 'Đang chọn',
@@ -136,8 +136,8 @@ const vi: SettingsStrings = {
   deleteLoadFailed: 'Chưa kiểm tra được trạng thái yêu cầu xoá. Kiểm tra kết nối rồi thử lại.',
   deleteSignedOut: 'Đăng nhập để gửi yêu cầu xoá tài khoản.',
   deleteRequestedOn: date => `Đã gửi yêu cầu xoá tài khoản ngày ${date}. Chúng tôi sẽ xử lý theo pháp luật và bạn có thể huỷ yêu cầu bất cứ lúc nào trước đó.`,
-  aiShare: 'Chia sẻ dữ liệu với AI',
-  aiShareDetail: 'Tin nhắn, lịch sử trò chuyện và thông tin liên quan được gửi tới dịch vụ AI bên ngoài để Kael trả lời',
+  aiShare: 'Chia sẻ dữ liệu với Kael',
+  aiShareDetail: 'Cần bật để Kael trả lời bạn',
   aiShareFailed: 'Chưa lưu được lựa chọn. Kiểm tra kết nối rồi thử lại.',
   aiShareLoading: 'Đang kiểm tra…',
   exportData: 'Tải dữ liệu của tôi',
@@ -151,10 +151,10 @@ const vi: SettingsStrings = {
   exportShare: 'Lưu hoặc chia sẻ',
   consentTitle: 'Cách Kael sử dụng dữ liệu',
   consentBody: [
-    'Để trả lời, Kael gửi tin nhắn của bạn, các tin nhắn trước trong cuộc trò chuyện, thông tin yêu cầu hoặc công việc liên quan và lựa chọn trả lời bạn đã bật tới dịch vụ AI bên ngoài.',
-    'Bạn có thể tắt chia sẻ bất cứ lúc nào tại đây. Khi tắt, Kael sẽ không thể trả lời. Không gửi mật khẩu hoặc thông tin thanh toán trong tin nhắn. Xem Chính sách quyền riêng tư để biết thêm.',
+    'Kael gửi tin nhắn và ngữ cảnh trò chuyện tới dịch vụ AI bên ngoài để trả lời.',
+    'Tắt bất cứ lúc nào, khi đó Kael sẽ không trả lời được. Đừng gửi mật khẩu hay thông tin thanh toán.',
   ],
-  consentNeeded: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với AI” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý chia sẻ tin nhắn và thông tin liên quan với dịch vụ AI bên ngoài.',
+  consentNeeded: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý chia sẻ tin nhắn và thông tin liên quan với dịch vụ AI bên ngoài.',
   consentFailed: 'Chưa kiểm tra được trạng thái đồng ý. Kiểm tra kết nối rồi thử lại.',
   consentChecking: 'Đang kiểm tra lựa chọn chia sẻ. Hãy thử gửi lại sau giây lát.',
 };
@@ -178,6 +178,7 @@ const en: SettingsStrings = {
   about: 'About',
   terms: 'Terms of Service',
   privacyPolicy: 'Privacy Policy',
+  privacyHeader: 'Policy',
   version: 'Version',
   editProfile: 'Edit',
   profileLabel: name => `Personal information, ${name}`,
@@ -185,7 +186,6 @@ const en: SettingsStrings = {
   appearanceNames: { system: 'System', light: 'Light', dark: 'Dark' },
   languageNames: { vi: 'Tiếng Việt', en: 'English' },
   languageNote: 'Settings and legal documents follow this choice. Some other screens are still in Vietnamese.',
-  appearanceNote: 'Dark appearance is not available on every screen yet.',
   themeToDark: 'Switch to dark appearance',
   themeToLight: 'Switch to light appearance',
   selected: 'Selected',
@@ -217,8 +217,8 @@ const en: SettingsStrings = {
   deleteLoadFailed: 'Could not check the deletion request status. Check your connection and try again.',
   deleteSignedOut: 'Sign in to request account deletion.',
   deleteRequestedOn: date => `Account deletion requested on ${date}. We will handle it in line with the law and you can cancel before then.`,
-  aiShare: 'Share data with AI',
-  aiShareDetail: 'Your messages, chat history and related details go to an external AI service so Kael can reply',
+  aiShare: 'Share data with Kael',
+  aiShareDetail: 'Turn on so Kael can reply',
   aiShareFailed: 'Could not save your choice. Check your connection and try again.',
   aiShareLoading: 'Checking…',
   exportData: 'Download my data',
@@ -232,10 +232,10 @@ const en: SettingsStrings = {
   exportShare: 'Save or share',
   consentTitle: 'How Kael uses your data',
   consentBody: [
-    'To reply, Kael sends your message, earlier messages in the conversation, related request or job details, and enabled reply preferences to an external AI service.',
-    'You can turn sharing off here at any time. When it is off, Kael cannot reply. Do not send passwords or payment details in messages. See the Privacy Policy for details.',
+    'Kael sends your messages and chat context to an external AI service to reply.',
+    'Turn it off anytime; Kael then cannot reply. Never send passwords or payment details.',
   ],
-  consentNeeded: 'Your message was not sent. Turn on “Share data with AI” in Settings › Privacy if you agree to share your message and related details with an external AI service.',
+  consentNeeded: 'Your message was not sent. Turn on “Share data with Kael” in Settings › Privacy if you agree to share your message and related details with an external AI service.',
   consentFailed: 'Could not check your agreement. Check your connection and try again.',
   consentChecking: 'Checking your sharing choice. Try sending again in a moment.',
 };

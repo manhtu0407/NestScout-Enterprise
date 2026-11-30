@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
-import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type ColorValue } from 'react-native';
 
 import { acceptedImageTypes, Icon, PressScale, type MediaFile, type StorageSource } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -249,7 +249,7 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
   );
 }
 
-function statusTone(status: WorkerPayoutView['status']): readonly [string, string] {
+function statusTone(status: WorkerPayoutView['status']): readonly [ColorValue, ColorValue] {
   if (status === 'verified') return [kitColors.verifiedFill, kitColors.verifiedText];
   if (status === 'rejected') return [kitColors.rejectedFill, kitColors.rejectedText];
   return [kitColors.pendingFill, kitColors.pendingText];

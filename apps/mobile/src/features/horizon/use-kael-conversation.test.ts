@@ -964,7 +964,7 @@ test('a server consent_required refusal raises the consent flag and the next sen
   await act(async () => { await Promise.resolve(); });
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.consentRequired).toBe(true);
-  expect(result.current.notice).toBe('Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với AI” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý gửi nội dung này đến dịch vụ AI bên ngoài.');
+  expect(result.current.notice).toBe('Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý gửi nội dung này đến dịch vụ AI bên ngoài.');
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.consentRequired).toBe(false);
 });

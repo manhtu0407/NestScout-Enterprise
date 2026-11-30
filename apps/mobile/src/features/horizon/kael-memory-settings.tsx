@@ -99,8 +99,8 @@ export function KaelMemorySettings({ userId, mode, onClose }: Props) {
     <View style={styles.backdrop}>
       <View style={styles.panel} accessibilityViewIsModal>
         <Text accessibilityRole="header" style={styles.title}>Bộ nhớ Kael</Text>
-        <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.text}>Kael chỉ lưu các tùy chọn trả lời bạn chọn, riêng cho chế độ hiện tại. Tắt bộ nhớ sẽ xóa các tùy chọn đã lưu. Lịch sử trò chuyện được giữ riêng.</Text>
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <Text style={styles.text}>Kael chỉ nhớ cách trả lời bạn chọn. Tắt sẽ xóa các lựa chọn này.</Text>
           {error && <><Text accessibilityLiveRegion="polite" style={styles.text}>Không thể tải hoặc cập nhật bộ nhớ.</Text>
             <MemoryButton label="Tải lại" disabled={busy} onPress={() => void request()}/></>}
           {busy || (state === null && !error) ? <ActivityIndicator accessibilityLabel="Đang tải bộ nhớ"/> : null}

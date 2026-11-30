@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Keyboard, ScrollView, StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { Keyboard, Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KaelHomeScreen } from './kael-home-screen';
 import { kaelIntroSession } from './kael-intro-session';
 import { progressForRequest } from './kael-progress';
 import * as kaelStage from './kael-stage';
+import * as conversationMenu from './conversation-menu';
 import { horizonLayout } from '@/theme/layout';
 
 beforeEach(() => kaelIntroSession.reset());
@@ -45,16 +46,30 @@ test('a Kael connection diagnosis is visible and announced by the composer', asy
   expect(screen.getByText('Phiên Supabase Auth không hợp lệ. Vui lòng đăng nhập lại.').props.accessibilityLiveRegion).toBe('polite');
 });
 
-test('the mascot follows the footer when the available screen height changes without resizing the footer', async () => {
+function seatedBottomFor(footerHeight: number) {
+  return footerHeight - horizonLayout.kaelCompanion.companionSeatOverlap;
+}
+
+test('the seated mascot is anchored to the footer, so a stale screen height after the keyboard closes cannot strand it over the text', async () => {
+  await renderChat(history);
+  await measureLayout(470, 130);
+  const docked = StyleSheet.flatten(layoutOf('kael-companion').props.style);
+  expect(docked.top).toBeUndefined();
+  expect(docked.left).toBe(horizonLayout.kaelCompanion.companionLeft);
+  expect(docked.transformOrigin).toBe('left bottom');
+  expect(docked.bottom).toBeCloseTo(seatedBottomFor(130));
+  await fireEvent(layoutOf('kael-home-layout'), 'layout', { nativeEvent: { layout: { height: 810 } } });
+  expect(StyleSheet.flatten(layoutOf('kael-companion').props.style).bottom).toBeCloseTo(seatedBottomFor(130));
+  await fireEvent(layoutOf('kael-footer-layout'), 'layout', { nativeEvent: { layout: { height: 190, y: 620 } } });
+  expect(StyleSheet.flatten(layoutOf('kael-companion').props.style).bottom).toBeCloseTo(seatedBottomFor(190));
+});
+
+test('the mascot receives the measured footer and screen heights', async () => {
   const stage = jest.spyOn(kaelStage, 'KaelStage');
   await renderHome();
-  const root = screen.getByTestId('kael-home-layout');
-  const footer = screen.getByTestId('kael-footer-layout');
-  await fireEvent(root, 'layout', { nativeEvent: { layout: { height: 613 } } });
-  await fireEvent(footer, 'layout', { nativeEvent: { layout: { height: 78, y: 535 } } });
-  expect(stage.mock.lastCall?.[0].seatTop).toBe(535);
-  await fireEvent(root, 'layout', { nativeEvent: { layout: { height: 810 } } });
-  expect(stage.mock.lastCall?.[0].seatTop).toBe(732);
+  await measureLayout(613, 78);
+  expect(stage.mock.lastCall?.[0].seatHeight).toBe(78);
+  expect(stage.mock.lastCall?.[0].stageHeight).toBe(613);
 });
 
 test('a Kael question appears after the last reply and its answer is sent back', async () => {
@@ -77,6 +92,21 @@ test('the progress item appears once the screen is given a progress and opens th
   await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
   await fireEvent.press(screen.getByLabelText('Tiến độ'));
   expect(await screen.findByText('Sửa vòi nước · Có báo giá mới')).toBeTruthy();
+});
+
+test('every item in the conversation menu has its own icon, so Kael memory no longer looks like progress', async () => {
+  jest.useFakeTimers();
+  const menu = jest.spyOn(conversationMenu, 'ConversationMenu');
+  const progress = progressForRequest({ title: 'Sửa vòi nước', status: 'Có báo giá mới', step: 1 });
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen requestProgress={progress} onMemory={jest.fn()} input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
+  await enterAfterIntro();
+  jest.useRealTimers();
+  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
+  const items = menu.mock.lastCall?.[0].items ?? [];
+  expect(items.map(item => item.id)).toEqual(expect.arrayContaining(['timeline', 'memory']));
+  const icons = items.map(item => item.icon);
+  expect(new Set(icons).size).toBe(icons.length);
+  expect(items.find(item => item.id === 'memory')?.icon).toBe('memory');
 });
 
 test('without a progress source the menu has no progress item', async () => {
@@ -116,23 +146,55 @@ const history = [
   { id: 'a1', role: 'assistant' as const, text: 'Mình đã ghi nhận **vòi nước rỉ**.' },
 ];
 
-test('the conversation viewport starts below the header so scrolled text never passes under it', async () => {
+function contentPaddingBottom(): number {
+  const content = StyleSheet.flatten(screen.getByTestId('kael-conversation').props.contentContainerStyle);
+  return Number(content.paddingBottom);
+}
+
+test('the conversation scrolls behind the floating header and starts clear of it', async () => {
   await renderChat(history);
   await measureLayout(800, 130);
   const viewport = StyleSheet.flatten(layoutOf('kael-conversation-viewport').props.style);
-  expect(viewport.top).toBeDefined();
-  expect(JSON.stringify(viewport.top)).toContain(String(horizonLayout.kaelCompanion.navHeight));
+  expect(viewport.top).toBe(0);
+  const header = StyleSheet.flatten(layoutOf('kael-conversation-header-space').props.style);
+  expect(JSON.stringify(header.height)).toContain(String(horizonLayout.kaelCompanion.navHeight - horizonLayout.kaelCompanion.chatGap));
+  expect(screen.getByTestId('kael-edge-top')).toBeTruthy();
 });
 
-test('the conversation viewport ends above the seated mascot so text never scrolls beneath it', async () => {
+test('the conversation scrolls behind the mascot and composer, resting above the seated mascot', async () => {
   const stage = jest.spyOn(kaelStage, 'KaelStage');
   await renderChat(history);
   await measureLayout(800, 130);
   const metrics = horizonLayout.kaelCompanion;
   const mascotTop = 130 + metrics.companionSeatOverlap - metrics.companionWidth * metrics.plushAspectRatio;
   const layer = StyleSheet.flatten(layoutOf('kael-conversation-layer').props.style);
-  expect(layer.bottom).toBeGreaterThanOrEqual(130 + (130 - mascotTop) - 1);
+  expect(layer.bottom).toBe(0);
+  expect(contentPaddingBottom()).toBeGreaterThanOrEqual(130 + (130 - mascotTop) - 1);
+  const fade = StyleSheet.flatten(layoutOf('kael-edge-bottom').props.style);
+  expect(fade.height).toBe(130 + metrics.edgeFade.bottom);
   expect(stage.mock.lastCall?.[0].hidden).toBe(false);
+});
+
+test('question history floats just above the composer on the right, opposite the mascot', async () => {
+  await renderChat(history);
+  await measureLayout(800, 130);
+  const dock = StyleSheet.flatten(layoutOf('kael-history-dock').props.style);
+  expect(dock.bottom).toBe(130 + horizonLayout.kaelCompanion.historyDockGap);
+  expect(dock.right).toBeGreaterThan(0);
+  expect(within(layoutOf('kael-history-dock')).getByLabelText('Lịch sử câu hỏi')).toBeTruthy();
+  expect(within(layoutOf('kael-footer-layout')).queryByLabelText('Lịch sử câu hỏi')).toBeNull();
+});
+
+test('question history is not shown when there is nothing to recall', async () => {
+  await renderChat([]);
+  await measureLayout(800, 130);
+  expect(screen.queryByTestId('kael-history-dock')).toBeNull();
+});
+
+test('question history steps aside with the mascot when the keyboard leaves too little room', async () => {
+  await renderChat(history);
+  await measureLayout(330, 130);
+  expect(screen.queryByTestId('kael-history-dock')).toBeNull();
 });
 
 test('a keyboard that leaves too little reading room hides the mascot instead of covering text', async () => {
@@ -140,8 +202,7 @@ test('a keyboard that leaves too little reading room hides the mascot instead of
   await renderChat(history);
   await measureLayout(330, 130);
   expect(stage.mock.lastCall?.[0].hidden).toBe(true);
-  const layer = StyleSheet.flatten(layoutOf('kael-conversation-layer').props.style);
-  expect(layer.bottom).toBe(130);
+  expect(contentPaddingBottom()).toBe(horizonLayout.kaelHomeScreen.chatContentPaddingBottom + 130);
   await measureLayout(800, 130);
   expect(stage.mock.lastCall?.[0].hidden).toBe(false);
 });
@@ -359,4 +420,22 @@ test('switching to a session of a different height scrolls again once it is meas
   await grow(900);
   expect(scrollToEnd).toHaveBeenCalledTimes(1);
   expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+});
+
+test('on a phone with a home indicator the composer sits just above it and only the read-only notice shares that strip', async () => {
+  captureKeyboard();
+  const homeIndicator = { ...initialMetrics, insets: { ...initialMetrics.insets, bottom: 34 } };
+  await render(<SafeAreaProvider initialMetrics={homeIndicator}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={history} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
+  const footer = () => StyleSheet.flatten(layoutOf('kael-footer-layout').props.style);
+  const notice = horizonLayout.kaelCompanion.disclaimerTop + horizonLayout.kaelHomeScreen.disclaimerLineHeight;
+  expect(footer().paddingBottom).toBe(34 - notice);
+  await act(async () => { keyboardEvent(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'); });
+  expect(footer().paddingBottom).toBe(horizonLayout.kaelCompanion.footerBottomInset);
+  await act(async () => { keyboardEvent(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide'); });
+  expect(footer().paddingBottom).toBe(34 - notice);
+});
+
+test('without a home indicator the composer keeps its small bottom margin', async () => {
+  await renderChat(history);
+  expect(StyleSheet.flatten(layoutOf('kael-footer-layout').props.style).paddingBottom).toBe(horizonLayout.kaelCompanion.footerBottomInset);
 });

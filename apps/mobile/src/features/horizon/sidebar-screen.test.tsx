@@ -1,0 +1,110 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { useState } from 'react';
+import { Dimensions, StyleSheet } from 'react-native';
+
+import { horizonLayout } from '@/theme/layout';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { Sidebar } from './sidebar';
+import type { RecentSession } from './recent-session';
+
+const initialMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } };
+
+type Harness = { visible?: boolean; onClose?: () => void; onNavigate?: (screen: string) => void; onSelectService?: (id: string) => void; onQuery?: (query: string) => void; mode?: 'client' | 'worker'; sessions?: readonly RecentSession[] };
+
+function SearchableSidebar({ visible = true, onClose = jest.fn(), onNavigate = jest.fn(), onSelectService, onQuery = jest.fn(), mode = 'client', sessions = [] }: Harness) {
+  const [query, setQuery] = useState('');
+  return <Sidebar visible={visible} onClose={onClose} onNavigate={onNavigate} onSelectService={onSelectService} mode={mode} modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} recentSessions={sessions} sessionQuery={query} onSessionQuery={value => { onQuery(value); setQuery(value); }} onToggleArchivedView={jest.fn()}/>;
+}
+
+function renderSidebar(props: Harness = {}) {
+  return render(<SafeAreaProvider initialMetrics={initialMetrics}><SearchableSidebar {...props}/></SafeAreaProvider>);
+}
+
+test('the menu takes the whole screen, with no dimmed strip of the chat left beside it', async () => {
+  await renderSidebar();
+  const drawer = screen.getByTestId('sidebar-actions').parent;
+  expect(StyleSheet.flatten(drawer?.props.style).width).toBe(Dimensions.get('window').width);
+});
+
+test('the close button in the top corner closes the menu', async () => {
+  const onClose = jest.fn();
+  await renderSidebar({ onClose });
+  const actions = screen.getByTestId('sidebar-actions');
+  await act(async () => { fireEvent.press(within(actions).getByLabelText('Đóng menu')); });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test.each(['client', 'worker'] as const)('the %s menu keeps its search and close buttons above the floating wordmark header so they can be pressed', async mode => {
+  await renderSidebar({ mode });
+  const actionsLayer = StyleSheet.flatten(screen.getByTestId('sidebar-actions').props.style).zIndex ?? 0;
+  const header = screen.getByTestId('nestscout-lockup').parent?.parent;
+  const headerLayer = StyleSheet.flatten(header?.props.style).zIndex ?? 0;
+  expect(actionsLayer).toBeGreaterThan(headerLayer);
+});
+
+test('search opens a field with cancel, finds menu items without accents and opens the chosen service', async () => {
+  const onSelectService = jest.fn();
+  await renderSidebar({ onSelectService });
+  await act(async () => { fireEvent.press(within(screen.getByTestId('sidebar-actions')).getByLabelText('Tìm kiếm')); });
+  expect(screen.queryByTestId('sidebar-actions')).toBeNull();
+  const field = screen.getByLabelText('Tìm cuộc trò chuyện và mục trong menu');
+  await act(async () => { fireEvent.changeText(field, 've sinh'); });
+  expect(screen.getByText('Trong menu')).toBeTruthy();
+  expect(screen.getByLabelText('Vệ sinh nhà')).toBeTruthy();
+  expect(screen.getByLabelText('Vệ sinh sofa')).toBeTruthy();
+  expect(screen.queryByLabelText('Sửa điện')).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByLabelText('Vệ sinh sofa')); });
+  expect(onSelectService).toHaveBeenCalledWith('sofa-cleaning');
+});
+
+test('cancelling search clears the query and brings the regular menu back', async () => {
+  const onQuery = jest.fn();
+  await renderSidebar({ onQuery });
+  await act(async () => { fireEvent.press(screen.getByLabelText('Tìm kiếm')); });
+  await act(async () => { fireEvent.changeText(screen.getByLabelText('Tìm cuộc trò chuyện và mục trong menu'), 'nuoc'); });
+  await act(async () => { fireEvent.press(screen.getByLabelText('Hủy tìm kiếm')); });
+  expect(onQuery).toHaveBeenLastCalledWith('');
+  expect(screen.queryByTestId('sidebar-search')).toBeNull();
+  expect(screen.getByText('Gần đây')).toBeTruthy();
+  expect(screen.getByTestId('sidebar-actions')).toBeTruthy();
+});
+
+test('a conversation opened from search clears the query, so the menu reopens unfiltered', async () => {
+  const onQuery = jest.fn();
+  const view = await renderSidebar({ onQuery });
+  await act(async () => { fireEvent.press(within(screen.getByTestId('sidebar-actions')).getByLabelText('Tìm kiếm')); });
+  await act(async () => { fireEvent.changeText(screen.getByLabelText('Tìm cuộc trò chuyện và mục trong menu'), 'điện'); });
+  onQuery.mockClear();
+  await act(async () => { view.rerender(<SafeAreaProvider initialMetrics={initialMetrics}><SearchableSidebar visible={false} onQuery={onQuery}/></SafeAreaProvider>); });
+  expect(onQuery).toHaveBeenCalledWith('');
+});
+
+test('search lists matching conversations from the server answer', async () => {
+  const sessions: RecentSession[] = [{ id: 's1', title: 'Sửa vòi nước', preview: 'Vòi bếp bị rỉ', timeLabel: 'Hôm nay', phase: null, pinned: false }];
+  await renderSidebar({ sessions });
+  await act(async () => { fireEvent.press(screen.getByLabelText('Tìm kiếm')); });
+  expect(screen.getByText('Cuộc trò chuyện')).toBeTruthy();
+  expect(screen.getByLabelText(/^Sửa vòi nước/)).toBeTruthy();
+});
+
+test('the worker menu keeps the close button but has no conversation search', async () => {
+  await renderSidebar({ mode: 'worker' });
+  const actions = screen.getByTestId('sidebar-actions');
+  expect(within(actions).getByLabelText('Đóng menu')).toBeTruthy();
+  expect(within(actions).queryByLabelText('Tìm kiếm')).toBeNull();
+});
+
+test('pulling the menu down reloads conversations and settles again after the wordmark has written itself', async () => {
+  jest.useFakeTimers();
+  const onRefreshSessions = jest.fn();
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><Sidebar visible onClose={jest.fn()} onNavigate={jest.fn()} mode="client" modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} onRefreshSessions={onRefreshSessions}/></SafeAreaProvider>);
+  const control = () => screen.getByTestId('sidebar-scroll').props.refreshControl;
+  expect(control().props.refreshing).toBe(false);
+  await act(async () => { control().props.onRefresh(); });
+  expect(onRefreshSessions).toHaveBeenCalledTimes(1);
+  expect(control().props.refreshing).toBe(true);
+  await act(async () => { jest.advanceTimersByTime(horizonLayout.lockup.refreshHold); });
+  expect(control().props.refreshing).toBe(false);
+  jest.useRealTimers();
+});

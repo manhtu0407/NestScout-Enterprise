@@ -11,7 +11,7 @@ const vi: Record<KaelFailureCode, string> = {
   incomplete_output: 'Câu trả lời bị ngắt giữa chừng và có thể chưa đầy đủ. Bạn có thể thử lại.',
   budget_exhausted: 'Kael chưa thể tiếp tục lúc này. Các thao tác đã xác nhận vẫn được giữ.',
   approval_invalid: 'Xác nhận đã hết hiệu lực. Chưa có thay đổi nào được thực hiện.',
-  consent_required: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với AI” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý gửi nội dung này đến dịch vụ AI bên ngoài.',
+  consent_required: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý gửi nội dung này đến dịch vụ AI bên ngoài.',
   cancelled: 'Yêu cầu đã được dừng.',
   internal: 'Kael gặp trục trặc nên chưa xác nhận được kết quả. Hãy kiểm tra yêu cầu, báo giá hoặc công việc liên quan trước khi thử lại.',
 };
@@ -26,7 +26,7 @@ const en: Record<KaelFailureCode, string> = {
   incomplete_output: 'The reply stopped early and may be incomplete. You can try again.',
   budget_exhausted: 'Kael cannot continue right now. Confirmed actions are still saved.',
   approval_invalid: 'This confirmation has expired. No changes were made.',
-  consent_required: 'Your message was not sent. Turn on “Share data with AI” in Settings › Privacy if you agree to send it and related details to an external AI service.',
+  consent_required: 'Your message was not sent. Turn on “Share data with Kael” in Settings › Privacy if you agree to send it and related details to an external AI service.',
   cancelled: 'Your request was stopped.',
   internal: 'Kael ran into a problem and could not confirm the result. Check the related request, quote, or job before trying again.',
 };
