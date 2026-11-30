@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
-use crate::market_evidence::{counter_arguments, prepare_offer_artifact, proposal, quote_arguments, research_artifact, research_intent};
+use crate::market_evidence::{counter_arguments, market_public, prepare_offer_artifact, proposal, quote_arguments, research_artifact, research_intent};
 use crate::runctx::{Execution, RunContext, lock, succeeded};
 use crate::util::now_ms;
 
@@ -19,11 +19,13 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
     if ctx.research_started.swap(true, Ordering::SeqCst) {
         return succeeded(json!({"kind":"insufficient","reason":"one_research_request_per_turn","binding":false}), None);
     }
-    let response = search(intent.scope.query);
+    let query = intent.query(false);
+    let response = search(&query);
     if response.outcome != "succeeded" {
         return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":response.content["error"],"binding":false}), None);
     }
-    let result = proposal(&intent.scope, intent.case, &intent.knowledge_ref, intent.units, &response.content, now_ms() as i64);
+    let mut result = proposal(intent.scope, intent.case, &intent.knowledge_ref, intent.units, &response.content, now_ms() as i64);
+    result["query"] = json!(query);
     if let Some(pilot) = ctx.config.research_pilot.as_deref() {
         let saved = ctx.store.call("kael_pilot_search", json!({
             "p_pilot": pilot, "p_run_id": ctx.run_id, "p_action": "record", "p_evidence": result,
@@ -45,8 +47,9 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
             return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":"diagnostic_draft_changed","binding":false}), None);
         }
     }
-    eprintln!("{}", json!({"event":"kael_market_estimate","run_id":ctx.run_id,"evidence":result}));
-    succeeded(result, None)
+    eprintln!("{}", json!({"event":"kael_market_estimate","run_id":ctx.run_id,"kind":result["kind"],
+        "provider_id":result["perplexity_id"],"knowledge_ref":result["knowledge_ref"]}));
+    succeeded(market_public(&result), None)
 }
 
 pub fn prepare_offer(ctx: &RunContext, args: &Value) -> Execution {

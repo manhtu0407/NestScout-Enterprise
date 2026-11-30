@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, parse_retrieval, tool_result};
-use crate::market_evidence::{counter_arguments, draft_matches, prepare_offer_artifact, proposal, quote_arguments, render_market_estimate, research_artifact, research_intent, scope_for};
+use crate::market_evidence::{counter_arguments, draft_matches, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_estimate, research_artifact, research_intent, scope_for};
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::util::fingerprint;
 
@@ -67,20 +67,19 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             if input["operation"] == "market_intent" && refined && ready["refined_research"] == true {
                 return Some(json!({"kind":"insufficient","reason":"bounded_research_completed","binding":false}));
             }
-            let query = if refined {
-                format!("TP.HCM bảng đơn giá nhân công {} theo từng {} VNĐ khách chuẩn bị vật tư, không gói dịch vụ", intent.scope.title, match intent.scope.unit { "may" => "máy", "voi" => "vòi", other => other })
-            } else { intent.scope.query.to_string() };
+            let query = intent.query(refined);
             if input["operation"] == "market_intent" {
                 return Some(json!({"kind":"research_plan","query":query,"knowledge_ref":intent.knowledge_ref,
                     "case_id":intent.case,"scope":intent.scope.title,"units":intent.units}));
             }
             let now = input["now_ms"].as_i64()?;
-            let mut evidence = proposal(&intent.scope, intent.case, &intent.knowledge_ref, intent.units, &input["response"], now);
+            let mut evidence = proposal(intent.scope, intent.case, &intent.knowledge_ref, intent.units, &input["response"], now);
             evidence["query"] = json!(query);
             evidence["refined_research"] = json!(refined);
             Some(evidence)
         }
         "diagnostic" => research_artifact(&input["task"], &input["evidence"], input["run_id"].as_str()?, input["persisted"] == true),
+        "market_public" => Some(market_public(&input["evidence"])),
         "market_summary" => Some(json!(render_market_estimate(&input["evidence"])?)),
         "commercial_tools" => Some(Value::Array(registry().into_iter().filter(|tool| commerce(tool.id)).map(|tool| json!({
             "id":tool.id,"description":tool.description,"inputSchema":tool.schema,"sideEffect":tool.side_effect,

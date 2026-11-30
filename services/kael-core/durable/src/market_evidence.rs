@@ -10,38 +10,101 @@ use crate::util::{fingerprint, iso_from_ms, parse_iso_ms, sha256_hex};
 pub(crate) const RULE: &str = "hcm-labor-v2";
 const MAX_SOURCE_AGE_MS: i64 = 365 * 86_400_000;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unit {
+    Machine,
+    Faucet,
+    LinearMeter,
+}
+
+impl Unit {
+    fn key(self) -> &'static str {
+        match self { Self::Machine => "may", Self::Faucet => "voi", Self::LinearMeter => "met" }
+    }
+
+    fn label(self) -> &'static str {
+        match self { Self::Machine => "máy", Self::Faucet => "vòi", Self::LinearMeter => "mét tới" }
+    }
+
+    fn aliases(self) -> &'static [&'static str] {
+        match self {
+            Self::Machine => &["may"],
+            Self::Faucet => &["voi", "cai", "chiec"],
+            Self::LinearMeter => &["met", "met toi", "m", "m dai"],
+        }
+    }
+
+    fn matches(self, value: &str) -> bool { self.aliases().contains(&value) }
+}
+
 pub(crate) struct Scope {
-    pub(crate) query: &'static str,
+    case: &'static str,
+    service: &'static str,
+    focus: &'static str,
     pub(crate) title: &'static str,
-    pub(crate) unit: &'static str,
-    markers: &'static [&'static str],
+    unit: Unit,
+    actions: &'static [&'static str],
+    subjects: &'static [&'static str],
+    variants: &'static [(&'static str, &'static str)],
     exclusions: &'static str,
 }
 
-pub(crate) fn scope_for(case: &str) -> Option<Scope> {
-    match case {
-        "air_conditioning.indoor-water" => Some(Scope {
-            query: "TP.HCM bảng giá tiền công thông tắc ống thoát nước ngưng máy lạnh nhỏ nước trong phòng đồng mỗi máy",
-            title: "Kiểm tra và thông đường thoát nước ngưng của máy lạnh",
-            unit: "may",
-            markers: &["thong tac", "thong ong", "thong duong"],
-            exclusions: "Không gồm vật tư, thay bơm, nạp gas, sửa điện hoặc làm việc ở vị trí khó tiếp cận.",
-        }),
-        "plumbing.tap-drip" => Some(Scope {
-            query: "TP.HCM bảng giá tiền công sửa vòi nước rò rỉ thay gioăng hoặc lõi van đồng mỗi vòi không vật tư",
-            title: "Sửa rò tại vòi nước, kiểm tra gioăng hoặc lõi van",
-            unit: "voi",
-            markers: &["sua voi", "thay gioang", "thay loi van"],
-            exclusions: "Không gồm giá gioăng, lõi van, thay cả vòi hoặc sửa đường ống âm.",
-        }),
-        "plumbing.tap-replace" => Some(Scope {
-            query: "TP.HCM bảng giá tiền công lắp thay vòi lavabo hoặc vòi bếp khách có sẵn đồng mỗi vòi không vật tư",
-            title: "Thay vòi nước bằng vòi cùng chuẩn do khách chuẩn bị",
-            unit: "voi",
-            markers: &["thay voi", "lap voi"],
-            exclusions: "Không gồm vòi mới, vật tư, thay dây cấp hoặc sửa đường ống.",
-        }),
-        _ => None,
+const SCOPES: &[Scope] = &[
+    Scope {
+        case: "air_conditioning.indoor-water", service: "aircon",
+        focus: "thông tắc ống thoát nước ngưng máy lạnh nhỏ nước trong phòng",
+        title: "Kiểm tra và thông đường thoát nước ngưng của máy lạnh",
+        unit: Unit::Machine, actions: &["thong tac", "thong ong", "thong duong"],
+        subjects: &[], variants: &[],
+        exclusions: "Không gồm vật tư, thay bơm, nạp gas, sửa điện hoặc làm việc ở vị trí khó tiếp cận.",
+    },
+    Scope {
+        case: "plumbing.tap-drip", service: "water",
+        focus: "sửa vòi nước rò rỉ, kiểm tra gioăng hoặc lõi van",
+        title: "Sửa rò tại vòi nước, kiểm tra gioăng hoặc lõi van",
+        unit: Unit::Faucet, actions: &["sua voi", "thay gioang", "thay loi van"],
+        subjects: &[], variants: &[("voi bep", "vòi bếp"), ("lavabo", "vòi lavabo")],
+        exclusions: "Không gồm giá gioăng, lõi van, thay cả vòi hoặc sửa đường ống âm.",
+    },
+    Scope {
+        case: "plumbing.tap-replace", service: "water",
+        focus: "tháo và thay vòi cùng chuẩn, khách có sẵn vòi mới",
+        title: "Thay vòi nước bằng vòi cùng chuẩn do khách chuẩn bị",
+        unit: Unit::Faucet, actions: &["thay voi", "lap voi"],
+        subjects: &[], variants: &[("voi bep", "vòi bếp"), ("lavabo", "vòi lavabo")],
+        exclusions: "Không gồm vòi mới, vật tư, thay dây cấp hoặc sửa đường ống.",
+    },
+    Scope {
+        case: "plumbing.sink-seal", service: "water",
+        focus: "cạo keo cũ và trám lại viền chậu rửa bếp bằng keo khách chuẩn bị",
+        title: "Tháo keo cũ và trám lại viền chậu rửa bếp",
+        unit: Unit::LinearMeter, actions: &["thay keo", "thay silicon", "cao keo cu"],
+        subjects: &["chau rua", "bon rua", "chau bep"], variants: &[],
+        exclusions: "Không gồm keo, vật tư, nâng hoặc thay chậu, xử lý mặt bàn mục hoặc sửa ống.",
+    },
+];
+
+pub(crate) fn scope_for(case: &str) -> Option<&'static Scope> {
+    SCOPES.iter().find(|scope| scope.case == case)
+}
+
+impl Scope {
+    fn matches(&self, text: &str) -> bool {
+        self.actions.iter().any(|value| text.contains(value))
+            && (self.subjects.is_empty() || self.subjects.iter().any(|value| text.contains(value)))
+    }
+
+    fn variant(&self, text: &str) -> Option<&'static str> {
+        let text = normalize(text);
+        let mut variants = self.variants.iter().filter(|(marker, _)| text.contains(marker));
+        let (_, name) = variants.next()?;
+        variants.next().is_none().then_some(*name)
+    }
+
+    fn query(&self, variant: Option<&str>, refined: bool) -> String {
+        let terms = if refined { "bảng đơn giá nhân công, điều kiện báo giá" } else { "bảng giá tiền công" };
+        format!("TP.HCM {terms} {}{} theo từng {} VND, không gồm vật tư, không gói dịch vụ",
+            self.focus, variant.map_or(String::new(), |name| format!(", {name}")), self.unit.label())
     }
 }
 
@@ -63,21 +126,17 @@ fn source_host(url: &str) -> Option<String> {
     (labels.len() >= count).then(|| labels[labels.len() - count..].join("."))
 }
 
-fn service_unit(expected: &str, observed: &str) -> bool {
-    observed == expected || (expected == "voi" && matches!(observed, "cai" | "chiec"))
-}
-
-fn amounts(line: &str, unit: &str, currency_column: bool) -> Option<(u64, u64)> {
+fn amounts(line: &str, unit: Unit, currency_column: bool) -> Option<(u64, u64)> {
     static PRICE: OnceLock<Regex> = OnceLock::new();
     let pattern = PRICE.get_or_init(|| Regex::new(
         r"(?x)(?:^|[\s|:])([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[\x20\t]*(vnd|dong|d|₫|k|nghin|ngan)?
         (?:[\x20\t]*(?:-|–|—|den)[\x20\t]*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[\x20\t]*(vnd|dong|d|₫|k|nghin|ngan)?)?
-        [\x20\t]*(?:(?:/|moi[\x20\t]+|tren[\x20\t]+)[\x20\t]*(may|voi|cai|chiec)\b|$)"
+        [\x20\t]*(?:(?:/|moi[\x20\t]+|tren[\x20\t]+)[\x20\t]*(met[\x20]+toi|m[\x20]+dai|may|voi|cai|chiec|met|m)\b|$)"
     ).expect("explicit VND price format"));
     let mut matches = pattern.captures_iter(line);
     let found = matches.next()?;
     let source_unit = found.get(5).map(|m| m.as_str());
-    if matches.next().is_some() || !source_unit.is_none_or(|source| service_unit(unit, source))
+    if matches.next().is_some() || !source_unit.is_none_or(|source| unit.matches(source))
         || (!currency_column && source_unit.is_none())
         || (currency_column && found.get(0)?.as_str().trim() != line.trim()) {
         return None;
@@ -99,16 +158,21 @@ fn amounts(line: &str, unit: &str, currency_column: bool) -> Option<(u64, u64)> 
     (low <= high).then_some((low, high))
 }
 
+const MATERIAL_EXCLUSIONS: &[&str] = &[
+    "khong gom vat tu", "khong bao gom vat tu", "khong kem vat tu",
+    "chua gom vat tu", "chua bao gom vat tu", "vat tu tinh rieng",
+    "khong gom linh kien", "khong bao gom linh kien", "chua bao gom linh kien", "linh kien tinh rieng",
+];
+
 fn labor_only(text: &str) -> bool {
-    ["tien cong", "chi tinh cong", "khong gom vat tu", "khong bao gom vat tu",
-        "khong kem vat tu", "chua gom vat tu", "cong lap", "cong sua", "don gia cong"]
-        .iter().any(|marker| text.contains(marker))
+    MATERIAL_EXCLUSIONS.iter().chain([
+        "tien cong", "chi tinh cong", "cong lap", "cong sua", "don gia cong", "gia nhan cong", "tien nhan cong",
+    ].iter()).any(|marker| text.contains(marker))
 }
 
 fn incompatible_price(text: &str) -> bool {
-    let text = text.replace("khong bao gom vat tu", "").replace("khong bao gom linh kien", "");
-    ["khuyen mai", "giam gia", "uu dai", "gia tu", " tu ", "tron goi", "bao gom vat tu",
-        "da gom vat tu", "gom ca vat tu", "bao gom linh kien", "kem linh kien", "mien phi"]
+    let text = MATERIAL_EXCLUSIONS.iter().fold(text.to_owned(), |value, phrase| value.replace(phrase, ""));
+    ["khuyen mai", "giam gia", "uu dai", "gia tu", " tu ", "tron goi", "vat tu", "linh kien", "mien phi"]
         .iter().any(|marker| text.contains(marker))
 }
 
@@ -136,20 +200,23 @@ fn compare_source(scope: &Scope, row: &Value, now: i64) -> Result<(String, Value
     for original in snippet.lines() {
         let line = normalize(original);
         let cells: Vec<_> = line.trim().trim_matches('|').split('|').map(str::trim).collect();
-        let matched = scope.markers.iter().any(|marker| line.contains(marker));
+        let matched = scope.matches(&line);
         if cells.len() >= 2 {
             let unit_column = cells.iter().position(|column| matches!(*column, "dvt" | "don vi" | "don vi tinh"));
-            let price_column = cells.iter().position(|column| labor_only(column)
-                && ["vnd", "dong", "₫"].iter().any(|currency| column.contains(currency)));
+            let price_column = cells.iter().position(|column| ["vnd", "dong", "₫"].iter().any(|currency| column.contains(currency))
+                && (labor_only(column) || column.contains("gia")));
             if let Some(price_column) = price_column
-                && (unit_column.is_some() || [scope.unit, "cai", "chiec"].iter().any(|word| service_unit(scope.unit, word)
-                    && [format!("/{word}"), format!("moi {word}")].iter().any(|unit| cells[price_column].contains(unit)))) {
+                && (unit_column.is_some() || scope.unit.aliases().iter().any(|word|
+                    [format!("/{word}"), format!("moi {word}")].iter().any(|unit| cells[price_column].split([')', ',', ';', '|'])
+                        .map(str::trim_end).any(|label| label.ends_with(unit))))) {
                 header = Some((price_column, unit_column, cells.len(), original));
                 continue;
             }
             if let Some((price_column, unit_column, columns, heading)) = header
                 && columns == cells.len() && matched && !incompatible_price(&line)
-                && unit_column.is_none_or(|index| cells.get(index).is_some_and(|cell| service_unit(scope.unit, cell)))
+                && (labor_only(&line) || labor_only(&normalize(heading)))
+                && !incompatible_price(&normalize(heading))
+                && unit_column.is_none_or(|index| cells.get(index).is_some_and(|cell| scope.unit.matches(cell)))
                 && let Some((low, high)) = cells.get(price_column).and_then(|cell| amounts(cell, scope.unit, true)) {
                 candidates.push((low, high, format!("{heading}\n{original}")));
                 continue;
@@ -170,12 +237,45 @@ fn compare_source(scope: &Scope, row: &Value, now: i64) -> Result<(String, Value
         "date_basis":date_basis,"excerpt":excerpt,"source_sha256":sha256_hex(snippet),"min_vnd":low,"max_vnd":high})))
 }
 
+fn bounded_source_text(value: &Value, limit: usize) -> Option<String> {
+    let text: String = value.as_str()?.chars().filter(|&ch| !ch.is_control() || ch == '\n').collect();
+    let end = text.char_indices().map(|(position, _)| position).take_while(|&position| position <= limit).last().unwrap_or(0);
+    Some(if text.len() <= limit { text } else { text[..end].to_owned() })
+}
+
+fn rejection_sample(row: &Value, url: &str, reason: &str) -> Option<Value> {
+    let snippet = row["snippet"].as_str()?;
+    let focused = snippet.lines().find(|line| {
+        let text = normalize(line);
+        labor_only(&text) || text.contains("don gia") || text.contains("vnd")
+    });
+    let redacted = |candidate: &str| {
+        candidate.split_whitespace()
+            .map(|word| if word.contains('@') || word.chars().filter(char::is_ascii_digit).count() >= 9 { "[đã ẩn]" } else { word })
+            .collect::<Vec<_>>().join(" ")
+    };
+    let sample = json!({"url":url,"reason":reason,"source_sha256":sha256_hex(snippet),
+        "title":bounded_source_text(&json!(redacted(row["title"].as_str().unwrap_or_default())), 160),
+        "date":bounded_source_text(&row["date"], 40),"last_updated":bounded_source_text(&row["lastUpdated"], 40),
+        "excerpt":bounded_source_text(&json!(redacted(focused.unwrap_or(snippet))), 460),
+        "excerpt_origin":if focused.is_some() { "first_matching_price_line" } else { "prefix" }});
+    Some(sample)
+}
+
+pub(crate) fn market_public(evidence: &Value) -> Value {
+    let mut public = evidence.clone();
+    if let Some(object) = public.as_object_mut() { object.remove("rejected_source_samples"); }
+    public
+}
+
 pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u64, result: &Value, now: i64) -> Value {
     let mut hosts = HashSet::new();
     let mut source_texts = HashSet::new();
     let mut selected = Vec::new();
     let mut rejected = Vec::new();
-    for row in result["results"].as_array().into_iter().flatten() {
+    let mut rejection_samples = Vec::new();
+    let mut retained_bytes = 0;
+    for row in result["results"].as_array().into_iter().flatten().take(5) {
         let excluded = match compare_source(scope, row, now) {
             Ok((host, source)) => {
                 let text_digest = sha256_hex(&normalize(row["snippet"].as_str().unwrap_or("")));
@@ -192,6 +292,13 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
             Err(reason) => reason,
         };
         let public_url = row["url"].as_str().and_then(|url| url.split(['?', '#']).next()).filter(|url| source_host(url).is_some());
+        if let Some(sample) = public_url.and_then(|url| rejection_sample(row, url, excluded)) {
+            let bytes = sample.to_string().len();
+            if retained_bytes + bytes <= 2800 {
+                retained_bytes += bytes;
+                rejection_samples.push(sample);
+            }
+        }
         rejected.push(json!({"url":public_url,"reason":excluded}));
     }
     let search_id = result["search_id"].as_str().filter(|id| {
@@ -200,15 +307,32 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
     let evidence_complete = selected.len() >= 2 && search_id.is_some();
     let min = selected.iter().filter_map(|row| row["min_vnd"].as_u64()).min().filter(|_| evidence_complete).and_then(|amount| amount.checked_mul(units));
     let max = selected.iter().filter_map(|row| row["max_vnd"].as_u64()).max().filter(|_| evidence_complete).and_then(|amount| amount.checked_mul(units));
-    json!({
-        "kind": if min.is_some() && max.is_some() { "market_estimate" } else { "insufficient" },
+    let sufficient = min.is_some() && max.is_some();
+    let mut bands: Vec<(u64, u64)> = selected.iter().filter_map(|row| Some((
+        row["min_vnd"].as_u64()?.checked_mul(units)?, row["max_vnd"].as_u64()?.checked_mul(units)?
+    ))).collect();
+    bands.sort_unstable();
+    let mut observed: Vec<(u64, u64)> = Vec::new();
+    for (start, end) in bands {
+        if let Some(previous) = observed.last_mut().filter(|previous| start <= previous.1) {
+            previous.1 = previous.1.max(end);
+        } else {
+            observed.push((start, end));
+        }
+    }
+    let mut evidence = json!({
+        "kind": if sufficient { "market_estimate" } else { "insufficient" },
         "research_attempt":true, "binding":false,"quote_created":false,"production_price_verified":false,
-        "case_id":case,"knowledge_ref":knowledge_ref,"geography":"Ho Chi Minh City","currency":"VND","unit":scope.unit,
-        "scope":scope.title,"units":units,"formula":RULE,"retrieved_at":iso_from_ms(now),"query":scope.query,
+        "case_id":case,"knowledge_ref":knowledge_ref,"geography":"Ho Chi Minh City","currency":"VND","unit":scope.unit.key(),
+        "scope":scope.title,"units":units,"formula":RULE,"retrieved_at":iso_from_ms(now),"query":scope.query(None, false),
         "perplexity_id":search_id,"selected":selected,"rejected":rejected,
-        "min_vnd":min,"max_vnd":max,"exclusions":scope.exclusions,
+        "min_vnd":min,"max_vnd":max,"observed_bands":if sufficient { observed } else { Vec::new() },"exclusions":scope.exclusions,
         "uncertainty":"Giá công công khai tại thời điểm tra cứu. Điều kiện thực tế cần được kiểm tra trước khi báo giá.",
-    })
+    });
+    if !sufficient && !rejection_samples.is_empty() {
+        evidence["rejected_source_samples"] = json!(rejection_samples);
+    }
+    evidence
 }
 
 pub(crate) fn validated_offer(market: &Value, args: &Value) -> Option<Value> {
@@ -239,40 +363,54 @@ pub(crate) fn validated_offer(market: &Value, args: &Value) -> Option<Value> {
         "amount_minor":amount,"scope":market["scope"],"rationale":rationale,"comparable_urls":supported}))
 }
 
-pub(crate) fn request_matches_quantity(scope: &Scope, latest_text: &str, units: u64) -> bool {
-    static PRICE_REQUEST: OnceLock<Regex> = OnceLock::new();
+fn explicit_quantity(scope: &Scope, input: &str) -> HashSet<u64> {
     static QUANTITY: OnceLock<Regex> = OnceLock::new();
-    let request = normalize(latest_text);
-    let price_requested = PRICE_REQUEST.get_or_init(|| Regex::new(r"\b(gia|chi phi|tien cong|bao nhieu|uoc tinh)\b").expect("pricing request words")).is_match(&request);
-    let confirmed_units: HashSet<u64> = QUANTITY.get_or_init(|| Regex::new(r"\b([1-9]|10|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+(may|voi)\b").expect("explicit unit count")).captures_iter(&request)
-        .filter(|found| found.get(2).is_some_and(|value| value.as_str() == scope.unit))
+    QUANTITY.get_or_init(|| Regex::new(r"\b([1-9]|10|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+(met toi|m dai|may|voi|cai|chiec|met|m)\b")
+        .expect("explicit service unit count")).captures_iter(input)
+        .filter(|found| found.get(2).is_some_and(|value| scope.unit.matches(value.as_str())))
         .filter_map(|found| {
             let value = found.get(1)?.as_str();
             let words = ["mot", "hai", "ba", "bon", "nam", "sau", "bay", "tam", "chin", "muoi"];
             value.parse::<u64>().ok().or_else(|| words.iter().position(|word| *word == value).map(|index| index as u64 + 1))
-        }).collect();
-    price_requested && confirmed_units.len() == 1 && confirmed_units.contains(&units)
+        }).collect()
+}
+
+pub(crate) fn request_matches_quantity(scope: &Scope, latest_text: &str, units: u64) -> bool {
+    static PRICE_REQUEST: OnceLock<Regex> = OnceLock::new();
+    let request = normalize(latest_text);
+    let price_requested = PRICE_REQUEST.get_or_init(|| Regex::new(r"\b(gia|chi phi|tien cong|bao nhieu|uoc tinh)\b").expect("pricing request words")).is_match(&request);
+    if !price_requested || ["khong tra gia", "chua tra gia", "khong bao gia", "chua bao gia"].iter().any(|phrase| request.contains(phrase)) {
+        return false;
+    }
+    let quantity = request.split_once("doi tu ").and_then(|(_, rest)| rest.split_once(" sang "))
+        .filter(|(previous, _)| explicit_quantity(scope, previous).len() == 1)
+        .map_or(request.as_str(), |(_, revised)| revised);
+    let confirmed_units = explicit_quantity(scope, quantity);
+    confirmed_units.len() == 1 && confirmed_units.contains(&units)
 }
 
 pub(crate) fn draft_matches(task: &Value, conversation: &str, case: &str) -> bool {
     let draft = &task["artifact"]["draft"];
-    let service = match case.split_once('.') {
-        Some(("air_conditioning", _)) => "aircon",
-        Some(("plumbing", _)) => "water",
-        _ => return false,
-    };
+    let Some(scope) = scope_for(case) else { return false; };
     task["conversation_id"] == conversation && task["kind"] == "service_request"
         && matches!(task["status"].as_str(), Some("running" | "waiting_for_input"))
-        && draft["service_id"] == service
-        && draft["description"].as_str().is_some_and(|description| !description.trim().is_empty())
+        && draft["service_id"] == scope.service
+        && draft["description"].as_str().is_some_and(|description| {
+            !description.trim().is_empty() && (scope.subjects.is_empty() || scope.matches(&normalize(description)))
+        })
         && draft["missing"].as_array().is_some_and(Vec::is_empty)
 }
 
 pub(crate) struct ResearchIntent<'a> {
     pub case: &'a str,
-    pub scope: Scope,
+    pub scope: &'static Scope,
     pub units: u64,
     pub knowledge_ref: String,
+    variant: Option<&'static str>,
+}
+
+impl ResearchIntent<'_> {
+    pub fn query(&self, refined: bool) -> String { self.scope.query(self.variant, refined) }
 }
 
 pub(crate) fn research_intent<'a, 'b>(
@@ -283,7 +421,7 @@ pub(crate) fn research_intent<'a, 'b>(
     let units = args["units"].as_u64().filter(|units| (1..=10).contains(units));
     let (scope, units) = scope_for(case).zip(units).filter(|_| args["scope_confirmed"] == true)
         .ok_or("bounded_scope_or_quantity_required")?;
-    if !request_matches_quantity(&scope, latest, units) && !task.is_some_and(|task| {
+    if !request_matches_quantity(scope, latest, units) && !task.is_some_and(|task| {
         let draft = &task["artifact"]["draft"];
         let readiness = &task["artifact"]["diagnostic_readiness"];
         let latest = normalize(latest);
@@ -306,7 +444,16 @@ pub(crate) fn research_intent<'a, 'b>(
         && !task.is_some_and(|task| task["id"] == *id && draft_matches(task, conversation, case)) {
         return Err("current_matching_service_draft_required");
     }
-    Ok(ResearchIntent { case, scope, units, knowledge_ref: knowledge_ref.to_owned() })
+    let description = task.and_then(|task| task["artifact"]["draft"]["description"].as_str());
+    if description.is_some_and(|desc| {
+        let confirmed = explicit_quantity(scope, &normalize(desc));
+        !confirmed.is_empty() && (confirmed.len() != 1 || !confirmed.contains(&units))
+    }) { return Err("update_service_draft_quantity_first"); }
+    if !scope.subjects.is_empty() && !description.is_some_and(|desc| scope.matches(&normalize(desc))) {
+        return Err("current_matching_service_draft_required");
+    }
+    let variant = scope.variant(description.unwrap_or(latest));
+    Ok(ResearchIntent { case, scope, units, knowledge_ref: knowledge_ref.to_owned(), variant })
 }
 
 pub(crate) fn research_artifact(task: &Value, evidence: &Value, run_id: &str, persisted: bool) -> Option<Value> {
@@ -382,7 +529,14 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     let excluded = estimate["exclusions"].as_str()?;
     let uncertainty = estimate["uncertainty"].as_str()?;
     let urls: Vec<_> = estimate["selected"].as_array()?.iter().filter_map(|row| row["url"].as_str()).collect();
-    Some(format!("**Ước tính tiền công tại TP.HCM:** {min}–{max} VND cho {units} hạng mục. {scope}. {excluded}\n\n{uncertainty} Đây là mức tham khảo. Nguồn: {}.", urls.join(" · ")))
+    let unit = match estimate["unit"].as_str() { Some("may") => "máy", Some("voi") => "vòi", Some("met") => "mét tới", _ => "hạng mục" };
+    let bands = estimate["observed_bands"].as_array().filter(|bands| bands.len() > 1);
+    let price = bands.map_or_else(|| format!("{min}–{max} VND"), |bands| {
+        bands.iter().filter_map(|band| Some(format!("{}–{} VND", band[0].as_u64()?, band[1].as_u64()?)))
+            .collect::<Vec<_>>().join(" và ")
+    });
+    let gap = if bands.is_some() { " Các nguồn đưa ra những khoảng tách biệt; giá nằm giữa các khoảng này chưa có căn cứ." } else { "" };
+    Some(format!("**Ước tính tiền công tại TP.HCM:** {price} cho {units} {unit}. {scope}. {excluded}\n\n{uncertainty}{gap} Đây là mức tham khảo. Nguồn: {}.", urls.join(" · ")))
 }
 
 #[cfg(test)]
@@ -438,6 +592,58 @@ mod tests {
     }
 
     #[test]
+    fn catalog_matches_bounded_sink_seal_and_requires_an_explicit_linear_unit() {
+        let scope = scope_for("plumbing.sink-seal").unwrap();
+        let now = parse_iso_ms("2026-11-28T03:00:00Z").unwrap();
+        let mut row = json!({"url":"https://labor.example.vn/prices","title":"Bảng giá TP.HCM","lastUpdated":"2026-11-20",
+            "snippet":"Hạng mục | ĐVT | Đơn giá VNĐ | Ghi chú\nThay keo viền chậu rửa | Mét tới | 90.000–130.000 | Chưa bao gồm vật tư"});
+        assert_eq!(compare_source(scope, &row, now).unwrap().1["max_vnd"], 130_000);
+        row["snippet"] = json!("Hạng mục | ĐVT | Đơn giá VNĐ | Ghi chú\nThay keo viền chậu rửa | Mét tới | 90.000–130.000 | Bao gồm nhân công và vật tư");
+        assert!(compare_source(scope, &row, now).is_err());
+        row["snippet"] = json!("Hạng mục | ĐVT | Đơn giá VNĐ | Ghi chú\nThay keo viền chậu rửa | Cái | 90.000–130.000 | Chưa bao gồm vật tư");
+        assert!(compare_source(scope, &row, now).is_err());
+        row["snippet"] = json!("Hạng mục | ĐVT | Đơn giá VNĐ | Ghi chú\nThay keo cửa kính | Mét tới | 90.000–130.000 | Chưa bao gồm vật tư");
+        assert!(compare_source(scope, &row, now).is_err());
+        assert!(request_matches_quantity(scope, "Tra giá công cho 2 mét tới", 2));
+        assert!(!request_matches_quantity(scope, "Tra giá công cho 2 cái", 2));
+        assert!(scope_for("air_conditioning.filter-clean").is_none());
+    }
+
+    #[test]
+    fn changed_quantity_requires_the_current_draft_and_query_drops_private_context() {
+        let mut task = json!({"id":"draft","kind":"service_request","status":"running","conversation_id":"conversation",
+            "artifact":{"draft":{"description":"Thay 1 vòi bếp, địa chỉ riêng 424 đường A","service_id":"water","missing":[]}}});
+        let args = json!({"task_id":"draft","case_id":"plumbing.tap-replace","units":2,"scope_confirmed":true});
+        let item = json!({"source_id":"plumbing.tap-replace","source_kind":"synthetic_case","citation_ref":"kael:example"});
+        let latest = "Đổi từ 1 vòi sang 2 vòi, xin báo giá";
+        assert!(matches!(research_intent(&args, latest, [&item].into_iter(), Some(&task), "conversation"),
+            Err("update_service_draft_quantity_first")));
+        task["artifact"]["draft"]["description"] = json!("Thay 2 vòi bếp, địa chỉ riêng 424 đường A");
+        let confirmed = research_intent(&args, latest, [&item].into_iter(), Some(&task), "conversation").unwrap();
+        assert!(confirmed.query(false).contains("vòi bếp"));
+        assert!(!confirmed.query(false).contains("424"));
+        assert_ne!(confirmed.query(false), confirmed.query(true));
+        let scope = scope_for("plumbing.tap-replace").unwrap();
+        assert!(!request_matches_quantity(scope, "Không báo giá 2 vòi, chỉ giữ bản nháp", 2));
+    }
+
+    #[test]
+    fn rejected_source_samples_are_bounded_and_stay_out_of_model_results() {
+        let scope = scope_for("plumbing.tap-replace").unwrap();
+        let now = parse_iso_ms("2026-11-28T03:00:00Z").unwrap();
+        let rows: Vec<_> = (1..=5).map(|index| json!({"url":format!("https://source{index}.vn/quotes"),
+            "title":"TP.HCM hotline 0900000000","snippet":format!("Giá trọn gói: {}", "nguồn ".repeat(500))})).collect();
+        let evidence = proposal(scope, "plumbing.tap-replace", "kael:example", 1,
+            &json!({"search_id":"provider-fixture","results":rows}), now);
+        assert_eq!(evidence["kind"], "insufficient");
+        assert_eq!(evidence["rejected"].as_array().unwrap().len(), 5);
+        let samples = &evidence["rejected_source_samples"];
+        assert!(samples.is_array() && samples.to_string().len() < 2900);
+        assert!(!samples.to_string().contains("0900000000"));
+        assert!(!market_public(&evidence).as_object().unwrap().contains_key("rejected_source_samples"));
+    }
+
+    #[test]
     fn scoped_price_requires_two_fresh_independent_sources_and_multiplies_units() {
         let scope = scope_for("plumbing.tap-replace").unwrap();
         let source = |url: &str, text: &str, date: &str| json!({
@@ -462,6 +668,11 @@ mod tests {
             &json!({"search_id":search_id,"results":[first,independent,expired,fixture,invalid_date]}), now);
         assert_eq!(actual["min_vnd"], 220_000, "{actual}");
         assert_eq!(actual["max_vnd"], 400_000);
+        assert_eq!(actual["observed_bands"], json!([[220000,220000],[350000,400000]]));
+        assert!(render_market_estimate(&actual).unwrap().contains("những khoảng tách biệt"));
+        assert!(validated_offer(&actual, &json!({"amount_minor":300000,"standard_scope_confirmed":true,
+            "rationale":"The observed bands leave this requested amount unsupported by either source.",
+            "comparable_urls":["https://a.example.vn/bang-gia","https://other.vn/gia"]})).is_none());
         assert_eq!(actual["knowledge_ref"], knowledge_ref);
         assert_eq!(actual["perplexity_id"], search_id);
         assert_eq!(actual["rejected"][2]["reason"], "invalid_date");

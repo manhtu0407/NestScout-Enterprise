@@ -269,10 +269,12 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         emit({ type: 'task_updated', task: toTaskView(saved.task) });
       }
       if (!evidence || !persisted) return unavailable(response ? 'market_evidence_not_persisted' : 'research_unavailable');
-      estimate = evidence;
+      const published = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_public', evidence });
+      if (!published) return unavailable('market_evidence_unavailable');
+      estimate = published;
       input.log?.({ event: 'kael_market_estimate', run_id: input.runId, kind: String(evidence.kind),
         provider_id: String(evidence.perplexity_id), knowledge_ref: String(evidence.knowledge_ref) });
-      return { outcome: 'succeeded', content: evidence, taskId: task?.id ?? null };
+      return { outcome: 'succeeded', content: published, taskId: task?.id ?? null };
     };
     const runCommercial = async (name: string, args: Record<string, unknown>, commercial: Commercial): Promise<ToolExecution> => {
       const denied = (reason: string): ToolExecution => ({ outcome: 'denied', content: { error: reason }, taskId: null });
@@ -323,10 +325,14 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         }
         executed.set('confirmed_market_scope', await runKnowledge({ query: retry.query }, retry.case_id));
         const result = await runMarket(retry.args);
-        const summary = estimate && sovereign.evaluate<string>({ operation: 'market_summary', evidence: estimate });
+        const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: result.content });
         input.log?.({ event: 'kael_market_refinement', run_id: input.runId, provider_attempt: Number(researchAttempted), outcome: result.outcome });
-        say(summary || (researchAttempted ? 'Kael chưa thể xác nhận kết quả của lượt tra giá. Bản nháp vẫn được giữ.' : unsearched));
-        return done();
+        if (result.content.kind !== 'market_estimate' || !result.taskId || !summary || !sovereign.commercial) {
+          say((result.outcome === 'succeeded' && estimate && summary)
+            || (researchAttempted ? 'Kael chưa thể xác nhận kết quả của lượt tra giá. Bản nháp vẫn được giữ.' : unsearched));
+          return done();
+        }
+        transcript.push({ role: 'assistant', text: summary, toolCalls: [], providerState: null });
       }
     }
 
