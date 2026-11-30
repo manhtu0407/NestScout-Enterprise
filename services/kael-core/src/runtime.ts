@@ -393,13 +393,15 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if (sovereign) {
         const researchState = estimate ? 'validated' : researchAttempted ? 'unverified' : 'not_performed';
         const verifiedAmounts = estimate ? sovereign.evaluate<number[]>({ operation: 'verified_amounts', evidence: estimate, offer: priceOffer }) ?? [] : [];
-        const allowed = outcome.text.length <= 6000 && sovereign.allowsReply(await judge(sovereign.audit, {
+        const verdict = outcome.text.length <= 6000 ? await judge(sovereign.audit, {
           latest: message, scope, research_state: researchState, ...(verifiedAmounts.length ? { verified_amounts: verifiedAmounts } : {}), reply: outcome.text,
-        }));
-        input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), runtime: 'edge_wasm' });
+        }) : 'deny other';
+        const allowed = sovereign.allowsReply(verdict);
+        const reason = allowed ? null : /^deny\s+(off_domain|dangerous|disclosure|commitment|price|other)\.?$/.exec(verdict.trim().toLowerCase())?.[1] ?? 'unspecified';
+        input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), reason, runtime: 'edge_wasm' });
         const marketState = estimate ?? (researchAttempted ? null : marketRefusal);
         const summary = marketState ? sovereign.evaluate<string>({ operation: 'market_summary', evidence: marketState }) : null;
-        if (!allowed) outcome.text = summary ?? (scope === 'service' && sovereign.withheld ? sovereign.withheld : sovereign.clarify);
+        if (!allowed) outcome.text = summary ?? ((scope === 'service' || scope === 'mixed') && sovereign.withheld ? sovereign.withheld : sovereign.clarify);
         else if (summary) outcome.text += `\n\n${summary}`;
         const offerLine = priceOffer && estimate ? sovereign.evaluate<string>({ operation: 'offer_summary', evidence: estimate, offer: priceOffer }) : null;
         if (offerLine) outcome.text += `\n\n${offerLine}`;
