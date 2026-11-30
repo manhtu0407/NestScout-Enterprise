@@ -1916,6 +1916,29 @@ test('turns are routed to the durable service when it is configured', async () =
   assert.deepEqual(urls, ['https://durable.example.test/v1/turn']);
 });
 
+test('the Canary native route requires trusted HTTPS ingress and never falls back after a transport failure', async () => {
+  const gatewayKey = 'ab'.repeat(32);
+  const env = { ...durableRoutingEnv, SUPABASE_URL: 'https://enrnsldktcgccgsqewqv.supabase.co',
+    KAEL_SOVEREIGNTY: 'enabled', KAEL_NATIVE_GATEWAY_KEY: gatewayKey,
+    KAEL_CANARY_NATIVE_PILOT_ID: '30000000-0000-4000-8000-000000000001' };
+  const { fetcher, urls } = routingFetcher(async (_url, init) => {
+    assert.equal(init.headers['x-kael-native-gateway'], gatewayKey);
+    assert.equal(init.redirect, 'error');
+    throw new TypeError('connection refused');
+  });
+  const request = durableRoutingRequest();
+  request.headers.set('x-kael-native-gateway', 'client-controlled');
+  const failing = await createKaelHandler({ env, fetcher, log: () => {} })(request);
+  assert.equal(failing.status, 503);
+  assert.deepEqual(urls, ['https://durable.example.test/v1/sovereign-turn']);
+  urls.length = 0;
+  for (const change of [{ KAEL_NATIVE_GATEWAY_KEY: undefined }, { KAEL_DURABLE_URL: 'http://localhost:8787' },
+    { KAEL_DURABLE_URL: 'https://another.example@durable.example.test' }, { KAEL_SOVEREIGNTY: undefined }]) {
+    assert.equal((await createKaelHandler({ env: { ...env, ...change }, fetcher })(durableRoutingRequest())).status, 503);
+    assert.deepEqual(urls, []);
+  }
+});
+
 test('a saturated durable response preserves the retryable 429 response through the gateway', async () => {
   const body = JSON.stringify({ error: { code: 'rate_limited', message: 'Kael đang quá tải.', retryable: true } });
   const { fetcher } = routingFetcher(async () => new Response(body, {

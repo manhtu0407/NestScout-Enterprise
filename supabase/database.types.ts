@@ -1133,6 +1133,9 @@ isOneToOne: false
 "kael_media_uploaded":
 { Args: { "p_actor": string,"p_id": string }; Returns: boolean
                            },
+"kael_native_model_attempt":
+{ Args: { "p_action": string,"p_actor": string,"p_attempt": string,"p_input"?: number,"p_max_output"?: number,"p_model"?: string,"p_output"?: number,"p_pilot": string,"p_purpose"?: string,"p_run_id": string,"p_served_model"?: string,"p_vision"?: boolean }; Returns: boolean
+                           },
 "kael_open_conversation":
 { Args: { "p_conversation_id": string,"p_mode": string }; Returns: Json
                            },

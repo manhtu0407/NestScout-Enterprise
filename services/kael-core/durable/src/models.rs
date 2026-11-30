@@ -195,6 +195,50 @@ fn account_usage(ctx: &RunContext, message: &AssistantMessage) {
     *lock(&ctx.served) = Some((message.provider.clone(), message.model.clone()));
 }
 
+fn start_model_attempt(
+    providers: &dyn Models, ctx: &RunContext, model: &Model, context: TranscriptContext,
+    mut options: SimpleStreamOptions, purpose: &str,
+) -> (AssistantMessageEventStream, Option<String>) {
+    let Some(pilot) = &ctx.config.native_pilot else {
+        return (providers.stream_simple(model, context, options), None);
+    };
+    let official = matches!((model.provider.as_str(), model.id.as_str(), model.api.as_str(), model.base_url.as_str()),
+        ("deepseek", "deepseek-flash", "openai-completions", "https://api.deepseek.com")
+        | ("anthropic", "claude-haiku-5-5", "anthropic-messages", "https://api.anthropic.com"));
+    if !official || options.base_url.is_some() || options.api_key.is_some() || options.headers.is_some() || options.deferred {
+        return (error_stream(model, "unsupported campaign model options".to_owned()), None);
+    }
+    if options.signal.as_ref().is_some_and(CancelToken::is_cancelled) {
+        return (error_stream(model, "cancelled".to_owned()), None);
+    }
+    options.max_retries = Some(0);
+    let max_output = options.max_tokens.unwrap_or(4096).clamp(1, 4096);
+    options.max_tokens = Some(max_output);
+    let attempt = crate::util::random_uuid();
+    let reserved = ctx.store.call("kael_native_model_attempt", json!({
+        "p_pilot": pilot, "p_run_id": ctx.run_id, "p_attempt": attempt, "p_action": "reserve",
+        "p_model": model.id, "p_purpose": purpose, "p_max_output": max_output, "p_vision": contains_image(&context),
+    }));
+    if !matches!(reserved, Ok(Value::Bool(true))) {
+        ctx.budget_hit.store(true, Ordering::SeqCst);
+        return (error_stream(model, "campaign model reservation denied".to_owned()), None);
+    }
+    (providers.stream_simple(model, context, options), Some(attempt))
+}
+
+fn settle_model_attempt(ctx: &RunContext, attempt: Option<&str>, message: &AssistantMessage) {
+    let (Some(pilot), Some(attempt)) = (&ctx.config.native_pilot, attempt) else { return };
+    let usage = &message.usage;
+    let Some(input) = usage.input.checked_add(usage.cache_read).and_then(|value| value.checked_add(usage.cache_write)) else { return };
+    let settled = ctx.store.call("kael_native_model_attempt", json!({
+        "p_pilot": pilot, "p_run_id": ctx.run_id, "p_attempt": attempt, "p_action": "settle",
+        "p_served_model": message.model, "p_input": input, "p_output": usage.output,
+    }));
+    if !matches!(settled, Ok(Value::Bool(true))) {
+        eprintln!("{}", json!({"event":"kael_campaign_reservation_retained","run_id":ctx.run_id,"attempt_id":attempt}));
+    }
+}
+
 pub fn judge_scope(
     providers: &dyn Models, ctx: &RunContext, instructions: &str, input: Value, with_image: bool, cancel: &CancelToken,
 ) -> Option<String> {
@@ -221,10 +265,11 @@ pub fn judge_scope(
         signal: Some(cancel.clone()), max_tokens: Some(24), timeout_ms: Some(10_000), max_retries: Some(0),
         temperature: Some(0.0), ..Default::default()
     };
-    let stream = providers.stream_simple(&model, context, options);
+    let (stream, attempt) = start_model_attempt(providers, ctx, &model, context, options, "review");
     while let Some(event) = stream.next_event() {
         match event {
             AssistantMessageEvent::Done { reason, message } => {
+                settle_model_attempt(ctx, attempt.as_deref(), &message);
                 account_tokens(ctx, &message);
                 if reason != DoneReason::Stop { return None; }
                 eprintln!("{}", json!({"event":"kael_scope_model","run_id":ctx.run_id,"provider":message.provider,"model":message.model}));
@@ -280,7 +325,7 @@ impl Models for RunModels {
         let model = requested;
         let sink = out.clone();
         thread::spawn(move || {
-            let mut stream = inner.stream_simple(&model, context.clone(), options.clone());
+            let (mut stream, mut attempt) = start_model_attempt(&*inner, &ctx, &model, context.clone(), options.clone(), "generation");
             let mut started = false;
             let mut separated = false;
             let mut switched = has_image && fallback.as_ref().is_some_and(|(provider, id)| *provider == model.provider && *id == model.id);
@@ -291,7 +336,10 @@ impl Models for RunModels {
                         publish_text(&ctx, delta, &mut separated);
                     }
                     AssistantMessageEvent::ToolcallStart { .. } => started = true,
-                    AssistantMessageEvent::Done { message, .. } => account_usage(&ctx, message),
+                    AssistantMessageEvent::Done { message, .. } => {
+                        settle_model_attempt(&ctx, attempt.as_deref(), message);
+                        account_usage(&ctx, message);
+                    }
                     AssistantMessageEvent::Error { error, .. } => {
                         let message = error.error_message.clone().unwrap_or_default();
                         let next = fallback.as_ref().filter(|_| !started && !switched && can_fall_back(&message));
@@ -305,7 +353,7 @@ impl Models for RunModels {
                                 switched = true;
                                 let mut unreasoned = options.clone();
                                 unreasoned.reasoning = None;
-                                stream = inner.stream_simple(&alternative, context.clone(), unreasoned);
+                                (stream, attempt) = start_model_attempt(&*inner, &ctx, &alternative, context.clone(), unreasoned, "fallback");
                                 continue;
                             }
                         }
@@ -331,10 +379,12 @@ impl Models for RunModels {
     }
 
     fn fetch_deferred(&self, model: &Model, handle: &DeferredHandle, signal: &CancelToken) -> Result<AssistantMessage, ModelsError> {
+        if self.ctx.config.native_pilot.is_some() { return Err(ModelsError("deferred campaign requests are disabled".into())); }
         self.inner.fetch_deferred(model, handle, signal)
     }
 
     fn cancel_deferred(&self, model: &Model, handle: &DeferredHandle, signal: &CancelToken) -> Result<(), ModelsError> {
+        if self.ctx.config.native_pilot.is_some() { return Err(ModelsError("deferred campaign requests are disabled".into())); }
         self.inner.cancel_deferred(model, handle, signal)
     }
 }

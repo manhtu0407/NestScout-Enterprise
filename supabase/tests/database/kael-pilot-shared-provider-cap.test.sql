@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(1);
+select plan(2);
 
 insert into auth.users (id,aud,role) values ('10000000-0000-4000-8000-000000006301','authenticated','authenticated');
 
@@ -45,5 +45,64 @@ end
 $test$;
 
 select lives_ok('select pg_temp.check_shared_provider_cap()', 'Text and Search cannot overrun the shared cap in either order');
+
+select set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000006301","role":"authenticated"}', true);
+select public.set_consent('ai_sharing', true, '2026-11-09');
+
+create function pg_temp.check_native_provider_cap()
+returns void language plpgsql as $test$
+declare
+  v_actor uuid := '10000000-0000-4000-8000-000000006301';
+  v_conversation uuid := gen_random_uuid();
+  v_run uuid := gen_random_uuid();
+  v_pilot uuid := gen_random_uuid();
+  v_attempt uuid := gen_random_uuid();
+  v_fallback uuid := gen_random_uuid();
+begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform set_config('request.headers', '{"x-kael-lease":"meter:2"}', true);
+  insert into public.kael_conversations (id,owner_id,mode) values(v_conversation,v_actor,'client');
+  insert into public.kael_runs (id,conversation_id,owner_id,request_id,status)
+    values(v_run,v_conversation,v_actor,gen_random_uuid(),'running');
+  insert into nestscout_private.kael_durable_runs(run_id,owner_id,conversation_id,mode,epoch,holder,lease_expires_at)
+    values(v_run,v_actor,v_conversation,'client',1,'meter',clock_timestamp()+interval '5 minutes');
+  insert into nestscout_private.kael_pilot_budgets
+    (id,enabled,actors,expires_at,cap_micro_usd,max_calls,input_rate,cached_rate,output_rate,rate_source,
+      rates_checked_at,source_sha,stack_id,search_max_attempts,native_model_limit,native_vision_limit)
+    values(v_pilot,true,array[v_actor],clock_timestamp()+interval '5 minutes',318000,1,0.3,0.01,1.2,
+      'https://api-docs.deepseek.com/quick_start/pricing/',clock_timestamp(),repeat('a',40),
+      'hosted-canary:enrnsldktcgccgsqewqv',1,3,1);
+  if public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_attempt,'reserve','deepseek-flash','review',24) is distinct from false
+    then raise exception 'A stale lease reserved a model'; end if;
+  perform set_config('request.headers', '{"x-kael-lease":"meter:1"}', true);
+  if public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_attempt,'reserve','deepseek-flash','review',24,p_vision=>true) is distinct from true
+    or public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_attempt,'reserve','deepseek-flash','review',24) is distinct from false
+    then raise exception 'Native reservation or replay did not fail closed'; end if;
+  begin
+    perform public.kael_pilot_search(v_actor,v_pilot,v_run,'reserve');
+    raise exception 'Native reservation did not fence Search';
+  exception when check_violation then
+    if sqlerrm <> 'Kael shared provider budget exhausted' then raise; end if;
+  end;
+  if public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_attempt,'settle',
+      p_served_model=>'deepseek-flash',p_input=>20,p_output=>10) is distinct from true
+    or public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_attempt,'settle',
+      p_served_model=>'deepseek-flash',p_input=>20,p_output=>10) is distinct from false
+    then raise exception 'Settlement was not unique'; end if;
+  if public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_fallback,'reserve','deepseek-flash','fallback',24,p_vision=>true) is distinct from false
+    then raise exception 'Vision attempt count was refunded'; end if;
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'reserve') is distinct from true
+    or public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_fallback,'reserve','deepseek-flash','fallback',24) is distinct from false
+    then raise exception 'Search did not fence the next model attempt'; end if;
+  update nestscout_private.kael_pilot_budgets set cap_micro_usd=350000 where id=v_pilot;
+  if public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_fallback,'reserve','deepseek-flash','fallback',24) is distinct from true
+    then raise exception 'Fallback did not reserve after capacity became available'; end if;
+  if not exists (select from nestscout_private.kael_pilot_budgets where id=v_pilot and native_models_used=2
+    and native_vision_used=1 and search_attempts_used=1 and native_charged_micro_usd>314000)
+    then raise exception 'An unsettled attempt lost its reservation'; end if;
+end
+$test$;
+
+select lives_ok('select pg_temp.check_native_provider_cap()', 'Native review, fallback and Search share a leased cap and retain failed attempts');
 select * from finish();
 rollback;

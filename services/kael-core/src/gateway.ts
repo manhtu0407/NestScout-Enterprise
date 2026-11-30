@@ -397,7 +397,7 @@ async function mediaInput(request: Request, signal?: AbortSignal): Promise<{ req
   return { requestId: requestId.toLowerCase(), conversation: conversation?.toLowerCase() || null, mime, bytes };
 }
 
-async function proxyMedia(url: string, request: Request, token: string, fetcher: Fetcher): Promise<Response> {
+async function proxyMedia(url: string, request: Request, token: string, fetcher: Fetcher, gatewayKey?: string): Promise<Response> {
   const input = await mediaInput(request);
   if (input instanceof Response) return input;
   try {
@@ -405,6 +405,7 @@ async function proxyMedia(url: string, request: Request, token: string, fetcher:
       authorization: `Bearer ${token}`, 'content-type': input.mime, 'x-kael-request-id': input.requestId, 'x-kael-mode': 'client',
     };
     if (input.conversation) headers['x-kael-conversation-id'] = input.conversation;
+    if (gatewayKey) headers['x-kael-native-gateway'] = gatewayKey;
     const response = await fetcher(`${url}/v1/media`, { method: 'POST', headers, body: input.bytes,
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]), redirect: 'error' });
     return new Response(response.body, { status: response.status, headers: { ...corsHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -468,10 +469,12 @@ async function edgeMedia(request: Request, token: string, userId: string, config
 export function durableServiceUrl(raw: string | undefined): string | null {
   const value = raw?.trim().replace(/\/+$/, '');
   if (!value) return null;
-  return /^https:\/\/[^/\s]+$/.test(value) || /^http:\/\/(?:localhost|127\.0\.0\.1|host\.docker\.internal)(?::\d{1,5})?$/.test(value) ? value : null;
+  if (/^http:\/\/(?:localhost|127\.0\.0\.1|host\.docker\.internal)(?::\d{1,5})?$/.test(value)) return value;
+  if (!/^https:\/\/[^/\s?#\\@]+$/.test(value)) return null;
+  try { return new URL(value).origin; } catch { return null; }
 }
 
-async function proxyDurableTurn(url: string, request: Request, token: string, raw: string, scopeRequired: boolean, fetcher: Fetcher, log: (event: Record<string, string | number | null>) => void): Promise<Response | null> {
+async function proxyDurableTurn(url: string, request: Request, token: string, raw: string, scopeRequired: boolean, fetcher: Fetcher, log: (event: Record<string, string | number | null>) => void, gatewayKey?: string): Promise<Response | null> {
   const controller = new AbortController();
   const connectTimer = setTimeout(() => controller.abort(), durableConnectLimitMs);
   const disconnect = () => controller.abort();
@@ -481,7 +484,7 @@ async function proxyDurableTurn(url: string, request: Request, token: string, ra
     upstream = await fetcher(`${url}/v1/${scopeRequired ? 'sovereign-turn' : 'turn'}`, {
       method: 'POST',
       redirect: 'error',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(gatewayKey ? { 'x-kael-native-gateway': gatewayKey } : {}) },
       body: raw,
       signal: controller.signal,
     });
@@ -537,6 +540,13 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
   const config = readKaelConfig(dependencies.env);
   const durableUrl = durableServiceUrl(dependencies.env.KAEL_DURABLE_URL);
   const scopeRequired = dependencies.env.KAEL_SOVEREIGNTY?.trim() === 'enabled';
+  const nativePilot = dependencies.env.KAEL_CANARY_NATIVE_PILOT_ID?.trim();
+  const nativeKey = dependencies.env.KAEL_NATIVE_GATEWAY_KEY?.trim();
+  const nativeSelected = nativePilot !== undefined || nativeKey !== undefined
+    || (config?.supabaseUrl === 'https://enrnsldktcgccgsqewqv.supabase.co' && Boolean(dependencies.env.KAEL_DURABLE_URL?.trim()));
+  const nativeReady = nativePilot && uuidPattern.test(nativePilot) && nativeKey && /^[0-9a-f]{64}$/.test(nativeKey)
+    && durableUrl?.startsWith('https://') && config?.supabaseUrl === 'https://enrnsldktcgccgsqewqv.supabase.co'
+    && scopeRequired && !config.developerPilotId;
   const generation = dependencies.env.KAEL_PILOT_GENERATION;
   const pilotGeneration = generation && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(generation)
     ? generation : undefined;
@@ -598,7 +608,8 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
       log({ event: 'kael_misconfigured', deployment, ...configurationReport(dependencies.env) });
       return failure(503, 'provider_unavailable');
     }
-    if (config.canaryTextPilot && readinessMode === 'providers') return failure(403, 'invalid_request');
+    if (nativeSelected && !nativeReady) return failure(503, 'provider_unavailable');
+    if ((config.canaryTextPilot || nativeSelected) && readinessMode === 'providers') return failure(403, 'invalid_request');
     const token = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/.exec(request.headers.get('authorization') ?? '')?.[1];
     if (!token) return failure(401, 'unauthenticated');
     const accessToken = token;
@@ -651,7 +662,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
       if (verdict.kind === 'unavailable') return failure(503, 'internal');
       if (verdict.kind !== 'verified') return failure(401, 'unauthenticated');
       if (!durableUrl) return failure(503, 'provider_unavailable');
-      return proxyMedia(durableUrl, request, token, fetcher);
+      return proxyMedia(durableUrl, request, token, fetcher, nativeReady ? nativeKey : undefined);
     }
     if (readiness) {
       const verdict = await verifyUser(config, token, fetcher);
@@ -714,7 +725,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const edgeImage = imageTurn && dependencies.edgeVision?.inference !== undefined;
     if (imageTurn && !edgeImage && (!durableUrl || config.developerPilotId || dependencies.edgeVision)) return failure(503, 'provider_unavailable');
     if (durableUrl && !config.developerPilotId && !edgeImage) {
-      const proxied = await proxyDurableTurn(durableUrl, request, token, raw, scopeRequired, fetcher, log);
+      const proxied = await proxyDurableTurn(durableUrl, request, token, raw, scopeRequired, fetcher, log, nativeReady ? nativeKey : undefined);
       if (proxied) return proxied;
       if (imageTurn) return failure(503, 'provider_unavailable');
     }

@@ -92,6 +92,13 @@ impl Parsed {
     fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+
+    fn permits_gateway(&self, expected: &str) -> bool {
+        let mut keys = self.headers.iter().filter(|(name, _)| name == "x-kael-native-gateway");
+        let Some((_, supplied)) = keys.next() else { return false };
+        supplied.len() == expected.len() && keys.next().is_none()
+            && supplied.bytes().zip(expected.bytes()).fold(0, |difference, (left, right)| difference | (left ^ right)) == 0
+    }
 }
 
 fn read_request_with_limit(stream: &TcpStream, read_limit: Duration) -> io::Result<Option<Parsed>> {
@@ -431,6 +438,10 @@ fn handle_ready(runtime: &Arc<Runtime>, stream: &mut TcpStream) -> io::Result<()
 
 fn handle(runtime: &Arc<Runtime>, mut stream: TcpStream) -> io::Result<()> {
     let Some(request) = read_request(&stream)? else { return Ok(()) };
+    if request.method != "OPTIONS" && (request.method != "GET" || request.path != "/health")
+        && runtime.config.ingress_key.as_deref().is_some_and(|key| !request.permits_gateway(key)) {
+        return failure(&mut stream, 403, "invalid_request");
+    }
     if request.oversized {
         return failure(&mut stream, 413, "invalid_request");
     }

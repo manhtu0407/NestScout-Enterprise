@@ -144,7 +144,9 @@ async function durableResearch(request: Request): Promise<Response> {
   const authorization = request.headers.get('authorization') ?? '';
   const serviceRole = /^Bearer ([A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})$/.exec(authorization)?.[1];
   const fail = (status: number, reason: string) => Response.json({ reason }, { status });
-  if (!provider || !config?.canaryTextPilot || config.supabaseUrl !== 'https://enrnsldktcgccgsqewqv.supabase.co') {
+  const nativePilot = env.KAEL_CANARY_NATIVE_PILOT_ID?.trim();
+  const pilot = nativePilot === undefined ? (config?.canaryTextPilot ? config.developerPilotId : null) : nativePilot;
+  if (!provider || !pilot || !uuid.test(pilot) || config?.supabaseUrl !== 'https://enrnsldktcgccgsqewqv.supabase.co') {
     return fail(404, 'not_configured');
   }
   if (request.method !== 'POST' || !serviceRole || serviceRole.length > 4096) {
@@ -157,7 +159,7 @@ async function durableResearch(request: Request): Promise<Response> {
   let body: { actor?: unknown; pilot?: unknown; run?: unknown; query?: unknown } | null;
   try { body = JSON.parse(raw); } catch { return fail(400, 'invalid_request'); }
   if (!body || typeof body.actor !== 'string' || !uuid.test(body.actor) || typeof body.run !== 'string' || !uuid.test(body.run)
-    || body.pilot !== config.developerPilotId || typeof body.query !== 'string' || body.query.length < 2 || body.query.length > 300) {
+    || body.pilot !== pilot || typeof body.query !== 'string' || body.query.length < 2 || body.query.length > 300) {
     return fail(400, 'invalid_request');
   }
   const rpc = async (action: 'reserve' | 'complete', outcome?: string, providerId?: string) => {
