@@ -22,6 +22,7 @@ export type SettingsStrings = {
   privacyHeader: string;
   version: string;
   releaseEmpty: string;
+  releaseCount: (count: number) => string;
   editProfile: string;
   profileLabel: (name: string) => string;
   saveError: string;
@@ -101,6 +102,7 @@ const vi: SettingsStrings = {
   privacyHeader: 'Chính sách',
   version: 'Phiên bản',
   releaseEmpty: 'Phiên bản này chưa có ghi chú thay đổi.',
+  releaseCount: count => `${count} thay đổi`,
   editProfile: 'Chỉnh sửa',
   profileLabel: name => `Thông tin cá nhân, ${name}`,
   saveError: 'Chưa lưu được cài đặt. Kiểm tra kết nối rồi thử lại.',
@@ -183,6 +185,7 @@ const en: SettingsStrings = {
   privacyHeader: 'Policy',
   version: 'Version',
   releaseEmpty: 'No change notes for this version.',
+  releaseCount: count => count === 1 ? '1 change' : `${count} changes`,
   editProfile: 'Edit',
   profileLabel: name => `Personal information, ${name}`,
   saveError: 'Could not save settings. Check your connection and try again.',

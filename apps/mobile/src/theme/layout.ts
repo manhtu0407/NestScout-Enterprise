@@ -538,6 +538,9 @@ export const horizonLayout = {
       labelFontSize: 17, labelFontWeight: '400',
       contentFadeInput: [0, 0.35, 0.9, 2], contentFadeOutput: [0, 0, 1, 1],
     },
+    releaseList: {
+      splitGap: 10, noteGap: 12, bodyPaddingTop: 4, revealDuration: 220, hideDuration: 160, chevronClosedRotation: '90deg', chevronOpenRotation: '270deg',
+    },
     whatsNew: {
       inset: 20, maxWidth: 420, fullWidth: '100%', padding: 20, gap: 16, titleSize: 20, titleWeight: '700', listMaxHeight: 360,
       rowGap: 12, rowInnerGap: 12, iconSize: 18, iconOffset: 2, textSize: 15, textLineHeight: 21,
