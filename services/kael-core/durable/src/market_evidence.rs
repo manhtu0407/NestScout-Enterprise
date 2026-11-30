@@ -711,6 +711,29 @@ pub(crate) fn counter_arguments(task: &Value, counter: &Value, args: &Value) -> 
     Some(body)
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn render_market_summary(evidence: &Value) -> Option<String> {
+    let summary = render_market_estimate(evidence)?;
+    if evidence["kind"] != "insufficient" || evidence["reason"] != "insufficient_independent_scope_comparables"
+        || evidence["perplexity_id"].as_str().is_none_or(str::is_empty) || evidence["currency"] != "VND" {
+        return Some(summary);
+    }
+    let [source] = evidence["selected"].as_array()?.as_slice() else { return Some(summary); };
+    let url = source["url"].as_str()?;
+    let host = source_host(url)?;
+    let date_field = if source["date_basis"] == "last_updated" { "last_updated" } else { "date" };
+    let date = source[date_field].as_str()?.get(..10)?;
+    let low = source["min_vnd"].as_u64()?;
+    let high = source["max_vnd"].as_u64()?;
+    let price = if low == high { low.to_string() } else { format!("{low}–{high}") };
+    let unit = match evidence["unit"].as_str()? {
+        "may" => "máy", "voi" => "vòi", "met" => "mét tới", _ => return Some(summary),
+    };
+    let scope = evidence["scope"].as_str()?;
+    let exclusions = evidence["exclusions"].as_str()?;
+    Some(format!("**Giá công bố từ một nguồn:** {host} ({date}) niêm yết {price} VND/{unit} cho hạng mục {scope}. {exclusions} Giá áp dụng theo điều kiện trong bảng giá và có thể thay đổi sau khi thợ kiểm tra. [Xem bảng giá]({url})\n\n{summary}"))
+}
+
 pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     if estimate["kind"] != "market_estimate" {
         return Some(match estimate["reason"].as_str() {
@@ -917,6 +940,14 @@ mod tests {
         let insufficient = proposal(&scope, "plumbing.tap-replace", knowledge_ref, 2,
             &json!({"search_id":search_id,"results":[first,second,expired,fixture]}), now, None);
         assert!(insufficient["min_vnd"].is_null(), "{insufficient}");
+        let observation = render_market_summary(&insufficient).unwrap();
+        assert!(observation.contains("example.vn") && observation.contains("2026-11-20"));
+        assert!(observation.contains("110000 VND/vòi") && !observation.contains("220000"));
+        assert!(observation.contains("chưa có đủ nguồn"));
+        let mut no_receipt = insufficient.clone();
+        no_receipt["perplexity_id"] = Value::Null;
+        assert!(!render_market_summary(&no_receipt).unwrap().contains("110000"));
+        assert!(validated_offer(&insufficient, &json!({"standard_scope_confirmed":true,"amount_minor":110000})).is_none());
         let missing_request_id = proposal(&scope, "plumbing.tap-replace", knowledge_ref, 2,
             &json!({"results":[first,independent]}), now, None);
         assert!(missing_request_id["min_vnd"].is_null(), "{missing_request_id}");
