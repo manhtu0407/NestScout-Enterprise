@@ -155,6 +155,7 @@ fn domain_policy(kind: u32) -> &'static str {
         5 => domain_contract::INPUT_POLICY,
         6 => domain_contract::SERVING_POLICY,
         7 => domain_contract::CLARIFY,
+        8 => domain_contract::REVIEW_WITHHELD,
         _ => "",
     }
 }

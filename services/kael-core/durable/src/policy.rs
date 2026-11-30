@@ -305,7 +305,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "knowledge_search",
-            description: "Optionally retrieve current permitted Vietnamese product facts and provisional synthetic service cases. Not needed for ordinary conversation. Does not read live business state. Unapproved policies have no official answer; cite returned evidence and label synthetic hypotheses.",
+            description: "Optionally retrieve current permitted Vietnamese product facts and provisional synthetic service cases. Not needed for ordinary conversation. Does not read live business state. Write the query as three to eight Vietnamese words naming the affected appliance or fixture and its main symptom or service, for example máy lạnh nhỏ nước dàn lạnh. Leave out narrative, questions and English words. Unapproved policies have no official answer; cite returned evidence and label synthetic hypotheses.",
             schema: schema(vec![("query", json!({"type": "string", "minLength": 2, "maxLength": 300}))]),
             side_effect: "read", class: Class::Read, requires: Some("customer"), modes: BOTH, effect: None, needs_web: false,
             label: "Đang tìm nguồn kiến thức",

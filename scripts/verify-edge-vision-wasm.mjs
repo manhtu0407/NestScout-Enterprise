@@ -94,6 +94,12 @@ assert.equal(marketCase('Sửa 2 vòi đang rỉ thì tiền công bao nhiêu?')
 assert.equal(marketCase('Tra giá thay vòi bếp, tôi chưa biết số lượng.'), null);
 assert.equal(marketCase('Tôi không tra giá thay vòi bếp cho 1 cái.'), null);
 assert.equal(marketCase('Thay vòi hoặc sửa vòi đang chảy, tra giá cho 1 cái.'), null);
+assert.equal(marketCase('Vệ sinh 2 máy lạnh treo tường 1HP ở Bình Thạnh thì giá bao nhiêu?')?.case_id, 'air_conditioning.deep-clean');
+assert.equal(marketCase('Vệ sinh máy lạnh treo tường giá bao nhiêu?'), null);
+assert.equal(marketCase('Thông tắc ống thoát nước 1 máy lạnh giá bao nhiêu?')?.case_id, 'air_conditioning.indoor-water');
+assert.deepEqual(domain.agent.evaluate({ operation: 'knowledge_queries', query: 'Phân biệt đường thoát nước bị tắc với nguyên nhân khác, máy lạnh nhỏ nước' }),
+  ['Phân biệt đường thoát nước bị tắc với nguyên nhân khác, máy lạnh nhỏ nước', 'duong thoat nuoc tac may lanh nho nuoc', 'duong thoat nuoc tac may lanh']);
+assert.match(domain.agent.withheld, /Các chi tiết bạn đã mô tả vẫn được giữ/);
 const tapResearch = latest => domain.agent.evaluate({
   operation: 'market_intent',
   latest,
@@ -127,7 +133,7 @@ assert.ok(independentPlan.query.includes('khác nhau'));
 const termsPlan = planWithHistory([...history, { query: tablePlan.query }, { query: independentPlan.query }], 'independent');
 assert.ok(termsPlan.query.includes('chỉ tính công'));
 assert.equal(planWithHistory([...history, ...[tablePlan, independentPlan, termsPlan].map(({ query }) => ({ query }))], 'table').kind, 'insufficient');
-assert.equal(routes.get('potentially_standardized_scope'), 4);
+assert.equal(routes.get('potentially_standardized_scope'), 5);
 for (const expected of ['assess_immediate_safety', 'scope_details_required', 'professional_assessment_required']) {
   assert.ok(routes.get(expected) > 0);
 }

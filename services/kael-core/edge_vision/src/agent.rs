@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
-use crate::knowledge::{Retrieval, parse_retrieval, tool_result};
+use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
 use crate::market_evidence::{counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_summary, research_artifact, research_case, research_intent, scope_for};
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::util::fingerprint;
@@ -34,6 +34,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             Retrieval::Found { status, items } => tool_result(status, &items),
             Retrieval::Unavailable(reason) => json!({"kind":"unavailable","error":reason}),
         }),
+        "knowledge_queries" => Some(json!(knowledge_queries(input["query"].as_str()?))),
         "market_case" => {
             let (case_id, title) = research_case(input["latest"].as_str()?)?;
             Some(json!({"case_id":case_id,"query":title}))

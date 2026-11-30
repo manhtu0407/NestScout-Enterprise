@@ -254,7 +254,7 @@ export function createEdgeVisionDomain(load: () => Promise<Uint8Array<ArrayBuffe
       instruction: read(1), audit: read(2), redirect: read(3),
       allowsReply,
       ...(wasm.kael_agent_eval ? { agent: { admission: read(5), instruction: read(6), audit: read(2),
-        clarify: read(7), allowsReply, evaluate, memoryBytes: () => wasm.memory.buffer.byteLength } } : {}),
+        clarify: read(7), withheld: read(8), allowsReply, evaluate, memoryBytes: () => wasm.memory.buffer.byteLength } } : {}),
       outletHazardReply(text) {
         return check(text, 16_384, wasm.kael_domain_active_outlet_hazard) ? read(4) : null;
       },

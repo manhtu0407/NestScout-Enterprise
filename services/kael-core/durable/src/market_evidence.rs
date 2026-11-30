@@ -28,7 +28,7 @@ impl Unit {
 
     fn aliases(self) -> &'static [&'static str] {
         match self {
-            Self::Machine => &["may"],
+            Self::Machine => &["may", "bo"],
             Self::Faucet => &["voi", "cai", "chiec"],
             Self::LinearMeter => &["met", "met toi", "m", "m dai"],
         }
@@ -47,7 +47,13 @@ pub(crate) struct Scope {
     subjects: &'static [&'static str],
     variants: &'static [(&'static str, &'static str)],
     exclusions: &'static str,
+    service_labor: bool,
+    excluded: &'static [&'static str],
+    capacity: bool,
 }
+
+const WALL_CAPACITIES: [(u32, &str); 4] = [(10, "1 HP"), (15, "1.5 HP"), (20, "2 HP"), (25, "2.5 HP")];
+const WALL_CAPACITY_LIMIT: u32 = 25;
 
 const SCOPES: &[Scope] = &[
     Scope {
@@ -57,6 +63,19 @@ const SCOPES: &[Scope] = &[
         unit: Unit::Machine, actions: &["thong tac", "thong ong", "thong duong"],
         subjects: &[], variants: &[],
         exclusions: "Không gồm vật tư, thay bơm, nạp gas, sửa điện hoặc làm việc ở vị trí khó tiếp cận.",
+        service_labor: false, excluded: &[], capacity: false,
+    },
+    Scope {
+        case: "air_conditioning.deep-clean", service: "aircon",
+        focus: "vệ sinh máy lạnh treo tường gồm dàn lạnh và dàn nóng",
+        title: "Vệ sinh máy lạnh treo tường, gồm dàn lạnh và dàn nóng",
+        unit: Unit::Machine, actions: &["ve sinh", "bao duong", "bao tri"],
+        subjects: &["may lanh", "dieu hoa"], variants: &[],
+        exclusions: "Không gồm nạp gas, thay linh kiện, sửa chữa, tháo lắp hay di dời máy, hoặc vị trí cần thang dây, giàn giáo.",
+        service_labor: true,
+        excluded: &["am tran", "tu dung", "ap tran", "cassette", "giau tran", "ong gio", "multi", "trung tam",
+            "cong nghiep", "di dong", "cua so", "noi ong", "gas", "inverter", "thao lap", "di doi", "sua ", "thay "],
+        capacity: true,
     },
     Scope {
         case: "plumbing.tap-drip", service: "water",
@@ -65,6 +84,7 @@ const SCOPES: &[Scope] = &[
         unit: Unit::Faucet, actions: &["sua voi", "thay gioang", "thay loi van"],
         subjects: &[], variants: &[("voi bep", "vòi bếp"), ("lavabo", "vòi lavabo")],
         exclusions: "Không gồm giá gioăng, lõi van, thay cả vòi hoặc sửa đường ống âm.",
+        service_labor: false, excluded: &[], capacity: false,
     },
     Scope {
         case: "plumbing.tap-replace", service: "water",
@@ -73,6 +93,7 @@ const SCOPES: &[Scope] = &[
         unit: Unit::Faucet, actions: &["thay voi", "lap voi"],
         subjects: &[], variants: &[("voi bep", "vòi bếp"), ("lavabo", "vòi lavabo")],
         exclusions: "Không gồm vòi mới, vật tư, thay dây cấp hoặc sửa đường ống.",
+        service_labor: false, excluded: &[], capacity: false,
     },
     Scope {
         case: "plumbing.sink-seal", service: "water",
@@ -81,6 +102,7 @@ const SCOPES: &[Scope] = &[
         unit: Unit::LinearMeter, actions: &["thay keo", "thay silicon", "cao keo cu va tram", "cao keo cu va ban"],
         subjects: &["chau rua", "bon rua", "chau bep"], variants: &[],
         exclusions: "Không gồm keo, vật tư, nâng hoặc thay chậu, xử lý mặt bàn mục hoặc sửa ống.",
+        service_labor: false, excluded: &[], capacity: false,
     },
 ];
 
@@ -128,9 +150,35 @@ impl Scope {
 
     fn variant(&self, text: &str) -> Option<&'static str> {
         let text = normalize(text);
+        if self.capacity {
+            let [(low, high)] = capacity_ranges(&text)[..] else { return None };
+            return WALL_CAPACITIES.iter().find(|(tenths, _)| low == high && *tenths == low).map(|(_, name)| *name);
+        }
         let mut variants = self.variants.iter().filter(|(marker, _)| text.contains(marker));
         let (_, name) = variants.next()?;
         variants.next().is_none().then_some(*name)
+    }
+
+    fn matches_row(&self, label: &str, heading: Option<&str>, variant: Option<&str>) -> bool {
+        if !self.service_labor {
+            return self.matches_market(label, variant);
+        }
+        let subject = self.subjects.iter().any(|value| label.contains(value)) || label.contains("treo tuong");
+        let action = self.actions.iter().any(|value| label.contains(value))
+            || heading.is_some_and(|heading| self.actions.iter().any(|value| heading.contains(value)));
+        if !subject || !action || self.excluded.iter().any(|word| label.contains(word)) {
+            return false;
+        }
+        let ranges = capacity_ranges(label);
+        if !self.capacity || ranges.is_empty() {
+            return true;
+        }
+        if ranges.iter().any(|(low, _)| *low > WALL_CAPACITY_LIMIT) {
+            return false;
+        }
+        let requested = variant.and_then(|name| WALL_CAPACITIES.iter().find(|(_, label)| *label == name)).map(|(tenths, _)| *tenths);
+        requested.map_or(ranges.iter().all(|(_, high)| *high <= WALL_CAPACITY_LIMIT),
+            |tenths| ranges.iter().any(|(low, high)| (*low..=*high).contains(&tenths)))
     }
 
     fn matches_market(&self, label: &str, variant: Option<&str>) -> bool {
@@ -159,6 +207,36 @@ impl Scope {
     }
 }
 
+fn capacity_ranges(text: &str) -> Vec<(u32, u32)> {
+    static RANGE: OnceLock<Regex> = OnceLock::new();
+    let pattern = RANGE.get_or_init(|| Regex::new(
+        r"(?x)(?:\b(duoi|toi[\x20]da|tren)[\x20\t]*)?\b([0-9]{1,2}(?:[.,][0-9])?)[\x20\t]*(?:hp|ngua)?
+        (?:[\x20\t]*(?:-|–|—|den)[\x20\t]*([0-9]{1,2}(?:[.,][0-9])?))?[\x20\t]*(?:hp|ngua)\b
+        |\b([0-9]{1,2})[.,]?([0-9]{3})[\x20\t]*btu\b"
+    ).expect("air conditioner capacity"));
+    let tenths = |value: &str| -> Option<u32> {
+        let value = value.replace(',', ".");
+        let (whole, fraction) = value.split_once('.').unwrap_or((&value, "0"));
+        let tenths = whole.parse::<u32>().ok()? * 10 + fraction.parse::<u32>().ok()?;
+        (5..=200).contains(&tenths).then_some(tenths)
+    };
+    pattern.captures_iter(text).filter_map(|found| {
+        if let (Some(thousands), Some(rest)) = (found.get(4), found.get(5)) {
+            let btu = format!("{}{}", thousands.as_str(), rest.as_str()).parse::<u32>().ok()?;
+            let hp = [(10_000, 10), (13_000, 15), (19_000, 20), (25_000, 25)].iter()
+                .find(|(limit, _)| btu <= *limit).map_or(30, |(_, tenths)| *tenths);
+            return Some((hp, hp));
+        }
+        let first = tenths(found.get(2)?.as_str())?;
+        let last = found.get(3).map_or(Some(first), |value| tenths(value.as_str()))?;
+        match found.get(1).map(|marker| marker.as_str()) {
+            Some("tren") => Some((first, 200)),
+            Some(_) => Some((5, first)),
+            None => (first <= last).then_some((first, last)),
+        }
+    }).collect()
+}
+
 fn normalize(text: &str) -> String {
     text.nfd().filter(|ch| !is_combining_mark(*ch)).flat_map(char::to_lowercase)
         .map(|ch| if ch == 'đ' { 'd' } else { ch }).collect()
@@ -182,7 +260,7 @@ fn amounts(line: &str, unit: Unit, table: bool, header_currency: bool) -> Option
     let pattern = PRICE.get_or_init(|| Regex::new(
         r"(?x)(?:^|[\s|:])([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[\x20\t]*(vnd|dong|d|₫|k|nghin|ngan)?
         (?:[\x20\t]*(?:-|–|—|den)[\x20\t]*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[\x20\t]*(vnd|dong|d|₫|k|nghin|ngan)?)?
-        [\x20\t]*(?:(?:/|moi[\x20\t]+|tren[\x20\t]+)[\x20\t]*(met[\x20]+toi|m[\x20]+dai|may|voi|cai|chiec|met|m)\b|$)"
+        [\x20\t]*(?:(?:/|moi[\x20\t]+|tren[\x20\t]+)[\x20\t]*(met[\x20]+toi|m[\x20]+dai|may|voi|cai|chiec|bo|met|m)\b|$)"
     ).expect("explicit VND price format"));
     let mut matches = pattern.captures_iter(line);
     let found = matches.next()?;
@@ -293,7 +371,7 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
         return Err("outside_hcm");
     }
     let mut candidates = Vec::new();
-    let mut header = None;
+    let mut header: Option<(usize, Option<usize>, usize, &str, Option<&str>, usize, bool)> = None;
     let mut saw_scope = false;
     let mut saw_price = false;
     let lines: Vec<_> = snippet.lines().collect();
@@ -303,7 +381,8 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
         let label = if cells.len() >= 2 {
             cells.iter().find(|cell| cell.contains(|ch: char| ch.is_ascii_alphabetic())).copied().unwrap_or_default()
         } else { &line };
-        let matched = scope.matches_market(label, variant);
+        let heading = header.map(|(_, _, _, heading, ..)| normalize(heading));
+        let matched = scope.matches_row(label, heading.as_deref(), variant);
         saw_scope |= matched;
         saw_price |= matched && line.chars().filter(char::is_ascii_digit).count() >= 4;
         if cells.len() >= 2 {
@@ -328,7 +407,7 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
                 && !incompatible_price(&normalize(heading))
                 && unit_column.is_none_or(|index| cells.get(index).is_some_and(|cell| scope.unit.matches(cell)))
                 && let Some((low, high)) = cells.get(price_column).and_then(|cell| amounts(cell, scope.unit, true, header_currency)) {
-                let excerpt = if labor_only(&line) || labor_only(&normalize(heading)) {
+                let excerpt = if scope.service_labor || labor_only(&line) || labor_only(&normalize(heading)) {
                     Some(format!("{heading}\n{original}"))
                 } else if let Some(preface) = preface {
                     Some(format!("{preface}\n{heading}\n{original}"))
@@ -347,7 +426,7 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
         } else {
             header = None;
         }
-        if matched && labor_only(&line) && !incompatible_price(&line)
+        if matched && (scope.service_labor || labor_only(&line)) && !incompatible_price(&line)
             && let Some((low, high)) = amounts(&line, scope.unit, false, false) {
             candidates.push((low, high, original.to_owned(), Vec::new()));
         }
@@ -874,6 +953,65 @@ mod tests {
         assert!(request_matches_quantity(scope, "Tra giá công cho 2 mét tới", 2));
         assert!(!request_matches_quantity(scope, "Tra giá công cho 2 cái", 2));
         assert!(scope_for("air_conditioning.filter-clean").is_none());
+    }
+
+    #[test]
+    fn wall_air_conditioner_cleaning_compares_capacity_matched_per_machine_rows() {
+        let scope = scope_for("air_conditioning.deep-clean").unwrap();
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        let source = |url: &str, snippet: &str| json!({"url":url,"title":"Bảng giá vệ sinh máy lạnh TP.HCM","lastUpdated":"2026-11-10","snippet":snippet});
+        let split = source("https://split.vn/ve-sinh",
+            "Loại máy | ĐVT | Giá vệ sinh (VNĐ)
+Máy lạnh treo tường 1 - 1.5HP | Máy | 150.000
+Máy lạnh treo tường 2 - 2.5HP | Máy | 200.000
+Máy lạnh âm trần cassette | Bộ | 400.000");
+        assert_eq!(compare_source(scope, &split, now, Some("1 HP")).unwrap().1["max_vnd"], 150_000);
+        assert_eq!(compare_source(scope, &split, now, Some("2 HP")).unwrap().1["min_vnd"], 200_000);
+        assert_eq!(compare_source(scope, &split, now, None).unwrap_err(), "conflicting_comparable_rows");
+        let prose = source("https://prose.vn/gia", "Vệ sinh máy lạnh treo tường: 180.000đ/máy.");
+        assert_eq!(compare_source(scope, &prose, now, Some("1 HP")).unwrap().1["min_vnd"], 180_000);
+        let set_unit = source("https://set.vn/gia", "Dịch vụ | Đơn giá (VNĐ)
+Vệ sinh máy lạnh treo tường | 160.000đ/bộ");
+        assert_eq!(compare_source(scope, &set_unit, now, None).unwrap().1["min_vnd"], 160_000);
+        for rejected in [
+            "Vệ sinh máy lạnh treo tường kèm nạp gas: 350.000đ/máy",
+            "Vệ sinh máy lạnh âm trần: 300.000đ/máy",
+            "Vệ sinh máy lạnh treo tường giá từ 120.000đ/máy",
+            "Vệ sinh máy lạnh treo tường khuyến mãi 99.000đ/máy",
+            "Vệ sinh máy lạnh treo tường 150.000đ/lần",
+            "Vệ sinh máy lạnh treo tường 3HP: 300.000đ/máy",
+            "Thay vòi nước: 150.000đ/vòi",
+        ] {
+            assert!(compare_source(scope, &source("https://reject.vn/gia", rejected), now, Some("1 HP")).is_err(), "{rejected}");
+        }
+        let evidence = proposal(scope, scope.case, "kael:air_conditioning.deep-clean@1#test", 2,
+            &json!({"search_id":"provider-fixture","results":[split, prose, set_unit]}), now, Some("1 HP"));
+        assert_eq!(evidence["kind"], "market_estimate", "{evidence}");
+        assert_eq!(evidence["min_vnd"], 300_000);
+        assert_eq!(evidence["max_vnd"], 360_000);
+        assert_eq!(evidence["unit"], "may");
+        let offer = validated_offer(&evidence, &json!({"amount_minor":320_000,"standard_scope_confirmed":true,
+            "rationale":"Hai máy treo tường 1 HP; hai nhà cung cấp độc lập đều nằm trong mức tổng này.",
+            "comparable_urls":["https://set.vn/gia","https://prose.vn/gia"]}));
+        assert!(offer.is_none(), "320000 is below the 360000 published by prose.vn for two machines");
+        let offer = validated_offer(&evidence, &json!({"amount_minor":300_000,"standard_scope_confirmed":true,
+            "rationale":"Hai máy treo tường 1 HP; mức này khớp giá công bố của hai nhà cung cấp độc lập.",
+            "comparable_urls":["https://split.vn/ve-sinh","https://split.vn/ve-sinh"]}));
+        assert!(offer.is_none());
+    }
+
+    #[test]
+    fn cleaning_requests_resolve_case_quantity_and_capacity() {
+        let scope = scope_for("air_conditioning.deep-clean").unwrap();
+        assert!(request_matches_quantity(scope, "Vệ sinh 2 máy lạnh treo tường 1HP giá bao nhiêu?", 2));
+        assert!(!request_matches_quantity(scope, "Vệ sinh máy lạnh treo tường giá bao nhiêu?", 1));
+        assert_eq!(scope.variant("2 máy lạnh treo tường 1.5 HP"), Some("1.5 HP"));
+        assert_eq!(scope.variant("máy 12000 BTU"), Some("1.5 HP"));
+        assert_eq!(scope.variant("máy 1 ngựa"), Some("1 HP"));
+        assert_eq!(scope.variant("một máy 1HP và một máy 2HP"), None);
+        assert_eq!(capacity_ranges("treo tuong duoi 2hp"), vec![(5, 20)]);
+        assert!(scope.query(Some("1 HP"), false).contains("1 HP"));
+        assert_eq!(case_pricing_route(scope.case, &json!(["water_near_electricity"])), "potentially_standardized_scope");
     }
 
     #[test]

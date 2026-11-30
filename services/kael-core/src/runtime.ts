@@ -43,6 +43,7 @@ export type RunInput = {
     instruction: string;
     audit: string;
     clarify: string;
+    withheld?: string;
     allowsReply(verdict: string): boolean;
     evaluate<T>(fields: Record<string, unknown>): T | null;
     review: ModelProvider;
@@ -226,15 +227,21 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       ? sovereign.evaluate<{ case_id: string; query: string }>({ operation: 'market_case', latest: message }) : null;
     const runKnowledge = async (args: Record<string, unknown>, source: string | null = null): Promise<ToolExecution> => {
       const target = source ? null : marketCase;
-      const response = await input.rest('rpc/kael_knowledge_search', {
-        method: 'POST', body: { p_query: target?.query ?? args.query,
-          p_limit: target || source ? 1 : 5, p_source_id: source ?? target?.case_id ?? null }, signal,
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return { outcome: 'unavailable', content: { error: 'retrieval_unavailable' }, taskId: null };
+      const exact = Boolean(target || source);
+      const queries = exact || typeof args.query !== 'string' ? [target?.query ?? args.query]
+        : sovereign?.evaluate<string[]>({ operation: 'knowledge_queries', query: args.query }) ?? [args.query];
+      let result: Record<string, unknown> | null = null;
+      for (const query of queries) {
+        const response = await input.rest('rpc/kael_knowledge_search', {
+          method: 'POST', body: { p_query: query, p_limit: exact ? 1 : 5, p_source_id: source ?? target?.case_id ?? null }, signal,
+        });
+        if (!response.ok) {
+          await response.body?.cancel();
+          return { outcome: 'unavailable', content: { error: 'retrieval_unavailable' }, taskId: null };
+        }
+        result = sovereign?.evaluate<Record<string, unknown>>({ operation: 'knowledge', response: await response.json() }) ?? null;
+        if (!result || result.error || result.status === 'matched') break;
       }
-      const result = sovereign?.evaluate<Record<string, unknown>>({ operation: 'knowledge', response: await response.json() });
       return result && !result.error ? { outcome: 'succeeded', content: result, taskId: null }
         : { outcome: 'unavailable', content: { error: 'invalid_retrieval_response' }, taskId: null };
     };
@@ -378,7 +385,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), runtime: 'edge_wasm' });
         const marketState = estimate ?? (researchAttempted ? null : marketRefusal);
         const summary = marketState ? sovereign.evaluate<string>({ operation: 'market_summary', evidence: marketState }) : null;
-        if (!allowed) outcome.text = summary ?? sovereign.clarify;
+        if (!allowed) outcome.text = summary ?? (scope === 'service' && sovereign.withheld ? sovereign.withheld : sovereign.clarify);
         else if (summary) outcome.text += `\n\n${summary}`;
         if (priceOffer && typeof priceOffer.amount_minor === 'number') {
           outcome.text += `\n\n**Mức Kael đề xuất:** ${priceOffer.amount_minor} VND cho phạm vi đã nêu. Đây là đề xuất chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.`;
