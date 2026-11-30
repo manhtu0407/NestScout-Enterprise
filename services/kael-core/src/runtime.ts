@@ -226,10 +226,18 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       });
       if (!sovereign?.research || researchAttempted) return unavailable('research_unavailable_or_already_attempted');
       const items = [...executed.values()].flatMap(entry => Array.isArray(entry.content.items) ? entry.content.items : []);
-      const task = typeof args.task_id === 'string' ? tasks.get(args.task_id) : undefined;
-      const request = { args, latest: message, items, task, conversation: input.conversationId };
-      const plan = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...request });
+      let task = typeof args.task_id === 'string' ? tasks.get(args.task_id) : undefined;
+      let request = { args, latest: message, items, task, conversation: input.conversationId };
+      let plan = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...request });
+      if (plan?.reason === 'current_matching_service_draft_required') {
+        const publicScope = { ...args };
+        delete publicScope.task_id;
+        task = undefined;
+        request = { ...request, task, args: publicScope };
+        plan = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...request });
+      }
       if (plan?.kind !== 'research_plan' || typeof plan.query !== 'string') {
+        input.log?.({ event: 'kael_market_intent', run_id: input.runId, reason: String(plan?.reason ?? 'invalid') });
         return { outcome: 'succeeded', content: plan ?? { kind: 'insufficient', binding: false }, taskId: null };
       }
       researchAttempted = true;
