@@ -88,6 +88,17 @@ pub(crate) fn scope_for(case: &str) -> Option<&'static Scope> {
     SCOPES.iter().find(|scope| scope.case == case)
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn research_case(latest: &str) -> Option<(&'static str, &'static str)> {
+    let normalized = normalize(latest);
+    let mut eligible = SCOPES.iter().filter(|scope| {
+        scope.matches(&normalized) && explicit_quantity(scope, &normalized).into_iter()
+            .any(|units| request_matches_quantity(scope, latest, units))
+    });
+    let scope = eligible.next()?;
+    eligible.next().is_none().then_some((scope.case, scope.title))
+}
+
 pub(crate) fn case_pricing_route(case: &str, tags: &Value) -> &'static str {
     let emergency_risk = tags.as_array().into_iter().flatten().any(|tag| {
         matches!(tag.as_str(), Some("gas_emergency" | "electric_shock" | "fire_risk" | "toxic_fumes"))

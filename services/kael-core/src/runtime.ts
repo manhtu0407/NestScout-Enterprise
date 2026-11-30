@@ -221,9 +221,13 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     let priceOffer: Record<string, unknown> | null = null;
     let researchAttempted = false;
     let marketRefusal: Record<string, unknown> | null = null;
+    const marketCase = scope === 'service' && sovereign?.research
+      ? sovereign.evaluate<{ case_id: string; query: string }>({ operation: 'market_case', latest: message }) : null;
     const runKnowledge = async (args: Record<string, unknown>, source: string | null = null): Promise<ToolExecution> => {
+      const target = source ? null : marketCase;
       const response = await input.rest('rpc/kael_knowledge_search', {
-        method: 'POST', body: { p_query: args.query, p_limit: 5, p_source_id: source }, signal,
+        method: 'POST', body: { p_query: target?.query ?? args.query,
+          p_limit: target || source ? 1 : 5, p_source_id: source ?? target?.case_id ?? null }, signal,
       });
       if (!response.ok) {
         await response.body?.cancel();

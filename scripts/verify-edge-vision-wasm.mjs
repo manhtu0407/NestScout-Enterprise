@@ -85,6 +85,12 @@ for (const row of serviceCases) {
   routes.set(route, (routes.get(route) ?? 0) + 1);
 }
 assert.equal(serviceCases.length, 180);
+const marketCase = latest => domain.agent.evaluate({ operation: 'market_case', latest });
+assert.equal(marketCase('Ở TP.HCM, tra giá công thay vòi bếp cho đúng 1 cái giúp tôi.')?.case_id, 'plumbing.tap-replace');
+assert.equal(marketCase('Tra giá công sửa vòi nước rò cho 2 vòi.')?.case_id, 'plumbing.tap-drip');
+assert.equal(marketCase('Tra giá thay vòi bếp, tôi chưa biết số lượng.'), null);
+assert.equal(marketCase('Tôi không tra giá thay vòi bếp cho 1 cái.'), null);
+assert.equal(marketCase('Thay vòi hoặc sửa vòi đang chảy, tra giá cho 1 cái.'), null);
 assert.equal(routes.get('potentially_standardized_scope'), 4);
 for (const expected of ['assess_immediate_safety', 'scope_details_required', 'professional_assessment_required']) {
   assert.ok(routes.get(expected) > 0);
