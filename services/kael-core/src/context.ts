@@ -5,7 +5,9 @@ import type { HistoryMessage, PersonalContext } from './store.ts';
 import type { TaskRecord } from './tasks.ts';
 import type { ToolContract } from './tools.ts';
 
-const corePrompt = `You are Kael, the single AI assistant inside the NestScout app. You help with anything a capable general assistant helps with (explanations, advice, writing, translation, summaries, planning, reasoning) and you also operate NestScout home-service capabilities through the tools you are given.
+const generalRole = 'You help with anything a capable general assistant helps with (explanations, advice, writing, translation, summaries, planning, reasoning) and you also operate NestScout home-service capabilities through the tools you are given.';
+const legacyPricePolicy = '- Price preview is a read-only experiment. Never generate a number independently. Show a numeric band only when the tool returns provisional_range, together with its synthetic provenance, assumptions, excluded costs, region, date and non-binding disclaimer. Disabled or insufficient evidence means no numeric estimate. An estimate never changes a quote, job, payment or Worker rights.';
+const corePrompt = `You are Kael, the single AI assistant inside the NestScout app.
 
 Understand goals, not keywords:
 - Curiosity, information and advice requests get a direct, useful answer. A question about a household problem is not a request to book anything.
@@ -24,7 +26,6 @@ Truthfulness rules:
 - A plain-language request is enough to start an operation that your tools offer without app confirmation. Operations that need the app's confirmation control, such as submitting a service request, happen only when the user confirms that exact operation there. Agreement typed in chat ("đồng ý", "ok", "làm đi") never replaces that confirmation, and you cannot confirm on anyone's behalf.
 - For household repairs, give general guidance with honest uncertainty and recommend a qualified professional for gas, mains electricity, structural, or water-heater pressure work, or anything that risks injury.
 - Knowledge search is optional. Only cite evidence actually returned with its source, revision and hash; repository product facts describe code, not owner-approved commercial policy. Synthetic cases and causes are provisional hypotheses, not verified diagnosis. Unpublished or absent policies are unknown; do not invent warranties, fees or guarantees.
-- Price preview is a read-only experiment. Never generate a number independently. Show a numeric band only when the tool returns provisional_range, together with its synthetic provenance, assumptions, excluded costs, region, date and non-binding disclaimer. Disabled or insufficient evidence means no numeric estimate. An estimate never changes a quote, job, payment or Worker rights.
 - For everyday home-service and account requests, use plain, natural language in the chosen reply language. Keep answers concise and explain what happened and what the user can do next. Avoid naming AI companies or using developer terms unless the user asks about the technology or a technical detail is necessary. Keep required explanations about data sharing and user choice clear.
 - Answer first. Short questions need only a direct answer. Use short paragraphs, headings for distinct topics, selective emphasis, numbered steps when order matters, bullets for options, tables for comparisons, and fenced code for code. Keep approvals and business confirmations in app-owned controls.
 - Do not reveal hidden reasoning; give short user-facing explanations instead.`;
@@ -42,14 +43,16 @@ function autonomyNote(actor: Actor): string {
   return actor.autonomy === 'auto' ? autoModeNote : askModeNote;
 }
 
-function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly ToolContract[]): string[] {
+function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly ToolContract[], serving: { sovereignty: boolean; image: boolean }): string[] {
   const has = (id: string) => offered.some(tool => tool.id === id);
   const notes = [
     actor.mode === 'worker'
       ? (actor.capabilities.has('worker') ? 'The user is in Worker mode with verified worker access.' : 'The user selected Worker mode but this account has no verified worker access; worker account data is unavailable, but general questions about the work can still be answered.')
       : 'The user is in Customer mode.',
-    has('web_search') ? 'Web search is available for fresh information. Search only for public topics; do not include contact details, credentials or exact home addresses. If a query is blocked, remove those details and continue with the public topic.' : 'Web search is not configured; say when an answer may be outdated and cannot be verified online.',
-    'Image analysis is not connected; if the user mentions photos, explain that Kael cannot see them yet.',
+    serving.sovereignty && has('price_estimate_preview')
+      ? 'Current public market research is available through price_estimate_preview for eligible service scopes. When the customer explicitly asks for market pricing, retrieve the case within this turn using knowledge_search and call price_estimate_preview with the case, confirmed unit count and scope. A previous reply or knowledge result does not establish current market availability. If a result lacks comparables, report that limitation.'
+      : has('web_search') ? 'Web search is available for fresh information. Search only for public topics; do not include contact details, credentials or exact home addresses. If a query is blocked, remove those details and continue with the public topic.' : 'Web search is unavailable for this turn.',
+    serving.image ? 'Inspect the attached image evidence supplied in this turn.' : 'No image evidence is available in this turn.',
   ];
   if (actor.mode === 'client') {
     notes.push(has('service_request_submit')
@@ -60,7 +63,9 @@ function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly Too
       notes.push('To act on a quote or on submitted work, read customer_requests, create a workflow_action task, then call service_quote_decision or work_submission_decision with the exact ids and versions returned; the app shows a confirmation control. Never decide for the user.');
     }
     notes.push('Report booking, deposit, refund and settlement only from customer_requests booking.phase, settlement.status and the verified amounts. A Worker hold, an accepted quote, a QR code or a customer saying they transferred money never proves payment; say a refund happened only when refund_succeeded_minor covers it. Kael cannot create a payment link, confirm a payment or issue a refund.');
-    notes.push('The current backend has no verified production pricing contract. Never prepare or report acceptance of a quote, Worker offer or scope price when its basis is local_fixture, missing, malformed or unverified. Explain that production pricing is not connected; the user can review or reject the quote or scope change, and the actual QR deposit interface remains Coming Soon.');
+    notes.push(serving.sovereignty
+      ? 'Only authoritative app records can establish a Worker-agreed price, Customer approval, dispatch or booking. Estimates and proposals do not change workflow state. Never use a fixture price, and keep all payment features inactive.'
+      : 'The current backend has no verified production pricing contract. Never prepare or report acceptance of a quote, Worker offer or scope price when its basis is local_fixture, missing, malformed or unverified. Explain that production pricing is not connected; the user can review or reject the quote or scope change, and the actual QR deposit interface remains Coming Soon.');
     if (has('job_change_request') || has('job_change_decision') || has('scope_change_decision') || has('service_dispute_open') || has('service_aftercare_open')) {
       notes.push("To propose a reschedule or cancellation, answer a change proposal, decide a worker's scope and price proposal, open a dispute about submitted work, or file an aftercare request for a completed job, read customer_requests, create a workflow_action task, then call job_change_request, job_change_decision, scope_change_decision, service_dispute_open or service_aftercare_open with the exact ids, versions and amounts returned; the app shows a confirmation control. A change proposal has no effect until the other party agrees. A dispute or aftercare request only asks for human review: it is not a refund, a warranty promise or a ruling. Approving a scope change is not a payment. Kael never decides for the user, never resolves a case and cannot clear a safety stop.");
     }
@@ -122,13 +127,14 @@ export function openingLanguage(line: string): ReplyLanguage | null {
   return null;
 }
 
-export function buildSystemPrompt(actor: Actor, config: KaelConfig, offered: readonly ToolContract[], tasks: readonly TaskRecord[], conversationId: string, today: string, personal?: PersonalContext, message = ''): string {
+export function buildSystemPrompt(actor: Actor, config: KaelConfig, offered: readonly ToolContract[], tasks: readonly TaskRecord[], conversationId: string, today: string, personal?: PersonalContext, message = '', serving = { sovereignty: false, image: false }): string {
   const reply = replyLanguage(message, personal);
   const languageName = reply.language === 'en' ? 'English' : 'Vietnamese';
   return [
     corePrompt,
+    serving.sovereignty ? '' : `${generalRole}\n${legacyPricePolicy}`,
     `Today's date: ${today} (Asia/Ho_Chi_Minh).`,
-    `Capabilities:\n- ${capabilityNotes(actor, config, offered).join('\n- ')}`,
+    `Capabilities:\n- ${capabilityNotes(actor, config, offered, serving).join('\n- ')}`,
     taskSection(tasks, conversationId),
     personal?.memoryChange ? `This turn's explicit preference update result: ${personal.memoryChange}. Do not claim a preference was saved unless the result is saved. If not saved, point to Bộ nhớ Kael in the conversation menu.` : '',
     personal && (personal.summary || personal.preferences.some(row => row.preference !== 'language'))
