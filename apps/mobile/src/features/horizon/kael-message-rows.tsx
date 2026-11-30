@@ -5,6 +5,7 @@ import type { KaelQuestion } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { stripCitationMarkers } from './citation-markers';
+import { splitWebSources, withoutWebSourceMarkers } from './web-sources';
 import type { CitationResolver } from './citation-resolver';
 import { ChatMessage } from './chat-message';
 import { CitedReply } from './cited-reply';
@@ -80,20 +81,21 @@ export const UserRow = memo(function UserRow({ message, userId }: { message: Kae
 
 export const ReplyRow = memo(function ReplyRow({ message, running, canRegenerate, canRate, speechAvailable, speaking, speechFailed, canSelect, selecting, question, resolveCitations, handlers }: ReplyRowProps) {
   const settled = !message.incomplete && !running;
+  const spoken = splitWebSources(message.text).body;
   return <View style={styles.reply}>
     <CitedReply text={message.text} style={styles.replyText} streaming={running && !message.incomplete} incomplete={message.incomplete} resolve={resolveCitations}/>
     {message.incomplete && <KaelIncompleteNote/>}
     {settled && <MessageActions
-      text={message.text}
+      text={withoutWebSourceMarkers(message.text)}
       onCopy={handlers.onCopy}
       onFeedback={canRate ? (rating, reason) => handlers.onRate(message, rating, reason) : undefined}
       onRegenerate={canRegenerate ? () => handlers.onRegenerate(message) : undefined}
       speaking={speaking}
       speechFailed={speechFailed}
-      onSpeak={speechAvailable ? () => handlers.onSpeak(message.id, message.text) : undefined}
+      onSpeak={speechAvailable ? () => handlers.onSpeak(message.id, spoken) : undefined}
       onSelect={canSelect ? () => handlers.onToggleSelect(message.id) : undefined}
       selecting={selecting}/>}
-    {selecting && canSelect && <SelectionActions text={stripCitationMarkers(message.text)} onAction={(action: SelectionAction, selection) => { handlers.onToggleSelect(message.id); handlers.onAnswer(selectionPrompt(action, selection)); }}/>}
+    {selecting && canSelect && <SelectionActions text={stripCitationMarkers(spoken)} onAction={(action: SelectionAction, selection) => { handlers.onToggleSelect(message.id); handlers.onAnswer(selectionPrompt(action, selection)); }}/>}
     {question !== null && <QuestionCard
       key={question.id}
       question={question.prompt}

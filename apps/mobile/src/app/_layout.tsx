@@ -4,6 +4,9 @@ import { View } from 'react-native';
 import { AccessProvider, AccessStack, getDefaultAccessServices } from '@/features/access';
 import { PreferencesProvider, usePreferences } from '@/lib/preferences-provider';
 import { useTypeface } from '@/theme/use-typeface';
+import { hideWebScrollbars } from '@/theme/web-scrollbars';
+
+hideWebScrollbars();
 
 export const unstable_settings = { anchor: 'index' };
 

@@ -1,8 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, View } from 'react-native';
 
-import { contextualGuides, guideChrome, journeyGuides } from '@/features/onboarding';
-import { readWorkerSettlements, type WorkerSettlement } from '@/features/shared';
+import { readWorkerSettlements } from '@/features/shared';
 
 import type { WorkerData, WorkerDataController } from './use-worker-data';
 import { useWorkerData } from './use-worker-data';
@@ -18,7 +17,6 @@ jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
 
 const area = { width: 400, height: 800 };
-const chrome = guideChrome('vi');
 const hidden = { includeHiddenElements: true };
 const empty: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
 
@@ -31,9 +29,6 @@ const record = {
   accepting_jobs: true, service_ids: ['water'], listed: false, certificates: [], review_count: 0, rating_average: 0, completed_jobs: 0, strengths: [], reviews: [], documents: [], missing_items: [],
 } as unknown as NonNullable<WorkerData['profile']>;
 
-function settlement(payoutEnabled: boolean): WorkerSettlement {
-  return { jobId: 'job-1', requestId: 'request-1', status: 'closed', agreedMinor: 600000, currency: 'VND', customerSettled: true, payoutEnabled, createdAt: '2026-11-01T00:00:00Z', closedAt: null, payout: null };
-}
 
 function controller(data: Partial<WorkerData> = {}, overrides: Partial<WorkerDataController> = {}): WorkerDataController {
   return { data: { ...empty, ...data }, status: 'ready', loaded: true, refresh: jest.fn(), perform: jest.fn(), performProfile: jest.fn(), performPayout: jest.fn(), markRead: jest.fn().mockResolvedValue(undefined), ...overrides } as WorkerDataController;
@@ -80,162 +75,23 @@ async function open(id: string, worker: WorkerDataController) {
   return view;
 }
 
-const ring = () => screen.queryByTestId('guide-spotlight', hidden);
-const next = async () => {
-  await fireEvent.press(screen.getByLabelText('Tiếp'));
-  await elapse(500);
-};
 
-describe('Worker profile and areas', () => {
-  test.each(['worker-profile', 'worker-areas'])('%s rings the profile tabs when the profile is saved', async id => {
-    await open(id, controller({ profile: record }));
-    expect(mockService.evaluate).toHaveBeenCalledWith('worker-1', contextualGuides.readiness.ref, expect.any(AbortSignal));
-    expect(ring()).not.toBeNull();
-    expect(screen.getByText(contextualGuides.readiness.steps[0]!.copy.vi.title)).toBeTruthy();
-  });
-
-  test('still rings the tabs when the worker has no profile yet', async () => {
-    await open('worker-profile', controller({ profile: null }));
-    expect(ring()).not.toBeNull();
-  });
-
-  test('the Accepting-jobs step has no control on this screen, so it explains rather than highlights', async () => {
-    await open('worker-profile', controller({ profile: record }));
-    const online = contextualGuides.readiness.steps.findIndex(step => step.id === 'online');
-    for (let press = 0; press < online; press += 1) await next();
-    expect(ring()).toBeNull();
-    expect(screen.queryByTestId('guide-target-note', hidden)).toBeNull();
-    expect(screen.getByText(contextualGuides.readiness.steps[online]!.copy.vi.title)).toBeTruthy();
-  });
+test.each([
+  ['worker-profile', { profile: record }],
+  ['worker-areas', { profile: record }],
+  ['worker-offers', { snapshot: { ...empty.snapshot, offers: [offer] }, cards: [offerCard] }],
+  ['worker-holding', {}],
+  ['worker-assigned', { snapshot: { ...empty.snapshot, jobs: [assigned] } }],
+  ['worker-earnings', {}],
+  ['worker-payout', {}],
+] as const)('%s opens without a self-starting guide card', async (id, data) => {
+  await open(id, controller(data as Partial<WorkerData>));
+  expect(mockService.evaluate).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('screen-guide', hidden)).toBeNull();
+  expect(screen.queryByLabelText('Để sau')).toBeNull();
 });
 
-describe('Worker offers and jobs', () => {
-  test('a populated offers list rings the first offer', async () => {
-    await open('worker-offers', controller({ snapshot: { ...empty.snapshot, offers: [offer] }, cards: [offerCard] }));
-    expect(mockService.evaluate).toHaveBeenCalledWith('worker-1', contextualGuides.offers.ref, expect.any(AbortSignal));
-    expect(ring()).not.toBeNull();
-    expect(screen.queryByTestId('guide-target-note', hidden)).toBeNull();
-  });
-
-  test('an empty offers list shows no ring and says why', async () => {
-    await open('worker-offers', controller());
-    expect(ring()).toBeNull();
-    expect(screen.getByText(chrome.targetMissing)).toBeTruthy();
-    expect(mockService.conclude).not.toHaveBeenCalled();
-  });
-
-  test('accepted jobs ring the first job and an empty stage explains', async () => {
-    const view = await open('worker-assigned', controller({ snapshot: { ...empty.snapshot, jobs: [assigned] } }));
-    expect(mockService.evaluate).toHaveBeenCalledWith('worker-1', contextualGuides.jobs.ref, expect.any(AbortSignal));
-    expect(ring()).not.toBeNull();
-    await view.unmount();
-    await open('worker-assigned', controller());
-    expect(ring()).toBeNull();
-    expect(screen.getByText(chrome.targetMissing)).toBeTruthy();
-  });
-});
-
-describe('Worker holding', () => {
-  const held = { ...offer, basis: 'booking_hold' };
-
-  test('a held slot remains guided while QR deposit is described as upcoming', async () => {
-    await open('worker-holding', controller({ snapshot: { ...empty.snapshot, offers: [held] }, cards: [offerCard] }));
-    expect(mockService.evaluate).toHaveBeenCalledWith('worker-1', contextualGuides.offers.ref, expect.any(AbortSignal));
-    expect(ring()).not.toBeNull();
-    const hold = contextualGuides.offers.steps.findIndex(step => step.id === 'hold');
-    for (let press = 0; press < hold; press += 1) await next();
-    expect(screen.queryByText(chrome.upcoming)).toBeNull();
-    expect(screen.getByText(/Đặt cọc bằng mã QR sắp ra mắt/)).toBeTruthy();
-    expect(ring()).not.toBeNull();
-  });
-
-  test('with nothing held the screen explains and the guide does not pretend to highlight', async () => {
-    await open('worker-holding', controller());
-    expect(ring()).toBeNull();
-    expect(screen.getByText(chrome.targetMissing)).toBeTruthy();
-  });
-});
-
-describe('Worker earnings and payout', () => {
-  test.each(['worker-earnings', 'worker-payout'])('%s rings the summary with and without data', async id => {
-    await open(id, controller());
-    expect(mockService.evaluate).toHaveBeenCalledWith('worker-1', contextualGuides.earnings.ref, expect.any(AbortSignal));
-    expect(ring()).not.toBeNull();
-  });
-
-  test('the payout step says the process is unconfirmed while settlements load, without a coming-soon badge', async () => {
-    jest.mocked(readWorkerSettlements).mockReturnValue(new Promise(() => undefined));
-    await open('worker-payout', controller());
-    await next();
-    expect(screen.getByText(contextualGuides.earnings.steps[1]!.copy.vi.body)).toBeTruthy();
-    expect(screen.queryByText(chrome.upcoming)).toBeNull();
-  });
-
-  test('the payout step stays unconfirmed when settlements are unavailable', async () => {
-    jest.mocked(readWorkerSettlements).mockRejectedValue(new Error('offline'));
-    await open('worker-payout', controller());
-    await next();
-    expect(screen.queryByText(chrome.upcoming)).toBeNull();
-    expect(screen.getByText(contextualGuides.earnings.steps[1]!.copy.vi.body)).toBeTruthy();
-  });
-
-  test('the payout step is upcoming when settlements exist and payout is off', async () => {
-    jest.mocked(readWorkerSettlements).mockResolvedValue([settlement(false)]);
-    await open('worker-payout', controller());
-    await next();
-    expect(screen.getByText(chrome.upcoming)).toBeTruthy();
-  });
-
-  test('the payout step uses the enabled wording, which still says the withdraw button is not open', async () => {
-    jest.mocked(readWorkerSettlements).mockResolvedValue([settlement(true)]);
-    await open('worker-payout', controller());
-    await next();
-    const step = journeyGuides.worker.steps.find(item => item.id === 'payout')!;
-    expect(screen.getByText(step.readyCopy!.vi.body)).toBeTruthy();
-    expect(screen.queryByText(chrome.upcoming)).toBeNull();
-    expect(screen.getByLabelText('Rút về ngân hàng, chưa mở').props.accessibilityState).toMatchObject({ disabled: true });
-  });
-});
-
-describe('Worker guide lifecycle', () => {
-  test.each([
-    ['still loading', { loaded: false, status: 'loading' as const }],
-    ['failed to load', { loaded: false, status: 'error' as const }],
-  ])('no guide is shown while the data is %s', async (_label, state) => {
-    await open('worker-offers', controller({}, state));
-    expect(mockService.evaluate).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('screen-guide', hidden)).toBeNull();
-  });
-
-  test('a customer session on a worker section gets no worker guide', async () => {
-    mockAccess.phase = 'client';
-    await open('worker-offers', controller());
-    expect(mockService.evaluate).not.toHaveBeenCalled();
-  });
-
-  test('leaving the screen mid-guide leaves no guide timer behind and records nothing', async () => {
-    const worker = controller({ snapshot: { ...empty.snapshot, offers: [offer] }, cards: [offerCard] });
-    mockService.evaluate.mockResolvedValue({ show: false });
-    const plain = await open('worker-offers', worker);
-    await plain.unmount();
-    await elapse(3000);
-    const baseline = jest.getTimerCount();
-    mockService.evaluate.mockResolvedValue({ show: true, step: 0 });
-    const view = await open('worker-offers', worker);
-    expect(ring()).not.toBeNull();
-    const cleared = jest.spyOn(globalThis, 'clearInterval');
-    await view.unmount();
-    await elapse(3000);
-    expect(cleared).toHaveBeenCalled();
-    expect(jest.getTimerCount()).toBe(baseline);
-    expect(mockService.conclude).not.toHaveBeenCalled();
-  });
-
-  test('skipping on a worker screen records only that guide', async () => {
-    await open('worker-offers', controller({ snapshot: { ...empty.snapshot, offers: [offer] }, cards: [offerCard] }));
-    await fireEvent.press(screen.getByLabelText('Để sau'));
-    await elapse(500);
-    expect(mockService.conclude).toHaveBeenCalledTimes(1);
-    expect(mockService.conclude).toHaveBeenCalledWith('worker-1', contextualGuides.offers.ref, 'skipped');
-  });
+test('the offers screen still shows the offer itself', async () => {
+  await open('worker-offers', controller({ snapshot: { ...empty.snapshot, offers: [offer] }, cards: [offerCard] }));
+  expect(screen.getAllByText(/Sửa vòi nước/).length).toBeGreaterThan(0);
 });

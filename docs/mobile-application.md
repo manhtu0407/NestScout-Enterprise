@@ -712,6 +712,37 @@ the stored title and excerpt. An unmatched marker is dropped without a chip. The
 project had no knowledge rows on 2026-11-14, so no chip appears there until sources are
 ingested; community-sourced citations have no data source and are not shown.
 
+### Kael web sources
+
+When a completed turn ran a successful `web_search`, both Kael runtimes append a source
+block to the reply: a heading and up to five HTTPS Markdown links taken from the search
+results, each with the link title `kael-web` and the page date when the search returned one.
+Pages whose address the reply quotes come first, then one page for each other site the reply
+names, then the remaining results in search order.
+The links are the pages that were searched, not proof that a sentence relies on them, so the
+app labels each card as unverified web content. The block is part of the stored message, so
+it needs no new event type or migration, and builds without chip support show ordinary links.
+The app turns a well-formed trailing block into domain chips that open the page, and leaves
+it out of read-aloud and passage selection. Both runtimes remove the `kael-web` title from
+history before it reaches the model. A reply that fills the 32,000-character limit gets no
+block. The durable runtime keeps the collected results in memory only, so a run resumed after
+a process restart can finish without the block. Chips appear only after the backend with this
+behavior is deployed, which needs Founder approval.
+
+### What's new
+
+After an update, the first launch shows a What's new card listing the notes for the new version
+once. A fresh install records the current version without showing it. The card waits while the
+welcome tour runs. The Version row in Settings opens every version with its notes. The notes come
+from `apps/mobile/src/features/horizon/release-history.ts`, which `npm run release:version` writes.
+
+### Scrollbars
+
+Scroll areas stay scrollable but draw no scrollbar. On web, `src/theme/web-scrollbars.ts`
+adds one page-wide rule at startup, and the horizontal table and code blocks in replies also
+turn off the native indicator. A wide table is scrolled by dragging, a trackpad swipe or
+Shift with the mouse wheel.
+
 ### Follow-up on a selected passage
 
 A complete Kael reply has a select-passage action. It shows the reply text, and the highlighted

@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 
 import { useAccess } from '@/features/access';
-import { WithGuide, sectionGuide } from '@/features/onboarding';
 import { PressScale, readPayoutQrSource } from '@/features/shared';
 
 import { NotificationsScreen } from './notifications-screen';
@@ -14,7 +13,6 @@ import { workerJobStageForSidebarId } from './worker-jobs';
 import { WorkerJobsScreen } from './worker-jobs-screen';
 import { jobChangesApiFor } from './job-changes-api';
 import { toWorkerPayoutView } from './worker-payout';
-import { guideCapabilitiesFrom } from './use-guide-capabilities';
 import { useWorkerSettlements } from './worker-settlements';
 import { workerJobPrompt } from './kael-handoff';
 import { workerProfileTabForSidebarId } from './worker-profile';
@@ -46,7 +44,6 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   const payout = useMemo(() => toWorkerPayoutView(data.payout), [data.payout]);
   const loadQr = useCallback((path: string, version: string, signal: AbortSignal) => readPayoutQrSource(userId ?? '', path, version, signal), [userId]);
   const settlements = useWorkerSettlements(userId, earningsMode !== null);
-  const guideCapabilities = guideCapabilitiesFrom(earningsMode === null ? undefined : settlements);
   const notices = id === 'worker-notifications';
   const notificationItems = useMemo(() => toWorkerNotificationItems(data.notifications, now), [data.notifications, now]);
   const title = notices ? 'Thông báo' : earningsMode === 'payout' ? 'Rút tiền' : earningsMode !== null ? 'Thu nhập' : profileTab === null ? 'Công việc' : 'Hồ sơ nghề';
@@ -104,11 +101,10 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
     </StateShell>;
   }
 
-  const guided = (screen: ReactNode) => <WithGuide guide={sectionGuide('worker', id)} ready={worker.loaded} capabilities={guideCapabilities} onOpenSection={target => onNavigate?.(target)}>{screen}</WithGuide>;
 
   if (notices) return <NotificationsScreen items={notificationItems} onBack={onBack} onMarkRead={worker.markRead} onOpenTarget={onNavigate} />;
-  if (earningsMode !== null) return guided(<WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} earnings={earnings} payout={payout} payoutUnavailable={data.payoutUnavailable} payoutLoading={pending.includes('payout')} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />);
-  if (profileTab !== null) return guided(<WorkerProfileScreen key={profileTab} initialTab={profileTab} profile={profile} fallbackName="" perform={worker.performProfile} onBack={onBack} />);
+  if (earningsMode !== null) return (<WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} earnings={earnings} payout={payout} payoutUnavailable={data.payoutUnavailable} payoutLoading={pending.includes('payout')} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />);
+  if (profileTab !== null) return (<WorkerProfileScreen key={profileTab} initialTab={profileTab} profile={profile} fallbackName="" perform={worker.performProfile} onBack={onBack} />);
   if (stage === null) return null;
-  return guided(<WorkerJobsScreen key={`${userId}:${stage}`} initialStage={stage} jobs={jobs} perform={worker.perform} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />);
+  return (<WorkerJobsScreen key={`${userId}:${stage}`} initialStage={stage} jobs={jobs} perform={worker.perform} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />);
 }

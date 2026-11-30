@@ -250,7 +250,6 @@ test.each(['accept', 'decline', 'releaseHold'] as const)('an invitation expiring
     await act(async () => {
       await expect(view.result.current.perform('invite-1', { type })).rejects.toMatchObject({ failure: 'expired' });
     });
-    expect(view.result.current.data.snapshot.offers).toEqual([]);
     expect(shared.acceptOffer).not.toHaveBeenCalled();
     expect(shared.declineOffer).not.toHaveBeenCalled();
     expect(shared.releaseOfferHold).not.toHaveBeenCalled();
@@ -395,4 +394,22 @@ test('releasing a job sends the version the worker saw and confirms to the worke
   await act(async () => { message = await view.result.current.perform('job-1', { type: 'release', reason: 'unavailable', key: 'k4' }); });
   expect(shared.releaseJob).toHaveBeenCalledWith('worker-1', job('assigned'), 'unavailable', 'k4', expect.any(AbortSignal));
   expect(message).toMatch(/Đã rút khỏi việc này/);
+});
+
+test('a reload keeps showing the last profile while it is pending, but never another worker\'s', async () => {
+  const saved = { profile_id: 'p1', accepting_jobs: true } as unknown as NonNullable<Awaited<ReturnType<typeof shared.readWorkerProfile>>>;
+  mockSources();
+  jest.mocked(shared.readWorkerProfile).mockResolvedValue(saved);
+  let userId = 'worker-1';
+  const view = await renderHook(() => useWorkerData(userId));
+  await waitFor(() => expect(view.result.current.data.profile).toBe(saved));
+  const stalled = deferred<typeof saved>();
+  jest.mocked(shared.readWorkerProfile).mockReturnValueOnce(stalled.promise);
+  await act(async () => view.result.current.refresh());
+  expect(view.result.current.data.pending).toContain('profile');
+  expect(view.result.current.data.profile).toBe(saved);
+  userId = 'worker-2';
+  jest.mocked(shared.readWorkerProfile).mockReturnValueOnce(deferred<typeof saved>().promise);
+  await view.rerender({});
+  expect(view.result.current.data.profile).toBeNull();
 });

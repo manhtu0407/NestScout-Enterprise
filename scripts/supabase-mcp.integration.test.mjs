@@ -1834,7 +1834,9 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
         assert.ok(!enabled.raw.includes(credential));
         const snapshot = parseKaelConversationSnapshot(await rpc(owner, 'kael_conversation_state', { p_mode: 'client' }));
         assert.equal(snapshot.conversationId, conversationOf(enabled));
-        assert.equal(snapshot.messages.at(-1).text, `[Fixture source](${source.url})`);
+        assert.equal(snapshot.messages.at(-1).text, [
+          `[Fixture source](${source.url})`, '', 'Nguồn web đã tra cứu:', `- [Fixture source](${source.url} "kael-web")`,
+        ].join(String.fromCharCode(10)), 'The stored reply keeps the searched page as a marked source block');
         const blocked = await run('enabled', [
           request => {
             assert.ok(request.tools.some(tool => tool.name === 'web_search'));

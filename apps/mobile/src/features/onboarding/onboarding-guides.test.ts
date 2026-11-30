@@ -183,7 +183,6 @@ describe('capability defaults match the gates the app really has', () => {
   test('payout follows the per-account payoutEnabled gate that the earnings screen itself uses', () => {
     expect(source('horizon/worker-earnings-screen.tsx')).toContain('item.payoutEnabled');
         expect(source('horizon/use-guide-capabilities.ts')).toContain('item.payoutEnabled');
-    expect(source('horizon/worker-sections.tsx')).toContain('guideCapabilitiesFrom');
     expect(source('horizon/customer-sections.tsx')).toContain('useGuideCapabilities');
   });
 });

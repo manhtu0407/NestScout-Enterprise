@@ -5,6 +5,7 @@ import { citationKey, citationRefsIn, stripCitationMarkers } from './citation-ma
 import type { CitationResolver } from './citation-resolver';
 import { CitedText, type Citation, type CitedSegment } from './citations';
 import { KaelStreamingText } from './kael-streaming-text';
+import { splitWebSources } from './web-sources';
 import { horizonLayout } from '@/theme/layout';
 
 const metrics = horizonLayout.designKit;
@@ -18,7 +19,8 @@ type Props = {
 };
 
 export function CitedReply({ text, style, streaming, incomplete, resolve }: Props) {
-  const refs = useMemo(() => citationRefsIn(text), [text]);
+  const { body, sources: webSources } = useMemo(() => splitWebSources(text), [text]);
+  const refs = useMemo(() => citationRefsIn(body), [body]);
   const [resolved, setResolved] = useState<ReadonlyMap<string, Citation>>(new Map());
   useEffect(() => {
     if (streaming || resolve === undefined || refs.length === 0) return undefined;
@@ -29,7 +31,11 @@ export function CitedReply({ text, style, streaming, incomplete, resolve }: Prop
     );
     return () => controller.abort();
   }, [refs, streaming, resolve]);
-  const visible = text.includes('kael:') ? stripCitationMarkers(text) : text;
+  const visible = body.includes('kael:') ? stripCitationMarkers(body) : body;
+  const webSegments = useMemo<readonly CitedSegment[]>(() => streaming ? [] : webSources.flatMap((source, index) => [
+    { text: index === 0 ? 'Nguồn web ' : ' ' },
+    { cite: { id: source.url, kind: 'web', label: source.domain, title: source.title, detail: source.date === null ? `${source.domain} · Không rõ ngày` : `${source.domain} · ${source.date}`, url: source.url } satisfies Citation },
+  ]), [webSources, streaming]);
   const sources = useMemo<readonly CitedSegment[]>(() => {
     if (streaming) return [];
     const found = refs.flatMap(ref => resolved.get(citationKey(ref)) ?? []);
@@ -38,6 +44,7 @@ export function CitedReply({ text, style, streaming, incomplete, resolve }: Prop
   return <View style={styles.root}>
     <KaelStreamingText text={visible} style={style} streaming={streaming} incomplete={incomplete}/>
     {sources.length > 0 && <CitedText segments={sources}/>}
+    {webSegments.length > 0 && <CitedText segments={webSegments}/>}
   </View>;
 }
 

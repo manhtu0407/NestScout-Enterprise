@@ -32,10 +32,16 @@ test('the tabs show the number of sample jobs per stage and open on the requeste
   await render(<SampleWorkerJobsScreen initialStage="assigned" onBack={jest.fn()} />);
   for (const info of workerJobStages) {
     const count = sampleWorkerJobs.filter(job => job.stage === info.stage).length;
-    expect(screen.getByLabelText(`${info.label}, ${count}`)).toBeTruthy();
+    expect(screen.getByLabelText([info.label, String(count), info.note].filter(Boolean).join(', '))).toBeTruthy();
   }
   expect(screen.getByLabelText('Đã nhận, 2').props.accessibilityState.selected).toBe(true);
   expect(screen.getByText('Bước 2/3 · Đang đến')).toBeTruthy();
+});
+
+test('the deposit tab stays visible and is marked as coming soon', async () => {
+  await render(<WorkerJobsScreen initialStage="offer" jobs={[]} perform={jest.fn()} onBack={jest.fn()} />);
+  expect(screen.getByLabelText('Chờ khách cọc, 0, Sắp ra mắt')).toBeTruthy();
+  expect(screen.getByText('Sắp ra mắt')).toBeTruthy();
 });
 
 test('a stage without jobs says so instead of showing an empty list', async () => {

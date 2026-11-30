@@ -1,5 +1,5 @@
 import type { KaelConfig } from './config.ts';
-import { buildSystemPrompt, buildTranscript, openingLanguage, replyLanguage } from './context.ts';
+import { buildSystemPrompt, buildTranscript, openingLanguage, replyLanguage, webSourceBlock } from './context.ts';
 import type { KaelEmitter, KaelFailureCode } from './events.ts';
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing } from './executor.ts';
 import type { EffectOutcome, ToolContext, ToolExecution } from './executor.ts';
@@ -118,6 +118,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       actor, config, store, rest: input.rest, runId: input.runId, conversationId: input.conversationId, tasks, emit, fetcher: input.fetcher, signal,
     };
     const executed = new Map<string, ToolExecution>();
+    const webResults: unknown[] = [];
     let toolCallsUsed = 0;
     let providers = input.providers;
     let retryLanguageAt = 0;
@@ -184,6 +185,8 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if (turn.stopReason === 'max_tokens' || turn.stopReason === 'other') return fail('incomplete_output');
       if (turn.toolCalls.length === 0) {
         if (outcome.text.trim() === '') return fail('incomplete_output');
+        const sources = webSourceBlock(webResults, reply.language === 'en', outcome.text);
+        if (outcome.text.length + sources.length <= 32_000) say(sources);
         outcome.status = 'completed';
         outcome.complete = true;
         return outcome;
@@ -211,6 +214,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
             executed.set(key, execution);
           }
         }
+        if (tool?.id === 'web_search' && execution.outcome === 'succeeded' && Array.isArray(execution.content.results)) webResults.push(...execution.content.results);
         await store.recordTool({
           runId: input.runId, callId: call.id.slice(0, 128), taskId: execution.taskId, tool: call.name.slice(0, 64),
           sideEffect: tool?.sideEffect ?? 'unknown', outcome: execution.outcome, fingerprint: key,

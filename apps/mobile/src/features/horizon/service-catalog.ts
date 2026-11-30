@@ -137,7 +137,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
   {
     id: 'other',
     title: 'Dịch vụ khác',
-    icon: 'grid',
+    icon: 'helping',
     intro: 'Tự mô tả việc bạn cần. NestScout ghi nhận đúng nội dung này; chưa đảm bảo có thợ phù hợp với loại việc ngoài sáu nhóm chính.',
     descriptionLabel: 'Bạn cần giúp việc gì?',
     descriptionPlaceholder: 'Mô tả việc cần làm, kích thước hoặc số lượng nếu có',

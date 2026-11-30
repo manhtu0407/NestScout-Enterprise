@@ -400,6 +400,17 @@ application stack or authorize hosted operations.
 4. The owner reviews the exact commit and CI results, then chooses whether to merge.
 5. Release only when there is an application/artifact and a verified source commit.
 
+### App version and release notes
+
+`npm run release:version` sets the app version in `apps/mobile/app.json` from the commits made
+since the release recorded in `apps/mobile/src/features/horizon/release-history.ts`. A `feat` commit raises the
+minor number and `fix` commits alone raise the patch number. Other commit types are left out.
+Each `feat` or `fix` becomes one note in the app's What's new card, written from its title
+without the type prefix or PR number. A `Release-Note:` line in the commit body replaces the
+title and can be repeated; `Release-Note: none` leaves that commit out. Run it with `--dry-run`
+to preview the version and notes without writing either file. EAS still raises the iOS build
+number on its own.
+
 See [CONTRIBUTING](../CONTRIBUTING.md), [security reporting](../SECURITY.md),
 [operations and recovery](operations.md),
 [root engineering policy](../AGENTS.md),

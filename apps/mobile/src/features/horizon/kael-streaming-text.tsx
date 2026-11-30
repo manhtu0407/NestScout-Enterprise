@@ -69,7 +69,7 @@ function toTree(tokens: readonly Token[]): Node[] {
   return root;
 }
 
-function openLink(url: string) {
+export function openLink(url: string) {
   void Linking.openURL(url).catch(() => Alert.alert('Không thể mở liên kết'));
 }
 
@@ -100,7 +100,7 @@ function renderBlock({ token, children }: Node, key: number, style: StyleProp<Te
       case 'inline': return inline(children);
       case 'paragraph_open': return <Text key={key} selectable style={style}>{inline(children)}</Text>;
       case 'fence':
-      case 'code_block': return <ScrollView key={key} horizontal style={styles.code}><Text selectable style={[style, styles.mono]}>{token.content.replace(/\n$/, '')}</Text></ScrollView>;
+      case 'code_block': return <ScrollView key={key} horizontal showsHorizontalScrollIndicator={false} style={styles.code}><Text selectable style={[style, styles.mono]}>{token.content.replace(/\n$/, '')}</Text></ScrollView>;
       case 'blockquote_open': return <View key={key} style={styles.quote}>{blocks(children, style)}</View>;
       case 'hr': return <View key={key} style={styles.rule}/>;
       case 'bullet_list_open':
@@ -109,7 +109,7 @@ function renderBlock({ token, children }: Node, key: number, style: StyleProp<Te
           <Text style={[style, styles.marker]}>{token.type === 'bullet_list_open' ? '•' : `${Number(token.attrGet('start') ?? 1) + index}.`}</Text>
           <View style={styles.item}>{blocks(item.children, style)}</View>
         </View>)}</View>;
-      case 'table_open': return <ScrollView key={key} horizontal><View style={styles.table}>{blocks(children, style)}</View></ScrollView>;
+      case 'table_open': return <ScrollView key={key} horizontal showsHorizontalScrollIndicator={false}><View style={styles.table}>{blocks(children, style)}</View></ScrollView>;
       case 'thead_open':
       case 'tbody_open': return <View key={key}>{blocks(children, style)}</View>;
       case 'tr_open': return <View key={key} style={styles.row}>{blocks(children, style)}</View>;

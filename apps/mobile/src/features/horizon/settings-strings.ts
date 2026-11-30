@@ -21,6 +21,7 @@ export type SettingsStrings = {
   privacyPolicy: string;
   privacyHeader: string;
   version: string;
+  releaseEmpty: string;
   editProfile: string;
   profileLabel: (name: string) => string;
   saveError: string;
@@ -99,6 +100,7 @@ const vi: SettingsStrings = {
   privacyPolicy: 'Chính sách quyền riêng tư',
   privacyHeader: 'Chính sách',
   version: 'Phiên bản',
+  releaseEmpty: 'Phiên bản này chưa có ghi chú thay đổi.',
   editProfile: 'Chỉnh sửa',
   profileLabel: name => `Thông tin cá nhân, ${name}`,
   saveError: 'Chưa lưu được cài đặt. Kiểm tra kết nối rồi thử lại.',
@@ -126,7 +128,7 @@ const vi: SettingsStrings = {
   back: 'Quay về',
   deleteAccount: 'Xoá tài khoản',
   deleteTitle: 'Xoá tài khoản?',
-  deleteBody: 'Bạn có thể gửi yêu cầu xoá tài khoản và dữ liệu cá nhân. Một số thông tin vẫn phải được giữ theo quy định pháp luật hoặc để giải quyết tranh chấp; xem Chính sách quyền riêng tư. Bạn có thể huỷ yêu cầu trước khi xử lý.',
+  deleteBody: 'Bạn có thể gửi yêu cầu xoá tài khoản và dữ liệu cá nhân. Sau 15 ngày, dữ liệu cá nhân của bạn sẽ bị xoá và tài khoản không đăng nhập được nữa. Trong 15 ngày đó bạn có thể huỷ yêu cầu. Một số thông tin vẫn phải được giữ theo quy định pháp luật hoặc để giải quyết tranh chấp; xem Chính sách quyền riêng tư.',
   deleteConfirm: 'Gửi yêu cầu xoá',
   deleteCancel: 'Huỷ yêu cầu xoá',
   deleteKeep: 'Giữ tài khoản',
@@ -135,7 +137,7 @@ const vi: SettingsStrings = {
   deleteFailed: 'Chưa gửi được yêu cầu. Kiểm tra kết nối rồi thử lại.',
   deleteLoadFailed: 'Chưa kiểm tra được trạng thái yêu cầu xoá. Kiểm tra kết nối rồi thử lại.',
   deleteSignedOut: 'Đăng nhập để gửi yêu cầu xoá tài khoản.',
-  deleteRequestedOn: date => `Đã gửi yêu cầu xoá tài khoản ngày ${date}. Chúng tôi sẽ xử lý theo pháp luật và bạn có thể huỷ yêu cầu bất cứ lúc nào trước đó.`,
+  deleteRequestedOn: date => `Đã gửi yêu cầu xoá tài khoản ngày ${date}. Sau 15 ngày kể từ ngày đó, dữ liệu cá nhân sẽ bị xoá và tài khoản không đăng nhập được nữa. Bạn có thể huỷ yêu cầu trước thời điểm đó.`,
   aiShare: 'Chia sẻ dữ liệu với Kael',
   aiShareDetail: 'Cần bật để Kael trả lời bạn',
   aiShareFailed: 'Chưa lưu được lựa chọn. Kiểm tra kết nối rồi thử lại.',
@@ -180,6 +182,7 @@ const en: SettingsStrings = {
   privacyPolicy: 'Privacy Policy',
   privacyHeader: 'Policy',
   version: 'Version',
+  releaseEmpty: 'No change notes for this version.',
   editProfile: 'Edit',
   profileLabel: name => `Personal information, ${name}`,
   saveError: 'Could not save settings. Check your connection and try again.',
@@ -207,7 +210,7 @@ const en: SettingsStrings = {
   back: 'Back',
   deleteAccount: 'Delete account',
   deleteTitle: 'Delete account?',
-  deleteBody: 'You can request deletion of your account and personal data. Some records must be kept by law or for disputes; see the Privacy Policy. You can cancel before the request is processed.',
+  deleteBody: 'You can request deletion of your account and personal data. After 15 days your personal data is deleted and the account can no longer sign in. You can cancel during those 15 days. Some records must be kept by law or for disputes; see the Privacy Policy.',
   deleteConfirm: 'Send deletion request',
   deleteCancel: 'Cancel deletion request',
   deleteKeep: 'Keep account',
@@ -216,7 +219,7 @@ const en: SettingsStrings = {
   deleteFailed: 'Could not send the request. Check your connection and try again.',
   deleteLoadFailed: 'Could not check the deletion request status. Check your connection and try again.',
   deleteSignedOut: 'Sign in to request account deletion.',
-  deleteRequestedOn: date => `Account deletion requested on ${date}. We will handle it in line with the law and you can cancel before then.`,
+  deleteRequestedOn: date => `Account deletion requested on ${date}. 15 days after that date your personal data is deleted and the account can no longer sign in. You can cancel before then.`,
   aiShare: 'Share data with Kael',
   aiShareDetail: 'Turn on so Kael can reply',
   aiShareFailed: 'Could not save your choice. Check your connection and try again.',

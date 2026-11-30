@@ -122,7 +122,7 @@ export const workerServiceOptions: readonly WorkerServiceOption[] = [
   { id: 'aircon', label: 'Vệ sinh máy lạnh', icon: 'aircon' },
   { id: 'paint', label: 'Sơn và chống thấm', icon: 'paint' },
   { id: 'sofa', label: 'Vệ sinh sofa', icon: 'sofaClean' },
-  { id: 'other', label: 'Dịch vụ khác', icon: 'grid' },
+  { id: 'other', label: 'Dịch vụ khác', icon: 'helping' },
 ];
 
 export const otherServiceId = 'other';

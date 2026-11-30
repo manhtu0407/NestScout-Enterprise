@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::config::Config;
 use crate::runctx::{RunContext, lock};
 
-const TEXT_CAP: usize = 32_000;
+pub(crate) const TEXT_CAP: usize = 32_000;
 
 pub fn supports_vision(provider: &str, model: &str) -> bool {
     match provider {
@@ -434,7 +434,7 @@ mod tests {
             token: Mutex::new(None), tasks: Mutex::new(HashMap::new()), tasks_loaded: AtomicBool::new(false), hold_text: AtomicBool::new(false),
             executed: Mutex::new(HashMap::new()), tool_calls: AtomicU32::new(0), model_calls: AtomicU32::new(0), text_chars: AtomicUsize::new(0),
             overflow: AtomicBool::new(false), budget_hit: AtomicBool::new(false), lease_lost: AtomicBool::new(false), input_tokens: AtomicUsize::new(0),
-            output_tokens: AtomicUsize::new(0), served: Mutex::new(None),
+            output_tokens: AtomicUsize::new(0), served: Mutex::new(None), web_sources: Mutex::default(),
         });
         let captured = Arc::new(Mutex::new(None));
         let inner: Arc<dyn Models + Send + Sync> = Arc::new(CapturingModels(Arc::clone(&captured)));

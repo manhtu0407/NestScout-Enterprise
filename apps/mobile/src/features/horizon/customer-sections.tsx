@@ -2,7 +2,6 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 
 import { formatNational, toNationalDigits, useAccess } from '@/features/access';
-import { WithGuide, sectionGuide } from '@/features/onboarding';
 import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, readDeletionRequest, readReviewReactions, toggleReviewReaction, recordConsent, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
 
 import type { UserProfile } from './content';
@@ -91,7 +90,6 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     else if (isCustomerSection(target)) onNavigate(target);
   };
   const helpCapabilities = useGuideCapabilities(userId, id === 'help' && access.workerStatus === 'authorized');
-  const guided = (screen: ReactNode) => <WithGuide guide={sectionGuide('client', id)} ready={customer.loaded} onOpenSection={openGuideTarget}>{screen}</WithGuide>;
 
   if (id === 'help') {
     const submitSupport = userId === null ? undefined : (key: string, subject: string, body: string) => submitSupportRequest(userId, key, subject, body, new AbortController().signal).then(() => undefined);
@@ -132,7 +130,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   }
 
   if (id === 'requests') {
-    return guided(<RequestsScreen
+    return (<RequestsScreen
       requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, bookings: data.bookings, settlements: data.settlements, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now)}
       focusId={focusId}
       bookingStatusUnavailable={data.bookingStatusUnavailable}
@@ -164,7 +162,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   }
 
   if (id === 'quotes') {
-    return guided(<QuotesScreen
+    return (<QuotesScreen
       items={toQuoteItems(data.requests, data.quotes, now)}
       onBack={onBack}
       onAskKael={onAskKael ? quote => onAskKael(quotePrompt(quote)) : undefined}
@@ -173,7 +171,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   }
 
   if (id === 'saved') {
-    return guided(<SavedWorkersScreen
+    return (<SavedWorkersScreen
       items={toSavedWorkers(data.savedWorkers, now)}
       onBack={onBack}
       onAskKael={onAskKael ? worker => onAskKael(savedWorkerPrompt(worker)) : undefined}
@@ -183,7 +181,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   }
 
   if (id === 'notifications') {
-    return guided(<NotificationsScreen
+    return (<NotificationsScreen
       items={toNotificationItems(data.notifications, now)}
       onBack={onBack}
       onMarkRead={customer.markRead}

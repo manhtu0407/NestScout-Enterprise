@@ -17,6 +17,8 @@ import type { UserProfile } from './content';
 import { legalDocument, type LegalDocumentId } from './legal-content';
 import { LiquidSwitch } from './liquid-switch';
 import { ProfileAvatar } from './profile-avatar';
+import { releaseHistory } from './release-notes';
+import { ReleaseNoteRow } from './whats-new-sheet';
 import { settingsStrings, type SettingsStrings } from './settings-strings';
 import { createScrollMemory, SupportCard, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 
@@ -24,7 +26,7 @@ const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
 
 type ToggleId = keyof CustomerSettings;
-type ScreenView = 'main' | 'language' | 'appearance' | 'clear' | 'deleteAccount' | 'export' | LegalDocumentId;
+type ScreenView = 'main' | 'language' | 'appearance' | 'clear' | 'deleteAccount' | 'export' | 'releases' | LegalDocumentId;
 
 function dateFormatter(language: Language) {
   const locale = language === 'en' ? 'en-GB' : 'vi-VN';
@@ -60,6 +62,25 @@ function OptionList<T extends string>({ options, labels, value, onSelect, note, 
       </SupportSection>
       {note ? <Text style={styles.note}>{note}</Text> : null}
     </>
+  );
+}
+
+function ReleasesView({ language, strings, onBack }: { language: Language; strings: SettingsStrings; onBack: () => void }) {
+  const formatDate = dateFormatter(language);
+  return (
+    <SupportShell backLabel={strings.back} title={strings.version} onBack={onBack}>
+      {releaseHistory.map(release => (
+        <SupportSection key={release.version} title={`${strings.version} ${release.version} · ${formatDate(release.date)}`}>
+          <SupportCard>
+            <View style={styles.releaseNotes}>
+              {release.notes.length > 0
+                ? release.notes.map(note => <ReleaseNoteRow key={`${note.kind}:${note.text}`} note={note} language={language} />)
+                : <Text style={styles.paragraph}>{strings.releaseEmpty}</Text>}
+            </View>
+          </SupportCard>
+        </SupportSection>
+      ))}
+    </SupportShell>
   );
 }
 
@@ -182,6 +203,7 @@ export function SettingsScreen({ onBack, profile, onEditProfile, settings, onCha
   };
   const toMain = () => setView('main');
 
+  if (view === 'releases') return <ReleasesView language={preferences.language} strings={strings} onBack={toMain} />;
   if (view === 'terms' || view === 'privacy') return <LegalView id={view} language={preferences.language} strings={strings} onBack={toMain} />;
   if (view === 'deleteAccount') return <AccountDeletionView api={accountDeletion} strings={strings} formatDate={dateFormatter(preferences.language)} onBack={toMain} />;
   if (view === 'export') return <DataExportView api={dataExport} strings={strings} onBack={toMain} />;
@@ -255,7 +277,7 @@ export function SettingsScreen({ onBack, profile, onEditProfile, settings, onCha
         <SupportCard>
           <SupportRow icon="requests" title={strings.terms} onPress={() => setView('terms')} />
           <SupportRow icon="eye" title={strings.privacyPolicy} onPress={() => setView('privacy')} />
-          <SupportRow icon="help" title={strings.version} detail={Constants.expoConfig?.version ?? ''} />
+          <SupportRow icon="help" title={strings.version} detail={Constants.expoConfig?.version ?? ''} onPress={() => setView('releases')} />
         </SupportCard>
       </SupportSection>
     </SupportShell>
@@ -272,6 +294,7 @@ const styles = StyleSheet.create({
   option: { minHeight: metrics.rowMinHeight, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: metrics.rowPaddingHorizontal, paddingVertical: metrics.rowPaddingVertical },
   optionLabel: { color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
   note: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight, marginLeft: metrics.sectionTitleInset },
+  releaseNotes: { gap: metrics.rowGap, padding: metrics.rowPaddingHorizontal },
   notice: { borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, padding: metrics.rowPaddingHorizontal, marginBottom: metrics.sectionGap },
   noticeText: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
   summaryLine: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight, paddingHorizontal: metrics.rowPaddingHorizontal, paddingVertical: metrics.rowPaddingVertical },

@@ -13,7 +13,7 @@ const reach = 1 + travel / metrics.switchThumb;
 
 type Props = { value: boolean; onValueChange: (value: boolean) => void; accessibilityLabel: string };
 
-export function LiquidSwitch({ value, onValueChange, accessibilityLabel }: Props) {
+export function LiquidSwitchTrack({ value, pressed }: { value: boolean; pressed: boolean }) {
   const { reduceMotion } = useGlassAccessibility();
   const [lead] = useState(() => new Animated.Value(value ? 1 : 0));
   const [trail] = useState(() => new Animated.Value(value ? 1 : 0));
@@ -34,10 +34,12 @@ export function LiquidSwitch({ value, onValueChange, accessibilityLabel }: Props
     return () => animation.stop();
   }, [lead, trail, reduceMotion, value]);
 
-  const setPressed = (pressed: boolean) => {
-    if (reduceMotion) return;
-    Animated.spring(press, { toValue: pressed ? 1 : 0, ...metrics.switchSpring, useNativeDriver: true }).start();
-  };
+  useEffect(() => {
+    if (reduceMotion) return undefined;
+    const animation = Animated.spring(press, { toValue: pressed ? 1 : 0, ...metrics.switchSpring, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [press, pressed, reduceMotion]);
 
   const translateX = Animated.multiply(Animated.add(lead, trail), travel / 2);
   const flow = Animated.subtract(lead, trail).interpolate({ inputRange: [-1, 0, 1], outputRange: [reach, 1, reach] });
@@ -45,6 +47,16 @@ export function LiquidSwitch({ value, onValueChange, accessibilityLabel }: Props
   const scaleX = Animated.multiply(flow, squash);
   const scaleY = press.interpolate({ inputRange: [0, 1], outputRange: [1, metrics.switchSquash] });
 
+  return (
+    <View style={styles.track}>
+      <Animated.View pointerEvents="none" style={[styles.trackOn, { opacity: trail }]} />
+      <Animated.View pointerEvents="none" style={[styles.thumb, { transform: [{ translateX }, { scaleX }, { scaleY }] }]} />
+    </View>
+  );
+}
+
+export function LiquidSwitch({ value, onValueChange, accessibilityLabel }: Props) {
+  const [pressed, setPressed] = useState(false);
   return (
     <Pressable
       accessibilityRole="switch"
@@ -55,10 +67,7 @@ export function LiquidSwitch({ value, onValueChange, accessibilityLabel }: Props
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
     >
-      <View style={styles.track}>
-        <Animated.View pointerEvents="none" style={[styles.trackOn, { opacity: trail }]} />
-        <Animated.View pointerEvents="none" style={[styles.thumb, { transform: [{ translateX }, { scaleX }, { scaleY }] }]} />
-      </View>
+      <LiquidSwitchTrack value={value} pressed={pressed} />
     </Pressable>
   );
 }

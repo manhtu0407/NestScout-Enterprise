@@ -2,8 +2,8 @@ import type { LegalDocument } from './legal-content';
 
 export const termsVi: LegalDocument = {
   title: "Điều khoản dịch vụ",
-  versionId: '2026-11-09-v1.0',
-  version: "Phiên bản dự thảo 2026-11-09 (v1.0) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
+  versionId: '2026-11-30-v1.1',
+  version: "Phiên bản dự thảo 2026-11-30 (v1.1) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
   notice: "Bản dự thảo, chưa phải điều khoản phát hành chính thức. Đang chờ rà soát pháp lý và bổ sung thông tin đơn vị vận hành.",
   summary: [
     "NestScout giúp khách hàng tìm kiếm, trao đổi và kết nối với bên cung cấp dịch vụ nhà ở (“Thợ”) theo những chức năng đang được mở trong ứng dụng. Thợ là bên trực tiếp thực hiện công việc, trừ trường hợp NestScout thông báo rõ một dịch vụ do chính mình cung cấp.",
@@ -47,7 +47,7 @@ export const termsVi: LegalDocument = {
         "4.1. Người dùng có thể tạo và truy cập tài khoản bằng những phương thức đang được NestScout cung cấp trên giao diện (ví dụ: số điện thoại và mã OTP, hoặc phương thức khác nếu đã triển khai). Không phương thức nào được coi là hoạt động chỉ vì được nhắc đến trong tài liệu này.",
         "4.2. Người dùng cung cấp thông tin trung thực, cập nhật khi cần thiết; không sử dụng danh tính của người khác khi không có quyền. Người dùng cần bảo vệ thiết bị, mã OTP và thông tin truy cập; thông báo ngay qua kênh hỗ trợ khi phát hiện truy cập trái phép.",
         "4.3. NestScout có thể áp dụng biện pháp xác minh, kiểm soát hành vi bất thường hoặc hạn chế một số chức năng tương xứng với rủi ro và pháp luật. Việc xác minh tài khoản không đồng nghĩa NestScout bảo lãnh tuyệt đối về tay nghề, nhân thân hoặc kết quả công việc của bất kỳ Thợ nào.",
-        "4.4. Người dùng có thể gửi yêu cầu xóa tài khoản trong Cài đặt › Xoá tài khoản và huỷ yêu cầu trước khi nó được xử lý. Yêu cầu được ghi nhận trong ứng dụng; việc xóa dữ liệu do NestScout xử lý theo pháp luật, chưa tự động. NestScout sẽ giải quyết theo pháp luật; các thông tin cần tiếp tục lưu giữ vì nghĩa vụ pháp lý, tranh chấp hoặc an toàn hệ thống được xử lý theo Chính sách quyền riêng tư. Việc xóa tài khoản không xóa bỏ quyền và nghĩa vụ hợp pháp phát sinh từ giao dịch trước đó."
+        "4.4. Người dùng có thể gửi yêu cầu xóa tài khoản trong Cài đặt › Xoá tài khoản và huỷ yêu cầu trước khi nó được xử lý. Sau 15 ngày kể từ ngày gửi yêu cầu, hệ thống tự động xóa dữ liệu cá nhân của tài khoản và khóa đăng nhập; trong 15 ngày đó người dùng có thể huỷ yêu cầu. Các thông tin cần tiếp tục lưu giữ vì nghĩa vụ pháp lý, tranh chấp hoặc an toàn hệ thống được xử lý theo Chính sách quyền riêng tư. Việc xóa tài khoản không xóa bỏ quyền và nghĩa vụ hợp pháp phát sinh từ giao dịch trước đó."
       ]
     },
     {
