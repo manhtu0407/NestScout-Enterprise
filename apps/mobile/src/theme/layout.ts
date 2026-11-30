@@ -307,7 +307,7 @@ export const horizonLayout = {
     accountMotion: { enterDuration: 360, exitDuration: 220, offset: 28 },
     requestsScreen: {
       paddingHorizontal: 22, backMarginTop: 14, backMarginLeft: 6, titleSize: 27, titleWeight: '600', titleMarginTop: 16, titleMarginBottom: 18,
-      tabsPadding: 3, tabsRadius: 14, tabHeight: 40, tabRadius: 11, tabGap: 6, tabFontSize: 14, tabFontWeight: '600', indicatorDuration: 200,
+      tabsPadding: 3, tabsRadius: 14, tabHeight: 40, tabRadius: 11, tabGap: 6, tabFontSize: 14, tabFontWeight: '600',
       listGap: 12, listPaddingTop: 18, listPaddingBottom: 32,
       cardRadius: 18, cardPadding: 14, cardGap: 12, tileSize: 40, tileRadius: 20, tileIconSize: 20,
       cardTitleSize: 15, cardTitleWeight: '600', metaSize: 13, metaGap: 2, statusSize: 13, statusWeight: '500',
@@ -323,7 +323,7 @@ export const horizonLayout = {
     },
     workerJobs: {
       chipsGap: 8, chipHeight: 38, chipPaddingHorizontal: 14, chipRadius: 19, chipFontSize: 14, chipFontWeight: '600', chipInnerGap: 6, chipsMarginTop: 16,
-      chipSlideDuration: 300, chipFadeDuration: 200, chipReducedDuration: 120, chipCountMinWidth: 20, chipCountHeight: 20, chipCountPadding: 6, chipCountRadius: 10, chipCountSize: 12, chipNotePadding: 8, chipNoteSize: 11,
+      chipFadeDuration: 200, chipReducedDuration: 120, chipCountMinWidth: 20, chipCountHeight: 20, chipCountPadding: 6, chipCountRadius: 10, chipCountSize: 12, chipNotePadding: 8, chipNoteSize: 11,
       noticeMarginTop: 14, noticePadding: 12, noticeRadius: 14, noticeSize: 13, noticeLineHeight: 18, noticeGap: 8, noticeIconSize: 16,
       descriptionSize: 14, descriptionLineHeight: 20, factsGap: 6, factGap: 8, factIconSize: 16, factSize: 13, factLineHeight: 18,
       amountLabelSize: 12, amountSize: 22, amountWeight: '700', amountTracking: -0.4, amountGap: 2,
@@ -362,7 +362,7 @@ export const horizonLayout = {
       balanceLabelSize: 13, balanceSize: 28, errorSize: 12, errorLineHeight: 17,
       cardRadius: 28, cardPadding: 20, cardGap: 18, deltaHeight: 26, deltaRadius: 13, deltaPaddingHorizontal: 10, deltaSize: 12,
       segmentHeight: 38, segmentPadding: 4, segmentRadius: 19, segmentSize: 13, plotHeight: 156, axisWidth: 40, axisSize: 11, plotGap: 10, columnGap: 6, columnRadius: 10,
-      growDuration: 320, growStagger: 28, fadeDuration: 220, fadeOffset: 8, slideDuration: 220, slideReducedDuration: 120, pressScale: 0.9,
+      growDuration: 320, growStagger: 28, fadeDuration: 220, fadeOffset: 8, pressScale: 0.9,
       statGap: 10, statPadding: 12, statRadius: 16, statLabelSize: 11, statValueSize: 15, sectionGap: 28, payoutAmountSize: 28, stateHeight: 24, stateRadius: 12, statePaddingHorizontal: 10, stateSize: 12,
     },
     supportScreens: {
@@ -537,6 +537,9 @@ export const horizonLayout = {
       rowHeight: 50, rowRadius: 16, rowGap: 14, rowPaddingHorizontal: 14, iconSize: 22,
       labelFontSize: 17, labelFontWeight: '400',
       contentFadeInput: [0, 0.35, 0.9, 2], contentFadeOutput: [0, 0, 1, 1],
+    },
+    fluidTabs: {
+      spring: { stiffness: 320, damping: 32, mass: 1 }, pressedScale: 0.96, dragSlop: 6, deceleration: 0.99, rubberBand: 0.55,
     },
     releaseList: {
       splitGap: 10, noteGap: 12, bodyPaddingTop: 4, revealDuration: 220, hideDuration: 160, chevronClosedRotation: '90deg', chevronOpenRotation: '270deg',

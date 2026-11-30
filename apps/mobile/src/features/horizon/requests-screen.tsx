@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -10,6 +10,7 @@ import type { BookingView, SettlementView } from './booking-views';
 import { GuideTarget, useOnboardingTarget } from '@/features/onboarding';
 import { ScreenHeader } from './support-shell';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
+import { evenFrames, fluidTrackStyle, useFluidTabs } from './fluid-tabs';
 import { formatVisit, PreferredVisitPicker } from './preferred-visit-picker';
 import { RequestDispatchPanel } from './request-dispatch-panel';
 import { SubmissionDecisionPanel, type SubmissionDecision } from './submission-decision-panel';
@@ -18,7 +19,6 @@ import { workflowMessage } from './workflow-messages';
 
 const metrics = horizonLayout.requestsScreen;
 const colors = horizonColors.requestsScreen;
-const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
 
 export type RequestStage = 'waiting' | 'active' | 'done';
 
@@ -282,67 +282,44 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
   const { reduceMotion } = useGlassAccessibility();
   const [index, setIndex] = useState(() => Math.max(0, tabs.findIndex(tab => tab.stage === focused?.stage)));
   const [trackWidth, setTrackWidth] = useState(0);
-  const [position] = useState(() => new Animated.Value(Math.max(0, tabs.findIndex(tab => tab.stage === focused?.stage))));
+  const frames = useMemo(() => evenFrames(trackWidth, metrics.tabsPadding, tabs.length), [trackWidth]);
+  const fluid = useFluidTabs({ frames, index, onChange: setIndex, draggable: true, reduceMotion });
 
-  useEffect(() => {
-    if (reduceMotion) {
-      position.setValue(index);
-      return;
-    }
-    const slide = Animated.timing(position, {
-      toValue: index,
-      duration: metrics.indicatorDuration,
-      easing: easeOut,
-      useNativeDriver: true,
-    });
-    slide.start();
-    return () => slide.stop();
-  }, [index, position, reduceMotion]);
-
-  const tabWidth = trackWidth / tabs.length;
   const current = tabs[index] ?? tabs[0];
   const visible = requests.filter(request => request.stage === current?.stage);
   const tabsTarget = useOnboardingTarget('requests-tabs');
-  const handleLayout = (event: LayoutChangeEvent) =>
-    setTrackWidth(event.nativeEvent.layout.width - metrics.tabsPadding * 2);
+  const handleLayout = (event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width);
 
   return (
     <View style={styles.root}>
       <ScreenHeader title="Yêu cầu của tôi" onBack={onBack} />
       <View style={styles.headerGap} />
-      <View {...tabsTarget} accessibilityRole="tablist" onLayout={handleLayout} style={styles.tabs}>
-        {trackWidth > 0 && (
+      <View {...tabsTarget} {...fluid.panHandlers} accessibilityRole="tablist" onLayout={handleLayout} style={[styles.tabs, fluidTrackStyle]}>
+        {fluid.placed && (
           <Animated.View
             pointerEvents="none"
-            style={[
-              styles.indicator,
-              {
-                width: tabWidth,
-                transform: [{
-                  translateX: position.interpolate({
-                    inputRange: [0, tabs.length - 1],
-                    outputRange: [0, tabWidth * (tabs.length - 1)],
-                  }),
-                }],
-              },
-            ]}
+            style={[styles.indicator, { left: fluid.left, width: fluid.width, transform: [{ scale: fluid.scale }] }]}
           />
         )}
         {tabs.map((tab, tabIndex) => {
           const count = requests.filter(request => request.stage === tab.stage).length;
           const selected = tabIndex === index;
+          const lit = tabIndex === fluid.activeIndex;
           return (
-            <Pressable
-              key={tab.stage}
-              accessibilityRole="tab"
-              accessibilityLabel={`${tab.label}, ${count}`}
-              accessibilityState={{ selected }}
-              onPress={() => setIndex(tabIndex)}
-              style={styles.tab}
-            >
-              <Text style={[styles.tabLabel, selected && styles.tabLabelActive]}>{tab.label}</Text>
-              <Text style={[styles.tabLabel, selected && styles.tabLabelActive]}>{count}</Text>
-            </Pressable>
+            <View key={tab.stage} onStartShouldSetResponderCapture={() => fluid.touch(tabIndex)} style={styles.tabSlot}>
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityLabel={`${tab.label}, ${count}`}
+                accessibilityState={{ selected }}
+                onPress={() => setIndex(tabIndex)}
+                onPressIn={fluid.pressIn}
+                onPressOut={fluid.pressOut}
+                style={styles.tab}
+              >
+                <Text style={[styles.tabLabel, lit && styles.tabLabelActive]}>{tab.label}</Text>
+                <Text style={[styles.tabLabel, lit && styles.tabLabelActive]}>{count}</Text>
+              </Pressable>
+            </View>
           );
         })}
       </View>
@@ -393,13 +370,13 @@ const styles = StyleSheet.create({
   indicator: {
     position: 'absolute',
     top: metrics.tabsPadding,
-    left: metrics.tabsPadding,
     bottom: metrics.tabsPadding,
     borderRadius: metrics.tabRadius,
     backgroundColor: colors.indicator,
     boxShadow: colors.indicatorShadow,
   },
-  tab: { flex: 1, minHeight: metrics.tabHeight, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: metrics.tabGap },
+  tabSlot: { flex: 1 },
+  tab: { minHeight: metrics.tabHeight, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: metrics.tabGap },
   tabLabel: { color: colors.tabText, fontSize: metrics.tabFontSize, fontWeight: metrics.tabFontWeight },
   tabLabelActive: { color: colors.tabTextActive },
   list: { flex: 1 },
