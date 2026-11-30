@@ -18,34 +18,40 @@ type Props = {
   title: string;
   dirty: boolean;
   busy?: boolean;
+  done?: boolean;
   onClose: () => void;
   footer: ReactNode;
   children: ReactNode;
   scrollRef?: Ref<ScrollViewInstance>;
 };
 
-export function EditSheet({ title, dirty, busy = false, onClose, footer, children, scrollRef }: Props) {
+export function EditSheet({ title, dirty, busy = false, done = false, onClose, footer, children, scrollRef }: Props) {
   const insets = useSafeAreaInsets();
   const { reduceMotion } = useGlassAccessibility();
   const [progress] = useState(() => new Animated.Value(0));
   const [confirming, setConfirming] = useState(false);
-  const leaving = useRef(false);
+  const [dismissed, setDismissed] = useState(false);
+  const closing = dismissed || done;
+  const latestClose = useRef(onClose);
 
   useEffect(() => {
-    if (leaving.current) return undefined;
-    const entrance = Animated.timing(progress, { toValue: 1, duration: reduceMotion ? 0 : metrics.enterDuration, easing: enterEasing, useNativeDriver: false });
-    entrance.start();
-    return () => entrance.stop();
-  }, [progress, reduceMotion]);
+    latestClose.current = onClose;
+  });
 
-  const leave = () => {
-    if (leaving.current) return;
-    leaving.current = true;
-    Animated.timing(progress, { toValue: 0, duration: reduceMotion ? 0 : metrics.exitDuration, easing: exitEasing, useNativeDriver: false })
-      .start(({ finished }) => { if (finished) onClose(); });
-  };
+  useEffect(() => {
+    const animation = Animated.timing(progress, {
+      toValue: closing ? 0 : 1,
+      duration: reduceMotion ? 0 : closing ? metrics.exitDuration : metrics.enterDuration,
+      easing: closing ? exitEasing : enterEasing,
+      useNativeDriver: false,
+    });
+    animation.start(({ finished }) => { if (finished && closing) latestClose.current(); });
+    return () => animation.stop();
+  }, [closing, progress, reduceMotion]);
+
+  const leave = () => setDismissed(true);
   const requestClose = () => {
-    if (busy) return;
+    if (busy || closing) return;
     if (dirty) setConfirming(true);
     else leave();
   };

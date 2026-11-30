@@ -550,6 +550,7 @@ export const horizonLayout = {
       closeSize: 36, closeRadius: 18, closeIconSize: 18, bodyGap: 8, bodyPaddingBottom: 16, footerPaddingTop: 12, footerGap: 10,
       enterDuration: 300, exitDuration: 200, enterOffset: 48, confirmSize: 14, confirmLine: 20, confirmGap: 10, confirmButtonHeight: 48,
     },
+    workerForm: { sectionSpacing: 14, sectionGap: 8, sectionTitleSize: 16, sectionTitleWeight: '700', chipInnerGap: 6, chipIconSize: 14, chipHitSlop: 6 },
     profileCard: {
       radius: 22, padding: 20, gap: 14, avatarSize: 88, avatarInitialSize: 34, nameSize: 20, nameWeight: '700',
       rowGap: 2, rowLabelSize: 12, rowValueSize: 15, rowValueLine: 21, rowSpacing: 12,
@@ -604,7 +605,7 @@ export const horizonLayout = {
   reactionsStyle: { countFontWeight: '600', choiceTextFontWeight: '500', choiceTextOnFontWeight: '700' },
   ratingStyle: { wordTextFontWeight: '600', wordEmptyFontWeight: '500' },
   earningsSegmentsStyle: { segmentTextFontWeight: '600' },
-  workerProfileScreenStyle: { heroTagsMarginTop: 4, statusTextFontWeight: '600', editTextFontWeight: '600', blockTitleFontSize: 18, blockTitleFontWeight: '600' },
+  workerProfileScreenStyle: { heroTagsMarginTop: 4, statusTextFontWeight: '600', blockTitleFontSize: 18, blockTitleFontWeight: '600' },
 } as const;
 
 export const layout = {

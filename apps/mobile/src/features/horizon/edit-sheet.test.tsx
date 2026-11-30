@@ -30,6 +30,14 @@ test('unsaved changes are kept until the person chooses to discard them', async 
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
 });
 
+test('a finished sheet leaves on its own even while the save is still marked busy', async () => {
+  const onClose = jest.fn();
+  const view = await render(<EditSheet title="Chỉnh sửa hồ sơ" dirty busy onClose={onClose} footer={<Text>Lưu</Text>}><Text>Nội dung</Text></EditSheet>);
+  expect(onClose).not.toHaveBeenCalled();
+  await view.rerender(<EditSheet title="Chỉnh sửa hồ sơ" dirty busy done onClose={onClose} footer={<Text>Lưu</Text>}><Text>Nội dung</Text></EditSheet>);
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+});
+
 test('a sheet cannot be dismissed while it is saving', async () => {
   const onClose = await open(false, true);
   await fireEvent.press(screen.getByRole('button', { name: 'Đóng bảng chỉnh sửa' }));

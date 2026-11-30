@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { useOnboardingTarget } from '@/features/onboarding';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -12,18 +12,17 @@ import { Rating } from './rating';
 import { LiquidSwitch } from './liquid-switch';
 import { Presence, useRetained } from './motion-presence';
 import { SlidingChips } from './sliding-chips';
-import { ScreenHeader, SupportCard, SupportRow, SupportSection } from './support-shell';
-import { ActionButton, actionRowStyles } from './worker-action-button';
+import { ScreenHeader, SupportCard, SupportRow, SupportSection, supportStyles } from './support-shell';
+import { ActionButton } from './worker-action-button';
 import {
-  otherServiceId, radiusOptionsKm, toWorkerProfileFields, validateWorkerProfileFields, workerProfileTabs, workerServiceOptions,
-  type ReadinessStep, type WorkerProfileCommand, type WorkerProfileFields, type WorkerProfilePerform, type WorkerProfileTab, type WorkerProfileView,
+  otherServiceId, radiusOptionsKm, workerProfileTabs, workerServiceOptions,
+  type ReadinessStep, type WorkerProfileCommand, type WorkerProfilePerform, type WorkerProfileTab, type WorkerProfileView,
 } from './worker-profile';
-import { WorkerDocumentsSection } from './worker-documents-section';
+import { WorkerProfileForm, type WorkerFormSection } from './worker-profile-form';
 import { WorkerOtherServiceCheck } from './worker-other-service-check';
 import { WorkerReadinessCard } from './worker-readiness-card';
 import { workflowMessage } from './workflow-messages';
 
-const webField = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 const support = horizonLayout.supportScreens;
 const supportColors = horizonColors.supportScreens;
 const jobs = horizonLayout.workerJobs;
@@ -50,8 +49,8 @@ export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editor, setEditor] = useState<WorkerFormSection | null>(null);
   const running = useRef(false);
-  const scroller = useRef<ScrollViewInstance>(null);
   const mounted = useRef(true);
   const retainedNotice = useRetained(notice);
 
@@ -88,6 +87,22 @@ export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform
     setError(null);
   };
 
+  const openEditor = (section: WorkerFormSection) => {
+    setNotice(null);
+    setError(null);
+    setEditor(section);
+  };
+
+  const closeEditor = () => {
+    setEditor(null);
+    setError(null);
+  };
+
+  const createProfile = () => {
+    select('profile');
+    openEditor('info');
+  };
+
   return (
     <View style={styles.root}>
       <View style={styles.header}>
@@ -96,17 +111,20 @@ export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform
       <View {...tabsTarget} style={styles.tabs}>
         <SlidingChips items={workerProfileTabs.map(item => ({ key: item.tab, label: item.label }))} selectedKey={tab} onSelect={key => { const next = workerProfileTabs.find(item => item.tab === key); if (next) select(next.tab); }} />
       </View>
-      <ScrollView ref={scroller} style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Presence visible={notice !== null}>
           <View accessibilityLiveRegion="polite" style={styles.notice}>
             <Icon name="check" size={jobs.noticeIconSize} color={jobColors.noticeText} strokeWidth={card.toggleStroke} />
             <Text style={styles.noticeText}>{retainedNotice}</Text>
           </View>
         </Presence>
-        {tab === 'profile' ? <ProfileTab profile={profile} fallbackName={fallbackName} busy={busy} error={error} onError={setError} run={run} onAreas={() => select('areas')} onScrollTo={y => scroller.current?.scrollTo({ y, animated: true })} /> : null}
-        {tab === 'areas' ? <AreasTab profile={profile} busy={busy} error={error} run={run} onCreate={() => select('profile')} /> : null}
-        {tab === 'reviews' ? <ReviewsTab profile={profile} onCreate={() => select('profile')} /> : null}
+        {tab === 'profile' ? <ProfileTab profile={profile} busy={busy} onEdit={openEditor} onAreas={() => select('areas')} /> : null}
+        {tab === 'areas' ? <AreasTab profile={profile} busy={busy} error={error} run={run} onCreate={createProfile} /> : null}
+        {tab === 'reviews' ? <ReviewsTab profile={profile} onCreate={createProfile} /> : null}
       </ScrollView>
+      {editor !== null ? (
+        <WorkerProfileForm profile={profile} fallbackName={fallbackName} section={editor} busy={busy} notice={notice} error={error} onError={setError} run={run} onClose={closeEditor} />
+      ) : null}
     </View>
   );
 }
@@ -124,126 +142,50 @@ function Problem({ message }: { message: string | null }) {
   );
 }
 
-type FieldProps = { label: string; value: string; onChange: (value: string) => void; disabled: boolean; multiline?: boolean; keyboardType?: 'default' | 'number-pad'; maxLength: number };
+type ProfileTabProps = { profile: WorkerProfileView | null; busy: boolean; onEdit: (section: WorkerFormSection) => void; onAreas: () => void };
 
-function Field({ label, value, onChange, disabled, multiline = false, keyboardType = 'default', maxLength }: FieldProps) {
-  return (
-    <View style={styles.fieldBlock}>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        placeholder={label}
-        placeholderTextColor={jobColors.placeholder}
-        value={value}
-        onChangeText={onChange}
-        editable={!disabled}
-        multiline={multiline}
-        keyboardType={keyboardType}
-        maxLength={maxLength}
-        style={[styles.field, multiline && styles.fieldMultiline]}
-      />
-    </View>
-  );
-}
-
-type ProfileTabProps = { profile: WorkerProfileView | null; fallbackName: string; busy: boolean; error: string | null; onError: (message: string | null) => void; run: Run; onAreas: () => void; onScrollTo: (y: number) => void };
-
-function ProfileTab({ profile, fallbackName, busy, error, onError, run, onAreas, onScrollTo }: ProfileTabProps) {
-  const [editing, setEditing] = useState(profile === null);
-  const [fields, setFields] = useState<WorkerProfileFields>(() => toWorkerProfileFields(profile, fallbackName));
-  const documentsTop = useRef(0);
-  const edit = (key: keyof WorkerProfileFields) => (value: string) => setFields(current => ({ ...current, [key]: value }));
-
-  const save = async () => {
-    const result = validateWorkerProfileFields(fields);
-    if (result.draft === null) return onError(result.error);
-    if (await run({ type: 'save', draft: result.draft })) setEditing(false);
-  };
-
-  const startEditing = () => {
-    if (profile === null) return;
-    setFields(toWorkerProfileFields(profile, fallbackName));
-    onError(null);
-    setEditing(true);
-    onScrollTo(0);
-  };
+function ProfileTab({ profile, busy, onEdit, onAreas }: ProfileTabProps) {
+  if (profile === null) return <EmptyProfile onCreate={() => onEdit('info')} body="Tạo hồ sơ để khách biết bạn làm nghề gì, ở khu vực nào. Hồ sơ chỉ hiển thị công khai sau khi được duyệt." />;
 
   const openStep = (step: ReadinessStep) => {
     if (step.target === 'areas') onAreas();
-    else if (step.target === 'documents') onScrollTo(Math.max(documentsTop.current - kit.sectionGap, 0));
-    else startEditing();
+    else onEdit(step.target === 'documents' ? 'documents' : 'info');
   };
-
-  if (profile === null || editing) {
-    return (
-      <>
-        {profile === null ? (
-          <Text style={styles.intro}>Tạo hồ sơ để khách biết bạn làm nghề gì, ở khu vực nào. Hồ sơ chỉ hiển thị công khai sau khi được duyệt.</Text>
-        ) : (
-          <Text style={styles.intro}>Giới thiệu và kỹ năng là bắt buộc để bật nhận việc. Càng rõ, khách càng dễ chọn bạn.</Text>
-        )}
-        <View style={styles.form}>
-          <Field label="Tên hiển thị" value={fields.name} onChange={edit('name')} disabled={busy} maxLength={80} />
-          <Field label="Nghề chính" value={fields.trade} onChange={edit('trade')} disabled={busy} maxLength={80} />
-          <Field label="Khu vực chính" value={fields.area} onChange={edit('area')} disabled={busy} maxLength={80} />
-          <Field label="Số năm kinh nghiệm" value={fields.experience} onChange={edit('experience')} disabled={busy} keyboardType="number-pad" maxLength={2} />
-          <Field label="Giới thiệu" value={fields.about} onChange={edit('about')} disabled={busy} multiline maxLength={600} />
-          <Field label="Kỹ năng (cách nhau bằng dấu phẩy)" value={fields.skills} onChange={edit('skills')} disabled={busy} multiline maxLength={600} />
-          <Problem message={error} />
-          <View style={actionRowStyles.actions}>
-            {profile !== null ? (
-              <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel="Hủy chỉnh sửa hồ sơ" onPress={() => { setEditing(false); setFields(toWorkerProfileFields(profile, fallbackName)); onError(null); }} />
-            ) : null}
-            <ActionButton disabled={busy} label={busy ? 'Đang lưu…' : 'Lưu hồ sơ'} accessibilityLabel="Lưu hồ sơ nghề" onPress={() => void save()} />
-          </View>
-        </View>
-      </>
-    );
-  }
 
   return (
     <>
-      <View style={styles.hero}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarInitial}>{initialOf(profile.name)}</Text>
-        </View>
-        <View style={styles.heroCopy}>
-          <Text numberOfLines={2} style={styles.heroName}>{profile.name}</Text>
-          <Text numberOfLines={2} style={styles.heroMeta}>{profile.trade} · {profile.experienceYears} năm kinh nghiệm</Text>
-          <View style={styles.heroTags}>
-            <View style={[styles.statusTag, profile.listed ? styles.statusLive : styles.statusDraft]}>
-              <Text style={[styles.statusText, profile.listed ? styles.statusLiveText : styles.statusDraftText]}>{profile.listed ? 'Đang công khai' : 'Chưa công khai'}</Text>
+      <View style={styles.summary}>
+        <View style={styles.hero}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarInitial}>{initialOf(profile.name)}</Text>
+          </View>
+          <View style={styles.heroCopy}>
+            <Text numberOfLines={2} style={styles.heroName}>{profile.name}</Text>
+            <Text numberOfLines={2} style={styles.heroMeta}>{profile.trade} · {profile.experienceYears} năm kinh nghiệm</Text>
+            <View style={styles.heroTags}>
+              <View style={[styles.statusTag, profile.listed ? styles.statusLive : styles.statusDraft]}>
+                <Text style={[styles.statusText, profile.listed ? styles.statusLiveText : styles.statusDraftText]}>{profile.listed ? 'Đang công khai' : 'Chưa công khai'}</Text>
+              </View>
             </View>
           </View>
         </View>
-        <PressScale accessibilityRole="button" accessibilityLabel="Chỉnh sửa hồ sơ nghề" disabled={busy} onPress={startEditing} style={styles.editPill}>
-          <Text style={styles.editText}>Sửa</Text>
+        {profile.about ? <Text style={styles.body}>{profile.about}</Text> : <Text style={styles.emptyNote}>Chưa có phần giới thiệu. Bấm Chỉnh sửa hồ sơ để thêm.</Text>}
+        {profile.skills.length > 0 ? (
+          <View style={styles.chips}>
+            {profile.skills.map(skill => (
+              <View key={skill} style={styles.skillChip}>
+                <Text style={styles.skillText}>{skill}</Text>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.emptyNote}>Chưa có kỹ năng nào.</Text>
+        )}
+        <PressScale accessibilityRole="button" accessibilityLabel="Chỉnh sửa hồ sơ nghề" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => onEdit('info')} style={supportStyles.primary}>
+          <Text style={supportStyles.primaryLabel}>Chỉnh sửa hồ sơ</Text>
         </PressScale>
       </View>
       <WorkerReadinessCard missing={profile.missing} onStep={openStep} />
-      <View style={styles.block}>
-        <Text accessibilityRole="header" style={styles.blockTitle}>Giới thiệu và kỹ năng</Text>
-        <View style={styles.panel}>
-          {profile.about ? <Text style={styles.body}>{profile.about}</Text> : <Text style={styles.emptyNote}>Chưa có phần giới thiệu. Bấm Sửa để thêm.</Text>}
-          {profile.skills.length > 0 ? (
-            <View style={styles.chips}>
-              {profile.skills.map(skill => (
-                <View key={skill} style={styles.skillChip}>
-                  <Text style={styles.skillText}>{skill}</Text>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Text style={styles.emptyNote}>Chưa có kỹ năng nào.</Text>
-          )}
-        </View>
-      </View>
-      <View style={styles.block} onLayout={event => { documentsTop.current = event.nativeEvent.layout.y; }}>
-        <Text accessibilityRole="header" style={styles.blockTitle}>Giấy tờ và chứng chỉ</Text>
-        <WorkerDocumentsSection documents={profile.documents} certificates={profile.certificates} busy={busy} onError={onError} run={run} />
-        <Problem message={error} />
-        <Text style={[styles.footnote, styles.footnoteLeft]}>Ảnh được lưu riêng tư và chỉ nhân viên xác minh xem được. Khách chỉ thấy chứng chỉ sau khi được xác minh.</Text>
-      </View>
     </>
   );
 }
@@ -390,13 +332,8 @@ const styles = StyleSheet.create({
   noticeText: { flex: 1, minWidth: 0, color: jobColors.noticeText, fontSize: jobs.noticeSize, lineHeight: jobs.noticeLineHeight, fontWeight: card.stepCaptionWeight },
   problem: { padding: jobs.noticePadding, borderRadius: jobs.noticeRadius, backgroundColor: jobColors.waitingFill, marginTop: jobs.noticeGap },
   problemText: { color: jobColors.waitingText, fontSize: jobs.noticeSize, lineHeight: jobs.noticeLineHeight },
-  intro: { color: horizonColors.muted, fontSize: jobs.footnoteSize, lineHeight: jobs.footnoteLineHeight, marginBottom: support.sectionGap },
-  form: { gap: jobs.composerGap },
-  fieldBlock: { gap: jobs.noticeGap },
-  fieldLabel: { color: supportColors.sectionTitle, fontSize: support.sectionTitleSize, fontWeight: support.sectionTitleWeight, marginLeft: support.sectionTitleInset },
-  field: { ...webField, minHeight: jobs.fieldHeight, paddingHorizontal: jobs.fieldPaddingHorizontal, paddingVertical: jobs.composerPadding, borderRadius: jobs.fieldRadius, backgroundColor: jobColors.fieldFill, color: jobColors.fieldText, fontSize: jobs.fieldFontSize },
-  fieldMultiline: { minHeight: jobs.fieldMultilineHeight, textAlignVertical: 'top' },
-  hero: { flexDirection: 'row', alignItems: 'flex-start', gap: support.heroGap, padding: kit.cardPadding, borderRadius: kit.cardRadius, backgroundColor: kitColors.cardFill, marginBottom: kit.cardGap },
+  summary: { gap: kit.innerGap, padding: kit.cardPadding, borderRadius: kit.cardRadius, backgroundColor: kitColors.cardFill, marginBottom: kit.cardGap },
+  hero: { flexDirection: 'row', alignItems: 'flex-start', gap: support.heroGap },
   avatar: { width: support.avatarSize, height: support.avatarSize, borderRadius: support.avatarRadius, backgroundColor: supportColors.avatarFill, alignItems: 'center', justifyContent: 'center' },
   avatarInitial: { color: supportColors.avatarInitial, fontSize: support.avatarInitialSize, fontWeight: support.avatarInitialWeight },
   heroCopy: { flex: 1, minWidth: 0, gap: support.workerStatGap },
@@ -409,11 +346,6 @@ const styles = StyleSheet.create({
   statusText: { fontSize: kit.tagSize, fontWeight: horizonLayout.workerProfileScreenStyle.statusTextFontWeight },
   statusLiveText: { color: kitColors.verifiedText },
   statusDraftText: { color: kitColors.optional },
-  editPill: { height: kit.pillHeight, borderRadius: kit.pillRadius, paddingHorizontal: kit.pillPaddingHorizontal, backgroundColor: kitColors.tileFill, justifyContent: 'center' },
-  editText: { color: horizonColors.text, fontSize: kit.pillSize, fontWeight: horizonLayout.workerProfileScreenStyle.editTextFontWeight },
-  block: { marginTop: kit.sectionGap - kit.cardGap, gap: kit.cardGap },
-  blockTitle: { color: horizonColors.text, fontSize: horizonLayout.workerProfileScreenStyle.blockTitleFontSize, fontWeight: horizonLayout.workerProfileScreenStyle.blockTitleFontWeight, marginLeft: support.sectionTitleInset },
-  panel: { padding: kit.cardPadding, borderRadius: kit.cardRadius, backgroundColor: kitColors.cardFill, gap: kit.innerGap },
   emptyNote: { color: horizonColors.muted, fontSize: kit.slotBodySize, lineHeight: kit.slotBodyLineHeight },
   body: { color: horizonColors.text, fontSize: support.quoteScopeSize, lineHeight: support.quoteScopeLineHeight },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: support.skillChipGap },

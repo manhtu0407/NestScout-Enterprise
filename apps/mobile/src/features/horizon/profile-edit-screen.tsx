@@ -57,6 +57,7 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
   const [initial] = useState(profile);
   const [draft, setDraft] = useState(profile);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   const changed = draft.name !== initial.name || draft.email !== initial.email || draft.address !== initial.address || draft.avatarUri !== initial.avatarUri;
@@ -81,7 +82,7 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
     setSaveError(null);
     try {
       await onSave(next);
-      onClose();
+      setSaved(true);
     } catch {
       setSaving(false);
       setSaveError('Chưa lưu được. Hãy kiểm tra họ tên, email và địa chỉ rồi thử lại.');
@@ -93,6 +94,7 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
       title="Chỉnh sửa hồ sơ"
       dirty={changed}
       busy={saving}
+      done={saved}
       onClose={onClose}
       footer={
         <>

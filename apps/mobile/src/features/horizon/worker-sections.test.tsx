@@ -5,6 +5,7 @@ import { useWorkerData } from './use-worker-data';
 import { WorkerSection, isWorkerSection } from './worker-sections';
 
 const mockAccess = jest.fn();
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess() }));
 jest.mock('./use-worker-data', () => ({ useWorkerData: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
@@ -119,9 +120,10 @@ test('declining forwards the invitation id to the data controller', async () => 
   expect(perform).toHaveBeenCalledWith('invite-1', { type: 'decline' });
 });
 
-test('a profile entry opens the creation form when the worker has no profile', async () => {
+test('a profile entry offers the creation form when the worker has no profile', async () => {
   jest.mocked(useWorkerData).mockReturnValue(controller());
   await render(<WorkerSection id="worker-profile" onBack={() => undefined} />);
+  await fireEvent.press(screen.getByLabelText('Tạo hồ sơ nghề'));
   expect(screen.getByLabelText('Lưu hồ sơ nghề')).toBeTruthy();
   expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
 });
@@ -201,6 +203,7 @@ test('missing profile shows retry instead of an empty profile creation form', as
   jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['profile'] } }));
   await render(<WorkerSection id="worker-profile" onBack={() => undefined} />);
   expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+  expect(screen.queryByLabelText('Tạo hồ sơ nghề')).toBeNull();
   expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull();
 });
 
@@ -218,6 +221,7 @@ test('a pending profile does not block worker jobs and does not appear as a miss
   expect(screen.queryByText('Đang tải')).toBeNull();
   await view.rerender(<WorkerSection id="worker-profile" onBack={() => undefined} />);
   expect(screen.getByText('Đang tải')).toBeTruthy();
+  expect(screen.queryByLabelText('Tạo hồ sơ nghề')).toBeNull();
   expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull();
 });
 
