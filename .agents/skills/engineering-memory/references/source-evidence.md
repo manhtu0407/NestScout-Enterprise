@@ -36,8 +36,11 @@ another stated a failure that a replay of the earlier code did not reproduce.
 ## Update and rollback
 
 Re-read the upstream tree at a new immutable commit before adopting anything else.
-To roll back, revert the commit that added this package, the lessons document, the
-checker and its tests together.
+This package, the lessons document, the checker and its tests changed across several
+commits, so reverting only the first one conflicts. After delivery, revert the
+delivery commit as a whole, with `git revert -m 1` for a merge commit. Before
+delivery, revert every non-merge commit of the branch, newest first, and keep the
+merge from `main`.
 
 ## Original legal notice
 

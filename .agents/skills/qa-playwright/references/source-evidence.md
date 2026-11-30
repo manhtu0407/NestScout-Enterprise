@@ -74,6 +74,8 @@ checks the redirect case.
 An update changes the exact pin, lockfile and browser revision together, re-reads
 the command surface and configuration loading, checks the exact `close` replies that
 session cleanup depends on against the real command, then reruns guard tests, the offline
-smoke and the Canary guest smoke. To roll back, revert the commit that added this
-package, its scripts, registry entry and dependency, then run
+smoke and the Canary guest smoke. This package, its scripts, registry entry and
+dependency changed across several commits, so reverting only the first one
+conflicts. Roll back as described for `engineering-memory`: revert the delivery
+commit, or before delivery every non-merge branch commit newest first. Then run
 `npm ci --ignore-scripts`. Shared browser caches are not removed automatically.
