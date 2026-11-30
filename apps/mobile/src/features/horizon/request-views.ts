@@ -34,8 +34,8 @@ const iconKeywords: readonly { pattern: RegExp; icon: IconName }[] = [
   { pattern: /điện|bóng đèn|ổ cắm|công tắc/i, icon: 'bolt' },
   { pattern: /nước|vòi|ống|bồn|toilet|bồn cầu/i, icon: 'drop' },
   { pattern: /sơn|chống thấm/i, icon: 'paint' },
-  { pattern: /sofa|ghế|nệm/i, icon: 'sofa' },
-  { pattern: /vệ sinh|dọn|lau/i, icon: 'home' },
+  { pattern: /sofa|ghế|nệm/i, icon: 'sofaClean' },
+  { pattern: /vệ sinh|dọn|lau/i, icon: 'houseClean' },
   { pattern: /lắp|sửa|thay|khoá|khóa/i, icon: 'wrench' },
 ];
 

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Dimensions, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -21,17 +22,21 @@ const workerOptions: readonly Option[] = [
   { id: 'auto', title: 'Tự động', detail: 'Kael có thể tự xử lý lời mời phù hợp với hồ sơ của bạn khi hệ thống cho phép, và báo qua thông báo. Việc nhận có được áp dụng hay không còn tùy trạng thái hiện tại.', icon: 'bolt' },
 ];
 
-type Props = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; disabled?: boolean; failed?: boolean };
+type Props = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; disabled?: boolean; failed?: boolean; onOpenChange?: (open: boolean) => void };
 
 type Anchor = { left: number; bottom: number };
 
-export function AutonomyPicker({ mode, value, onChange, disabled = false, failed = false }: Props) {
+export function AutonomyPicker({ mode, value, onChange, disabled = false, failed = false, onOpenChange }: Props) {
   const { trigger, anchor, open, close } = usePopoverAnchor<Anchor>(frame => {
     if (frame === null) return { left: metrics.edgeGap, bottom: metrics.fallbackBottom };
     const window = Dimensions.get('window');
     const widest = window.width - metrics.menuWidth - metrics.edgeGap;
     return { left: Math.max(metrics.edgeGap, Math.min(frame.x, widest)), bottom: window.height - frame.y + metrics.anchorGap };
   });
+  const opened = anchor !== null;
+  const reportOpen = useRef(onOpenChange);
+  useEffect(() => { reportOpen.current = onOpenChange; });
+  useEffect(() => { reportOpen.current?.(opened); }, [opened]);
   const options = mode === 'worker' ? workerOptions : customerOptions;
   const label = options.find(option => option.id === value)?.title ?? 'Hỏi từng bước';
   return <>

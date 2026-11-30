@@ -105,7 +105,7 @@ test('when AI sharing is not yet on, the composer step explains it and does not 
   await openTour();
   await fireEvent.press(screen.getByLabelText('Bắt đầu'));
   await elapse(400);
-  expect(screen.getByText(/Chia sẻ dữ liệu với AI/)).toBeTruthy();
+  expect(screen.getByText(/Chia sẻ dữ liệu với Kael/)).toBeTruthy();
 });
 
 test('the sidebar step can open the real sidebar', async () => {

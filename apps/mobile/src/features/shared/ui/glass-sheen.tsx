@@ -2,14 +2,14 @@ import { useId } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { useHorizonPalette } from '@/theme/palette';
 
 const metrics = horizonLayout.glass;
-const colors = horizonColors.liquid;
 
 type Props = { width: number; height: number; radius: number };
 
 export function GlassSheen({ width, height, radius }: Props) {
+  const colors = useHorizonPalette().liquid;
   const key = useId().replace(/[^a-zA-Z0-9]/g, '');
   const frostId = `glassFrost${key}`;
   const rimId = `glassRim${key}`;

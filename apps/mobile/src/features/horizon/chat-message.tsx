@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { AlertCircle, Check, CheckCheck, Clock } from 'lucide-react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -23,7 +23,7 @@ type Props = {
   footer?: ReactNode;
 };
 
-const textColors: Readonly<Record<'kael' | 'user', string>> = { kael: colors.text, user: colors.userText };
+const textColors: Readonly<Record<'kael' | 'user', ColorValue>> = { kael: colors.text, user: colors.userText };
 
 const statusLabel: Readonly<Record<DeliveryStatus, string>> = { sending: 'Đang gửi', sent: 'Đã gửi', read: 'Đã xem', failed: 'Gửi lỗi' };
 

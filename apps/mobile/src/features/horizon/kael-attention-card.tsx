@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -10,9 +10,9 @@ const metrics = horizonLayout.kaelAttention;
 const colors = horizonColors.kaelAttention;
 const navHeight = horizonLayout.kaelCompanion.navHeight;
 
-const toneDots: Readonly<Record<KaelAttentionTone, string>> = { wait: colors.waitDot, warn: colors.warnDot, ok: colors.okDot };
-const toneSurfaces: Readonly<Record<KaelAttentionTone, string>> = { wait: colors.waitSurface, warn: colors.warnSurface, ok: colors.okSurface };
-const toneBorders: Readonly<Record<KaelAttentionTone, string>> = { wait: colors.border, warn: colors.warnBorder, ok: colors.okBorder };
+const toneDots: Readonly<Record<KaelAttentionTone, ColorValue>> = { wait: colors.waitDot, warn: colors.warnDot, ok: colors.okDot };
+const toneSurfaces: Readonly<Record<KaelAttentionTone, ColorValue>> = { wait: colors.waitSurface, warn: colors.warnSurface, ok: colors.okSurface };
+const toneBorders: Readonly<Record<KaelAttentionTone, ColorValue>> = { wait: colors.border, warn: colors.warnBorder, ok: colors.okBorder };
 
 type Props = { attention: KaelAttention | null; onAction: (attention: KaelAttention) => void; onHeight: (height: number) => void };
 

@@ -62,6 +62,7 @@ export function KaelCompanion({ state, role }: { state: CompanionState; role: Si
   return (
     <View style={styles.stage} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Animated.View style={[styles.halo, { backgroundColor: colors.halo[role], transform: [{ scale }] }]} />
+      {state === 'success' && <Animated.View testID="kael-success-halo" style={[styles.halo, styles.successHalo, { transform: [{ scale }] }]} />}
       <Animated.View style={{ transform: [{ translateY }, { scale }] }}>
         <Image source={authImage} style={[heroImage, state === 'success' && styles.hidden]} resizeMode="contain" accessibilityLabel="Kael đang hỗ trợ đăng nhập" />
         <Image source={otpConfirmImage} style={[heroImage, styles.confirmImage, state !== 'success' && styles.hidden]} resizeMode="contain" accessibilityLabel="Kael xác nhận OTP thành công" />
@@ -73,6 +74,7 @@ export function KaelCompanion({ state, role }: { state: CompanionState; role: Si
 const styles = StyleSheet.create({
   stage: { height: metrics.heroHeight, alignItems: 'center', justifyContent: 'center' },
   halo: { position: 'absolute', width: metrics.haloSize, height: metrics.haloSize, borderRadius: metrics.haloRadius },
+  successHalo: { backgroundColor: colors.successHalo },
   confirmImage: { position: 'absolute' },
   hidden: { opacity: 0 },
 });

@@ -10,7 +10,6 @@ import { useOnboardingTarget, useOnboardingTargets } from './onboarding-targets'
 
 const guideMetrics = horizonLayout.onboardingGuide;
 const guideColors = horizonColors.onboardingGuide;
-const ringShadow = `0 0 0 ${guideMetrics.ringGlowSpread}px ${guideColors.ringGlow}`;
 
 export function GuideTarget({ id, active = true, children }: { id: OnboardingTargetId; active?: boolean; children: ReactNode }) {
   const target = useOnboardingTarget(id);
@@ -78,5 +77,5 @@ export function SpotlightRing({ view, show, opacity }: RingProps) {
 }
 
 const styles = StyleSheet.create({
-  ring: { ...StyleSheet.absoluteFill, borderWidth: guideMetrics.ringBorder, borderColor: guideColors.ringBorder, boxShadow: ringShadow },
+  ring: { ...StyleSheet.absoluteFill, borderWidth: guideMetrics.ringBorder, borderColor: guideColors.ringBorder, boxShadow: guideColors.ringShadow },
 });

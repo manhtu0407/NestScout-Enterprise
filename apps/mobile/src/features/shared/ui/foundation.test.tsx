@@ -77,7 +77,7 @@ test.each(['light', 'dark'] as const)('shared and authentication styles retain b
 
 test('pins both palettes', () => {
   expect(paletteForAppearance('light')).toEqual({ background: '#f5fbf9', surface: '#ffffff', text: '#253436', mutedText: '#465e5d', border: '#687d7a', accent: '#145c57', onAccent: '#ffffff', danger: '#b00020', success: '#176b43', warning: '#795200', shadow: '#000000', brandPrimary: '#a5e6d8', brandSecondary: '#8fe3d4' });
-  expect(paletteForAppearance('dark')).toEqual({ background: '#071a1a', surface: '#172d2c', text: '#f1f8f6', mutedText: '#b2c7c3', border: '#819994', accent: '#a5e6d8', onAccent: '#253436', danger: '#ff8f96', success: '#8bd7aa', warning: '#f2c86b', shadow: '#000000', brandPrimary: '#a5e6d8', brandSecondary: '#8fe3d4' });
+  expect(paletteForAppearance('dark')).toEqual({ background: '#000000', surface: '#1c1c1e', text: '#ffffff', mutedText: '#98989f', border: '#8e8e93', accent: '#a5e6d8', onAccent: '#253436', danger: '#ff8f96', success: '#8bd7aa', warning: '#f2c86b', shadow: '#000000', brandPrimary: '#a5e6d8', brandSecondary: '#8fe3d4' });
 });
 
 test.each(['light', 'dark'] as const)('meets contrast targets for %s', (mode) => {

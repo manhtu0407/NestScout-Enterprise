@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { Badge, Chip } from '@/features/shared';
 import type { BadgeTone } from '@/features/shared';
@@ -32,7 +32,7 @@ export function filledSegments(confidence: number): number {
 
 const levelLabels: Readonly<Record<ConfidenceLevel, string>> = { high: 'Độ tin cậy cao', medium: 'Độ tin cậy trung bình', low: 'Độ tin cậy thấp' };
 const levelTones: Readonly<Record<ConfidenceLevel, BadgeTone>> = { high: 'success', medium: 'info', low: 'warning' };
-const levelFills: Readonly<Record<ConfidenceLevel, string>> = { high: colors.dotGreen, medium: colors.dotIndigo, low: colors.dotYellow };
+const levelFills: Readonly<Record<ConfidenceLevel, ColorValue>> = { high: colors.dotGreen, medium: colors.dotIndigo, low: colors.dotYellow };
 
 function Meter({ confidence }: { confidence: number }) {
   const level = confidenceLevel(confidence);

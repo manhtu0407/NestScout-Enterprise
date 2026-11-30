@@ -96,30 +96,19 @@ describe('Customer saved workers', () => {
 });
 
 describe('Customer notifications', () => {
-  test('rings the first notification without marking anything as read', async () => {
+  test('shows no screen guide and leaves notifications unread', async () => {
     const onMarkRead = jest.fn().mockResolvedValue(undefined);
     await open('notifications', <NotificationsScreen items={sampleNotifications} onBack={jest.fn()} onMarkRead={onMarkRead}/>);
-    expect(mockService.evaluate).toHaveBeenCalledWith('customer-a', contextualGuides.notifications.ref, expect.any(AbortSignal));
-    expect(ring()).not.toBeNull();
+    expect(mockService.evaluate).not.toHaveBeenCalled();
+    expect(ring()).toBeNull();
+    expect(screen.queryByText(chrome.targetMissing)).toBeNull();
     expect(onMarkRead).not.toHaveBeenCalled();
   });
 
-  test('an empty inbox explains instead of highlighting', async () => {
-    await open('notifications', <NotificationsScreen items={[]} onBack={jest.fn()}/>);
-    expect(ring()).toBeNull();
-    expect(screen.getByText(chrome.targetMissing)).toBeTruthy();
-  });
-
-  test('no guide appears while the data has not loaded', async () => {
-    await open('notifications', <NotificationsScreen items={[]} onBack={jest.fn()}/>, false);
-    expect(mockService.evaluate).not.toHaveBeenCalled();
-  });
-
-  test('the ring does not intercept a press on the notification underneath', async () => {
+  test('a notification still opens its target', async () => {
     const onOpenTarget = jest.fn();
     const items = [{ ...sampleNotifications[0]!, target: 'quotes' }];
     await open('notifications', <NotificationsScreen items={items} onBack={jest.fn()} onOpenTarget={onOpenTarget}/>);
-    expect(ring()?.props.pointerEvents).toBe('none');
     await fireEvent.press(screen.getByText(items[0]!.title));
     expect(onOpenTarget).toHaveBeenCalledWith('quotes');
   });

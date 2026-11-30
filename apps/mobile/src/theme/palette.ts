@@ -1,4 +1,8 @@
+import { DynamicColorIOS, Platform, type ColorValue } from 'react-native';
+
 import { usePreferences } from '@/lib/preferences-provider';
+import { parseLaunchAppearance, webLaunchAppearanceKey, type ResolvedAppearance } from '@/lib/preferences';
+import { horizonLayout } from '@/theme/layout';
 
 export type Palette = Readonly<{
   background: string;
@@ -23,8 +27,8 @@ const light: Palette = {
 };
 
 const dark: Palette = {
-  background: '#071a1a', surface: '#172d2c', text: '#f1f8f6', mutedText: '#b2c7c3',
-  border: '#819994', accent: '#a5e6d8', onAccent: '#253436', danger: '#ff8f96',
+  background: '#000000', surface: '#1c1c1e', text: '#ffffff', mutedText: '#98989f',
+  border: '#8e8e93', accent: '#a5e6d8', onAccent: '#253436', danger: '#ff8f96',
   success: '#8bd7aa', warning: '#f2c86b', shadow: '#000000', brandPrimary: '#a5e6d8', brandSecondary: '#8fe3d4',
 };
 
@@ -36,9 +40,10 @@ export function usePalette(): Palette {
   return paletteForAppearance(usePreferences().resolvedAppearance);
 }
 
-export const horizonColors = {
+export const horizonLight = {
+  lockup: { wordmark: '#141820' },
   sidebarList: {
-    groupChevron: '#6B7683',
+    groupTitle: '#6E6E73', groupChevron: '#6B7683',
     pressed: 'rgba(60,60,67,0.08)', icon: '#11161C', accent: '#91E5D6', onAccent: '#0B0F14', badge: '#11161C', onBadge: '#FFFFFF',
   },
   profileKit: {
@@ -59,6 +64,7 @@ export const horizonColors = {
     mediaRemoveSurface: '#DDE1E6',
     noticeText: '#6B7078',
     surfaceBorder: 'rgba(60,60,67,0.16)',
+    focusedBorder: 'rgba(60,60,67,0.3)',
     surfaceShadow: '0 2px 12px rgba(60,60,67,0.08)',
     inputText: '#0B0F14',
     placeholder: '#8A8A90',
@@ -68,7 +74,6 @@ export const horizonColors = {
     idleSendBorder: 'rgba(60,60,67,0.06)',
     idleSendIcon: '#8E8E93',
     activeSendSurface: '#0B0F14',
-    activeSendBorder: '#0B0F14',
     activeSendIcon: '#FFFFFF',
     voiceSurface: '#DEDEE1',
     voiceBar: '#3C4650',
@@ -252,7 +257,7 @@ export const horizonColors = {
     check: '#0E9E8E', triggerText: '#4A525C', accentText: '#0A7F72', askSurface: 'rgba(118,118,128,0.14)', autoSurface: 'rgba(14,158,142,0.14)', failure: '#B3261E',
   },
   onboarding: {
-    scrim: 'rgba(11,15,20,0.58)', ringBorder: 'rgba(255,255,255,0.94)',
+    scrim: 'rgba(11,15,20,0.58)', ringBorder: 'rgba(255,255,255,0.94)', spotlightShadow: `0 0 0 ${horizonLayout.onboarding.spotlightSpread}px rgba(11,15,20,0.58)`,
     cardSurface: '#FFFFFF', cardBorder: 'rgba(60,60,67,0.12)', cardShadow: '0 18px 48px rgba(11,15,20,0.30)',
     label: '#6B7683', title: '#0B0F14', body: '#4A525C', skip: '#6B7683',
     noteSurface: '#FDEEE6', noteText: '#8A3B12',
@@ -262,7 +267,7 @@ export const horizonColors = {
   onboardingGuide: {
     tileFill: 'rgba(14,158,142,0.14)', tileIcon: '#0A6F64', tileFillUpcoming: 'rgba(118,118,128,0.14)', tileIconUpcoming: '#4A525C',
     badgeFill: 'rgba(118,118,128,0.14)', badgeText: '#4A525C', scrim: 'rgba(11,15,20,0.42)',
-    ringBorder: '#0E9E8E', ringGlow: 'rgba(14,158,142,0.22)',
+    ringBorder: '#0E9E8E', ringGlow: 'rgba(14,158,142,0.22)', ringShadow: `0 0 0 ${horizonLayout.onboardingGuide.ringGlowSpread}px rgba(14,158,142,0.22)`,
   },
   chatHistory: {
     scrim: 'rgba(0,0,0,0.06)', menuSurface: '#FFFFFF', menuBorder: 'rgba(60,60,67,0.12)', menuShadow: '0 10px 30px rgba(11,15,20,0.16)',
@@ -279,7 +284,9 @@ export const horizonColors = {
     aurora: {
       client: ['#D9DCE1', '#E6E8EC', '#DDE0E5'],
       worker: ['#D9DCE1', '#E6E8EC', '#DDE0E5'],
+      success: ['#BDEADD', '#D2F2E8', '#C6EEE2'],
     },
+    successHalo: 'rgba(14,158,142,0.16)',
     accent: { client: '#0E9E8E', worker: '#B45F06' },
     accentText: { client: '#0A6F64', worker: '#8F4A00' },
     accentSoft: { client: 'rgba(14,158,142,0.14)', worker: 'rgba(180,95,6,0.14)' },
@@ -319,7 +326,6 @@ export const horizonColors = {
     selectedIconColor: '#0E9E8E',
     serviceIconColor: '#46515C',
     drawerBackgroundColor: '#FFFFFF',
-    drawerBorderRightColor: '#E3E7EC',
     brandIconBackgroundColor: '#E3F5F2',
     closeBackgroundColor: '#EEF1F4',
     searchBackgroundColor: '#EEF1F4',
@@ -366,3 +372,422 @@ export const horizonColors = {
   workerPayoutSectionStyle: { propColor: "#FFFFFF", optionActiveBackgroundColor: '#0B0F14', optionTextActiveColor: '#FFFFFF', qrPreviewBackgroundColor: '#FFFFFF', boxOnBackgroundColor: '#0E9E8E', boxOnBorderColor: '#0E9E8E', qrThumbBackgroundColor: '#FFFFFF' },
   workerReadinessCardStyle: { propColor: "#FFFFFF" }
 } as const;
+
+type Variant<T> = T extends string ? string : T extends number ? number : T extends readonly (infer Item)[] ? readonly Variant<Item>[] : T extends object ? { readonly [K in keyof T]: Variant<T[K]> } : T;
+
+const ink = '#0B0F14';
+const label = '#FFFFFF';
+const secondaryLabel = 'rgba(235,235,245,0.6)';
+const tertiaryLabel = 'rgba(235,235,245,0.3)';
+const placeholder = '#7C7C82';
+const gray2 = '#636366';
+const base = '#000000';
+const elevated = '#1C1C1E';
+const elevatedSecond = '#2C2C2E';
+const elevatedThird = '#3A3A3C';
+const opaqueSeparator = '#38383A';
+const hairline = 'rgba(84,84,88,0.65)';
+const pressed = 'rgba(255,255,255,0.08)';
+const fill = 'rgba(118,118,128,0.24)';
+const fillStrong = 'rgba(118,118,128,0.32)';
+const scrim = 'rgba(0,0,0,0.44)';
+const menuShadow = '0 10px 30px rgba(0,0,0,0.5)';
+const mint = '#2FD4BF';
+const mintText = '#5EE0CD';
+const mintSoft = 'rgba(47,212,191,0.18)';
+const onMint = '#04201C';
+const red = '#FF4245';
+const redText = '#FF6165';
+const redSoft = 'rgba(255,66,69,0.16)';
+const orangeText = '#FFB27A';
+const orangeSoft = 'rgba(255,146,48,0.16)';
+const amber = '#FFB020';
+const green = '#30D158';
+const blue = '#5C8DFF';
+const blueSoft = 'rgba(92,141,255,0.2)';
+
+export const horizonDark: Variant<typeof horizonLight> = {
+  lockup: { wordmark: label },
+  sidebarList: { groupTitle: secondaryLabel, groupChevron: tertiaryLabel, pressed, icon: label, accent: '#91E5D6', onAccent: ink, badge: label, onBadge: ink },
+  profileKit: {
+    cardFill: elevated, warnFill: 'rgba(255,77,109,0.16)', warnText: '#FF8AA0', warnTrack: 'rgba(255,99,120,0.24)', warnBar: '#FF4D6D',
+    okFill: mintSoft, okText: mintText, okBar: mint, tileFill: elevatedSecond, tileIcon: label, required: '#FF8AA0', requiredFill: 'rgba(255,99,120,0.18)',
+    optional: secondaryLabel, optionalFill: fill, pendingFill: elevatedSecond, pendingText: secondaryLabel, verifiedFill: mintSoft, verifiedText: mintText,
+    rejectedFill: redSoft, rejectedText: redText, dropBorder: '#48484A', dropFill: elevated, dropText: label, dropMuted: secondaryLabel,
+    separator: hairline, removeFill: pressed, removeIcon: secondaryLabel,
+  },
+  workerSidebar: {
+    surface: base, cardFill: elevated, ink: label, muted: secondaryLabel, hairline,
+    accentText: mintText, accentSoft: mintSoft, online: mint, offline: gray2,
+    statFill: elevated, statIcon: label, switchOff: '#39393D', switchThumb: '#FFFFFF', needsText: '#FF8AA0', badge: label, onBadge: ink,
+  },
+  kaelAvatar: { background: elevatedSecond, border: elevatedThird, shadow: base, ring: 'rgba(255,255,255,0.18)' },
+  chatComposer: {
+    surface: fill,
+    mediaRemoveSurface: elevatedThird,
+    noticeText: secondaryLabel,
+    surfaceBorder: 'rgba(255,255,255,0.10)',
+    focusedBorder: 'rgba(255,255,255,0.26)',
+    surfaceShadow: '0 2px 12px rgba(0,0,0,0.40)',
+    inputText: label,
+    placeholder,
+    mediaIcon: label,
+    voiceIcon: secondaryLabel,
+    idleSendSurface: fillStrong,
+    idleSendBorder: 'rgba(255,255,255,0.06)',
+    idleSendIcon: tertiaryLabel,
+    activeSendSurface: '#FFFFFF',
+    activeSendIcon: ink,
+    voiceSurface: elevatedSecond,
+    voiceBar: label,
+    voiceCancelFill: '#FFFFFF',
+    voiceCancelIcon: ink,
+    voiceSendFill: 'rgba(255,255,255,0.16)',
+    voiceSendIcon: label,
+  },
+  slideConfirm: { track: elevatedSecond, fill: '#14A896', thumb: '#FFFFFF', thumbIcon: ink, label: secondaryLabel, thumbShadow: '0 2px 8px rgba(0,0,0,0.40)' },
+  notificationBanner: {
+    title: label, body: label, time: secondaryLabel, actionFill: 'rgba(255,255,255,0.14)', actionInk: label, primaryFill: mint, primaryInk: onMint,
+  },
+  notificationGlyph: {
+    info: { ink: mintText, fill: 'rgba(47,212,191,0.20)' },
+    success: { ink: green, fill: 'rgba(48,209,88,0.20)' },
+    attention: { ink: '#FFA04D', fill: 'rgba(255,146,48,0.20)' },
+    critical: { ink: redText, fill: 'rgba(255,66,69,0.20)' },
+    delight: { ink: '#FFD600', fill: 'rgba(255,214,0,0.18)' },
+    badgeSurface: elevatedSecond,
+  },
+  kaelHomeScreen: {
+    userBubbleBackgroundColor: '#1D3A36', userBubbleText: '#D9F2EE', disclaimerColor: secondaryLabel,
+    consentSurface: elevated, consentText: label, consentActionSurface: '#91E5D6', consentActionText: '#0B3B36',
+  },
+  liquid: {
+    controlFill: 'rgba(255,255,255,0.08)',
+    sheetFill: 'rgba(28,28,30,0.80)',
+    solidFill: elevated,
+    solidBorder: 'rgba(255,255,255,0.14)',
+    controlShadow: '0 8px 18px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.10)',
+    sheetShadow: '0 18px 38px rgba(0,0,0,0.50), inset 0 1px 0 rgba(255,255,255,0.10)',
+    pressHighlight: 'rgba(255,255,255,0.10)',
+    tint: { neutral: undefined, accent: '#91E5D6', light: '#FFFFFF' },
+    lightFill: 'rgba(242,242,247,0.96)',
+    lightShadow: '0 10px 26px rgba(0,0,0,0.50), inset 0 1px 0 rgba(255,255,255,0.90)',
+    accentFill: 'rgba(145,229,214,0.62)',
+    accentSolid: '#91E5D6',
+    accentShadow: '0 10px 22px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.30)',
+    frost: [
+      { offset: 0, color: '#FFFFFF', opacity: 0.14 },
+      { offset: 0.48, color: '#FFFFFF', opacity: 0.06 },
+      { offset: 1, color: '#FFFFFF', opacity: 0.02 },
+    ],
+    rim: [
+      { offset: 0, color: '#FFFFFF', opacity: 0.28 },
+      { offset: 0.5, color: '#FFFFFF', opacity: 0.04 },
+      { offset: 1, color: '#FFFFFF', opacity: 0.28 },
+    ],
+  },
+  affectLab: {
+    accent: blue, accentSoft: blueSoft, surface: elevated, border: opaqueSeparator, text: label, muted: secondaryLabel, faint: tertiaryLabel,
+    error: redText, errorFill: redSoft, success: mint, successFill: mintSoft, track: elevatedSecond, chip: elevatedSecond,
+    skeleton: elevatedSecond, sweep: 'rgba(255,255,255,0.10)', shimmerBase: tertiaryLabel, shimmerHighlight: label, page: base,
+  },
+  designKit: {
+    page: base, surface: elevated, border: opaqueSeparator, text: label, muted: secondaryLabel, faint: tertiaryLabel,
+    kaelBubble: elevated, userBubble: label, userText: ink, accent: blue, accentSoft: blueSoft,
+    neutralFg: secondaryLabel, neutralBg: elevatedSecond, infoFg: '#5CB8FF', infoBg: 'rgba(0,145,255,0.20)',
+    successFg: mintText, successBg: mintSoft, warnFg: '#FFB340', warnBg: 'rgba(255,146,48,0.18)', dangerFg: redText, dangerBg: 'rgba(255,66,69,0.18)',
+    solidFg: ink, solidBg: label, ring: elevated, qrDark: '#141820', qrLight: '#FFFFFF', overlay: 'rgba(0,0,0,0.60)',
+    googleBlue: '#4285F4', googleRed: '#EA4335', googleYellow: '#FBBC05', googleGreen: '#34A853', facebookBlue: '#1877F2', gmailGreen: '#4CAF50', gmailBlue: '#1E88E5', gmailRed: '#E53935', gmailDarkRed: '#C62828', gmailYellow: '#FBC02D',
+    chipLime: { fg: '#B5E48C', bg: 'rgba(132,204,22,0.20)' }, chipRose: { fg: '#FF8AAB', bg: 'rgba(244,63,94,0.20)' }, chipYellow: { fg: '#FFD600', bg: 'rgba(255,214,0,0.16)' }, chipCyan: { fg: '#6DD9FF', bg: 'rgba(60,211,254,0.18)' },
+    chipNeutral: { fg: secondaryLabel, bg: elevatedSecond }, chipGray: { fg: label, bg: elevated }, chipSoft: { fg: secondaryLabel, bg: elevated },
+    dotGreen: green, dotYellow: '#FFD600', dotIndigo: '#6D7CFF', dotRed: red,
+    calendarToday: blue, calendarOff: '#48484A',
+    sourceTints: ['#3A2620', '#1E2A3D', '#2B2440', '#1E3326', '#3A321C'],
+    avatars: ['#3D2428', '#1E2A3D', '#1E3326', '#3A321C', '#2B2440'],
+  },
+  kaelMotion: {
+    shimmerBase: secondaryLabel, shimmerHighlight: '#FFFFFF',
+    orbDot: label, orbCore: label, orbRest: tertiaryLabel,
+    noteText: secondaryLabel,
+    spinnerTrack: elevatedSecond, spinnerArc: label, spinnerDone: label, spinnerCheck: ink,
+  },
+  kaelRuntime: {
+    cardSurface: elevated, cardBorder: 'rgba(255,255,255,0.10)', title: label, detailLabel: secondaryLabel, detailValue: label,
+    decline: secondaryLabel, taskTitle: label, taskStatus: secondaryLabel, incomplete: secondaryLabel, taskSurface: elevated,
+    dotActive: mint, dotDone: green, dotStopped: tertiaryLabel,
+  },
+  kaelAttention: {
+    ink: label, inkMuted: secondaryLabel, accent: '#91E5D6', onAccent: '#0B3B36', border: hairline,
+    waitDot: mint, warnDot: '#FF9230', okDot: green,
+    waitSurface: elevated, warnSurface: 'rgba(255,146,48,0.14)', okSurface: 'rgba(48,209,88,0.14)',
+    warnBorder: '#FF923040', okBorder: '#30D15840',
+  },
+  appMotion: { heartIdle: tertiaryLabel, labBadge: mint, labBadgeText: onMint, labNotice: label, labNoticeText: ink },
+  skeleton: {
+    base: elevated,
+    shimmer: [
+      { offset: 0, color: '#FFFFFF', opacity: 0 },
+      { offset: 0.5, color: '#FFFFFF', opacity: 0.08 },
+      { offset: 1, color: '#FFFFFF', opacity: 0 },
+    ],
+  },
+  recentSession: { activeFill: 'rgba(47,212,191,0.14)', busyText: secondaryLabel, actionIcon: label },
+  requestsScreen: {
+    tabsFill: fill, indicator: gray2, indicatorShadow: '0 1px 4px rgba(0,0,0,0.30)',
+    tabText: secondaryLabel, tabTextActive: label, cardFill: elevated, tileFill: elevatedSecond,
+    chipFill: label, chipText: ink, emptyIcon: tertiaryLabel,
+    stepFill: mint, stepTrack: fillStrong, photoFill: fillStrong, stepCaption: secondaryLabel, nextFill: elevated, nextAccent: mintText, nextAccentFill: mintSoft, infoLabel: secondaryLabel,
+    timelineDone: mint, timelineDoneIcon: onMint, timelineCurrent: label, timelinePending: 'rgba(118,118,128,0.40)', timelineLine: 'rgba(118,118,128,0.40)', timelinePendingText: secondaryLabel, actionFill: label, actionLabel: ink, actionSecondaryFill: fill, actionSecondaryLabel: label, chevron: tertiaryLabel, toggleFill: fill, toggleIcon: secondaryLabel,
+  },
+  confirmMorph: {
+    restFill: elevated, restLabel: label, promptText: label, cancelLabel: label,
+    dangerFill: red, dangerLabel: '#FFFFFF', neutralFill: label, neutralLabel: ink, holdTrack: 'rgba(120,120,128,0.45)',
+    pendingText: secondaryLabel, doneFill: mintSoft, doneText: mintText, errorFill: redSoft, errorText: redText, undoLabel: mintText,
+  },
+  rating: { on: amber, empty: '#48484A', word: label, wordEmpty: secondaryLabel },
+  passwordStrength: {
+    track: fill, levels: [red, amber, mint, mintText], word: secondaryLabel, action: mintText,
+    ruleOff: 'rgba(118,118,128,0.40)', ruleOn: mint, checkIcon: onMint, ruleText: secondaryLabel, ruleTextOn: label,
+  },
+  timePicker: { label: secondaryLabel, surface: elevated, border: opaqueSeparator, text: label, placeholder, icon: secondaryLabel, accent: blue, accentSoft: blueSoft },
+  reactions: {
+    fill: elevated, border: opaqueSeparator, text: label, icon: secondaryLabel, trayFill: elevatedSecond,
+    reactedFill: mintSoft, reactedBorder: 'rgba(47,212,191,0.45)', reactedText: mintText,
+  },
+  themeSwitch: { fill: elevated, text: label, sun: amber, moon: secondaryLabel },
+  workerEarnings: {
+    heroFill: elevated, heroLabel: secondaryLabel, heroAmount: label, heroMeta: secondaryLabel,
+    chartFill: elevated, barFill: 'rgba(47,212,191,0.32)', barToday: mint, barLabel: secondaryLabel, barLabelToday: label, chartTitle: secondaryLabel,
+    amount: mintText, quickFill: fill, quickText: label,
+    cardFill: elevated, deltaFill: 'rgba(47,212,191,0.20)', deltaText: mintText, segmentTrack: fill, segmentActive: gray2, segmentText: secondaryLabel, segmentActiveText: label,
+    heat1: 'rgba(47,212,191,0.22)', heat2: 'rgba(47,212,191,0.45)', heat3: 'rgba(47,212,191,0.72)', heat4: mint, plotTrack: elevatedSecond, plotBar: 'rgba(47,212,191,0.40)', plotBarActive: mint, axisLabel: secondaryLabel, statFill: elevatedSecond, statLabel: secondaryLabel, statValue: label,
+    stateFill: fill, stateText: secondaryLabel, stateDoneFill: 'rgba(47,212,191,0.20)', stateDoneText: mintText, stepIndexFill: elevatedSecond,
+  },
+  workerJobs: {
+    chipFill: fill, chipClearFill: 'rgba(118,118,128,0)', chipText: label, chipActiveFill: label, chipActiveText: ink,
+    chipCountFill: 'rgba(255,255,255,0.14)', chipCountText: label, chipActiveCountFill: 'rgba(0,0,0,0.12)',
+    noticeFill: mintSoft, noticeText: mintText,
+    waitingFill: fill, waitingText: label,
+    composerFill: elevated, fieldFill: elevatedSecond, fieldText: label, fieldBorder: 'transparent', fieldFocusBorder: label, placeholder, factIcon: tertiaryLabel,
+  },
+  supportScreens: {
+    cardFill: elevated, tileFill: elevatedSecond, separator: hairline,
+    sectionTitle: secondaryLabel, chevron: tertiaryLabel, unreadDot: mint, unreadTile: mintSoft, unreadIcon: mintText,
+    danger: redText, valid: green, switchOn: '#1FB8A6', switchOff: '#39393D', switchThumb: '#FFFFFF',
+    searchFill: fill, searchPlaceholder: secondaryLabel, searchIcon: secondaryLabel,
+    heroFill: elevated, avatarFill: elevatedSecond, avatarInitial: label, chipFill: fill, chipText: label,
+    primaryFill: label, primaryLabel: ink, secondaryFill: fill, secondaryLabel: label,
+    actionLabel: mintText, quoteAccepted: mintText, quoteAcceptedFill: mintSoft, quoteDeclined: redText, quoteDeclinedFill: redSoft, heartFilled: red, emptyIcon: tertiaryLabel,
+    switchThumbShadow: '0 3px 8px rgba(0,0,0,0.15), 0 1px 1px rgba(0,0,0,0.16)', ratingStar: amber, strengthTrack: fill, strengthBar: mint, skillChipFill: 'rgba(47,212,191,0.16)', skillChipText: mintText,
+  },
+  accountSheet: {
+    handle: tertiaryLabel, closeFill: fill, closeFocus: 'rgba(118,118,128,0.40)',
+    avatarFill: elevatedSecond, avatarRing: elevated, avatarInitial: label,
+    chipFill: fill, chipText: label,
+    cardFill: elevatedSecond, tileFill: elevatedThird, separator: hairline, rowActive: pressed,
+  },
+  composerMenu: { scrim, fill: elevatedSecond, icon: label, labelSurface: elevatedSecond, labelBorder: 'rgba(255,255,255,0.10)', detail: secondaryLabel },
+  autonomyPicker: {
+    scrim, menuSurface: elevatedSecond, menuBorder: 'rgba(255,255,255,0.10)', menuShadow,
+    rowActive: fill, iconSurface: elevatedThird, icon: label, title: label, detail: secondaryLabel,
+    check: mint, triggerText: secondaryLabel, accentText: mintText, askSurface: 'rgba(118,118,128,0.28)', autoSurface: mintSoft, failure: redText,
+  },
+  onboarding: {
+    scrim: 'rgba(0,0,0,0.68)', ringBorder: 'rgba(255,255,255,0.94)', spotlightShadow: `0 0 0 ${horizonLayout.onboarding.spotlightSpread}px rgba(0,0,0,0.68)`,
+    cardSurface: elevated, cardBorder: 'rgba(255,255,255,0.10)', cardShadow: '0 18px 48px rgba(0,0,0,0.60)',
+    label: secondaryLabel, title: label, body: secondaryLabel, skip: secondaryLabel,
+    noteSurface: orangeSoft, noteText: orangeText,
+    primaryFill: '#91E5D6', primaryText: ink, ghostFill: fill, ghostText: label, link: mintText,
+    dot: tertiaryLabel, dotActive: label,
+  },
+  onboardingGuide: {
+    tileFill: mintSoft, tileIcon: mintText, tileFillUpcoming: fill, tileIconUpcoming: secondaryLabel,
+    badgeFill: fill, badgeText: label, scrim: 'rgba(0,0,0,0.60)',
+    ringBorder: mint, ringGlow: 'rgba(47,212,191,0.28)', ringShadow: `0 0 0 ${horizonLayout.onboardingGuide.ringGlowSpread}px rgba(47,212,191,0.28)`,
+  },
+  chatHistory: {
+    scrim, menuSurface: elevatedSecond, menuBorder: 'rgba(255,255,255,0.10)', menuShadow,
+    rowActive: fill, iconSurface: elevatedThird, icon: label, header: secondaryLabel, text: label, time: secondaryLabel,
+  },
+  kaelNav: { title: label },
+  conversationMenu: { scrim, pressed, icon: label, title: secondaryLabel, danger: redText },
+  horizonEntry: { noticeSurface: orangeSoft, noticeText: orangeText },
+  previewDemo: { surface: 'rgba(44,44,46,0.82)', text: label },
+  signIn: {
+    backdrop: base,
+    aurora: {
+      client: ['#1C1C1E', '#232326', '#1A1A1C'],
+      worker: ['#1C1C1E', '#232326', '#1A1A1C'],
+      success: ['#0F3A33', '#134540', '#10403A'],
+    },
+    successHalo: 'rgba(47,212,191,0.20)',
+    accent: { client: mint, worker: '#FF9F2E' },
+    accentText: { client: mintText, worker: '#FFB45E' },
+    accentSoft: { client: mintSoft, worker: 'rgba(255,159,46,0.18)' },
+    glow: { client: mint, worker: '#FF9F2E' },
+    title: label, body: secondaryLabel, muted: secondaryLabel,
+    switchTrack: fill, switchThumb: gray2, switchThumbShadow: '0 3px 10px rgba(0,0,0,0.30), 0 0 0 0.5px rgba(255,255,255,0.06)',
+    switchActive: label, switchIdle: secondaryLabel,
+    fieldFill: fill, fieldFocusFill: elevated, fieldBorder: 'transparent', fieldFocusBorder: label, fieldFocusShadow: '0 6px 22px rgba(0,0,0,0.40)',
+    prefixFill: elevatedSecond, prefixText: label, prefixShadow: '0 1px 4px rgba(0,0,0,0.40)',
+    inputText: label, placeholder, caret: label,
+    ctaShadow: { client: '0 14px 30px rgba(47,212,191,0.22)', worker: '0 14px 30px rgba(255,159,46,0.22)' },
+    halo: { client: 'rgba(120,120,128,0.24)', worker: 'rgba(120,120,128,0.24)' },
+    cta: '#FFFFFF', ctaLabel: ink, ctaOff: 'rgba(118,118,128,0.28)', ctaOffLabel: tertiaryLabel,
+    error: redText, errorSoft: redSoft, success: green, successSoft: 'rgba(48,209,88,0.16)',
+    otpFill: fill, otpFilledFill: elevatedSecond, otpDigit: label,
+    backFill: 'rgba(44,44,46,0.70)', backIcon: label, backShadow: '0 2px 10px rgba(0,0,0,0.40)',
+    previewBadge: 'rgba(255,255,255,0.08)',
+  },
+  kaelCompanion: {
+    body: secondaryLabel,
+    navSurface: elevated,
+    navBorder: elevatedSecond,
+    introTitle: label,
+    introUnderline: tertiaryLabel,
+    progressScrim: 'rgba(0,0,0,0.50)', progressSurface: elevated, progressBorder: opaqueSeparator, progressTitle: label, progressMuted: secondaryLabel,
+    progressClose: elevatedSecond, progressCloseGlyph: secondaryLabel, progressMarkerIdle: '#48484A', progressMarkerDone: label, progressMarkerCurrent: label, progressMarkerGlyph: ink, progressTextIdle: secondaryLabel, progressTextActive: label,
+    ambient: '#0A0A0B',
+    userBubble: elevatedSecond,
+    assistantBubble: elevated,
+    cardTitle: label,
+    chipText: label,
+    scrim,
+  },
+  sidebarComponent: {
+    brandIconColor: mint,
+    brandAccentColor: mint,
+    selectedIconColor: mint,
+    serviceIconColor: secondaryLabel,
+    drawerBackgroundColor: base,
+    brandIconBackgroundColor: 'rgba(47,212,191,0.16)',
+    closeBackgroundColor: elevated,
+    searchBackgroundColor: elevated,
+    selectedBackgroundColor: 'rgba(47,212,191,0.16)',
+    selectedBorderColor: 'rgba(47,212,191,0.40)',
+    selectedLabelColor: mintText,
+    countBackgroundColor: '#48484A',
+    serviceLabelColor: label,
+    profileBackgroundColor: elevated,
+    profileAvatarBackgroundColor: gray2,
+    avatarFill: elevatedThird,
+    avatarForeground: secondaryLabel,
+    pillBackgroundColor: label,
+    pillTextColor: ink,
+  },
+  modePicker: {
+    popoverScrim: scrim, popoverFill: elevatedSecond, popoverShadow: '0 8px 28px rgba(0,0,0,0.50)', popoverPressed: fill, optionIcon: label, popoverCheck: label,
+    rowSurface: elevated,
+    sheetSurface: elevated,
+    iconSurface: 'rgba(47,212,191,0.16)',
+    focusSurface: elevatedSecond,
+    separator: hairline,
+    check: mint,
+    notice: orangeText,
+  },
+
+  bg: base,
+  bgRaised: elevated,
+  bgCard: elevated,
+  bgCardLight: elevatedSecond,
+  sidebar: base,
+  label: '#FFFFFF',
+  onFill: '#FFFFFF',
+  text: label,
+  muted: secondaryLabel,
+  mutedSecondary: secondaryLabel,
+  mint,
+  mintBright: '#3EE0CB',
+  border: 'rgba(255,255,255,0.10)',
+  borderBright: 'rgba(255,255,255,0.18)',
+  glass: 'rgba(255,255,255,0.06)',
+  scrim: 'rgba(0,0,0,0.56)',
+  earningsContributionsCardStyle: { cellTextOnColor: '#FFFFFF' },
+  workerPayoutSectionStyle: { propColor: onMint, optionActiveBackgroundColor: label, optionTextActiveColor: ink, qrPreviewBackgroundColor: '#FFFFFF', boxOnBackgroundColor: mint, boxOnBorderColor: mint, qrThumbBackgroundColor: '#FFFFFF' },
+  workerReadinessCardStyle: { propColor: onMint },
+};
+
+type Contrast = 'standard' | 'increased';
+type Dynamic<T> = T extends `#${string}` | `rgb${string}` | 'transparent' ? ColorValue : T extends string ? string : T extends number ? number : T extends readonly (infer Item)[] ? readonly Dynamic<Item>[] : T extends object ? { readonly [K in keyof T]: Dynamic<T[K]> } : T;
+
+const colorLiteral = /^(#|rgba?\(|transparent$)/;
+const launchAppearance: ResolvedAppearance = Platform.OS === 'web' && typeof window !== 'undefined' ? parseLaunchAppearance(window.localStorage.getItem(webLaunchAppearanceKey)) : 'light';
+
+const darkAccentContrast: Readonly<Record<string, string>> = {
+  [red]: redText, [redText]: '#FF8A8D', [green]: '#4AD968', '#FF9230': '#FFA056', '#FFD600': '#FEDF43',
+  '#6D7CFF': '#A7AAFF', [mint]: mintText, [mintText]: '#8AEADC', [blue]: '#8AAEFF', '#5CB8FF': '#8ACBFF',
+};
+const translucent = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/;
+const opaqueHex = /^#([0-9a-f]{6})$/i;
+
+function isNeutral(channels: readonly number[]): boolean {
+  return Math.max(...channels) - Math.min(...channels) <= 24;
+}
+
+function relativeLuminance(channels: readonly number[]): number {
+  const [r = 0, g = 0, b = 0] = channels.map(channel => {
+    const value = channel / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function heighten(color: string, appearance: ResolvedAppearance): string {
+  const accent = appearance === 'dark' ? darkAccentContrast[color.toUpperCase()] : undefined;
+  if (accent) return accent;
+  const overlay = translucent.exec(color);
+  if (overlay) {
+    const channels = [Number(overlay[1]), Number(overlay[2]), Number(overlay[3])];
+    const alpha = Number(overlay[4]);
+    if (!isNeutral(channels) || alpha === 0) return color;
+    return `rgba(${channels.join(',')},${Math.min(1, Math.round(alpha * 130) / 100)})`;
+  }
+  const hex = opaqueHex.exec(color);
+  if (appearance === 'light' && hex) {
+    const value = Number.parseInt(hex[1] ?? '000000', 16);
+    const channels = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+    const luminance = relativeLuminance(channels);
+    if (!isNeutral(channels) || luminance < 0.02 || luminance > 0.45) return color;
+    return `#${channels.map(channel => Math.round(channel * 0.75).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+  }
+  return color;
+}
+
+function contrastVariant<T>(value: T, appearance: ResolvedAppearance): T {
+  if (typeof value === 'string') return (colorLiteral.test(value) ? heighten(value, appearance) : value) as T;
+  if (Array.isArray(value)) return value.map(item => contrastVariant(item, appearance)) as T;
+  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, contrastVariant(item, appearance)])) as T;
+  return value;
+}
+
+const horizonLightContrast = contrastVariant(horizonLight, 'light');
+const horizonDarkContrast = contrastVariant(horizonDark, 'dark');
+
+function adapt(lightValue: unknown, darkValue: unknown, lightContrast: unknown, darkContrast: unknown): unknown {
+  if (typeof lightValue === 'string' && typeof darkValue === 'string') {
+    const highContrastLight = typeof lightContrast === 'string' && lightContrast !== lightValue ? lightContrast : undefined;
+    const highContrastDark = typeof darkContrast === 'string' && darkContrast !== darkValue ? darkContrast : undefined;
+    const varies = lightValue !== darkValue || highContrastLight !== undefined || highContrastDark !== undefined;
+    if (Platform.OS === 'ios' && varies && colorLiteral.test(lightValue)) {
+      return DynamicColorIOS({ light: lightValue, dark: darkValue, ...(highContrastLight ? { highContrastLight } : {}), ...(highContrastDark ? { highContrastDark } : {}) });
+    }
+    return launchAppearance === 'dark' ? darkValue : lightValue;
+  }
+  const at = (source: unknown, key: string | number): unknown => (source !== null && typeof source === 'object' ? (source as Record<string | number, unknown>)[key] : undefined);
+  if (Array.isArray(lightValue) && Array.isArray(darkValue)) return lightValue.map((item, index) => adapt(item, darkValue[index], at(lightContrast, index), at(darkContrast, index)));
+  if (lightValue !== null && typeof lightValue === 'object' && darkValue !== null && typeof darkValue === 'object') {
+    return Object.fromEntries(Object.entries(lightValue).map(([key, value]) => [key, adapt(value, at(darkValue, key), at(lightContrast, key), at(darkContrast, key))]));
+  }
+  return lightValue;
+}
+
+export const horizonColors = adapt(horizonLight, horizonDark, horizonLightContrast, horizonDarkContrast) as Dynamic<typeof horizonLight>;
+
+export function horizonPalette(appearance: ResolvedAppearance, contrast: Contrast = 'standard'): Variant<typeof horizonLight> {
+  if (appearance === 'dark') return contrast === 'increased' ? horizonDarkContrast : horizonDark;
+  return contrast === 'increased' ? horizonLightContrast : horizonLight;
+}
+
+export function useHorizonPalette(): Variant<typeof horizonLight> {
+  return horizonPalette(usePreferences().resolvedAppearance);
+}

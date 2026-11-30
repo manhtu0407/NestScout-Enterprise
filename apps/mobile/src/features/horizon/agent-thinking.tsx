@@ -4,7 +4,7 @@ import Svg, { Path } from 'react-native-svg';
 import { KaelShimmerText } from './kael-shimmer-text';
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { horizonColors, useHorizonPalette } from '@/theme/palette';
 
 const metrics = horizonLayout.designKit;
 const colors = horizonColors.designKit;
@@ -60,9 +60,10 @@ export function ThinkingStars({ paused = false }: StarsProps) {
 type Props = { label?: string; showTimer?: boolean };
 
 export function AgentThinking({ label = 'Kael đang nghĩ', showTimer = true }: Props) {
+  const shimmer = useHorizonPalette().designKit;
   return <View accessible accessibilityLabel={label} accessibilityLiveRegion="polite" aria-busy style={styles.root}>
     <ThinkingStars/>
-    <KaelShimmerText baseColor={colors.faint} highlightColor={colors.text} style={styles.label}>{label}</KaelShimmerText>
+    <KaelShimmerText baseColor={shimmer.faint} highlightColor={shimmer.text} style={styles.label}>{label}</KaelShimmerText>
     {showTimer && <Elapsed/>}
   </View>;
 }

@@ -7,7 +7,15 @@ export type Appearance = (typeof appearances)[number];
 export type Language = (typeof languages)[number];
 export type Preferences = Readonly<{ appearance: Appearance; language: Language; reduceMotion: boolean }>;
 
-export const defaultPreferences: Preferences = { appearance: 'system', language: 'vi', reduceMotion: false };
+export const defaultPreferences: Preferences = { appearance: 'light', language: 'vi', reduceMotion: false };
+
+export type ResolvedAppearance = 'light' | 'dark';
+
+export const webLaunchAppearanceKey = 'nestscout.launch-appearance';
+
+export function parseLaunchAppearance(raw: string | null): ResolvedAppearance {
+  return raw === 'dark' ? 'dark' : 'light';
+}
 
 const storageKey = 'nestscout.preferences';
 

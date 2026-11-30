@@ -4,7 +4,7 @@ import { Animated, Easing, StyleSheet, View } from 'react-native';
 import type { DimensionValue, LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { horizonColors, useHorizonPalette } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
 
 const metrics = horizonLayout.skeleton;
@@ -32,6 +32,7 @@ type BlockProps = { width: DimensionValue; height: number; radius: number; style
 
 export function SkeletonBlock({ width, height, radius, style }: BlockProps) {
   const sweep = useContext(SweepContext);
+  const shimmer = useHorizonPalette().skeleton.shimmer;
   const key = useId().replace(/[^a-zA-Z0-9]/g, '');
   const gradientId = `skeletonSweep${key}`;
   const [size, setSize] = useState(0);
@@ -42,7 +43,7 @@ export function SkeletonBlock({ width, height, radius, style }: BlockProps) {
       <Svg width={sheen} height={height} viewBox={`0 0 ${sheen} ${height}`}>
         <Defs>
           <LinearGradient id={gradientId} x1={0} y1={0} x2={1} y2={0}>
-            {colors.shimmer.map(stop => <Stop key={stop.offset} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity}/>)}
+            {shimmer.map(stop => <Stop key={stop.offset} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity}/>)}
           </LinearGradient>
         </Defs>
         <Rect width={sheen} height={height} fill={`url(#${gradientId})`}/>

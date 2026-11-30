@@ -5,7 +5,7 @@ import type { ScrollViewInstance } from 'react-native';
 
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { horizonColors, useHorizonPalette } from '@/theme/palette';
 
 const metrics = horizonLayout.workerJobs;
 const colors = horizonColors.workerJobs;
@@ -116,10 +116,11 @@ function Chip({ item, role, selected, reduceMotion, onPress, onFrame }: ChipProp
     fade.start();
     return () => fade.stop();
   }, [progress, reduceMotion, selected]);
-  const fill = progress.interpolate({ inputRange: [0, 1], outputRange: [colors.chipFill, colors.chipClearFill] });
-  const labelColor = progress.interpolate({ inputRange: [0, 1], outputRange: [colors.chipText, colors.chipActiveText] });
-  const countFill = progress.interpolate({ inputRange: [0, 1], outputRange: [colors.chipCountFill, colors.chipActiveCountFill] });
-  const countColor = progress.interpolate({ inputRange: [0, 1], outputRange: [colors.chipCountText, colors.chipActiveText] });
+  const chipColors = useHorizonPalette().workerJobs;
+  const fill = progress.interpolate({ inputRange: [0, 1], outputRange: [chipColors.chipFill, chipColors.chipClearFill] });
+  const labelColor = progress.interpolate({ inputRange: [0, 1], outputRange: [chipColors.chipText, chipColors.chipActiveText] });
+  const countFill = progress.interpolate({ inputRange: [0, 1], outputRange: [chipColors.chipCountFill, chipColors.chipActiveCountFill] });
+  const countColor = progress.interpolate({ inputRange: [0, 1], outputRange: [chipColors.chipCountText, chipColors.chipActiveText] });
   const hasCount = item.count !== undefined;
   return (
     <Pressable

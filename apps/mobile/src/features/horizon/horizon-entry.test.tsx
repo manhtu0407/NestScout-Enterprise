@@ -76,7 +76,7 @@ const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top:
 const renderEntry = () => render(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
 
 async function say(text: string) {
-  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì trong nhà?'), text);
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), text);
   await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
 }
 
@@ -106,7 +106,7 @@ test('without AI sharing consent no card is shown and the message is not sent, p
   expect(screen.queryByLabelText('Cho phép và bắt đầu')).toBeNull();
   await say('Nhờ Kael giúp tôi');
   expect(requests).toHaveLength(0);
-  expect(screen.getByText(/Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với AI” trong Cài đặt › Quyền riêng tư/)).toBeTruthy();
+  expect(screen.getByText(/Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư/)).toBeTruthy();
   expect(mockSetConsent).not.toHaveBeenCalled();
 });
 

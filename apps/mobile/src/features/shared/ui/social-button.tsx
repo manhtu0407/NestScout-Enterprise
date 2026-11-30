@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import Svg, { Circle, Path, Polygon } from 'react-native-svg';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -21,7 +21,7 @@ export const socialLabels: Readonly<Record<SocialBrand, string>> = {
   email: 'Tạo tài khoản bằng Email',
 };
 
-const googlePaths: readonly { d: string; fill: string }[] = [
+const googlePaths: readonly { d: string; fill: ColorValue }[] = [
   { d: 'M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z', fill: colors.googleRed },
   { d: 'M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z', fill: colors.googleBlue },
   { d: 'M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z', fill: colors.googleYellow },
@@ -34,7 +34,7 @@ const facebookPath = 'M13.5 21v-8h2.7l.4-3.2h-3.1V7.8c0-.9.3-1.5 1.6-1.5h1.7V3.4
 
 function GoogleLogo() {
   return <Svg width={metrics.socialLogo} height={metrics.socialLogo} viewBox="0 0 48 48">
-    {googlePaths.map(path => <Path key={path.fill} d={path.d} fill={path.fill}/>)}
+    {googlePaths.map(path => <Path key={path.d} d={path.d} fill={path.fill}/>)}
   </Svg>;
 }
 

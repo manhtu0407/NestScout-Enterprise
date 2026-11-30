@@ -18,7 +18,6 @@ const [outX1, outY1, outX2, outY2] = metrics.easeOut;
 const [moveX1, moveY1, moveX2, moveY2] = metrics.easeInOut;
 const easeOut = Easing.bezier(outX1, outY1, outX2, outY2);
 const easeInOut = Easing.bezier(moveX1, moveY1, moveX2, moveY2);
-const spotlightShadow = `0 0 0 ${metrics.spotlightSpread}px ${colors.scrim}`;
 
 type Props = {
   controller: OnboardingController;
@@ -259,6 +258,6 @@ export function OnboardingTour({ controller, role, language, consentNeeded, prof
 const styles = StyleSheet.create({
   root: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: metrics.layer, overflow: 'hidden' },
   dim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
-  ring: { position: 'absolute', borderWidth: metrics.ringBorder, borderColor: colors.ringBorder, boxShadow: spotlightShadow },
+  ring: { position: 'absolute', borderWidth: metrics.ringBorder, borderColor: colors.ringBorder, boxShadow: colors.spotlightShadow },
   centered: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
 });

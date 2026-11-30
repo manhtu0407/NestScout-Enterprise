@@ -18,7 +18,7 @@ import { SupportEmpty, SupportShell } from './support-shell';
 function Frame({ children }: { children: ReactNode }) {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <StatusBar style="dark" />
+      <StatusBar style="auto" />
       {children}
     </SafeAreaView>
   );
