@@ -13,12 +13,26 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             if active_outlet_hazard(latest) {
                 return Some(json!({"scope":"hazard","reply":OUTLET_HAZARD_REPLY,"tools":[]}));
             }
-            let scope = Scope::parse(input["verdict"].as_str()?)?;
+            let scope = parse_verdict(input["verdict"].as_str()?)?;
             let tools: Vec<_> = input["tools"].as_array()?.iter().filter_map(|tool| {
                 let id = tool["id"].as_str()?;
                 scope.admits(id, tool["read_only"].as_bool()?).then_some(id)
             }).collect();
             Some(json!({"scope":scope.label(),"reply":scope.response(),"tools":tools}))
+        }
+        "admission_draft" => {
+            let conversation = input["conversation"].as_str()?;
+            let drafts: Vec<_> = input["tasks"].as_array()?.iter()
+                .filter(|task| task["conversation_id"] == conversation
+                    && task["kind"] == "service_request"
+                    && matches!(task["status"].as_str(), Some("running" | "waiting_for_input")))
+                .collect();
+            let [task] = drafts.as_slice() else { return None; };
+            let draft = &task["artifact"]["draft"];
+            Some(json!({
+                "service": draft["service_id"], "description": draft["description"].as_str()?.chars().take(360).collect::<String>(),
+                "missing":draft["missing"],
+            }))
         }
         "knowledge" => Some(match parse_retrieval(&input["response"]) {
             Retrieval::Found { status, items } => tool_result(status, &items),
@@ -31,13 +45,28 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
                 Ok(intent) => intent,
                 Err(reason) => return Some(json!({"kind":"insufficient","reason":reason,"binding":false})),
             };
+            let task = &input["task"];
+            let ready = &task["artifact"]["diagnostic_readiness"];
+            let refined = ready["scope_ready"] == true && ready["case_id"] == intent.case
+                && ready["draft_fingerprint"] == fingerprint(&task["artifact"]["draft"])
+                && ready["market_evidence_persisted"] == true && ready["comparable_market_evidence"] != true;
+            if input["operation"] == "market_intent" && refined && ready["refined_research"] == true {
+                return Some(json!({"kind":"insufficient","reason":"bounded_research_completed","binding":false}));
+            }
+            let query = if refined {
+                format!("TP.HCM bảng đơn giá nhân công {} theo từng {} VNĐ khách chuẩn bị vật tư, không gói dịch vụ", intent.scope.title, match intent.scope.unit { "may" => "máy", "voi" => "vòi", other => other })
+            } else { intent.scope.query.to_string() };
             if input["operation"] == "market_intent" {
-                return Some(json!({"kind":"research_plan","query":intent.scope.query,"knowledge_ref":intent.knowledge_ref}));
+                return Some(json!({"kind":"research_plan","query":query,"knowledge_ref":intent.knowledge_ref,
+                    "case_id":intent.case,"scope":intent.scope.title,"units":intent.units}));
             }
             let now = input["now_ms"].as_i64()?;
-            Some(proposal(&intent.scope, intent.case, &intent.knowledge_ref, intent.units, &input["response"], now))
+            let mut evidence = proposal(&intent.scope, intent.case, &intent.knowledge_ref, intent.units, &input["response"], now);
+            evidence["query"] = json!(query);
+            evidence["refined_research"] = json!(refined);
+            Some(evidence)
         }
-        "diagnostic" => research_artifact(&input["task"], &input["evidence"], input["run_id"].as_str()?, true),
+        "diagnostic" => research_artifact(&input["task"], &input["evidence"], input["run_id"].as_str()?, input["persisted"] == true),
         "market_summary" => Some(json!(render_market_estimate(&input["evidence"])?)),
         "commercial_tools" => Some(Value::Array(registry().into_iter().filter(|tool| commerce(tool.id)).map(|tool| json!({
             "id":tool.id,"description":tool.description,"inputSchema":tool.schema,"sideEffect":tool.side_effect,
@@ -56,6 +85,19 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "fingerprint" => Some(json!(fingerprint(&input["value"]))),
         _ => None,
     }
+}
+
+fn parse_verdict(raw: &str) -> Option<Scope> {
+    if let Some(verdict) = Scope::parse(raw) {
+        return Some(verdict);
+    }
+    let value = raw.trim();
+    let value = value.strip_prefix("```json\n")
+        .and_then(|contents| contents.strip_suffix("\n```")).unwrap_or(value);
+    let envelope: Value = serde_json::from_str(value).ok()?;
+    let fields = envelope.as_object()?;
+    (fields.len() == 1).then_some(())?;
+    Scope::parse(fields.get("scope")?.as_str()?)
 }
 
 fn commerce(id: &str) -> bool {

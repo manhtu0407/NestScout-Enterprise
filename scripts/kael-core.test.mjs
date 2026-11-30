@@ -1106,15 +1106,15 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
   assert.equal(outcome.results[0].date, '2026-10-01');
   assert.equal(outcome.requestId, 'x');
   const market = recordingFetch(Response.json({ id: '0a4ad2dd-0c00-4d7c-9511-1dc4e01f3e70', results: [
-    { title: 'Bảng giá', url: 'https://example.vn/gia', snippet: 'x'.repeat(2500), last_updated: '2026-11-01' },
+    { title: 'Bảng giá', url: 'https://example.vn/gia', snippet: 'x'.repeat(3600), last_updated: '2026-11-01' },
   ] }));
   const marketOutcome = await searchWeb({ apiKey: 'test-perplexity-key', maxResults: 5, timeoutMs: 5000 },
     'giá công sửa vòi TP.HCM', new AbortController().signal, market.fetcher, true);
   assert.equal(marketOutcome.status, 'ok');
   assert.equal(marketOutcome.requestId, '0a4ad2dd-0c00-4d7c-9511-1dc4e01f3e70');
   assert.equal(marketOutcome.results[0].lastUpdated, '2026-11-01');
-  assert.equal(marketOutcome.results[0].snippet.length, 1800);
-  assert.deepEqual(market.calls[0].body, { query: 'giá công sửa vòi TP.HCM', max_results: 5, max_tokens_per_page: 512, country: 'VN', search_language_filter: ['vi'] });
+  assert.equal(marketOutcome.results[0].snippet.length, 3000);
+  assert.deepEqual(market.calls[0].body, { query: 'giá công sửa vòi TP.HCM', max_results: 5, max_tokens_per_page: 1024, country: 'VN', search_language_filter: ['vi'] });
   const limited = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, 'q', new AbortController().signal, recordingFetch(new Response('{}', { status: 429 })).fetcher);
   assert.deepEqual(limited, { status: 'failed', reason: 'rate_limit' });
 });

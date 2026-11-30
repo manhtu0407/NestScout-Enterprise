@@ -164,13 +164,25 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       const inputState = { operation: 'admit', latest: message, tools };
       type Admission = { scope: string; tools: string[]; reply: string | null };
       const urgent = sovereign.evaluate<Admission>({ ...inputState, verdict: '' });
-      const admission = urgent ?? sovereign.evaluate<Admission>({
-        ...inputState, verdict: await judge(sovereign.admission, {
-          latest: message, previous_newest_first: context.history.slice(-5, -1).reverse().map(row => ({ role: row.role, text: row.content.slice(0, 600) })),
+      let admission = urgent;
+      if (!admission) {
+        const payload = {
+          latest: message, previous_newest_first: context.history.slice(-9, -1).reverse().map(row => ({ role: row.role, text: row.content.slice(0, 450) })),
+          authorized_draft: actor.mode === 'client' ? sovereign.evaluate({ operation: 'admission_draft', tasks: context.tasks, conversation: input.conversationId }) : null,
           has_image: false,
-        }),
-      });
-      if (!admission) return fail('provider_unavailable');
+        };
+        const verdict = await judge(sovereign.admission, payload);
+        admission = sovereign.evaluate<Admission>({ ...inputState, verdict });
+        if (!admission) {
+          input.log?.({ event: 'kael_domain_verdict_invalid', run_id: input.runId, size: verdict.length, draft_context: Number(Boolean(payload.authorized_draft)) });
+          const retry = await judge(sovereign.admission + ' The previous decision did not match the response format. Return only the scope object, for example {"scope":"clarify"}.', payload);
+          admission = sovereign.evaluate<Admission>({ ...inputState, verdict: retry });
+        }
+      }
+      if (!admission) {
+        say(sovereign.clarify);
+        return done();
+      }
       scope = admission.scope;
       input.log?.({ event: 'kael_domain_admission', run_id: input.runId, scope, runtime: 'edge_wasm' });
       if (admission.reply) {
@@ -242,11 +254,10 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       }
       researchAttempted = true;
       const response = await sovereign.research.search(plan.query, signal);
-      if (!response) return unavailable('research_unavailable');
-      const evidence = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_evidence', ...request, response, now_ms: Date.now() });
-      if (!evidence || !await sovereign.research.record(evidence)) return unavailable('market_evidence_not_persisted');
+      const evidence = response ? sovereign.evaluate<Record<string, unknown>>({ operation: 'market_evidence', ...request, response, now_ms: Date.now() }) : null;
+      const persisted = Boolean(evidence && await sovereign.research.record(evidence));
       if (task) {
-        const artifact = sovereign.evaluate<TaskArtifact>({ operation: 'diagnostic', task, evidence, run_id: input.runId });
+        const artifact = sovereign.evaluate<TaskArtifact>({ operation: 'diagnostic', task, evidence: persisted ? evidence : plan, run_id: input.runId, persisted });
         if (!artifact) return unavailable('diagnostic_artifact_unavailable');
         const saved = await store.saveTask({ taskId: task.id, conversationId: input.conversationId, runId: input.runId,
           expectedVersion: task.version, title: task.title, kind: task.kind, status: task.status, summary: task.summary,
@@ -255,6 +266,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         tasks.set(saved.task.id, saved.task);
         emit({ type: 'task_updated', task: toTaskView(saved.task) });
       }
+      if (!evidence || !persisted) return unavailable(response ? 'market_evidence_not_persisted' : 'research_unavailable');
       estimate = evidence;
       input.log?.({ event: 'kael_market_estimate', run_id: input.runId, kind: String(evidence.kind),
         provider_id: String(evidence.perplexity_id), knowledge_ref: String(evidence.knowledge_ref) });

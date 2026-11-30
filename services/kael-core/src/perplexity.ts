@@ -90,7 +90,7 @@ export async function searchWeb(config: PerplexityConfig, query: string, signal:
     response = await fetcher(perplexitySearchEndpoint, {
       method: 'POST', redirect: 'error',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ query, max_results: config.maxResults, max_tokens_per_page: 512,
+      body: JSON.stringify({ query, max_results: config.maxResults, max_tokens_per_page: market ? 1024 : 512,
         ...(market ? { country: 'VN', search_language_filter: ['vi'] } : {}) }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]),
     });
@@ -120,7 +120,7 @@ export async function searchWeb(config: PerplexityConfig, query: string, signal:
       const item = (row ?? {}) as Record<string, unknown>;
       const url = text(item.url, 500);
       if (!/^https?:\/\//.test(url)) return [];
-      return [{ title: text(item.title, 200), url, snippet: text(item.snippet, market ? 1800 : snippetLimit), date: optionalText(item.date), lastUpdated: optionalText(item.last_updated) }];
+      return [{ title: text(item.title, 200), url, snippet: text(item.snippet, market ? 3000 : snippetLimit), date: optionalText(item.date), lastUpdated: optionalText(item.last_updated) }];
     }),
   };
 }
