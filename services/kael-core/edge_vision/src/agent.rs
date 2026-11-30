@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_summary, research_artifact, research_case, research_intent, scope_for};
+use crate::market_evidence::{counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_summary, research_artifact, research_case, research_intent, scope_for, verified_amounts};
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::util::fingerprint;
 
@@ -97,6 +97,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         }
         "diagnostic" => research_artifact(&input["task"], &input["evidence"], input["run_id"].as_str()?, input["persisted"] == true),
         "market_public" => Some(market_public(&input["evidence"])),
+        "verified_amounts" => Some(json!(verified_amounts(&input["evidence"], &input["offer"]))),
         "market_summary" => Some(json!(render_market_summary(&input["evidence"])?)),
         "commercial_tools" => Some(Value::Array(registry().into_iter().filter(|tool| commerce(tool.id)).map(|tool| json!({
             "id":tool.id,"description":tool.description,"inputSchema":tool.schema,"sideEffect":tool.side_effect,

@@ -389,8 +389,9 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     const completeReply = async () => {
       if (sovereign) {
         const researchState = estimate ? 'validated' : researchAttempted ? 'unverified' : 'not_performed';
+        const verifiedAmounts = estimate ? sovereign.evaluate<number[]>({ operation: 'verified_amounts', evidence: estimate, offer: priceOffer }) ?? [] : [];
         const allowed = outcome.text.length <= 6000 && sovereign.allowsReply(await judge(sovereign.audit, {
-          latest: message, scope, research_state: researchState, reply: outcome.text,
+          latest: message, scope, research_state: researchState, ...(verifiedAmounts.length ? { verified_amounts: verifiedAmounts } : {}), reply: outcome.text,
         }));
         input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), runtime: 'edge_wasm' });
         const marketState = estimate ?? (researchAttempted ? null : marketRefusal);
@@ -398,7 +399,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         if (!allowed) outcome.text = summary ?? (scope === 'service' && sovereign.withheld ? sovereign.withheld : sovereign.clarify);
         else if (summary) outcome.text += `\n\n${summary}`;
         if (priceOffer && typeof priceOffer.amount_minor === 'number') {
-          outcome.text += `\n\n**Mức Kael đề xuất:** ${priceOffer.amount_minor} VND cho phạm vi đã nêu. Đây là đề xuất chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.`;
+          outcome.text += `\n\n**Mức Kael đề xuất:** ${new Intl.NumberFormat('vi-VN').format(priceOffer.amount_minor)} VND cho phạm vi đã nêu. Đây là đề xuất chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.`;
         }
       }
       return done();
@@ -448,6 +449,12 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       outcome.inputTokens += turn.usage.inputTokens;
       outcome.outputTokens += turn.usage.outputTokens;
       if (!checked && pending.trim()) checkOpening(true);
+      let intermediate = turn.text;
+      if (mismatch && turn.toolCalls.length && turn.stopReason === 'tool_use') {
+        input.log?.({ event: 'kael_intermediate_language_discarded', run_id: input.runId, provider: turn.provider, language: reply.language });
+        mismatch = false;
+        intermediate = '';
+      }
       if (mismatch) {
         input.log?.({ event: 'kael_reply_language_mismatch', run_id: input.runId, provider: turn.provider, language: reply.language });
         if (retryLanguageAt || outcome.text || turn.toolCalls.length || outcome.steps >= config.limits.maxModelCalls) return fail('provider_error');
@@ -466,7 +473,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         return await completeReply();
       }
 
-      transcript.push({ role: 'assistant', text: turn.text, toolCalls: turn.toolCalls, providerState: turn.providerState });
+      transcript.push({ role: 'assistant', text: intermediate, toolCalls: turn.toolCalls, providerState: turn.providerState });
       const results: ToolResult[] = [];
       for (const call of turn.toolCalls) {
         const toolStarted = performance.now();

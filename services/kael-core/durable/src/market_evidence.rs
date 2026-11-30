@@ -198,6 +198,11 @@ impl Scope {
     }
 
     fn query(&self, variant: Option<&str>, refined: bool) -> String {
+        if self.service_labor {
+            let terms = if refined { "bảng đơn giá dịch vụ, điều kiện báo giá" } else { "bảng giá" };
+            return format!("TP.HCM {terms} {}{} theo từng {} VND, không gói định kỳ",
+                self.focus, variant.map_or(String::new(), |name| format!(", {name}")), self.unit.label());
+        }
         if self.case == "plumbing.tap-replace" && refined {
             let fixture = variant.unwrap_or("vòi nước lavabo bồn rửa chén");
             return format!("TP.HCM bảng đơn giá thợ điện nước, thay vòi nước lavabo bồn rửa chén, {fixture}, giá công theo cái chưa bao gồm vật tư");
@@ -565,6 +570,30 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
         evidence["rejected_source_samples"] = json!(rejection_samples);
     }
     evidence
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn verified_amounts(market: &Value, offer: &Value) -> Vec<u64> {
+    let mut amounts = Vec::new();
+    if market["kind"] == "market_estimate" {
+        let units = market["units"].as_u64().unwrap_or(1);
+        amounts.extend([&market["min_vnd"], &market["max_vnd"]].into_iter().filter_map(Value::as_u64));
+        for band in market["observed_bands"].as_array().into_iter().flatten() {
+            amounts.extend(band.as_array().into_iter().flatten().filter_map(Value::as_u64));
+        }
+        for source in market["selected"].as_array().into_iter().flatten() {
+            for amount in [&source["min_vnd"], &source["max_vnd"]].into_iter().filter_map(Value::as_u64) {
+                amounts.push(amount);
+                amounts.extend(amount.checked_mul(units));
+            }
+        }
+    }
+    if offer["kind"] == "kael_price_proposal" {
+        amounts.extend(offer["amount_minor"].as_u64());
+    }
+    amounts.sort_unstable();
+    amounts.dedup();
+    amounts
 }
 
 pub(crate) fn validated_offer(market: &Value, args: &Value) -> Option<Value> {
@@ -1054,6 +1083,21 @@ Vệ sinh máy lạnh treo tường | 160.000đ/bộ");
         assert!(validated_offer(&evidence, &json!({"amount_minor":400_000,"standard_scope_confirmed":true,
             "rationale":"Mức này nằm giữa các nguồn nhưng không nguồn nào công bố mức đó cho hai máy treo tường.",
             "comparable_urls":["https://keyed.vn/gia","https://regional.vn/gia"]})).is_none());
+    }
+
+    #[test]
+    fn reviewer_sees_only_amounts_backed_by_validated_evidence() {
+        let market = json!({"kind":"market_estimate","units":2,"min_vnd":300000,"max_vnd":500000,
+            "observed_bands":[[300000,300000],[500000,500000]],
+            "selected":[{"min_vnd":150000,"max_vnd":150000},{"min_vnd":250000,"max_vnd":250000}]});
+        let offer = json!({"kind":"kael_price_proposal","amount_minor":300000});
+        assert_eq!(verified_amounts(&market, &offer), vec![150000, 250000, 300000, 500000]);
+        assert!(verified_amounts(&json!({"kind":"insufficient","min_vnd":1}), &Value::Null).is_empty());
+        let scope = scope_for("air_conditioning.deep-clean").unwrap();
+        let query = scope.query(Some("1 HP"), false);
+        assert!(query.contains("vệ sinh máy lạnh treo tường") && query.contains("1 HP") && !query.contains("vật tư"), "{query}");
+        assert_ne!(query, scope.query(Some("1 HP"), true));
+        assert!(scope_for("plumbing.tap-drip").unwrap().query(None, false).contains("không gồm vật tư"));
     }
 
     #[test]

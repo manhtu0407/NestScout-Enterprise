@@ -100,6 +100,12 @@ assert.equal(marketCase('Thông tắc ống thoát nước 1 máy lạnh giá ba
 assert.deepEqual(domain.agent.evaluate({ operation: 'knowledge_queries', query: 'Phân biệt đường thoát nước bị tắc với nguyên nhân khác, máy lạnh nhỏ nước' }),
   ['Phân biệt đường thoát nước bị tắc với nguyên nhân khác, máy lạnh nhỏ nước', 'duong thoat nuoc tac may lanh nho nuoc', 'duong thoat nuoc tac may lanh']);
 assert.match(domain.agent.withheld, /Các chi tiết bạn đã mô tả vẫn được giữ/);
+assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: { kind: 'kael_price_proposal', amount_minor: 300000 },
+  evidence: { kind: 'market_estimate', units: 2, min_vnd: 300000, max_vnd: 500000, observed_bands: [[300000, 300000], [500000, 500000]],
+    selected: [{ min_vnd: 150000, max_vnd: 150000 }, { min_vnd: 250000, max_vnd: 250000 }] } }), [150000, 250000, 300000, 500000]);
+assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: null, evidence: { kind: 'insufficient', min_vnd: 1 } }), []);
+assert.match(domain.agent.admission, /nonbinding price proposal for a household service or the authorized draft is service, never mixed/);
+assert.match(domain.agent.audit, /verified_amounts/);
 const tapResearch = latest => domain.agent.evaluate({
   operation: 'market_intent',
   latest,
