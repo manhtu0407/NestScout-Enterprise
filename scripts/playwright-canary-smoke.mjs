@@ -61,7 +61,7 @@ export async function awaitPreviewReady(port, { stopped = () => false, timeout =
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     if (stopped()) throw new Error(`Canary Preview exited before it was ready; see .cache/playwright/preview-${port}.log.`);
-    const response = await fetch(`${origin}/`, { redirect: 'manual', signal: AbortSignal.timeout(timeout) }).catch(error => ({ ok: false, error }));
+    const response = await fetch(`${origin}/`, { redirect: 'manual', signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) }).catch(error => ({ ok: false, error }));
     await response.body?.cancel();
     if (response.status >= 300 && response.status < 400) throw new Error(`Preview readiness on ${origin} received an unsafe redirect (${response.status}); another process may own the port.`);
     if (response.ok) return;

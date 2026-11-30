@@ -146,8 +146,10 @@ the CLI replies that this session is closed or is not open. A failed, interrupte
 unrecognized `close` keeps the record and exits non-zero; run `close` again for
 the same session. When `open` fails and its cleanup cannot be confirmed, the
 generated configuration, including any synthetic secrets, is deleted and the rest
-of the record is kept. An interrupted `open` that first replies `not open` needs a
-second `close`, because its browser may still have been starting.
+of the record is kept. While an `open` is unfinished, and for one minute after an
+interrupted one, a `not open` reply does not remove the record because the browser
+may still be starting; the error names the time after which to run `close` again.
+An `open` whose process died without reporting is held for at most four minutes.
 
 A `not open` reply is what the CLI reports; it also appears when it cannot reach a
 session daemon. If `close` keeps failing, or a browser outlives its session, find

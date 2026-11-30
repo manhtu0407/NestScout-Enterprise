@@ -209,17 +209,43 @@ test('a failed open whose cleanup fails stays recoverable and drops the secret c
   }
 }));
 
-test('an interrupted open is not retired on a not-open reply alone', async () => temporary(async directory => {
+test('an interrupted open is not retired on a not-open reply until its browser can no longer be starting', async () => temporary(async directory => {
   const notOpen = args => confirmed(args, 'not-open');
-  const harness = scripted(directory, { open: [interrupted], close: [notOpen, notOpen] });
+  let clock = 1_000_000;
+  const harness = scripted(directory, { open: [interrupted], close: [notOpen, notOpen, notOpen, notOpen] });
+  const options = { ...harness.options, now: () => clock };
   const folder = path.join(harness.sessions, 'ns-claude-slow-guest');
-  await assert.rejects(runInteraction(['claude', 'slow', 'guest', 'open', String(port)], harness.options), /closure was not confirmed[\s\S]*close again/);
-  assert.ok(existsSync(path.join(folder, 'session.json')));
-  await runInteraction(['claude', 'slow', 'guest', 'close'], harness.options);
+  const session = ['claude', 'slow', 'guest'];
+  await assert.rejects(runInteraction([...session, 'open', String(port)], options), /closure was not confirmed[\s\S]*close again/);
+  for (const elapsed of [0, 59_000]) {
+    clock = 1_000_000 + elapsed;
+    await assert.rejects(runInteraction([...session, 'close'], options), /may still be starting[\s\S]*closure was not confirmed/, `after ${elapsed} ms`);
+    assert.ok(existsSync(path.join(folder, 'session.json')), 'The recovery record was destroyed.');
+  }
+  clock = 1_000_000 + 61_000;
+  await runInteraction([...session, 'close'], options);
   assert.ok(!existsSync(folder));
   const settled = scripted(directory, { open: [interrupted] });
   await assert.rejects(runInteraction(['claude', 'ended', 'guest', 'open', String(port)], settled.options), /did not complete/);
   assert.ok(!existsSync(path.join(settled.sessions, 'ns-claude-ended-guest')));
+}));
+
+test('a close racing an unfinished open keeps the record, and a finished open closes at once', async () => temporary(async directory => {
+  const session = ['codex', 'race', 'guest'];
+  let racing;
+  const harness = scripted(directory, {
+    open: [args => {
+      racing = assert.rejects(runInteraction([...session, 'close'], harness.options), /may still be starting/);
+      return succeeded(args);
+    }],
+    close: [args => confirmed(args, 'not-open'), args => confirmed(args, 'not-open')],
+  });
+  const folder = path.join(harness.sessions, 'ns-codex-race-guest');
+  await runInteraction([...session, 'open', String(port)], harness.options);
+  await racing;
+  assert.ok(existsSync(path.join(folder, 'session.json')), 'The recovery record was destroyed during startup.');
+  await runInteraction([...session, 'close'], harness.options);
+  assert.ok(!existsSync(folder));
 }));
 
 test('closing or failing one session never touches another agent session', async () => temporary(async directory => {
@@ -370,6 +396,21 @@ test('Preview readiness rejects every redirect without contacting its destinatio
     assert.deepEqual(destination.requests, [], 'The redirect destination was contacted.');
   } finally {
     await destination.close();
+  }
+});
+
+test('Preview readiness does not accept a response that arrives after its deadline', async () => {
+  let attempts = 0;
+  const preview = await localServer((request, response) => {
+    attempts += 1;
+    const [delayMs, status] = attempts === 1 ? [600, 503] : [900, 200];
+    setTimeout(() => response.writeHead(status).end('late'), delayMs);
+  });
+  try {
+    await assert.rejects(awaitPreviewReady(preview.port, { timeout: 1200, interval: 10 }), /did not become ready in time/);
+    assert.equal(attempts, 2);
+  } finally {
+    await preview.close();
   }
 });
 

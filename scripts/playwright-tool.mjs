@@ -48,6 +48,10 @@ export async function offlineSmoke() {
     response.writeHead(200, { 'access-control-allow-origin': '*' }).end('outside');
   });
   const outsideOrigin = `http://localhost:${outside.address().port}`;
+  const release = listener => {
+    listener.closeAllConnections();
+    return new Promise(resolve => listener.close(resolve));
+  };
   const server = await listen((request, response) => {
     if (request.url.startsWith('/redirect-outside')) {
       response.writeHead(302, { location: `${outsideOrigin}/captured${request.url.slice('/redirect-outside'.length)}`, 'access-control-allow-origin': '*' }).end();
@@ -55,6 +59,9 @@ export async function offlineSmoke() {
     }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'access-control-allow-origin': '*' });
     response.end(fixturePage);
+  }).catch(async error => {
+    await release(outside);
+    throw error;
   });
   const { port } = server.address();
   const allowed = `http://localhost:${port}`;
@@ -111,10 +118,7 @@ export async function offlineSmoke() {
       limitations: 'Synthetic loopback fixture only. No NestScout application, Canary, authentication or native device coverage.' };
   } finally {
     await browser?.close();
-    for (const listener of [server, outside]) {
-      listener.closeAllConnections();
-      await new Promise(resolve => listener.close(resolve));
-    }
+    for (const listener of [server, outside]) await release(listener);
   }
 }
 

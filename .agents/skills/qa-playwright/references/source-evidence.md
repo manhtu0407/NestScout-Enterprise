@@ -72,7 +72,8 @@ checks the redirect case.
 ## Update and rollback
 
 An update changes the exact pin, lockfile and browser revision together, re-reads
-the command surface and configuration loading, then reruns guard tests, the offline
+the command surface and configuration loading, checks the exact `close` replies that
+session cleanup depends on against the real command, then reruns guard tests, the offline
 smoke and the Canary guest smoke. To roll back, revert the commit that added this
 package, its scripts, registry entry and dependency, then run
 `npm ci --ignore-scripts`. Shared browser caches are not removed automatically.

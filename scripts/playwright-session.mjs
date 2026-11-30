@@ -9,6 +9,8 @@ import { assertAppUrl, canarySecrets, playwrightCli, playwrightEnvironment, prev
 export const sessionDirectory = path.join(root, '.cache', 'playwright', 'sessions');
 export const evidenceDirectory = path.join(root, '.cache', 'playwright', 'evidence');
 
+const cliTimeout = 180000;
+const startupSettle = 60000;
 const element = { positional: [1, 1] };
 const none = { positional: [0, 0] };
 
@@ -70,7 +72,7 @@ function ownedDirectory(directory) {
 }
 
 export function nativeRunner(args, cwd, env = playwrightEnvironment()) {
-  return spawnSync(process.execPath, [playwrightCli, 'cli', ...args], { cwd, env, encoding: 'utf8', timeout: 180000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+  return spawnSync(process.execPath, [playwrightCli, 'cli', ...args], { cwd, env, encoding: 'utf8', timeout: cliTimeout, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
 }
 
 function report(result) {
@@ -81,13 +83,14 @@ function report(result) {
   if (result.status !== 0) throw new Error(`Playwright CLI exited with status ${result.status}.`);
 }
 
-function confirmedClosure(invoke, session) {
+function confirmedClosure(invoke, session, startingUntil, now) {
+  const stillStarting = startingUntil !== undefined && now() < startingUntil;
   const result = invoke(['close']);
   report(result);
   const lines = String(result.stdout ?? '').split(/\r?\n/);
-  if (lines.includes(`Browser '${session}' closed`)) return 'closed';
-  if (lines.includes(`Browser '${session}' is not open.`)) return 'not-open';
-  throw new Error('The CLI reply did not name this session as closed.');
+  if (lines.includes(`Browser '${session}' closed`)) return;
+  if (!lines.includes(`Browser '${session}' is not open.`)) throw new Error('The CLI reply did not name this session as closed.');
+  if (stillStarting) throw new Error(`An unfinished open may still be starting its browser; retry close after ${new Date(startingUntil).toISOString()}.`);
 }
 
 function unconfirmedClosure(session, reason, cause) {
@@ -106,7 +109,7 @@ function retire(directory, session) {
   rmSync(directory, { recursive: true, force: true });
 }
 
-export async function runInteraction(args, { run = nativeRunner, verify = verifyPreviewBackend, secrets = canarySecrets, directory = sessionDirectory, home = homedir() } = {}) {
+export async function runInteraction(args, { run = nativeRunner, verify = verifyPreviewBackend, secrets = canarySecrets, directory = sessionDirectory, home = homedir(), now = Date.now } = {}) {
   const { session, role, command, positional, options } = parseInteraction(args);
   const folder = path.join(directory, session);
   const stateFile = path.join(folder, 'session.json');
@@ -123,20 +126,24 @@ export async function runInteraction(args, { run = nativeRunner, verify = verify
     ownedDirectory(directory);
     mkdirSync(folder, { mode: 0o700 });
     const config = path.join(folder, 'cli.config.json');
+    const record = startingUntil => writeFileSync(stateFile, JSON.stringify({ port, startingUntil }), { mode: 0o600 });
     let launched = false;
-    let completed = false;
+    let startingUntil;
     try {
       writeFileSync(config, JSON.stringify(sessionConfig({ port, outputDir: path.join(folder, 'output'), secrets: credentials })), { flag: 'wx', mode: 0o600 });
-      writeFileSync(stateFile, JSON.stringify({ port }), { flag: 'wx', mode: 0o600 });
+      startingUntil = now() + cliTimeout + startupSettle;
+      record(startingUntil);
       launched = true;
       const result = invoke(['open', `${origin}/`, `--config=${config}`, '--browser=chromium', ...options.filter(option => option === '--headed')]);
-      completed = !result.error && Number.isInteger(result.status);
+      startingUntil = !result.error && Number.isInteger(result.status) ? undefined : now() + startupSettle;
       report(result);
+      record();
     } catch (error) {
       if (launched) {
         try {
-          if (confirmedClosure(invoke, session) === 'not-open' && !completed) throw new Error('The interrupted open may still be starting its browser.');
+          confirmedClosure(invoke, session, startingUntil, now);
         } catch (closeError) {
+          record(startingUntil);
           rmSync(config, { force: true });
           throw unconfirmedClosure(session, `Open failed: ${error.message} Cleanup failed: ${closeError.message}`, error);
         }
@@ -147,11 +154,11 @@ export async function runInteraction(args, { run = nativeRunner, verify = verify
     return { session, command, port };
   }
   if (!existsSync(stateFile)) throw new Error(`Session ${session} is not open; use open <preview-port> first.`);
-  const { port } = JSON.parse(readFileSync(stateFile, 'utf8'));
+  const { port, startingUntil } = JSON.parse(readFileSync(stateFile, 'utf8'));
   previewOrigin(port);
   if (command === 'close') {
     try {
-      confirmedClosure(invoke, session);
+      confirmedClosure(invoke, session, startingUntil, now);
     } catch (error) {
       throw unconfirmedClosure(session, `Close failed: ${error.message}`, error);
     }
