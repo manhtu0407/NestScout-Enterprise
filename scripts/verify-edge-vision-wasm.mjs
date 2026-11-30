@@ -69,6 +69,8 @@ assert.equal(domain.outletHazardReply('Máy lạnh đang nhỏ nước.'), null)
 assert.equal(domain.outletHazardReply('Ổ cắm không có mùi khét và không phát tia lửa.'), null);
 assert.equal(domain.outletHazardReply('Nếu ổ cắm bốc khói thì làm gì?'), null);
 assert.ok(domain.outletHazardReply('Ổ điện bốc khói tôi không biết làm gì.'));
+assert.equal(domain.outletHazardReply('Ổ cắm ở phòng khách nhà tôi bị lỏng, cắm sạc điện thoại lúc ăn lúc không, không có mùi khét hay tia lửa.'), null);
+assert.ok(domain.outletHazardReply('Ổ cắm đang có mùi khét và tia lửa.'));
 const routes = new Map();
 for (const row of serviceCases) {
   const { case_id: source_id, revision: source_revision, canonical_problem: title } = row;

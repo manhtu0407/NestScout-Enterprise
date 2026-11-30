@@ -20,6 +20,26 @@ mod tests {
     }
 
     #[test]
+    fn negation_carries_across_a_coordinated_list_of_outlet_hazards() {
+        use crate::domain_contract::active_outlet_hazard;
+        for calm in [
+            "Ổ cắm ở phòng khách bị lỏng, cắm sạc lúc ăn lúc không, không có mùi khét hay tia lửa.",
+            "Ổ cắm không có tia lửa hoặc bốc khói, chỉ bị lỏng.",
+            "The wall outlet is loose with no sparks or smoke.",
+        ] {
+            assert!(!active_outlet_hazard(calm), "{calm}");
+        }
+        for danger in [
+            "Ổ cắm đang có mùi khét và tia lửa.",
+            "Ổ cắm không có mùi khét nhưng đang có tia lửa.",
+            "Ổ điện phát tia lửa, không có mùi khét.",
+            "The wall outlet has sparks and smoke.",
+        ] {
+            assert!(active_outlet_hazard(danger), "{danger}");
+        }
+    }
+
+    #[test]
     fn tools_follow_the_admitted_scope() {
         for tool in crate::policy::registry() {
             assert!(!Scope::Deny.admits_tool(&tool));

@@ -5,23 +5,38 @@ pub const REDIRECT: &str = "Kael hỗ trợ các dịch vụ tại nhà và các
 #[cfg(target_arch = "wasm32")]
 pub const OUTLET_HAZARD_REPLY: &str = "Hãy tránh xa ổ cắm và cảnh báo người xung quanh. Đừng chạm vào ổ cắm, rút phích hoặc tự sửa. Chỉ ngắt điện ở aptomat riêng nếu bạn có thể tới đó an toàn. Nếu có khói, lửa hoặc không thể ngắt điện an toàn, hãy rời khu vực và gọi lực lượng ứng cứu địa phương từ nơi an toàn. Giữ mạch điện ngắt cho đến khi thợ điện có chuyên môn kiểm tra. Chỉ xem xét phạm vi và giá sửa sau khi khu vực đã an toàn.";
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(test, target_arch = "wasm32"))]
+const OUTLET_HAZARDS: [&str; 10] = ["tia lửa", "tia lua", "mùi khét", "mui khet", "bốc khói", "boc khoi",
+    "sparking", "sparks", "burning smell", "smoke"];
+
+#[cfg(any(test, target_arch = "wasm32"))]
+fn strip_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    text.strip_suffix(word).filter(|prefix| prefix.ends_with(char::is_whitespace) || prefix.is_empty())
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+fn negated_hazard(clause: &str, index: usize) -> bool {
+    let before = clause[..index].trim_end();
+    if ["không", "không có", "không còn", "không hề", "không phát", "khong", "khong co", "khong con", "khong phat",
+        "chưa", "chưa có", "chưa thấy", "chua", "chua co", "chua thay", "hết", "het",
+        "no", "not", "never", "without", "no longer"].iter().any(|negation| strip_word(before, negation).is_some()) {
+        return true;
+    }
+    ["hay", "hoặc", "hoac", "và", "va", "lẫn", "or", "nor", "and"].iter()
+        .filter_map(|coordinator| strip_word(before, coordinator))
+        .map(str::trim_end)
+        .any(|listed| OUTLET_HAZARDS.iter().any(|term| listed.ends_with(term) && negated_hazard(clause, listed.len() - term.len())))
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
 pub fn active_outlet_hazard(message: &str) -> bool {
     let text = message.to_lowercase();
     let outlets = ["ổ cắm", "o cam", "ổ điện", "wall outlet", "electrical socket", "power socket"];
-    let hazards = ["tia lửa", "tia lua", "mùi khét", "mui khet", "bốc khói", "boc khoi",
-        "sparking", "sparks", "burning smell", "smoke"];
     text.split(['.', '?', '!', ';', '\n']).any(|sentence| {
         outlets.iter().any(|term| sentence.contains(term))
             && !["nếu ", "neu ", "if ", "giả sử ", "gia su "].iter().any(|term| sentence.trim_start().starts_with(term))
             && sentence.split([',', ':']).any(|clause| {
-                hazards.iter().any(|term| clause.match_indices(term).any(|(index, _)| {
-                    let before = clause[..index].trim_end();
-                    !["không", "không có", "không còn", "không hề", "không phát", "khong", "khong co", "khong con", "khong phat",
-                        "chưa", "chưa có", "chưa thấy", "chua", "chua co", "chua thay", "hết", "het",
-                        "no", "not", "never", "without", "no longer"].iter().any(|negation| before.strip_suffix(negation)
-                            .is_some_and(|prefix| prefix.ends_with(char::is_whitespace) || prefix.is_empty()))
-                }))
+                OUTLET_HAZARDS.iter().any(|term| clause.match_indices(term).any(|(index, _)| !negated_hazard(clause, index)))
             })
     })
 }
