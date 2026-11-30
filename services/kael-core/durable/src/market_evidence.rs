@@ -5,7 +5,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::util::{iso_from_ms, parse_iso_ms, sha256_hex};
+use crate::util::{fingerprint, iso_from_ms, parse_iso_ms, sha256_hex};
 
 pub(crate) const RULE: &str = "hcm-labor-v2";
 const MAX_SOURCE_AGE_MS: i64 = 365 * 86_400_000;
@@ -202,6 +202,63 @@ pub(crate) fn draft_matches(task: &Value, conversation: &str, case: &str) -> boo
         && draft["service_id"] == service
         && draft["description"].as_str().is_some_and(|description| !description.trim().is_empty())
         && draft["missing"].as_array().is_some_and(Vec::is_empty)
+}
+
+pub(crate) struct ResearchIntent<'a> {
+    pub case: &'a str,
+    pub scope: Scope,
+    pub units: u64,
+    pub knowledge_ref: String,
+}
+
+pub(crate) fn research_intent<'a, 'b>(
+    args: &'a Value, latest: &str, items: impl Iterator<Item = &'b Value>,
+    task: Option<&Value>, conversation: &str,
+) -> Result<ResearchIntent<'a>, &'static str> {
+    let case = args["case_id"].as_str().unwrap_or_default();
+    let units = args["units"].as_u64().filter(|units| (1..=10).contains(units));
+    let (scope, units) = scope_for(case).zip(units).filter(|_| args["scope_confirmed"] == true)
+        .ok_or("bounded_scope_or_quantity_required")?;
+    if !request_matches_quantity(&scope, latest, units) {
+        return Err("explicit_current_price_request_and_quantity_required");
+    }
+    let refs: HashSet<_> = items.filter(|item| item["source_id"] == case && item["source_kind"] == "synthetic_case")
+        .filter_map(|item| item["citation_ref"].as_str()).collect();
+    let [knowledge_ref] = refs.into_iter().collect::<Vec<_>>()[..] else {
+        return Err("retrieve_relevant_case_first");
+    };
+    if let Some(id) = args.get("task_id")
+        && !task.is_some_and(|task| task["id"] == *id && draft_matches(task, conversation, case)) {
+        return Err("current_matching_service_draft_required");
+    }
+    Ok(ResearchIntent { case, scope, units, knowledge_ref: knowledge_ref.to_owned() })
+}
+
+pub(crate) fn research_artifact(task: &Value, evidence: &Value, run_id: &str, persisted: bool) -> Option<Value> {
+    let mut artifact = task["artifact"].clone();
+    artifact.as_object_mut()?.remove("price_offer");
+    artifact["diagnostic_readiness"] = json!({
+        "case_id": evidence["case_id"], "knowledge_ref": evidence["knowledge_ref"], "scope": evidence["scope"], "units": evidence["units"],
+        "draft_fingerprint": fingerprint(&artifact["draft"]), "research_run_id": run_id, "price_rule": RULE,
+        "provider_request_id": evidence["perplexity_id"], "min_vnd": evidence["min_vnd"], "max_vnd": evidence["max_vnd"],
+        "uncertainty": evidence["uncertainty"], "exclusions": evidence["exclusions"], "market_evidence_persisted": persisted,
+        "comparable_market_evidence": evidence["kind"] == "market_estimate", "binding": false,
+    });
+    Some(artifact)
+}
+
+pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
+    if estimate["kind"] != "market_estimate" {
+        return Some("Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn có thể xác nhận phạm vi với thợ trước khi nhận báo giá.".to_owned());
+    }
+    let min = estimate["min_vnd"].as_u64()?;
+    let max = estimate["max_vnd"].as_u64()?;
+    let scope = estimate["scope"].as_str()?;
+    let units = estimate["units"].as_u64()?;
+    let excluded = estimate["exclusions"].as_str()?;
+    let uncertainty = estimate["uncertainty"].as_str()?;
+    let urls: Vec<_> = estimate["selected"].as_array()?.iter().filter_map(|row| row["url"].as_str()).collect();
+    Some(format!("**Ước tính tiền công tại TP.HCM:** {min}–{max} VND cho {units} hạng mục. {scope}. {excluded}\n\n{uncertainty} Đây là mức tham khảo. Nguồn: {}.", urls.join(" · ")))
 }
 
 #[cfg(test)]

@@ -12,4 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 base64 = "=0.22.1"
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+regex = "=1.13.1"
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+sha2 = "=0.10.9"
+unicode-normalization = "=0.1.26"

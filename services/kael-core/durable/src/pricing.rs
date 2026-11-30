@@ -1,47 +1,29 @@
-use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
-use crate::market_evidence::{RULE, draft_matches, proposal, request_matches_quantity, scope_for};
+use crate::market_evidence::{draft_matches, proposal, research_artifact, research_intent};
 use crate::runctx::{Execution, RunContext, lock, succeeded};
 use crate::util::{fingerprint, now_ms};
 
 pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Execution) -> Execution {
-    let case = args["case_id"].as_str().unwrap_or("");
-    let units = args["units"].as_u64().filter(|units| (1..=10).contains(units));
-    let Some((scope, units)) = scope_for(case).zip(units).filter(|_| args["scope_confirmed"] == true) else {
-        return succeeded(json!({"kind":"insufficient","reason":"bounded_scope_or_quantity_required","binding":false}), None);
+    let linked = args.get("task_id").and_then(|id| ctx.known_task(id));
+    let intent = {
+        let results = lock(&ctx.executed);
+        let items = results.values().filter_map(|run| run.content["items"].as_array()).flatten();
+        research_intent(args, &lock(&ctx.latest_text), items, linked.as_ref(), &ctx.conversation_id)
     };
-    if !request_matches_quantity(&scope, &lock(&ctx.latest_text), units) {
-        return succeeded(json!({"kind":"insufficient","reason":"explicit_current_price_request_and_quantity_required","binding":false}), None);
-    }
-    let knowledge_refs: HashSet<String> = lock(&ctx.executed).values()
-        .filter_map(|run| run.content["items"].as_array())
-        .flatten()
-        .filter(|item| item["source_id"] == case && item["source_kind"] == "synthetic_case")
-        .filter_map(|item| item["citation_ref"].as_str().map(str::to_owned))
-        .collect();
-    let mut knowledge_refs = knowledge_refs.into_iter();
-    let (Some(knowledge_ref), None) = (knowledge_refs.next(), knowledge_refs.next()) else {
-        return succeeded(json!({"kind":"insufficient","reason":"retrieve_relevant_case_first","binding":false}), None);
-    };
-    let linked = if let Some(id) = args.get("task_id") {
-        let Some(task) = ctx.known_task(id).filter(|task| draft_matches(task, &ctx.conversation_id, case)) else {
-            return succeeded(json!({"kind":"insufficient","reason":"current_matching_service_draft_required","binding":false}), None);
-        };
-        Some(task)
-    } else {
-        None
+    let Ok(intent) = intent else {
+        return succeeded(json!({"kind":"insufficient","reason":intent.err(),"binding":false}), None);
     };
     if ctx.research_started.swap(true, Ordering::SeqCst) {
         return succeeded(json!({"kind":"insufficient","reason":"one_research_request_per_turn","binding":false}), None);
     }
-    let response = search(scope.query);
+    let response = search(intent.scope.query);
     if response.outcome != "succeeded" {
         return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":response.content["error"],"binding":false}), None);
     }
-    let result = proposal(&scope, case, &knowledge_ref, units, &response.content, now_ms() as i64);
+    let result = proposal(&intent.scope, intent.case, &intent.knowledge_ref, intent.units, &response.content, now_ms() as i64);
     if let Some(pilot) = ctx.config.research_pilot.as_deref() {
         let saved = ctx.store.call("kael_pilot_search", json!({
             "p_pilot": pilot, "p_run_id": ctx.run_id, "p_action": "record", "p_evidence": result,
@@ -52,17 +34,9 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
         }
     }
     if let Some(task) = linked {
-        let mut artifact = task["artifact"].clone();
-        artifact.as_object_mut().expect("current draft artifact").remove("price_offer");
-        artifact["diagnostic_readiness"] = json!({
-            "case_id": case, "knowledge_ref": knowledge_ref, "scope": scope.title, "units": units,
-            "draft_fingerprint": fingerprint(&artifact["draft"]), "research_run_id": ctx.run_id,
-            "price_rule": RULE, "provider_request_id": result["perplexity_id"],
-            "min_vnd": result["min_vnd"], "max_vnd": result["max_vnd"],
-            "uncertainty": result["uncertainty"], "exclusions": result["exclusions"],
-            "market_evidence_persisted": ctx.config.research_pilot.is_some(),
-            "comparable_market_evidence": result["kind"] == "market_estimate", "binding": false,
-        });
+        let Some(artifact) = research_artifact(&task, &result, &ctx.run_id, ctx.config.research_pilot.is_some()) else {
+            return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":"diagnostic_draft_missing","binding":false}), None);
+        };
         let updated = crate::tools::save_task(ctx, Some(&task), json!({
             "p_title": task["title"], "p_kind": task["kind"], "p_status": task["status"], "p_summary": task["summary"],
             "p_artifact": artifact, "p_event": "diagnostic_research_recorded",
@@ -172,17 +146,7 @@ pub fn evaluate_counter(ctx: &RunContext, args: &Value) -> Execution {
 pub fn customer_summary(ctx: &RunContext) -> Option<String> {
     let results = lock(&ctx.executed);
     let estimate = &results.values().find(|entry| entry.content["research_attempt"] == true)?.content;
-    if estimate["kind"] != "market_estimate" {
-        return Some("Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn có thể xác nhận phạm vi với thợ trước khi nhận báo giá.".to_owned());
-    }
-    let min = estimate["min_vnd"].as_u64()?;
-    let max = estimate["max_vnd"].as_u64()?;
-    let scope = estimate["scope"].as_str()?;
-    let units = estimate["units"].as_u64()?;
-    let excluded = estimate["exclusions"].as_str()?;
-    let uncertainty = estimate["uncertainty"].as_str()?;
-    let public_urls: Vec<_> = estimate["selected"].as_array()?.iter().filter_map(|row| row["url"].as_str()).collect();
-    let mut summary = format!("**Ước tính tiền công tại TP.HCM:** {min}–{max} VND cho {units} hạng mục. {scope}. {excluded}\n\n{uncertainty} Đây là mức tham khảo. Nguồn: {}.", public_urls.join(" · "));
+    let mut summary = crate::market_evidence::render_market_estimate(estimate)?;
     if let Some(offer) = results.values().find(|entry| entry.content["kind"] == "kael_price_proposal")
         && let Some(amount) = offer.content["amount_minor"].as_u64() {
         summary.push_str(&format!("\n\n**Mức Kael đề xuất:** {amount} VND cho phạm vi trên. Đây là đề xuất chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời."));

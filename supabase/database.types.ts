@@ -1089,6 +1089,9 @@ isOneToOne: false
 "kael_durable_start_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_lease_seconds": number,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
+"kael_edge_start_leased_run":
+{ Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_mode": string,"p_pilot": string,"p_request_id": string,"p_user_text": string }; Returns: Json
+                           },
 "kael_edge_start_media_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_media_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },

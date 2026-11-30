@@ -30,13 +30,15 @@ export const kaelServerOperations = [
   'kael_start_run', 'kael_finish_run', 'kael_save_task', 'kael_record_tool',
   'kael_request_approval', 'kael_consume_approval', 'kael_complete_approval', 'kael_reject_approval', 'kael_conclude_effect',
   'kael_media_reserve', 'kael_media_uploaded', 'kael_edge_start_media_run', 'kael_media_for_run', 'kael_vision_authorize',
+  'kael_edge_start_leased_run', 'kael_native_model_attempt', 'kael_pilot_search', 'kael_issue_evidence_quote',
+  'kael_read_quote_counter', 'kael_durable_release',
 ] as const;
 
 export type KaelServerOperation = typeof kaelServerOperations[number] | 'kael_runtime_ready' | 'kael_claim_provider_probe';
 
 export type ServerRpc = (operation: KaelServerOperation, body: Record<string, unknown>, signal?: AbortSignal) => Promise<Response>;
 
-export function createServerRpc(config: KaelConfig, fetcher: Fetcher = fetch): ServerRpc {
+export function createServerRpc(config: KaelConfig, fetcher: Fetcher = fetch, lease?: string): ServerRpc {
   return (operation, body, signal) => {
     if (operation !== 'kael_runtime_ready' && operation !== 'kael_claim_provider_probe' && !(kaelServerOperations as readonly string[]).includes(operation)) throw new StoreError(String(operation), 403);
     return fetcher(`${config.supabaseUrl}/rest/v1/rpc/${operation}`, {
@@ -45,6 +47,7 @@ export function createServerRpc(config: KaelConfig, fetcher: Fetcher = fetch): S
         apikey: config.supabaseServiceKey,
         ...(!config.supabaseServiceKey.startsWith('sb_secret_') ? { authorization: `Bearer ${config.supabaseServiceKey}` } : {}),
         'content-type': 'application/json',
+        ...(lease ? { 'x-kael-lease': lease } : {}),
       },
       body: JSON.stringify(body),
       signal,
@@ -55,7 +58,7 @@ export function createServerRpc(config: KaelConfig, fetcher: Fetcher = fetch): S
 export type RunStart =
   | { status: 'started'; run_id: string; conversation_id: string }
   | { status: 'replay'; run_id: string; conversation_id: string; run_status: string; assistant_text: string | null }
-  | { status: 'rate_limited' | 'busy' | 'invalid' | 'consent_required' };
+  | { status: 'rate_limited' | 'busy' | 'invalid' | 'consent_required' | 'unavailable' };
 
 export type HistoryMessage = { seq?: number; role: 'user' | 'assistant'; content: string; status: 'complete' | 'incomplete' };
 

@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(2);
+select plan(3);
 
 insert into auth.users (id,aud,role) values ('10000000-0000-4000-8000-000000006301','authenticated','authenticated');
 
@@ -104,5 +104,35 @@ end
 $test$;
 
 select lives_ok('select pg_temp.check_native_provider_cap()', 'Native review, fallback and Search share a leased cap and retain failed attempts');
+
+create function pg_temp.check_edge_lease_replay()
+returns void language plpgsql as $test$
+declare
+  v_actor uuid := '10000000-0000-4000-8000-000000006301';
+  v_pilot uuid := gen_random_uuid();
+  v_request uuid := gen_random_uuid();
+  v_holder text := 'edge-' || gen_random_uuid()::text;
+  v_start jsonb;
+  v_replay jsonb;
+begin
+  perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+  insert into nestscout_private.kael_pilot_budgets (id,enabled,actors,expires_at,cap_micro_usd,max_calls,input_rate,cached_rate,output_rate,
+    rate_source,rates_checked_at,source_sha,stack_id,native_model_limit)
+  values (v_pilot,true,array[v_actor],clock_timestamp()+interval '10 minutes',500000,1,0.3,0.006,1.2,
+    'https://api-docs.deepseek.com/quick_start/pricing/',clock_timestamp(),repeat('a',40),'hosted-canary:enrnsldktcgccgsqewqv',2);
+  v_start := public.kael_edge_start_leased_run(v_actor,v_pilot,v_request,null,'client','Tôi cần kiểm tra vòi nước.',v_holder);
+  if v_start->>'status' is distinct from 'started' or v_start->>'runtime' is distinct from 'edge_wasm'
+    then raise exception 'Edge admission failed'; end if;
+  if not exists(select 1 from nestscout_private.kael_durable_runs d where d.run_id=(v_start->>'run_id')::uuid
+    and d.journal_state='purged' and d.holder=v_holder) then raise exception 'Edge ownership not persisted'; end if;
+  update nestscout_private.kael_durable_runs set lease_expires_at=clock_timestamp()-interval '1 second'
+    where run_id=(v_start->>'run_id')::uuid;
+  v_replay := public.kael_edge_start_leased_run(v_actor,v_pilot,v_request,null,'client','Tôi cần kiểm tra vòi nước.','edge-'||gen_random_uuid());
+  if v_replay->>'status' is distinct from 'replay' or v_replay->>'run_status' is distinct from 'interrupted'
+    or v_replay->>'run_id' is distinct from v_start->>'run_id' then raise exception 'Interrupted replay failed'; end if;
+end;
+$test$;
+
+select lives_ok('select pg_temp.check_edge_lease_replay()', 'Edge retries replay an interrupted run without re-admission');
 select * from finish();
 rollback;

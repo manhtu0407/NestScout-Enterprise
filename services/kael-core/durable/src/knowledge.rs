@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::runctx::{Execution, Fail, RunContext, failed_with, succeeded};
 
 const CONTEXT_BUDGET_CHARS: usize = 10_000;
@@ -141,6 +142,7 @@ pub fn tool_result(status: &str, items: &[Value]) -> Value {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn knowledge_search(ctx: &RunContext, query: &str) -> Execution {
     let body = json!({"p_query": query, "p_limit": MAX_ITEMS, "p_source_id": Value::Null});
     let reply = match ctx.user_reply("POST", "rpc/kael_knowledge_search", Some(&body)) {
@@ -166,6 +168,7 @@ pub fn estimate_preview_disabled() -> Value {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn price_estimate_preview() -> Execution {
     succeeded(estimate_preview_disabled(), None)
 }

@@ -3,6 +3,17 @@ mod media;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/domain_contract.rs"]
 mod domain_contract;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/market_evidence.rs"]
+mod market_evidence;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/knowledge.rs"]
+mod knowledge;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/util.rs"]
+mod util;
+#[cfg(target_arch = "wasm32")]
+mod agent;
 mod pricing;
 mod provider;
 
@@ -135,8 +146,26 @@ fn domain_policy(kind: u32) -> &'static str {
         2 => domain_contract::OUTPUT_POLICY,
         3 => domain_contract::REDIRECT,
         4 => domain_contract::OUTLET_HAZARD_REPLY,
+        5 => domain_contract::INPUT_POLICY,
+        6 => domain_contract::SERVING_POLICY,
+        7 => domain_contract::CLARIFY,
         _ => "",
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_agent_eval() -> usize {
+    BUFFERS.with_borrow_mut(|buffers| {
+        buffers.encoded_request.fill(0);
+        buffers.encoded_request.clear();
+        let Ok(input) = serde_json::from_slice(&buffers.request) else { return 0 };
+        let Some(result) = agent::evaluate(&input) else { return 0 };
+        let Ok(encoded) = serde_json::to_vec(&result) else { return 0 };
+        if encoded.len() > 128 * 1024 { return 0; }
+        buffers.encoded_request = encoded;
+        buffers.encoded_request.len()
+    })
 }
 
 #[cfg(target_arch = "wasm32")]

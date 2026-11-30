@@ -3,8 +3,33 @@ import { deepseekFlashModel } from './config.ts';
 import { createDeepSeekProvider, deepseekEndpoint, deepseekRequestBody } from './deepseek.ts';
 import { ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider } from './model.ts';
+import type { ServerRpc } from './store.ts';
 
 export const pilotServedModels = [deepseekFlashModel, 'DeepSeek-V4.1-Flash-1017'] as const;
+
+export function campaignDeepSeek(config: NonNullable<KaelConfig['deepseek']>, rpc: ServerRpc, fetcher: Fetcher,
+  identity: { actor: string; pilot: string; run: string }, purpose: 'review' | 'generation'): ModelProvider {
+  const options = { ...config, verifiedModels: pilotServedModels, thinking: purpose === 'generation' && config.thinking };
+  const model = createDeepSeekProvider(options, fetcher);
+  return { id: model.id, model: model.model, async complete(request, onText) {
+    if (request.signal.aborted) throw new ProviderError('deepseek', 'cancelled', 'The turn was cancelled.');
+    if (request.maxOutputTokens > 4096 || new TextEncoder().encode(JSON.stringify(deepseekRequestBody(options, request))).length > 60_000) {
+      throw new ProviderError('deepseek', 'budget', 'The campaign request exceeded its input or output limit.');
+    }
+    const base = { p_actor: identity.actor, p_pilot: identity.pilot, p_run_id: identity.run, p_attempt: crypto.randomUUID() };
+    const reserve = await rpc('kael_native_model_attempt', { ...base, p_action: 'reserve', p_model: model.model,
+      p_purpose: purpose, p_max_output: request.maxOutputTokens }, AbortSignal.timeout(5000));
+    if (!reserve.ok || await reserve.json() !== true) {
+      if (!reserve.ok) await reserve.body?.cancel();
+      throw new ProviderError('deepseek', 'budget', 'The campaign reservation was refused.');
+    }
+    const result = await model.complete(request, onText);
+    const settle = await rpc('kael_native_model_attempt', { ...base, p_action: 'settle', p_served_model: result.model,
+      p_input: result.usage.inputTokens, p_output: result.usage.outputTokens }, AbortSignal.timeout(5000));
+    await settle.body?.cancel();
+    return result;
+  } };
+}
 
 export function pilotRoute(text: string): { thinking: boolean; reason: string } {
   const thinking = /suy nghĩ kỹ|phân tích kỹ|so sánh.*(?:rủi ro|phương án)|think carefully|reason carefully/iu.test(text);
