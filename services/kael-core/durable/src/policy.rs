@@ -312,7 +312,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "price_proposal_prepare",
-            description: "Prepare a nonbinding Kael price proposal on the current draft after real market research. Supply a specific total only when two or more selected comparables support it for the same scope, quantity, standard complexity and exclusions. Explain why those sources support the total. Otherwise retain the market range and ask for clarification or Worker assessment.",
+            description: "Prepare a nonbinding Kael price proposal on the current draft after real market research. Supply a specific total only when two or more selected comparables support it for the same scope, quantity, standard complexity and exclusions; choose it inside one supported_totals interval from the market result and cite that interval's comparable_urls. Explain why those sources support the total. Otherwise retain the market range and ask for clarification or Worker assessment.",
             schema: schema(vec![
                 ("task_id", uuid()),
                 ("amount_minor", json!({"type":"integer","minimum":10000,"maximum":100000000})),

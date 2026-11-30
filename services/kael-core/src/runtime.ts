@@ -330,7 +330,10 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if (name === 'price_proposal_prepare') {
         const artifact = commercial.evaluate<TaskArtifact>({ operation: 'prepare_price',
           task, args, evidence: estimate, conversation: input.conversationId, run_id: input.runId });
-        if (!artifact?.price_offer) return denied('exact_price_lacks_comparable_support');
+        if (!artifact?.price_offer) {
+          const reason = commercial.evaluate<Record<string, unknown>>({ operation: 'offer_denial', evidence: estimate, args });
+          return { outcome: 'denied', content: reason ?? { error: 'exact_price_lacks_comparable_support' }, taskId: null };
+        }
         const saved = await store.saveTask({ taskId: task.id, conversationId: input.conversationId, runId: input.runId,
           expectedVersion: task.version, title: task.title, kind: task.kind, status: task.status, summary: task.summary,
           artifact, event: 'price_proposal_prepared' });

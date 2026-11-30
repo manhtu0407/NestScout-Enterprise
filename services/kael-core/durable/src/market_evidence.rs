@@ -564,6 +564,7 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
         "scope":scope.title,"units":units,"formula":RULE,"retrieved_at":iso_from_ms(now),"query":scope.query(None, false),
         "perplexity_id":search_id,"selected":selected,"rejected":rejected,
         "min_vnd":min,"max_vnd":max,"observed_bands":if sufficient { observed } else { Vec::new() },"exclusions":scope.exclusions,
+        "supported_totals":if sufficient { supported_totals(&selected, units) } else { Vec::new() },
         "uncertainty":"Giá công công khai tại thời điểm tra cứu. Điều kiện thực tế cần được kiểm tra trước khi báo giá.",
     });
     if !sufficient && !rejection_samples.is_empty() {
@@ -594,6 +595,47 @@ pub(crate) fn verified_amounts(market: &Value, offer: &Value) -> Vec<u64> {
     amounts.sort_unstable();
     amounts.dedup();
     amounts
+}
+
+fn supported_totals(selected: &[Value], units: u64) -> Vec<Value> {
+    let ranges: Vec<(u64, u64, &str)> = selected.iter().filter_map(|source| Some((
+        source["min_vnd"].as_u64()?.checked_mul(units)?, source["max_vnd"].as_u64()?.checked_mul(units)?, source["url"].as_str()?,
+    ))).collect();
+    let mut groups: Vec<Value> = Vec::new();
+    let mut seen: Vec<Vec<&str>> = Vec::new();
+    let mut points: Vec<u64> = ranges.iter().flat_map(|(low, high, _)| [*low, *high]).collect();
+    points.sort_unstable();
+    points.dedup();
+    for point in points {
+        let members: Vec<_> = ranges.iter().filter(|(low, high, _)| (*low..=*high).contains(&point)).collect();
+        let urls: Vec<&str> = members.iter().map(|(_, _, url)| *url).collect();
+        if members.len() < 2 || seen.contains(&urls) {
+            continue;
+        }
+        let low = members.iter().map(|(low, _, _)| *low).max().unwrap_or(point);
+        let high = members.iter().map(|(_, high, _)| *high).min().unwrap_or(point);
+        groups.push(json!({"min_vnd":low,"max_vnd":high,"comparable_urls":urls}));
+        seen.push(urls);
+    }
+    groups.truncate(3);
+    groups
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn offer_denial(market: &Value, args: &Value) -> Value {
+    let reason = if market["kind"] != "market_estimate" {
+        "market_estimate_required"
+    } else if args["standard_scope_confirmed"] != true {
+        "standard_scope_confirmation_required"
+    } else if !args["rationale"].as_str().is_some_and(|text| (35..=500).contains(&text.trim().chars().count())) {
+        "rationale_length_35_to_500"
+    } else if !args["comparable_urls"].as_array().is_some_and(|urls| urls.iter().all(|url| market["selected"].as_array()
+        .is_some_and(|selected| selected.iter().any(|source| source["url"] == *url)))) {
+        "comparable_urls_must_be_selected_sources"
+    } else {
+        "amount_outside_supported_totals"
+    };
+    json!({"error":"exact_price_lacks_comparable_support","reason":reason,"supported_totals":market["supported_totals"]})
 }
 
 pub(crate) fn validated_offer(market: &Value, args: &Value) -> Option<Value> {
@@ -1083,6 +1125,37 @@ Vệ sinh máy lạnh treo tường | 160.000đ/bộ");
         assert!(validated_offer(&evidence, &json!({"amount_minor":400_000,"standard_scope_confirmed":true,
             "rationale":"Mức này nằm giữa các nguồn nhưng không nguồn nào công bố mức đó cho hai máy treo tường.",
             "comparable_urls":["https://keyed.vn/gia","https://regional.vn/gia"]})).is_none());
+    }
+
+    #[test]
+    fn supported_totals_list_only_amounts_shared_by_independent_sources() {
+        let scope = scope_for("air_conditioning.deep-clean").unwrap();
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        let source = |url: &str, snippet: &str| json!({"url":url,"title":"Bảng giá vệ sinh máy lạnh TP.HCM","lastUpdated":"2026-11-20","snippet":snippet});
+        let ranged = source("https://ranged.vn/gia", "| Loại máy lạnh | Công suất | Giá vệ sinh lẻ (VNĐ/Máy) |\n| Máy lạnh Treo tường | 1.0 HP – 1.5 HP | 150.000 – 200.000 |");
+        let single = source("https://single.vn/gia", "| Dịch vụ vệ sinh máy lạnh | Công suất/Loại máy | Đơn giá (VNĐ) |\n| Vệ sinh máy lạnh treo tường | Dưới 1.5 HP | 150.000 |");
+        let higher = source("https://higher.vn/gia", "| Gói dịch vụ | Loại máy lạnh | Đơn giá (VNĐ) |\n| Vệ Sinh Máy Lạnh Treo tường | 1HP - 2.5HP | 250,000 |");
+        let evidence = proposal(scope, scope.case, "kael:example", 2,
+            &json!({"search_id":"provider-fixture","results":[ranged, single, higher]}), now, Some("1 HP"));
+        assert_eq!(evidence["kind"], "market_estimate", "{evidence}");
+        assert_eq!(evidence["supported_totals"], json!([{"min_vnd":300000,"max_vnd":300000,"comparable_urls":["https://ranged.vn/gia","https://single.vn/gia"]}]));
+        let mut args = json!({"amount_minor":350000,"standard_scope_confirmed":true,
+            "rationale":"Hai đơn vị độc lập cùng công bố mức 150.000 đồng mỗi máy treo tường 1 HP.",
+            "comparable_urls":["https://ranged.vn/gia","https://single.vn/gia"]});
+        assert!(validated_offer(&evidence, &args).is_none());
+        assert_eq!(offer_denial(&evidence, &args)["reason"], "amount_outside_supported_totals");
+        args["comparable_urls"] = json!(["https://ranged.vn/gia","https://elsewhere.vn"]);
+        assert_eq!(offer_denial(&evidence, &args)["reason"], "comparable_urls_must_be_selected_sources");
+        args["standard_scope_confirmed"] = json!(false);
+        assert_eq!(offer_denial(&evidence, &args)["reason"], "standard_scope_confirmation_required");
+        args = json!({"amount_minor":300000,"standard_scope_confirmed":true,
+            "rationale":"Hai đơn vị độc lập cùng công bố mức 150.000 đồng mỗi máy treo tường 1 HP.",
+            "comparable_urls":["https://ranged.vn/gia","https://single.vn/gia"]});
+        assert_eq!(validated_offer(&evidence, &args).unwrap()["amount_minor"], 300000);
+        let disjoint = proposal(scope, scope.case, "kael:example", 2,
+            &json!({"search_id":"provider-fixture","results":[source("https://single.vn/gia", "| Dịch vụ vệ sinh máy lạnh | Công suất/Loại máy | Đơn giá (VNĐ) |\n| Vệ sinh máy lạnh treo tường | Dưới 1.5 HP | 150.000 |"),
+                source("https://higher.vn/gia", "| Gói dịch vụ | Loại máy lạnh | Đơn giá (VNĐ) |\n| Vệ Sinh Máy Lạnh Treo tường | 1HP - 2.5HP | 250,000 |")]}), now, Some("1 HP"));
+        assert_eq!(disjoint["supported_totals"], json!([]));
     }
 
     #[test]
