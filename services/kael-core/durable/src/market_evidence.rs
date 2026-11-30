@@ -70,9 +70,9 @@ fn service_unit(expected: &str, observed: &str) -> bool {
 fn amounts(line: &str, unit: &str, currency_column: bool) -> Option<(u64, u64)> {
     static PRICE: OnceLock<Regex> = OnceLock::new();
     let pattern = PRICE.get_or_init(|| Regex::new(
-        r"(?x)(?:^|[\s|:])([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[ \t]*(vnd|dong|d|₫|k|nghin|ngan)?
-        (?:[ \t]*(?:-|–|—|den)[ \t]*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[ \t]*(vnd|dong|d|₫|k|nghin|ngan)?)?
-        [ \t]*(?:(?:/|moi[ \t]+|tren[ \t]+)[ \t]*(may|voi|cai|chiec)\b|$)"
+        r"(?x)(?:^|[\s|:])([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[\x20\t]*(vnd|dong|d|₫|k|nghin|ngan)?
+        (?:[\x20\t]*(?:-|–|—|den)[\x20\t]*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[\x20\t]*(vnd|dong|d|₫|k|nghin|ngan)?)?
+        [\x20\t]*(?:(?:/|moi[\x20\t]+|tren[\x20\t]+)[\x20\t]*(may|voi|cai|chiec)\b|$)"
     ).expect("explicit VND price format"));
     let mut matches = pattern.captures_iter(line);
     let found = matches.next()?;
