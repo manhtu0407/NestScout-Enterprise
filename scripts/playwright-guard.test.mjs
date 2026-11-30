@@ -7,7 +7,7 @@ import test from 'node:test';
 import { canary } from './canary-environment.mjs';
 import { allowedBrowserOrigins, assertAppUrl, assertServedBackend, browserLaunchArgs, canarySecrets, guardContext, isAllowedRequest, playwrightEnvironment, sessionName, verifyPreviewBackend } from './playwright-guard.mjs';
 import { assertNoGlobalOverride, parseInteraction, runInteraction } from './playwright-session.mjs';
-import { awaitPreviewReady, productionProbe, redact, runCanarySmoke } from './playwright-canary-smoke.mjs';
+import { assertProductionRejected, awaitPreviewReady, productionProbe, redact, runCanarySmoke } from './playwright-canary-smoke.mjs';
 import { root } from './tool-path.mjs';
 
 const production = 'https://axpdymbusiwxfzurfclg.supabase.co';
@@ -346,9 +346,18 @@ test('smoke reports an unverified cleanup as failure and redacts synthetic value
   assert.equal(redact('fill("synthetic") for owned@example.invalid', { a: 'synthetic', b: 'owned@example.invalid' }), 'fill("<secret>") for <secret>');
 });
 
-test('the Production rejection probe addresses the real Production host', () => {
+test('Production identity and rejection are checked without a network request', () => {
   assert.equal(productionProbe, 'https://axpdymbusiwxfzurfclg.supabase.co/auth/v1/health');
   assert.equal(isAllowedRequest(productionProbe, allowedBrowserOrigins(8095)), false);
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = () => { calls += 1; throw new Error('Unexpected network access'); };
+  try {
+    assert.doesNotThrow(() => assertProductionRejected(port));
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 async function localServer(handle) {
@@ -412,6 +421,30 @@ test('Preview readiness does not accept a response that arrives after its deadli
   } finally {
     await preview.close();
   }
+});
+
+test('Preview readiness bounds the polling interval by its total deadline', async () => {
+  const preview = await localServer((request, response) => response.writeHead(503).end('starting'));
+  const started = Date.now();
+  try {
+    await assert.rejects(awaitPreviewReady(preview.port, { timeout: 200, interval: 1000 }), /did not become ready in time/);
+    assert.ok(Date.now() - started < 800, 'Polling sleep exceeded the total deadline.');
+  } finally {
+    await preview.close();
+  }
+});
+
+test('Preview readiness spends only the remaining deadline on polling', async () => {
+  let clock = 1000;
+  const waits = [];
+  const request = async () => {
+    clock += 75;
+    return { ok: false, status: 503 };
+  };
+  const wait = async duration => { waits.push(duration); clock += duration; };
+  await assert.rejects(awaitPreviewReady(port, { timeout: 200, interval: 1000, now: () => clock, wait, request }), /did not become ready in time/);
+  assert.deepEqual(waits, [125]);
+  assert.equal(clock, 1200);
 });
 
 test('a rejected readiness stops the smoke before verification or browsing and still stops the Preview', async () => {

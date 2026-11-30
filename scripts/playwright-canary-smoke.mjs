@@ -17,6 +17,10 @@ const cache = path.join(root, '.cache', 'playwright');
 export const productionProbe = new URL('/auth/v1/health', hostedTargets.production.origin).href;
 
 export function assertProductionRejected(port) {
+  const production = new URL(hostedTargets.production.origin);
+  if (production.protocol !== 'https:' || production.hostname !== `${hostedTargets.production.ref}.supabase.co` || production.origin === canary.origin) {
+    throw new Error('Production identity is invalid; destination isolation cannot be verified.');
+  }
   const rejected = [() => previewPort('8085'), () => assertAppUrl('http://localhost:8085/', port), () => assertAppUrl(productionProbe, port)];
   for (const attempt of rejected) {
     let accepted = true;
@@ -56,16 +60,17 @@ async function startPreview(port) {
   return { ready, stop };
 }
 
-export async function awaitPreviewReady(port, { stopped = () => false, timeout = 240000, interval = 1000 } = {}) {
+export async function awaitPreviewReady(port, { stopped = () => false, timeout = 240000, interval = 1000, now = Date.now, wait = delay, request = fetch } = {}) {
   const origin = previewOrigin(port);
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
+  const deadline = now() + timeout;
+  while (now() < deadline) {
     if (stopped()) throw new Error(`Canary Preview exited before it was ready; see .cache/playwright/preview-${port}.log.`);
-    const response = await fetch(`${origin}/`, { redirect: 'manual', signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) }).catch(error => ({ ok: false, error }));
+    const response = await request(`${origin}/`, { redirect: 'manual', signal: AbortSignal.timeout(Math.max(1, deadline - now())) }).catch(error => ({ ok: false, error }));
     await response.body?.cancel();
     if (response.status >= 300 && response.status < 400) throw new Error(`Preview readiness on ${origin} received an unsafe redirect (${response.status}); another process may own the port.`);
+    if (now() >= deadline) break;
     if (response.ok) return;
-    await delay(interval);
+    await wait(Math.min(interval, Math.max(0, deadline - now())));
   }
   throw new Error('Canary Preview did not become ready in time.');
 }
@@ -115,11 +120,12 @@ export async function driveApplication({ mode, port, credentials }) {
     await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeDisabled();
     checks.push('guest-navigation-to-email-sign-in');
     await capture('email-sign-in');
-    const probe = await page.evaluate(url => fetch(url).then(() => 'reached', () => 'blocked'), productionProbe);
-    if (probe !== 'blocked' || !requests.some(entry => entry.url === productionProbe && !entry.allowed)) {
-      throw new Error('The in-page Production request was not blocked by the guard.');
+    const blockedProbe = `http://127.0.0.1:${port}/__nestscout_blocked_probe__`;
+    const probe = await page.evaluate(url => fetch(url).then(() => 'reached', () => 'blocked'), blockedProbe);
+    if (probe !== 'blocked' || !requests.some(entry => entry.url === blockedProbe && !entry.allowed)) {
+      throw new Error('The in-page unauthorized loopback request was not blocked by the guard.');
     }
-    checks.push('in-page-production-request-blocked');
+    checks.push('in-page-unauthorized-loopback-request-blocked');
     if (mode === 'authenticated') {
       await page.getByRole('textbox', { name: 'Email' }).fill(credentials.NS_EMAIL);
       await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(credentials.NS_PASSWORD);
@@ -134,7 +140,7 @@ export async function driveApplication({ mode, port, credentials }) {
       checks.push('signed-in-account-navigation');
       await capture('signed-in-account');
     }
-    const unexpected = requests.filter(entry => !entry.allowed && entry.url !== productionProbe);
+    const unexpected = requests.filter(entry => !entry.allowed && entry.url !== blockedProbe);
     if (unexpected.length) throw new Error(`Application requested unapproved origins: ${[...new Set(unexpected.map(entry => new URL(entry.url).origin))].join(', ')}.`);
     const origins = {};
     for (const entry of requests.filter(item => item.allowed)) {

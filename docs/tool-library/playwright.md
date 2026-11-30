@@ -107,7 +107,8 @@ The smoke owns its Preview on port 8095, or on a port given as the second argume
 The smoke polls its Preview for readiness without following redirects and fails on
 any redirect, because another process may own the port. Both modes then verify the
 served backend, load the application, navigate through the UI
-to email sign-in, confirm that an in-page request to Production is blocked, check
+to email sign-in, verify Production identity and rejection offline, confirm that an
+in-page request to an unauthorized loopback origin is blocked, check
 that application traffic stayed on the Preview and Canary origins, write
 screenshots and stop the Preview.
 
