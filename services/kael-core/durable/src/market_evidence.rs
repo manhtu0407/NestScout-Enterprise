@@ -90,9 +90,12 @@ pub(crate) fn scope_for(case: &str) -> Option<&'static Scope> {
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn research_case(latest: &str) -> Option<(&'static str, &'static str)> {
+    static COUNTED: OnceLock<Regex> = OnceLock::new();
     let normalized = normalize(latest);
+    let action = COUNTED.get_or_init(|| Regex::new(r"\b(?:(?:[1-9]|10|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+)?(?:(?:cai|chiec)[ \t]+)?(voi|may)\b")
+        .expect("counted service subject")).replace_all(&normalized, "$1");
     let mut eligible = SCOPES.iter().filter(|scope| {
-        scope.matches(&normalized) && explicit_quantity(scope, &normalized).into_iter()
+        scope.matches(&action) && explicit_quantity(scope, &normalized).into_iter()
             .any(|units| request_matches_quantity(scope, latest, units))
     });
     let scope = eligible.next()?;
