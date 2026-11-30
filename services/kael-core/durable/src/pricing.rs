@@ -24,7 +24,7 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
     if response.outcome != "succeeded" {
         return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":response.content["error"],"binding":false}), None);
     }
-    let mut result = proposal(intent.scope, intent.case, &intent.knowledge_ref, intent.units, &response.content, now_ms() as i64);
+    let mut result = proposal(intent.scope, intent.case, &intent.knowledge_ref, intent.units, &response.content, now_ms() as i64, intent.variant);
     result["query"] = json!(query);
     if let Some(pilot) = ctx.config.research_pilot.as_deref() {
         let saved = ctx.store.call("kael_pilot_search", json!({

@@ -79,13 +79,17 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             }
             let refined = draft_refinement || (task.is_null()
                 && faucet_refinement(input["latest"].as_str()?) == Some(intent.units));
-            let query = intent.query(refined);
+            let empty = json!([]);
+            let Some(query) = intent.next_query(refined, input.get("previous").unwrap_or(&empty),
+                input["research_strategy"].as_str().unwrap_or_default()) else {
+                return Some(json!({"kind":"insufficient","reason":"bounded_research_completed","binding":false}));
+            };
             if input["operation"] == "market_intent" {
                 return Some(json!({"kind":"research_plan","query":query,"knowledge_ref":intent.knowledge_ref,
                     "case_id":intent.case,"scope":intent.scope.title,"units":intent.units}));
             }
             let now = input["now_ms"].as_i64()?;
-            let mut evidence = proposal(intent.scope, intent.case, &intent.knowledge_ref, intent.units, &input["response"], now);
+            let mut evidence = proposal(intent.scope, intent.case, &intent.knowledge_ref, intent.units, &input["response"], now, intent.variant);
             evidence["query"] = json!(query);
             evidence["refined_research"] = json!(refined);
             Some(evidence)

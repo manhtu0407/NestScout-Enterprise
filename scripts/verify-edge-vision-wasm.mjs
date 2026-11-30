@@ -114,6 +114,19 @@ assert.deepEqual(retry?.args, { case_id: 'plumbing.tap-replace', units: 1, scope
 assert.equal(retry?.read_only, true);
 assert.equal(readOnlyRetry('Thay 1 vòi bếp thì giá công bao nhiêu?'), null);
 assert.equal(readOnlyRetry('Không cần tìm thêm nguồn giá công thay 1 vòi bếp.'), null);
+const planWithHistory = (previous, research_strategy) => domain.agent.evaluate({
+  operation: 'market_intent', latest: 'Tìm thêm nguồn khác về giá công thay 1 vòi bếp.',
+  args: retry.args, items: [{ source_id: 'plumbing.tap-replace', source_kind: 'synthetic_case', citation_ref: 'kael:plumbing.tap-replace@1' }],
+  conversation: 'test-conversation', previous, research_strategy,
+});
+const history = [{ query: tapRefinement.query, reasons: ['priced_service_row_missing'] }];
+const tablePlan = planWithHistory(history, 'invalid model output');
+assert.ok(tablePlan.query.includes('ĐVT'));
+const independentPlan = planWithHistory([...history, { query: tablePlan.query }], 'independent');
+assert.ok(independentPlan.query.includes('khác nhau'));
+const termsPlan = planWithHistory([...history, { query: tablePlan.query }, { query: independentPlan.query }], 'independent');
+assert.ok(termsPlan.query.includes('chỉ tính công'));
+assert.equal(planWithHistory([...history, ...[tablePlan, independentPlan, termsPlan].map(({ query }) => ({ query }))], 'table').kind, 'insufficient');
 assert.equal(routes.get('potentially_standardized_scope'), 4);
 for (const expected of ['assess_immediate_safety', 'scope_details_required', 'professional_assessment_required']) {
   assert.ok(routes.get(expected) > 0);

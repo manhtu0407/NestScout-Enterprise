@@ -48,6 +48,7 @@ export type RunInput = {
     review: ModelProvider;
     commercial?: Commercial;
     research?: {
+      previous(caseId: string, units: number, signal: AbortSignal): Promise<Record<string, unknown>[] | null>;
       search(query: string, signal: AbortSignal): Promise<Record<string, unknown> | null>;
       record(evidence: Record<string, unknown>): Promise<boolean>;
     };
@@ -244,8 +245,23 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if (!sovereign?.research || researchAttempted) return unavailable('research_unavailable_or_already_attempted');
       const items = [...executed.values()].flatMap(entry => Array.isArray(entry.content.items) ? entry.content.items : []);
       let task = typeof args.task_id === 'string' ? tasks.get(args.task_id) : undefined;
-      const request = { args, latest: message, items, task, conversation: input.conversationId };
-      const plan = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...request });
+      const marketInput = { args, latest: message, items, task, conversation: input.conversationId };
+      const initial = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...marketInput });
+      let previous: Record<string, unknown>[] = [];
+      let researchStrategy = '';
+      if (initial?.kind === 'research_plan' && typeof initial.case_id === 'string' && typeof initial.units === 'number') {
+        const available = await sovereign.research.previous(initial.case_id, initial.units, signal);
+        if (!available) return unavailable('prior_research_unavailable');
+        previous = available;
+        if (previous.length && outcome.steps + 2 < config.limits.maxModelCalls) {
+          researchStrategy = await judge(
+            'Select the main gap in prior local service price research. Reply with one word: table for missing priced rows, terms for unproven labor, unit or scope, independent for insufficient independent publishers. Judge only the supplied gap metadata.',
+            previous.map(({ kind, selected_count, reasons }) => ({ kind, selected_count, reasons })),
+          );
+        }
+      }
+      const request = { ...marketInput, previous, research_strategy: researchStrategy };
+      const plan = previous.length ? sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...request }) : initial;
       if (plan?.kind !== 'research_plan' || typeof plan.query !== 'string') {
         marketRefusal = plan ?? { kind: 'insufficient', binding: false };
         input.log?.({ event: 'kael_market_intent', run_id: input.runId, reason: String(plan?.reason ?? 'invalid') });

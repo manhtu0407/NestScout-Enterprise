@@ -1151,6 +1151,9 @@ isOneToOne: false
 "kael_pilot_status":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"kael_prior_market_research":
+{ Args: { "p_actor": string,"p_case": string,"p_run_id": string,"p_units": number }; Returns: Json
+                           },
 "kael_read_context":
 { Args: { "p_kind": string,"p_resource_id": string }; Returns: Json
                            },

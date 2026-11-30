@@ -904,6 +904,13 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
             return await response.json() === true;
           };
           return {
+            async previous(caseId: string, units: number, searchSignal: AbortSignal) {
+              const response = await rpc('kael_prior_market_research', { p_actor: userId, p_run_id: runId,
+                p_case: caseId, p_units: units }, AbortSignal.any([searchSignal, AbortSignal.timeout(5000)]));
+              if (!response.ok) { await response.body?.cancel(); return null; }
+              const rows: unknown = await response.json();
+              return Array.isArray(rows) ? rows as Record<string, unknown>[] : null;
+            },
             async search(query: string, searchSignal: AbortSignal) {
               if (searchSignal.aborted || !await charge('reserve')) return null;
               const result = await searchWeb(perplexity, query, searchSignal, fetcher, true);

@@ -4,13 +4,14 @@ export const perplexitySearchEndpoint = 'https://api.perplexity.ai/search';
 
 export type PerplexityConfig = { apiKey: string; maxResults: number; timeoutMs: number };
 
-export type SearchResult = { title: string; url: string; snippet: string; date: string | null; lastUpdated: string | null };
+export type SearchResult = { title: string; url: string; snippet: string; date: string | null; lastUpdated: string | null; snippetTruncated?: boolean };
 
 export type SearchOutcome =
   | { status: 'ok'; results: SearchResult[]; requestId?: string }
   | { status: 'failed'; reason: 'auth' | 'rate_limit' | 'server' | 'network' | 'invalid_response' | 'sensitive_query' };
 
 const snippetLimit = 600;
+const marketSnippetLimit = 10_000;
 const sensitiveQueryPatterns = [
   /(?:^|\D)(?:\+?84|0)(?:[\s().-]*\d){9,10}(?:$|\D)/u,
   /(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+/iu,
@@ -120,7 +121,14 @@ export async function searchWeb(config: PerplexityConfig, query: string, signal:
       const item = (row ?? {}) as Record<string, unknown>;
       const url = text(item.url, 500);
       if (!/^https?:\/\//.test(url)) return [];
-      return [{ title: text(item.title, 200), url, snippet: text(item.snippet, market ? 3000 : snippetLimit), date: optionalText(item.date), lastUpdated: optionalText(item.last_updated) }];
+      const raw = text(item.snippet, market ? marketSnippetLimit + 1 : snippetLimit);
+      const clean = market ? raw.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, '') : raw;
+      const rows = market ? new TextEncoder().encode(clean) : null;
+      const snippetTruncated = Boolean(rows && (rows.length > marketSnippetLimit || raw.length > marketSnippetLimit));
+      const prefix = rows && snippetTruncated ? new TextDecoder().decode(rows.subarray(0, marketSnippetLimit)) : clean;
+      const snippet = snippetTruncated ? prefix.slice(0, Math.max(0, prefix.lastIndexOf('\n'))) : prefix;
+      return [{ title: text(item.title, 200), url, snippet, date: optionalText(item.date),
+        lastUpdated: optionalText(item.last_updated), ...(snippetTruncated ? { snippetTruncated } : {}) }];
     }),
   };
 }
