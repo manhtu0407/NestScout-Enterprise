@@ -294,7 +294,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         const allowed = outcome.text.length <= 6000 && sovereign.allowsReply(await judge(sovereign.audit, { latest: message, scope, reply: outcome.text }));
         input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), runtime: 'edge_wasm' });
         if (!allowed) outcome.text = sovereign.clarify;
-        else if (estimate) {
+        if (estimate) {
           const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: estimate });
           if (summary) outcome.text += `\n\n${summary}`;
         }
@@ -410,6 +410,13 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         results.push(resultFor(call.id, execution));
       }
       transcript.push({ role: 'tool', results });
+    }
+    if (sovereign && estimate && !priceOffer && !signal.aborted) {
+      const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: estimate });
+      if (summary) {
+        outcome.text = summary;
+        return done();
+      }
     }
     return fail('budget_exhausted');
   } catch (error) {

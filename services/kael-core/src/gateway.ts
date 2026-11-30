@@ -890,7 +890,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           ? { ...core, research, commercial, review: campaignDeepSeek(runConfig.deepseek, rpc, fetcher, routing, 'review') } : undefined;
         result = turn.action.type === 'message'
           ? await runAgentTurn({
-            actor, config: runConfig, store, rest,
+            actor, config: sovereign ? { ...runConfig, limits: { ...runConfig.limits, maxModelCalls: 8 } } : runConfig, store, rest,
             sovereign,
             imageEvidence: edgeImage,
             scopeProtectedImage: edgeImage && scopeRequired,
