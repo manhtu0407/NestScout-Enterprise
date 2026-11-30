@@ -33,8 +33,8 @@ test('repository identity requires the private repository and authorized admin a
 });
 
 const languagePolicy = JSON.parse(readFileSync(path.join(root, 'scripts/language-policy.json'), 'utf8'));
-const kaelManifestNames = Object.entries(languagePolicy.manifests)
-  .filter(([, language]) => languagePolicy.kaelBackend.priority.includes(language))
+const nativeManifestNames = Object.entries(languagePolicy.manifests)
+  .filter(([, language]) => ['rust', 'python', 'go'].includes(language))
   .map(([name]) => name).sort();
 
 const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-hygiene-'));
@@ -125,7 +125,7 @@ test('existing naming categories and exact required/generated/legal filenames pa
   }
 });
 
-test('Kael backend Rust, Python and Go files and manifests have narrowly approved paths and names', () => {
+test('hygiene recognizes native-language names and comment grammars independently of admission', () => {
   const backendPaths = languagePolicy.kaelBackend.paths;
   const sourceFiles = [
     'src/agent_core.rs', 'src/__init__.py', 'src/__main__.py', 'src/agent_core.py', 'src/agent_core.pyi', 'src/agent_core.pyw',
@@ -135,7 +135,7 @@ test('Kael backend Rust, Python and Go files and manifests have narrowly approve
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml', 'requirements.txt', 'pyproject.toml',
     'Pipfile', 'poetry.lock', 'uv.lock', '.python-version', 'go.mod', 'go.sum',
   ];
-  assert.deepEqual([...manifests].sort(), kaelManifestNames);
+  assert.deepEqual([...manifests].sort(), nativeManifestNames);
   for (const backendPath of backendPaths) {
     for (const relative of sourceFiles) assert.doesNotThrow(() => checkPath(`${backendPath}${relative}`), `${backendPath}${relative}`);
     for (const manifest of manifests) {

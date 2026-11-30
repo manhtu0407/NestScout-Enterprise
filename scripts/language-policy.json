@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "conditionalLanguages": [],
   "languages": {
     "typescript": [".ts", ".tsx", ".mts", ".cts"],
@@ -25,6 +25,7 @@
   },
   "interpreters": {
     "node": "javascript",
+    "nodejs": "javascript",
     "deno": "javascript",
     "bun": "javascript",
     "sh": "shell",
@@ -34,6 +35,7 @@
     "pwsh": "powershell",
     "powershell": "powershell",
     "python": "python",
+    "pypy": "python",
     "ruby": "ruby",
     "perl": "perl",
     "php": "php",
@@ -66,6 +68,8 @@
   "setupActions": {
     "actions/setup-python": "python",
     "astral-sh/setup-uv": "python",
+    "denoland/setup-deno": "javascript",
+    "oven-sh/setup-bun": "javascript",
     "dtolnay/rust-toolchain": "rust",
     "actions-rust-lang/": "rust",
     "actions-rs/": "rust",
@@ -80,43 +84,66 @@
   "modules": [
     {
       "path": "apps/mobile/",
-      "domain": "NestScout mobile application and Kael UI/UX",
-      "languages": ["typescript"]
+      "domain": "NestScout mobile client and Kael UI",
+      "languages": [
+        "typescript"
+      ]
     },
     {
-      "path": "services/",
-      "domain": "NestScout application services other than the Kael runtime",
-      "languages": ["typescript"]
+      "path": "services/kael-core/durable/",
+      "domain": "Kael backend core and durable runtime",
+      "languages": [
+        "rust"
+      ]
     },
     {
-      "path": "services/kael-core/",
-      "domain": "Kael Backend, AI Core, Agent Runtime, Memory, Reasoning and Tools",
-      "languages": ["rust", "python", "go"]
+      "path": "services/kael-core/edge_vision/",
+      "domain": "Kael Edge Vision image preprocessing",
+      "languages": [
+        "rust"
+      ]
     },
     {
-      "path": "supabase/functions/kael/",
-      "domain": "Kael Backend, AI Core, Agent Runtime, Memory, Reasoning and Tools",
-      "languages": ["rust", "python", "go"]
+      "path": "supabase/functions/push-dispatch/",
+      "domain": "Existing Supabase push transport adapter",
+      "languages": [
+        "typescript"
+      ]
     },
     {
-      "path": "supabase/",
-      "domain": "Supabase integrations, database migrations and row-level security",
-      "languages": ["sql", "typescript"]
+      "path": "supabase/functions/send-sms-hook/",
+      "domain": "Existing Supabase SMS transport adapter",
+      "languages": [
+        "typescript"
+      ]
     },
     {
-      "path": "scripts/",
-      "domain": "Repository tooling",
-      "languages": ["javascript"]
+      "path": "supabase/migrations/",
+      "domain": "Database migrations and row-level security",
+      "languages": [
+        "sql"
+      ]
+    },
+    {
+      "path": "supabase/tests/database/",
+      "domain": "Native database verification",
+      "languages": [
+        "sql"
+      ]
     },
     {
       "path": ".githooks/",
       "domain": "Optional local Git hooks",
-      "languages": ["shell"]
+      "languages": [
+        "shell"
+      ]
     }
   ],
   "kaelBackend": {
-    "paths": ["services/kael-core/", "supabase/functions/kael/"],
-    "priority": ["rust", "python", "go"],
+    "paths": [
+      "services/kael-core/",
+      "supabase/functions/kael/"
+    ],
     "legacyTypeScript": [
       "services/kael-core/src/anthropic.ts",
       "services/kael-core/src/config.ts",
@@ -141,12 +168,67 @@
       "supabase/functions/kael/index.ts"
     ]
   },
-  "exceptions": [
-    {
-      "path": "apps/mobile/eslint.config.mjs",
-      "language": "javascript",
-      "justification": "ESLint flat configuration is loaded by the Node ESLint runtime and is part of the approved Application Foundation V2 mobile tooling.",
-      "approval": "Pre-existing owner-approved mobile workspace tooling, preserved unchanged"
-    }
+  "exceptions": [],
+  "legacyJavaScript": [
+    "apps/mobile/eslint.config.mjs",
+    "scripts/advisory-workflows.mjs",
+    "scripts/agent-evaluation.mjs",
+    "scripts/backup.mjs",
+    "scripts/canary-environment.mjs",
+    "scripts/check-comments.mjs",
+    "scripts/check-format.mjs",
+    "scripts/check-hygiene.mjs",
+    "scripts/check-languages.mjs",
+    "scripts/check-metadata.mjs",
+    "scripts/check-reserved-files.mjs",
+    "scripts/check-skills.mjs",
+    "scripts/check-test-artifacts.mjs",
+    "scripts/check-test-selection.mjs",
+    "scripts/check-tools.mjs",
+    "scripts/check-yaml.mjs",
+    "scripts/git-environment.mjs",
+    "scripts/git-isolation-fixture.mjs",
+    "scripts/inspect-artifact.mjs",
+    "scripts/install-tools.mjs",
+    "scripts/kael-developer-pilot.mjs",
+    "scripts/kael-edge.mjs",
+    "scripts/kael-intelligence-evaluation.mjs",
+    "scripts/kael-intelligence-grading.mjs",
+    "scripts/kael-knowledge.mjs",
+    "scripts/kael-live-evaluation.mjs",
+    "scripts/kael-live-policy.mjs",
+    "scripts/kael-live-provider.mjs",
+    "scripts/kael-live-review.mjs",
+    "scripts/kael-security-evaluation-policy.mjs",
+    "scripts/kael-security-evaluation.mjs",
+    "scripts/kael-test-harness.mjs",
+    "scripts/local-test-accounts.mjs",
+    "scripts/postgresql-clients.mjs",
+    "scripts/preview-web.mjs",
+    "scripts/qa-impact-review-benchmark.mjs",
+    "scripts/qa-impact-review-evidence.mjs",
+    "scripts/repository-files.mjs",
+    "scripts/review-attestation.mjs",
+    "scripts/review-diff.mjs",
+    "scripts/review-modules.mjs",
+    "scripts/review-syntax.mjs",
+    "scripts/run-tests.mjs",
+    "scripts/scan-staged.mjs",
+    "scripts/supabase-local.mjs",
+    "scripts/supabase-mcp.mjs",
+    "scripts/test-integrity-reporter.mjs",
+    "scripts/tool-doctor.mjs",
+    "scripts/tool-help.mjs",
+    "scripts/tool-library.mjs",
+    "scripts/tool-path.mjs",
+    "scripts/tool-smoke.mjs",
+    "scripts/tool-workflows.mjs",
+    "scripts/verify-edge-vision-wasm.mjs",
+    "scripts/verify-negative.mjs",
+    "scripts/verify-repository.mjs"
+  ],
+  "databaseFiles": [
+    "supabase/database.types.ts",
+    "supabase/seed.sql"
   ]
 }
