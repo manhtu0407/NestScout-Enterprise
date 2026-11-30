@@ -97,7 +97,8 @@ function unconfirmedClosure(session, reason, cause) {
   return new Error(`${reason} Browser closure was not confirmed for ${session}; its session record is kept. Run close again for this session.`, { cause });
 }
 
-function retire(directory, session) {
+function retire(directory, session, remove = rmSync) {
+  remove(path.join(directory, 'cli.config.json'), { force: true });
   const output = path.join(directory, 'output');
   if (existsSync(output)) {
     const evidence = path.join(evidenceDirectory, session);
@@ -106,10 +107,10 @@ function retire(directory, session) {
       renameSync(path.join(output, file), path.join(evidence, file));
     }
   }
-  rmSync(directory, { recursive: true, force: true });
+  remove(directory, { recursive: true, force: true });
 }
 
-export async function runInteraction(args, { run = nativeRunner, verify = verifyPreviewBackend, secrets = canarySecrets, directory = sessionDirectory, home = homedir(), now = Date.now } = {}) {
+export async function runInteraction(args, { run = nativeRunner, verify = verifyPreviewBackend, secrets = canarySecrets, directory = sessionDirectory, home = homedir(), now = Date.now, remove = rmSync } = {}) {
   const { session, role, command, positional, options } = parseInteraction(args);
   const folder = path.join(directory, session);
   const stateFile = path.join(folder, 'session.json');
@@ -148,7 +149,7 @@ export async function runInteraction(args, { run = nativeRunner, verify = verify
           throw unconfirmedClosure(session, `Open failed: ${error.message} Cleanup failed: ${closeError.message}`, error);
         }
       }
-      retire(folder, session);
+      retire(folder, session, remove);
       throw error;
     }
     return { session, command, port };
@@ -162,7 +163,7 @@ export async function runInteraction(args, { run = nativeRunner, verify = verify
     } catch (error) {
       throw unconfirmedClosure(session, `Close failed: ${error.message}`, error);
     }
-    retire(folder, session);
+    retire(folder, session, remove);
     return { session, command, port };
   }
   const forwarded = options.map(option => {

@@ -209,6 +209,19 @@ test('a failed open whose cleanup fails stays recoverable and drops the secret c
   }
 }));
 
+test('a retirement failure after confirmed closure removes the secret config and retains recovery state', async () => temporary(async directory => {
+  const harness = scripted(directory, { open: [failed] });
+  const folder = path.join(harness.sessions, 'ns-codex-retirefail-customer');
+  const remove = (target, options) => {
+    if (target === folder) throw new Error('injected retirement failure');
+    rmSync(target, options);
+  };
+  await assert.rejects(runInteraction(['codex', 'retirefail', 'customer', 'open', String(port), '--run=00000000-0000-4000-8000-000000000000'], { ...harness.options, remove }), /injected retirement failure/);
+  assert.ok(existsSync(path.join(folder, 'session.json')));
+  assert.ok(!existsSync(path.join(folder, 'cli.config.json')));
+  await runInteraction(['codex', 'retirefail', 'customer', 'close'], harness.options);
+}));
+
 test('an interrupted open is not retired on a not-open reply until its browser can no longer be starting', async () => temporary(async directory => {
   const notOpen = args => confirmed(args, 'not-open');
   let clock = 1_000_000;
