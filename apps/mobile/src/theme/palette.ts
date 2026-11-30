@@ -232,6 +232,14 @@ export const horizonLight = {
     waitingFill: 'rgba(118,118,128,0.12)', waitingText: '#11161C',
     composerFill: '#FFFFFF', fieldFill: '#F5F6F8', fieldText: '#0B0F14', fieldBorder: 'transparent', fieldFocusBorder: '#0B0F14', placeholder: '#9A9AA1', factIcon: '#6B7683',
   },
+  floatingField: {
+    fill: '#FFFFFF', labelFill: '#FFFFFF', border: 'rgba(60,60,67,0.20)', borderActive: '#0E9E8E', borderError: '#D4322C',
+    value: '#0B0F14', placeholder: '#8A8A90', label: '#5B6672', labelActive: '#0A6F64', error: '#B3261E',
+  },
+  editSheet: {
+    scrim: 'rgba(11,15,20,0.36)', surface: '#FFFFFF', handle: 'rgba(60,60,67,0.22)', title: '#0B0F14', closeFill: 'rgba(118,118,128,0.12)',
+    closeIcon: '#11161C', confirmText: '#3C4650', badgeFill: '#0B0F14', badgeIcon: '#FFFFFF', badgeRing: '#FFFFFF',
+  },
   supportScreens: {
     cardFill: '#F5F6F8', tileFill: '#FFFFFF', separator: 'rgba(60,60,67,0.10)',
     sectionTitle: '#6B7683', chevron: '#9AA0AB', unreadDot: '#0E9E8E', unreadTile: 'rgba(14,158,142,0.14)', unreadIcon: '#0A6F64',
@@ -569,6 +577,14 @@ export const horizonDark: Variant<typeof horizonLight> = {
     noticeFill: mintSoft, noticeText: mintText,
     waitingFill: fill, waitingText: label,
     composerFill: elevated, fieldFill: elevatedSecond, fieldText: label, fieldBorder: 'transparent', fieldFocusBorder: label, placeholder, factIcon: tertiaryLabel,
+  },
+  floatingField: {
+    fill: elevated, labelFill: elevated, border: opaqueSeparator, borderActive: mint, borderError: redText,
+    value: label, placeholder, label: secondaryLabel, labelActive: mintText, error: redText,
+  },
+  editSheet: {
+    scrim, surface: elevated, handle: tertiaryLabel, title: label, closeFill: fill,
+    closeIcon: label, confirmText: secondaryLabel, badgeFill: label, badgeIcon: ink, badgeRing: elevated,
   },
   supportScreens: {
     cardFill: elevated, tileFill: elevatedSecond, separator: hairline,

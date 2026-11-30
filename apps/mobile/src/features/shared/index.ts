@@ -35,6 +35,7 @@ export { FIXTURE_BASIS, hasVerifiedProductionPricing, isFixtureBasis } from './f
 export { useDraftRecovery } from './use-draft-recovery';
 export { WorkflowError, workflowErrorFrom, failureMessage, isDefinitiveFailure, type WorkflowFailure } from './workflow-error';
 export { TextField } from './ui/text-field';
+export { FloatingField } from './ui/floating-field';
 export { Surface, Divider } from './ui/surface';
 export { StatusIndicator, StateView } from './ui/status-view';
 export { IconButton } from './ui/icon-button';

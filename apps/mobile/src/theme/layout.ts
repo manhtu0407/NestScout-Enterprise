@@ -538,6 +538,23 @@ export const horizonLayout = {
       labelFontSize: 17, labelFontWeight: '400',
       contentFadeInput: [0, 0.35, 0.9, 2], contentFadeOutput: [0, 0, 1, 1],
     },
+    floatingField: {
+      height: 56, multilineHeight: 112, radius: 14, border: 1.5, paddingHorizontal: 14, gap: 10, topRoom: 8,
+      inputHeight: 52, multilineInputHeight: 108, multilinePaddingTop: 16, fontSize: 16, lockedOpacity: 0.55,
+      labelTop: 15, labelLine: 22, labelLeft: 10, labelPadding: 4, labelRestShift: 0, labelLiftShift: -27,
+      labelRestScale: 1, labelLiftScale: 0.78, duration: 160, hintSize: 12, hintLine: 17, hintGap: 4,
+    },
+    editSheet: {
+      radius: 28, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 20, maxHeight: '92%', maxWidth: 520, fullWidth: '100%',
+      handleWidth: 36, handleHeight: 5, handleRadius: 3, headerGap: 12, headerHeight: 52, titleSize: 19, titleWeight: '700',
+      closeSize: 36, closeRadius: 18, closeIconSize: 18, bodyGap: 8, bodyPaddingBottom: 16, footerPaddingTop: 12, footerGap: 10,
+      enterDuration: 300, exitDuration: 200, enterOffset: 48, confirmSize: 14, confirmLine: 20, confirmGap: 10, confirmButtonHeight: 48,
+    },
+    profileCard: {
+      radius: 22, padding: 20, gap: 14, avatarSize: 88, avatarInitialSize: 34, nameSize: 20, nameWeight: '700',
+      rowGap: 2, rowLabelSize: 12, rowValueSize: 15, rowValueLine: 21, rowSpacing: 12,
+      badgeSize: 30, badgeRadius: 15, badgeBorder: 2, badgeIconSize: 15, actionGap: 8,
+    },
     fluidTabs: {
       spring: { stiffness: 320, damping: 32, mass: 1 }, pressedScale: 0.96, dragSlop: 6, deceleration: 0.99, rubberBand: 0.55,
     },

@@ -1,29 +1,65 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { PressScale } from '@/features/shared';
+import { FloatingField, Icon, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import type { UserProfile } from './content';
+import { EditSheet } from './edit-sheet';
 import { ProfileAvatar } from './profile-avatar';
 import { SupportShell, supportStyles } from './support-shell';
 
 const metrics = horizonLayout.supportScreens;
+const card = horizonLayout.profileCard;
 const colors = horizonColors.supportScreens;
-const webInputStyle = { outlineStyle: 'solid', outlineWidth: 0 } as const;
+const sheetColors = horizonColors.editSheet;
 
 type Props = { profile: UserProfile; onBack: () => void; onSave: (next: UserProfile) => void | Promise<void>; avatarEnabled?: boolean };
 
+export function ProfileEditScreen({ profile, onBack, onSave, avatarEnabled = true }: Props) {
+  const [editing, setEditing] = useState(false);
+  const rows = [
+    ...(profile.phone ? [{ label: 'Số điện thoại', value: profile.phone }] : []),
+    { label: 'Email', value: profile.email },
+    { label: 'Địa chỉ', value: profile.address },
+  ];
+  return (
+    <SupportShell title="Thông tin cá nhân" onBack={onBack}>
+      <View style={styles.card}>
+        <View style={styles.identity}>
+          <ProfileAvatar name={profile.name} uri={profile.avatarUri} headers={profile.avatarHeaders} size={card.avatarSize} initialSize={card.avatarInitialSize} />
+          <Text style={styles.name}>{profile.name || 'Chưa thêm họ tên'}</Text>
+        </View>
+        <View style={styles.rows}>
+          {rows.map(row => (
+            <View key={row.label} accessible accessibilityLabel={`${row.label}: ${row.value || 'Chưa thêm'}`} style={styles.row}>
+              <Text style={styles.rowLabel}>{row.label}</Text>
+              <Text style={styles.rowValue}>{row.value || 'Chưa thêm'}</Text>
+            </View>
+          ))}
+        </View>
+        <PressScale accessibilityRole="button" accessibilityLabel="Chỉnh sửa hồ sơ" onPress={() => setEditing(true)} style={supportStyles.primary}>
+          <Text style={supportStyles.primaryLabel}>Chỉnh sửa hồ sơ</Text>
+        </PressScale>
+      </View>
+      {editing ? <ProfileEditSheet profile={profile} onSave={onSave} onClose={() => setEditing(false)} avatarEnabled={avatarEnabled} /> : null}
+    </SupportShell>
+  );
+}
+
+type SheetProps = { profile: UserProfile; onSave: Props['onSave']; onClose: () => void; avatarEnabled: boolean };
+
 type EditableField = 'name' | 'email' | 'address';
 
-export function ProfileEditScreen({ profile, onBack, onSave, avatarEnabled = true }: Props) {
+function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProps) {
+  const [initial] = useState(profile);
   const [draft, setDraft] = useState(profile);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
-  const changed = draft.name !== profile.name || draft.email !== profile.email || draft.address !== profile.address || draft.avatarUri !== profile.avatarUri;
+  const changed = draft.name !== initial.name || draft.email !== initial.email || draft.address !== initial.address || draft.avatarUri !== initial.avatarUri;
   const pickAvatar = async () => {
     setPickError(null);
     try {
@@ -45,98 +81,71 @@ export function ProfileEditScreen({ profile, onBack, onSave, avatarEnabled = tru
     setSaveError(null);
     try {
       await onSave(next);
-      onBack();
+      onClose();
     } catch {
       setSaving(false);
       setSaveError('Chưa lưu được. Hãy kiểm tra họ tên, email và địa chỉ rồi thử lại.');
     }
   };
+  const avatar = <ProfileAvatar name={draft.name} uri={draft.avatarUri} headers={draft.avatarHeaders} size={metrics.editAvatarSize} initialSize={metrics.editAvatarInitialSize} />;
   return (
-    <SupportShell title="Thông tin cá nhân" onBack={onBack}>
-      <View style={styles.avatarBlock}>
-        <ProfileAvatar name={draft.name} uri={draft.avatarUri} headers={draft.avatarHeaders} size={metrics.editAvatarSize} initialSize={metrics.editAvatarInitialSize} />
-        {avatarEnabled ? <View style={styles.avatarActions}>
-          <PressScale accessibilityRole="button" accessibilityLabel={draft.avatarUri ? 'Đổi ảnh đại diện' : 'Thêm ảnh đại diện'} onPress={pickAvatar} style={styles.avatarAction}>
-            <Text style={styles.avatarActionLabel}>{draft.avatarUri ? 'Đổi ảnh' : 'Thêm ảnh'}</Text>
+    <EditSheet
+      title="Chỉnh sửa hồ sơ"
+      dirty={changed}
+      busy={saving}
+      onClose={onClose}
+      footer={
+        <>
+          {saveError ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{saveError}</Text> : null}
+          <PressScale
+            accessibilityRole="button"
+            accessibilityLabel="Lưu thay đổi"
+            accessibilityState={{ disabled: !canSave }}
+            disabled={!canSave}
+            onPress={save}
+            style={[supportStyles.primary, !canSave && styles.saveDisabled]}
+          >
+            <Text style={supportStyles.primaryLabel}>Lưu thay đổi</Text>
           </PressScale>
-          {draft.avatarUri ? (
-            <PressScale accessibilityRole="button" accessibilityLabel="Xoá ảnh đại diện" onPress={removeAvatar} style={styles.avatarAction}>
-              <Text style={[styles.avatarActionLabel, styles.avatarActionDanger]}>Xoá ảnh</Text>
-            </PressScale>
-          ) : null}
-        </View> : null}
+        </>
+      }
+    >
+      <View style={styles.avatarBlock}>
+        {avatarEnabled ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={draft.avatarUri ? 'Đổi ảnh đại diện' : 'Thêm ảnh đại diện'} onPress={pickAvatar}>
+            {avatar}
+            <View style={styles.badge}>
+              <Icon name="compose" size={card.badgeIconSize} color={sheetColors.badgeIcon} />
+            </View>
+          </Pressable>
+        ) : avatar}
+        {avatarEnabled && draft.avatarUri ? (
+          <PressScale accessibilityRole="button" accessibilityLabel="Xoá ảnh đại diện" onPress={removeAvatar} style={styles.avatarAction}>
+            <Text style={styles.avatarActionDanger}>Xoá ảnh</Text>
+          </PressScale>
+        ) : null}
         {pickError ? <Text style={styles.hint}>{pickError}</Text> : null}
       </View>
-      <Field label="Họ và tên" value={draft.name} onChangeText={update('name')} placeholder="Nhập họ và tên" autoComplete="name" />
-      {profile.phone ? <View style={styles.field}>
-        <Text style={styles.label}>Số điện thoại</Text>
-        <View style={[styles.box, styles.boxLocked]}>
-          <Text style={styles.lockedValue}>{profile.phone}</Text>
-        </View>
-        <Text style={styles.hint}>Số điện thoại đã xác thực bằng mã OTP nên không đổi tại đây.</Text>
-      </View> : null}
-      <Field label="Email" value={draft.email} onChangeText={update('email')} placeholder="Không bắt buộc" autoComplete="email" keyboardType="email-address" />
-      <Field label="Địa chỉ" value={draft.address} onChangeText={update('address')} placeholder="Số nhà, đường, phường, quận" autoComplete="street-address" />
-      {saveError ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{saveError}</Text> : null}
-      <PressScale
-        accessibilityRole="button"
-        accessibilityLabel="Lưu thay đổi"
-        accessibilityState={{ disabled: !canSave }}
-        disabled={!canSave}
-        onPress={save}
-        style={[supportStyles.primary, !canSave && styles.saveDisabled]}
-        wrapperStyle={styles.save}
-      >
-        <Text style={supportStyles.primaryLabel}>Lưu thay đổi</Text>
-      </PressScale>
-    </SupportShell>
-  );
-}
-
-type FieldProps = {
-  label: string;
-  value: string;
-  onChangeText: (value: string) => void;
-  placeholder: string;
-  autoComplete: 'name' | 'email' | 'street-address';
-  keyboardType?: 'email-address';
-};
-
-function Field({ label, value, onChangeText, placeholder, autoComplete, keyboardType }: FieldProps) {
-  return (
-    <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
-      <View style={styles.box}>
-        <TextInput
-          accessibilityLabel={label}
-          style={[styles.input, webInputStyle]}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={colors.searchPlaceholder}
-          autoComplete={autoComplete}
-          keyboardType={keyboardType}
-          autoCapitalize={keyboardType === 'email-address' ? 'none' : 'words'}
-          spellCheck={false}
-        />
-      </View>
-    </View>
+      <FloatingField label="Họ và tên" value={draft.name} onChangeText={update('name')} placeholder="Nhập họ và tên" autoComplete="name" autoCapitalize="words" spellCheck={false} />
+      {profile.phone ? <FloatingField label="Số điện thoại" value={profile.phone} editable={false} hint="Số điện thoại đã xác thực bằng mã OTP nên không đổi tại đây." /> : null}
+      <FloatingField label="Email" value={draft.email} onChangeText={update('email')} placeholder="Không bắt buộc" autoComplete="email" keyboardType="email-address" autoCapitalize="none" spellCheck={false} />
+      <FloatingField label="Địa chỉ" value={draft.address} onChangeText={update('address')} placeholder="Số nhà, đường, phường, quận" autoComplete="street-address" autoCapitalize="words" spellCheck={false} />
+    </EditSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  avatarBlock: { alignItems: 'center', marginBottom: metrics.avatarBlockGap },
-  avatarActions: { flexDirection: 'row', alignItems: 'center', gap: metrics.avatarActionGap, marginTop: metrics.avatarActionGap },
+  card: { padding: card.padding, gap: card.gap, borderRadius: card.radius, backgroundColor: colors.cardFill },
+  identity: { alignItems: 'center', gap: card.actionGap },
+  name: { color: horizonColors.text, fontSize: card.nameSize, fontWeight: card.nameWeight, textAlign: 'center' },
+  rows: { gap: card.rowSpacing },
+  row: { gap: card.rowGap },
+  rowLabel: { color: colors.sectionTitle, fontSize: card.rowLabelSize },
+  rowValue: { color: horizonColors.text, fontSize: card.rowValueSize, lineHeight: card.rowValueLine },
+  avatarBlock: { alignItems: 'center' },
+  badge: { position: 'absolute', right: 0, bottom: 0, width: card.badgeSize, height: card.badgeSize, borderRadius: card.badgeRadius, borderWidth: card.badgeBorder, borderColor: sheetColors.badgeRing, backgroundColor: sheetColors.badgeFill, alignItems: 'center', justifyContent: 'center' },
   avatarAction: { minHeight: metrics.avatarActionHeight, paddingHorizontal: metrics.avatarActionPadding, alignItems: 'center', justifyContent: 'center' },
-  avatarActionLabel: { color: colors.actionLabel, fontSize: metrics.avatarActionSize, fontWeight: metrics.notificationActionWeight },
-  avatarActionDanger: { color: colors.danger },
-  field: { marginBottom: metrics.fieldGap },
-  label: { color: colors.sectionTitle, fontSize: metrics.fieldLabelSize, fontWeight: metrics.fieldLabelWeight, marginBottom: metrics.fieldLabelGap, marginLeft: metrics.sectionTitleInset },
-  box: { height: metrics.fieldHeight, borderRadius: metrics.fieldRadius, paddingHorizontal: metrics.fieldPaddingHorizontal, backgroundColor: colors.searchFill, justifyContent: 'center' },
-  boxLocked: { opacity: metrics.lockedOpacity },
-  input: { color: horizonColors.text, fontSize: metrics.fieldFontSize, height: metrics.fieldHeight },
-  lockedValue: { color: horizonColors.text, fontSize: metrics.fieldFontSize },
-  hint: { color: horizonColors.muted, fontSize: metrics.fieldHintSize, lineHeight: metrics.rowDetailLineHeight, marginTop: metrics.fieldHintGap, marginLeft: metrics.sectionTitleInset },
-  save: { marginTop: metrics.saveMarginTop },
+  avatarActionDanger: { color: colors.danger, fontSize: metrics.avatarActionSize, fontWeight: metrics.notificationActionWeight },
+  hint: { color: horizonColors.muted, fontSize: metrics.fieldHintSize, lineHeight: metrics.rowDetailLineHeight, textAlign: 'center' },
   saveDisabled: { opacity: metrics.saveDisabledOpacity },
 });
