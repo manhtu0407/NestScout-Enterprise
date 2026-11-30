@@ -1,105 +1,107 @@
-import { useEffect, useRef } from 'react';
-import { Dimensions, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Icon, PressScale } from '@/features/shared';
+import * as Haptics from 'expo-haptics';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Animated, Platform, StyleSheet, Text } from 'react-native';
+import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { IconName } from '@/features/shared';
 import type { KaelAutonomy, KaelAutonomyMode } from './kael-autonomy';
-import { usePopoverAnchor } from './popover-anchor';
 
 const metrics = horizonLayout.autonomyPicker;
 const colors = horizonColors.autonomyPicker;
 
-type Option = { id: KaelAutonomy; title: string; detail: string; icon: IconName };
+const choices: Readonly<Record<KaelAutonomy, { title: string; icon: IconName; next: KaelAutonomy }>> = {
+  ask: { title: 'Hỏi từng bước', icon: 'help', next: 'auto' },
+  auto: { title: 'Tự động', icon: 'bolt', next: 'ask' },
+};
 
-const customerOptions: readonly Option[] = [
-  { id: 'ask', title: 'Hỏi từng bước', detail: 'Kael sẽ hỏi lần lượt từng thông tin và chờ bạn trả lời.', icon: 'help' },
-  { id: 'auto', title: 'Tự động', detail: 'Kael sẽ tiếp tục tìm và chuẩn bị yêu cầu, rồi hỏi bạn trước khi chốt thông tin, thợ hoặc giá.', icon: 'bolt' },
-];
+const tints = { ask: colors.triggerText, auto: colors.accentText } as const;
 
-const workerOptions: readonly Option[] = [
-  { id: 'ask', title: 'Hỏi từng bước', detail: 'Kael sẽ hỏi bạn từng bước. Bạn tự quyết định có nhận từng việc hay không.', icon: 'help' },
-  { id: 'auto', title: 'Tự động', detail: 'Kael có thể tự xử lý lời mời phù hợp với hồ sơ của bạn khi hệ thống cho phép, và báo qua thông báo. Việc nhận có được áp dụng hay không còn tùy trạng thái hiện tại.', icon: 'bolt' },
-];
+const descriptions: Readonly<Record<KaelAutonomyMode, Readonly<Record<KaelAutonomy, string>>>> = {
+  client: {
+    ask: 'Kael hỏi từng thông tin và chờ bạn trả lời.',
+    auto: 'Kael tự chuẩn bị yêu cầu, vẫn hỏi bạn trước khi chốt thông tin, thợ hoặc giá.',
+  },
+  worker: {
+    ask: 'Kael hỏi từng bước. Bạn tự quyết định nhận từng việc.',
+    auto: 'Kael có thể tự xử lý lời mời hợp hồ sơ khi hệ thống cho phép, và báo cho bạn.',
+  },
+};
 
-type Props = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; disabled?: boolean; failed?: boolean; onOpenChange?: (open: boolean) => void };
+export const autonomySaveFailure = 'Chưa lưu được lựa chọn. Bạn thử lại nhé.';
 
-type Anchor = { left: number; bottom: number };
+export function useAutonomyNote(mode: KaelAutonomyMode, value: KaelAutonomy, failed: boolean) {
+  const [taps, setTaps] = useState(0);
+  const [dismissed, setDismissed] = useState('');
+  const key = `${taps}:${failed}`;
+  const visible = taps > 0 && dismissed !== key;
+  useEffect(() => {
+    if (!visible) return undefined;
+    const timer = setTimeout(() => setDismissed(key), metrics.noteDuration);
+    return () => clearTimeout(timer);
+  }, [visible, key]);
+  const text = !visible ? null : failed ? autonomySaveFailure : descriptions[mode][value];
+  return { text, failed: visible && failed, announce: () => setTaps(count => count + 1) };
+}
 
-export function AutonomyPicker({ mode, value, onChange, disabled = false, failed = false, onOpenChange }: Props) {
-  const { trigger, anchor, open, close } = usePopoverAnchor<Anchor>(frame => {
-    if (frame === null) return { left: metrics.edgeGap, bottom: metrics.fallbackBottom };
-    const window = Dimensions.get('window');
-    const widest = window.width - metrics.menuWidth - metrics.edgeGap;
-    return { left: Math.max(metrics.edgeGap, Math.min(frame.x, widest)), bottom: window.height - frame.y + metrics.anchorGap };
-  });
-  const opened = anchor !== null;
-  const reportOpen = useRef(onOpenChange);
-  useEffect(() => { reportOpen.current = onOpenChange; });
-  useEffect(() => { reportOpen.current?.(opened); }, [opened]);
-  const options = mode === 'worker' ? workerOptions : customerOptions;
-  const label = options.find(option => option.id === value)?.title ?? 'Hỏi từng bước';
-  return <>
-    <View ref={trigger} collapsable={false}>
-      <PressScale
-        accessibilityRole="button"
-        accessibilityLabel={`Chế độ Kael: ${label}`}
-        accessibilityHint="Chọn cách Kael hỗ trợ bạn"
-        accessibilityState={{ expanded: anchor !== null, disabled }}
-        disabled={disabled}
-        onPress={open}
-        hitSlop={metrics.triggerHitSlop}
-        style={[styles.trigger, styles[value]]}
-      >
-        <Text style={[styles.triggerLabel, styles[`${value}Label`]]}>{label}</Text>
-      </PressScale>
-    </View>
-    {anchor && <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Đóng chọn chế độ" onPress={close} style={styles.scrim}/>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Chế độ Kael" pointerEvents="box-none" style={[styles.menu, anchor]}>
-        {options.map(option => {
-          const selected = option.id === value;
-          return <Pressable
-            key={option.id}
-            accessibilityRole="radio"
-            accessibilityLabel={`${option.title}. ${option.detail}`}
-            accessibilityState={{ checked: selected }}
-            onPress={() => { close(); if (!selected) onChange(option.id); }}
-            style={({ hovered }: { hovered?: boolean }) => [styles.row, (hovered || selected) && styles.rowActive]}
-          >
-            <View style={styles.iconSlot}>
-              <Icon name={option.icon} size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.icon}/>
-            </View>
-            <View style={styles.copy}>
-              <Text style={styles.title}>{option.title}</Text>
-              <Text style={styles.detail}>{option.detail}</Text>
-            </View>
-            <View style={styles.checkSlot}>
-              {selected && <Icon name="check" size={metrics.checkSize} strokeWidth={metrics.checkStroke} color={colors.check}/>}
-            </View>
-          </Pressable>;
-        })}
-        {failed && <Text accessibilityLiveRegion="polite" style={styles.failure}>Chưa lưu được lựa chọn. Bạn thử lại nhé.</Text>}
-      </View>
-    </Modal>}
-  </>;
+function useContentSwap(value: KaelAutonomy) {
+  const { reduceMotion } = useGlassAccessibility();
+  const [progress] = useState(() => new Animated.Value(1));
+  const shown = useRef(value);
+  useLayoutEffect(() => {
+    const changed = shown.current !== value;
+    shown.current = value;
+    if (reduceMotion || !changed) {
+      progress.setValue(1);
+      return undefined;
+    }
+    progress.setValue(0);
+    const motion = Animated.spring(progress, { toValue: 1, ...metrics.swapSpring, useNativeDriver: true });
+    motion.start();
+    return () => motion.stop();
+  }, [value, reduceMotion, progress]);
+  return {
+    opacity: progress,
+    transform: [
+      { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.swapShift, 0] }) },
+      { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.swapScale, 1] }) },
+    ],
+  };
+}
+
+type Props = { value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; disabled?: boolean };
+
+export function AutonomyPicker({ value, onChange, disabled = false }: Props) {
+  const swap = useContentSwap(value);
+  const choice = choices[value];
+  const tint = tints[value];
+  const toggle = () => {
+    if (Platform.OS !== 'web') void Haptics.selectionAsync();
+    onChange(choice.next);
+  };
+  return (
+    <PressScale
+      accessibilityRole="button"
+      accessibilityLabel={`Chế độ Kael: ${choice.title}`}
+      accessibilityHint={`Chạm để chuyển sang ${choices[choice.next].title}`}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={toggle}
+      hitSlop={metrics.triggerHitSlop}
+      style={[styles.trigger, styles[value]]}
+    >
+      <Animated.View style={[styles.content, swap]}>
+        <Icon name={choice.icon} size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={tint}/>
+        <Text numberOfLines={1} style={[styles.label, { color: tint }]}>{choice.title}</Text>
+      </Animated.View>
+    </PressScale>
+  );
 }
 
 const styles = StyleSheet.create({
-  trigger: { height: metrics.triggerHeight, paddingHorizontal: metrics.triggerPaddingHorizontal, borderRadius: metrics.triggerRadius, alignItems: 'center', justifyContent: 'center' },
-  triggerLabel: { fontSize: metrics.triggerFontSize, fontWeight: metrics.triggerFontWeight, letterSpacing: metrics.triggerTracking },
+  trigger: { height: metrics.triggerHeight, minWidth: metrics.triggerMinWidth, paddingHorizontal: metrics.triggerPaddingHorizontal, borderRadius: metrics.triggerRadius, alignItems: 'center', justifyContent: 'center' },
+  content: { flexDirection: 'row', alignItems: 'center', gap: metrics.contentGap },
+  label: { fontSize: metrics.triggerFontSize, fontWeight: metrics.triggerFontWeight, letterSpacing: metrics.triggerTracking },
   ask: { backgroundColor: colors.askSurface },
   auto: { backgroundColor: colors.autoSurface },
-  askLabel: { color: colors.triggerText },
-  autoLabel: { color: colors.accentText },
-  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
-  menu: { position: 'absolute', width: metrics.menuWidth, padding: metrics.menuPadding, gap: metrics.menuGap, borderRadius: metrics.menuRadius, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.menuBorder, backgroundColor: colors.menuSurface, boxShadow: colors.menuShadow },
-  row: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap, padding: metrics.rowPadding, borderRadius: metrics.rowRadius },
-  rowActive: { backgroundColor: colors.rowActive },
-  iconSlot: { width: metrics.iconSlot, height: metrics.iconSlot, borderRadius: metrics.iconSlotRadius, backgroundColor: colors.iconSurface, alignItems: 'center', justifyContent: 'center' },
-  copy: { flex: 1, minWidth: 0, gap: metrics.copyGap },
-  title: { color: colors.title, fontSize: metrics.titleFontSize, fontWeight: metrics.titleFontWeight },
-  detail: { color: colors.detail, fontSize: metrics.detailFontSize, lineHeight: metrics.detailLineHeight },
-  checkSlot: { width: metrics.checkSlot, alignItems: 'center', justifyContent: 'center' },
-  failure: { color: colors.failure, fontSize: metrics.detailFontSize, lineHeight: metrics.detailLineHeight, paddingHorizontal: metrics.rowPadding, paddingBottom: metrics.copyGap },
 });

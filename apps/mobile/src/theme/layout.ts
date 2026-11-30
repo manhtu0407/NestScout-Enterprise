@@ -499,10 +499,9 @@ export const horizonLayout = {
       spring: { damping: 13, stiffness: 190, mass: 0.9 }, stagger: 45, exitDuration: 140, pickerLaunchDelay: 350, disabledOpacity: 0.5, anchorGap: 10, fallbackX: 16, fallbackBottom: 96,
     },
     autonomyPicker: {
-      triggerHeight: 32, triggerPaddingHorizontal: 14, triggerRadius: 16, triggerFontSize: 14, triggerFontWeight: '600', triggerTracking: 0.1, triggerHitSlop: 6,
-      menuWidth: 296, menuPadding: 6, menuGap: 2, menuRadius: 22, edgeGap: 16, fallbackBottom: 72, anchorGap: 8,
-      rowGap: 12, rowPadding: 10, rowRadius: 16, iconSlot: 36, iconSlotRadius: 18, iconSize: 18, iconStroke: 2,
-      copyGap: 2, titleFontSize: 15, titleFontWeight: '600', detailFontSize: 12, detailLineHeight: 16, checkSlot: 24, checkSize: 18, checkStroke: 2.4,
+      triggerHeight: 32, triggerMinWidth: 152, triggerPaddingHorizontal: 14, triggerRadius: 16, triggerFontSize: 14, triggerFontWeight: '600', triggerTracking: 0.1, triggerHitSlop: 6,
+      contentGap: 6, iconSize: 15, iconStroke: 2.2, swapSpring: { stiffness: 420, damping: 32, mass: 0.8 }, swapShift: 8, swapScale: 0.94,
+      noteDuration: 5000, noteMaxWidth: 300, notePaddingHorizontal: 14, notePaddingVertical: 9, noteRadius: 16, noteSize: 13, noteLineHeight: 18,
     },
     onboarding: {
       gutter: 20, cardMaxWidth: 372, cardRadius: 28, cardPadding: 20, cardGap: 12, targetGap: 16,

@@ -8,7 +8,7 @@ import { composerImageLimit, useComposerMedia, type ComposerImage } from './comp
 import { Icon, PressScale, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
 import { AttachmentStrip } from './attachment-strip';
-import { AutonomyPicker } from './autonomy-picker';
+import { AutonomyPicker, useAutonomyNote } from './autonomy-picker';
 import { ComposerMenu } from './composer-menu';
 import type { KaelAutonomy, KaelAutonomyMode } from './kael-autonomy';
 import { Presence, useRetained } from './motion-presence';
@@ -17,7 +17,7 @@ import { appendTranscript } from './voice-input';
 import { usePopoverAnchor } from './popover-anchor';
 import type { ComposerMenuAnchor, ComposerMenuItem } from './composer-menu';
 
-export type ComposerAutonomy = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; failed?: boolean };
+export type ComposerAutonomy = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; failed?: boolean; busy?: boolean };
 
 type Props = {
   value: string;
@@ -38,6 +38,8 @@ type Props = {
 const metrics = horizonLayout.chatComposer;
 const menu = horizonLayout.composerMenu;
 const colors = horizonColors.chatComposer;
+const modeMetrics = horizonLayout.autonomyPicker;
+const modeColors = horizonColors.autonomyPicker;
 const webScrollbarStyle = { outlineStyle: 'solid', outlineWidth: 0, scrollbarWidth: 'none' } as const;
 
 export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false }: Props) {
@@ -84,7 +86,8 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     fade.start();
     return () => fade.stop();
   }, [focused, focus, reduceMotion]);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const modeNote = useAutonomyNote(autonomy?.mode ?? 'client', autonomy?.value ?? 'ask', autonomy?.failed ?? false);
+  const retainedNote = useRetained(modeNote.text);
   const controlTouched = useRef(false);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelCollapse = () => {
@@ -118,7 +121,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     return () => clearTimeout(timer);
   }, [voiceNotice]);
   const { trigger, anchor: menuAnchor, open: openMenu, close: closeMenu } = usePopoverAnchor<ComposerMenuAnchor>(frame => frame === null ? { x: menu.fallbackX, bottom: menu.fallbackBottom } : { x: frame.x, bottom: Dimensions.get('window').height - frame.y + menu.anchorGap });
-  const expanded = holdOpen || focused || value !== '' || pickerOpen || menuAnchor !== null;
+  const expanded = holdOpen || focused || value !== '' || modeNote.text !== null || menuAnchor !== null;
   const photoUnavailable = locked || media.images.length >= composerImageLimit;
   const menuItems: readonly ComposerMenuItem[] = [
     { id: 'photos', label: 'Thêm ảnh/tệp', icon: 'attach', disabled: photoUnavailable, onPress: () => { onMediaChange?.(); setTimeout(() => { void media.pick(); }, menu.pickerLaunchDelay); } },
@@ -127,6 +130,11 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
   return <View>
     <Presence visible={Boolean(errorText)} style={styles.errorSlot}>
       <Text accessibilityLiveRegion="polite" style={styles.error}>{retainedError}</Text>
+    </Presence>
+    <Presence visible={!errorText && modeNote.text !== null} style={styles.errorSlot}>
+      <View style={styles.note}>
+        <Text accessibilityLiveRegion="polite" style={[styles.noteText, modeNote.failed && styles.noteFailure]}>{retainedNote}</Text>
+      </View>
     </Presence>
     <View {...composerTarget} style={styles.frame}>
     <Animated.View testID="composer-focus-ring" pointerEvents="none" style={[styles.focusRing, { opacity: ringOpacity }]}/>
@@ -169,7 +177,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     </View>
     {menuAnchor && <ComposerMenu anchor={menuAnchor} items={menuItems} onClose={closeMenu}/>}
     {expanded && autonomy && <View {...autonomyTarget}>
-      <AutonomyPicker mode={autonomy.mode} value={autonomy.value} onChange={autonomy.onChange} failed={autonomy.failed} disabled={locked} onOpenChange={setPickerOpen}/>
+      <AutonomyPicker value={autonomy.value} onChange={next => { modeNote.announce(); autonomy.onChange(next); }} disabled={locked || autonomy.busy}/>
     </View>}
     <View pointerEvents="none" style={styles.rowSpacer}/>
     <Animated.View style={{ transform: [{ scale: micFeedback.scale }] }}>
@@ -214,6 +222,9 @@ const styles = StyleSheet.create({
   placeholderExpanded: { left: metrics.inputPaddingHorizontal + metrics.expandedInputInset },
   errorSlot: { position: 'absolute', left: metrics.errorInsetLeft, right: 0, bottom: metrics.errorBottom, marginBottom: metrics.errorGap },
   error: { color: colors.noticeText, fontSize: metrics.errorSize, lineHeight: metrics.errorLineHeight, textAlign: 'right' },
+  note: { alignSelf: 'flex-end', maxWidth: modeMetrics.noteMaxWidth, paddingHorizontal: modeMetrics.notePaddingHorizontal, paddingVertical: modeMetrics.notePaddingVertical, borderRadius: modeMetrics.noteRadius, borderWidth: StyleSheet.hairlineWidth, borderColor: modeColors.noteBorder, backgroundColor: modeColors.noteSurface, boxShadow: modeColors.noteShadow },
+  noteText: { color: modeColors.noteText, fontSize: modeMetrics.noteSize, lineHeight: modeMetrics.noteLineHeight },
+  noteFailure: { color: modeColors.failure },
   media: { height: metrics.mediaSize, width: metrics.mediaSize, borderRadius: metrics.mediaRadius, alignItems: 'center', justifyContent: 'center' },
   input: { alignSelf: 'stretch', minWidth: 0, minHeight: metrics.inputMinHeight, maxHeight: metrics.inputMaxHeight, fontSize: metrics.inputFontSize, lineHeight: metrics.inputLineHeight, paddingHorizontal: metrics.inputPaddingHorizontal, paddingVertical: metrics.inputPaddingVertical, color: colors.inputText, textAlignVertical: 'top', outlineWidth: 0, outlineColor: 'transparent' },
   inputSlot: { minWidth: 0, justifyContent: 'flex-end' },

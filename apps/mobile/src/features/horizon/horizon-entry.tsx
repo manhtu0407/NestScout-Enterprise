@@ -91,7 +91,8 @@ export function HorizonEntry() {
   const autonomyValue = autonomy.value;
   const autonomyChoose = autonomy.choose;
   const autonomyFailed = autonomy.failed;
-  const composerAutonomy = useMemo<ComposerAutonomy | undefined>(() => kaelUserId === null ? undefined : { mode: kaelMode, value: autonomyValue, onChange: autonomyChoose, failed: autonomyFailed }, [kaelUserId, kaelMode, autonomyValue, autonomyChoose, autonomyFailed]);
+  const autonomyBusy = autonomy.saving || (!autonomy.ready && !autonomy.failed);
+  const composerAutonomy = useMemo<ComposerAutonomy | undefined>(() => kaelUserId === null ? undefined : { mode: kaelMode, value: autonomyValue, onChange: autonomyChoose, failed: autonomyFailed, busy: autonomyBusy }, [kaelUserId, kaelMode, autonomyValue, autonomyChoose, autonomyFailed, autonomyBusy]);
   const resolveCitations = useMemo(() => kaelUserId === null ? undefined : createCitationResolver(kaelUserId), [kaelUserId]);
   const sessions = useKaelSessions(kaelUserId, kaelMode, drawerOpen && access.phase === 'client');
   const aiConsent = useAiConsent(kaelUserId);

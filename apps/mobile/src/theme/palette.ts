@@ -260,9 +260,8 @@ export const horizonLight = {
     scrim: 'rgba(0,0,0,0.06)', fill: '#DEDEE1', icon: '#11161C', labelSurface: '#FFFFFF', labelBorder: 'rgba(60,60,67,0.12)', detail: '#8A8A90',
   },
   autonomyPicker: {
-    scrim: 'rgba(0,0,0,0.06)', menuSurface: '#FFFFFF', menuBorder: 'rgba(60,60,67,0.12)', menuShadow: '0 10px 30px rgba(11,15,20,0.16)',
-    rowActive: 'rgba(118,118,128,0.12)', iconSurface: '#EEEFF1', icon: '#1C2127', title: '#0B0F14', detail: '#6B7078',
-    check: '#0E9E8E', triggerText: '#4A525C', accentText: '#0A7F72', askSurface: 'rgba(118,118,128,0.14)', autoSurface: 'rgba(14,158,142,0.14)', failure: '#B3261E',
+    triggerText: '#4A525C', accentText: '#0A6F64', askSurface: 'rgba(118,118,128,0.14)', autoSurface: 'rgba(14,158,142,0.14)',
+    noteSurface: '#FFFFFF', noteBorder: 'rgba(60,60,67,0.12)', noteShadow: '0 10px 30px rgba(11,15,20,0.16)', noteText: '#3A424C', failure: '#B3261E',
   },
   onboarding: {
     scrim: 'rgba(11,15,20,0.58)', ringBorder: 'rgba(255,255,255,0.94)', spotlightShadow: `0 0 0 ${horizonLayout.onboarding.spotlightSpread}px rgba(11,15,20,0.58)`,
@@ -598,9 +597,8 @@ export const horizonDark: Variant<typeof horizonLight> = {
   },
   composerMenu: { scrim, fill: elevatedSecond, icon: label, labelSurface: elevatedSecond, labelBorder: 'rgba(255,255,255,0.10)', detail: secondaryLabel },
   autonomyPicker: {
-    scrim, menuSurface: elevatedSecond, menuBorder: 'rgba(255,255,255,0.10)', menuShadow,
-    rowActive: fill, iconSurface: elevatedThird, icon: label, title: label, detail: secondaryLabel,
-    check: mint, triggerText: secondaryLabel, accentText: mintText, askSurface: 'rgba(118,118,128,0.28)', autoSurface: mintSoft, failure: redText,
+    triggerText: secondaryLabel, accentText: mintText, askSurface: 'rgba(118,118,128,0.28)', autoSurface: mintSoft,
+    noteSurface: elevatedSecond, noteBorder: 'rgba(255,255,255,0.10)', noteShadow: menuShadow, noteText: label, failure: redText,
   },
   onboarding: {
     scrim: 'rgba(0,0,0,0.68)', ringBorder: 'rgba(255,255,255,0.94)', spotlightShadow: `0 0 0 ${horizonLayout.onboarding.spotlightSpread}px rgba(0,0,0,0.68)`,
