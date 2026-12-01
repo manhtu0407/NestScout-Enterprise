@@ -188,18 +188,18 @@ const pass = (duration: number) => act(async () => { jest.advanceTimersByTime(du
 
 test('one tap switches the mode without adding any explanation over the conversation', async () => {
   await render(<ModeHarness />);
-  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Hỏi từng bước'));
-  expect(screen.getByLabelText('Chế độ Kael: Tự động')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
+  expect(screen.getByLabelText('Chế độ Kael: Auto, tự động')).toBeTruthy();
   expect(screen.queryByText(/^Kael /)).toBeNull();
-  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Tự động'));
-  expect(screen.getByLabelText('Chế độ Kael: Hỏi từng bước')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Auto, tự động'));
+  expect(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước')).toBeTruthy();
   expect(screen.queryByText(/^Kael /)).toBeNull();
 });
 
 test('a save that fails is reported even when it arrives late', async () => {
   jest.useFakeTimers();
   const view = await render(<ModeHarness />);
-  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Hỏi từng bước'));
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
   await pass(horizonLayout.autonomyPicker.holdDuration);
   await view.rerender(<ModeHarness failed />);
   expect(screen.getByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeTruthy();
@@ -214,13 +214,13 @@ test('a mode that could not be read is not reported as a failed save before any 
 test('the mode cannot be switched again while the last choice is still being saved', async () => {
   const onChange = jest.fn();
   await render(<ModeHarness busy onChange={onChange} />);
-  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Hỏi từng bước'));
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
   expect(onChange).not.toHaveBeenCalled();
 });
 
 test('a composer error takes the place of the failed mode save', async () => {
   const view = await render(<ModeHarness />);
-  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Hỏi từng bước'));
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
   await view.rerender(<ModeHarness failed error="Không gửi được tin nhắn." />);
   expect(screen.getByText('Không gửi được tin nhắn.')).toBeTruthy();
   expect(screen.queryByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeNull();

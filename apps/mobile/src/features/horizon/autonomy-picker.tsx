@@ -1,19 +1,18 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
 import { Animated, Platform, StyleSheet, Text } from 'react-native';
-import { Icon, PressScale } from '@/features/shared';
+import { PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import type { IconName } from '@/features/shared';
 import type { KaelAutonomy } from './kael-autonomy';
 import { useContentSwap } from './use-content-swap';
 
 const metrics = horizonLayout.autonomyPicker;
 const colors = horizonColors.autonomyPicker;
 
-const choices: Readonly<Record<KaelAutonomy, { title: string; icon: IconName; next: KaelAutonomy }>> = {
-  ask: { title: 'Hỏi từng bước', icon: 'help', next: 'auto' },
-  auto: { title: 'Tự động', icon: 'bolt', next: 'ask' },
+const choices: Readonly<Record<KaelAutonomy, { title: string; meaning: string; next: KaelAutonomy }>> = {
+  ask: { title: 'Ask', meaning: 'hỏi từng bước', next: 'auto' },
+  auto: { title: 'Auto', meaning: 'tự động', next: 'ask' },
 };
 
 const tints = { ask: colors.triggerText, auto: colors.accentText } as const;
@@ -47,7 +46,7 @@ export function AutonomyPicker({ value, onChange, disabled = false }: Props) {
   return (
     <PressScale
       accessibilityRole="button"
-      accessibilityLabel={`Chế độ Kael: ${choice.title}`}
+      accessibilityLabel={`Chế độ Kael: ${choice.title}, ${choice.meaning}`}
       accessibilityHint={`Chạm để chuyển sang ${choices[choice.next].title}`}
       accessibilityState={{ disabled }}
       disabled={disabled}
@@ -55,8 +54,7 @@ export function AutonomyPicker({ value, onChange, disabled = false }: Props) {
       hitSlop={metrics.triggerHitSlop}
       style={[styles.trigger, styles[value]]}
     >
-      <Animated.View style={[styles.content, swap]}>
-        <Icon name={choice.icon} size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={tint}/>
+      <Animated.View style={swap}>
         <Text numberOfLines={1} style={[styles.label, { color: tint }]}>{choice.title}</Text>
       </Animated.View>
     </PressScale>
@@ -65,7 +63,6 @@ export function AutonomyPicker({ value, onChange, disabled = false }: Props) {
 
 const styles = StyleSheet.create({
   trigger: { height: metrics.triggerHeight, minWidth: metrics.triggerMinWidth, paddingHorizontal: metrics.triggerPaddingHorizontal, borderRadius: metrics.triggerRadius, alignItems: 'center', justifyContent: 'center' },
-  content: { flexDirection: 'row', alignItems: 'center', gap: metrics.contentGap },
   label: { fontSize: metrics.triggerFontSize, fontWeight: metrics.triggerFontWeight, letterSpacing: metrics.triggerTracking },
   ask: { backgroundColor: colors.askSurface },
   auto: { backgroundColor: colors.autoSurface },
