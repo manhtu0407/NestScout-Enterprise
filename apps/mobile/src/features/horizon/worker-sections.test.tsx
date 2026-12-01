@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { formatMoney } from './content';
 import type { WorkerData, WorkerDataController } from './use-worker-data';
 import { useWorkerData } from './use-worker-data';
 import { WorkerSection, isWorkerSection } from './worker-sections';
@@ -16,6 +17,10 @@ const previewOffer = { invitation_id: 'invite-1', quote_id: 'q', quote_version: 
 
 function controller(overrides: Partial<WorkerDataController> = {}): WorkerDataController {
   return { data: empty, status: 'ready', loaded: true, refresh: jest.fn(), perform: jest.fn(), performProfile: jest.fn(), performPayout: jest.fn(), markRead: jest.fn().mockResolvedValue(undefined), ...overrides };
+}
+
+function acceptedJob(acceptedAt: string, completedOn: string) {
+  return { job_id: 'j1', title: 'Sửa vòi', amount_minor: 450000, currency: 'VND', accepted_at: acceptedAt, completed_on: completedOn };
 }
 
 beforeEach(() => {
@@ -148,20 +153,27 @@ test('profile entries show the profile title while loading', async () => {
   expect(screen.getByText('Đang tải')).toBeTruthy();
 });
 
-test('the earnings entries open from the worker projection and never show sample data', async () => {
-  const today = new Date().toISOString().slice(0, 10);
-  const earnings = [{ job_id: 'j1', title: 'Sửa vòi', amount_minor: 450000, currency: 'VND', accepted_at: new Date().toISOString(), completed_on: today }];
-  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, earnings } }));
-  await render(<WorkerSection id="worker-earnings" onBack={() => undefined} />);
-  expect(screen.getByText('Đã nghiệm thu hôm nay')).toBeTruthy();
-  expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
-  expect(screen.getByText(/xem trạng thái thanh toán trong quyết toán$/)).toBeTruthy();
+test.each([
+  ['early on the first of a month, while UTC is still in the old month', '2026-11-30T23:30:00Z', '2026-12-01'],
+  ['just after Vietnam midnight on the first', '2026-11-30T17:00:30Z', '2026-12-01'],
+  ['late on the last night of a month', '2026-11-30T16:59:00Z', '2026-11-30'],
+  ['in the middle of a day', '2026-11-18T05:00:00Z', '2026-11-18'],
+])('the earnings entries open from the worker projection and never show sample data %s', async (_when, instant, vietnamDay) => {
+  jest.useFakeTimers().setSystemTime(new Date(instant));
+  try {
+    jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, earnings: [acceptedJob(instant, vietnamDay)] } }));
+    await render(<WorkerSection id="worker-earnings" onBack={() => undefined} />);
+    expect(screen.getByText('Đã nghiệm thu hôm nay')).toBeTruthy();
+    expect(screen.getByLabelText(`Đã nghiệm thu hôm nay ${formatMoney(450000, 'VND')}`)).toBeTruthy();
+    expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
+    expect(screen.getByText(/^Hôm nay · xem trạng thái thanh toán trong quyết toán$/)).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('the payout entry shows an unknown balance even when work was accepted', async () => {
-  const today = new Date().toISOString().slice(0, 10);
-  const earnings = [{ job_id: 'j1', title: 'Sửa vòi', amount_minor: 450000, currency: 'VND', accepted_at: new Date().toISOString(), completed_on: today }];
-  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, earnings } }));
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, earnings: [acceptedJob('2026-11-18T05:00:00Z', '2026-11-18')] } }));
   await render(<WorkerSection id="worker-payout" onBack={() => undefined} />);
   expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
   expect(screen.getByLabelText('Rút về ngân hàng, chưa mở').props.accessibilityState).toMatchObject({ disabled: true });
