@@ -1,4 +1,4 @@
-export type SignoffEvent = { type: 'work-accepted' } | { type: 'open-requested'; requestId: string };
+type SignoffEvent = { type: 'work-accepted' } | { type: 'open-requested'; requestId: string };
 
 type SignoffListener = (event: SignoffEvent) => void;
 

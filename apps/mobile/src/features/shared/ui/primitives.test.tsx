@@ -2,34 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet, Text } from 'react-native';
 
 import { layout } from '@/theme/layout';
-import { paletteForAppearance } from '@/theme/palette';
 
 import { ActionButton } from './action-button';
 import { IconButton } from './icon-button';
 import { StateView, StatusIndicator } from './status-view';
-import { TextField } from './text-field';
 
-const palette = paletteForAppearance('light');
 jest.mock('@/theme/palette', () => {
   const actual = jest.requireActual('@/theme/palette');
   return { ...actual, usePalette: () => actual.paletteForAppearance('light') };
-});
-
-test('field preserves input events and exposes error and disabled state', async () => {
-  const onChangeText = jest.fn();
-  const onFocus = jest.fn();
-  const view = await render(<TextField label="Tên" value="" onChangeText={onChangeText} onFocus={onFocus} hint="Tên đầy đủ" />);
-  const input = screen.getByLabelText('Tên');
-  expect(input.props.accessibilityHint).toBe('Tên đầy đủ');
-  await fireEvent.changeText(input, 'An');
-  expect(onChangeText).toHaveBeenCalledWith('An');
-  await fireEvent(input, 'focus');
-  expect(onFocus).toHaveBeenCalled();
-  expect(StyleSheet.flatten(input.props.style).borderColor).toBe(palette.accent);
-  await view.rerender(<TextField label="Tên" value="" error="Bắt buộc" editable={false} />);
-  expect(screen.getByLabelText('Tên').props.accessibilityState).toMatchObject({ disabled: true });
-  expect(screen.getByLabelText('Tên').props.accessibilityHint).toBe('Bắt buộc');
-  expect(StyleSheet.flatten(screen.getByLabelText('Tên').props.style).borderColor).toBe(palette.danger);
 });
 
 test('selected and disabled actions expose state and do not invoke disabled actions', async () => {

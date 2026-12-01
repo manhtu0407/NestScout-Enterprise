@@ -13,7 +13,7 @@ type MicContext = {
   close: () => Promise<unknown>;
 };
 
-export type MicHost = {
+type MicHost = {
   navigator?: { userAgent?: string; maxTouchPoints?: number; mediaDevices?: { getUserMedia?: (constraints: { audio: true }) => Promise<MicStream> } };
   AudioContext?: new () => MicContext;
 };

@@ -2,7 +2,7 @@ import { authenticatedRequest } from '@/lib/authenticated-rest';
 
 import { workflowErrorFrom } from './workflow-error';
 
-export type JobSignoffState = 'awaiting' | 'signed' | 'expired';
+type JobSignoffState = 'awaiting' | 'signed' | 'expired';
 
 export type CustomerJobSignoff = {
   job_id: string;

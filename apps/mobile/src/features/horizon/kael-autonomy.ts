@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 
 export type KaelAutonomy = 'ask' | 'auto';
-export type KaelAutonomyMode = 'client' | 'worker';
+type KaelAutonomyMode = 'client' | 'worker';
 
 const roleOf = (mode: KaelAutonomyMode): 'customer' | 'worker' => (mode === 'worker' ? 'worker' : 'customer');
 

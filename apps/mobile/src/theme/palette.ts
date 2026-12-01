@@ -233,7 +233,7 @@ export const horizonLight = {
     chipCountFill: 'rgba(60,60,67,0.14)', chipCountText: '#3C4650', chipActiveCountFill: 'rgba(255,255,255,0.22)',
     noticeFill: 'rgba(14,158,142,0.12)', noticeText: '#0A6F64',
     waitingFill: 'rgba(118,118,128,0.12)', waitingText: '#11161C',
-    composerFill: '#FFFFFF', fieldFill: '#F5F6F8', fieldText: '#0B0F14', fieldBorder: 'transparent', fieldFocusBorder: '#0B0F14', placeholder: '#9A9AA1', factIcon: '#6B7683',
+    composerFill: '#FFFFFF', fieldFill: '#F5F6F8', fieldText: '#0B0F14', fieldBorder: 'transparent', placeholder: '#9A9AA1', factIcon: '#6B7683',
   },
   floatingField: {
     fill: '#FFFFFF', labelFill: '#FFFFFF', border: 'rgba(60,60,67,0.20)', borderActive: '#0E9E8E', borderError: '#D4322C',
@@ -579,7 +579,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     chipCountFill: 'rgba(255,255,255,0.14)', chipCountText: label, chipActiveCountFill: 'rgba(0,0,0,0.12)',
     noticeFill: mintSoft, noticeText: mintText,
     waitingFill: fill, waitingText: label,
-    composerFill: elevated, fieldFill: elevatedSecond, fieldText: label, fieldBorder: 'transparent', fieldFocusBorder: label, placeholder, factIcon: tertiaryLabel,
+    composerFill: elevated, fieldFill: elevatedSecond, fieldText: label, fieldBorder: 'transparent', placeholder, factIcon: tertiaryLabel,
   },
   floatingField: {
     fill: elevated, labelFill: elevated, border: opaqueSeparator, borderActive: mint, borderError: redText,

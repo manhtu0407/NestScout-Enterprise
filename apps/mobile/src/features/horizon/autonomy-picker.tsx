@@ -17,7 +17,7 @@ const choices: Readonly<Record<KaelAutonomy, { title: string; meaning: string; n
 
 const tints = { ask: colors.triggerText, auto: colors.accentText } as const;
 
-export const autonomySaveFailure = 'Chưa lưu được lựa chọn. Bạn thử lại nhé.';
+const autonomySaveFailure = 'Chưa lưu được lựa chọn. Bạn thử lại nhé.';
 
 export function useAutonomyFeedback(failed: boolean) {
   const [taps, setTaps] = useState(0);

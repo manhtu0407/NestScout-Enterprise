@@ -6,7 +6,7 @@ import { horizonLayout } from '@/theme/layout';
 
 const metrics = horizonLayout.fluidTabs;
 
-export type TabFrame = { x: number; width: number };
+type TabFrame = { x: number; width: number };
 
 export const fluidTrackStyle = Platform.select({ web: { userSelect: 'none', touchAction: 'pan-y' } as const, default: undefined });
 
