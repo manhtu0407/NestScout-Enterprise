@@ -1,12 +1,11 @@
 import { Dimensions, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Icon, PressScale } from '@/features/shared';
+import { GlassIconButton, Icon } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { formatSentAt } from './message-time';
 import { usePopoverAnchor } from './popover-anchor';
 
 const metrics = horizonLayout.chatHistory;
-const composer = horizonLayout.chatComposer;
 const colors = horizonColors.chatHistory;
 
 export type ChatHistoryEntry = { id: string; text: string; sentAt?: number };
@@ -39,9 +38,9 @@ export function ChatHistory({ entries, onPick, disabled = false }: Props) {
   if (entries.length === 0) return null;
   return <>
     <View ref={trigger} collapsable={false}>
-      <PressScale accessibilityRole="button" accessibilityLabel="Lịch sử câu hỏi" accessibilityHint="Chọn lại một câu hỏi trước đó" accessibilityState={{ expanded: anchor !== null, disabled }} disabled={disabled} hitSlop={metrics.triggerHitSlop} onPress={open} style={styles.trigger}>
-        <Icon name="history" size={composer.mediaIconSize} strokeWidth={composer.mediaIconStroke} color={horizonColors.chatComposer.mediaIcon}/>
-      </PressScale>
+      <GlassIconButton label="Lịch sử câu hỏi" hint="Chọn lại một câu hỏi trước đó" expanded={anchor !== null} disabled={disabled} onPress={open}>
+        <Icon name="history" size={horizonLayout.glass.iconSize}/>
+      </GlassIconButton>
     </View>
     {anchor && <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
       <Pressable accessibilityRole="button" accessibilityLabel="Đóng lịch sử câu hỏi" onPress={close} style={styles.scrim}/>
@@ -70,7 +69,6 @@ export function ChatHistory({ entries, onPick, disabled = false }: Props) {
 }
 
 const styles = StyleSheet.create({
-  trigger: { height: composer.mediaSize, width: composer.mediaSize, borderRadius: composer.mediaRadius, alignItems: 'center', justifyContent: 'center', borderWidth: composer.frameBorderWidth, borderColor: horizonColors.chatComposer.surfaceBorder, backgroundColor: horizonColors.chatComposer.surface, boxShadow: horizonColors.chatComposer.surfaceShadow },
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
   menu: { position: 'absolute', width: metrics.menuWidth, padding: metrics.menuPadding, borderRadius: metrics.menuRadius, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.menuBorder, backgroundColor: colors.menuSurface, boxShadow: colors.menuShadow },
   header: { paddingHorizontal: metrics.headerPaddingHorizontal, paddingTop: metrics.headerPaddingTop, paddingBottom: metrics.headerPaddingBottom, color: colors.header, fontSize: metrics.headerFontSize, fontWeight: metrics.headerFontWeight, letterSpacing: metrics.headerTracking },

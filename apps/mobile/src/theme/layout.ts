@@ -535,7 +535,7 @@ export const horizonLayout = {
     },
     popoverAnchor: { keyboardSettleTimeout: 700 },
     chatHistory: {
-      menuWidth: 296, menuMaxHeight: 320, menuPadding: 6, menuGap: 2, menuRadius: 22, edgeGap: 16, fallbackBottom: 72, anchorGap: 8, triggerHitSlop: 6,
+      menuWidth: 296, menuMaxHeight: 320, menuPadding: 6, menuGap: 2, menuRadius: 22, edgeGap: 16, fallbackBottom: 72, anchorGap: 8,
       headerPaddingHorizontal: 10, headerPaddingTop: 6, headerPaddingBottom: 4, headerFontSize: 12, headerFontWeight: '600', headerTracking: 0.4,
       rowGap: 12, rowPadding: 10, rowRadius: 16, iconSlot: 32, iconSlotRadius: 16, iconSize: 16, iconStroke: 2,
       copyGap: 2, textFontSize: 14, textLineHeight: 19, textLines: 2, timeFontSize: 12, maxItems: 8,
