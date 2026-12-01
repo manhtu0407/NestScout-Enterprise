@@ -44,6 +44,7 @@ select is_empty($$
     and p.proname not in ('kael_start_run','kael_finish_run','kael_save_task','kael_record_tool',
       'kael_request_approval','kael_consume_approval','kael_complete_approval','kael_conclude_effect','kael_reject_approval','kael_pilot_charge',
       'kael_pilot_search','kael_prior_market_research','kael_native_model_attempt','kael_edge_start_leased_run','kael_issue_evidence_quote','kael_read_quote_counter',
+      'kael_edge_start_account_run','kael_account_model_attempt','kael_account_search',
       'kael_durable_start_run','kael_durable_claim','kael_durable_heartbeat','kael_durable_release','kael_durable_claim_next','kael_durable_expire',
       'kael_durable_purge_queue','kael_durable_mark_purged','kael_durable_known','kael_durable_erasure_pending',
       'kael_media_reserve','kael_media_uploaded','kael_media_cleanup_queue','kael_media_cleanup_done','kael_media_for_run','kael_media_for_history',

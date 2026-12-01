@@ -1029,6 +1029,12 @@ isOneToOne: false
               "display_name": string,"job_id": string,"listed": boolean,"profile_id": string,"request_id": string,"review_rating": number,"saved": boolean
             }[]
                            },
+"kael_account_model_attempt":
+{ Args: { "p_action": string,"p_actor": string,"p_attempt": string,"p_input"?: number,"p_input_bound"?: number,"p_max_output"?: number,"p_model"?: string,"p_output"?: number,"p_purpose"?: string,"p_run_id": string,"p_served_model"?: string }; Returns: string
+                           },
+"kael_account_search":
+{ Args: { "p_action": string,"p_actor": string,"p_evidence"?: Json,"p_outcome"?: string,"p_provider_request_id"?: string,"p_run_id": string }; Returns: boolean
+                           },
 "kael_actor_capabilities":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
@@ -1088,6 +1094,9 @@ isOneToOne: false
                            },
 "kael_durable_start_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_lease_seconds": number,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
+                           },
+"kael_edge_start_account_run":
+{ Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
 "kael_edge_start_leased_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_mode": string,"p_pilot": string,"p_request_id": string,"p_user_text": string }; Returns: Json

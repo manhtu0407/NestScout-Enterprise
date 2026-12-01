@@ -7,26 +7,63 @@ import type { ServerRpc } from './store.ts';
 
 export const pilotServedModels = [deepseekFlashModel, 'DeepSeek-V4.1-Flash-1017'] as const;
 
-export function campaignDeepSeek(config: NonNullable<KaelConfig['deepseek']>, rpc: ServerRpc, fetcher: Fetcher,
-  identity: { actor: string; pilot: string; run: string }, purpose: 'review' | 'generation'): ModelProvider {
+export type ModelMeter = {
+  reserve(attempt: string, model: string, purpose: 'review' | 'generation', maxOutput: number, inputBound: number): Promise<boolean>;
+  settle(attempt: string, servedModel: string, input: number, output: number): Promise<void>;
+};
+
+export function pilotModelMeter(rpc: ServerRpc, identity: { actor: string; pilot: string; run: string }): ModelMeter {
+  const base = (attempt: string) => ({ p_actor: identity.actor, p_pilot: identity.pilot, p_run_id: identity.run, p_attempt: attempt });
+  return {
+    async reserve(attempt, model, purpose, maxOutput) {
+      const reserve = await rpc('kael_native_model_attempt', { ...base(attempt), p_action: 'reserve', p_model: model,
+        p_purpose: purpose, p_max_output: maxOutput }, AbortSignal.timeout(5000));
+      if (!reserve.ok) { await reserve.body?.cancel(); return false; }
+      return await reserve.json() === true;
+    },
+    async settle(attempt, servedModel, input, output) {
+      const settle = await rpc('kael_native_model_attempt', { ...base(attempt), p_action: 'settle', p_served_model: servedModel,
+        p_input: input, p_output: output }, AbortSignal.timeout(5000));
+      await settle.body?.cancel();
+    },
+  };
+}
+
+export function accountModelMeter(rpc: ServerRpc, identity: { actor: string; run: string }, onQuotaExhausted: () => void): ModelMeter {
+  const base = (attempt: string) => ({ p_actor: identity.actor, p_run_id: identity.run, p_attempt: attempt });
+  return {
+    async reserve(attempt, model, purpose, maxOutput, inputBound) {
+      const reserve = await rpc('kael_account_model_attempt', { ...base(attempt), p_action: 'reserve', p_model: model,
+        p_purpose: purpose, p_input_bound: inputBound, p_max_output: maxOutput }, AbortSignal.timeout(5000));
+      if (!reserve.ok) { await reserve.body?.cancel(); return false; }
+      const status = await reserve.json();
+      if (status === 'quota_exhausted') onQuotaExhausted();
+      return status === 'reserved';
+    },
+    async settle(attempt, servedModel, input, output) {
+      const settle = await rpc('kael_account_model_attempt', { ...base(attempt), p_action: 'settle', p_served_model: servedModel,
+        p_input: input, p_output: output }, AbortSignal.timeout(5000));
+      await settle.body?.cancel();
+    },
+  };
+}
+
+export function campaignDeepSeek(config: NonNullable<KaelConfig['deepseek']>, meter: ModelMeter, fetcher: Fetcher,
+  purpose: 'review' | 'generation'): ModelProvider {
   const options = { ...config, verifiedModels: pilotServedModels, thinking: purpose === 'generation' && config.thinking };
   const model = createDeepSeekProvider(options, fetcher);
   return { id: model.id, model: model.model, async complete(request, onText) {
     if (request.signal.aborted) throw new ProviderError('deepseek', 'cancelled', 'The turn was cancelled.');
-    if (request.maxOutputTokens > 4096 || new TextEncoder().encode(JSON.stringify(deepseekRequestBody(options, request))).length > 60_000) {
+    const inputBound = new TextEncoder().encode(JSON.stringify(deepseekRequestBody(options, request))).length;
+    if (request.maxOutputTokens > 4096 || inputBound > 60_000) {
       throw new ProviderError('deepseek', 'budget', 'The campaign request exceeded its input or output limit.');
     }
-    const base = { p_actor: identity.actor, p_pilot: identity.pilot, p_run_id: identity.run, p_attempt: crypto.randomUUID() };
-    const reserve = await rpc('kael_native_model_attempt', { ...base, p_action: 'reserve', p_model: model.model,
-      p_purpose: purpose, p_max_output: request.maxOutputTokens }, AbortSignal.timeout(5000));
-    if (!reserve.ok || await reserve.json() !== true) {
-      if (!reserve.ok) await reserve.body?.cancel();
+    const attempt = crypto.randomUUID();
+    if (!await meter.reserve(attempt, model.model, purpose, request.maxOutputTokens, inputBound)) {
       throw new ProviderError('deepseek', 'budget', 'The campaign reservation was refused.');
     }
     const result = await model.complete(request, onText);
-    const settle = await rpc('kael_native_model_attempt', { ...base, p_action: 'settle', p_served_model: result.model,
-      p_input: result.usage.inputTokens, p_output: result.usage.outputTokens }, AbortSignal.timeout(5000));
-    await settle.body?.cancel();
+    await meter.settle(attempt, result.model, result.usage.inputTokens, result.usage.outputTokens);
     return result;
   } };
 }

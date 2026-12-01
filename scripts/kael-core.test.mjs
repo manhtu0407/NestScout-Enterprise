@@ -12,12 +12,12 @@ import { createRest, createServerRpc, createSupabaseStore, kaelServerOperations 
 import { readSse } from '../services/kael-core/src/sse.ts';
 import { checkModelTransition, taskTransitions } from '../services/kael-core/src/tasks.ts';
 import { findTool, toolRegistry, validateArguments } from '../services/kael-core/src/tools.ts';
-import { configuredProviders, createKaelHandler, parseTurnRequest, probeProvider } from '../services/kael-core/src/gateway.ts';
+import { accountQuotaReply, configuredProviders, createKaelHandler, parseTurnRequest, probeProvider } from '../services/kael-core/src/gateway.ts';
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing, parseZonedInstant, planScopeChangeDecision } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, createDb, harness, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
 import { splitWebSources, withoutWebSourceMarkers } from '../apps/mobile/src/features/horizon/web-sources.ts';
-import { developerPilotProviders, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
+import { accountModelMeter, campaignDeepSeek, developerPilotProviders, pilotModelMeter, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
 import { parsePilotAuthorization, parsePilotRenewal } from './kael-developer-pilot.mjs';
 
 const encoder = new TextEncoder();
@@ -2499,4 +2499,130 @@ test('a reply whose web search failed gets no source block', async () => {
   const app = harness({ env: webSearchEnv, providers: () => [provider], fixtures: { search: () => json({}, 500) } });
   const result = await app.message(users.customer, 'Giá điện sinh hoạt hiện nay thế nào?');
   assert.equal(result.events.at(-1).text, 'Mình chưa tra cứu được.');
+});
+
+const campaignConfig = { apiKey: 'test-deepseek-key', model: 'deepseek-flash', thinking: false, timeoutMs: 30_000 };
+
+test('account metering reserves a conservative token bound before transport and settles reported usage', async () => {
+  const calls = [];
+  const rpc = async (operation, body) => {
+    calls.push({ operation, ...body });
+    return Response.json(body.p_action === 'reserve' ? 'reserved' : 'settled');
+  };
+  const meter = accountModelMeter(rpc, { actor: users.customer.id, run: 'run-a' }, () => assert.fail('Quota was not exhausted'));
+  const provider = campaignDeepSeek(campaignConfig, meter, async url => {
+    assert.equal(url, deepseekEndpoint);
+    calls.push({ operation: 'transport' });
+    return pilotResponse(streamOf([pilotStream()]));
+  }, 'review');
+  await provider.complete(request(), () => {});
+  assert.deepEqual(calls.map(call => call.p_action ?? call.operation), ['reserve', 'transport', 'settle']);
+  const [reserve, , settle] = calls;
+  assert.equal(reserve.operation, 'kael_account_model_attempt');
+  assert.equal(reserve.p_purpose, 'review');
+  assert.equal(reserve.p_model, 'deepseek-flash');
+  assert.ok(reserve.p_input_bound > 0 && reserve.p_input_bound <= 60_000);
+  assert.equal(reserve.p_max_output, request().maxOutputTokens);
+  assert.equal(reserve.p_pilot, undefined);
+  assert.equal(settle.p_attempt, reserve.p_attempt);
+  assert.deepEqual([settle.p_served_model, settle.p_input, settle.p_output], ['DeepSeek-V4.1-Flash-1017', 100, 10]);
+});
+
+test('exhausted, refused or unreachable account reservations never reach DeepSeek', async () => {
+  for (const [answer, quota] of [[() => Response.json('quota_exhausted'), 1], [() => Response.json('denied'), 0], [() => new Response('', { status: 503 }), 0]]) {
+    let exhausted = 0;
+    const meter = accountModelMeter(async () => answer(), { actor: users.customer.id, run: 'run-b' }, () => { exhausted += 1; });
+    const provider = campaignDeepSeek(campaignConfig, meter, () => assert.fail('DeepSeek was contacted'), 'generation');
+    await assert.rejects(provider.complete(request(), () => {}), error => error.kind === 'budget');
+    assert.equal(exhausted, quota);
+  }
+  const unused = accountModelMeter(() => assert.fail('Oversized input was reserved'), { actor: users.customer.id, run: 'run-c' }, () => {});
+  await assert.rejects(campaignDeepSeek(campaignConfig, unused, () => assert.fail('DeepSeek was contacted'), 'review')
+    .complete(request({ system: 'x'.repeat(60001) }), () => {}), error => error.kind === 'budget');
+});
+
+test('a failed DeepSeek attempt keeps its reservation instead of settling usage it cannot prove', async () => {
+  const actions = [];
+  const meter = accountModelMeter(async (_operation, body) => {
+    actions.push(body.p_action);
+    return Response.json('reserved');
+  }, { actor: users.customer.id, run: 'run-d' }, () => {});
+  const provider = campaignDeepSeek(campaignConfig, meter, async () => new Response('provider detail', { status: 500 }), 'generation');
+  await assert.rejects(provider.complete(request(), () => {}));
+  assert.deepEqual(actions, ['reserve']);
+});
+
+test('the Canary pilot meter keeps its pilot binding and boolean contract', async () => {
+  const calls = [];
+  const meter = pilotModelMeter(async (operation, body) => {
+    calls.push({ operation, ...body });
+    return Response.json(true);
+  }, { actor: users.customer.id, pilot: '00000000-0000-4000-8000-000000000001', run: 'run-e' });
+  assert.equal(await meter.reserve('attempt', 'deepseek-flash', 'review', 64, 900), true);
+  assert.equal(calls[0].operation, 'kael_native_model_attempt');
+  assert.equal(calls[0].p_pilot, '00000000-0000-4000-8000-000000000001');
+  assert.equal(calls[0].p_input_bound, undefined);
+});
+
+function intelligenceHandler(url, admissionResult, env = {}) {
+  const db = createDb();
+  const operations = [];
+  const handler = createKaelHandler({
+    env: { ...baseEnv, SUPABASE_URL: url, KAEL_SOVEREIGNTY: 'enabled', DEEPSEEK_API_KEY: 'test-deepseek-key',
+      KAEL_MODEL_ROUTE: 'deepseek', KAEL_DEEPSEEK_MODEL: 'deepseek-flash', ...env },
+    fetcher: async (target, init) => {
+      if (target.endsWith('/auth/v1/user')) {
+        const subject = Object.values(users).find(user => init.headers.authorization === 'Bearer ' + user.token);
+        return subject ? Response.json({ id: subject.id, is_anonymous: false }) : new Response(null, { status: 401 });
+      }
+      const operation = target.split('/rest/v1/rpc/')[1];
+      assert.ok(operation, `Unexpected request to ${target}`);
+      operations.push({ operation, body: JSON.parse(init.body) });
+      if (operation === 'kael_durable_release') return Response.json({ status: 'released' });
+      return Response.json(admissionResult(operation));
+    },
+    providers: () => assert.fail('Legacy provider selection is forbidden'),
+    store: (_rest, owner) => memoryStore(db, owner),
+    log: () => {},
+    edgeVision: { normalize: async () => null, inference: {
+      checkedAt: 0, build: async () => null,
+      domain: async () => ({ outletHazardReply: () => null, agent: { evaluate: () => null } }),
+    } },
+  });
+  const send = () => handler(new Request('https://edge.test/functions/v1/kael', {
+    method: 'POST', headers: { authorization: 'Bearer ' + users.customer.token },
+    body: JSON.stringify({ request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Máy lạnh không mát.' } }),
+  }));
+  return { send, operations };
+}
+
+test('Production admits every eligible account through account quotas and answers an exhausted month without a model call', async () => {
+  const started = { status: 'started', run_id: crypto.randomUUID(), conversation_id: crypto.randomUUID(), runtime: 'edge_wasm', quota_exhausted: true };
+  const production = intelligenceHandler('https://axpdymbusiwxfzurfclg.supabase.co', () => started,
+    { KAEL_CANARY_EDGE_AGENT_PILOT_ID: '00000000-0000-4000-8000-000000000001' });
+  const answer = await production.send();
+  assert.equal(answer.status, 200);
+  const events = (await answer.text()).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(events.at(-1).type, 'run_completed');
+  assert.equal(events.at(-1).text, accountQuotaReply);
+  assert.match(accountQuotaReply, /500\.000 token/);
+  const admission = production.operations[0];
+  assert.equal(admission.operation, 'kael_edge_start_account_run');
+  assert.equal(admission.body.p_actor, users.customer.id);
+  assert.equal(admission.body.p_pilot, undefined);
+  assert.ok(production.operations.every(entry => !/pilot|native_model/.test(entry.operation)));
+});
+
+test('Canary keeps pilot admission while other projects and pilotless Canary stay closed', async () => {
+  const pilot = '00000000-0000-4000-8000-000000000001';
+  const canary = intelligenceHandler('https://enrnsldktcgccgsqewqv.supabase.co', () => ({ status: 'unavailable' }), { KAEL_CANARY_EDGE_AGENT_PILOT_ID: pilot });
+  assert.equal((await canary.send()).status, 503);
+  assert.equal(canary.operations[0].operation, 'kael_edge_start_leased_run');
+  assert.equal(canary.operations[0].body.p_pilot, pilot);
+  for (const [url, env] of [['https://enrnsldktcgccgsqewqv.supabase.co', {}], ['https://otherprojectref0000000.supabase.co', {}],
+    ['https://otherprojectref0000000.supabase.co', { KAEL_CANARY_EDGE_AGENT_PILOT_ID: pilot }]]) {
+    const closed = intelligenceHandler(url, () => assert.fail('Admission was attempted'), env);
+    assert.equal((await closed.send()).status, 503);
+    assert.equal(closed.operations.length, 0);
+  }
 });
