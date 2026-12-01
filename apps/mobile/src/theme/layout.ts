@@ -559,6 +559,13 @@ export const horizonLayout = {
       closeSize: 36, closeRadius: 18, closeIconSize: 18, bodyGap: 8, bodyPaddingBottom: 16, footerPaddingTop: 12, footerGap: 10,
       enterDuration: 300, exitDuration: 200, enterOffset: 48, confirmSize: 14, confirmLine: 20, confirmGap: 10, confirmButtonHeight: 48,
     },
+    signatureSheet: {
+      gap: 10, summarySize: 16, summaryLine: 22, summaryWeight: '600', noteSize: 13, noteLine: 18,
+      countdownSize: 13, countdownWeight: '600', countdownPaddingX: 10, countdownPaddingY: 5, countdownRadius: 11,
+      padHeight: 192, padRadius: 18, padBorder: 1.5, inkWidth: 3.2, baselineInset: 28, baselineBottom: 48, baselineHeight: 1,
+      placeholderSize: 15, placeholderBottom: 62, actionGap: 8, unavailableOpacity: 0.45,
+      signedHoldMs: 1600, signedGap: 8, signedPaddingX: 20, signedPaddingY: 12, signedRadius: 24, signedIconSize: 18, signedSize: 16, signedWeight: '700',
+    },
     workerForm: { sectionSpacing: 14, sectionGap: 8, sectionTitleSize: 16, sectionTitleWeight: '700', chipInnerGap: 6, chipIconSize: 14, chipHitSlop: 6 },
     profileCard: {
       radius: 22, padding: 20, gap: 14, avatarSize: 88, avatarInitialSize: 34, nameSize: 20, nameWeight: '700',

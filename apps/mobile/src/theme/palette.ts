@@ -243,6 +243,10 @@ export const horizonLight = {
     scrim: 'rgba(11,15,20,0.36)', surface: '#FFFFFF', handle: 'rgba(60,60,67,0.22)', title: '#0B0F14', closeFill: 'rgba(118,118,128,0.12)',
     closeIcon: '#11161C', confirmText: '#3C4650', badgeFill: '#0B0F14', badgeIcon: '#FFFFFF', badgeRing: '#FFFFFF',
   },
+  signatureSheet: {
+    padFill: '#F7F8FA', padBorder: 'rgba(60,60,67,0.28)', ink: '#0B0F14', baseline: 'rgba(60,60,67,0.18)', placeholder: '#6B7683',
+    countdownFill: 'rgba(118,118,128,0.12)', countdownText: '#3C4650', paid: '#0A6F64', note: '#5B6672', signedFill: 'rgba(14,158,142,0.14)', signedText: '#0A6F64',
+  },
   supportScreens: {
     cardFill: '#F5F6F8', tileFill: '#FFFFFF', separator: 'rgba(60,60,67,0.10)',
     sectionTitle: '#6B7683', chevron: '#9AA0AB', unreadDot: '#0E9E8E', unreadTile: 'rgba(14,158,142,0.14)', unreadIcon: '#0A6F64',
@@ -584,6 +588,10 @@ export const horizonDark: Variant<typeof horizonLight> = {
   editSheet: {
     scrim, surface: elevated, handle: tertiaryLabel, title: label, closeFill: fill,
     closeIcon: label, confirmText: secondaryLabel, badgeFill: label, badgeIcon: ink, badgeRing: elevated,
+  },
+  signatureSheet: {
+    padFill: elevatedSecond, padBorder: 'rgba(235,235,245,0.3)', ink: label, baseline: hairline, placeholder: secondaryLabel,
+    countdownFill: fill, countdownText: label, paid: mintText, note: secondaryLabel, signedFill: mintSoft, signedText: mintText,
   },
   supportScreens: {
     cardFill: elevated, tileFill: elevatedSecond, separator: hairline,

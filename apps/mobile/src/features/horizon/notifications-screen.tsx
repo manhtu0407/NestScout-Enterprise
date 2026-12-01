@@ -9,6 +9,7 @@ import { horizonColors } from '@/theme/palette';
 import type { NotificationItem } from './content';
 import { NotificationGlyph } from './notification-glyph';
 import { lookFor } from './notification-look';
+import { openSignatureFrom } from './signature-notice';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection, SupportShell } from './support-shell';
 
 const metrics = horizonLayout.supportScreens;
@@ -44,6 +45,7 @@ export function NotificationsScreen({ items = [], onBack, onMarkRead, onOpenRequ
       highlighted={isUnread(item)}
       onPress={() => {
         if (isUnread(item)) markRead([item.id]);
+        openSignatureFrom(item);
         if (item.target && onOpenTarget) onOpenTarget(item.target);
         else if (item.requestId && onOpenRequest) onOpenRequest(item.requestId);
       }}

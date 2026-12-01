@@ -16,6 +16,7 @@ import { KaelHomeScreen } from './kael-home-screen';
 import type { ComposerAutonomy } from './chat-composer';
 import { KaelMemorySettings } from './kael-memory-settings';
 import { useWhatsNew } from './release-notes';
+import { openSignatureFrom } from './signature-notice';
 import { WhatsNewSheet } from './whats-new-sheet';
 import { kaelIntroSession } from './kael-intro-session';
 import type { ComposerImage } from './composer-media';
@@ -150,8 +151,10 @@ export function HorizonEntry() {
   const bannerSection = access.phase === 'worker' ? 'worker-notifications' : 'notifications';
   const openBanner = useCallback((notice: BannerNotice) => {
     dismissBanner(notice.id);
+    const opened = bannerItems.find(item => item.id === notice.id);
+    if (opened) openSignatureFrom(opened);
     router.push({ pathname: '/section', params: { id: bannerSection } });
-  }, [bannerSection, dismissBanner, router]);
+  }, [bannerItems, bannerSection, dismissBanner, router]);
 
   const workerProfile = useMemo(() => {
     if (access.phase !== 'worker') return undefined;

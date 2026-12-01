@@ -58,3 +58,5 @@ export { SourceStack, siteInitial, splitSources, type SearchSource } from './ui/
 export { QrFrame } from './ui/qr-frame';
 export { SocialButton, socialLabels, type SocialBrand } from './ui/social-button';
 export { readReviewReactions, reviewReactionIds, toggleReviewReaction, type ReviewReactionCount, type ReviewReactionId, type ReviewReactionMap } from './review-reactions-repository';
+export { signoffEvents, type SignoffEvent } from './signoff-events';
+export { readCustomerJobSignoffs, signJobCompletion, type CustomerJobSignoff, type JobSignoffState, type SignatureStrokes } from './signoff-repository';
