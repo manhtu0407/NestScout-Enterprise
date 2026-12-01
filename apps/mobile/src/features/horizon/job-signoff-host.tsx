@@ -7,6 +7,7 @@ import { readCustomerJobSignoffs, readCustomerSettlementStatus, signJobCompletio
 import { SignatureSheet, type SignatureOutcome } from './signature-sheet';
 
 export const signoffPollMs = 20_000;
+export const signoffRetryCapMs = 160_000;
 
 type OpenSheet = { jobId: string; summary: string; deadline: number; outcome: SignatureOutcome };
 
@@ -28,6 +29,7 @@ function watchSignoffs(userId: string, present: (sheet: OpenSheet | null) => voi
   let unsupported = false;
   let leftApp = false;
   let latest = 0;
+  let missed = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const show = (next: OpenSheet | null) => {
@@ -58,6 +60,7 @@ function watchSignoffs(userId: string, present: (sheet: OpenSheet | null) => voi
     if (unsupported || abort.signal.aborted) return;
     const run = ++latest;
     const stale = () => abort.signal.aborted || run !== latest;
+    let known = false;
     try {
       const settlements = await readCustomerSettlementStatus(userId, abort.signal).catch(() => null);
       if (stale()) return;
@@ -69,10 +72,13 @@ function watchSignoffs(userId: string, present: (sheet: OpenSheet | null) => voi
         return;
       }
       choose(windows);
+      known = settlements !== null;
     } catch {
       if (stale()) return;
     }
-    if (outstanding && !leftApp) timer = setTimeout(check, signoffPollMs);
+    missed = known ? 0 : missed + 1;
+    if (leftApp || (known && !outstanding)) return;
+    timer = setTimeout(check, outstanding ? signoffPollMs : Math.min(signoffPollMs * 2 ** (missed - 1), signoffRetryCapMs));
   };
 
   const appState = AppState.addEventListener('change', next => {

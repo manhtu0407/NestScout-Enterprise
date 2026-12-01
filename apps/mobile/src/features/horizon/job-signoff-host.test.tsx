@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 import { useAccess } from '@/features/access';
 import { readCustomerJobSignoffs, readCustomerSettlementStatus, signJobCompletion, signoffEvents, WorkflowError, type CustomerJobSignoff, type CustomerSettlementStatus } from '@/features/shared';
 
-import { JobSignoffHost, signoffPollMs } from './job-signoff-host';
+import { JobSignoffHost, signoffPollMs, signoffRetryCapMs } from './job-signoff-host';
 
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock('@/features/access', () => ({ useAccess: jest.fn() }));
@@ -158,6 +158,35 @@ test('a failed look is tried again while a payment is outstanding', async () => 
   windows.mockResolvedValue([window('a')]);
   await pass(signoffPollMs);
   expect(shown()).toBe('sheet a awaiting 360');
+});
+
+test.each([
+  ['neither read answers', true, true],
+  ['only the payment read fails', true, false],
+  ['only the window read fails', false, true],
+])('when %s on the first look the app tries again until it knows', async (_label, paymentFails, windowFails) => {
+  if (paymentFails) settlements.mockRejectedValueOnce(new Error('offline'));
+  if (windowFails) windows.mockRejectedValueOnce(new Error('offline'));
+  settlements.mockResolvedValue([settlement('closed')]);
+  await mount();
+  expect(shown()).toBeNull();
+  windows.mockResolvedValue([window('a')]);
+  await pass(signoffPollMs);
+  expect(shown()).toBe('sheet a awaiting 360');
+  await pass(signoffPollMs * 10);
+  expect(windows).toHaveBeenCalledTimes(2);
+});
+
+test('looking again slows down while the reads keep failing', async () => {
+  settlements.mockRejectedValue(new Error('offline'));
+  windows.mockRejectedValue(new Error('offline'));
+  await mount();
+  await pass(signoffPollMs * 15);
+  expect(windows).toHaveBeenCalledTimes(5);
+  await pass(signoffRetryCapMs);
+  expect(windows).toHaveBeenCalledTimes(6);
+  await pass(signoffRetryCapMs);
+  expect(windows).toHaveBeenCalledTimes(7);
 });
 
 test('nothing is asked while the app is in the background', async () => {
