@@ -7,11 +7,19 @@ export type VoiceHandlers = {
   onTranscript: (text: string) => void;
   onEnd: (transcript: string) => void;
   onFailure: (failure: VoiceFailure) => void;
+  onActivity?: (level: number) => void;
 };
 
 export type VoiceSession = { stop: () => void; abort: () => void };
 
 export const voiceLanguage = 'vi-VN';
+
+const loudness = { quiet: 1, full: 7, floor: 0.45, heard: 0.8, intervalMillis: 100 } as const;
+
+function speechLevel(volume: number): number {
+  if (volume <= loudness.quiet) return 0;
+  return Math.min(1, loudness.floor + (1 - loudness.floor) * (volume - loudness.quiet) / (loudness.full - loudness.quiet));
+}
 
 const failureByCode: Readonly<Record<string, VoiceFailure>> = {
   'not-allowed': 'permission',
@@ -53,6 +61,8 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<VoiceSes
       return null;
     }
   }
+  const onWeb = Platform.OS === 'web';
+  const heardOnWeb = (level: number) => { if (onWeb) handlers.onActivity?.(level); };
   const finalized: string[] = [];
   let interim = '';
   const spoken = () => joinUtterances([...finalized, interim]);
@@ -67,7 +77,11 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<VoiceSes
         interim = heard;
       }
       handlers.onTranscript(spoken());
+      heardOnWeb(loudness.heard);
     }),
+    ExpoSpeechRecognitionModule.addListener('speechstart', () => heardOnWeb(loudness.heard)),
+    ExpoSpeechRecognitionModule.addListener('speechend', () => heardOnWeb(0)),
+    ExpoSpeechRecognitionModule.addListener('volumechange', event => { if (!onWeb) handlers.onActivity?.(speechLevel(event.value)); }),
     ExpoSpeechRecognitionModule.addListener('error', event => {
       const failure = failureForCode(event.error);
       if (failure !== null) handlers.onFailure(failure);
@@ -80,7 +94,7 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<VoiceSes
     }),
   ];
   try {
-    ExpoSpeechRecognitionModule.start({ lang: voiceLanguage, interimResults: true, continuous: true });
+    ExpoSpeechRecognitionModule.start({ lang: voiceLanguage, interimResults: true, continuous: true, volumeChangeEventOptions: { enabled: true, intervalMillis: loudness.intervalMillis } });
   } catch {
     settled = true;
     for (const subscription of subscriptions) subscription.remove();

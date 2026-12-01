@@ -1,7 +1,11 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
 import { useState } from 'react';
+import { Animated, StyleSheet } from 'react-native';
+
+import { horizonLayout } from '@/theme/layout';
 
 import { ChatComposer } from './chat-composer';
+import { useVoiceMeter } from './liquid-voice';
 import type { VoiceHandlers, VoiceSession } from './voice-input';
 import { voiceFailureNotice } from './voice-input';
 
@@ -127,4 +131,44 @@ test('a cancelled start that resolves late is aborted and cannot disturb the new
   await act(async () => { sessions[0]?.onEnd('không được dùng'); });
   expect(screen.getByLabelText('Đang nghe')).toBeTruthy();
   expect(field().props.value).toBe('giữ nguyên');
+});
+
+const meterValue = (value: unknown) => (value as { __getValue: () => number }).__getValue();
+
+test('the wave stays flat until someone speaks and settles again after they stop', async () => {
+  jest.useFakeTimers();
+  try {
+    const { result } = await renderHook(() => useVoiceMeter(true));
+    const level = () => meterValue(result.current.amplitude);
+    expect(level()).toBe(0);
+    await act(async () => { result.current.hear(0.8); });
+    expect(level()).toBe(0.8);
+    await act(async () => { jest.advanceTimersByTime(horizonLayout.chatComposer.voiceActivityHold - 100); });
+    await act(async () => { result.current.hear(0.6); });
+    await act(async () => { jest.advanceTimersByTime(horizonLayout.chatComposer.voiceActivityHold - 100); });
+    expect(level()).toBe(0.6);
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(level()).toBe(0);
+    await act(async () => { result.current.hear(0.9); });
+    await act(async () => { result.current.hear(0); });
+    expect(level()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('while listening the wave follows what the microphone hears', async () => {
+  const timing = jest.spyOn(Animated, 'timing');
+  try {
+    await render(<Harness />);
+    await fireEvent.press(screen.getByLabelText('Nói với Kael'));
+    const bars = () => screen.getAllByTestId('voice-bar', { includeHiddenElements: true }).map(bar => StyleSheet.flatten(bar.props.style).transform[0].scaleY);
+    expect(bars()).toHaveLength(horizonLayout.chatComposer.voiceBarCount);
+    expect(new Set(bars())).toEqual(new Set([horizonLayout.chatComposer.voiceBarRest]));
+    timing.mockClear();
+    await act(async () => { fake?.handlers.onActivity?.(0.75); });
+    expect(timing.mock.calls.map(call => call[1].toValue)).toContain(0.75);
+  } finally {
+    timing.mockRestore();
+  }
 });
