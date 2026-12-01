@@ -53,6 +53,8 @@ pub struct ProviderConfig {
     pub base_url: Option<String>,
 }
 
+pub const CANARY_SUPABASE_URL: &str = "https://enrnsldktcgccgsqewqv.supabase.co";
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub supabase_url: String,
@@ -61,7 +63,11 @@ pub struct Config {
     pub deepseek: Option<ProviderConfig>,
     pub anthropic: Option<ProviderConfig>,
     pub route: Vec<String>,
+    pub sovereignty_enabled: bool,
     pub perplexity_key: Option<String>,
+    pub native_pilot: Option<String>,
+    pub ingress_key: Option<String>,
+    pub research_pilot: Option<String>,
     pub deepseek_thinking: bool,
     pub anthropic_fallback_models: Vec<String>,
     pub knowledge_enabled: bool,
@@ -115,6 +121,10 @@ pub fn valid_holder(holder: &str) -> bool {
     !holder.is_empty()
         && holder.len() <= 80
         && holder.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn valid_ingress_key(key: &str) -> bool {
+    key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 impl Config {
@@ -194,7 +204,24 @@ impl Config {
                 route.push("anthropic".to_owned());
             }
         }
-        let perplexity_key = if value("KAEL_WEB_SEARCH").as_deref() == Some("enabled") {
+        let web_enabled = value("KAEL_WEB_SEARCH").as_deref() == Some("enabled");
+        let native_pilot = value("KAEL_NATIVE_PILOT_ID");
+        let ingress_key = value("KAEL_NATIVE_GATEWAY_KEY");
+        let research_pilot = value("KAEL_RESEARCH_PILOT_ID");
+        let sovereignty_enabled = value("KAEL_SOVEREIGNTY").as_deref() == Some("enabled");
+        if supabase_url == CANARY_SUPABASE_URL {
+            if !sovereignty_enabled || !native_pilot.as_deref().is_some_and(crate::util::valid_uuid)
+                || !ingress_key.as_deref().is_some_and(valid_ingress_key)
+                || (research_pilot.is_some() && research_pilot != native_pilot)
+                || !anthropic_fallback_models.is_empty()
+                || deepseek.as_ref().is_some_and(|p| p.model != "deepseek-flash" || p.base_url.as_deref().is_some_and(|url| url != "https://api.deepseek.com"))
+                || anthropic.as_ref().is_some_and(|p| p.model != "claude-haiku-5-5" || p.base_url.as_deref().is_some_and(|url| url != "https://api.anthropic.com")) {
+                return Err("Canary requires a scoped native pilot, a gateway key and metered official models".into());
+            }
+        } else if native_pilot.is_some() || research_pilot.is_some() || ingress_key.as_deref().is_some_and(|key| !valid_ingress_key(key)) {
+            return Err("Canary pilot configuration is restricted to the pinned project".into());
+        }
+        let perplexity_key = if web_enabled && supabase_url != CANARY_SUPABASE_URL {
             value("PERPLEXITY_API_KEY")
         } else {
             None
@@ -214,7 +241,11 @@ impl Config {
             deepseek,
             anthropic,
             route,
+            sovereignty_enabled,
             perplexity_key,
+            research_pilot: native_pilot.clone().filter(|_| web_enabled),
+            native_pilot,
+            ingress_key,
             deepseek_thinking: value("KAEL_DEEPSEEK_THINKING").as_deref() == Some("enabled"),
             anthropic_fallback_models,
             knowledge_enabled,

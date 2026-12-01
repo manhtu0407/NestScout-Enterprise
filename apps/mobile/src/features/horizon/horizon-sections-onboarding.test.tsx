@@ -14,7 +14,7 @@ jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access
 
 jest.mock('./use-customer-data', () => ({
   useCustomerData: () => ({
-    data: { requests: [], quotes: [], pinnedIds: new Set(), notifications: [], profile: null, avatar: null, settings: null, activity: { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } },
+    data: { requests: [], quotes: [], savedWorkers: [], pinnedIds: new Set(), notifications: [], profile: null, avatar: null, settings: null, activity: { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } },
     status: 'ready', loaded: true, refresh: jest.fn(),
   }),
 }));
@@ -80,9 +80,10 @@ async function openSection(id: string) {
   await elapse(1000);
 }
 
-test.each(['requests', 'quotes', 'settings'])('the %s screen opens without a self-starting guide card', async id => {
+test.each(['requests', 'quotes', 'saved', 'notifications', 'settings'])('the %s screen opens without a self-starting guide card', async id => {
   await openSection(id);
   expect(mockService.evaluate).not.toHaveBeenCalled();
+  expect(mockService.conclude).not.toHaveBeenCalled();
   expect(screen.queryByTestId('screen-guide')).toBeNull();
   expect(screen.queryByLabelText('Để sau')).toBeNull();
 });
@@ -94,8 +95,9 @@ test('Help lists the detailed guides and a customer link from the customer guide
   for (let count = 0; count < index; count += 1) await fireEvent.press(screen.getByLabelText('Tiếp'));
   await fireEvent.press(screen.getByLabelText('Mở Báo giá'));
   await elapse(1000);
-  expect(screen.queryByLabelText(`Hướng dẫn: ${journeyGuides.client.title.vi}`)).toBeNull();
+  expect(screen.getByText('Báo giá', { exact: true })).toBeTruthy();
   expect(screen.queryByTestId('screen-guide')).toBeNull();
+  expect(screen.queryByLabelText(`Hướng dẫn: ${journeyGuides.client.title.vi}`)).toBeNull();
   expect(mockService.evaluate).not.toHaveBeenCalled();
   expect(mockService.conclude).not.toHaveBeenCalled();
   expect(mockService.progress).not.toHaveBeenCalled();

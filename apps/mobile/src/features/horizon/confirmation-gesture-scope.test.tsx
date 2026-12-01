@@ -52,7 +52,7 @@ test('fixture quote review remains visible but never locks the route for accepta
   await render(<ConfirmationGestureScope><QuotesScreen items={sampleQuotes.slice(1, 2)} onBack={jest.fn()} onDecide={jest.fn()} /></ConfirmationGestureScope>);
   expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
-  expect(screen.getByLabelText(/Xác nhận chấp nhận báo giá/).props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
   expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
   await fireEvent.press(screen.getByLabelText('Quay lại, chưa chấp nhận'));
   expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));

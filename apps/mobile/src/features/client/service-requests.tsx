@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { TextInput } from 'react-native';
 
-import { ActionButton, CustomerJobActivity, BasisNotice, BodyText, DraftRecovery, ErrorText, KaelStatus, acceptQuote, clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest, acceptedImageTypes, failureMessage, hasVerifiedProductionPricing, readCustomerActivity, readQuotes, readRequests, maxRequestPhotos, rejectQuote, submitRequest, toPendingPhoto, useDraftRecovery, type CustomerActivity, type MediaFile, type ServiceQuote, type ServiceRequest } from '@/features/shared';
+import { ActionButton, CustomerJobActivity, BasisNotice, BodyText, DraftRecovery, ErrorText, KaelStatus, acceptQuote, clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest, acceptedImageTypes, failureMessage, hasCommercialQuoteTerms, readCustomerActivity, readQuotes, readRequests, maxRequestPhotos, rejectQuote, submitRequest, toPendingPhoto, useDraftRecovery, type CustomerActivity, type MediaFile, type ServiceQuote, type ServiceRequest } from '@/features/shared';
 
 import { flushQueuedPhotos, loadQueuedPhotos, saveQueuedPhotos, type FlushResult, type QueuedPhoto } from './pending-photo-queue';
 
@@ -222,7 +222,7 @@ export function ServiceRequests({ userId, guestDraft = null, clearGuestDraft = (
   };
 
   const decideQuote = async (quote: ServiceQuote, decision: 'accept' | 'reject') => {
-    if (decision === 'accept' && !hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified)) {
+    if (decision === 'accept' && !hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified)) {
       setMessage('This quote cannot be accepted until its production price source is verified. You can review or reject it.');
       return;
     }
@@ -284,11 +284,11 @@ export function ServiceRequests({ userId, guestDraft = null, clearGuestDraft = (
             <Fragment key={quote.id}>
               <BodyText>{`Quote ${quote.version}: ${quote.scope} — ${quote.amount_minor} ${quote.currency}; expires ${quote.expires_at}`}</BodyText>
               <BasisNotice basis={quote.basis} noun="quote" productionPriceVerified={quote.productionPriceVerified} />
-              {!hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified)
+              {!hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified)
                 ? <BodyText>Production pricing is not connected or verified. Review or reject this quote; acceptance is unavailable.</BodyText> : null}
               {quote.accepted_at ? <BodyText>Accepted</BodyText> : quote.rejected_at ? <BodyText>Rejected</BodyText> : (
                 <>
-                  <ActionButton secondary label={`Accept quote ${quote.version}`} onPress={() => void decideQuote(quote, 'accept')} disabled={busy || !hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified) || quotes.some((other) => other.request_id === request.id && (other.version > quote.version || other.accepted_at !== null))} />
+                  <ActionButton secondary label={`Accept quote ${quote.version}`} onPress={() => void decideQuote(quote, 'accept')} disabled={busy || !hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified) || quotes.some((other) => other.request_id === request.id && (other.version > quote.version || other.accepted_at !== null))} />
                   <ActionButton secondary label={`Reject quote ${quote.version}`} onPress={() => void decideQuote(quote, 'reject')} disabled={busy || quotes.some((other) => other.request_id === request.id && (other.version > quote.version || other.accepted_at !== null))} />
                 </>
               )}

@@ -3,8 +3,70 @@ import { deepseekFlashModel } from './config.ts';
 import { createDeepSeekProvider, deepseekEndpoint, deepseekRequestBody } from './deepseek.ts';
 import { ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider } from './model.ts';
+import type { ServerRpc } from './store.ts';
 
 export const pilotServedModels = [deepseekFlashModel, 'DeepSeek-V4.1-Flash-1017'] as const;
+
+export type ModelMeter = {
+  reserve(attempt: string, model: string, purpose: 'review' | 'generation', maxOutput: number, inputBound: number): Promise<boolean>;
+  settle(attempt: string, servedModel: string, input: number, output: number): Promise<void>;
+};
+
+export function pilotModelMeter(rpc: ServerRpc, identity: { actor: string; pilot: string; run: string }): ModelMeter {
+  const base = (attempt: string) => ({ p_actor: identity.actor, p_pilot: identity.pilot, p_run_id: identity.run, p_attempt: attempt });
+  return {
+    async reserve(attempt, model, purpose, maxOutput) {
+      const reserve = await rpc('kael_native_model_attempt', { ...base(attempt), p_action: 'reserve', p_model: model,
+        p_purpose: purpose, p_max_output: maxOutput }, AbortSignal.timeout(5000));
+      if (!reserve.ok) { await reserve.body?.cancel(); return false; }
+      return await reserve.json() === true;
+    },
+    async settle(attempt, servedModel, input, output) {
+      const settle = await rpc('kael_native_model_attempt', { ...base(attempt), p_action: 'settle', p_served_model: servedModel,
+        p_input: input, p_output: output }, AbortSignal.timeout(5000));
+      await settle.body?.cancel();
+    },
+  };
+}
+
+export function accountModelMeter(rpc: ServerRpc, identity: { actor: string; run: string }, onQuotaExhausted: () => void): ModelMeter {
+  const base = (attempt: string) => ({ p_actor: identity.actor, p_run_id: identity.run, p_attempt: attempt });
+  return {
+    async reserve(attempt, model, purpose, maxOutput, inputBound) {
+      const reserve = await rpc('kael_account_model_attempt', { ...base(attempt), p_action: 'reserve', p_model: model,
+        p_purpose: purpose, p_input_bound: inputBound, p_max_output: maxOutput }, AbortSignal.timeout(5000));
+      if (!reserve.ok) { await reserve.body?.cancel(); return false; }
+      const status = await reserve.json();
+      if (status === 'quota_exhausted') onQuotaExhausted();
+      return status === 'reserved';
+    },
+    async settle(attempt, servedModel, input, output) {
+      const settle = await rpc('kael_account_model_attempt', { ...base(attempt), p_action: 'settle', p_served_model: servedModel,
+        p_input: input, p_output: output }, AbortSignal.timeout(5000));
+      await settle.body?.cancel();
+    },
+  };
+}
+
+export function campaignDeepSeek(config: NonNullable<KaelConfig['deepseek']>, meter: ModelMeter, fetcher: Fetcher,
+  purpose: 'review' | 'generation'): ModelProvider {
+  const options = { ...config, verifiedModels: pilotServedModels, thinking: purpose === 'generation' && config.thinking };
+  const model = createDeepSeekProvider(options, fetcher);
+  return { id: model.id, model: model.model, async complete(request, onText) {
+    if (request.signal.aborted) throw new ProviderError('deepseek', 'cancelled', 'The turn was cancelled.');
+    const inputBound = new TextEncoder().encode(JSON.stringify(deepseekRequestBody(options, request))).length;
+    if (request.maxOutputTokens > 4096 || inputBound > 60_000) {
+      throw new ProviderError('deepseek', 'budget', 'The campaign request exceeded its input or output limit.');
+    }
+    const attempt = crypto.randomUUID();
+    if (!await meter.reserve(attempt, model.model, purpose, request.maxOutputTokens, inputBound)) {
+      throw new ProviderError('deepseek', 'budget', 'The campaign reservation was refused.');
+    }
+    const result = await model.complete(request, onText);
+    await meter.settle(attempt, result.model, result.usage.inputTokens, result.usage.outputTokens);
+    return result;
+  } };
+}
 
 export function pilotRoute(text: string): { thinking: boolean; reason: string } {
   const thinking = /suy nghĩ kỹ|phân tích kỹ|so sánh.*(?:rủi ro|phương án)|think carefully|reason carefully/iu.test(text);
@@ -26,7 +88,8 @@ export function developerPilotProviders(config: KaelConfig, actorId: string, run
     try {
       const response = await fetcher(`${config.supabaseUrl}/rest/v1/rpc/kael_pilot_charge`, {
         method: 'POST', redirect: 'error',
-        headers: { 'content-type': 'application/json', apikey: config.supabaseServiceKey, authorization: `Bearer ${config.supabaseServiceKey}`,
+        headers: { 'content-type': 'application/json', apikey: config.supabaseServiceKey,
+          ...(!config.supabaseServiceKey.startsWith('sb_secret_') ? { authorization: `Bearer ${config.supabaseServiceKey}` } : {}),
           ...(generation ? { 'x-kael-pilot-generation': generation } : {}) },
         body: JSON.stringify({ p_pilot: config.developerPilotId, p_actor: actorId, p_run: runId, p_call: callId, p_action: action,
           p_thinking: route.thinking, p_model: model, p_input: input, p_cached: cached, p_output: output }),

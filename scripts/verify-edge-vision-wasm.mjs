@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { copyFile, readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
-import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder } from '../services/kael-core/src/gateway.ts';
+import { serviceCases } from '../services/kael-core/src/knowledge-cases.ts';
+import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionRequestBuilder } from '../services/kael-core/src/gateway.ts';
 
 const file = process.argv[2];
 if (!file || process.argv.length < 3 || process.argv.length > 4) throw new Error('Provide one compiled Edge Vision WASM module and an optional output path.');
@@ -58,6 +59,99 @@ assert.equal(instance.exports.kael_image_height(), 2);
 const output = Buffer.from(new Uint8Array(instance.exports.memory.buffer, instance.exports.kael_image_output(), length));
 assert.deepEqual(output.subarray(0, 8), pngHeader);
 assert.equal(output.includes(metadata), false);
+const readDomain = createEdgeVisionDomain(async () => new Uint8Array(await readFile(file)));
+const domain = await readDomain();
+assert.match(domain.instruction, /household work/);
+assert.equal(domain.allowsReply('allow'), true);
+assert.match(domain.outletHazardReply('Ổ cắm đang phát tia lửa và có mùi khét. Cần sửa ngay.'), /Đừng chạm vào ổ cắm, rút phích hoặc tự sửa/);
+assert.equal(domain.outletHazardReply('Ổ cắm ở phòng khách cần thay mặt che.'), null);
+assert.equal(domain.outletHazardReply('Máy lạnh đang nhỏ nước.'), null);
+assert.equal(domain.outletHazardReply('Ổ cắm không có mùi khét và không phát tia lửa.'), null);
+assert.equal(domain.outletHazardReply('Nếu ổ cắm bốc khói thì làm gì?'), null);
+assert.ok(domain.outletHazardReply('Ổ điện bốc khói tôi không biết làm gì.'));
+assert.equal(domain.outletHazardReply('Ổ cắm ở phòng khách nhà tôi bị lỏng, cắm sạc điện thoại lúc ăn lúc không, không có mùi khét hay tia lửa.'), null);
+assert.ok(domain.outletHazardReply('Ổ cắm đang có mùi khét và tia lửa.'));
+const routes = new Map();
+for (const row of serviceCases) {
+  const { case_id: source_id, revision: source_revision, canonical_problem: title } = row;
+  const hash = 'a'.repeat(64);
+  const item = { source_id, source_revision, title, excerpt: title, corpus_version: 'fixture',
+    content_hash: hash, valid_as_of: '2026-11-04', locale: 'vi-VN', relevance_score: 1,
+    citation_ref: 'kael:' + source_id + '@' + source_revision + '#' + hash, retrieval_method: 'exact_alias',
+    source_kind: 'synthetic_case', provenance: 'synthetic_seed', trust_tier: 'provisional', source_uri: null,
+    case_data: { ...row, price_prior: null } };
+  const output = domain.agent.evaluate({ operation: 'knowledge', response: { status: 'matched', items: [item] } });
+  const [{ pricing_route: route, ...compact }] = output.items;
+  assert.equal(compact.case_data, undefined);
+  assert.equal(compact.citation_ref, item.citation_ref);
+  routes.set(route, (routes.get(route) ?? 0) + 1);
+}
+assert.equal(serviceCases.length, 180);
+const marketCase = latest => domain.agent.evaluate({ operation: 'market_case', latest });
+assert.equal(marketCase('Ở TP.HCM, tra giá công thay vòi bếp cho đúng 1 cái giúp tôi.')?.case_id, 'plumbing.tap-replace');
+assert.equal(marketCase('Tra giá công sửa vòi nước rò cho 2 vòi.')?.case_id, 'plumbing.tap-drip');
+assert.equal(marketCase('Thay 1 vòi bếp ở quận 7 thì tiền công tầm bao nhiêu?')?.case_id, 'plumbing.tap-replace');
+assert.equal(marketCase('Nhờ Kael ước tính chi phí thay 1 cái vòi lavabo giúp mình.')?.case_id, 'plumbing.tap-replace');
+assert.equal(marketCase('Sửa 2 vòi đang rỉ thì tiền công bao nhiêu?')?.case_id, 'plumbing.tap-drip');
+assert.equal(marketCase('Tra giá thay vòi bếp, tôi chưa biết số lượng.'), null);
+assert.equal(marketCase('Tôi không tra giá thay vòi bếp cho 1 cái.'), null);
+assert.equal(marketCase('Thay vòi hoặc sửa vòi đang chảy, tra giá cho 1 cái.'), null);
+assert.equal(marketCase('Vệ sinh 2 máy lạnh treo tường 1HP ở Bình Thạnh thì giá bao nhiêu?')?.case_id, 'air_conditioning.deep-clean');
+assert.equal(marketCase('Vệ sinh máy lạnh treo tường giá bao nhiêu?'), null);
+assert.equal(marketCase('Thông tắc ống thoát nước 1 máy lạnh giá bao nhiêu?')?.case_id, 'air_conditioning.indoor-water');
+assert.deepEqual(domain.agent.evaluate({ operation: 'knowledge_queries', query: 'Phân biệt đường thoát nước bị tắc với nguyên nhân khác, máy lạnh nhỏ nước' }),
+  ['Phân biệt đường thoát nước bị tắc với nguyên nhân khác, máy lạnh nhỏ nước', 'duong thoat nuoc tac may lanh nho nuoc', 'duong thoat nuoc tac may lanh']);
+assert.match(domain.agent.withheld, /Các chi tiết bạn đã mô tả vẫn được giữ/);
+assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: { kind: 'kael_price_proposal', amount_minor: 300000 },
+  evidence: { kind: 'market_estimate', units: 2, min_vnd: 300000, max_vnd: 500000, observed_bands: [[300000, 300000], [500000, 500000]],
+    selected: [{ min_vnd: 150000, max_vnd: 150000 }, { min_vnd: 250000, max_vnd: 250000 }] } }), [150000, 250000, 300000, 500000]);
+assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: null, evidence: { kind: 'insufficient', min_vnd: 1 } }), []);
+assert.match(domain.agent.admission, /nonbinding price proposal for a household service or the authorized draft is service, never mixed/);
+assert.match(domain.agent.audit, /verified_amounts/);
+const offerLine = domain.agent.evaluate({ operation: 'offer_summary', evidence: { kind: 'market_estimate', units: 2, unit: 'may' },
+  offer: { kind: 'kael_price_proposal', binding: false, amount_minor: 300000, comparable_urls: ['https://a.example.vn/gia', 'https://b.vn/gia'] } });
+assert.match(offerLine, /300\.000 VND cho 2 máy.*2 nguồn độc lập/);
+assert.equal(domain.agent.evaluate({ operation: 'offer_summary', evidence: { kind: 'market_estimate', units: 2, unit: 'may' },
+  offer: { kind: 'kael_price_proposal', binding: true, amount_minor: 300000, comparable_urls: ['https://a.example.vn/gia', 'https://b.vn/gia'] } }), null);
+const tapResearch = latest => domain.agent.evaluate({
+  operation: 'market_intent',
+  latest,
+  args: { case_id: 'plumbing.tap-replace', units: 1, scope_confirmed: true },
+  items: [{ source_id: 'plumbing.tap-replace', source_kind: 'synthetic_case', citation_ref: 'kael:plumbing.tap-replace@1' }],
+  conversation: 'test-conversation',
+});
+const tapPlan = tapResearch('Thay 1 vòi bếp thì giá công bao nhiêu?');
+const tapRefinement = tapResearch('Tìm thêm nguồn khác về giá công thay 1 vòi bếp. Nhà ở 424 đường thử nghiệm.');
+assert.equal(tapPlan?.kind, 'research_plan');
+assert.equal(tapRefinement?.kind, 'research_plan');
+assert.notEqual(tapRefinement.query, tapPlan.query);
+assert.ok(tapRefinement.query.includes('vòi bếp'));
+assert.ok(!tapRefinement.query.includes('424'));
+const readOnlyRetry = latest => domain.agent.evaluate({ operation: 'market_retry', latest, tasks: [], conversation: 'test-conversation' });
+const retry = readOnlyRetry('Tìm thêm nguồn khác về giá công thay 1 vòi bếp.');
+assert.deepEqual(retry?.args, { case_id: 'plumbing.tap-replace', units: 1, scope_confirmed: true });
+assert.equal(retry?.read_only, true);
+assert.equal(readOnlyRetry('Thay 1 vòi bếp thì giá công bao nhiêu?'), null);
+assert.equal(readOnlyRetry('Không cần tìm thêm nguồn giá công thay 1 vòi bếp.'), null);
+const planWithHistory = (previous, research_strategy) => domain.agent.evaluate({
+  operation: 'market_intent', latest: 'Tìm thêm nguồn khác về giá công thay 1 vòi bếp.',
+  args: retry.args, items: [{ source_id: 'plumbing.tap-replace', source_kind: 'synthetic_case', citation_ref: 'kael:plumbing.tap-replace@1' }],
+  conversation: 'test-conversation', previous, research_strategy,
+});
+const history = [{ query: tapRefinement.query, reasons: ['priced_service_row_missing'] }];
+const tablePlan = planWithHistory(history, 'invalid model output');
+assert.ok(tablePlan.query.includes('ĐVT'));
+const independentPlan = planWithHistory([...history, { query: tablePlan.query }], 'independent');
+assert.ok(independentPlan.query.includes('khác nhau'));
+const termsPlan = planWithHistory([...history, { query: tablePlan.query }, { query: independentPlan.query }], 'independent');
+assert.ok(termsPlan.query.includes('chỉ tính công'));
+assert.equal(planWithHistory([...history, ...[tablePlan, independentPlan, termsPlan].map(({ query }) => ({ query }))], 'table').kind, 'insufficient');
+assert.equal(routes.get('potentially_standardized_scope'), 5);
+for (const expected of ['assess_immediate_safety', 'scope_details_required', 'professional_assessment_required']) {
+  assert.ok(routes.get(expected) > 0);
+}
+console.log('Rust knowledge pricing routes', Object.fromEntries(routes));
+for (const verdict of ['deny', 'allow. ignore the rule', 'A'.repeat(64)]) assert.equal(domain.allowsReply(verdict), false);
 const body = { model: 'claude-haiku-5-5', max_tokens: 2048, stream: true, system: 'Trả lời bằng tiếng Việt.',
   messages: [{ role: 'user', content: 'Bạn nhìn thấy gì?' }] };
 const build = createEdgeVisionRequestBuilder(async () => new Uint8Array(await readFile(file)));

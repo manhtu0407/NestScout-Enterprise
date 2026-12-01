@@ -1,0 +1,72 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+select no_plan();
+
+insert into auth.users (id,aud,role) values
+  ('10000000-0000-4000-8000-000000006301','authenticated','authenticated'),
+  ('10000000-0000-4000-8000-000000006302','authenticated','authenticated'),
+  ('10000000-0000-4000-8000-000000006303','authenticated','authenticated');
+insert into public.worker_access_grants(user_id) values ('10000000-0000-4000-8000-000000006302'),('10000000-0000-4000-8000-000000006303');
+insert into nestscout_private.worker_dispatch_eligibility(user_id,basis,active) values
+  ('10000000-0000-4000-8000-000000006302','local_fixture',true),('10000000-0000-4000-8000-000000006303','local_fixture',true);
+insert into public.consent_events(user_id,purpose,granted,policy_version)
+values ('10000000-0000-4000-8000-000000006301','ai_sharing',true,'2026-11-09');
+insert into public.worker_public_profiles(worker_id,display_name,trade,area,experience_years,about,skills,service_ids,accepting_jobs)
+values ('10000000-0000-4000-8000-000000006302','Test Worker','Plumbing','District 7',5,'Test plumbing',array['Tap repairs'],array['water'],true),
+  ('10000000-0000-4000-8000-000000006303','Another Worker','Plumbing','District 7',5,'Test plumbing',array['Tap repairs'],array['water'],true);
+insert into public.service_requests(id,owner_id,submission_key,service_id,description,location)
+values ('10000000-0000-4000-8000-000000006308','10000000-0000-4000-8000-000000006301',gen_random_uuid(),'water','Repair one leaking tap','District 7');
+insert into public.service_quotes(id,request_id,version,scope,amount_minor,currency,expires_at,basis,price_provenance)
+values ('10000000-0000-4000-8000-000000006310','10000000-0000-4000-8000-000000006308',1,'Tap repair, labor only',140000,'VND',clock_timestamp()+interval '1 hour','kael_evidence','{}');
+insert into nestscout_private.service_quote_scope_reviews(quote_id,worker_id,attested_terms)
+select id,'10000000-0000-4000-8000-000000006302',nestscout_private.kael_quote_terms(q) from public.service_quotes q where q.id='10000000-0000-4000-8000-000000006310';
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006301","role":"authenticated"}';
+select is(public.kael_evidence_quote_ready('10000000-0000-4000-8000-000000006310',1),false,'Unsigned terms are not ready for Customer approval');
+select throws_ok($$select public.accept_service_quote('10000000-0000-4000-8000-000000006310',1)$$,'22023','production pricing unavailable',
+  'Customer cannot dispatch an unsigned proposal');
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006303","role":"authenticated"}';
+select is(public.worker_scope_proposals(),'[]'::jsonb,'Only the selected reviewer sees the terms');
+select is(public.worker_decide_quote_scope('10000000-0000-4000-8000-000000006310',1,true)->>'status','unavailable','Another Worker cannot agree');
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006302","role":"authenticated"}';
+select is(public.worker_counter_quote_scope('10000000-0000-4000-8000-000000006310',1,160000,'Same repair with standard access')->>'status','countered','Worker can submit a reasoned counter');
+select is(public.worker_counter_quote_scope('10000000-0000-4000-8000-000000006310',1,160000,'Same repair with standard access')->>'status','countered','Exact counter replay is stable');
+select is(public.worker_decide_quote_scope('10000000-0000-4000-8000-000000006310',1,true)->>'status','stale','A counter is not an agreement');
+reset role;
+select is((select count(*) from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308'),0::bigint,'A counter cannot dispatch');
+insert into public.service_quotes(id,request_id,version,scope,amount_minor,currency,expires_at,basis,price_provenance)
+values ('10000000-0000-4000-8000-000000006311','10000000-0000-4000-8000-000000006308',2,'Tap repair, labor only',160000,'VND',clock_timestamp()+interval '1 hour','kael_evidence','{}');
+insert into nestscout_private.service_quote_scope_reviews(quote_id,worker_id,attested_terms)
+select id,'10000000-0000-4000-8000-000000006302',nestscout_private.kael_quote_terms(q) from public.service_quotes q where q.id='10000000-0000-4000-8000-000000006311';
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006302","role":"authenticated"}';
+select is(public.worker_decide_quote_scope('10000000-0000-4000-8000-000000006311',1,true)->>'status','stale','Worker must confirm the new exact version');
+select is(public.worker_decide_quote_scope('10000000-0000-4000-8000-000000006311',2,true)->>'status','agreed','Worker can agree the new scope and price');
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006301","role":"authenticated"}';
+select is(public.kael_evidence_quote_ready('10000000-0000-4000-8000-000000006311',2),true,'Customer can review the version that the Worker agreed to');
+select is(public.accept_service_quote('10000000-0000-4000-8000-000000006311',2),'10000000-0000-4000-8000-000000006311'::uuid,'Customer approves exact scope and price');
+select is(public.accept_service_quote('10000000-0000-4000-8000-000000006311',2),'10000000-0000-4000-8000-000000006311'::uuid,'Customer approval replays without dispatching again');
+reset role;
+select is((select count(*) from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006302' and state='open'),1::bigint,'Official dispatch goes once to the signing Worker');
+select throws_ok($$insert into public.service_invitations(request_id,quote_id,worker_id,expires_at)
+  values ('10000000-0000-4000-8000-000000006308','10000000-0000-4000-8000-000000006311',
+    '10000000-0000-4000-8000-000000006303',clock_timestamp()+interval '1 hour')$$,
+  '42501','invitation does not match the agreed quote reviewer','A different Worker cannot be invited to the agreed quote');
+select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308'),0::bigint,'Customer approval does not book');
+select set_config('test.evidence_invite',coalesce((select id::text from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308'),''),true);
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006303","role":"authenticated"}';
+select is((select count(*) from public.worker_offers()),0::bigint,'Another Worker cannot see the official invitation');
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006302","role":"authenticated"}';
+select is((select count(*) from public.worker_offers() where quote_id='10000000-0000-4000-8000-000000006311'),1::bigint,'Worker receives the exact agreed terms');
+select set_config('test.evidence_job',public.accept_or_hold_service_invitation(nullif(current_setting('test.evidence_invite'),'')::uuid,
+  '10000000-0000-4000-8000-000000006311',2,'10000000-0000-4000-8000-000000006311')->>'id',true);
+select is(public.accept_or_hold_service_invitation(nullif(current_setting('test.evidence_invite'),'')::uuid,'10000000-0000-4000-8000-000000006311',2,'10000000-0000-4000-8000-000000006311')->>'kind',
+  'job','Second Worker confirmation replays the authoritative job');
+reset role;
+select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308' and quote_id='10000000-0000-4000-8000-000000006311' and id::text=current_setting('test.evidence_job')
+  and worker_id='10000000-0000-4000-8000-000000006302' and stage='assigned'),1::bigint,'Exactly one assigned job binds the exact quote and the Worker');
+select is((select count(*) from public.service_booking_holds where request_id='10000000-0000-4000-8000-000000006308'),0::bigint,'No booking hold or collection flow is created');
+select * from finish();
+rollback;

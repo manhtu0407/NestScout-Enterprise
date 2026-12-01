@@ -691,14 +691,14 @@ isOneToOne: true
                   ]
                 },"service_quotes": {
                   Row: {
-                    "accepted_at": string | null,"accepted_by": string | null,"amount_minor": number,"basis": string,"currency": string,"expires_at": string,"id": string,"issue_key": string | null,"issued_by": string | null,"rejected_at": string | null,"rejected_by": string | null,"request_id": string,"scope": string,"version": number
+                    "accepted_at": string | null,"accepted_by": string | null,"amount_minor": number,"basis": string,"currency": string,"expires_at": string,"id": string,"issue_key": string | null,"issued_by": string | null,"price_provenance": Json | null,"rejected_at": string | null,"rejected_by": string | null,"request_id": string,"scope": string,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "accepted_at"?: string | null,"accepted_by"?: string | null,"amount_minor": number,"basis"?: string,"currency": string,"expires_at": string,"id"?: string,"issue_key"?: string | null,"issued_by"?: string | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"request_id": string,"scope": string,"version": number
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"amount_minor": number,"basis"?: string,"currency": string,"expires_at": string,"id"?: string,"issue_key"?: string | null,"issued_by"?: string | null,"price_provenance"?: Json | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"request_id": string,"scope": string,"version": number
                   }
                   Update: {
-                    "accepted_at"?: string | null,"accepted_by"?: string | null,"amount_minor"?: number,"basis"?: string,"currency"?: string,"expires_at"?: string,"id"?: string,"issue_key"?: string | null,"issued_by"?: string | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"request_id"?: string,"scope"?: string,"version"?: number
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"amount_minor"?: number,"basis"?: string,"currency"?: string,"expires_at"?: string,"id"?: string,"issue_key"?: string | null,"issued_by"?: string | null,"price_provenance"?: Json | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"request_id"?: string,"scope"?: string,"version"?: number
                   }
                   Relationships: [
                     {
@@ -1029,6 +1029,12 @@ isOneToOne: false
               "display_name": string,"job_id": string,"listed": boolean,"profile_id": string,"request_id": string,"review_rating": number,"saved": boolean
             }[]
                            },
+"kael_account_model_attempt":
+{ Args: { "p_action": string,"p_actor": string,"p_attempt": string,"p_input"?: number,"p_input_bound"?: number,"p_max_output"?: number,"p_model"?: string,"p_output"?: number,"p_purpose"?: string,"p_run_id": string,"p_served_model"?: string }; Returns: string
+                           },
+"kael_account_search":
+{ Args: { "p_action": string,"p_actor": string,"p_evidence"?: Json,"p_outcome"?: string,"p_provider_request_id"?: string,"p_run_id": string }; Returns: boolean
+                           },
 "kael_actor_capabilities":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
@@ -1089,11 +1095,23 @@ isOneToOne: false
 "kael_durable_start_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_lease_seconds": number,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
+"kael_edge_start_account_run":
+{ Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
+                           },
+"kael_edge_start_leased_run":
+{ Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_mode": string,"p_pilot": string,"p_request_id": string,"p_user_text": string }; Returns: Json
+                           },
 "kael_edge_start_media_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_media_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
+"kael_evidence_quote_ready":
+{ Args: { "p_quote_id": string,"p_version": number }; Returns: boolean
+                           },
 "kael_finish_run":
 { Args: { "p_actor": string,"p_complete": boolean,"p_error": string,"p_input_tokens": number,"p_model": string,"p_output_tokens": number,"p_provider": string,"p_run_id": string,"p_status": string,"p_steps": number,"p_text": string }; Returns: boolean
+                           },
+"kael_issue_evidence_quote":
+{ Args: { "p_actor": string,"p_amount_minor": number,"p_counter_offer"?: Json,"p_request_id": string,"p_research_run_id": string,"p_run_id": string,"p_scope": string,"p_task_id": string,"p_task_version": number }; Returns: Json
                            },
 "kael_knowledge_search":
 { Args: { "p_limit"?: number,"p_query": string,"p_source_id"?: string,"p_strategy"?: string }; Returns: Json
@@ -1127,17 +1145,29 @@ isOneToOne: false
 "kael_media_uploaded":
 { Args: { "p_actor": string,"p_id": string }; Returns: boolean
                            },
+"kael_native_model_attempt":
+{ Args: { "p_action": string,"p_actor": string,"p_attempt": string,"p_input"?: number,"p_max_output"?: number,"p_model"?: string,"p_output"?: number,"p_pilot": string,"p_purpose"?: string,"p_run_id": string,"p_served_model"?: string,"p_vision"?: boolean }; Returns: boolean
+                           },
 "kael_open_conversation":
 { Args: { "p_conversation_id": string,"p_mode": string }; Returns: Json
                            },
 "kael_pilot_charge":
 { Args: { "p_action": string,"p_actor": string,"p_cached": number,"p_call": string,"p_input": number,"p_model": string,"p_output": number,"p_pilot": string,"p_run": string,"p_thinking": boolean }; Returns: Json
                            },
+"kael_pilot_search":
+{ Args: { "p_action": string,"p_actor": string,"p_evidence"?: Json,"p_outcome"?: string,"p_pilot": string,"p_provider_request_id"?: string,"p_run_id": string }; Returns: boolean
+                           },
 "kael_pilot_status":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"kael_prior_market_research":
+{ Args: { "p_actor": string,"p_case": string,"p_run_id": string,"p_units": number }; Returns: Json
+                           },
 "kael_read_context":
 { Args: { "p_kind": string,"p_resource_id": string }; Returns: Json
+                           },
+"kael_read_quote_counter":
+{ Args: { "p_actor": string,"p_run_id": string,"p_task_id": string }; Returns: Json
                            },
 "kael_record_tool":
 { Args: { "p_actor": string,"p_call_id": string,"p_error": string,"p_fingerprint": string,"p_outcome": string,"p_run_id": string,"p_side_effect": string,"p_task_id": string,"p_tool": string }; Returns: boolean
@@ -1171,6 +1201,9 @@ isOneToOne: false
                            },
 "kael_vision_canary_reserve":
 { Args: { "p_epoch": number,"p_mac": string,"p_nonce": string,"p_payload_hash": string,"p_session": string }; Returns: boolean
+                           },
+"kael_write_market_quote":
+{ Args: { "p_actor": string,"p_amount_minor": number,"p_request_id": string,"p_research_run_id": string,"p_run_id": string,"p_scope": string,"p_task_id": string,"p_task_version": number }; Returns: Json
                            },
 "mark_notifications_read":
 { Args: { "p_ids": (string)[] }; Returns: number
@@ -1424,6 +1457,12 @@ isOneToOne: false
               "job_id": string,"note": string,"submitted_from_version": number
             }[]
                            },
+"worker_counter_quote_scope":
+{ Args: { "p_amount_minor": number,"p_quote_id": string,"p_reason": string,"p_version": number }; Returns: Json
+                           },
+"worker_decide_quote_scope":
+{ Args: { "p_agreed": boolean,"p_quote_id": string,"p_version": number }; Returns: Json
+                           },
 "worker_earnings":
 { Args: Record<PropertyKey, never>; Returns: {
               "accepted_at": string,"amount_minor": number,"completed_on": string,"currency": string,"job_id": string,"title": string
@@ -1448,6 +1487,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean,"safety_cleared": boolean
             }[]
+                           },
+"worker_scope_proposals":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "worker_settlement_status":
 { Args: Record<PropertyKey, never>; Returns: {

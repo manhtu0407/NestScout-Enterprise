@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, PanResponder, Platform, StyleSheet, View } from 'react-native';
-import type { LayoutChangeEvent } from 'react-native';
+import type { LayoutChangeEvent, ViewProps } from 'react-native';
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -65,6 +65,14 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
     glide(base, travel);
   }, [base, drag, glide, locked, travel]);
 
+  const onKeyDown: ViewProps['onKeyDown'] = Platform.OS === 'web' ? event => {
+    const key = event.nativeEvent;
+    if (event.target !== event.currentTarget || event.defaultPrevented || key.repeat || key.isComposing
+      || key.altKey || key.ctrlKey || key.metaKey || key.shiftKey || (key.key !== 'Enter' && key.key !== ' ')) return;
+    event.preventDefault();
+    complete(0);
+  } : undefined;
+
   const responder = useMemo(() => {
     const ready = () => !locked && dragReady;
     const settle = (dx: number) => {
@@ -108,6 +116,7 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
 
   return (
     <View
+      onKeyDown={onKeyDown}
       accessible
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}

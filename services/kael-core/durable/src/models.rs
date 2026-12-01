@@ -7,7 +7,7 @@ use pi_durable::ai::event_stream::AssistantMessageEventStream;
 use pi_durable::ai::models::{Models, ModelsError};
 use pi_durable::ai::registry::{Auth, Providers};
 use pi_durable::ai::stream::error_stream;
-use pi_durable::ai::types::{AssistantMessage, AssistantMessageEvent, DeferredHandle, Message, Model, SimpleStreamOptions, TranscriptContext, UserBlock, UserContent};
+use pi_durable::ai::types::{AssistantBlock, AssistantMessage, AssistantMessageEvent, DoneReason, DeferredHandle, Message, Model, SimpleStreamOptions, TranscriptContext, UserBlock, UserContent};
 use pi_durable::cancel::CancelToken;
 use serde_json::{Value, json};
 
@@ -184,11 +184,105 @@ fn publish_text(ctx: &RunContext, delta: &str, separated: &mut bool) {
     }
 }
 
-fn account_usage(ctx: &RunContext, message: &AssistantMessage) {
+fn account_tokens(ctx: &RunContext, message: &AssistantMessage) {
     let value = serde_json::to_value(message).unwrap_or(Value::Null);
     ctx.input_tokens.fetch_add(value["usage"]["input"].as_u64().unwrap_or(0) as usize, Ordering::SeqCst);
     ctx.output_tokens.fetch_add(value["usage"]["output"].as_u64().unwrap_or(0) as usize, Ordering::SeqCst);
+}
+
+fn account_usage(ctx: &RunContext, message: &AssistantMessage) {
+    account_tokens(ctx, message);
     *lock(&ctx.served) = Some((message.provider.clone(), message.model.clone()));
+}
+
+fn start_model_attempt(
+    providers: &dyn Models, ctx: &RunContext, model: &Model, context: TranscriptContext,
+    mut options: SimpleStreamOptions, purpose: &str,
+) -> (AssistantMessageEventStream, Option<String>) {
+    let Some(pilot) = &ctx.config.native_pilot else {
+        return (providers.stream_simple(model, context, options), None);
+    };
+    let official = matches!((model.provider.as_str(), model.id.as_str(), model.api.as_str(), model.base_url.as_str()),
+        ("deepseek", "deepseek-flash", "openai-completions", "https://api.deepseek.com")
+        | ("anthropic", "claude-haiku-5-5", "anthropic-messages", "https://api.anthropic.com"));
+    if !official || options.base_url.is_some() || options.api_key.is_some() || options.headers.is_some() || options.deferred {
+        return (error_stream(model, "unsupported campaign model options".to_owned()), None);
+    }
+    if options.signal.as_ref().is_some_and(CancelToken::is_cancelled) {
+        return (error_stream(model, "cancelled".to_owned()), None);
+    }
+    options.max_retries = Some(0);
+    let max_output = options.max_tokens.unwrap_or(4096).clamp(1, 4096);
+    options.max_tokens = Some(max_output);
+    let attempt = crate::util::random_uuid();
+    let reserved = ctx.store.call("kael_native_model_attempt", json!({
+        "p_pilot": pilot, "p_run_id": ctx.run_id, "p_attempt": attempt, "p_action": "reserve",
+        "p_model": model.id, "p_purpose": purpose, "p_max_output": max_output, "p_vision": contains_image(&context),
+    }));
+    if !matches!(reserved, Ok(Value::Bool(true))) {
+        ctx.budget_hit.store(true, Ordering::SeqCst);
+        return (error_stream(model, "campaign model reservation denied".to_owned()), None);
+    }
+    (providers.stream_simple(model, context, options), Some(attempt))
+}
+
+fn settle_model_attempt(ctx: &RunContext, attempt: Option<&str>, message: &AssistantMessage) {
+    let (Some(pilot), Some(attempt)) = (&ctx.config.native_pilot, attempt) else { return };
+    let usage = &message.usage;
+    let Some(input) = usage.input.checked_add(usage.cache_read).and_then(|value| value.checked_add(usage.cache_write)) else { return };
+    let settled = ctx.store.call("kael_native_model_attempt", json!({
+        "p_pilot": pilot, "p_run_id": ctx.run_id, "p_attempt": attempt, "p_action": "settle",
+        "p_served_model": message.model, "p_input": input, "p_output": usage.output,
+    }));
+    if !matches!(settled, Ok(Value::Bool(true))) {
+        eprintln!("{}", json!({"event":"kael_campaign_reservation_retained","run_id":ctx.run_id,"attempt_id":attempt}));
+    }
+}
+
+pub fn judge_scope(
+    providers: &dyn Models, ctx: &RunContext, instructions: &str, input: Value, with_image: bool, cancel: &CancelToken,
+) -> Option<String> {
+    let calls = ctx.model_calls.fetch_add(1, Ordering::SeqCst) + 1;
+    if calls > ctx.config.limits.max_model_calls {
+        ctx.budget_hit.store(true, Ordering::SeqCst);
+        return None;
+    }
+    let model = if with_image {
+        let model = ctx.config.anthropic.as_ref()?;
+        providers.get_model("anthropic", &model.model).and_then(vision_model)?
+    } else {
+        let (provider, model) = primary_ref(&ctx.config)?;
+        providers.get_model(&provider, &model)?
+    };
+    let mut context = TranscriptContext { messages: vec![
+        serde_json::from_value(json!({"role": "system", "content": instructions, "timestamp": 0})).ok()?,
+        serde_json::from_value(json!({"role": "user", "content": input.to_string(), "timestamp": 0})).ok()?,
+    ] };
+    if with_image {
+        attach_run_image(ctx, &mut context).ok()?;
+    }
+    let options = SimpleStreamOptions {
+        signal: Some(cancel.clone()), max_tokens: Some(24), timeout_ms: Some(10_000), max_retries: Some(0),
+        temperature: Some(0.0), ..Default::default()
+    };
+    let (stream, attempt) = start_model_attempt(providers, ctx, &model, context, options, "review");
+    while let Some(event) = stream.next_event() {
+        match event {
+            AssistantMessageEvent::Done { reason, message } => {
+                settle_model_attempt(ctx, attempt.as_deref(), &message);
+                account_tokens(ctx, &message);
+                if reason != DoneReason::Stop { return None; }
+                eprintln!("{}", json!({"event":"kael_scope_model","run_id":ctx.run_id,"provider":message.provider,"model":message.model}));
+                return match message.content.as_slice() {
+                    [AssistantBlock::Text(text)] => Some(text.text.trim().to_owned()),
+                    _ => None,
+                };
+            }
+            AssistantMessageEvent::Error { error, .. } => { account_tokens(ctx, &error); return None; }
+            _ => {}
+        }
+    }
+    None
 }
 
 impl Models for RunModels {
@@ -196,9 +290,9 @@ impl Models for RunModels {
         self.inner.get_model(provider, id)
     }
 
-    fn stream_simple(&self, model: &Model, mut context: TranscriptContext, options: SimpleStreamOptions) -> AssistantMessageEventStream {
+    fn stream_simple(&self, model: &Model, mut context: TranscriptContext, mut options: SimpleStreamOptions) -> AssistantMessageEventStream {
         let calls = self.ctx.model_calls.fetch_add(1, Ordering::SeqCst) + 1;
-        if calls > self.ctx.config.limits.max_model_calls {
+        if calls > self.ctx.config.limits.max_model_calls.saturating_sub(u32::from(self.ctx.config.sovereignty_enabled)) {
             self.ctx.budget_hit.store(true, Ordering::SeqCst);
             return error_stream(model, "model call budget exhausted".to_owned());
         }
@@ -220,6 +314,7 @@ impl Models for RunModels {
         let Some(requested) = requested else {
             return error_stream(model, "no configured model supports image input".to_owned());
         };
+        if self.ctx.config.sovereignty_enabled { options.max_retries = Some(0); }
         let out = AssistantMessageEventStream::new();
         if let Some(signal) = &options.signal {
             out.bind_cancel(signal);
@@ -230,7 +325,7 @@ impl Models for RunModels {
         let model = requested;
         let sink = out.clone();
         thread::spawn(move || {
-            let mut stream = inner.stream_simple(&model, context.clone(), options.clone());
+            let (mut stream, mut attempt) = start_model_attempt(&*inner, &ctx, &model, context.clone(), options.clone(), "generation");
             let mut started = false;
             let mut separated = false;
             let mut switched = has_image && fallback.as_ref().is_some_and(|(provider, id)| *provider == model.provider && *id == model.id);
@@ -241,18 +336,26 @@ impl Models for RunModels {
                         publish_text(&ctx, delta, &mut separated);
                     }
                     AssistantMessageEvent::ToolcallStart { .. } => started = true,
-                    AssistantMessageEvent::Done { message, .. } => account_usage(&ctx, message),
+                    AssistantMessageEvent::Done { message, .. } => {
+                        settle_model_attempt(&ctx, attempt.as_deref(), message);
+                        account_usage(&ctx, message);
+                    }
                     AssistantMessageEvent::Error { error, .. } => {
                         let message = error.error_message.clone().unwrap_or_default();
                         let next = fallback.as_ref().filter(|_| !started && !switched && can_fall_back(&message));
                         if let Some((provider, id)) = next
                             && let Some(alternative) = inner.get_model(provider, id).and_then(|candidate| if has_image { vision_model(candidate) } else { Some(candidate) })
                         {
-                            switched = true;
-                            let mut unreasoned = options.clone();
-                            unreasoned.reasoning = None;
-                            stream = inner.stream_simple(&alternative, context.clone(), unreasoned);
-                            continue;
+                            let allowed = !ctx.config.sovereignty_enabled || ctx.model_calls.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+                                (count < ctx.config.limits.max_model_calls.saturating_sub(1)).then_some(count + 1)
+                            }).is_ok();
+                            if allowed {
+                                switched = true;
+                                let mut unreasoned = options.clone();
+                                unreasoned.reasoning = None;
+                                (stream, attempt) = start_model_attempt(&*inner, &ctx, &alternative, context.clone(), unreasoned, "fallback");
+                                continue;
+                            }
                         }
                         account_usage(&ctx, error);
                     }
@@ -276,10 +379,12 @@ impl Models for RunModels {
     }
 
     fn fetch_deferred(&self, model: &Model, handle: &DeferredHandle, signal: &CancelToken) -> Result<AssistantMessage, ModelsError> {
+        if self.ctx.config.native_pilot.is_some() { return Err(ModelsError("deferred campaign requests are disabled".into())); }
         self.inner.fetch_deferred(model, handle, signal)
     }
 
     fn cancel_deferred(&self, model: &Model, handle: &DeferredHandle, signal: &CancelToken) -> Result<(), ModelsError> {
+        if self.ctx.config.native_pilot.is_some() { return Err(ModelsError("deferred campaign requests are disabled".into())); }
         self.inner.cancel_deferred(model, handle, signal)
     }
 }
@@ -431,7 +536,7 @@ mod tests {
             config: Arc::clone(&config), backend: backend.clone(), store: Store::new(backend, owner, None),
             catalog: Vec::new(), offered: Vec::new(), actor: Actor { user_id: owner.into(), capabilities: HashSet::new(), mode: "client".into() },
             run_id: run.into(), conversation_id: owner.into(), media_id: Some(media.into()), context_media: Mutex::new(vec![media.into()]), log: Arc::new(EventLog::memory(run, Vec::new())),
-            token: Mutex::new(None), tasks: Mutex::new(HashMap::new()), tasks_loaded: AtomicBool::new(false), hold_text: AtomicBool::new(false),
+            token: Mutex::new(None), tasks: Mutex::new(HashMap::new()), tasks_loaded: AtomicBool::new(false), scope: Mutex::new(None), latest_text: Mutex::new(String::new()), research_started: AtomicBool::new(false), hold_text: AtomicBool::new(false),
             executed: Mutex::new(HashMap::new()), tool_calls: AtomicU32::new(0), model_calls: AtomicU32::new(0), text_chars: AtomicUsize::new(0),
             overflow: AtomicBool::new(false), budget_hit: AtomicBool::new(false), lease_lost: AtomicBool::new(false), input_tokens: AtomicUsize::new(0),
             output_tokens: AtomicUsize::new(0), served: Mutex::new(None), web_sources: Mutex::default(),

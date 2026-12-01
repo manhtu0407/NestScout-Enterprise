@@ -375,7 +375,7 @@ test('a quote without a decision handler stays pending and explains why the cont
   await render(<QuotesScreen items={sampleQuotes.slice(1, 2)} onBack={() => undefined} />);
   expect(screen.getByText('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
-  expect(screen.getByLabelText(/Xác nhận chấp nhận báo giá/).props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
   expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
   expect(screen.queryByText('Đã chấp nhận')).toBeNull();
 });
@@ -386,10 +386,9 @@ test('a fixture quote remains reviewable but cannot call the acceptance RPC', as
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [pendingQuote] }, decideQuote }));
   await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
-  const accept = screen.getByLabelText('Xác nhận chấp nhận báo giá 250.000 ₫');
-  expect(accept.props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá|Giá báo 250/)).toBeNull();
+  expect(screen.queryByText(/250[.]000/)).toBeNull();
   expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
-  await fireEvent(accept, 'accessibilityAction', activate);
   expect(decideQuote).not.toHaveBeenCalled();
 });
 

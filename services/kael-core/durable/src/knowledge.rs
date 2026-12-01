@@ -3,7 +3,9 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::runctx::{Execution, Fail, RunContext, failed_with, succeeded};
 
 const CONTEXT_BUDGET_CHARS: usize = 10_000;
@@ -94,6 +96,42 @@ pub fn valid_item(value: &Value) -> bool {
     }
 }
 
+const QUERY_STOPWORDS: &str = "toi minh ban nha bi la va cua cho co khong mot cac can giup voi nay thi khi nhu da dang hay ve o muon xin lam sao the nao duoc bao nhieu gia tien";
+const QUERY_INTENT_PHRASES: [&str; 22] = [
+    "truong hop tuong tu", "doi chieu", "truong hop", "tuong tu", "dau hieu", "phan biet", "nguyen nhan", "kiem tra",
+    "chan doan", "giai thich", "huong dan", "tim hieu", "tra cuu", "goi y", "tai sao", "vi sao", "hien tuong", "van de",
+    "khac", "nao", "gi", "similar",
+];
+const COMPACT_QUERY_TERMS: usize = 6;
+
+fn query_terms(text: &str) -> Vec<String> {
+    let normalized: String = text.nfd().filter(|ch| !is_combining_mark(*ch)).flat_map(char::to_lowercase)
+        .map(|ch| if ch == '\u{111}' { 'd' } else if ch.is_ascii_alphanumeric() { ch } else { ' ' }).collect();
+    let mut padded = format!(" {} ", normalized.split_whitespace().collect::<Vec<_>>().join(" "));
+    for phrase in QUERY_INTENT_PHRASES {
+        padded = padded.replace(&format!(" {phrase} "), " ");
+        padded = padded.replace(&format!(" {phrase} "), " ");
+    }
+    padded.split_whitespace().map(str::to_owned).collect()
+}
+
+pub fn knowledge_queries(query: &str) -> Vec<String> {
+    let terms = query_terms(query);
+    let content: Vec<&String> = terms.iter()
+        .filter(|term| term.len() > 1 && !QUERY_STOPWORDS.split(' ').any(|stop| stop == term.as_str())).collect();
+    let mut queries = vec![query.chars().take(300).collect::<String>()];
+    if content.len() >= 2 {
+        let compact = content.iter().map(|term| term.as_str()).collect::<Vec<_>>().join(" ").chars().take(300).collect();
+        let core = content.iter().take(COMPACT_QUERY_TERMS).map(|term| term.as_str()).collect::<Vec<_>>().join(" ");
+        for candidate in [compact, core] {
+            if !queries.contains(&candidate) {
+                queries.push(candidate);
+            }
+        }
+    }
+    queries
+}
+
 pub enum Retrieval {
     Found { status: &'static str, items: Vec<Value> },
     Unavailable(&'static str),
@@ -126,6 +164,10 @@ pub fn tool_result(status: &str, items: &[Value]) -> Value {
         compact.insert("excerpt".into(), json!(clip(item["excerpt"].as_str().unwrap_or(""), 1000)));
         compact.insert("questions".into(), json!(questions));
         compact.insert("safety_tags".into(), json!(tags));
+        if item["source_kind"] == "synthetic_case" {
+            let case = item["source_id"].as_str().unwrap_or_default();
+            compact.insert("pricing_route".into(), json!(crate::market_evidence::case_pricing_route(case, &data["safety_tags"])));
+        }
         compact.insert("safe_response".into(), data["safe_response"].as_str().map_or(Value::Null, |text| json!(clip(text, 400))));
         let rendered = Value::Object(compact);
         used += utf16_len(&rendered.to_string());
@@ -141,20 +183,44 @@ pub fn tool_result(status: &str, items: &[Value]) -> Value {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn knowledge_search(ctx: &RunContext, query: &str) -> Execution {
-    let body = json!({"p_query": query, "p_limit": MAX_ITEMS, "p_source_id": Value::Null});
-    let reply = match ctx.user_reply("POST", "rpc/kael_knowledge_search", Some(&body)) {
-        Ok(reply) => reply,
-        Err(Fail::Unavailable) => return failed_with("user_session_unavailable", None, "unavailable"),
-        Err(_) => return failed_with("retrieval_unavailable", None, "unavailable"),
-    };
-    if !reply.ok() {
-        let reason = if matches!(reply.status, 401 | 403) { "retrieval_denied" } else { "retrieval_unavailable" };
-        return failed_with(reason, None, "unavailable");
+    let mut found = None;
+    for candidate in knowledge_queries(query) {
+        let body = json!({"p_query": candidate, "p_limit": MAX_ITEMS, "p_source_id": Value::Null});
+        let reply = match ctx.user_reply("POST", "rpc/kael_knowledge_search", Some(&body)) {
+            Ok(reply) => reply,
+            Err(Fail::Unavailable) => return failed_with("user_session_unavailable", None, "unavailable"),
+            Err(_) => return failed_with("retrieval_unavailable", None, "unavailable"),
+        };
+        if !reply.ok() {
+            let reason = if matches!(reply.status, 401 | 403) { "retrieval_denied" } else { "retrieval_unavailable" };
+            return failed_with(reason, None, "unavailable");
+        }
+        match parse_retrieval(&reply.body) {
+            Retrieval::Found { status: "matched", items } => return succeeded(tool_result("matched", &items), None),
+            Retrieval::Found { status, items } => found = Some((status, items)),
+            Retrieval::Unavailable(reason) => return failed_with(reason, None, "unavailable"),
+        }
     }
-    match parse_retrieval(&reply.body) {
-        Retrieval::Found { status, items } => succeeded(tool_result(status, &items), None),
-        Retrieval::Unavailable(reason) => failed_with(reason, None, "unavailable"),
+    let (status, items) = found.unwrap_or(("no_reliable_match", Vec::new()));
+    succeeded(tool_result(status, &items), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::knowledge_queries;
+
+    #[test]
+    fn narrative_diagnostic_queries_gain_compact_symptom_retries() {
+        let queries = knowledge_queries("Dấu hiệu phân biệt đường thoát nước bị tắc với nguyên nhân khác, máy lạnh nhỏ nước");
+        assert_eq!(queries[0], "Dấu hiệu phân biệt đường thoát nước bị tắc với nguyên nhân khác, máy lạnh nhỏ nước");
+        assert_eq!(queries[1], "duong thoat nuoc tac may lanh nho nuoc");
+        assert_eq!(queries.len(), 3);
+        assert_eq!(queries[2], "duong thoat nuoc tac may lanh");
+        assert_eq!(knowledge_queries("máy lạnh chảy nước"), vec!["máy lạnh chảy nước", "may lanh chay nuoc"]);
+        assert_eq!(knowledge_queries("giúp tôi"), vec!["giúp tôi"]);
+        assert!(knowledge_queries(&"máy lạnh ".repeat(80)).iter().all(|query| query.chars().count() <= 300));
     }
 }
 
@@ -166,6 +232,7 @@ pub fn estimate_preview_disabled() -> Value {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn price_estimate_preview() -> Execution {
     succeeded(estimate_preview_disabled(), None)
 }

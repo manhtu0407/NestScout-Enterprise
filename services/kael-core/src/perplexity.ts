@@ -4,13 +4,14 @@ export const perplexitySearchEndpoint = 'https://api.perplexity.ai/search';
 
 export type PerplexityConfig = { apiKey: string; maxResults: number; timeoutMs: number };
 
-export type SearchResult = { title: string; url: string; snippet: string; date: string | null; lastUpdated: string | null };
+export type SearchResult = { title: string; url: string; snippet: string; date: string | null; lastUpdated: string | null; snippetTruncated?: boolean };
 
 export type SearchOutcome =
-  | { status: 'ok'; results: SearchResult[] }
+  | { status: 'ok'; results: SearchResult[]; requestId?: string }
   | { status: 'failed'; reason: 'auth' | 'rate_limit' | 'server' | 'network' | 'invalid_response' | 'sensitive_query' };
 
 const snippetLimit = 600;
+const marketSnippetLimit = 10_000;
 const sensitiveQueryPatterns = [
   /(?:^|\D)(?:\+?84|0)(?:[\s().-]*\d){9,10}(?:$|\D)/u,
   /(?:password|passcode|one[- ]time code|otp|api[_ -]?key|access[_ -]?token|secret)\s*[:=]\s*\S+/iu,
@@ -83,14 +84,15 @@ function optionalText(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value.slice(0, 40) : null;
 }
 
-export async function searchWeb(config: PerplexityConfig, query: string, signal: AbortSignal, fetcher: Fetcher = fetch): Promise<SearchOutcome> {
+export async function searchWeb(config: PerplexityConfig, query: string, signal: AbortSignal, fetcher: Fetcher = fetch, market = false): Promise<SearchOutcome> {
   if (hasSensitiveQueryContent(query)) return { status: 'failed', reason: 'sensitive_query' };
   let response: Response;
   try {
     response = await fetcher(perplexitySearchEndpoint, {
       method: 'POST', redirect: 'error',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ query, max_results: config.maxResults, max_tokens_per_page: 512 }),
+      body: JSON.stringify({ query, max_results: config.maxResults, max_tokens_per_page: market ? 1024 : 512,
+        ...(market ? { country: 'VN', search_language_filter: ['vi'] } : {}) }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]),
     });
   } catch {
@@ -108,15 +110,25 @@ export async function searchWeb(config: PerplexityConfig, query: string, signal:
   } catch {
     return { status: 'failed', reason: 'invalid_response' };
   }
-  const results = (payload as { results?: unknown } | null)?.results;
+  const parsed = payload as { results?: unknown; id?: unknown } | null;
+  const results = parsed?.results;
+  const requestId = typeof parsed?.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(parsed.id) ? parsed.id : undefined;
   if (!Array.isArray(results)) return { status: 'failed', reason: 'invalid_response' };
   return {
     status: 'ok',
+    ...(requestId ? { requestId } : {}),
     results: results.slice(0, config.maxResults).flatMap((row: unknown) => {
       const item = (row ?? {}) as Record<string, unknown>;
       const url = text(item.url, 500);
       if (!/^https?:\/\//.test(url)) return [];
-      return [{ title: text(item.title, 200), url, snippet: text(item.snippet, snippetLimit), date: optionalText(item.date), lastUpdated: optionalText(item.last_updated) }];
+      const raw = text(item.snippet, market ? marketSnippetLimit + 1 : snippetLimit);
+      const clean = market ? raw.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, '') : raw;
+      const rows = market ? new TextEncoder().encode(clean) : null;
+      const snippetTruncated = Boolean(rows && (rows.length > marketSnippetLimit || raw.length > marketSnippetLimit));
+      const prefix = rows && snippetTruncated ? new TextDecoder().decode(rows.subarray(0, marketSnippetLimit)) : clean;
+      const snippet = snippetTruncated ? prefix.slice(0, Math.max(0, prefix.lastIndexOf('\n'))) : prefix;
+      return [{ title: text(item.title, 200), url, snippet, date: optionalText(item.date),
+        lastUpdated: optionalText(item.last_updated), ...(snippetTruncated ? { snippetTruncated } : {}) }];
     }),
   };
 }

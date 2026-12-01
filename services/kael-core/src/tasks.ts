@@ -19,6 +19,8 @@ export type TaskKind = typeof taskKinds[number];
 
 export type TaskArtifact = {
   draft?: { description: string; location: string; preferred_time: string; service_id?: string; missing: string[] };
+  diagnostic_readiness?: Record<string, unknown>;
+  price_offer?: Record<string, unknown>;
   effect_required?: boolean;
   effect_result?: { status: 'succeeded'; resource_kind: string; resource_id: string };
 };

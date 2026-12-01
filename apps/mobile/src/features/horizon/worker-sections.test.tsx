@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { WorkerData, WorkerDataController } from './use-worker-data';
 import { useWorkerData } from './use-worker-data';
+import { vietnamDayKey } from './worker-earnings';
 import { WorkerSection, isWorkerSection } from './worker-sections';
 
 const mockAccess = jest.fn();
@@ -147,7 +148,7 @@ test('profile entries show the profile title while loading', async () => {
 });
 
 test('the earnings entries open from the worker projection and never show sample data', async () => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = vietnamDayKey(new Date());
   const earnings = [{ job_id: 'j1', title: 'Sửa vòi', amount_minor: 450000, currency: 'VND', accepted_at: new Date().toISOString(), completed_on: today }];
   jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, earnings } }));
   await render(<WorkerSection id="worker-earnings" onBack={() => undefined} />);
@@ -157,7 +158,7 @@ test('the earnings entries open from the worker projection and never show sample
 });
 
 test('the payout entry shows an unknown balance even when work was accepted', async () => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = vietnamDayKey(new Date());
   const earnings = [{ job_id: 'j1', title: 'Sửa vòi', amount_minor: 450000, currency: 'VND', accepted_at: new Date().toISOString(), completed_on: today }];
   jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, earnings } }));
   await render(<WorkerSection id="worker-payout" onBack={() => undefined} />);

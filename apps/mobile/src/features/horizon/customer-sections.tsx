@@ -130,7 +130,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   }
 
   if (id === 'requests') {
-    return (<RequestsScreen
+    return <RequestsScreen
       requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, bookings: data.bookings, settlements: data.settlements, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now)}
       focusId={focusId}
       bookingStatusUnavailable={data.bookingStatusUnavailable}
@@ -158,36 +158,36 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
       onReassign={request => customer.reassignRequest(request.id)}
       onEscalate={request => customer.escalateRequest(request.id)}
       onCancelRequest={request => customer.cancelServiceRequest(request.id)}
-    />);
+    />;
   }
 
   if (id === 'quotes') {
-    return (<QuotesScreen
+    return <QuotesScreen
       items={toQuoteItems(data.requests, data.quotes, now)}
       onBack={onBack}
       onAskKael={onAskKael ? quote => onAskKael(quotePrompt(quote)) : undefined}
       onDecide={(quote, decision) => customer.decideQuote({ id: quote.id, version: quote.version }, decision)}
-    />);
+    />;
   }
 
   if (id === 'saved') {
-    return (<SavedWorkersScreen
+    return <SavedWorkersScreen
       items={toSavedWorkers(data.savedWorkers, now)}
       onBack={onBack}
       onAskKael={onAskKael ? worker => onAskKael(savedWorkerPrompt(worker)) : undefined}
       onRemove={worker => customer.removeSavedWorker(worker.id)}
       reactions={reviewReactions}
-    />);
+    />;
   }
 
   if (id === 'notifications') {
-    return (<NotificationsScreen
+    return <NotificationsScreen
       items={toNotificationItems(data.notifications, now)}
       onBack={onBack}
       onMarkRead={customer.markRead}
       onOpenRequest={requestId => onNavigate('requests', requestId)}
       onOpenTarget={onOpenTarget}
-    />);
+    />;
   }
 
   if (editing) {

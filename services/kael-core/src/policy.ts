@@ -28,7 +28,7 @@ export function selectTools(actor: Actor, config: KaelConfig): ToolContract[] {
 }
 
 export function evaluateCall(call: ToolCall, offered: readonly ToolContract[], actor: Actor, config: KaelConfig, toolCallsUsed: number): Decision {
-  const tool = findTool(call.name);
+  const tool = offered.find(candidate => candidate.id === call.name) ?? findTool(call.name);
   if (!tool) return { kind: 'deny', reason: 'unknown_tool', tool: null };
   if (!offered.some(candidate => candidate.id === tool.id)) return { kind: 'deny', reason: 'not_offered', tool };
   const denial = permitted(tool, actor, config);

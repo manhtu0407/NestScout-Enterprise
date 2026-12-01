@@ -45,7 +45,7 @@ function offerView(offer: Offer, card: WorkerJobCard | undefined, now: Date): Wo
     address: '',
     amountMinor: offer.amount_minor,
     priceBasis: offer.basis,
-    productionPriceVerified: false,
+    productionPriceVerified: offer.basis === 'kael_evidence',
     expiresLabel: expiryLabel(offer.expires_at, now),
     ...(offer.basis === 'booking_hold' ? { stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' } : {}),
     ...visitLabel(card),

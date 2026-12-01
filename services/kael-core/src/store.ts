@@ -32,19 +32,24 @@ export const kaelServerOperations = [
   'kael_media_reserve', 'kael_media_uploaded', 'kael_edge_start_media_run', 'kael_media_for_run', 'kael_vision_authorize',
 ] as const;
 
-export type KaelServerOperation = typeof kaelServerOperations[number] | 'kael_runtime_ready' | 'kael_claim_provider_probe';
+const kaelLeasedOperations = ['kael_edge_start_leased_run', 'kael_native_model_attempt', 'kael_pilot_search', 'kael_prior_market_research', 'kael_durable_release',
+  'kael_issue_evidence_quote', 'kael_read_quote_counter', 'kael_edge_start_account_run', 'kael_account_model_attempt', 'kael_account_search'] as const;
+export type KaelServerOperation = typeof kaelServerOperations[number] | typeof kaelLeasedOperations[number] | 'kael_runtime_ready' | 'kael_claim_provider_probe';
 
 export type ServerRpc = (operation: KaelServerOperation, body: Record<string, unknown>, signal?: AbortSignal) => Promise<Response>;
 
-export function createServerRpc(config: KaelConfig, fetcher: Fetcher = fetch): ServerRpc {
+export function createServerRpc(config: KaelConfig, fetcher: Fetcher = fetch, lease?: string): ServerRpc {
   return (operation, body, signal) => {
-    if (operation !== 'kael_runtime_ready' && operation !== 'kael_claim_provider_probe' && !(kaelServerOperations as readonly string[]).includes(operation)) throw new StoreError(String(operation), 403);
+    if (operation !== 'kael_runtime_ready' && operation !== 'kael_claim_provider_probe'
+      && !(kaelServerOperations as readonly string[]).includes(operation)
+      && !(lease && (kaelLeasedOperations as readonly string[]).includes(operation))) throw new StoreError(String(operation), 403);
     return fetcher(`${config.supabaseUrl}/rest/v1/rpc/${operation}`, {
       method: 'POST', redirect: 'error',
       headers: {
         apikey: config.supabaseServiceKey,
         ...(!config.supabaseServiceKey.startsWith('sb_secret_') ? { authorization: `Bearer ${config.supabaseServiceKey}` } : {}),
         'content-type': 'application/json',
+        ...(lease ? { 'x-kael-lease': lease } : {}),
       },
       body: JSON.stringify(body),
       signal,
@@ -55,7 +60,7 @@ export function createServerRpc(config: KaelConfig, fetcher: Fetcher = fetch): S
 export type RunStart =
   | { status: 'started'; run_id: string; conversation_id: string }
   | { status: 'replay'; run_id: string; conversation_id: string; run_status: string; assistant_text: string | null }
-  | { status: 'rate_limited' | 'busy' | 'invalid' | 'consent_required' };
+  | { status: 'rate_limited' | 'busy' | 'invalid' | 'consent_required' | 'unavailable' };
 
 export type HistoryMessage = { seq?: number; role: 'user' | 'assistant'; content: string; status: 'complete' | 'incomplete' };
 

@@ -76,6 +76,14 @@ impl Store {
         if reply.ok() { Ok(reply.body) } else { Err(failure(operation, reply.status)) }
     }
 
+    pub fn market_research(&self, pilot: &str, run: &str, query: &str) -> Result<Value, StoreError> {
+        let operation = "market_research";
+        let lease = self.lease.as_ref().ok_or_else(|| failure(operation, 403))?;
+        let reply = self.backend.market_research(&self.actor, pilot, run, query, lease)
+            .map_err(|_| failure(operation, 0))?;
+        if reply.ok() { Ok(reply.body) } else { Err(failure(operation, reply.status)) }
+    }
+
     pub fn durable_start_run(
         &self,
         request_id: &str,
@@ -188,6 +196,7 @@ impl UserSession<'_> {
         history: &[Value],
         max_history_chars: usize,
         degraded: &mut Vec<&'static str>,
+        allow_preference_change: bool,
     ) -> Value {
         let selected = select_history(history, max_history_chars);
         let before = selected.first().and_then(|row| row["seq"].as_i64()).unwrap_or(1);
@@ -197,7 +206,7 @@ impl UserSession<'_> {
             .and_then(|row| row["content"].as_str())
             .unwrap_or("")
             .to_owned();
-        let correction = memory_correction(&query);
+        let correction = allow_preference_change.then(|| memory_correction(&query)).flatten();
         let mut memory_change = correction.as_ref().map(|_| "not_saved");
         let summary = if before > 1 {
             self.rpc(
