@@ -1,17 +1,27 @@
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { Platform } from 'react-native';
 
+import { startWebMicLevel } from './web-mic-level';
+
 export type VoiceFailure = 'permission' | 'unsupported' | 'no-speech' | 'network' | 'interrupted' | 'failed';
 
 export type VoiceHandlers = {
   onTranscript: (text: string) => void;
   onEnd: (transcript: string) => void;
   onFailure: (failure: VoiceFailure) => void;
+  onActivity?: (level: number) => void;
 };
 
 export type VoiceSession = { stop: () => void; abort: () => void };
 
 export const voiceLanguage = 'vi-VN';
+
+const loudness = { quiet: 1, full: 7, floor: 0.3, heard: 0.8, intervalMillis: 100 } as const;
+
+function speechLevel(volume: number): number {
+  if (volume <= loudness.quiet) return 0;
+  return Math.min(1, loudness.floor + (1 - loudness.floor) * (volume - loudness.quiet) / (loudness.full - loudness.quiet));
+}
 
 const failureByCode: Readonly<Record<string, VoiceFailure>> = {
   'not-allowed': 'permission',
@@ -53,6 +63,14 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<VoiceSes
       return null;
     }
   }
+  const onWeb = Platform.OS === 'web';
+  let measured = false;
+  let releaseMeter: (() => void) | null = null;
+  const release = () => {
+    releaseMeter?.();
+    releaseMeter = null;
+  };
+  const heardOnWeb = (level: number) => { if (onWeb && !measured) handlers.onActivity?.(level); };
   const finalized: string[] = [];
   let interim = '';
   const spoken = () => joinUtterances([...finalized, interim]);
@@ -67,29 +85,49 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<VoiceSes
         interim = heard;
       }
       handlers.onTranscript(spoken());
+      heardOnWeb(loudness.heard);
     }),
+    ExpoSpeechRecognitionModule.addListener('speechstart', () => heardOnWeb(loudness.heard)),
+    ExpoSpeechRecognitionModule.addListener('speechend', () => heardOnWeb(0)),
+    ExpoSpeechRecognitionModule.addListener('volumechange', event => { if (!onWeb) handlers.onActivity?.(speechLevel(event.value)); }),
     ExpoSpeechRecognitionModule.addListener('error', event => {
       const failure = failureForCode(event.error);
-      if (failure !== null) handlers.onFailure(failure);
+      if (failure === null) return;
+      release();
+      handlers.onFailure(failure);
     }),
     ExpoSpeechRecognitionModule.addListener('end', () => {
       if (settled) return;
       settled = true;
+      release();
       for (const subscription of subscriptions) subscription.remove();
       handlers.onEnd(spoken());
     }),
   ];
   try {
-    ExpoSpeechRecognitionModule.start({ lang: voiceLanguage, interimResults: true, continuous: true });
+    ExpoSpeechRecognitionModule.start({ lang: voiceLanguage, interimResults: true, continuous: true, volumeChangeEventOptions: { enabled: true, intervalMillis: loudness.intervalMillis } });
   } catch {
     settled = true;
     for (const subscription of subscriptions) subscription.remove();
     handlers.onFailure('failed');
     return null;
   }
+  const onActivity = handlers.onActivity;
+  if (onWeb && onActivity !== undefined && !settled) {
+    releaseMeter = startWebMicLevel(level => {
+      if (level > 0) measured = true;
+      if (measured) onActivity(level);
+    });
+  }
   return {
-    stop: () => ExpoSpeechRecognitionModule.stop(),
-    abort: () => ExpoSpeechRecognitionModule.abort(),
+    stop: () => {
+      release();
+      ExpoSpeechRecognitionModule.stop();
+    },
+    abort: () => {
+      release();
+      ExpoSpeechRecognitionModule.abort();
+    },
   };
 }
 

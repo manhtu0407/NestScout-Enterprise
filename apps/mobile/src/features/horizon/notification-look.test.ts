@@ -1,3 +1,5 @@
+import { Signature } from 'lucide-react-native';
+
 import { horizonLayout } from '@/theme/layout';
 
 import { kaelExpressionImages } from './kael-assets';
@@ -50,8 +52,14 @@ test('notices of unknown kind fall back to an idle Kael', () => {
 });
 
 test('every look uses an existing Kael expression', () => {
-  const kinds = ['quote_received', 'job_assigned', 'job_progress', 'job_en_route', 'job_arrived', 'job_working', 'job_paused', 'work_submitted', 'job_completed', 'scope_proposed', 'dispatch_exhausted', 'job_released', 'escalation_received', 'escalation_resolved', 'job_offered', 'work_approved', 'revision_requested', 'work_disputed', 'scope_approved', 'scope_rejected', 'resume_agreed', 'review_received', 'job_auto_accepted', 'job_withdrawn', 'job_escalated', 'change_requested', 'change_decided'] as const;
+  const kinds = ['quote_received', 'job_assigned', 'job_progress', 'job_en_route', 'job_arrived', 'job_working', 'job_paused', 'work_submitted', 'job_completed', 'scope_proposed', 'dispatch_exhausted', 'job_released', 'escalation_received', 'escalation_resolved', 'job_offered', 'work_approved', 'revision_requested', 'work_disputed', 'scope_approved', 'scope_rejected', 'resume_agreed', 'review_received', 'job_auto_accepted', 'job_withdrawn', 'job_escalated', 'change_requested', 'change_decided', 'signature_requested'] as const;
   for (const kind of kinds) expect(kaelExpressionImages[lookFor(kind, 'b').expression]).toBeDefined();
+});
+
+test('the invitation to sign off asks for attention with a signature badge', () => {
+  const invitation = lookFor('signature_requested', 'b');
+  expect(invitation).toMatchObject({ expression: 'happy', tone: 'attention', motion: 'tap' });
+  expect(invitation.badge).toBe(Signature);
 });
 
 test('haptics follow the tone of the news', () => {

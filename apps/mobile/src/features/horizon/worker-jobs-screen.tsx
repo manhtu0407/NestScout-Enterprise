@@ -24,7 +24,7 @@ const metrics = horizonLayout.workerJobs;
 const colors = horizonColors.workerJobs;
 const card = horizonLayout.requestsScreen;
 const cardColors = horizonColors.requestsScreen;
-const scopePricingUnavailable = 'Chưa thể gửi: backend hiện chỉ ghi nhận thay đổi phạm vi với giá thử nghiệm. Cần nguồn giá production đã xác minh và hợp đồng backend tương ứng; chưa có thay đổi nào được ghi.';
+const scopePricingUnavailable = 'Chưa thể gửi: hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử. Cần có giá chính thức đã xác minh và hệ thống hỗ trợ gửi giá đó; chưa có thay đổi nào được ghi.';
 
 type Props = {
   initialStage: WorkerJobStage;
@@ -378,8 +378,8 @@ function tagOf(job: WorkerJob): Tag | null {
 function noteOf(job: WorkerJob): string | null {
   switch (job.stage) {
     case 'offer': return hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified) ? null : isFixtureBasis(job.priceBasis ?? '')
-      ? 'Lời mời dùng giá thử nghiệm, chưa có nguồn giá production được xác minh. Chỉ có thể nhận việc sau khi backend xác nhận giá production.'
-      : 'Nguồn giá của lời mời chưa được backend xác minh cho production. Chỉ có thể nhận việc sau khi điều kiện này được đáp ứng.';
+      ? 'Lời mời dùng giá thử, chưa có giá chính thức đã xác minh. Bạn chỉ nhận được việc sau khi có giá chính thức.'
+      : 'Giá của lời mời chưa được xác minh là giá chính thức. Bạn chỉ nhận được việc sau khi giá được xác minh.';
     case 'holding': return 'Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.';
     case 'active': return job.pause === 'safety' ? 'Việc đã tạm dừng vì lo ngại an toàn. Chỉ nhân viên hỗ trợ mới có thể gỡ dừng hoặc chấm dứt việc này.' : job.pause === 'cleared' ? 'Nhân viên hỗ trợ đã xác nhận có thể làm tiếp. Bạn vẫn cần xin làm tiếp và khách phải đồng ý.' : job.pause ? 'Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.' : null;
     case 'review': return job.correctionNote ? null : 'Kết quả đã nộp. Khách sẽ nghiệm thu hoặc yêu cầu chỉnh sửa. Nếu có tranh chấp, hồ sơ được chuyển cho người vận hành xem xét.';

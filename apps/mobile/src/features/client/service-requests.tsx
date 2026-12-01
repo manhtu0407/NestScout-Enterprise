@@ -223,7 +223,7 @@ export function ServiceRequests({ userId, guestDraft = null, clearGuestDraft = (
 
   const decideQuote = async (quote: ServiceQuote, decision: 'accept' | 'reject') => {
     if (decision === 'accept' && !hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified)) {
-      setMessage('This quote cannot be accepted until its production price source is verified. You can review or reject it.');
+      setMessage('This quote cannot be accepted until its official price is verified. You can review or reject it.');
       return;
     }
     if (inFlight.current) return;
@@ -285,7 +285,7 @@ export function ServiceRequests({ userId, guestDraft = null, clearGuestDraft = (
               <BodyText>{`Quote ${quote.version}: ${quote.scope} — ${quote.amount_minor} ${quote.currency}; expires ${quote.expires_at}`}</BodyText>
               <BasisNotice basis={quote.basis} noun="quote" productionPriceVerified={quote.productionPriceVerified} />
               {!hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified)
-                ? <BodyText>Production pricing is not connected or verified. Review or reject this quote; acceptance is unavailable.</BodyText> : null}
+                ? <BodyText>The official price has not been verified yet. Review or reject this quote; acceptance is unavailable.</BodyText> : null}
               {quote.accepted_at ? <BodyText>Accepted</BodyText> : quote.rejected_at ? <BodyText>Rejected</BodyText> : (
                 <>
                   <ActionButton secondary label={`Accept quote ${quote.version}`} onPress={() => void decideQuote(quote, 'accept')} disabled={busy || !hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified) || quotes.some((other) => other.request_id === request.id && (other.version > quote.version || other.accepted_at !== null))} />

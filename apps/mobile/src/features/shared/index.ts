@@ -34,7 +34,7 @@ export { DraftRecovery } from './ui/draft-recovery';
 export { FIXTURE_BASIS, hasCommercialQuoteTerms, hasVerifiedProductionPricing, isFixtureBasis } from './fixture-basis';
 export { useDraftRecovery } from './use-draft-recovery';
 export { WorkflowError, workflowErrorFrom, failureMessage, isDefinitiveFailure, type WorkflowFailure } from './workflow-error';
-export { TextField } from './ui/text-field';
+export { FloatingField } from './ui/floating-field';
 export { Surface, Divider } from './ui/surface';
 export { StatusIndicator, StateView } from './ui/status-view';
 export { IconButton } from './ui/icon-button';
@@ -57,3 +57,5 @@ export { SourceStack, siteInitial, splitSources, type SearchSource } from './ui/
 export { QrFrame } from './ui/qr-frame';
 export { SocialButton, socialLabels, type SocialBrand } from './ui/social-button';
 export { readReviewReactions, reviewReactionIds, toggleReviewReaction, type ReviewReactionCount, type ReviewReactionId, type ReviewReactionMap } from './review-reactions-repository';
+export { signoffEvents } from './signoff-events';
+export { readCustomerJobSignoffs, signJobCompletion, type CustomerJobSignoff, type SignatureStrokes } from './signoff-repository';

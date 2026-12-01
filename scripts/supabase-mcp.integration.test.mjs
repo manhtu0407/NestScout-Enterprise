@@ -3420,6 +3420,7 @@ function world(db, options) {
             delete from nestscout_private.service_refunds where intent_id in (select id from public.service_deposit_intents where request_id in (${ids}));
             delete from nestscout_private.payment_evidence where intent_id in (select id from public.service_deposit_intents where request_id in (${ids}));
             delete from nestscout_private.deposit_consents where intent_id in (select id from public.service_deposit_intents where request_id in (${ids}));
+            delete from nestscout_private.job_signoffs where job_id in (select id from public.service_jobs where request_id in (${ids}));
             delete from nestscout_private.job_settlements where request_id in (${ids});
             delete from nestscout_private.service_case_resolutions where case_id in (select c.id from public.service_cases c
               join public.service_jobs j on j.id = c.job_id where j.request_id in (${ids}));

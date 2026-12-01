@@ -969,6 +969,11 @@ isOneToOne: false
               "amount_minor": number,"collected_minor": number,"consented_at": string,"currency": string,"deposit_minor": number,"hold_expires_at": string,"hold_id": string,"hold_state": string,"intent_id": string,"intent_status": string,"last_payment_failure_at": string,"payment_failure_count": number,"phase": string,"quote_id": string,"quote_version": number,"refund_requested_minor": number,"refund_succeeded_minor": number,"request_id": string,"updated_at": string
             }[]
                            },
+"customer_job_signoffs":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "expires_at": string,"job_id": string,"opened_at": string,"request_id": string,"request_summary": string,"server_now": string,"signed_at": string,"state": string
+            }[]
+                           },
 "customer_pauses":
 { Args: Record<PropertyKey, never>; Returns: {
               "category": string,"created_at": string,"job_id": string,"paused_from_version": number,"prior_stage": string,"resume_requested": boolean,"safety_cleared": boolean
@@ -1423,6 +1428,9 @@ isOneToOne: false
                            },
 "set_worker_payout_account":
 { Args: { "p_account_holder": string,"p_account_number": string,"p_bank_code": string,"p_bank_name": string,"p_qr_path": string }; Returns: string
+                           },
+"sign_job_completion":
+{ Args: { "p_job_id": string,"p_strokes": Json }; Returns: Json
                            },
 "submit_service_request":
 { Args: { "p_description": string,"p_location"?: string,"p_service_id"?: string,"p_submission_key": string }; Returns: string

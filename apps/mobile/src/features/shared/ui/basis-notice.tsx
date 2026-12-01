@@ -10,8 +10,8 @@ export function BasisNotice({ basis, noun, productionPriceVerified = false }: { 
         : basis === 'kael_evidence' && productionPriceVerified
           ? 'Kael prepared these terms from market evidence. The Worker agreed to this exact scope and price.'
           : hasCommercialQuoteTerms(basis, productionPriceVerified)
-          ? `This ${noun} uses a verified production price source.`
-          : `This ${noun} has no verified production price source and cannot be accepted here.`}
+            ? `This ${noun} uses a verified official price.`
+            : `This ${noun} has no verified official price and cannot be accepted here.`}
     </BodyText>
   );
 }

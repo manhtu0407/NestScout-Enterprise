@@ -5,6 +5,7 @@ import type { KaelEvent, KaelTurnOutcome, KaelTurnRequest } from '@/features/sha
 import { loadKaelConversation, streamKaelTurn, useGlassAccessibility } from '@/features/shared';
 
 import { HorizonEntry } from './horizon-entry';
+import { useKaelAutonomy } from './kael-autonomy';
 import * as kaelHome from './kael-home-screen';
 
 const mockAccess = {
@@ -33,6 +34,7 @@ jest.mock('./use-worker-data', () => ({
   })),
 }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), streamKaelTurn: jest.fn(), loadKaelConversation: jest.fn(), useGlassAccessibility: jest.fn(jest.requireActual('@/features/shared').useGlassAccessibility) }));
+jest.mock('./kael-autonomy', () => ({ ...jest.requireActual('./kael-autonomy'), useKaelAutonomy: jest.fn(jest.requireActual('./kael-autonomy').useKaelAutonomy) }));
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 jest.mock('expo-crypto', () => {
   let counter = 0;
@@ -82,6 +84,7 @@ async function say(text: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(useKaelAutonomy).mockImplementation(jest.requireActual('./kael-autonomy').useKaelAutonomy);
   jest.mocked(useGlassAccessibility).mockImplementation(jest.requireActual('@/features/shared').useGlassAccessibility);
   mockConsent.status = 'ready';
   mockConsent.granted = true;
@@ -127,6 +130,25 @@ test('once consent is granted the message is sent', async () => {
   expect(screen.queryByTestId('kael-consent-card')).toBeNull();
   await say('Nhờ Kael giúp tôi');
   expect(requests).toHaveLength(1);
+});
+
+test('the hint that comes with a finished reply shows faintly in the message box and is not sent', async () => {
+  const requests = script([started, { type: 'run_completed', text: 'Xin chào.', suggestion: 'Tìm thợ giúp tôi' }]);
+  await renderEntry();
+  await say('Nhờ Kael giúp tôi');
+  expect(screen.getByTestId('composer-placeholder', { includeHiddenElements: true }).props.children).toBe('Tìm thợ giúp tôi');
+  expect(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?').props.value).toBe('');
+  expect(requests).toHaveLength(1);
+});
+
+test.each([
+  ['a mode is being saved', { ready: true, saving: true, failed: false }, false],
+  ['the saved mode is still loading', { ready: false, saving: false, failed: false }, true],
+])('while %s the mode chip is locked only if its value is unknown', async (_label, status, disabled) => {
+  jest.mocked(useKaelAutonomy).mockReturnValue({ value: 'ask', choose: jest.fn(), ...status });
+  await renderEntry();
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Vòi nước');
+  expect(screen.getByLabelText(/Chế độ Kael/).props.accessibilityState).toMatchObject({ disabled });
 });
 
 test('a verified submission shows the receipt banner, which can be dismissed, and never claims a booking', async () => {

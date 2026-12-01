@@ -18,6 +18,7 @@ pub mod runctx;
 pub mod runner;
 pub mod server;
 pub mod store;
+pub mod suggestion;
 pub mod tasks;
 pub mod tools;
 pub mod util;

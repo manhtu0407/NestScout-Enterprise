@@ -26,7 +26,7 @@ test('a customer can review a fixture scope but cannot approve its unverified pr
   await render(<RequestsScreen requests={[request]} focusId={request.id} onBack={jest.fn()} activity={{ userId: 'customer-1', data, onRefresh }} />);
   expect(screen.getByText(/Thay đổi phạm vi thử nghiệm 3/)).toBeTruthy();
   expect(screen.getByText(/chênh lệch 50\.000 ₫/)).toBeTruthy();
-  expect(screen.getByText(/Chưa có nguồn giá production đã xác minh/)).toBeTruthy();
+  expect(screen.getByText(/Chưa có giá chính thức đã xác minh/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Đồng ý phạm vi' })).toBeDisabled();
   await fireEvent.press(screen.getByRole('button', { name: 'Đồng ý phạm vi' }));
   expect(decideScope).not.toHaveBeenCalled();

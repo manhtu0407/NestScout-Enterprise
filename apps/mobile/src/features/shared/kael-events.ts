@@ -35,7 +35,7 @@ export type KaelEventPayload =
   | { type: 'task_updated'; task: KaelTask }
   | { type: 'approval_required'; approval: KaelApproval }
   | { type: 'question'; question: KaelQuestion }
-  | { type: 'run_completed'; text: string }
+  | { type: 'run_completed'; text: string; suggestion?: string }
   | { type: 'run_failed'; code: KaelFailureCode; message: string; retryable: boolean };
 
 export type KaelEvent = KaelEventPayload & { v: 1; run_id: string; seq: number };
@@ -43,6 +43,7 @@ export type KaelEvent = KaelEventPayload & { v: 1; run_id: string; seq: number }
 type Json = Record<string, unknown>;
 
 const isText = (value: unknown, max = 32000): value is string => typeof value === 'string' && value.length <= max;
+const isHint = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && [...value].length <= 100 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value);
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 const oneOf = <T extends string>(values: readonly T[], value: unknown): value is T => typeof value === 'string' && (values as readonly string[]).includes(value);
@@ -97,7 +98,7 @@ function parsePayload(value: Json): KaelEventPayload | null {
       return question ? { type: 'question', question } : null;
     }
     case 'run_completed':
-      return isText(value.text, 64000) ? { type: 'run_completed', text: value.text } : null;
+      return isText(value.text, 64000) ? { type: 'run_completed', text: value.text, ...(isHint(value.suggestion) ? { suggestion: value.suggestion } : {}) } : null;
     case 'run_failed':
       return oneOf(kaelFailureCodes, value.code) && isText(value.message, 500) && typeof value.retryable === 'boolean'
         ? { type: 'run_failed', code: value.code, message: value.message, retryable: value.retryable } : null;

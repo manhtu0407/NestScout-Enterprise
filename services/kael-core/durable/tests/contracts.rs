@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use kael_durable::config::Config;
 use kael_durable::context::build_system_prompt;
+use kael_durable::runner::final_suggestion;
 use kael_durable::events::{EventLog, event_path, is_terminal, remove_event_file};
 use kael_durable::policy::{Actor, Decision, evaluate_call, harness_schema, registry, select_tools, validate_arguments};
 use kael_durable::request::{Action, parse_turn_request};
@@ -825,11 +826,110 @@ fn the_prompt_keeps_replies_plain_and_uses_app_controls_for_the_process() {
     let settings = config(&[]);
     let customer = actor("client", &["customer"]);
     let offered = select_tools(&catalog, &customer, &settings);
-    let prompt = build_system_prompt(&customer, &offered, &[], OWNER, "2026-11-30", &json!({}), "Cần thợ điện", false);
+    let prompt = build_system_prompt(&customer, &offered, &[], OWNER, "2026-11-30", &json!({}), "Cần thợ điện", false, false);
     assert!(prompt.contains("Never put tool names, field names, status codes, ids, true/false values, JSON or code formatting in a reply"));
     assert!(prompt.contains("Name app screens as the app shows them: Yêu cầu của tôi, Báo giá, Hoạt động"));
     assert!(prompt.contains("ask it with ask_user_choice, one detail per call"));
     assert!(prompt.contains("save what you already know with service_request_draft in that same turn"));
     assert!(!prompt.contains("Requests screen"));
     assert!(!prompt.contains("When you need one missing detail"));
+}
+
+fn streamed(parts: &[&str]) -> String {
+    let mut filter = kael_durable::suggestion::HintFilter::default();
+    let mut shown: String = parts.iter().map(|part| filter.push(part)).collect();
+    shown.push_str(&filter.finish());
+    shown
+}
+
+#[test]
+fn the_next_message_hint_is_taken_out_of_the_reply() {
+    use kael_durable::suggestion::split_suggestion;
+    let split = split_suggestion("Bạn nên khoá van nước trước.\n\n<kael-next>Tìm thợ sửa giúp tôi</kael-next>\n");
+    assert_eq!(split, ("Bạn nên khoá van nước trước.".to_owned(), Some("Tìm thợ sửa giúp tôi".to_owned())));
+    for untouched in ["Câu trả lời thường.  \n", "Dùng thẻ <kael> hay <k> trong HTML.", "a < b và x <ka", ""] {
+        assert_eq!(split_suggestion(untouched), (untouched.to_owned(), None), "{untouched:?}");
+    }
+}
+
+#[test]
+fn a_hint_that_is_not_one_short_closing_line_is_dropped_without_showing_the_tag() {
+    use kael_durable::suggestion::split_suggestion;
+    let long = format!("Xong.\n<kael-next>{}</kael-next>", "a".repeat(101));
+    for reply in [
+        "Xong.\n<kael-next>Hai dòng\nkhông được</kael-next>",
+        "Xong.\n<kael-next> </kael-next>",
+        "Xong.\n<kael-next>x</kael-next>",
+        "Xong.\n<kael-next>Xem https://example.test</kael-next>",
+        "Xong.\n<kael-next><b>đậm</b></kael-next>",
+        "Xong.\n<kael-next>Chưa đóng thẻ",
+        "Xong.\n<kael-nex",
+        long.as_str(),
+    ] {
+        assert_eq!(split_suggestion(reply), ("Xong.".to_owned(), None), "{reply:?}");
+    }
+}
+
+#[test]
+fn text_after_a_misplaced_hint_is_kept_and_the_hint_is_not_used() {
+    use kael_durable::suggestion::split_suggestion;
+    let split = split_suggestion("<kael-next>Hỏi giá</kael-next>\nĐây là câu trả lời.");
+    assert_eq!(split, ("\nĐây là câu trả lời.".to_owned(), None));
+}
+
+#[test]
+fn streaming_never_shows_any_part_of_the_hint_however_it_is_cut() {
+    let reply = "Khoá van trước.\n<kael-next>Tìm thợ giúp tôi</kael-next>";
+    let letters: Vec<String> = reply.chars().map(String::from).collect();
+    let parts: Vec<&str> = letters.iter().map(String::as_str).collect();
+    assert_eq!(streamed(&parts), "Khoá van trước.\n");
+    for cut in (0..=reply.len()).filter(|&cut| reply.is_char_boundary(cut)) {
+        assert_eq!(streamed(&[&reply[..cut], &reply[cut..]]), "Khoá van trước.\n", "cut at {cut}");
+    }
+}
+
+#[test]
+fn streaming_releases_text_that_only_looked_like_the_start_of_a_hint() {
+    assert_eq!(streamed(&["Thẻ <k", "bd> dùng cho phím."]), "Thẻ <kbd> dùng cho phím.");
+    assert_eq!(streamed(&["Kết thúc bằng <", ""]), "Kết thúc bằng <");
+    assert_eq!(streamed(&["Bị cắt ở <kael-ne"]), "Bị cắt ở ");
+    let mut filter = kael_durable::suggestion::HintFilter::default();
+    assert_eq!(filter.push("Xin chào <ka"), "Xin chào ");
+    assert_eq!(filter.push("o>"), "<kao>");
+}
+
+#[test]
+fn only_the_last_message_of_a_turn_can_offer_a_hint() {
+    use kael_durable::runner::assistant_summary;
+    let message = |text: &str, stop: &str| json!({"role": "assistant", "content": [{"type": "text", "text": text}], "stopReason": stop});
+    let entries = |messages: Vec<Value>| Value::Array(messages.into_iter().map(|message| json!({"model": [message]})).collect());
+    let both = entries(vec![message("Bước một.\n<kael-next>Gợi ý cũ</kael-next>", "toolUse"), message("Bước hai.\n<kael-next>Gợi ý mới</kael-next>", "stop")]);
+    assert_eq!(assistant_summary(&both).0, "Bước một.\n\nBước hai.");
+    assert_eq!(final_suggestion(&both, false), Some("Gợi ý mới".to_owned()));
+    let earlier = entries(vec![message("Bước một.\n<kael-next>Gợi ý cũ</kael-next>", "toolUse"), message("Bước hai.", "stop")]);
+    assert_eq!(final_suggestion(&earlier, false), None);
+    let only_hint = entries(vec![message("<kael-next>Chỉ có gợi ý</kael-next>", "stop")]);
+    assert_eq!(assistant_summary(&only_hint).0, "");
+    assert_eq!(final_suggestion(&Value::Null, false), None);
+}
+
+#[test]
+fn the_prompt_asks_for_a_hint_in_both_modes_and_forbids_agreeing_for_the_user() {
+    for mode in ["client", "worker"] {
+        let prompt = build_system_prompt(&actor(mode, &["customer"]), &[], &[], REQUEST, "2026-12-01", &json!({"summary": null, "preferences": []}), "Xin chào", false, true);
+        assert!(prompt.contains("<kael-next>"), "{mode}");
+        assert!(prompt.contains("never agrees to, confirms or approves anything"), "{mode}");
+        let reply_rule = prompt.find("Reply language:").expect("reply language rule");
+        assert!(prompt.find("<kael-next>").expect("hint rule") < reply_rule, "the reply language rule stays last");
+    }
+}
+
+#[test]
+fn an_unreviewed_hint_is_neither_requested_nor_served_under_sovereignty() {
+    let prompt = build_system_prompt(&actor("client", &["customer"]), &[], &[], REQUEST, "2026-12-01", &json!({"summary": null, "preferences": []}), "Xin chào", false, false);
+    assert!(!prompt.contains("<kael-next>"));
+    let replied = json!([{"model": [{"role": "assistant", "stopReason": "stop", "content": [{"type": "text", "text": "Xong.
+<kael-next>Hỏi giá</kael-next>"}]}]}]);
+    assert_eq!(final_suggestion(&replied, false), Some("Hỏi giá".to_owned()));
+    assert_eq!(final_suggestion(&replied, true), None);
 }

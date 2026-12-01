@@ -1,17 +1,14 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 
-import * as aurora from './aurora-backdrop';
 import { EmailGate, type EmailGateProps } from './email-gate';
 
 jest.mock('react-native-safe-area-context', () => {
   const { View } = jest.requireActual('react-native');
   return { SafeAreaView: View, SafeAreaProvider: View };
 });
-
-afterEach(() => jest.restoreAllMocks());
 
 const base: EmailGateProps = {
   role: 'client',
@@ -40,12 +37,31 @@ test('the confirmation title is kept to a single line at a size that fits the sh
   expect(StyleSheet.flatten(title.props.style).fontSize).toBe(horizonLayout.signIn.sentTitleSize);
 });
 
-test('the backdrop switches to the success tone only once the confirmation email is sent', async () => {
-  const backdrop = jest.spyOn(aurora, 'AuroraBackdrop');
-  const view = await render(<EmailGate {...base} />);
-  expect(backdrop.mock.lastCall?.[0].success).toBe(false);
-  expect(screen.queryByTestId('kael-success-halo')).toBeNull();
-  await view.rerender(<EmailGate {...base} confirmationEmail="ten@example.invalid" />);
-  expect(backdrop.mock.lastCall?.[0].success).toBe(true);
-  expect(screen.getByTestId('kael-success-halo', { includeHiddenElements: true })).toBeTruthy();
+test('the card moves from sign up to the confirmation notice and offers a way to sign in', async () => {
+  const onModeChange = jest.fn();
+  const view = await render(<EmailGate {...base} onModeChange={onModeChange} />);
+  expect(screen.getByLabelText('Nhập lại mật khẩu')).toBeTruthy();
+  await view.rerender(<EmailGate {...base} onModeChange={onModeChange} confirmationEmail="ten@example.invalid" />);
+  expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
+  expect(screen.getByText(/ten@example\.invalid/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Đã có tài khoản? Đăng nhập' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Đăng nhập' }));
+  expect(onModeChange).toHaveBeenCalledWith('signin');
+});
+
+test('the footer switches between signing in and creating an account', async () => {
+  const onModeChange = jest.fn();
+  const view = await render(<EmailGate {...base} onModeChange={onModeChange} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Đã có tài khoản? Đăng nhập' }));
+  await view.rerender(<EmailGate {...base} mode="signin" onModeChange={onModeChange} />);
+  expect(screen.queryByLabelText('Nhập lại mật khẩu')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chưa có tài khoản? Tạo tài khoản' }));
+  expect(onModeChange.mock.calls).toEqual([['signin'], ['signup']]);
+});
+
+test('a password stays hidden until the person asks to see it', async () => {
+  await render(<EmailGate {...base} mode="signin" password="matkhau-thu" />);
+  expect(screen.getByLabelText('Mật khẩu').props.secureTextEntry).toBe(true);
+  await fireEvent.press(screen.getByRole('button', { name: 'Hiện mật khẩu' }));
+  expect(screen.getByLabelText('Mật khẩu').props.secureTextEntry).toBe(false);
 });

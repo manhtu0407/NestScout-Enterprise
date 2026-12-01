@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { NestScoutLockup } from './nestscout-lockup';
-import { useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
@@ -26,6 +26,7 @@ type Props = {
   badges?: Readonly<Record<string, number>>;
   workerProfile?: WorkerSidebarState;
   onSetAccepting?: (accepting: boolean) => Promise<void>;
+  recent?: ReactNode;
 };
 
 export type WorkerSidebarProfile = { area: string; radiusKm: number; accepting: boolean; missing: readonly WorkerMissingItem[] };
@@ -86,7 +87,7 @@ function onlineOf(profile: WorkerSidebarState | undefined, sampleOnline: boolean
   return profile !== null && profile !== 'loading' && profile !== 'unavailable' && profile.accepting;
 }
 
-export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount, onChooseMode, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, onSetAccepting }: Props) {
+export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount, onChooseMode, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, onSetAccepting, recent }: Props) {
   const [sampleOnline, setSampleOnline] = useState(true);
   const [pending, setPending] = useState<{ value: boolean; from: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -121,16 +122,19 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
     </View>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile)} online={online} unavailable={workerProfile === 'unavailable'} loading={workerProfile === 'loading'} goHint={workerProfile === null ? 'Chưa có hồ sơ nghề. Chạm để tạo hồ sơ' : undefined} missingCount={missingCount} onToggle={toggle}/>
-      <View style={styles.groups}>{workerSidebarGroups.map((group, index) => <CollapsibleGroup first={index === 0} key={group.title} title={group.title} expanded={openGroups.has(group.title)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
-        {group.items.map(item => <WorkerRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
-        {group.title === supportGroupTitle && <>
-          <WorkerRow item={{ id: 'mode', title: 'Đổi vai trò', icon: 'user' }} onPress={onChooseMode}/>
-          <WorkerRow item={{ id: 'account', title: 'Tài khoản và đăng nhập', icon: 'login' }} onPress={() => onNavigate('profile')}/>
-        </>}
-      </CollapsibleGroup>)}</View>
+      <View style={styles.groups}>{workerSidebarGroups.map((group, index) => <Fragment key={group.title}>
+        <CollapsibleGroup first={index === 0} title={group.title} expanded={openGroups.has(group.title)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
+          {group.items.map(item => <WorkerRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
+          {group.title === supportGroupTitle && <>
+            <WorkerRow item={{ id: 'mode', title: 'Đổi vai trò', icon: 'user' }} onPress={onChooseMode}/>
+            <WorkerRow item={{ id: 'account', title: 'Tài khoản và đăng nhập', icon: 'login' }} onPress={() => onNavigate('profile')}/>
+          </>}
+        </CollapsibleGroup>
+        {index === 0 && recent}
+      </Fragment>)}</View>
     </ScrollView>
     <View pointerEvents="box-none" style={styles.floating}>
-      <GlassIconButton label={accountLabel} hint="Mở tài khoản và chuyển vai trò" onPress={onOpenAccount}>
+      <GlassIconButton label={accountLabel} hint="Mở bảng nhanh và tài khoản" onPress={onOpenAccount}>
         <View style={styles.floatingAvatar}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={floatingPlaceholder}/> : floatingPlaceholder}</View>
       </GlassIconButton>
       <GlassCapsuleButton label="Chat" tone="light" radius={list.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
@@ -145,8 +149,8 @@ export const sidebarHeadingSpan = horizonLayout.sidebar.headingMarginTop + horiz
 const styles = StyleSheet.create({
   heading: { height: horizonLayout.sidebar.headingHeight, flexDirection: 'row', alignItems: 'center', marginTop: horizonLayout.sidebar.headingMarginTop, marginBottom: horizonLayout.sidebar.headingMarginBottom, zIndex: 2 },
   brand: { flex: 1 },
-  scroll: { flex: 1, marginTop: -sidebarHeadingSpan },
-  content: { paddingTop: metrics.contentTop + sidebarHeadingSpan, paddingBottom: list.listBottomPadding },
+  scroll: { flex: 1, marginTop: -sidebarHeadingSpan, marginHorizontal: -horizonLayout.sidebar.drawerPaddingHorizontal },
+  content: { paddingTop: metrics.contentTop + sidebarHeadingSpan, paddingBottom: list.listBottomPadding, paddingHorizontal: horizonLayout.sidebar.drawerPaddingHorizontal },
   profile: { gap: metrics.profileGap, paddingBottom: metrics.profileGap, borderBottomWidth: metrics.hairlineWidth, borderBottomColor: colors.hairline },
   identity: { flexDirection: 'row', alignItems: 'center', gap: metrics.identityGap },
   avatar: { width: metrics.avatarSize, height: metrics.avatarSize, borderRadius: metrics.avatarRadius, backgroundColor: avatarColors.avatarFill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

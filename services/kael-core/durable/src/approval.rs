@@ -46,7 +46,7 @@ const WORKFLOW_REFUSED: &str = "Hệ thống chưa thực hiện thao tác này 
 const WORKFLOW_UNCERTAIN: &str = "Chưa xác định được thao tác đã được ghi nhận hay chưa, nên Kael chưa báo là đã xong. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng thao tác bạn đã xác nhận. Nếu hệ thống đã ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, chính thao tác đó được hoàn tất. Không có thao tác thứ hai và không cần xác nhận lại.";
 const WORKFLOW_NOT_APPLIED: &str = "Hệ thống đã kiểm tra và xác nhận thao tác này chưa được thực hiện, nên chưa có gì thay đổi. Kael không thử lại thao tác đã xác nhận đó; nếu vẫn muốn, hãy nhờ Kael tạo một xác nhận mới.";
 const SUBMIT_UNCERTAIN: &str = "Chưa xác định được yêu cầu đã được ghi nhận hay chưa, nên Kael chưa báo là đã gửi. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng lần gửi bạn đã xác nhận với cùng mã gửi. Nếu yêu cầu đã được ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, lần gửi đó được hoàn tất. Không có yêu cầu thứ hai và không cần xác nhận lại.";
-const PRICING_UNAVAILABLE: &str = "Chưa có cơ sở giá production được xác minh. Không có việc chấp nhận báo giá, nhận việc hay phê duyệt thay đổi giá nào được ghi nhận; bạn vẫn có thể xem hoặc từ chối.";
+const PRICING_UNAVAILABLE: &str = "Chưa có giá chính thức được xác minh. Không có việc chấp nhận báo giá, nhận việc hay phê duyệt thay đổi giá nào được ghi nhận; bạn vẫn có thể xem hoặc từ chối.";
 
 fn pricing_verified(args: &Value) -> bool {
     args["pricing_basis"] == "production_catalog" && args["production_price_verified"] == true
@@ -644,6 +644,7 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
         output_tokens: 0,
         steps: 0,
         error: None,
+        suggestion: None,
     };
     let say = |outcome: &mut Outcome, text: &str| {
         outcome.text.push_str(text);

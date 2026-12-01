@@ -33,6 +33,13 @@ export function useKaelSessions(userId: string | null, mode: KaelMode, active: b
   const [archived, setArchivedState] = useState(false);
   const [version, setVersion] = useState(0);
   const mutating = useRef(false);
+  const [filterScope, setFilterScope] = useState(scope);
+  if (filterScope !== scope) {
+    setFilterScope(scope);
+    setQueryState('');
+    setSearchTerm('');
+    setArchivedState(false);
+  }
   const key = `${scope}|${searchTerm}|${archived}|${version}`;
 
   useEffect(() => {

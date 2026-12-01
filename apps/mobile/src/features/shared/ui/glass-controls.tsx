@@ -11,11 +11,13 @@ const metrics = horizonLayout.glass;
 
 type ControlProps = { label: string; onPress: () => void; children: ReactNode };
 
-export function GlassIconButton({ label, hint, onPress, children, style }: ControlProps & { hint?: string; style?: StyleProp<ViewStyle> }) {
+type IconButtonProps = ControlProps & { hint?: string; style?: StyleProp<ViewStyle>; expanded?: boolean; disabled?: boolean };
+
+export function GlassIconButton({ label, hint, onPress, children, style, expanded, disabled }: IconButtonProps) {
   const { reduceMotion } = useGlassAccessibility();
   const feedback = usePressFeedback(reduceMotion);
   return <Animated.View style={[style, { transform: [{ scale: feedback.scale }] }]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} onPress={onPress} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={expanded === undefined ? undefined : { expanded }} disabled={disabled} onPress={onPress} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut}>
       <GlassSurface variant="control" radius={metrics.controlRadius} interactive style={styles.icon}>{children}</GlassSurface>
     </Pressable>
   </Animated.View>;

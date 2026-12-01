@@ -20,6 +20,7 @@ export type KaelConversationState = {
   processingTaskId: string | null;
   receipt: string | null;
   question: KaelQuestion | null;
+  suggestion: string | null;
   consentRequired: boolean;
 };
 
@@ -30,7 +31,7 @@ type Opener = (userId: string, mode: KaelMode, conversationId: string, signal: A
 
 export type KaelOpening = { id: string; failed: boolean };
 
-const idleState: KaelConversationState = { messages: [], activity: null, tasks: [], approvals: [], notice: null, running: false, conversationId: null, processingTaskId: null, receipt: null, question: null, consentRequired: false };
+const idleState: KaelConversationState = { messages: [], activity: null, tasks: [], approvals: [], notice: null, running: false, conversationId: null, processingTaskId: null, receipt: null, question: null, suggestion: null, consentRequired: false };
 const interruptedNotice = 'Kết nối bị gián đoạn trước khi Kael trả lời xong. Nội dung phía trên có thể chưa đầy đủ.';
 const unverifiedNotice = 'Kết nối bị gián đoạn và chưa tải lại được cuộc trò chuyện để xác minh. Nội dung phía trên có thể chưa đầy đủ.';
 const unconfirmedNotice = 'Đã tải lại cuộc trò chuyện nhưng chưa xác nhận được Kael đã trả lời xong tin nhắn bị gián đoạn. Nội dung phía trên có thể chưa đầy đủ.';
@@ -81,7 +82,7 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, assistantId:
       const messages = existing
         ? state.messages.map(message => (message.id === assistantId ? { ...message, text: event.text, incomplete: false, runId: event.run_id } : message))
         : event.text ? [...state.messages, { id: assistantId, role: 'assistant' as const, text: event.text, runId: event.run_id }] : state.messages;
-      return { ...state, messages, activity: null, running: false, processingTaskId: null };
+      return { ...state, messages, activity: null, running: false, processingTaskId: null, suggestion: event.suggestion ?? null };
     }
     case 'run_failed':
       return {
@@ -306,6 +307,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
       processingTaskId: decided !== null && action.type !== 'reject' ? decided.task_id : null,
       receipt: null,
       question: null,
+      suggestion: null,
       messages: [...current.messages.filter(message => message.id !== `user-${requestId}` &&
         (!image || (message.imageDelivery !== 'unconfirmed' && (!attempt?.mediaId || message.mediaId !== attempt.mediaId)))),
         { id: `user-${requestId}`, role: 'user', text: userText, sentAt: Date.now(),

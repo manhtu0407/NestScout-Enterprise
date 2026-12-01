@@ -58,6 +58,18 @@ describe('sign-in gate phone step', () => {
     expect(screen.getByRole('radio', { name: 'Khách hàng' }).props.accessibilityState).toMatchObject({ checked: true });
   });
 
+  test('offers every sign-in method on the first card', async () => {
+    const onSocialSignIn = jest.fn();
+    const onEmailSignUp = jest.fn();
+    await renderGate({ onSocialSignIn, onEmailSignUp });
+    expect(screen.getByLabelText('Số điện thoại di động')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tiếp tục với Google' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Tiếp tục với Apple' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Tạo tài khoản bằng Email' }));
+    expect(onSocialSignIn.mock.calls).toEqual([['google'], ['apple']]);
+    expect(onEmailSignUp).toHaveBeenCalledTimes(1);
+  });
+
   test('shows the worker copy and reports rejected numbers', async () => {
     await renderGate({ role: 'worker', phoneError: 'Số không hợp lệ' });
     expect(screen.getByText('Sẵn sàng nhận việc')).toBeTruthy();
@@ -70,6 +82,13 @@ describe('sign-in gate code step', () => {
     await renderGate({ step: 'code', resendSeconds: 42 });
     expect(screen.getByText('Mã gồm 6 chữ số đã được gửi tới +84 ••• ••• 678.')).toBeTruthy();
     expect(screen.getByText('Gửi lại mã sau 42s')).toBeTruthy();
+  });
+
+  test('lets the person go back to change the number from the card footer', async () => {
+    const props = await renderGate({ step: 'code' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Dùng số khác' }));
+    expect(props.onChangeNumber).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Tạo tài khoản bằng Email' })).toBeNull();
   });
 
   test('verifies only when all digits are present', async () => {

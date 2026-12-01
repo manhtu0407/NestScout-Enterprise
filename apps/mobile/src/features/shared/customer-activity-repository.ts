@@ -1,4 +1,6 @@
 import { authenticatedRequest } from '@/lib/authenticated-rest';
+
+import { signoffEvents } from './signoff-events';
 import { readJobReports, type JobReport } from './job-reports';
 import { readScopeChanges, type ScopeChange } from './scope-changes';
 import { workflowErrorFrom } from './workflow-error';
@@ -119,8 +121,9 @@ async function rpc(userId: string, name: string, body: object, signal: AbortSign
   if (typeof result !== 'string') throw new Error('Invalid result');
 }
 
-export function decideSubmission(userId: string, submissionId: string, version: number, decision: 'accepted' | 'revision_requested' | 'disputed', reason: string | null, signal: AbortSignal): Promise<void> {
-  return rpc(userId, 'decide_service_submission', { p_submission_id: submissionId, p_version: version, p_decision: decision, p_reason: reason }, signal);
+export async function decideSubmission(userId: string, submissionId: string, version: number, decision: 'accepted' | 'revision_requested' | 'disputed', reason: string | null, signal: AbortSignal): Promise<void> {
+  await rpc(userId, 'decide_service_submission', { p_submission_id: submissionId, p_version: version, p_decision: decision, p_reason: reason }, signal);
+  if (decision === 'accepted') signoffEvents.emit({ type: 'work-accepted' });
 }
 
 export function openAftercare(userId: string, jobId: string, key: string, reason: string, signal: AbortSignal): Promise<void> {

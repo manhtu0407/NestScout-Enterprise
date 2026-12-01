@@ -140,7 +140,7 @@ test('a fixture quote is labelled as a test quote and cannot be accepted', async
   jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'local_fixture', accepted_at: null, rejected_at: null }]);
   await render(<ServiceRequests userId="customer-a" />);
   await screen.findByText('Test quote — not a real price or commitment.');
-  expect(screen.getByText('Production pricing is not connected or verified. Review or reject this quote; acceptance is unavailable.')).toBeTruthy();
+  expect(screen.getByText('The official price has not been verified yet. Review or reject this quote; acceptance is unavailable.')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Reject quote 2' })).toBeEnabled();
   await fireEvent.press(screen.getByRole('button', { name: 'Accept quote 2' }));
@@ -151,7 +151,7 @@ test('a quote with an unrecognized source cannot be accepted but can be rejected
   read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
   jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'pricing_engine', accepted_at: null, rejected_at: null }]);
   await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByText('This quote has no verified production price source and cannot be accepted here.');
+  await screen.findByText('This quote has no verified official price and cannot be accepted here.');
   expect(screen.queryByText('Test quote — not a real price or commitment.')).toBeNull();
   expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Reject quote 2' })).toBeEnabled();
@@ -163,7 +163,7 @@ test('a production catalog label without explicit verification stays unavailable
   read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
   jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'production_catalog', accepted_at: null, rejected_at: null }]);
   await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByText('This quote has no verified production price source and cannot be accepted here.');
+  await screen.findByText('This quote has no verified official price and cannot be accepted here.');
   expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Reject quote 2' })).toBeEnabled();
 });

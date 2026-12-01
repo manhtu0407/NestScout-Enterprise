@@ -280,6 +280,7 @@ const notificationIcons: Record<NotificationKind, IconName> = {
   job_paused: 'clock',
   work_submitted: 'check',
   job_completed: 'check',
+  signature_requested: 'compose',
   scope_proposed: 'receipt',
   dispatch_exhausted: 'clock',
   job_released: 'clock',

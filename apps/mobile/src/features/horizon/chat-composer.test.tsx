@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
+import { useState } from 'react';
 import { Animated, StyleSheet } from 'react-native';
 
 import { useGlassAccessibility } from '@/features/shared';
@@ -10,6 +11,7 @@ import { ChatComposer } from './chat-composer';
 
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
+  selectionAsync: jest.fn(() => Promise.resolve()),
   ImpactFeedbackStyle: { Light: 'light', Medium: 'medium' },
 }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), useGlassAccessibility: jest.fn(jest.requireActual('@/features/shared').useGlassAccessibility) }));
@@ -82,7 +84,7 @@ test('the field outline brightens while typing and the caller still hears focus 
   expect(onBlur).toHaveBeenCalledTimes(1);
 });
 
-const autonomy = { mode: 'client' as const, value: 'ask' as const, onChange: jest.fn() };
+const autonomy = { value: 'ask' as const, onChange: jest.fn() };
 const inputSlot = () => StyleSheet.flatten(screen.getByTestId('composer-input').props.style);
 
 test('at rest the composer is one pill row: the message field sits between attach and voice, and the mode stays hidden', async () => {
@@ -163,14 +165,106 @@ test('pressing a control loses the field focus without folding the composer away
   jest.useRealTimers();
 });
 
-test('the mode can be changed from the open composer: the picker stays open after the field blurs and the choice is applied', async () => {
+test('the mode can be changed from the open composer: the composer stays open after the field blurs long enough to show the new mode', async () => {
+  jest.useFakeTimers();
   const onChange = jest.fn();
   await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} autonomy={{ ...autonomy, onChange }} />);
   await fireEvent(screen.getByLabelText('Nhắn Kael'), 'focus');
   await fireEvent.press(screen.getByLabelText(/Chế độ Kael/));
   await fireEvent(screen.getByLabelText('Nhắn Kael'), 'blur');
-  expect(screen.getByLabelText('Đóng chọn chế độ')).toBeTruthy();
-  expect(inputSlot().position).toBeUndefined();
-  await fireEvent.press(screen.getByLabelText(/^Tự động\./));
   expect(onChange).toHaveBeenCalledWith('auto');
+  expect(inputSlot().position).toBeUndefined();
+  await act(async () => { jest.advanceTimersByTime(horizonLayout.autonomyPicker.holdDuration); });
+  expect(inputSlot().position).toBe('absolute');
+  jest.useRealTimers();
+});
+
+function ModeHarness({ failed = false, busy = false, error, onChange = () => {} }: { failed?: boolean; busy?: boolean; error?: string; onChange?: (value: 'ask' | 'auto') => void }) {
+  const [value, setValue] = useState<'ask' | 'auto'>('ask');
+  return <ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} holdOpen error={error} autonomy={{ value, failed, busy, onChange: next => { setValue(next); onChange(next); } }} />;
+}
+
+const pass = (duration: number) => act(async () => { jest.advanceTimersByTime(duration); });
+
+test('one tap switches the mode without adding any explanation over the conversation', async () => {
+  await render(<ModeHarness />);
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
+  expect(screen.getByLabelText('Chế độ Kael: Auto, tự động')).toBeTruthy();
+  expect(screen.queryByText(/^Kael /)).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Auto, tự động'));
+  expect(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước')).toBeTruthy();
+  expect(screen.queryByText(/^Kael /)).toBeNull();
+});
+
+test('a save that fails is reported even when it arrives late', async () => {
+  jest.useFakeTimers();
+  const view = await render(<ModeHarness />);
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
+  await pass(horizonLayout.autonomyPicker.holdDuration);
+  await view.rerender(<ModeHarness failed />);
+  expect(screen.getByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeTruthy();
+  jest.useRealTimers();
+});
+
+test('a mode that could not be read is not reported as a failed save before any tap', async () => {
+  await render(<ModeHarness failed />);
+  expect(screen.queryByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeNull();
+});
+
+test('the mode cannot be switched again while the last choice is still being saved', async () => {
+  const onChange = jest.fn();
+  await render(<ModeHarness busy onChange={onChange} />);
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test('a composer error takes the place of the failed mode save', async () => {
+  const view = await render(<ModeHarness />);
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
+  await view.rerender(<ModeHarness failed error="Không gửi được tin nhắn." />);
+  expect(screen.getByText('Không gửi được tin nhắn.')).toBeTruthy();
+  expect(screen.queryByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeNull();
+});
+
+test('a next-message hint takes the place of the faint prompt without becoming part of the draft', async () => {
+  const onChange = jest.fn();
+  const onSubmit = jest.fn();
+  const view = await render(<ChatComposer value="" onChange={onChange} onSubmit={onSubmit} suggestion="Tìm thợ sửa giúp tôi" />);
+  const faint = () => screen.queryByTestId('composer-placeholder', { includeHiddenElements: true });
+  expect(faint()?.props.children).toBe('Tìm thợ sửa giúp tôi');
+  expect(screen.getByLabelText('Nhắn Kael').props.value).toBe('');
+  expect(screen.getByLabelText('Gửi').props.accessibilityState).toMatchObject({ disabled: true });
+  await fireEvent(screen.getByLabelText('Nhắn Kael'), 'submitEditing');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onChange).not.toHaveBeenCalled();
+  await view.rerender(<ChatComposer value="T" onChange={onChange} onSubmit={onSubmit} suggestion="Tìm thợ sửa giúp tôi" />);
+  expect(faint()).toBeNull();
+  await view.rerender(<ChatComposer value="" onChange={onChange} onSubmit={onSubmit} suggestion={null} />);
+  expect(faint()?.props.children).toBe('Bạn cần hỗ trợ việc gì?');
+});
+
+test('a locked field keeps its usual prompt instead of a hint', async () => {
+  await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} suggestion="Tìm thợ sửa giúp tôi" locked />);
+  expect(screen.getByTestId('composer-placeholder', { includeHiddenElements: true }).props.children).toBe('Bạn cần hỗ trợ việc gì?');
+});
+
+test('the field only scrolls once the draft outgrows it, so a short field shows no scroll bar on the phone', async () => {
+  const view = await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} />);
+  const field = () => screen.getByLabelText('Nhắn Kael');
+  const grow = (height: number) => fireEvent(field(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height } } });
+  expect(field().props.scrollEnabled).toBe(false);
+  await view.rerender(<ChatComposer value="Vòi nước bị rỉ" onChange={jest.fn()} onSubmit={jest.fn()} />);
+  await grow(horizonLayout.chatComposer.inputMinHeight);
+  expect(field().props.scrollEnabled).toBe(false);
+  await grow(horizonLayout.chatComposer.inputMaxHeight);
+  expect(field().props.scrollEnabled).toBe(true);
+  await view.rerender(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} />);
+  expect(field().props.scrollEnabled).toBe(false);
+});
+
+test('the mode chip is a full-size touch target around its smaller pill', async () => {
+  await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} autonomy={autonomy} holdOpen />);
+  const target = StyleSheet.flatten(screen.getByLabelText(/Chế độ Kael/).props.style);
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  expect(target.backgroundColor).toBeUndefined();
 });

@@ -9,6 +9,7 @@ import { horizonColors, horizonColors as colors } from '@/theme/palette';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ModePicker, type HorizonMode, type ModeNotice } from './mode-picker';
 import { AccountSheet } from './account-sheet';
+import { AvatarPanel } from './avatar-panel';
 import { AvatarImage } from './avatar-image';
 import { WorkerSidebarBody, sidebarHeadingSpan, type WorkerSidebarState } from './worker-sidebar-body';
 import { CollapsibleGroup } from './sidebar-group';
@@ -16,6 +17,7 @@ import { PopBadge } from './motion-count';
 import { SkeletonReveal } from './skeleton';
 import { RecentSkeleton } from './skeleton-layouts';
 import { RecentSessionRow } from './recent-session';
+import { RecentSessions, SessionsEmpty, SessionsError, type SessionsStatus } from './recent-sessions';
 import type { RecentSession, SessionMenuTrigger } from './recent-session';
 import { SessionActions, type SessionActionResult } from './session-actions';
 import { matchingItems } from './sidebar-search';
@@ -27,8 +29,6 @@ export type SessionHandlers = {
   setArchived: (id: string, archived: boolean) => Promise<SessionActionResult>;
   remove: (id: string) => Promise<SessionActionResult>;
 };
-
-export type SessionsStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 type Props = {
   visible: boolean;
@@ -95,6 +95,8 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const [modeOpen, setModeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountCloseRequest, setAccountCloseRequest] = useState(0);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelCloseRequest, setPanelCloseRequest] = useState(0);
   const [sessionMenu, setSessionMenu] = useState<{ id: string; trigger: SessionMenuTrigger } | null>(null);
   const menuSessionId = sessionMenu?.id ?? null;
   const [searchOpen, setSearchOpen] = useState(false);
@@ -129,9 +131,8 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const accountName = profileName ?? (mode === 'guest' ? 'Khách' : 'của bạn');
   const initial = profileName?.trim().charAt(0).toLocaleUpperCase();
   const avatarPlaceholder = initial ? <Text style={styles.avatarInitial}>{initial}</Text> : <Icon name="user" size={horizonLayout.sidebarList.accountAvatarIconSize} color={horizonColors.sidebarComponent.avatarForeground}/>;
-  const pinnedSessions = recentSessions.filter(session => session.pinned);
-  const unpinnedSessions = recentSessions.filter(session => !session.pinned);
-  const renderSession = (session: RecentSession) => <RecentSessionRow key={session.id} session={session} active={session.id === activeSessionId} menuOpen={session.id === menuSessionId} onPress={() => onOpenSession?.(session.id)} onMore={trigger => (sessionHandlers ? setSessionMenu({ id: session.id, trigger }) : onSessionMore?.(session.id))} onTogglePin={() => onTogglePin?.(session.id)}/>;
+  const openSessionMenu = (id: string, trigger: SessionMenuTrigger) => (sessionHandlers ? setSessionMenu({ id, trigger }) : onSessionMore?.(id));
+  const renderSession = (session: RecentSession) => <RecentSessionRow key={session.id} session={session} active={session.id === activeSessionId} menuOpen={session.id === menuSessionId} onPress={() => onOpenSession?.(session.id)} onMore={trigger => openSessionMenu(session.id, trigger)} onTogglePin={() => onTogglePin?.(session.id)}/>;
   const pickerVisible = visible && modeOpen && !(requestedWorker && mode === 'worker');
   const closePicker = () => {
     if (requestedWorker && (modePending || !modeNotice)) onModeCancel();
@@ -139,16 +140,26 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
     setModeOpen(false);
   };
   const closeAccount = useCallback(() => setAccountOpen(false), []);
+  const closePanel = useCallback(() => setPanelOpen(false), []);
+  const openPanel = () => { setPanelCloseRequest(0); setPanelOpen(true); };
+  const openAccount = () => { setAccountCloseRequest(0); setAccountOpen(true); };
+  const overlaid = panelOpen || accountOpen;
+  const dismissTop = () => {
+    if (pickerVisible) closePicker();
+    else if (accountOpen) setAccountCloseRequest(value => value + 1);
+    else if (panelOpen) setPanelCloseRequest(value => value + 1);
+    else closeSidebar();
+  };
   const chooseMode = () => { onDismissModeNotice(); setRequestedWorker(false); setModeOpen(true); };
   const leaveSearch = () => {
     setSearchOpen(false);
     if (sessionQuery !== '') onSessionQuery?.('');
   };
-  const closeSidebar = () => { closePicker(); closeAccount(); setSessionMenu(null); leaveSearch(); onClose(); };
+  const closeSidebar = () => { closePicker(); closeAccount(); closePanel(); setSessionMenu(null); leaveSearch(); onClose(); };
   const [seenVisible, setSeenVisible] = useState(visible);
   if (seenVisible !== visible) {
     setSeenVisible(visible);
-    if (!visible) setSearchOpen(false);
+    if (!visible) { setSearchOpen(false); setPanelOpen(false); }
     else setLockupReplay(count => count + 1);
   }
   useEffect(() => {
@@ -172,7 +183,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const canSearch = mode !== 'worker' && onSessionQuery !== undefined;
   const menuSession = menuSessionId === null ? undefined : recentSessions.find(session => session.id === menuSessionId);
   const searching = sessionQuery.trim() !== '';
-  const emptySessions = archivedView ? 'Chưa có cuộc trò chuyện nào được lưu trữ.' : searching ? 'Không có cuộc trò chuyện nào khớp với tên bạn tìm.' : 'Chưa có cuộc trò chuyện nào. Gửi tin nhắn đầu tiên để bắt đầu.';
+  const recentSection = <RecentSessions sessions={recentSessions} status={sessionsStatus} loading={recentLoading} archivedView={archivedView} searching={searching} activeId={activeSessionId} menuOpenId={menuSessionId} onOpen={id => onOpenSession?.(id)} onMore={openSessionMenu} renderSession={renderSession} onToggleArchivedView={onToggleArchivedView} onRetry={onRetrySessions}/>;
   const selectMode = (next: HorizonMode) => {
     if (next === mode || next === 'guest') { closePicker(); return; }
     if (next === 'worker' && mode !== 'guest') setRequestedWorker(true);
@@ -183,10 +194,10 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const drawerMotion = reduceMotion
     ? { opacity: progress }
     : { opacity: drawerOpacity(progress), transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-drawerWidth, 0] }) }] };
-  return <Modal visible={mounted} transparent animationType="none" onRequestClose={pickerVisible ? closePicker : accountOpen ? () => setAccountCloseRequest(value => value + 1) : closeSidebar} statusBarTranslucent>
+  return <Modal visible={mounted} transparent animationType="none" onRequestClose={dismissTop} statusBarTranslucent>
     <View pointerEvents={visible ? 'auto' : 'none'} style={styles.full}>
-      <Animated.View pointerEvents={pickerVisible || accountOpen ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || accountOpen} importantForAccessibility={pickerVisible || accountOpen ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || accountOpen} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
-        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={() => { setAccountCloseRequest(0); setAccountOpen(true); }} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting}/> : <>
+      <Animated.View pointerEvents={pickerVisible || overlaid ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || overlaid} importantForAccessibility={pickerVisible || overlaid ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || overlaid} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
+        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={openPanel} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
         {searchOpen ? <View testID="sidebar-search" style={[styles.heading, { top: topInset }]}>
           <View style={styles.searchField}>
             <Icon name="search" size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
@@ -206,9 +217,9 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
             <Group first title="Cuộc trò chuyện">
               <SkeletonReveal loading={sessionsStatus === 'loading' && recentSessions.length === 0} skeleton={<RecentSkeleton label="Đang tìm cuộc trò chuyện"/>}>
                 {sessionsStatus === 'error'
-                  ? <View accessibilityLiveRegion="polite"><Text style={styles.emptyText}>Chưa tải được danh sách cuộc trò chuyện.</Text>{onRetrySessions && <Pressable accessibilityRole="button" accessibilityLabel="Thử tải lại danh sách cuộc trò chuyện" onPress={onRetrySessions} style={styles.retry}><Text style={styles.retryLabel}>Thử lại</Text></Pressable>}</View>
+                  ? <SessionsError onRetry={onRetrySessions}/>
                   : recentSessions.length === 0
-                    ? <Text style={styles.emptyText}>{searching ? 'Không có cuộc trò chuyện nào khớp với từ bạn tìm.' : 'Chưa có cuộc trò chuyện nào.'}</Text>
+                    ? <SessionsEmpty>{searching ? 'Không có cuộc trò chuyện nào khớp với từ bạn tìm.' : 'Chưa có cuộc trò chuyện nào.'}</SessionsEmpty>
                     : recentSessions.map(renderSession)}
               </SkeletonReveal>
             </Group>
@@ -219,22 +230,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
           <CollapsibleGroup first title={sidebarGroups[0]?.title ?? ''} expanded={activityOpen} onToggle={() => setActivityOpen(open => !open)} badge={(sidebarGroups[0]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
             {sidebarGroups[0]?.items.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
           </CollapsibleGroup>
-          {!archivedView && pinnedSessions.length > 0 && <Group title="Đã ghim">
-            {pinnedSessions.map(renderSession)}
-          </Group>}
-          <View style={styles.group}>
-            <View style={styles.recentHeader}>
-              <Text accessibilityRole="header" style={[styles.groupTitle, styles.recentTitle]}>{archivedView ? 'Lưu trữ' : 'Gần đây'}</Text>
-              {onToggleArchivedView && <Pressable accessibilityRole="button" accessibilityState={{ selected: archivedView }} accessibilityLabel={archivedView ? 'Quay lại cuộc trò chuyện gần đây' : 'Xem cuộc trò chuyện đã lưu trữ'} onPress={onToggleArchivedView} style={styles.archiveToggle}><Icon name={archivedView ? 'back' : 'archive'} size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/></Pressable>}
-            </View>
-            <SkeletonReveal loading={recentLoading === true || (sessionsStatus === 'loading' && recentSessions.length === 0)} skeleton={<RecentSkeleton label="Đang tải cuộc trò chuyện gần đây"/>}>
-              {sessionsStatus === 'error'
-                ? <View accessibilityLiveRegion="polite"><Text style={styles.emptyText}>Chưa tải được danh sách cuộc trò chuyện.</Text>{onRetrySessions && <Pressable accessibilityRole="button" accessibilityLabel="Thử tải lại danh sách cuộc trò chuyện" onPress={onRetrySessions} style={styles.retry}><Text style={styles.retryLabel}>Thử lại</Text></Pressable>}</View>
-                : (archivedView ? recentSessions : unpinnedSessions).length === 0 && !(pinnedSessions.length > 0 && !archivedView)
-                  ? <Text style={styles.emptyText}>{emptySessions}</Text>
-                  : (archivedView ? recentSessions : unpinnedSessions).map(renderSession)}
-            </SkeletonReveal>
-          </View>
+          {recentSection}
           <CollapsibleGroup title="Dịch vụ" expanded={servicesOpen} onToggle={() => setServicesOpen(open => !open)}>
             {quickServices.map(service => <ItemRow key={service.id} item={{ id: service.id, title: service.title, icon: service.icon }} onPress={() => (onSelectService ?? onNavigate)(service.id)}/>)}
           </CollapsibleGroup>
@@ -247,7 +243,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
         </ScrollView>
         </View>
         {!searchOpen && <View pointerEvents="box-none" style={styles.floating}>
-          <GlassIconButton label={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} hint="Mở tài khoản và chuyển vai trò" onPress={() => { setAccountCloseRequest(0); setAccountOpen(true); }}><View style={styles.avatarDisc}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={avatarPlaceholder}/> : avatarPlaceholder}</View></GlassIconButton>
+          <GlassIconButton label={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} hint="Mở bảng nhanh và tài khoản" onPress={openPanel}><View style={styles.avatarDisc}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={avatarPlaceholder}/> : avatarPlaceholder}</View></GlassIconButton>
           <GlassCapsuleButton label="Chat" tone="light" radius={horizonLayout.sidebarList.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
             <Icon name="plus" size={22} color={listColors.onAccent} strokeWidth={2}/><Text style={styles.newChatLabel}>Chat</Text>
           </GlassCapsuleButton>
@@ -263,6 +259,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
           </GlassIconButton>
         </View>}
       </Animated.View>
+      {visible && panelOpen && <AvatarPanel closeRequest={panelCloseRequest} profileName={profileName} onClose={closePanel} onOpenAccount={openAccount}/>}
       {visible && accountOpen && <AccountSheet closeRequest={accountCloseRequest} reduceMotion={reduceMotion} profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} modeLabel={modeLabel} onClose={closeAccount}/>}
       {visible && menuSession && sessionHandlers && <SessionActions key={menuSession.id} trigger={sessionMenu?.trigger ?? null} title={menuSession.title} pinned={menuSession.pinned} archived={archivedView} onClose={() => setSessionMenu(null)} onRename={title => sessionHandlers.rename(menuSession.id, title)} onPin={() => sessionHandlers.setPinned(menuSession.id, !menuSession.pinned)} onArchive={() => sessionHandlers.setArchived(menuSession.id, !archivedView)} onDelete={() => sessionHandlers.remove(menuSession.id)}/>}
       {pickerVisible && <ModePicker mode={mode} pending={requestedWorker && !modeNotice} notice={modeNotice} onSelect={selectMode} onClose={closePicker}/>}
@@ -285,8 +282,6 @@ const styles = StyleSheet.create({
   searchField: { flex: 1, height: horizonLayout.sidebar.searchHeight, borderRadius: horizonLayout.sidebar.searchBorderRadius, backgroundColor: horizonColors.supportScreens.searchFill, paddingHorizontal: horizonLayout.sidebar.searchPaddingHorizontal, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebar.searchGap },
   cancel: { minHeight: horizonLayout.sidebar.searchHeight, justifyContent: 'center', marginLeft: horizonLayout.sidebar.actionGap },
   cancelLabel: { color: colors.text, fontSize: horizonLayout.sidebar.cancelFontSize, fontWeight: horizonLayout.sidebar.cancelFontWeight },
-  recentHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: horizonLayout.sidebarList.rowPadding, marginBottom: horizonLayout.sidebarList.groupTitleMarginBottom },
-  recentTitle: { marginBottom: 0 },
   heading: { height: horizonLayout.sidebar.headingHeight, flexDirection: 'row', alignItems: 'center', marginTop: horizonLayout.sidebar.headingMarginTop, marginBottom: horizonLayout.sidebar.headingMarginBottom, position: 'absolute', left: horizonLayout.sidebar.drawerPaddingHorizontal, right: horizonLayout.sidebar.drawerPaddingHorizontal, zIndex: 2 },
   brandIcon: { width: horizonLayout.sidebar.brandIconWidth, height: horizonLayout.sidebar.brandIconHeight, borderRadius: horizonLayout.sidebar.brandIconBorderRadius, backgroundColor: horizonColors.sidebarComponent.brandIconBackgroundColor, alignItems: 'center', justifyContent: 'center', marginRight: horizonLayout.sidebar.brandIconMarginRight },
   brand: { flex: 1 },
@@ -313,9 +308,6 @@ const styles = StyleSheet.create({
   sessionTools: { flexDirection: 'row', alignItems: 'center', gap: horizonLayout.supportScreens.searchGap, marginBottom: horizonLayout.sidebarList.groupTitleMarginBottom, paddingHorizontal: horizonLayout.sidebarList.rowPadding },
   sessionSearch: { flex: 1, height: horizonLayout.sidebar.searchHeight, borderRadius: horizonLayout.sidebar.searchBorderRadius, backgroundColor: horizonColors.supportScreens.searchFill, paddingHorizontal: horizonLayout.sidebar.searchPaddingHorizontal, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebar.searchGap },
   sessionSearchInput: { flex: 1, color: colors.text, fontSize: horizonLayout.sidebar.searchTextFontSize, height: horizonLayout.sidebar.searchHeight },
-  archiveToggle: { width: horizonLayout.supportScreens.notificationActionHeight, height: horizonLayout.supportScreens.notificationActionHeight, alignItems: 'center', justifyContent: 'center' },
-  retry: { minHeight: horizonLayout.supportScreens.notificationActionHeight, justifyContent: 'center', paddingHorizontal: horizonLayout.sidebarList.rowPadding },
-  retryLabel: { color: horizonColors.supportScreens.actionLabel, fontSize: horizonLayout.supportScreens.notificationActionSize, fontWeight: horizonLayout.supportScreens.notificationActionWeight },
   groupTitle: { color: colors.sidebarList.groupTitle, fontSize: horizonLayout.sidebarList.groupTitleFontSize, fontWeight: horizonLayout.sidebarList.groupTitleFontWeight, marginBottom: horizonLayout.sidebarList.groupTitleMarginBottom, paddingHorizontal: horizonLayout.sidebarList.rowPadding },
   itemRow: { minHeight: horizonLayout.sidebarList.rowHeight, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebarList.rowGap, paddingHorizontal: horizonLayout.sidebarList.rowPadding, paddingVertical: horizonLayout.sidebarList.rowPaddingVertical },
   badge: { minWidth: horizonLayout.sidebarList.badgeSize, height: horizonLayout.sidebarList.badgeSize, paddingHorizontal: horizonLayout.sidebarList.badgePaddingHorizontal, borderRadius: horizonLayout.sidebarList.badgeRadius, backgroundColor: listColors.badge, alignItems: 'center', justifyContent: 'center' },
@@ -326,7 +318,6 @@ const styles = StyleSheet.create({
   avatarInitial: { color: horizonColors.sidebarComponent.avatarForeground, fontSize: horizonLayout.sidebarList.accountAvatarInitialSize, fontWeight: horizonLayout.sidebarList.avatarFontWeight },
   newChat: { height: horizonLayout.sidebarList.floatingHeight, paddingHorizontal: horizonLayout.sidebarList.floatingPaddingHorizontal, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebarList.floatingGap },
   newChatLabel: { color: listColors.onAccent, fontSize: horizonLayout.sidebarList.floatingFontSize, fontWeight: horizonLayout.sidebarList.floatingFontWeight },
-  emptyText: { color: colors.mutedSecondary, fontSize: horizonLayout.sidebar.searchTextFontSize, paddingHorizontal: horizonLayout.sidebarList.rowPadding, paddingVertical: horizonLayout.sidebar.sectionTitlePaddingVertical },
   profile: { minHeight: horizonLayout.sidebar.profileMinHeight, backgroundColor: horizonColors.sidebarComponent.profileBackgroundColor, flexDirection: 'row', alignItems: 'center', borderRadius: horizonLayout.sidebar.profileBorderRadius, paddingHorizontal: horizonLayout.sidebar.profilePaddingHorizontal, gap: horizonLayout.sidebar.profileGap },
   profilePressed: { opacity: horizonLayout.sidebar.profilePressedOpacity },
   profileAvatar: { height: horizonLayout.sidebar.profileAvatarHeight, width: horizonLayout.sidebar.profileAvatarWidth, borderRadius: horizonLayout.sidebar.profileAvatarBorderRadius, backgroundColor: horizonColors.sidebarComponent.profileAvatarBackgroundColor, alignItems: 'center', justifyContent: 'center' },

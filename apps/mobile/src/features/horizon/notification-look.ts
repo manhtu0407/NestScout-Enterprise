@@ -1,4 +1,4 @@
-import { CalendarCheck, CalendarClock, CalendarX, CircleX, FilePenLine, Hammer, Hourglass, MapPinCheck, PackageCheck, Pause, Play, Receipt, Truck, Undo2, UserRoundX, Zap } from 'lucide-react-native';
+import { CalendarCheck, CalendarClock, CalendarX, CircleX, FilePenLine, Hammer, Hourglass, MapPinCheck, PackageCheck, Pause, Play, Receipt, Signature, Truck, Undo2, UserRoundX, Zap } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 
 import type { NotificationKind } from '@/features/shared';
@@ -46,6 +46,7 @@ const looks: Readonly<Record<NotificationKind, NotificationLook>> = {
   job_paused: look('calm', 'attention', 'settle', Pause),
   work_submitted: look('thinking', 'info', 'pop', PackageCheck),
   job_completed: look('happy', 'success', 'pop'),
+  signature_requested: look('happy', 'attention', 'tap', Signature),
   scope_proposed: look('thinking', 'info', 'rise', FilePenLine),
   dispatch_exhausted: look('calm', 'attention', 'spin', Hourglass),
   job_released: look('calm', 'attention', 'unwind', UserRoundX),

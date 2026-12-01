@@ -156,5 +156,37 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000
 select throws_ok(format($$ select public.kael_delete_conversation(%L) $$, current_setting('test.b_conv')), '22023', null, 'A conversation with a running turn cannot be deleted');
 reset role;
 
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('test.w', public.kael_start_run('00000000-0000-4000-8000-0000000000a1', '30000000-0000-4000-8000-000000000007', null, 'worker', 'Chuẩn bị báo giá thay ống nước')::text, true);
+select set_config('test.w_conv', current_setting('test.w')::jsonb ->> 'conversation_id', true);
+select ok(public.kael_finish_run('00000000-0000-4000-8000-0000000000a1', (current_setting('test.w')::jsonb ->> 'run_id')::uuid, 'completed', 'Đây là bản nháp báo giá', true, null, null, 0, 0, 0, null), 'A service pro session finishes its first turn');
+select set_config('test.x', public.kael_start_run('00000000-0000-4000-8000-0000000000b2', '30000000-0000-4000-8000-000000000008', null, 'worker', 'Lịch làm việc riêng của thợ khác')::text, true);
+select set_config('test.x_conv', current_setting('test.x')::jsonb ->> 'conversation_id', true);
+select ok(public.kael_finish_run('00000000-0000-4000-8000-0000000000b2', (current_setting('test.x')::jsonb ->> 'run_id')::uuid, 'completed', 'Đã ghi lịch', true, null, null, 0, 0, 0, null), 'Another service pro has a session');
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select is(jsonb_array_length(public.kael_list_conversations('worker')), 1, 'A service pro lists only their own service pro conversations');
+select is(public.kael_list_conversations('worker') #>> '{0,id}', current_setting('test.w_conv'), 'The service pro list holds their own conversation');
+select is((select count(*)::integer from jsonb_array_elements(public.kael_list_conversations('client')) item where item ->> 'id' = current_setting('test.w_conv')), 0, 'The customer list never shows a service pro conversation');
+select is(public.kael_open_conversation(current_setting('test.w_conv')::uuid, 'worker') #>> '{messages,0,content}', 'Chuẩn bị báo giá thay ống nước', 'A service pro opens their own conversation');
+select throws_ok(format($$ select public.kael_open_conversation(%L, 'worker') $$, current_setting('test.x_conv')), '22023', null, 'A service pro cannot open another service pro''s conversation');
+select throws_ok(format($$ select public.kael_open_conversation(%L, 'client') $$, current_setting('test.w_conv')), '22023', null, 'A service pro conversation cannot be opened as a customer one');
+select is(public.kael_rename_conversation(current_setting('test.w_conv')::uuid, 'Báo giá ống nước') ->> 'title', 'Báo giá ống nước', 'A service pro renames their own conversation');
+select is(public.kael_set_conversation_pinned(current_setting('test.w_conv')::uuid, true) ->> 'pinned', 'true', 'A service pro pins their own conversation');
+select is(public.kael_list_conversations('worker') #>> '{0,pinned}', 'true', 'The service pro list reports the pin');
+select throws_ok(format($$ select public.kael_rename_conversation(%L, 'Chiếm quyền') $$, current_setting('test.x_conv')), '22023', null, 'A service pro cannot rename another service pro''s conversation');
+select throws_ok(format($$ select public.kael_set_conversation_pinned(%L, true) $$, current_setting('test.x_conv')), '22023', null, 'A service pro cannot pin another service pro''s conversation');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+select is(public.kael_list_conversations('worker') #>> '{0,id}', current_setting('test.x_conv'), 'The other service pro lists their own conversation');
+select is(jsonb_array_length(public.kael_list_conversations('worker')), 1, 'The other service pro sees nothing else');
+select throws_ok(format($$ select public.kael_set_conversation_pinned(%L, false) $$, current_setting('test.w_conv')), '22023', null, 'The other service pro cannot unpin it');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000d4","role":"authenticated","is_anonymous":true}', true);
+select throws_ok($$ select public.kael_list_conversations('worker') $$, '42501', null, 'Anonymous sessions cannot list service pro conversations');
+reset role;
+select is((select count(*)::integer from public.kael_conversations where id = current_setting('test.x_conv')::uuid and title is null and pinned_at is null), 1, 'Refused changes leave the other conversation untouched');
+
 select * from finish();
 rollback;

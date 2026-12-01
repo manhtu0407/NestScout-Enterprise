@@ -111,7 +111,6 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
   const verified = hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified);
-  const canAccept = canDecide && verified;
   const amount = formatMoney(quote.amountMinor, quote.currency);
   return (
     <View style={styles.card}>
@@ -166,12 +165,14 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
       {status === 'pending' && !quote.expired && confirming ? (
         <View style={styles.consent}>
           <Text style={styles.consentTitle}>{verified ? "Trước khi chấp nhận" : "Trạng thái báo giá"}</Text>
-          {verified ? <>
-          <Text style={styles.consentLine}>• Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
-          <Text style={styles.consentLine}>• Chấp nhận chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.</Text>
-          <Text style={styles.consentLine}>• Chưa có thợ được giao. Việc ghép thợ phụ thuộc vào trạng thái điều phối của yêu cầu.</Text>
-          <SlideToConfirm label="Trượt để chấp nhận" accessibilityLabel={`Xác nhận chấp nhận báo giá ${amount}`} disabled={busy || !canAccept} onConfirm={() => onDecide(quote.id, 'accepted')} />
-          </> : <Text style={styles.changeNote}>{acceptanceUnavailableMessage(quote.basis)}</Text>}
+          {verified ? (
+            <>
+              <Text style={styles.consentLine}>• Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
+              <Text style={styles.consentLine}>• Chấp nhận chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.</Text>
+              <Text style={styles.consentLine}>• Chưa có thợ được giao. Việc ghép thợ phụ thuộc vào trạng thái điều phối của yêu cầu.</Text>
+              {canDecide ? <SlideToConfirm label="Trượt để chấp nhận" accessibilityLabel={`Xác nhận chấp nhận báo giá ${amount}`} disabled={busy} onConfirm={() => onDecide(quote.id, 'accepted')} /> : null}
+            </>
+          ) : <AcceptanceLock reason={acceptanceUnavailableMessage(quote.basis)} />}
           <PressScale accessibilityRole="button" accessibilityLabel="Quay lại, chưa chấp nhận" accessibilityState={{ disabled: busy }} disabled={busy} onPress={onCancelReview} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>Quay lại</Text>
           </PressScale>
@@ -181,10 +182,22 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
   );
 }
 
+function AcceptanceLock({ reason }: { reason: string }) {
+  return (
+    <View style={styles.lock}>
+      <Icon name="lock" size={metrics.noteIconSize} color={colors.sectionTitle} />
+      <View style={styles.lockCopy}>
+        <Text style={styles.consentTitle}>Chấp nhận đang khoá</Text>
+        <Text style={styles.consentLine}>{reason}</Text>
+      </View>
+    </View>
+  );
+}
+
 function acceptanceUnavailableMessage(basis: string): string {
   return isFixtureBasis(basis)
-    ? 'Chưa thể chấp nhận báo giá thử nghiệm. Cần nguồn giá production đã xác minh.'
-    : 'Chưa thể chấp nhận báo giá vì backend chưa xác minh nguồn giá production.';
+    ? 'Đây là báo giá thử nên chưa thể chấp nhận. Bạn chỉ chấp nhận được khi có giá chính thức đã xác minh.'
+    : 'Chưa thể chấp nhận vì giá này chưa được xác minh là giá chính thức.';
 }
 
 const styles = StyleSheet.create({
@@ -211,4 +224,6 @@ const styles = StyleSheet.create({
   consentTitle: { color: horizonColors.text, fontSize: metrics.quoteScopeSize, fontWeight: metrics.fieldLabelWeight },
   consentLine: { color: horizonColors.text, fontSize: metrics.noteSize, lineHeight: metrics.rowDetailLineHeight },
   resultBlock: { gap: metrics.consentGap },
+  lock: { flexDirection: 'row', alignItems: 'flex-start', gap: metrics.noteGap, padding: metrics.consentPadding, borderRadius: metrics.consentRadius, backgroundColor: colors.tileFill },
+  lockCopy: { flex: 1, minWidth: 0, gap: metrics.rowDetailGap },
 });

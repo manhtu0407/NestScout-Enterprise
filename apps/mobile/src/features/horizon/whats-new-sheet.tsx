@@ -1,6 +1,6 @@
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { GlassSurface, Icon } from '@/features/shared';
+import { GlassSurface } from '@/features/shared';
 import type { Language } from '@/lib/preferences';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -19,7 +19,7 @@ const copy = {
 export function ReleaseNoteRow({ note, language }: { note: ReleaseNote; language: Language }) {
   const strings = copy[language];
   return <View style={styles.row} accessible accessibilityLabel={`${note.kind === 'feature' ? strings.feature : strings.fix}: ${note.text}`}>
-    <View style={styles.iconSlot}><Icon name={note.kind === 'feature' ? 'bolt' : 'check'} size={metrics.iconSize} color={colors.icon}/></View>
+    <Text style={styles.bullet}>•</Text>
     <Text style={styles.text}>{note.text}</Text>
   </View>;
 }
@@ -48,6 +48,6 @@ const styles = StyleSheet.create({
   list: { maxHeight: metrics.listMaxHeight },
   listContent: { gap: metrics.rowGap },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: metrics.rowInnerGap },
-  iconSlot: { paddingTop: metrics.iconOffset },
+  bullet: { color: horizonColors.text, fontSize: metrics.textSize, lineHeight: metrics.textLineHeight },
   text: { flex: 1, color: horizonColors.text, fontSize: metrics.textSize, lineHeight: metrics.textLineHeight },
 });

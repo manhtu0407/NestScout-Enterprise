@@ -191,6 +191,9 @@ export const horizonLight = {
   recentSession: {
     activeFill: 'rgba(14,158,142,0.10)', busyText: '#4A525C', actionIcon: '#1C2127',
   },
+  pinnedShuffle: {
+    fill: '#F4F6F8', activeFill: '#E3F5F1', badgeFill: '#FFFFFF', badgeIcon: '#0A6F64', turnFill: '#FFFFFF', turnIcon: '#1C2127',
+  },
   requestsScreen: {
     tabsFill: 'rgba(118,118,128,0.12)', indicator: '#FFFFFF', indicatorShadow: '0 1px 4px rgba(0,0,0,0.12)',
     tabText: '#5B6672', tabTextActive: '#11161C', cardFill: '#F5F6F8', tileFill: '#FFFFFF',
@@ -230,7 +233,19 @@ export const horizonLight = {
     chipCountFill: 'rgba(60,60,67,0.14)', chipCountText: '#3C4650', chipActiveCountFill: 'rgba(255,255,255,0.22)',
     noticeFill: 'rgba(14,158,142,0.12)', noticeText: '#0A6F64',
     waitingFill: 'rgba(118,118,128,0.12)', waitingText: '#11161C',
-    composerFill: '#FFFFFF', fieldFill: '#F5F6F8', fieldText: '#0B0F14', fieldBorder: 'transparent', fieldFocusBorder: '#0B0F14', placeholder: '#9A9AA1', factIcon: '#6B7683',
+    composerFill: '#FFFFFF', fieldFill: '#F5F6F8', fieldText: '#0B0F14', fieldBorder: 'transparent', placeholder: '#9A9AA1', factIcon: '#6B7683',
+  },
+  floatingField: {
+    fill: '#FFFFFF', labelFill: '#FFFFFF', border: 'rgba(60,60,67,0.20)', borderActive: '#0E9E8E', borderError: '#D4322C',
+    value: '#0B0F14', placeholder: '#8A8A90', label: '#5B6672', labelActive: '#0A6F64', error: '#B3261E',
+  },
+  editSheet: {
+    scrim: 'rgba(11,15,20,0.36)', surface: '#FFFFFF', handle: 'rgba(60,60,67,0.22)', title: '#0B0F14', closeFill: 'rgba(118,118,128,0.12)',
+    closeIcon: '#11161C', confirmText: '#3C4650', badgeFill: '#0B0F14', badgeIcon: '#FFFFFF', badgeRing: '#FFFFFF',
+  },
+  signatureSheet: {
+    padFill: '#F7F8FA', padBorder: 'rgba(60,60,67,0.28)', ink: '#0B0F14', baseline: 'rgba(60,60,67,0.18)', placeholder: '#6B7683',
+    countdownFill: 'rgba(118,118,128,0.12)', countdownText: '#3C4650', paid: '#0A6F64', note: '#5B6672', signedFill: 'rgba(14,158,142,0.14)', signedText: '#0A6F64',
   },
   supportScreens: {
     cardFill: '#F5F6F8', tileFill: '#FFFFFF', separator: 'rgba(60,60,67,0.10)',
@@ -251,10 +266,11 @@ export const horizonLight = {
   composerMenu: {
     scrim: 'rgba(0,0,0,0.06)', fill: '#DEDEE1', icon: '#11161C', labelSurface: '#FFFFFF', labelBorder: 'rgba(60,60,67,0.12)', detail: '#8A8A90',
   },
+  avatarPanel: {
+    scrim: 'rgba(0,0,0,0.10)', surface: '#FFFFFF', border: 'rgba(60,60,67,0.12)', shadow: '0 18px 44px rgba(11,15,20,0.22)', title: '#11161C', muted: '#5B6470', divider: 'rgba(60,60,67,0.10)', rowActive: 'rgba(118,118,128,0.12)', valueFill: 'rgba(14,158,142,0.14)', valueText: '#0A6F64',
+  },
   autonomyPicker: {
-    scrim: 'rgba(0,0,0,0.06)', menuSurface: '#FFFFFF', menuBorder: 'rgba(60,60,67,0.12)', menuShadow: '0 10px 30px rgba(11,15,20,0.16)',
-    rowActive: 'rgba(118,118,128,0.12)', iconSurface: '#EEEFF1', icon: '#1C2127', title: '#0B0F14', detail: '#6B7078',
-    check: '#0E9E8E', triggerText: '#4A525C', accentText: '#0A7F72', askSurface: 'rgba(118,118,128,0.14)', autoSurface: 'rgba(14,158,142,0.14)', failure: '#B3261E',
+    triggerText: '#4A525C', accentText: '#0A6F64', askSurface: 'rgba(118,118,128,0.14)', autoSurface: 'rgba(14,158,142,0.14)',
   },
   onboarding: {
     scrim: 'rgba(11,15,20,0.58)', ringBorder: 'rgba(255,255,255,0.94)', spotlightShadow: `0 0 0 ${horizonLayout.onboarding.spotlightSpread}px rgba(11,15,20,0.58)`,
@@ -281,12 +297,7 @@ export const horizonLight = {
   previewDemo: { surface: 'rgba(17,22,28,0.72)', text: '#FFFFFF' },
   signIn: {
     backdrop: '#F3F4F6',
-    aurora: {
-      client: ['#D9DCE1', '#E6E8EC', '#DDE0E5'],
-      worker: ['#D9DCE1', '#E6E8EC', '#DDE0E5'],
-      success: ['#BDEADD', '#D2F2E8', '#C6EEE2'],
-    },
-    successHalo: 'rgba(14,158,142,0.16)',
+    cardFill: '#FFFFFF', cardFooterFill: '#ECEDF0', cardBorder: 'rgba(60,60,67,0.16)', cardShadow: '0 18px 44px rgba(11,15,20,0.08)', divider: 'rgba(60,60,67,0.18)',
     accent: { client: '#0E9E8E', worker: '#B45F06' },
     accentText: { client: '#0A6F64', worker: '#8F4A00' },
     accentSoft: { client: 'rgba(14,158,142,0.14)', worker: 'rgba(180,95,6,0.14)' },
@@ -294,11 +305,10 @@ export const horizonLight = {
     title: '#0B0F14', body: '#4A525C', muted: '#6B7683',
     switchTrack: 'rgba(118,118,128,0.14)', switchThumb: '#FFFFFF', switchThumbShadow: '0 3px 10px rgba(11,15,20,0.14), 0 0 0 0.5px rgba(60,60,67,0.10)',
     switchActive: '#0B0F14', switchIdle: '#5B6672',
-    fieldFill: 'rgba(118,118,128,0.12)', fieldFocusFill: '#FFFFFF', fieldBorder: 'transparent', fieldFocusBorder: '#0B0F14', fieldFocusShadow: '0 6px 22px rgba(11,15,20,0.08)',
-    prefixFill: '#FFFFFF', prefixText: '#0B0F14', prefixShadow: '0 1px 4px rgba(11,15,20,0.10)',
-    inputText: '#0B0F14', placeholder: '#9A9AA1', caret: '#0B0F14',
+    fieldBorder: 'transparent',
+    prefixFill: 'rgba(118,118,128,0.12)', prefixText: '#0B0F14',
+    caret: '#0B0F14',
     ctaShadow: { client: '0 14px 30px rgba(18,181,163,0.34)', worker: '0 14px 30px rgba(242,154,46,0.34)' },
-    halo: { client: 'rgba(160,166,176,0.28)', worker: 'rgba(160,166,176,0.28)' },
     cta: '#0B0F14', ctaLabel: '#FFFFFF', ctaOff: 'rgba(118,118,128,0.20)', ctaOffLabel: '#8E8E93',
     error: '#C0262D', errorSoft: 'rgba(192,38,45,0.10)', success: '#176B43', successSoft: 'rgba(23,107,67,0.14)',
     otpFill: 'rgba(118,118,128,0.12)', otpFilledFill: '#FFFFFF', otpDigit: '#0B0F14',
@@ -532,6 +542,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     ],
   },
   recentSession: { activeFill: 'rgba(47,212,191,0.14)', busyText: secondaryLabel, actionIcon: label },
+  pinnedShuffle: { fill: elevated, activeFill: mintSoft, badgeFill: elevatedSecond, badgeIcon: mintText, turnFill: elevatedSecond, turnIcon: label },
   requestsScreen: {
     tabsFill: fill, indicator: gray2, indicatorShadow: '0 1px 4px rgba(0,0,0,0.30)',
     tabText: secondaryLabel, tabTextActive: label, cardFill: elevated, tileFill: elevatedSecond,
@@ -568,7 +579,19 @@ export const horizonDark: Variant<typeof horizonLight> = {
     chipCountFill: 'rgba(255,255,255,0.14)', chipCountText: label, chipActiveCountFill: 'rgba(0,0,0,0.12)',
     noticeFill: mintSoft, noticeText: mintText,
     waitingFill: fill, waitingText: label,
-    composerFill: elevated, fieldFill: elevatedSecond, fieldText: label, fieldBorder: 'transparent', fieldFocusBorder: label, placeholder, factIcon: tertiaryLabel,
+    composerFill: elevated, fieldFill: elevatedSecond, fieldText: label, fieldBorder: 'transparent', placeholder, factIcon: tertiaryLabel,
+  },
+  floatingField: {
+    fill: elevated, labelFill: elevated, border: opaqueSeparator, borderActive: mint, borderError: redText,
+    value: label, placeholder, label: secondaryLabel, labelActive: mintText, error: redText,
+  },
+  editSheet: {
+    scrim, surface: elevated, handle: tertiaryLabel, title: label, closeFill: fill,
+    closeIcon: label, confirmText: secondaryLabel, badgeFill: label, badgeIcon: ink, badgeRing: elevated,
+  },
+  signatureSheet: {
+    padFill: elevatedSecond, padBorder: 'rgba(235,235,245,0.3)', ink: label, baseline: hairline, placeholder: secondaryLabel,
+    countdownFill: fill, countdownText: label, paid: mintText, note: secondaryLabel, signedFill: mintSoft, signedText: mintText,
   },
   supportScreens: {
     cardFill: elevated, tileFill: elevatedSecond, separator: hairline,
@@ -587,10 +610,9 @@ export const horizonDark: Variant<typeof horizonLight> = {
     cardFill: elevatedSecond, tileFill: elevatedThird, separator: hairline, rowActive: pressed,
   },
   composerMenu: { scrim, fill: elevatedSecond, icon: label, labelSurface: elevatedSecond, labelBorder: 'rgba(255,255,255,0.10)', detail: secondaryLabel },
+  avatarPanel: { scrim, surface: elevatedSecond, border: 'rgba(255,255,255,0.10)', shadow: '0 18px 44px rgba(0,0,0,0.60)', title: label, muted: secondaryLabel, divider: 'rgba(84,84,88,0.65)', rowActive: 'rgba(118,118,128,0.28)', valueFill: mintSoft, valueText: mintText },
   autonomyPicker: {
-    scrim, menuSurface: elevatedSecond, menuBorder: 'rgba(255,255,255,0.10)', menuShadow,
-    rowActive: fill, iconSurface: elevatedThird, icon: label, title: label, detail: secondaryLabel,
-    check: mint, triggerText: secondaryLabel, accentText: mintText, askSurface: 'rgba(118,118,128,0.28)', autoSurface: mintSoft, failure: redText,
+    triggerText: secondaryLabel, accentText: mintText, askSurface: 'rgba(118,118,128,0.28)', autoSurface: mintSoft,
   },
   onboarding: {
     scrim: 'rgba(0,0,0,0.68)', ringBorder: 'rgba(255,255,255,0.94)', spotlightShadow: `0 0 0 ${horizonLayout.onboarding.spotlightSpread}px rgba(0,0,0,0.68)`,
@@ -615,12 +637,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
   previewDemo: { surface: 'rgba(44,44,46,0.82)', text: label },
   signIn: {
     backdrop: base,
-    aurora: {
-      client: ['#1C1C1E', '#232326', '#1A1A1C'],
-      worker: ['#1C1C1E', '#232326', '#1A1A1C'],
-      success: ['#0F3A33', '#134540', '#10403A'],
-    },
-    successHalo: 'rgba(47,212,191,0.20)',
+    cardFill: elevated, cardFooterFill: elevatedSecond, cardBorder: opaqueSeparator, cardShadow: '0 18px 44px rgba(0,0,0,0.42)', divider: opaqueSeparator,
     accent: { client: mint, worker: '#FF9F2E' },
     accentText: { client: mintText, worker: '#FFB45E' },
     accentSoft: { client: mintSoft, worker: 'rgba(255,159,46,0.18)' },
@@ -628,11 +645,10 @@ export const horizonDark: Variant<typeof horizonLight> = {
     title: label, body: secondaryLabel, muted: secondaryLabel,
     switchTrack: fill, switchThumb: gray2, switchThumbShadow: '0 3px 10px rgba(0,0,0,0.30), 0 0 0 0.5px rgba(255,255,255,0.06)',
     switchActive: label, switchIdle: secondaryLabel,
-    fieldFill: fill, fieldFocusFill: elevated, fieldBorder: 'transparent', fieldFocusBorder: label, fieldFocusShadow: '0 6px 22px rgba(0,0,0,0.40)',
-    prefixFill: elevatedSecond, prefixText: label, prefixShadow: '0 1px 4px rgba(0,0,0,0.40)',
-    inputText: label, placeholder, caret: label,
+    fieldBorder: 'transparent',
+    prefixFill: elevatedSecond, prefixText: label,
+    caret: label,
     ctaShadow: { client: '0 14px 30px rgba(47,212,191,0.22)', worker: '0 14px 30px rgba(255,159,46,0.22)' },
-    halo: { client: 'rgba(120,120,128,0.24)', worker: 'rgba(120,120,128,0.24)' },
     cta: '#FFFFFF', ctaLabel: ink, ctaOff: 'rgba(118,118,128,0.28)', ctaOffLabel: tertiaryLabel,
     error: redText, errorSoft: redSoft, success: green, successSoft: 'rgba(48,209,88,0.16)',
     otpFill: fill, otpFilledFill: elevatedSecond, otpDigit: label,

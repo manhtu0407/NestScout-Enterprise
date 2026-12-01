@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View, type ColorValue } from 'react-native';
-import { ArchiveX, CalendarCheck, CameraOff, Check, ClipboardCheck, EyeOff, ImageOff, List, LogOut, MicOff, PinOff, Square, UserCheck, X } from 'lucide-react-native';
+import { ArchiveX, CalendarCheck, CameraOff, Check, ClipboardCheck, EyeOff, ImageOff, List, LockOpen, LogOut, MicOff, PinOff, Square, UserCheck, X } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Icon } from './icon';
 import { useGlassAccessibility } from './glass-interaction';
@@ -26,6 +26,7 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
   plus: { motion: 'rotate', angle: 45, label: 'Cộng → Đóng' },
   arrowUp: { motion: 'swap', alt: Square, label: 'Gửi ↔ Dừng' },
   arrowRight: { motion: 'swap', alt: Check, label: 'Tiếp tục ↔ Xong' },
+  chevronsUpDown: { motion: 'pop', label: 'Nảy khi đổi mục' },
   chevron: { motion: 'rotate', angle: 90, label: 'Mở rộng ↔ Thu gọn' },
   close: { motion: 'rotate', angle: 90, label: 'Xoay khi đóng' },
   mic: { motion: 'swap', alt: MicOff, label: 'Nói ↔ Tắt mic' },
@@ -66,6 +67,7 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
   star: { motion: 'fill', label: 'Đánh giá: rỗng → đầy' },
   calendar: { motion: 'swap', alt: CalendarCheck, label: 'Lịch ↔ Đã đặt' },
   phone: { motion: 'shake', label: 'Rung khi gọi đến' },
+  lock: { motion: 'swap', alt: LockOpen, label: 'Khoá ↔ Mở khoá' },
 };
 
 export const morphNames = Object.keys(iconMorphs) as readonly IconName[];

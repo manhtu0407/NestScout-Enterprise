@@ -1,5 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
+import { GlassIconButton, Icon } from '@/features/shared';
+import { horizonLayout } from '@/theme/layout';
 import { ChatHistory, recentQuestions } from './chat-history';
 import { ChatMessage } from './chat-message';
 
@@ -54,4 +57,31 @@ test('tapping a message with a send time reveals and hides the time', async () =
 test('a message without a send time is not tappable', async () => {
   await render(<ChatMessage role="user" text="Xin chào"/>);
   expect(screen.queryByLabelText('Xem giờ gửi')).toBeNull();
+});
+
+type Node = { props: { style?: unknown }; children: (Node | string)[] };
+
+const surfaceOf = (label: string) => {
+  const surface = (screen.getByLabelText(label) as unknown as Node).children[0] as Node;
+  return StyleSheet.flatten(surface.props.style as object) as Record<string, unknown>;
+};
+
+test('the history button is the same glass button as the sidebar menu button', async () => {
+  await render(<>
+    <ChatHistory entries={[{ id: 'a', text: 'Sửa vòi nước' }]} onPick={jest.fn()}/>
+    <GlassIconButton label="Mở menu" onPress={jest.fn()}><Icon name="menu" size={horizonLayout.glass.iconSize}/></GlassIconButton>
+  </>);
+  const history = surfaceOf('Lịch sử câu hỏi');
+  expect(history).toEqual(surfaceOf('Mở menu'));
+  expect(history).toMatchObject({ width: horizonLayout.glass.controlSize, height: horizonLayout.glass.controlSize, borderRadius: horizonLayout.glass.controlRadius });
+});
+
+test('the history button says whether its list is open and whether it is available', async () => {
+  const view = await render(<ChatHistory entries={[{ id: 'a', text: 'Sửa vòi nước' }]} onPick={jest.fn()}/>);
+  const state = () => screen.getByRole('button', { name: 'Lịch sử câu hỏi', includeHiddenElements: true }).props.accessibilityState;
+  expect(state()).toMatchObject({ expanded: false, disabled: false });
+  await fireEvent.press(screen.getByLabelText('Lịch sử câu hỏi'));
+  expect(state()).toMatchObject({ expanded: true });
+  await view.rerender(<ChatHistory entries={[{ id: 'a', text: 'Sửa vòi nước' }]} onPick={jest.fn()} disabled/>);
+  expect(state()).toMatchObject({ disabled: true });
 });

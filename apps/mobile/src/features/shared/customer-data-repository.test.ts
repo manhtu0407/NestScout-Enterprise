@@ -209,6 +209,17 @@ test('reviewing a job that is not finished surfaces a workflow error', async () 
   await expect(reviewJobWorker('u1', 'j1', { rating: 5, body: '', tags: [] }, signal)).rejects.toBeInstanceOf(WorkflowError);
 });
 
+test('only the customer asks for the invitation to sign off a finished job', async () => {
+  respond([{ ...notification, kind: 'signature_requested' }]);
+  await expect(readNotifications('u1', signal)).resolves.toHaveLength(1);
+  expect(String(jest.mocked(authenticatedRequest).mock.calls[0]?.[1])).toContain('signature_requested');
+  respond([]);
+  await readNotifications('u1', signal, 'worker');
+  expect(String(jest.mocked(authenticatedRequest).mock.calls[1]?.[1])).not.toContain('signature_requested');
+  respond([{ ...notification, kind: 'signature_requested' }]);
+  await expect(readNotifications('u1', signal, 'worker')).rejects.toThrow('Invalid notification response');
+});
+
 test('the worker asks for the escalation, withdrawal and resolution notices and the customer for the resolution and operator notices', async () => {
   respond([{ ...notification, kind: 'job_escalated' }, { ...notification, id: 'n2', kind: 'job_withdrawn' }, { ...notification, id: 'n3', kind: 'escalation_resolved' }]);
   await expect(readNotifications('u1', signal, 'worker')).resolves.toHaveLength(3);

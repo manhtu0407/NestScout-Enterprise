@@ -379,3 +379,25 @@ test('a service hand-off is ignored in Worker mode so no customer flow starts th
     mockAccess.phase = 'client';
   }
 });
+
+test('a service pro loads, opens and pins only their service pro conversations', async () => {
+  mockAccess.phase = 'worker';
+  mockAccess.userId = 'worker-a';
+  try {
+    jest.mocked(setKaelSessionPinned).mockResolvedValue(undefined);
+    await renderEntry();
+    await act(async () => { await Promise.resolve(); });
+    expect(mockList).not.toHaveBeenCalled();
+    await openSidebar();
+    await waitFor(() => expect(screen.getByLabelText(/^Sửa vòi nước, /)).toBeTruthy());
+    expect(mockList.mock.calls.every(call => call[0] === 'worker-a' && call[1] === 'worker')).toBe(true);
+    await act(async () => { fireEvent.press(screen.getByLabelText('Tùy chọn khác cho Sửa vòi nước')); });
+    await act(async () => { fireEvent.press(screen.getByLabelText('Ghim')); });
+    await waitFor(() => expect(setKaelSessionPinned).toHaveBeenCalledWith('worker-a', sessionA, true, expect.any(AbortSignal)));
+    await act(async () => { fireEvent.press(screen.getByLabelText(/^Vệ sinh sofa, /)); });
+    await waitFor(() => expect(mockOpen).toHaveBeenCalledWith('worker-a', 'worker', sessionB, expect.any(AbortSignal)));
+  } finally {
+    mockAccess.phase = 'client';
+    mockAccess.userId = 'customer-a';
+  }
+});

@@ -8,16 +8,16 @@ import { composerImageLimit, useComposerMedia, type ComposerImage } from './comp
 import { Icon, PressScale, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
 import { AttachmentStrip } from './attachment-strip';
-import { AutonomyPicker } from './autonomy-picker';
+import { AutonomyPicker, useAutonomyFeedback } from './autonomy-picker';
 import { ComposerMenu } from './composer-menu';
-import type { KaelAutonomy, KaelAutonomyMode } from './kael-autonomy';
+import type { KaelAutonomy } from './kael-autonomy';
 import { Presence, useRetained } from './motion-presence';
 import { LiquidVoiceCapsule, useLiquidVoice } from './liquid-voice';
 import { appendTranscript } from './voice-input';
 import { usePopoverAnchor } from './popover-anchor';
 import type { ComposerMenuAnchor, ComposerMenuItem } from './composer-menu';
 
-export type ComposerAutonomy = { mode: KaelAutonomyMode; value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; failed?: boolean };
+export type ComposerAutonomy = { value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; failed?: boolean; busy?: boolean };
 
 type Props = {
   value: string;
@@ -33,6 +33,7 @@ type Props = {
   onBlur?: () => void;
   autonomy?: ComposerAutonomy;
   holdOpen?: boolean;
+  suggestion?: string | null;
 };
 
 const metrics = horizonLayout.chatComposer;
@@ -40,12 +41,13 @@ const menu = horizonLayout.composerMenu;
 const colors = horizonColors.chatComposer;
 const webScrollbarStyle = { outlineStyle: 'solid', outlineWidth: 0, scrollbarWidth: 'none' } as const;
 
-export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false }: Props) {
+export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false, suggestion = null }: Props) {
   const media = useComposerMedia(initialImages, onImagesChange, mediaExternallyManaged);
   const composerTarget = useOnboardingTarget('composer');
   const autonomyTarget = useOnboardingTarget('autonomy');
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
-  const errorText = error || media.error || voiceNotice;
+  const modeFeedback = useAutonomyFeedback(autonomy?.failed ?? false);
+  const errorText = error || media.error || voiceNotice || modeFeedback.failure;
   const retainedError = useRetained(errorText);
   const canSend = !locked && (value.trim().length > 0 || media.images.length > 0);
   const [inputHeight, setInputHeight] = useState<number>(metrics.inputMinHeight);
@@ -84,7 +86,6 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     fade.start();
     return () => fade.stop();
   }, [focused, focus, reduceMotion]);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const controlTouched = useRef(false);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelCollapse = () => {
@@ -118,7 +119,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     return () => clearTimeout(timer);
   }, [voiceNotice]);
   const { trigger, anchor: menuAnchor, open: openMenu, close: closeMenu } = usePopoverAnchor<ComposerMenuAnchor>(frame => frame === null ? { x: menu.fallbackX, bottom: menu.fallbackBottom } : { x: frame.x, bottom: Dimensions.get('window').height - frame.y + menu.anchorGap });
-  const expanded = holdOpen || focused || value !== '' || pickerOpen || menuAnchor !== null;
+  const expanded = holdOpen || focused || value !== '' || modeFeedback.holding || menuAnchor !== null;
   const photoUnavailable = locked || media.images.length >= composerImageLimit;
   const menuItems: readonly ComposerMenuItem[] = [
     { id: 'photos', label: 'Thêm ảnh/tệp', icon: 'attach', disabled: photoUnavailable, onPress: () => { onMediaChange?.(); setTimeout(() => { void media.pick(); }, menu.pickerLaunchDelay); } },
@@ -151,15 +152,16 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
         numberOfLines={1}
         onLayout={event => {
           if (Platform.OS === 'web') setInputWidth(event.nativeEvent.layout.width);
+          else setInputHeight(event.nativeEvent.layout.height);
         }}
         submitBehavior={Platform.OS === 'web' ? 'submit' : 'newline'}
         blurOnSubmit={Platform.OS === 'web'}
-        scrollEnabled={Platform.OS !== 'web' || inputHeight >= metrics.inputMaxHeight}
+        scrollEnabled={value !== '' && inputHeight >= metrics.inputMaxHeight}
         onSubmitEditing={() => { Keyboard.dismiss(); submit(); }}
         autoCorrect
         spellCheck={false}
       />
-      {!value && <Text testID="composer-placeholder" pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden numberOfLines={1} ellipsizeMode="tail" style={[styles.placeholder, expanded && styles.placeholderExpanded]}>Bạn cần hỗ trợ việc gì?</Text>}
+      {!value && <Text testID="composer-placeholder" pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden numberOfLines={1} ellipsizeMode="tail" style={[styles.placeholder, expanded && styles.placeholderExpanded]}>{(!locked && suggestion) || 'Bạn cần hỗ trợ việc gì?'}</Text>}
     </View>
     <View testID="composer-row" pointerEvents="box-none" onStartShouldSetResponderCapture={noteControlTouch} style={styles.row}>
     <View ref={trigger} collapsable={false}>
@@ -169,7 +171,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     </View>
     {menuAnchor && <ComposerMenu anchor={menuAnchor} items={menuItems} onClose={closeMenu}/>}
     {expanded && autonomy && <View {...autonomyTarget}>
-      <AutonomyPicker mode={autonomy.mode} value={autonomy.value} onChange={autonomy.onChange} failed={autonomy.failed} disabled={locked} onOpenChange={setPickerOpen}/>
+      <AutonomyPicker value={autonomy.value} onChange={next => { modeFeedback.announce(); autonomy.onChange(next); }} disabled={locked || autonomy.busy}/>
     </View>}
     <View pointerEvents="none" style={styles.rowSpacer}/>
     <Animated.View style={{ transform: [{ scale: micFeedback.scale }] }}>
@@ -198,7 +200,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
       </PressScale>
     </View>
     </View>
-    {voice.recording && <View style={styles.voiceLayer}><LiquidVoiceCapsule onCancel={voice.cancel} onSend={voice.finish}/></View>}
+    {voice.recording && <View style={styles.voiceLayer}><LiquidVoiceCapsule meter={voice.meter} onCancel={voice.cancel} onSend={voice.finish}/></View>}
     </View>
     </View>
   </View>;

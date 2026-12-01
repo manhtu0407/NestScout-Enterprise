@@ -266,6 +266,11 @@ test('the exhausted dispatch notification has its own icon', () => {
   expect(toNotificationItems([notification], now)[0]).toMatchObject({ icon: 'clock', title: 'Chưa có thợ nhận việc', unread: true });
 });
 
+test('the invitation to sign off has a writing icon and keeps its request', () => {
+  const notification: CustomerNotification = { id: 'n1', kind: 'signature_requested', request_id: 'r1', title: 'Mời ký', body: 'Trong 10 phút', created_at: hoursAgo(1), read_at: null };
+  expect(toNotificationItems([notification], now)[0]).toMatchObject({ icon: 'compose', requestId: 'r1', kind: 'signature_requested' });
+});
+
 test('the operator notice opens the incident queue and customer resolution notices open the request', () => {
   const base = { request_id: 'r1', title: 't', body: 'b', created_at: '2026-11-02T09:00:00Z', read_at: null };
   const items = toNotificationItems([{ ...base, id: 'a', kind: 'escalation_received' }, { ...base, id: 'b', kind: 'escalation_resolved' }], now);

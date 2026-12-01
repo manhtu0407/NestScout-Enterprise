@@ -148,7 +148,7 @@ test('a scope proposal validates every field and stays visible while production 
   const active = sampleWorkerJobs.filter(job => job.id === 'job-a1');
   await render(<WorkerJobsScreen initialStage="active" jobs={active} perform={perform} onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Đề xuất đổi phạm vi ${activeJob}`));
-  expect(screen.getByText(/backend hiện chỉ ghi nhận thay đổi phạm vi với giá thử nghiệm/)).toBeTruthy();
+  expect(screen.getByText(/hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử/)).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText('Phạm vi mới'), 'Thay cả ổ khoá và tay nắm');
   await fireEvent.changeText(screen.getByLabelText('Tổng tiền mới (VND)'), '12abc');
   await fireEvent.changeText(screen.getByLabelText('Lý do thay đổi'), 'Tay nắm cũng hỏng');
@@ -157,7 +157,7 @@ test('a scope proposal validates every field and stays visible while production 
   expect(perform).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByLabelText('Tổng tiền mới (VND)'), '850000');
   await fireEvent.press(screen.getByLabelText('Kiểm tra điều kiện gửi: Đề xuất đổi phạm vi hoặc giá'));
-  expect(screen.getAllByText(/Chưa thể gửi: backend hiện chỉ ghi nhận thay đổi phạm vi với giá thử nghiệm/)).not.toHaveLength(0);
+  expect(screen.getAllByText(/Chưa thể gửi: hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử/)).not.toHaveLength(0);
   expect(screen.getByLabelText('Phạm vi mới').props.value).toBe('Thay cả ổ khoá và tay nắm');
   expect(perform).not.toHaveBeenCalled();
 });
@@ -242,7 +242,7 @@ test('fixture-priced Worker offers cannot invoke assignment even when a handler 
   expect(accept.props.accessibilityState).toMatchObject({ disabled: true });
   expect(screen.getByText('Giá chưa xác minh')).toBeTruthy();
   expect(screen.queryByLabelText(/Giá khách đã chấp nhận \d/)).toBeNull();
-  expect(screen.getByText(/Lời mời dùng giá thử nghiệm/)).toBeTruthy();
+  expect(screen.getByText(/Lời mời dùng giá thử,/)).toBeTruthy();
   await fireEvent(accept, 'accessibilityAction', activate);
   expect(perform).not.toHaveBeenCalled();
 });

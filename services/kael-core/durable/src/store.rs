@@ -35,6 +35,7 @@ pub struct Outcome {
     pub output_tokens: u64,
     pub steps: u32,
     pub error: Option<String>,
+    pub suggestion: Option<String>,
 }
 
 impl Outcome {
@@ -49,6 +50,7 @@ impl Outcome {
             output_tokens: 0,
             steps: 0,
             error: Some(code.to_owned()),
+            suggestion: None,
         }
     }
 }

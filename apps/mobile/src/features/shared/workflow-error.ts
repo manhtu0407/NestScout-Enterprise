@@ -11,6 +11,7 @@ export class WorkflowError extends Error {
 
 const byDomainMessage: Record<string, WorkflowFailure> = {
   'quote expired': 'expired',
+  'signature expired': 'expired',
   'invitation unavailable': 'unavailable',
   'invitation expired': 'expired',
   'request cancelled': 'unavailable',

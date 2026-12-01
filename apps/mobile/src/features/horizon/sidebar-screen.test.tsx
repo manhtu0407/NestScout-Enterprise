@@ -108,3 +108,70 @@ test('pulling the menu down reloads conversations and settles again after the wo
   expect(control().props.refreshing).toBe(false);
   jest.useRealTimers();
 });
+
+const row = (id: string, title: string, pinned: boolean): RecentSession => ({ id, title, preview: 'Đã ghi nhận', timeLabel: 'Hôm nay', phase: null, pinned });
+const mixed = [row('p1', 'Sửa vòi nước', true), row('p2', 'Vệ sinh sofa', true), row('r1', 'Lắp quạt trần', false)];
+
+test('pinned conversations share one slot at the top of the recent list instead of a group of their own', async () => {
+  await renderSidebar({ sessions: mixed });
+  expect(screen.queryByText('Đã ghim')).toBeNull();
+  const slot = screen.getByTestId('pinned-shuffle');
+  expect(within(slot).getByLabelText(/^Sửa vòi nước, /)).toBeTruthy();
+  expect(screen.queryByLabelText(/^Vệ sinh sofa, /)).toBeNull();
+  expect(screen.getByLabelText(/^Lắp quạt trần, /)).toBeTruthy();
+  expect(screen.queryByText(/Chưa có cuộc trò chuyện nào/)).toBeNull();
+});
+
+test('the worker menu lists recent conversations with the same pinned slot and archive switch', async () => {
+  const onOpenSession = jest.fn();
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><Sidebar visible onClose={jest.fn()} onNavigate={jest.fn()} mode="worker" modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} recentSessions={mixed} onOpenSession={onOpenSession} onToggleArchivedView={jest.fn()}/></SafeAreaProvider>);
+  expect(screen.getByText('Gần đây')).toBeTruthy();
+  expect(screen.getByLabelText('Xem cuộc trò chuyện đã lưu trữ')).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByLabelText('Xem mục ghim tiếp theo, đang xem 1 trên 2')); });
+  await act(async () => { fireEvent.press(screen.getByLabelText(/^Vệ sinh sofa, /)); });
+  await act(async () => { fireEvent.press(screen.getByLabelText(/^Lắp quạt trần, /)); });
+  expect(onOpenSession.mock.calls).toEqual([['p2'], ['r1']]);
+});
+
+describe('the avatar quick panel', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const avatarButton = () => screen.getByRole('button', { name: /^Tài khoản .*đang dùng/ });
+  const settle = () => act(async () => { jest.advanceTimersByTime(2000); });
+  const openPanel = async () => {
+    await act(async () => { fireEvent.press(avatarButton()); });
+    await settle();
+  };
+
+  test.each(['client', 'worker'] as const)('the %s menu avatar opens the panel, and the account is one more step from there', async mode => {
+    await renderSidebar({ mode });
+    await openPanel();
+    expect(screen.getByLabelText('Bảng nhanh')).toBeTruthy();
+    expect(screen.queryByLabelText('Đóng bảng tài khoản')).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Tài khoản' })); });
+    await settle();
+    expect(screen.queryByLabelText('Bảng nhanh')).toBeNull();
+    expect(screen.getByLabelText('Đóng bảng tài khoản')).toBeTruthy();
+  });
+
+  test('the back request closes the panel and leaves the menu open', async () => {
+    const onClose = jest.fn();
+    await renderSidebar({ onClose });
+    await openPanel();
+    await act(async () => { fireEvent(screen.getByLabelText('Bảng nhanh'), 'requestClose'); });
+    await settle();
+    expect(screen.queryByLabelText('Bảng nhanh')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('a menu that was closed with the panel open comes back without it', async () => {
+    const view = await renderSidebar();
+    await openPanel();
+    await view.rerender(<SafeAreaProvider initialMetrics={initialMetrics}><SearchableSidebar visible={false}/></SafeAreaProvider>);
+    await settle();
+    await view.rerender(<SafeAreaProvider initialMetrics={initialMetrics}><SearchableSidebar/></SafeAreaProvider>);
+    await settle();
+    expect(screen.queryByLabelText('Bảng nhanh')).toBeNull();
+  });
+});

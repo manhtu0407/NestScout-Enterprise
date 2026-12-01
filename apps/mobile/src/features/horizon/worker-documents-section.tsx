@@ -19,6 +19,7 @@ type Props = {
   busy: boolean;
   onError: (message: string | null) => void;
   run: (command: WorkerProfileCommand) => Promise<boolean>;
+  kinds: readonly WorkerDocumentKind[];
 };
 
 const statusStyles = {
@@ -134,7 +135,7 @@ function Slot({ slot, documents, certificates, busy, uploading, onPick, onRemove
   );
 }
 
-export function WorkerDocumentsSection({ documents, certificates, busy, onError, run }: Props) {
+export function WorkerDocumentsSection({ documents, certificates, busy, onError, run, kinds }: Props) {
   const [uploading, setUploading] = useState<WorkerDocumentKind | null>(null);
 
   const pick = async (kind: WorkerDocumentKind) => {
@@ -166,7 +167,7 @@ export function WorkerDocumentsSection({ documents, certificates, busy, onError,
 
   return (
     <View style={styles.list}>
-      {workerDocumentSlots.map(slot => (
+      {workerDocumentSlots.filter(slot => kinds.includes(slot.kind)).map(slot => (
         <Slot
           key={slot.kind}
           slot={slot}

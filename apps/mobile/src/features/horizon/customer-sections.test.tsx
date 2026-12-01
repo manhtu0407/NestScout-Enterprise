@@ -13,6 +13,7 @@ jest.mock('./use-customer-data', () => ({ useCustomerData: jest.fn() }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]) }));
 jest.mock('./use-ai-consent', () => ({ useAiConsent: () => ({ status: 'ready', granted: false, set: mockSetAiConsent }) }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 const mockPick = jest.fn();
 jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: (...args: unknown[]) => mockPick(...args) }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), submitSupportRequest: jest.fn(), setPreferredVisit: jest.fn(), recordConsent: jest.fn() }));
@@ -125,9 +126,35 @@ test('a profile is saved with the edited fields', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile }));
   await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByRole('button', { name: 'Thông tin cá nhân, Minh' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
   await fireEvent.changeText(screen.getByLabelText('Họ và tên'), 'Minh Anh');
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   expect(saveProfile).toHaveBeenCalledWith({ display_name: 'Minh Anh', email: '', address: '' });
+});
+
+test('the editing sheet closes after a successful save and the summary stays open', async () => {
+  const saveProfile = jest.fn().mockResolvedValue(undefined);
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile }));
+  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
+  await openProfileEditor();
+  await fireEvent.changeText(screen.getByLabelText('Họ và tên'), 'Minh Anh');
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(screen.queryByLabelText('Họ và tên')).toBeNull());
+  expect(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' })).toBeTruthy();
+});
+
+test('a discarded profile draft is not saved and does not return', async () => {
+  const saveProfile = jest.fn();
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile }));
+  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
+  await openProfileEditor();
+  await fireEvent.changeText(screen.getByLabelText('Họ và tên'), 'Tên khác');
+  await fireEvent.press(screen.getByRole('button', { name: 'Đóng bảng chỉnh sửa' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Bỏ thay đổi' }));
+  await waitFor(() => expect(screen.queryByLabelText('Họ và tên')).toBeNull());
+  expect(saveProfile).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
+  expect(screen.getByLabelText('Họ và tên').props.value).toBe('Minh');
 });
 
 test('help sends the support request with a retry-stable key', async () => {
@@ -199,6 +226,7 @@ test('the phone number of the account is shown in settings', async () => {
 
 async function openProfileEditor() {
   await fireEvent.press(screen.getByRole('button', { name: /^Thông tin cá nhân,/ }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
 }
 
 test('a picked photo is uploaded as the avatar after the profile text is saved', async () => {
@@ -376,7 +404,8 @@ test('a quote without a decision handler stays pending and explains why the cont
   expect(screen.getByText('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
   expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
-  expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
+  expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
+  expect(screen.getByText(/Đây là báo giá thử nên chưa thể chấp nhận/)).toBeTruthy();
   expect(screen.queryByText('Đã chấp nhận')).toBeNull();
 });
 
@@ -386,9 +415,13 @@ test('a fixture quote remains reviewable but cannot call the acceptance RPC', as
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [pendingQuote] }, decideQuote }));
   await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
+  expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
+  expect(screen.getByText(/Đây là báo giá thử nên chưa thể chấp nhận/)).toBeTruthy();
   expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá|Giá báo 250/)).toBeNull();
+  expect(screen.queryByText('Trượt để chấp nhận')).toBeNull();
   expect(screen.queryByText(/250[.]000/)).toBeNull();
-  expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Quay lại, chưa chấp nhận'));
+  expect(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1')).toBeTruthy();
   expect(decideQuote).not.toHaveBeenCalled();
 });
 
@@ -400,6 +433,7 @@ test('a definitive rejection leaves a verified-price quote reviewable and preser
   const accept = screen.getByLabelText(/Xác nhận chấp nhận báo giá/);
   const activate = { nativeEvent: { actionName: 'activate' } };
   expect(accept.props.accessibilityState).toMatchObject({ disabled: false });
+  expect(screen.queryByText('Chấp nhận đang khoá')).toBeNull();
   await fireEvent(accept, 'accessibilityAction', activate);
   expect(await screen.findByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.')).toBeTruthy();
   expect(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1')).toBeTruthy();
@@ -501,4 +535,25 @@ test.each<[string, Partial<DispatchSummary>, RegExp]>([
   await fireEvent.press(screen.getByRole('tab', { name: /^Đang làm/ }));
   expect(screen.getByText(expected)).toBeTruthy();
   expect(screen.queryByLabelText('Báo sự cố cho Sửa vòi nước')).toBeNull();
+});
+
+test('a catalog price the backend has not verified stays locked and says why', async () => {
+  const onDecide = jest.fn();
+  const quote = { ...sampleQuotes[1]!, status: 'pending' as const, basis: 'production_catalog', productionPriceVerified: false };
+  await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={onDecide} />);
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
+  expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
+  expect(screen.getByText('Chưa thể chấp nhận vì giá này chưa được xác minh là giá chính thức.')).toBeTruthy();
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
+  expect(onDecide).not.toHaveBeenCalled();
+});
+
+test('a verified price without a decision handler shows no stuck slider and does not blame the price', async () => {
+  const quote = { ...sampleQuotes[1]!, status: 'pending' as const, basis: 'production_catalog', productionPriceVerified: true };
+  await render(<QuotesScreen items={[quote]} onBack={jest.fn()} />);
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
+  expect(screen.getByText('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.')).toBeTruthy();
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
+  expect(screen.queryByText('Chấp nhận đang khoá')).toBeNull();
+  expect(screen.queryByText(/Chưa thể chấp nhận báo giá/)).toBeNull();
 });
