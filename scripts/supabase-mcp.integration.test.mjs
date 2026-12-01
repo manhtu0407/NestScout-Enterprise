@@ -1289,6 +1289,10 @@ test('resume consent, safety escalation and duplicate consent serialize at the j
   });
 });
 
+function knowledgeId(prefix) {
+  return `${prefix}-${randomUUID().replace(/\d/g, digit => 'ghijklmnop'[digit])}`;
+}
+
 function knowledgeFixture(id, overrides = {}) {
   return { ...knowledgeSources.find(item => item.source_id === 'product.privacy'), source_id: id, title: 'Isolated synthetic integration fixture', content: 'Chỉ là fixture kiểm thử; không phải chính sách hay dữ liệu nghiệp vụ.', ...overrides };
 }
@@ -1302,8 +1306,8 @@ test('real Auth JWT and PostgREST enforce source ownership, publication and writ
     const database = localKnowledgeDatabase();
     const origin = verified.endpoints['rest.http'].url.replace(/\/$/, '');
     const accounts = [];
-    const sourceId = `fixture.rest-${randomUUID()}`;
-    const pricedSourceId = `cleaning.price-boundary-${randomUUID()}`;
+    const sourceId = knowledgeId('fixture.rest');
+    const pricedSourceId = knowledgeId('cleaning.price-boundary');
     const rpc = (token, name, body) => fetch(`${origin}/rest/v1/rpc/${name}`, {
       method: 'POST', headers: { apikey: status.env.ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000),
     });
@@ -1386,7 +1390,7 @@ test('real Auth JWT and PostgREST enforce source ownership, publication and writ
 test('provenance revisions bootstrap fresh SQL sources and improve paraphrases without exposing unapproved policies', { timeout: 120000 }, async () => {
   await withLocalLock(async () => {
     const database = localKnowledgeDatabase();
-    const id = `fixture.provenance-${randomUUID()}`;
+    const id = knowledgeId('fixture.provenance');
     const actor = randomUUID();
     const revisions = (await knowledgeSeedSnapshot()).filter(source => source.source_id === 'product.provenance').map(source => ({ ...source, source_id: id }));
     const seed = knowledgeSeedSql(revisions);
@@ -1421,7 +1425,7 @@ rollback;`);
 test('concurrent ingestion serializes identical revisions and never resurrects a withdrawn version', { timeout: 120000 }, async () => {
   await withLocalLock(async () => {
     const database = localKnowledgeDatabase();
-    const id = `fixture.race-${randomUUID()}`;
+    const id = knowledgeId('fixture.race');
     const source = knowledgeFixture(id);
     const snapshot = await knowledgeSnapshot([source]);
     const seed = knowledgeSeedSql(snapshot);
