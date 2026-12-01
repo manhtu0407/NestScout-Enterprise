@@ -22,16 +22,17 @@ export function createSheetDrag() {
   const offset = new Animated.Value(0);
   let gesture: SheetGesture = { held: false, reduceMotion: true, dismiss: () => undefined };
   let height = 0;
+  let grabbed = 0;
   const settle = (velocity: number) => {
     if (gesture.reduceMotion) { offset.setValue(0); return; }
     Animated.spring(offset, { toValue: 0, velocity, ...metrics.dragSpring, useNativeDriver: false }).start();
   };
   const responder = PanResponder.create({
     onMoveShouldSetPanResponder: (_, state) => Math.abs(state.dy) > metrics.dragSlop && Math.abs(state.dy) > Math.abs(state.dx),
-    onPanResponderGrant: () => offset.stopAnimation(),
-    onPanResponderMove: (_, state) => offset.setValue(sheetDragOffset(state.dy, gesture.held)),
+    onPanResponderGrant: () => offset.stopAnimation(value => { grabbed = value; }),
+    onPanResponderMove: (_, state) => offset.setValue(sheetDragOffset(grabbed + state.dy, gesture.held)),
     onPanResponderRelease: (_, state) => {
-      if (!gesture.held && sheetDragDismisses(state.dy, state.vy, height)) gesture.dismiss();
+      if (!gesture.held && sheetDragDismisses(grabbed + state.dy, state.vy, height)) gesture.dismiss();
       settle(state.vy);
     },
     onPanResponderTerminate: () => settle(0),
