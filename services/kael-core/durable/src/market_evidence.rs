@@ -54,6 +54,8 @@ pub(crate) struct Scope {
 
 const WALL_CAPACITIES: [(u32, &str); 4] = [(10, "1 HP"), (15, "1.5 HP"), (20, "2 HP"), (25, "2.5 HP")];
 const WALL_CAPACITY_LIMIT: u32 = 25;
+const UNSUPPORTED_EQUIPMENT: [&str; 15] = ["am tran", "tu dung", "ap tran", "cassette", "giau tran", "ong gio", "noi ong",
+    "multi", "lanh trung tam", "hoa trung tam", "lanh cong nghiep", "lanh di dong", "hoa di dong", "lanh cua so", "hoa cua so"];
 
 const SCOPES: &[Scope] = &[
     Scope {
@@ -236,7 +238,8 @@ fn capacity_ranges(text: &str) -> Vec<(u32, u32)> {
         let first = tenths(found.get(2)?.as_str())?;
         let last = found.get(3).map_or(Some(first), |value| tenths(value.as_str()))?;
         match found.get(1).map(|marker| marker.as_str()) {
-            Some("tren") => Some((first, 200)),
+            Some("tren") => Some((first + 1, 200)),
+            Some("duoi") => (first > 5).then_some((5, first - 1)),
             Some(_) => Some((5, first)),
             None => (first <= last).then_some((first, last)),
         }
@@ -573,7 +576,6 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
     evidence
 }
 
-#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) fn verified_amounts(market: &Value, offer: &Value) -> Vec<u64> {
     let mut amounts = Vec::new();
     if market["kind"] == "market_estimate" {
@@ -803,7 +805,15 @@ pub(crate) fn research_intent<'a, 'b>(
     if !scope.subjects.is_empty() && !scope.matches(&normalize(description.unwrap_or(latest))) {
         return Err("current_matching_service_draft_required");
     }
-    let variant = scope.variant(description.unwrap_or(latest));
+    let requested = description.unwrap_or(latest);
+    let variant = scope.variant(requested);
+    if scope.capacity {
+        let text = normalize(requested);
+        if (!capacity_ranges(&text).is_empty() && variant.is_none())
+            || UNSUPPORTED_EQUIPMENT.iter().any(|word| text.contains(word)) {
+            return Err("unsupported_capacity_or_equipment");
+        }
+    }
     Ok(ResearchIntent { case, scope, units, knowledge_ref: knowledge_ref.to_owned(), variant })
 }
 
@@ -920,7 +930,8 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
         return Some(match estimate["reason"].as_str() {
             Some("assess_immediate_safety") => "Kael cần làm rõ dấu hiệu nguy hiểm trước khi xem xét giá. Nếu nguy hiểm đang xảy ra, hãy rời vị trí không an toàn và gọi hỗ trợ khẩn cấp từ nơi an toàn.",
             Some("professional_assessment_required") => "Hạng mục này cần người có chuyên môn kiểm tra điều kiện thực tế trước khi có thể ước tính chi phí.",
-            Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required") =>
+            Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required"
+                | "unsupported_capacity_or_equipment") =>
                 "Kael chưa tra giá cho yêu cầu này. Cần làm rõ phạm vi, điều kiện và số lượng để tìm mức giá phù hợp.",
             Some("current_matching_service_draft_required" | "update_service_draft_quantity_first") =>
                 "Kael chưa tra giá. Hãy xác nhận phạm vi và số lượng trong bản nháp hiện tại trước khi tiếp tục.",
@@ -1231,7 +1242,22 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         assert_eq!(scope.variant("máy 12000 BTU"), Some("1.5 HP"));
         assert_eq!(scope.variant("máy 1 ngựa"), Some("1 HP"));
         assert_eq!(scope.variant("một máy 1HP và một máy 2HP"), None);
-        assert_eq!(capacity_ranges("treo tuong duoi 2hp"), vec![(5, 20)]);
+        assert_eq!(capacity_ranges("treo tuong duoi 2hp"), vec![(5, 19)]);
+        assert_eq!(capacity_ranges("treo tuong tren 2.5hp"), vec![(26, 200)]);
+        assert_eq!(capacity_ranges("treo tuong toi da 2hp"), vec![(5, 20)]);
+        let below = json!({"url":"https://below.vn/gia","title":"Bảng giá vệ sinh máy lạnh TP.HCM","lastUpdated":"2026-11-20",
+            "snippet":"| Dịch vụ vệ sinh máy lạnh | Công suất/Loại máy | Đơn giá (VNĐ) |\n| Vệ sinh máy lạnh treo tường | Dưới 2 HP | 150.000 |"});
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        assert!(compare_source(scope, &below, now, Some("1.5 HP")).is_ok());
+        assert!(compare_source(scope, &below, now, Some("2 HP")).is_err());
+        let cleaning = json!({"case_id":"air_conditioning.deep-clean","units":1,"scope_confirmed":true});
+        let case = json!({"source_id":"air_conditioning.deep-clean","source_kind":"synthetic_case","citation_ref":"kael:example"});
+        for unsupported in ["Vệ sinh 1 máy lạnh treo tường 3HP giá bao nhiêu?", "Vệ sinh 1 máy lạnh âm trần giá bao nhiêu?"] {
+            assert!(matches!(research_intent(&cleaning, unsupported, [&case].into_iter(), None, "conversation"),
+                Err("unsupported_capacity_or_equipment")), "{unsupported}");
+        }
+        assert!(research_intent(&cleaning, "Vệ sinh 1 máy lạnh treo tường giá bao nhiêu?", [&case].into_iter(), None, "conversation").is_ok());
+        assert!(research_intent(&cleaning, "Vệ sinh 1 máy lạnh treo tường ở gần trung tâm quận 1, gọi di động cho tôi, giá bao nhiêu?", [&case].into_iter(), None, "conversation").is_ok());
         assert!(scope.query(Some("1 HP"), false).contains("1 HP"));
         assert_eq!(case_pricing_route(scope.case, &json!(["water_near_electricity"])), "potentially_standardized_scope");
         let args = json!({"case_id":"air_conditioning.deep-clean","units":2,"scope_confirmed":true});

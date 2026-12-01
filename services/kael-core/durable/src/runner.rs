@@ -706,9 +706,12 @@ impl Runtime {
         if self.config.sovereignty_enabled {
             if stop.as_deref() == Some("stop") && !text.trim().is_empty() && !cancel.is_cancelled() {
                 let audit = if text.chars().count() <= 6_000 {
-                    judge_scope(self.models.as_ref(), ctx, OUTPUT_POLICY, json!({
-                        "scope": lock(&ctx.scope).map(Scope::label), "latest": fresh, "reply": text
-                    }), false, &cancel)
+                    let mut review = json!({"scope": lock(&ctx.scope).map(Scope::label), "latest": fresh, "reply": text});
+                    let verified = crate::pricing::verified_review_amounts(ctx);
+                    if !verified.is_empty() {
+                        review["verified_amounts"] = json!(verified);
+                    }
+                    judge_scope(self.models.as_ref(), ctx, OUTPUT_POLICY, review, false, &cancel)
                 } else { None };
                 let allowed = audit.as_deref().is_some_and(crate::domain_contract::allows_reply);
                 eprintln!("{}", json!({"event":"kael_domain_output","run_id":ctx.run_id,"allowed":allowed}));

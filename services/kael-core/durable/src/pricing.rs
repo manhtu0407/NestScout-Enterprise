@@ -125,6 +125,13 @@ pub fn evaluate_counter(ctx: &RunContext, args: &Value) -> Execution {
     }
 }
 
+pub fn verified_review_amounts(ctx: &RunContext) -> Vec<u64> {
+    let results = lock(&ctx.executed);
+    let Some(estimate) = results.values().find(|entry| entry.content["research_attempt"] == true) else { return Vec::new() };
+    let offer = results.values().find(|entry| entry.content["kind"] == "kael_price_proposal").map_or(Value::Null, |entry| entry.content.clone());
+    crate::market_evidence::verified_amounts(&estimate.content, &offer)
+}
+
 pub fn customer_summary(ctx: &RunContext) -> Option<String> {
     let results = lock(&ctx.executed);
     let estimate = &results.values().find(|entry| entry.content["research_attempt"] == true)?.content;
