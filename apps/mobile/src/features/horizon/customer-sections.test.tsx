@@ -403,7 +403,8 @@ test('a quote without a decision handler stays pending and explains why the cont
   await render(<QuotesScreen items={sampleQuotes.slice(1, 2)} onBack={() => undefined} />);
   expect(screen.getByText('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
-  expect(screen.getByLabelText(/Xác nhận chấp nhận báo giá/).props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
+  expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
   expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
   expect(screen.queryByText('Đã chấp nhận')).toBeNull();
 });
@@ -414,10 +415,12 @@ test('a fixture quote remains reviewable but cannot call the acceptance RPC', as
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [pendingQuote] }, decideQuote }));
   await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
-  const accept = screen.getByLabelText('Xác nhận chấp nhận báo giá 250.000 ₫');
-  expect(accept.props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
   expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
-  await fireEvent(accept, 'accessibilityAction', activate);
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
+  expect(screen.queryByText('Trượt để chấp nhận')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Quay lại, chưa chấp nhận'));
+  expect(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1')).toBeTruthy();
   expect(decideQuote).not.toHaveBeenCalled();
 });
 
@@ -429,6 +432,7 @@ test('a definitive rejection leaves a verified-price quote reviewable and preser
   const accept = screen.getByLabelText(/Xác nhận chấp nhận báo giá/);
   const activate = { nativeEvent: { actionName: 'activate' } };
   expect(accept.props.accessibilityState).toMatchObject({ disabled: false });
+  expect(screen.queryByText('Chấp nhận đang khoá')).toBeNull();
   await fireEvent(accept, 'accessibilityAction', activate);
   expect(await screen.findByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.')).toBeTruthy();
   expect(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1')).toBeTruthy();
@@ -530,4 +534,25 @@ test.each<[string, Partial<DispatchSummary>, RegExp]>([
   await fireEvent.press(screen.getByRole('tab', { name: /^Đang làm/ }));
   expect(screen.getByText(expected)).toBeTruthy();
   expect(screen.queryByLabelText('Báo sự cố cho Sửa vòi nước')).toBeNull();
+});
+
+test('a catalog price the backend has not verified stays locked and says why', async () => {
+  const onDecide = jest.fn();
+  const quote = { ...sampleQuotes[1]!, status: 'pending' as const, basis: 'production_catalog', productionPriceVerified: false };
+  await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={onDecide} />);
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
+  expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
+  expect(screen.getByText('Chưa thể chấp nhận báo giá vì backend chưa xác minh nguồn giá production.')).toBeTruthy();
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
+  expect(onDecide).not.toHaveBeenCalled();
+});
+
+test('a verified price without a decision handler shows no stuck slider and does not blame the price', async () => {
+  const quote = { ...sampleQuotes[1]!, status: 'pending' as const, basis: 'production_catalog', productionPriceVerified: true };
+  await render(<QuotesScreen items={[quote]} onBack={jest.fn()} />);
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
+  expect(screen.getByText('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.')).toBeTruthy();
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
+  expect(screen.queryByText('Chấp nhận đang khoá')).toBeNull();
+  expect(screen.queryByText(/Chưa thể chấp nhận báo giá/)).toBeNull();
 });

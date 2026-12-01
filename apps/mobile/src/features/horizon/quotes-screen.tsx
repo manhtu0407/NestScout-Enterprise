@@ -110,7 +110,7 @@ type CardProps = {
 function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCancelReview, onDecide, onAskKael }: CardProps) {
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
-  const canAccept = canDecide && hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified);
+  const priceVerified = hasVerifiedProductionPricing(quote.basis, quote.productionPriceVerified);
   const amount = formatMoney(quote.amountMinor, quote.currency);
   return (
     <View style={styles.card}>
@@ -167,13 +167,25 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
           <Text style={styles.consentLine}>• Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
           <Text style={styles.consentLine}>• Chấp nhận chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.</Text>
           <Text style={styles.consentLine}>• Chưa có thợ được giao. Việc ghép thợ phụ thuộc vào trạng thái điều phối của yêu cầu.</Text>
-          <Text style={styles.changeNote}>{acceptanceUnavailableMessage(quote.basis)}</Text>
-          <SlideToConfirm label="Trượt để chấp nhận" accessibilityLabel={`Xác nhận chấp nhận báo giá ${amount}`} disabled={busy || !canAccept} onConfirm={() => onDecide(quote.id, 'accepted')} />
+          {!priceVerified ? <AcceptanceLock reason={acceptanceUnavailableMessage(quote.basis)} /> : null}
+          {priceVerified && canDecide ? <SlideToConfirm label="Trượt để chấp nhận" accessibilityLabel={`Xác nhận chấp nhận báo giá ${amount}`} disabled={busy} onConfirm={() => onDecide(quote.id, 'accepted')} /> : null}
           <PressScale accessibilityRole="button" accessibilityLabel="Quay lại, chưa chấp nhận" accessibilityState={{ disabled: busy }} disabled={busy} onPress={onCancelReview} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>Quay lại</Text>
           </PressScale>
         </View>
       ) : null}
+    </View>
+  );
+}
+
+function AcceptanceLock({ reason }: { reason: string }) {
+  return (
+    <View style={styles.lock}>
+      <Icon name="lock" size={metrics.noteIconSize} color={colors.sectionTitle} />
+      <View style={styles.lockCopy}>
+        <Text style={styles.consentTitle}>Chấp nhận đang khoá</Text>
+        <Text style={styles.consentLine}>{reason}</Text>
+      </View>
     </View>
   );
 }
@@ -208,4 +220,6 @@ const styles = StyleSheet.create({
   consentTitle: { color: horizonColors.text, fontSize: metrics.quoteScopeSize, fontWeight: metrics.fieldLabelWeight },
   consentLine: { color: horizonColors.text, fontSize: metrics.noteSize, lineHeight: metrics.rowDetailLineHeight },
   resultBlock: { gap: metrics.consentGap },
+  lock: { flexDirection: 'row', alignItems: 'flex-start', gap: metrics.noteGap, padding: metrics.consentPadding, borderRadius: metrics.consentRadius, backgroundColor: colors.tileFill },
+  lockCopy: { flex: 1, minWidth: 0, gap: metrics.rowDetailGap },
 });
