@@ -78,7 +78,7 @@ export const horizonLayout = {
       focusRingDuration: 160, controlCollapseDelay: 320,
       voiceRadius: 20, voicePadding: 4, voiceGap: 10, voiceHintDuration: 5000,
       voiceActionSize: 32, voiceActionRadius: 16, voiceActionIconSize: 16, voiceActionStroke: 2.2, voiceActionHitSlop: 6,
-      voiceBarCount: 17, voiceBarWidth: 3, voiceBarGap: 4, voiceBarRadius: 1.5, voiceBarHeight: 34, voiceBarRest: 0.2, voiceBarSwing: 0.45, voiceBarDuration: 320, voiceBarStagger: 45, voiceBarFalloff: 0.075, voiceActivityHold: 900, voiceAttack: 90, voiceRelease: 220,
+      voiceBarWidth: 3, voiceBarGap: 3, voiceBarRadius: 1.5, voiceBarHeight: 34, voiceBarRest: 0.12, voiceBarTick: 70, voiceBarFadeBars: 6, voiceBarFadeFloor: 0.2, voiceBarStillEdge: 0.35, voiceActivityHold: 900, voiceAttackStep: 0.75, voiceReleaseStep: 0.45, voiceSettleBelow: 0.04,
       voiceEnterFrom: 0.4, voiceSpring: { damping: 20, stiffness: 240, mass: 1 },
     },
     slideConfirm: {

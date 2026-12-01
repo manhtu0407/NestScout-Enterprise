@@ -200,7 +200,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
       </PressScale>
     </View>
     </View>
-    {voice.recording && <View style={styles.voiceLayer}><LiquidVoiceCapsule amplitude={voice.amplitude} onCancel={voice.cancel} onSend={voice.finish}/></View>}
+    {voice.recording && <View style={styles.voiceLayer}><LiquidVoiceCapsule meter={voice.meter} onCancel={voice.cancel} onSend={voice.finish}/></View>}
     </View>
     </View>
   </View>;

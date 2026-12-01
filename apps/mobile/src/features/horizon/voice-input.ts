@@ -1,6 +1,8 @@
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { Platform } from 'react-native';
 
+import { startWebMicLevel } from './web-mic-level';
+
 export type VoiceFailure = 'permission' | 'unsupported' | 'no-speech' | 'network' | 'interrupted' | 'failed';
 
 export type VoiceHandlers = {
@@ -14,7 +16,7 @@ export type VoiceSession = { stop: () => void; abort: () => void };
 
 export const voiceLanguage = 'vi-VN';
 
-const loudness = { quiet: 1, full: 7, floor: 0.45, heard: 0.8, intervalMillis: 100 } as const;
+const loudness = { quiet: 1, full: 7, floor: 0.3, heard: 0.8, intervalMillis: 100 } as const;
 
 function speechLevel(volume: number): number {
   if (volume <= loudness.quiet) return 0;
@@ -62,7 +64,13 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<VoiceSes
     }
   }
   const onWeb = Platform.OS === 'web';
-  const heardOnWeb = (level: number) => { if (onWeb) handlers.onActivity?.(level); };
+  let measured = false;
+  let releaseMeter: (() => void) | null = null;
+  const release = () => {
+    releaseMeter?.();
+    releaseMeter = null;
+  };
+  const heardOnWeb = (level: number) => { if (onWeb && !measured) handlers.onActivity?.(level); };
   const finalized: string[] = [];
   let interim = '';
   const spoken = () => joinUtterances([...finalized, interim]);
@@ -84,11 +92,14 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<VoiceSes
     ExpoSpeechRecognitionModule.addListener('volumechange', event => { if (!onWeb) handlers.onActivity?.(speechLevel(event.value)); }),
     ExpoSpeechRecognitionModule.addListener('error', event => {
       const failure = failureForCode(event.error);
-      if (failure !== null) handlers.onFailure(failure);
+      if (failure === null) return;
+      release();
+      handlers.onFailure(failure);
     }),
     ExpoSpeechRecognitionModule.addListener('end', () => {
       if (settled) return;
       settled = true;
+      release();
       for (const subscription of subscriptions) subscription.remove();
       handlers.onEnd(spoken());
     }),
@@ -101,9 +112,22 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<VoiceSes
     handlers.onFailure('failed');
     return null;
   }
+  const onActivity = handlers.onActivity;
+  if (onWeb && onActivity !== undefined && !settled) {
+    releaseMeter = startWebMicLevel(level => {
+      if (level > 0) measured = true;
+      if (measured) onActivity(level);
+    });
+  }
   return {
-    stop: () => ExpoSpeechRecognitionModule.stop(),
-    abort: () => ExpoSpeechRecognitionModule.abort(),
+    stop: () => {
+      release();
+      ExpoSpeechRecognitionModule.stop();
+    },
+    abort: () => {
+      release();
+      ExpoSpeechRecognitionModule.abort();
+    },
   };
 }
 

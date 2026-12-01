@@ -1,47 +1,22 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { startVoiceInput, voiceFailureNotice, type VoiceSession } from './voice-input';
+import { createVoiceMeter, runVoiceWave, voiceBarCountFor, voiceBarEdgeOpacity, voiceBarPitch, type VoiceMeter } from './voice-wave';
 
 const metrics = horizonLayout.chatComposer;
 const colors = horizonColors.chatComposer;
-const middle = (metrics.voiceBarCount - 1) / 2;
-const envelopes = Array.from({ length: metrics.voiceBarCount }, (_, index) => 1 - Math.abs(index - middle) * metrics.voiceBarFalloff);
 
 type VoicePhase = 'idle' | 'requesting' | 'listening' | 'finishing';
 
-export function useVoiceMeter(reduceMotion: boolean) {
-  const [amplitude] = useState(() => new Animated.Value(0));
-  const shown = useRef(0);
-  const quietTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stopWaiting = useCallback(() => {
-    if (quietTimer.current !== null) clearTimeout(quietTimer.current);
-    quietTimer.current = null;
-  }, []);
-  const move = useCallback((level: number) => {
-    if (level === shown.current) return;
-    const duration = level > shown.current ? metrics.voiceAttack : metrics.voiceRelease;
-    shown.current = level;
-    if (reduceMotion) { amplitude.setValue(level); return; }
-    Animated.timing(amplitude, { toValue: level, duration, easing: Easing.out(Easing.ease), useNativeDriver: true }).start();
-  }, [amplitude, reduceMotion]);
-  const hear = useCallback((level: number) => {
-    stopWaiting();
-    move(level);
-    if (level > 0) quietTimer.current = setTimeout(() => { quietTimer.current = null; move(0); }, metrics.voiceActivityHold);
-  }, [move, stopWaiting]);
-  useEffect(() => stopWaiting, [stopWaiting]);
-  return { amplitude, hear };
-}
-
 export function useLiquidVoice(onTranscript: (text: string) => void, onNotice: (text: string) => void) {
-  const { reduceMotion } = useGlassAccessibility();
-  const { amplitude, hear } = useVoiceMeter(reduceMotion);
+  const [meter] = useState(createVoiceMeter);
+  const hear = meter.hear;
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const phaseRef = useRef<VoicePhase>('idle');
   const sessionRef = useRef<VoiceSession | null>(null);
@@ -107,41 +82,30 @@ export function useLiquidVoice(onTranscript: (text: string) => void, onNotice: (
     sessionRef.current?.stop();
   }, [hear, move]);
 
-  return { recording: phase !== 'idle', finishing: phase === 'finishing', amplitude, start, cancel, finish };
+  return { recording: phase !== 'idle', finishing: phase === 'finishing', meter, start, cancel, finish };
 }
 
-function Waveform({ amplitude }: { amplitude: Animated.Value }) {
+function Waveform({ meter }: { meter: VoiceMeter }) {
   const { reduceMotion } = useGlassAccessibility();
-  const [bars] = useState(() => envelopes.map(envelope => new Animated.Value(reduceMotion ? envelope : metrics.voiceBarRest)));
+  const [width, setWidth] = useState(0);
+  const [shift] = useState(() => new Animated.Value(0));
+  const count = voiceBarCountFor(width);
+  const bars = useMemo(() => Array.from({ length: count }, () => new Animated.Value(metrics.voiceBarRest)), [count]);
 
-  useEffect(() => {
-    if (reduceMotion) {
-      bars.forEach((bar, index) => bar.setValue(envelopes[index] ?? 1));
-      return undefined;
-    }
-    const loops = bars.map((bar, index) => Animated.loop(Animated.sequence([
-      Animated.delay(index * metrics.voiceBarStagger),
-      Animated.timing(bar, { toValue: envelopes[index] ?? 1, duration: metrics.voiceBarDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-      Animated.timing(bar, { toValue: (envelopes[index] ?? 1) * metrics.voiceBarSwing, duration: metrics.voiceBarDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-    ])));
-    const running = Animated.parallel(loops);
-    running.start();
-    return () => running.stop();
-  }, [bars, reduceMotion]);
-
-  const rest = metrics.voiceBarRest;
-  const scales = useMemo(() => bars.map(bar => Animated.add(rest, Animated.multiply(amplitude, Animated.subtract(bar, rest)))), [amplitude, bars, rest]);
+  useEffect(() => runVoiceWave({ meter, bars, shift, travel: !reduceMotion }), [meter, bars, shift, reduceMotion]);
 
   return (
-    <View pointerEvents="none" style={styles.wave}>
-      {scales.map((scaleY, index) => <Animated.View key={index} testID="voice-bar" style={[styles.bar, { transform: [{ scaleY }] }]} />)}
+    <View accessible accessibilityLabel="Đang nghe" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={styles.waveSlot}>
+      <Animated.View testID="voice-wave" pointerEvents="none" style={[styles.wave, { width: Math.max(0, count * voiceBarPitch - metrics.voiceBarGap), transform: [{ translateX: shift }] }]}>
+        {bars.map((scaleY, index) => <Animated.View key={index} testID="voice-bar" style={[styles.bar, { opacity: voiceBarEdgeOpacity(index, count), transform: [{ scaleY }] }]} />)}
+      </Animated.View>
     </View>
   );
 }
 
-type CapsuleProps = { amplitude: Animated.Value; onCancel: () => void; onSend: () => void };
+type CapsuleProps = { meter: VoiceMeter; onCancel: () => void; onSend: () => void };
 
-export function LiquidVoiceCapsule({ amplitude, onCancel, onSend }: CapsuleProps) {
+export function LiquidVoiceCapsule({ meter, onCancel, onSend }: CapsuleProps) {
   const { reduceMotion } = useGlassAccessibility();
   const [progress] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
 
@@ -162,9 +126,7 @@ export function LiquidVoiceCapsule({ amplitude, onCancel, onSend }: CapsuleProps
       <Pressable accessibilityRole="button" accessibilityLabel="Hủy ghi âm" hitSlop={metrics.voiceActionHitSlop} onPress={onCancel} style={[styles.action, styles.cancel]}>
         <Icon name="close" size={metrics.voiceActionIconSize} strokeWidth={metrics.voiceActionStroke} color={colors.voiceCancelIcon} />
       </Pressable>
-      <View accessible accessibilityLabel="Đang nghe" style={styles.waveSlot}>
-        <Waveform amplitude={amplitude} />
-      </View>
+      <Waveform meter={meter} />
       <Pressable accessibilityRole="button" accessibilityLabel="Dừng và đưa lời nói vào ô nhập" hitSlop={metrics.voiceActionHitSlop} onPress={onSend} style={[styles.action, styles.send]}>
         <Icon name="arrowUp" size={metrics.voiceActionIconSize} strokeWidth={metrics.voiceActionStroke} color={colors.voiceSendIcon} />
       </Pressable>
@@ -177,7 +139,7 @@ const styles = StyleSheet.create({
   action: { width: metrics.voiceActionSize, height: metrics.voiceActionSize, borderRadius: metrics.voiceActionRadius, alignItems: 'center', justifyContent: 'center' },
   cancel: { backgroundColor: colors.voiceCancelFill },
   send: { backgroundColor: colors.voiceSendFill },
-  waveSlot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  wave: { height: metrics.voiceBarHeight, flexDirection: 'row', alignItems: 'center', gap: metrics.voiceBarGap },
+  waveSlot: { flex: 1, height: metrics.voiceBarHeight, overflow: 'hidden' },
+  wave: { alignSelf: 'flex-end', height: metrics.voiceBarHeight, flexDirection: 'row', alignItems: 'center', gap: metrics.voiceBarGap },
   bar: { width: metrics.voiceBarWidth, height: metrics.voiceBarHeight, borderRadius: metrics.voiceBarRadius, backgroundColor: colors.voiceBar },
 });
