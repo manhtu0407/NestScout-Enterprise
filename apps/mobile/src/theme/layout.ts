@@ -502,6 +502,12 @@ export const horizonLayout = {
       labelMinHeight: 32, labelMinWidth: 132, labelRadius: 16, labelPaddingHorizontal: 12, labelGap: 10, labelFontSize: 14, labelFontWeight: '500', detailFontSize: 11,
       spring: { damping: 13, stiffness: 190, mass: 0.9 }, stagger: 45, exitDuration: 140, pickerLaunchDelay: 350, disabledOpacity: 0.5, anchorGap: 10, fallbackX: 16, fallbackBottom: 96,
     },
+    avatarPanel: {
+      width: 300, gap: 14, padding: 6, radius: 24, rise: 40, startScale: 0.6, rowShift: 8, neckWidth: 24, neckRadius: 12, neckOverlap: 10, neckInset: 10, neckHeight: 34, clockTick: 5000,
+      headerPaddingVertical: 10, headerGap: 4, titleSize: 17, titleWeight: '700', titleTracking: -0.2, detailSize: 13,
+      rowMinHeight: 48, rowGap: 10, rowPaddingHorizontal: 12, rowPaddingVertical: 8, rowRadius: 14, labelSize: 14, labelWeight: '500', iconSize: 18, iconStroke: 2,
+      valueHeight: 26, valuePaddingHorizontal: 10, valueRadius: 13, valueSize: 13, valueWeight: '600',
+    },
     autonomyPicker: {
       triggerHeight: 32, triggerMinWidth: 152, triggerPaddingHorizontal: 14, triggerRadius: 16, triggerFontSize: 14, triggerFontWeight: '600', triggerTracking: 0.1, triggerHitSlop: 6,
       contentGap: 6, iconSize: 15, iconStroke: 2.2, swapSpring: { stiffness: 420, damping: 32, mass: 0.8 }, swapShift: 8, swapScale: 0.94,

@@ -262,6 +262,9 @@ export const horizonLight = {
   composerMenu: {
     scrim: 'rgba(0,0,0,0.06)', fill: '#DEDEE1', icon: '#11161C', labelSurface: '#FFFFFF', labelBorder: 'rgba(60,60,67,0.12)', detail: '#8A8A90',
   },
+  avatarPanel: {
+    scrim: 'rgba(0,0,0,0.10)', surface: '#FFFFFF', border: 'rgba(60,60,67,0.12)', shadow: '0 18px 44px rgba(11,15,20,0.22)', title: '#11161C', muted: '#5B6470', divider: 'rgba(60,60,67,0.10)', rowActive: 'rgba(118,118,128,0.12)', valueFill: 'rgba(14,158,142,0.14)', valueText: '#0A6F64',
+  },
   autonomyPicker: {
     triggerText: '#4A525C', accentText: '#0A6F64', askSurface: 'rgba(118,118,128,0.14)', autoSurface: 'rgba(14,158,142,0.14)',
   },
@@ -599,6 +602,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     cardFill: elevatedSecond, tileFill: elevatedThird, separator: hairline, rowActive: pressed,
   },
   composerMenu: { scrim, fill: elevatedSecond, icon: label, labelSurface: elevatedSecond, labelBorder: 'rgba(255,255,255,0.10)', detail: secondaryLabel },
+  avatarPanel: { scrim, surface: elevatedSecond, border: 'rgba(255,255,255,0.10)', shadow: '0 18px 44px rgba(0,0,0,0.60)', title: label, muted: secondaryLabel, divider: 'rgba(84,84,88,0.65)', rowActive: 'rgba(118,118,128,0.28)', valueFill: mintSoft, valueText: mintText },
   autonomyPicker: {
     triggerText: secondaryLabel, accentText: mintText, askSurface: 'rgba(118,118,128,0.28)', autoSurface: mintSoft,
   },

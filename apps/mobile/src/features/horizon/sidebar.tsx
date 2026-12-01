@@ -9,6 +9,7 @@ import { horizonColors, horizonColors as colors } from '@/theme/palette';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ModePicker, type HorizonMode, type ModeNotice } from './mode-picker';
 import { AccountSheet } from './account-sheet';
+import { AvatarPanel } from './avatar-panel';
 import { AvatarImage } from './avatar-image';
 import { WorkerSidebarBody, sidebarHeadingSpan, type WorkerSidebarState } from './worker-sidebar-body';
 import { CollapsibleGroup } from './sidebar-group';
@@ -94,6 +95,8 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const [modeOpen, setModeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountCloseRequest, setAccountCloseRequest] = useState(0);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelCloseRequest, setPanelCloseRequest] = useState(0);
   const [sessionMenu, setSessionMenu] = useState<{ id: string; trigger: SessionMenuTrigger } | null>(null);
   const menuSessionId = sessionMenu?.id ?? null;
   const [searchOpen, setSearchOpen] = useState(false);
@@ -137,16 +140,26 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
     setModeOpen(false);
   };
   const closeAccount = useCallback(() => setAccountOpen(false), []);
+  const closePanel = useCallback(() => setPanelOpen(false), []);
+  const openPanel = () => { setPanelCloseRequest(0); setPanelOpen(true); };
+  const openAccount = () => { setAccountCloseRequest(0); setAccountOpen(true); };
+  const overlaid = panelOpen || accountOpen;
+  const dismissTop = () => {
+    if (pickerVisible) closePicker();
+    else if (accountOpen) setAccountCloseRequest(value => value + 1);
+    else if (panelOpen) setPanelCloseRequest(value => value + 1);
+    else closeSidebar();
+  };
   const chooseMode = () => { onDismissModeNotice(); setRequestedWorker(false); setModeOpen(true); };
   const leaveSearch = () => {
     setSearchOpen(false);
     if (sessionQuery !== '') onSessionQuery?.('');
   };
-  const closeSidebar = () => { closePicker(); closeAccount(); setSessionMenu(null); leaveSearch(); onClose(); };
+  const closeSidebar = () => { closePicker(); closeAccount(); closePanel(); setSessionMenu(null); leaveSearch(); onClose(); };
   const [seenVisible, setSeenVisible] = useState(visible);
   if (seenVisible !== visible) {
     setSeenVisible(visible);
-    if (!visible) setSearchOpen(false);
+    if (!visible) { setSearchOpen(false); setPanelOpen(false); }
     else setLockupReplay(count => count + 1);
   }
   useEffect(() => {
@@ -181,10 +194,10 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const drawerMotion = reduceMotion
     ? { opacity: progress }
     : { opacity: drawerOpacity(progress), transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-drawerWidth, 0] }) }] };
-  return <Modal visible={mounted} transparent animationType="none" onRequestClose={pickerVisible ? closePicker : accountOpen ? () => setAccountCloseRequest(value => value + 1) : closeSidebar} statusBarTranslucent>
+  return <Modal visible={mounted} transparent animationType="none" onRequestClose={dismissTop} statusBarTranslucent>
     <View pointerEvents={visible ? 'auto' : 'none'} style={styles.full}>
-      <Animated.View pointerEvents={pickerVisible || accountOpen ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || accountOpen} importantForAccessibility={pickerVisible || accountOpen ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || accountOpen} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
-        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={() => { setAccountCloseRequest(0); setAccountOpen(true); }} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
+      <Animated.View pointerEvents={pickerVisible || overlaid ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || overlaid} importantForAccessibility={pickerVisible || overlaid ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || overlaid} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
+        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={openPanel} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
         {searchOpen ? <View testID="sidebar-search" style={[styles.heading, { top: topInset }]}>
           <View style={styles.searchField}>
             <Icon name="search" size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
@@ -230,7 +243,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
         </ScrollView>
         </View>
         {!searchOpen && <View pointerEvents="box-none" style={styles.floating}>
-          <GlassIconButton label={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} hint="Mở tài khoản và chuyển vai trò" onPress={() => { setAccountCloseRequest(0); setAccountOpen(true); }}><View style={styles.avatarDisc}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={avatarPlaceholder}/> : avatarPlaceholder}</View></GlassIconButton>
+          <GlassIconButton label={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} hint="Mở bảng nhanh và tài khoản" onPress={openPanel}><View style={styles.avatarDisc}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={avatarPlaceholder}/> : avatarPlaceholder}</View></GlassIconButton>
           <GlassCapsuleButton label="Chat" tone="light" radius={horizonLayout.sidebarList.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
             <Icon name="plus" size={22} color={listColors.onAccent} strokeWidth={2}/><Text style={styles.newChatLabel}>Chat</Text>
           </GlassCapsuleButton>
@@ -246,6 +259,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
           </GlassIconButton>
         </View>}
       </Animated.View>
+      {visible && panelOpen && <AvatarPanel closeRequest={panelCloseRequest} profileName={profileName} onClose={closePanel} onOpenAccount={openAccount}/>}
       {visible && accountOpen && <AccountSheet closeRequest={accountCloseRequest} reduceMotion={reduceMotion} profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} modeLabel={modeLabel} onClose={closeAccount}/>}
       {visible && menuSession && sessionHandlers && <SessionActions key={menuSession.id} trigger={sessionMenu?.trigger ?? null} title={menuSession.title} pinned={menuSession.pinned} archived={archivedView} onClose={() => setSessionMenu(null)} onRename={title => sessionHandlers.rename(menuSession.id, title)} onPin={() => sessionHandlers.setPinned(menuSession.id, !menuSession.pinned)} onArchive={() => sessionHandlers.setArchived(menuSession.id, !archivedView)} onDelete={() => sessionHandlers.remove(menuSession.id)}/>}
       {pickerVisible && <ModePicker mode={mode} pending={requestedWorker && !modeNotice} notice={modeNotice} onSelect={selectMode} onClose={closePicker}/>}

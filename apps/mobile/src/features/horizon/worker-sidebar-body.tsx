@@ -134,7 +134,7 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
       </Fragment>)}</View>
     </ScrollView>
     <View pointerEvents="box-none" style={styles.floating}>
-      <GlassIconButton label={accountLabel} hint="Mở tài khoản và chuyển vai trò" onPress={onOpenAccount}>
+      <GlassIconButton label={accountLabel} hint="Mở bảng nhanh và tài khoản" onPress={onOpenAccount}>
         <View style={styles.floatingAvatar}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={floatingPlaceholder}/> : floatingPlaceholder}</View>
       </GlassIconButton>
       <GlassCapsuleButton label="Chat" tone="light" radius={list.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
