@@ -968,3 +968,40 @@ test('a server consent_required refusal raises the consent flag and the next sen
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.consentRequired).toBe(false);
 });
+
+test('the next-message hint lasts until the next send, a failure or a new conversation', async () => {
+  const hinted = () => ({ events: [started, { type: 'run_completed' as const, text: 'Xong.', suggestion: 'Tìm thợ giúp tôi' }] });
+  const { streamer } = scriptedStreamer([
+    hinted(),
+    { events: [started, { type: 'run_completed', text: 'Rồi.' }] },
+    hinted(),
+    { events: [started, { type: 'run_failed', code: 'provider_error', message: 'Lỗi.', retryable: true }] },
+    hinted(),
+  ]);
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
+  expect(result.current.suggestion).toBeNull();
+  await act(async () => { result.current.send('Vòi nước bị rỉ'); });
+  expect(result.current.suggestion).toBe('Tìm thợ giúp tôi');
+  await act(async () => { result.current.send('Cảm ơn'); });
+  expect(result.current.suggestion).toBeNull();
+  await act(async () => { result.current.send('Hỏi tiếp'); });
+  expect(result.current.suggestion).toBe('Tìm thợ giúp tôi');
+  await act(async () => { result.current.send('Thêm nữa'); });
+  expect(result.current.suggestion).toBeNull();
+  await act(async () => { result.current.send('Lần nữa'); });
+  expect(result.current.suggestion).toBe('Tìm thợ giúp tôi');
+  await act(async () => { result.current.reset(); });
+  expect(result.current.suggestion).toBeNull();
+});
+
+test('the hint is gone as soon as the next message is on its way', async () => {
+  let finish: () => void = () => undefined;
+  const { streamer } = scriptedStreamer([{ events: [started, { type: 'run_completed', text: 'Xong.', suggestion: 'Tìm thợ giúp tôi' }] }]);
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
+  await act(async () => { result.current.send('Vòi nước bị rỉ'); });
+  streamer.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ kind: 'cancelled' }); }));
+  await act(async () => { result.current.send('Đang gửi'); });
+  expect(result.current.running).toBe(true);
+  expect(result.current.suggestion).toBeNull();
+  await act(async () => { finish(); });
+});

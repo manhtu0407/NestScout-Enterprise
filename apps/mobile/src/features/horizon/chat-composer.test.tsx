@@ -225,3 +225,25 @@ test('a composer error takes the place of the failed mode save', async () => {
   expect(screen.getByText('Không gửi được tin nhắn.')).toBeTruthy();
   expect(screen.queryByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeNull();
 });
+
+test('a next-message hint takes the place of the faint prompt without becoming part of the draft', async () => {
+  const onChange = jest.fn();
+  const onSubmit = jest.fn();
+  const view = await render(<ChatComposer value="" onChange={onChange} onSubmit={onSubmit} suggestion="Tìm thợ sửa giúp tôi" />);
+  const faint = () => screen.queryByTestId('composer-placeholder', { includeHiddenElements: true });
+  expect(faint()?.props.children).toBe('Tìm thợ sửa giúp tôi');
+  expect(screen.getByLabelText('Nhắn Kael').props.value).toBe('');
+  expect(screen.getByLabelText('Gửi').props.accessibilityState).toMatchObject({ disabled: true });
+  await fireEvent(screen.getByLabelText('Nhắn Kael'), 'submitEditing');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onChange).not.toHaveBeenCalled();
+  await view.rerender(<ChatComposer value="T" onChange={onChange} onSubmit={onSubmit} suggestion="Tìm thợ sửa giúp tôi" />);
+  expect(faint()).toBeNull();
+  await view.rerender(<ChatComposer value="" onChange={onChange} onSubmit={onSubmit} suggestion={null} />);
+  expect(faint()?.props.children).toBe('Bạn cần hỗ trợ việc gì?');
+});
+
+test('a locked field keeps its usual prompt instead of a hint', async () => {
+  await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} suggestion="Tìm thợ sửa giúp tôi" locked />);
+  expect(screen.getByTestId('composer-placeholder', { includeHiddenElements: true }).props.children).toBe('Bạn cần hỗ trợ việc gì?');
+});

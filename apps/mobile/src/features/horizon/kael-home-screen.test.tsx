@@ -439,3 +439,16 @@ test('without a home indicator the composer keeps its small bottom margin', asyn
   await renderChat(history);
   expect(StyleSheet.flatten(layoutOf('kael-footer-layout').props.style).paddingBottom).toBe(horizonLayout.kaelCompanion.footerBottomInset);
 });
+
+const pendingApproval = { id: 'a1', task_id: 't1', tool: 'service_request_submit', summary: 'Gửi yêu cầu', details: {}, fingerprint: 'a'.repeat(64), kind: 'confirm' as const, expires_at: null };
+
+test.each([
+  ['nothing is waiting', {}, 'Tìm thợ sửa giúp tôi'],
+  ['Kael is replying', { busy: true }, 'Bạn cần hỗ trợ việc gì?'],
+  ['a question is waiting', { question: { id: 'q1', prompt: 'Khi nào?', options: ['Hôm nay'], date: false } }, 'Bạn cần hỗ trợ việc gì?'],
+  ['a confirmation is waiting', { approvals: [pendingApproval] }, 'Bạn cần hỗ trợ việc gì?'],
+  ['an account check is waiting', { approvals: [{ ...pendingApproval, kind: 'reconcile' as const }] }, 'Bạn cần hỗ trợ việc gì?'],
+])('the message box prompt while %s', async (_label, state, prompt) => {
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} conversationKey={0} composerError={null} onClearComposerError={jest.fn()} suggestion="Tìm thợ sửa giúp tôi" {...state}/></SafeAreaProvider>);
+  expect(screen.getByTestId('composer-placeholder', { includeHiddenElements: true }).props.children).toBe(prompt);
+});

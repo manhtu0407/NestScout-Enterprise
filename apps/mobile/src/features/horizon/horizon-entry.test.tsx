@@ -129,6 +129,15 @@ test('once consent is granted the message is sent', async () => {
   expect(requests).toHaveLength(1);
 });
 
+test('the hint that comes with a finished reply shows faintly in the message box and is not sent', async () => {
+  const requests = script([started, { type: 'run_completed', text: 'Xin chào.', suggestion: 'Tìm thợ giúp tôi' }]);
+  await renderEntry();
+  await say('Nhờ Kael giúp tôi');
+  expect(screen.getByTestId('composer-placeholder', { includeHiddenElements: true }).props.children).toBe('Tìm thợ giúp tôi');
+  expect(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?').props.value).toBe('');
+  expect(requests).toHaveLength(1);
+});
+
 test('a verified submission shows the receipt banner, which can be dismissed, and never claims a booking', async () => {
   script([started, task('waiting_for_approval'), approval, completed('Bạn xác nhận nhé.')], [started, submitted('succeeded'), task('completed'), completed('Đã gửi yêu cầu.')]);
   await renderEntry();

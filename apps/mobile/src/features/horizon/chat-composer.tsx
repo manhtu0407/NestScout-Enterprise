@@ -33,6 +33,7 @@ type Props = {
   onBlur?: () => void;
   autonomy?: ComposerAutonomy;
   holdOpen?: boolean;
+  suggestion?: string | null;
 };
 
 const metrics = horizonLayout.chatComposer;
@@ -40,7 +41,7 @@ const menu = horizonLayout.composerMenu;
 const colors = horizonColors.chatComposer;
 const webScrollbarStyle = { outlineStyle: 'solid', outlineWidth: 0, scrollbarWidth: 'none' } as const;
 
-export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false }: Props) {
+export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false, suggestion = null }: Props) {
   const media = useComposerMedia(initialImages, onImagesChange, mediaExternallyManaged);
   const composerTarget = useOnboardingTarget('composer');
   const autonomyTarget = useOnboardingTarget('autonomy');
@@ -159,7 +160,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
         autoCorrect
         spellCheck={false}
       />
-      {!value && <Text testID="composer-placeholder" pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden numberOfLines={1} ellipsizeMode="tail" style={[styles.placeholder, expanded && styles.placeholderExpanded]}>Bạn cần hỗ trợ việc gì?</Text>}
+      {!value && <Text testID="composer-placeholder" pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden numberOfLines={1} ellipsizeMode="tail" style={[styles.placeholder, expanded && styles.placeholderExpanded]}>{(!locked && suggestion) || 'Bạn cần hỗ trợ việc gì?'}</Text>}
     </View>
     <View testID="composer-row" pointerEvents="box-none" onStartShouldSetResponderCapture={noteControlTouch} style={styles.row}>
     <View ref={trigger} collapsable={false}>
