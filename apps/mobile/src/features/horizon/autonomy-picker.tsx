@@ -5,7 +5,7 @@ import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { IconName } from '@/features/shared';
-import type { KaelAutonomy, KaelAutonomyMode } from './kael-autonomy';
+import type { KaelAutonomy } from './kael-autonomy';
 
 const metrics = horizonLayout.autonomyPicker;
 const colors = horizonColors.autonomyPicker;
@@ -17,31 +17,20 @@ const choices: Readonly<Record<KaelAutonomy, { title: string; icon: IconName; ne
 
 const tints = { ask: colors.triggerText, auto: colors.accentText } as const;
 
-const descriptions: Readonly<Record<KaelAutonomyMode, Readonly<Record<KaelAutonomy, string>>>> = {
-  client: {
-    ask: 'Kael hỏi từng thông tin và chờ bạn trả lời.',
-    auto: 'Kael tự chuẩn bị yêu cầu, vẫn hỏi bạn trước khi chốt thông tin, thợ hoặc giá.',
-  },
-  worker: {
-    ask: 'Kael hỏi từng bước. Bạn tự quyết định nhận từng việc.',
-    auto: 'Kael có thể tự xử lý lời mời hợp hồ sơ khi hệ thống cho phép, và báo cho bạn.',
-  },
-};
-
 export const autonomySaveFailure = 'Chưa lưu được lựa chọn. Bạn thử lại nhé.';
 
-export function useAutonomyNote(mode: KaelAutonomyMode, value: KaelAutonomy, failed: boolean) {
+export function useAutonomyFeedback(failed: boolean) {
   const [taps, setTaps] = useState(0);
   const [dismissed, setDismissed] = useState('');
   const key = `${taps}:${failed}`;
-  const visible = taps > 0 && dismissed !== key;
+  const active = taps > 0 && dismissed !== key;
+  const duration = failed ? metrics.failureDuration : metrics.holdDuration;
   useEffect(() => {
-    if (!visible) return undefined;
-    const timer = setTimeout(() => setDismissed(key), metrics.noteDuration);
+    if (!active) return undefined;
+    const timer = setTimeout(() => setDismissed(key), duration);
     return () => clearTimeout(timer);
-  }, [visible, key]);
-  const text = !visible ? null : failed ? autonomySaveFailure : descriptions[mode][value];
-  return { text, failed: visible && failed, announce: () => setTaps(count => count + 1) };
+  }, [active, key, duration]);
+  return { holding: active, failure: active && failed ? autonomySaveFailure : null, announce: () => setTaps(count => count + 1) };
 }
 
 function useContentSwap(value: KaelAutonomy) {

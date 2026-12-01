@@ -84,7 +84,7 @@ test('the field outline brightens while typing and the caller still hears focus 
   expect(onBlur).toHaveBeenCalledTimes(1);
 });
 
-const autonomy = { mode: 'client' as const, value: 'ask' as const, onChange: jest.fn() };
+const autonomy = { value: 'ask' as const, onChange: jest.fn() };
 const inputSlot = () => StyleSheet.flatten(screen.getByTestId('composer-input').props.style);
 
 test('at rest the composer is one pill row: the message field sits between attach and voice, and the mode stays hidden', async () => {
@@ -165,7 +165,7 @@ test('pressing a control loses the field focus without folding the composer away
   jest.useRealTimers();
 });
 
-test('the mode can be changed from the open composer: the composer stays open after the field blurs while the choice is explained', async () => {
+test('the mode can be changed from the open composer: the composer stays open after the field blurs long enough to show the new mode', async () => {
   jest.useFakeTimers();
   const onChange = jest.fn();
   await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} autonomy={{ ...autonomy, onChange }} />);
@@ -174,43 +174,33 @@ test('the mode can be changed from the open composer: the composer stays open af
   await fireEvent(screen.getByLabelText('Nhắn Kael'), 'blur');
   expect(onChange).toHaveBeenCalledWith('auto');
   expect(inputSlot().position).toBeUndefined();
-  await act(async () => { jest.advanceTimersByTime(horizonLayout.autonomyPicker.noteDuration); });
+  await act(async () => { jest.advanceTimersByTime(horizonLayout.autonomyPicker.holdDuration); });
   expect(inputSlot().position).toBe('absolute');
   jest.useRealTimers();
 });
 
-function ModeHarness({ mode = 'client', failed = false, busy = false, error, onChange = () => {} }: { mode?: 'client' | 'worker'; failed?: boolean; busy?: boolean; error?: string; onChange?: (value: 'ask' | 'auto') => void }) {
+function ModeHarness({ failed = false, busy = false, error, onChange = () => {} }: { failed?: boolean; busy?: boolean; error?: string; onChange?: (value: 'ask' | 'auto') => void }) {
   const [value, setValue] = useState<'ask' | 'auto'>('ask');
-  return <ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} holdOpen error={error} autonomy={{ mode, value, failed, busy, onChange: next => { setValue(next); onChange(next); } }} />;
+  return <ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} holdOpen error={error} autonomy={{ value, failed, busy, onChange: next => { setValue(next); onChange(next); } }} />;
 }
 
-const passNoteTime = () => act(async () => { jest.advanceTimersByTime(horizonLayout.autonomyPicker.noteDuration); });
+const pass = (duration: number) => act(async () => { jest.advanceTimersByTime(duration); });
 
-test('one tap switches the mode and explains the new one for a few seconds', async () => {
-  jest.useFakeTimers();
+test('one tap switches the mode without adding any explanation over the conversation', async () => {
   await render(<ModeHarness />);
-  expect(screen.queryByText(/Kael tự chuẩn bị yêu cầu/)).toBeNull();
   await fireEvent.press(screen.getByLabelText('Chế độ Kael: Hỏi từng bước'));
   expect(screen.getByLabelText('Chế độ Kael: Tự động')).toBeTruthy();
-  expect(screen.getByText('Kael tự chuẩn bị yêu cầu, vẫn hỏi bạn trước khi chốt thông tin, thợ hoặc giá.')).toBeTruthy();
-  await passNoteTime();
-  await passNoteTime();
-  expect(screen.queryByText(/Kael tự chuẩn bị yêu cầu/)).toBeNull();
-  jest.useRealTimers();
+  expect(screen.queryByText(/^Kael /)).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Tự động'));
+  expect(screen.getByLabelText('Chế độ Kael: Hỏi từng bước')).toBeTruthy();
+  expect(screen.queryByText(/^Kael /)).toBeNull();
 });
 
-test('a worker turning on automatic handling is told it only applies when the system allows it', async () => {
-  await render(<ModeHarness mode="worker" />);
-  await fireEvent.press(screen.getByLabelText('Chế độ Kael: Hỏi từng bước'));
-  expect(screen.getByText(/khi hệ thống cho phép/)).toBeTruthy();
-  expect(screen.queryByText(/Kael tự nhận việc/)).toBeNull();
-});
-
-test('a save that fails is reported even after the explanation has gone', async () => {
+test('a save that fails is reported even when it arrives late', async () => {
   jest.useFakeTimers();
   const view = await render(<ModeHarness />);
   await fireEvent.press(screen.getByLabelText('Chế độ Kael: Hỏi từng bước'));
-  await passNoteTime();
+  await pass(horizonLayout.autonomyPicker.holdDuration);
   await view.rerender(<ModeHarness failed />);
   expect(screen.getByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeTruthy();
   jest.useRealTimers();
@@ -228,9 +218,10 @@ test('the mode cannot be switched again while the last choice is still being sav
   expect(onChange).not.toHaveBeenCalled();
 });
 
-test('a composer error takes the place of the mode explanation', async () => {
+test('a composer error takes the place of the failed mode save', async () => {
   const view = await render(<ModeHarness />);
   await fireEvent.press(screen.getByLabelText('Chế độ Kael: Hỏi từng bước'));
-  await view.rerender(<ModeHarness error="Không gửi được tin nhắn." />);
+  await view.rerender(<ModeHarness failed error="Không gửi được tin nhắn." />);
   expect(screen.getByText('Không gửi được tin nhắn.')).toBeTruthy();
+  expect(screen.queryByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeNull();
 });

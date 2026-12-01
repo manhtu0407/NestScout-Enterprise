@@ -501,7 +501,7 @@ export const horizonLayout = {
     autonomyPicker: {
       triggerHeight: 32, triggerMinWidth: 152, triggerPaddingHorizontal: 14, triggerRadius: 16, triggerFontSize: 14, triggerFontWeight: '600', triggerTracking: 0.1, triggerHitSlop: 6,
       contentGap: 6, iconSize: 15, iconStroke: 2.2, swapSpring: { stiffness: 420, damping: 32, mass: 0.8 }, swapShift: 8, swapScale: 0.94,
-      noteDuration: 5000, noteMaxWidth: 300, notePaddingHorizontal: 14, notePaddingVertical: 9, noteRadius: 16, noteSize: 13, noteLineHeight: 18,
+      holdDuration: 2500, failureDuration: 5000,
     },
     onboarding: {
       gutter: 20, cardMaxWidth: 372, cardRadius: 28, cardPadding: 20, cardGap: 12, targetGap: 16,
