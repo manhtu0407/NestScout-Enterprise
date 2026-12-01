@@ -136,6 +136,20 @@ impl Backend {
         Self::execute(&format!("rpc/{name}"), request, None)
     }
 
+    pub fn market_research(&self, actor: &str, pilot: &str, run: &str, query: &str, lease: &Lease) -> Result<Reply, String> {
+        if self.url != crate::config::CANARY_SUPABASE_URL || self.service_key.starts_with("sb_secret_") {
+            return Err("Canary search transport requires a Canary service-role JWT".to_owned());
+        }
+        let request = Request::new("POST", format!("{}/functions/v1/kael", self.url))
+            .header("authorization", format!("Bearer {}", self.service_key))
+            .header("apikey", self.service_key.clone())
+            .header("x-kael-operation", "durable-research")
+            .header("x-kael-lease", lease.header())
+            .timeout(Some(Duration::from_secs(29)))
+            .json(&json!({"actor": actor, "pilot": pilot, "run": run, "query": query}));
+        Self::execute("kael/durable-research", request, None)
+    }
+
     pub fn delete_kael_media(&self, id: &str, path: &str) -> Result<(), u16> {
         if !valid_media_path(id, path) {
             return Err(400);

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use kael_durable::config::Config;
 use kael_durable::context::build_system_prompt;
+use kael_durable::runner::final_suggestion;
 use kael_durable::events::{EventLog, event_path, is_terminal, remove_event_file};
 use kael_durable::policy::{Actor, Decision, evaluate_call, harness_schema, registry, select_tools, validate_arguments};
 use kael_durable::request::{Action, parse_turn_request};
@@ -825,7 +826,7 @@ fn the_prompt_keeps_replies_plain_and_uses_app_controls_for_the_process() {
     let settings = config(&[]);
     let customer = actor("client", &["customer"]);
     let offered = select_tools(&catalog, &customer, &settings);
-    let prompt = build_system_prompt(&customer, &offered, &[], OWNER, "2026-11-30", &json!({}), "Cần thợ điện", false);
+    let prompt = build_system_prompt(&customer, &offered, &[], OWNER, "2026-11-30", &json!({}), "Cần thợ điện", false, false);
     assert!(prompt.contains("Never put tool names, field names, status codes, ids, true/false values, JSON or code formatting in a reply"));
     assert!(prompt.contains("Name app screens as the app shows them: Yêu cầu của tôi, Báo giá, Hoạt động"));
     assert!(prompt.contains("ask it with ask_user_choice, one detail per call"));
@@ -899,26 +900,36 @@ fn streaming_releases_text_that_only_looked_like_the_start_of_a_hint() {
 
 #[test]
 fn only_the_last_message_of_a_turn_can_offer_a_hint() {
-    use kael_durable::runner::{assistant_summary, final_suggestion};
+    use kael_durable::runner::assistant_summary;
     let message = |text: &str, stop: &str| json!({"role": "assistant", "content": [{"type": "text", "text": text}], "stopReason": stop});
     let entries = |messages: Vec<Value>| Value::Array(messages.into_iter().map(|message| json!({"model": [message]})).collect());
     let both = entries(vec![message("Bước một.\n<kael-next>Gợi ý cũ</kael-next>", "toolUse"), message("Bước hai.\n<kael-next>Gợi ý mới</kael-next>", "stop")]);
     assert_eq!(assistant_summary(&both).0, "Bước một.\n\nBước hai.");
-    assert_eq!(final_suggestion(&both), Some("Gợi ý mới".to_owned()));
+    assert_eq!(final_suggestion(&both, false), Some("Gợi ý mới".to_owned()));
     let earlier = entries(vec![message("Bước một.\n<kael-next>Gợi ý cũ</kael-next>", "toolUse"), message("Bước hai.", "stop")]);
-    assert_eq!(final_suggestion(&earlier), None);
+    assert_eq!(final_suggestion(&earlier, false), None);
     let only_hint = entries(vec![message("<kael-next>Chỉ có gợi ý</kael-next>", "stop")]);
     assert_eq!(assistant_summary(&only_hint).0, "");
-    assert_eq!(final_suggestion(&Value::Null), None);
+    assert_eq!(final_suggestion(&Value::Null, false), None);
 }
 
 #[test]
 fn the_prompt_asks_for_a_hint_in_both_modes_and_forbids_agreeing_for_the_user() {
     for mode in ["client", "worker"] {
-        let prompt = build_system_prompt(&actor(mode, &["customer"]), &[], &[], REQUEST, "2026-12-01", &json!({"summary": null, "preferences": []}), "Xin chào", false);
+        let prompt = build_system_prompt(&actor(mode, &["customer"]), &[], &[], REQUEST, "2026-12-01", &json!({"summary": null, "preferences": []}), "Xin chào", false, true);
         assert!(prompt.contains("<kael-next>"), "{mode}");
         assert!(prompt.contains("never agrees to, confirms or approves anything"), "{mode}");
         let reply_rule = prompt.find("Reply language:").expect("reply language rule");
         assert!(prompt.find("<kael-next>").expect("hint rule") < reply_rule, "the reply language rule stays last");
     }
+}
+
+#[test]
+fn an_unreviewed_hint_is_neither_requested_nor_served_under_sovereignty() {
+    let prompt = build_system_prompt(&actor("client", &["customer"]), &[], &[], REQUEST, "2026-12-01", &json!({"summary": null, "preferences": []}), "Xin chào", false, false);
+    assert!(!prompt.contains("<kael-next>"));
+    let replied = json!([{"model": [{"role": "assistant", "stopReason": "stop", "content": [{"type": "text", "text": "Xong.
+<kael-next>Hỏi giá</kael-next>"}]}]}]);
+    assert_eq!(final_suggestion(&replied, false), Some("Hỏi giá".to_owned()));
+    assert_eq!(final_suggestion(&replied, true), None);
 }

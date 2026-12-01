@@ -87,9 +87,17 @@ function canaryDatabaseConnection() {
 }
 
 export function canaryDatabaseQuery(sql) {
+  return runCanaryDatabaseQuery([sql]);
+}
+
+export function canaryDatabaseQueryFile(file) {
+  return runCanaryDatabaseQuery(['--file', file]);
+}
+
+function runCanaryDatabaseQuery(input) {
   const connection = canaryDatabaseConnection();
   try {
-    return parseCanaryQueryOutput(execFileSync(process.execPath, [path.join(root, 'node_modules/supabase/dist/supabase.js'), 'db', 'query', '--db-url', connection.url, sql, '--output', 'json'], {
+    return parseCanaryQueryOutput(execFileSync(process.execPath, [path.join(root, 'node_modules/supabase/dist/supabase.js'), 'db', 'query', '--db-url', connection.url, ...input, '--output', 'json'], {
       cwd: root, env: connection.env, encoding: 'utf8', timeout: 60000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     }));
   } catch (error) {

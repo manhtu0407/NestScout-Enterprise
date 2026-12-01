@@ -909,6 +909,40 @@ with the local schema and Runtime. Hosted deployment, applied migration
 history and Secret configuration require verification against the specific
 staging project.
 
+## Production account quotas
+
+The Edge gateway takes its trusted environment from the platform-injected
+`SUPABASE_URL`. Edge Secrets cannot override names that start with `SUPABASE_`.
+The Canary project keeps its per-actor pilot grant: `kael_edge_start_leased_run`,
+`kael_native_model_attempt` and `kael_pilot_search`. The Production project
+(`axpdymbusiwxfzurfclg`) serves every eligible signed-in customer through the
+same Rust/WASM engine with `KAEL_SOVEREIGNTY=enabled`. Its entry points are
+`kael_edge_start_account_run`, `kael_account_model_attempt` and
+`kael_account_search`. Any other project gets no Intelligence agent. The client
+never supplies the environment or a project identifier.
+
+- Admission runs `kael_durable_start_run`. That inherits the AI-sharing consent
+  gate and the limits of 12 runs per minute and 300 runs per day per account.
+- Text models get 500,000 tokens per account per calendar month. Months are
+  bounded at midnight Asia/Ho_Chi_Minh by `kael_quota_month`.
+  - Every DeepSeek call is metered: admission, generation, review, retries and
+    fallbacks.
+  - Before each call, the gateway reserves the request byte length (an upper
+    bound on input tokens) plus the maximum output.
+  - After the call, it settles the reported input and output tokens.
+  - A failed call keeps its reservation. A refused reservation never reaches
+    DeepSeek and is not counted.
+  - An exhausted month gets a fixed Vietnamese reply without any model call.
+- Each persisted conversation allows at most three Perplexity Searches,
+  counted per outbound attempt. Within a run, a repeated reservation is refused
+  and not charged. Once the limit is reached, research returns
+  `research_unavailable` and produces no estimate.
+- `nestscout_private.kael_intelligence_policy` holds the limits and an
+  `enabled` flag. A migration creates it disabled.
+- Kill switches, either sufficient:
+  - set `enabled = false`: turns then fail closed with `provider_unavailable`;
+  - unset `KAEL_SOVEREIGNTY`: restores the previous unscoped route.
+
 ## Archived local developer pilot (CLI-only)
 
 The former browser Preview on port 8085 and its developer-only UI panel are retired:

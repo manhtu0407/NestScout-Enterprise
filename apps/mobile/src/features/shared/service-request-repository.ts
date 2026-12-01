@@ -83,7 +83,14 @@ export async function readQuotes(userId: string, signal: AbortSignal): Promise<S
       && typeof item.expires_at === 'string' && typeof item.basis === 'string' && (item.accepted_at === null || typeof item.accepted_at === 'string')
       && (item.rejected_at === null || typeof item.rejected_at === 'string');
   })) throw new Error('Invalid quote response');
-  return result as ServiceQuote[];
+  return Promise.all((result as ServiceQuote[]).map(async quote => {
+    if (quote.basis !== 'kael_evidence') return quote;
+    const proof = await authenticatedRequest(userId, 'rpc/kael_evidence_quote_ready', {
+      method: 'POST', signal, body: JSON.stringify({ p_quote_id: quote.id, p_version: quote.version }),
+    });
+    if (!proof.ok) throw await workflowErrorFrom(proof);
+    return { ...quote, productionPriceVerified: (await proof.json()) === true };
+  }));
 }
 
 export async function acceptQuote(userId: string, quoteId: string, version: number, signal: AbortSignal): Promise<string> {

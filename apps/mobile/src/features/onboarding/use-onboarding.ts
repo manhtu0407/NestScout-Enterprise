@@ -59,7 +59,7 @@ export type OnboardingController = Readonly<{
   requestReplay: () => void;
 }>;
 
-export function useOnboarding(userId: string | null, guide: GuideRef | null, service?: OnboardingService): OnboardingController {
+export function useOnboarding(userId: string | null, guide: GuideRef | null, service?: OnboardingService, presentation: 'automatic' | 'manual' = 'automatic'): OnboardingController {
   const scope = scopeOf(userId, guide);
   const [state, dispatch] = useReducer(reduce, scope, (initial): State => ({ scope: initial, phase: phaseFor(initial) }));
   const phase = state.scope === scope ? state.phase : phaseFor(scope);
@@ -76,6 +76,10 @@ export function useOnboarding(userId: string | null, guide: GuideRef | null, ser
   useEffect(() => {
     dispatch({ type: 'scope', scope });
     if (userId === null || guide === null || scope === null) return undefined;
+    if (presentation === 'manual') {
+      dispatch({ type: 'decided', scope, show: false, step: 0 });
+      return undefined;
+    }
     const resolved = resolve();
     if (resolved === null) {
       dispatch({ type: 'decided', scope, show: false, step: 0 });
@@ -87,7 +91,7 @@ export function useOnboarding(userId: string | null, guide: GuideRef | null, ser
       () => { if (!controller.signal.aborted) dispatch({ type: 'decided', scope, show: false, step: 0 }); },
     );
     return () => controller.abort();
-  }, [guide, resolve, scope, userId]);
+  }, [guide, presentation, resolve, scope, userId]);
 
   const begin = useCallback(() => dispatch({ type: 'begin' }), []);
 

@@ -145,6 +145,7 @@ pub fn build_system_prompt(
     personal: &Value,
     message: &str,
     has_image: bool,
+    next_hint: bool,
 ) -> String {
     let saved = saved_language(personal);
     let (language, source) = reply_language(message, saved.as_deref());
@@ -172,7 +173,7 @@ pub fn build_system_prompt(
         } else {
             String::new()
         },
-        suggestion::INSTRUCTION.to_owned(),
+        if next_hint { suggestion::INSTRUCTION.to_owned() } else { String::new() },
         reply,
     ]
     .into_iter()

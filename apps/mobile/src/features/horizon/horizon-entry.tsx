@@ -99,7 +99,7 @@ export function HorizonEntry() {
   const aiConsent = useAiConsent(kaelUserId);
   const { language } = usePreferences();
   const consentStrings = settingsStrings(language);
-  const onboarding = useOnboarding(kaelUserId, welcomeGuides[kaelMode]);
+  const onboarding = useOnboarding(kaelUserId, welcomeGuides[kaelMode], undefined, 'manual');
   const whatsNew = useWhatsNew(Constants.expoConfig?.version ?? '');
   const tourActive = onboarding.status === 'eligible' || onboarding.status === 'running';
   const scope = kaelUserId === null ? null : `${kaelUserId}:${kaelMode}`;

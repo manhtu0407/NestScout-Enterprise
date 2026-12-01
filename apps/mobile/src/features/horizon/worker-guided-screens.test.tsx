@@ -1,5 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, View } from 'react-native';
+import { act, render, screen } from '@testing-library/react-native';
 
 import { readWorkerSettlements } from '@/features/shared';
 
@@ -16,7 +15,6 @@ jest.mock('./use-worker-data', () => ({ useWorkerData: jest.fn() }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), readWorkerSettlements: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
 
-const area = { width: 400, height: 800 };
 const hidden = { includeHiddenElements: true };
 const empty: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
 
@@ -34,15 +32,6 @@ function controller(data: Partial<WorkerData> = {}, overrides: Partial<WorkerDat
   return { data: { ...empty, ...data }, status: 'ready', loaded: true, refresh: jest.fn(), perform: jest.fn(), performProfile: jest.fn(), performPayout: jest.fn(), markRead: jest.fn().mockResolvedValue(undefined), ...overrides } as WorkerDataController;
 }
 
-beforeAll(() => {
-  Object.assign(View.prototype, {
-    measureInWindow(this: { props?: { testID?: string } }, callback: (x: number, y: number, width: number, height: number) => void) {
-      if (this.props?.testID === 'guide-spotlight-area') callback(0, 0, area.width, area.height);
-      else callback(20, 120, 360, 100);
-    },
-  });
-});
-
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
@@ -52,7 +41,6 @@ beforeEach(() => {
   mockService.progress.mockResolvedValue(undefined);
   mockService.conclude.mockResolvedValue(undefined);
   jest.mocked(readWorkerSettlements).mockResolvedValue([]);
-  jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -66,13 +54,8 @@ async function elapse(milliseconds: number) {
 
 async function open(id: string, worker: WorkerDataController) {
   jest.mocked(useWorkerData).mockReturnValue(worker);
-  const view = await render(<WorkerSection id={id} onBack={jest.fn()} />);
-  await elapse(1000);
-  if (screen.queryByTestId('guide-spotlight-area', hidden) !== null) {
-    await fireEvent(screen.getByTestId('guide-spotlight-area', hidden), 'layout', { nativeEvent: { layout: { x: 0, y: 0, ...area } } });
-    await elapse(500);
-  }
-  return view;
+  await render(<WorkerSection id={id} onBack={jest.fn()} />);
+  await elapse(3000);
 }
 
 
@@ -87,11 +70,32 @@ test.each([
 ] as const)('%s opens without a self-starting guide card', async (id, data) => {
   await open(id, controller(data as Partial<WorkerData>));
   expect(mockService.evaluate).not.toHaveBeenCalled();
+  expect(mockService.conclude).not.toHaveBeenCalled();
   expect(screen.queryByTestId('screen-guide', hidden)).toBeNull();
   expect(screen.queryByLabelText('Để sau')).toBeNull();
+});
+
+test('populated offer and assigned-job lists keep their real work content without a guide', async () => {
+  const worker = controller({ snapshot: { ...empty.snapshot, offers: [offer], jobs: [assigned] }, cards: [offerCard] });
+  await open('worker-offers', worker);
+  expect(screen.getByText('Sửa vòi nước', { exact: true })).toBeTruthy();
+  expect(screen.queryByTestId('screen-guide')).toBeNull();
+});
+
+test('a held slot retains its operational warning without a guide', async () => {
+  const held = { ...offer, basis: 'booking_hold' };
+  await open('worker-holding', controller({ snapshot: { ...empty.snapshot, offers: [held] }, cards: [offerCard] }));
+  expect(screen.getByText(/không bắt đầu di chuyển trước khi xác nhận đơn/)).toBeTruthy();
+  expect(screen.queryByTestId('screen-guide')).toBeNull();
 });
 
 test('the offers screen still shows the offer itself', async () => {
   await open('worker-offers', controller({ snapshot: { ...empty.snapshot, offers: [offer] }, cards: [offerCard] }));
   expect(screen.getAllByText(/Sửa vòi nước/).length).toBeGreaterThan(0);
+});
+
+test.each(['loading', 'error'] as const)('the offers screen stays guide free when %s', async status => {
+  await open('worker-offers', controller({}, { loaded: false, status }));
+  expect(mockService.evaluate).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('screen-guide')).toBeNull();
 });

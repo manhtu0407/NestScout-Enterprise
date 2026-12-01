@@ -417,8 +417,9 @@ test('a fixture quote remains reviewable but cannot call the acceptance RPC', as
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
   expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
   expect(screen.getByText(/Đây là báo giá thử nên chưa thể chấp nhận/)).toBeTruthy();
-  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá|Giá báo 250/)).toBeNull();
   expect(screen.queryByText('Trượt để chấp nhận')).toBeNull();
+  expect(screen.queryByText(/250[.]000/)).toBeNull();
   await fireEvent.press(screen.getByLabelText('Quay lại, chưa chấp nhận'));
   expect(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1')).toBeTruthy();
   expect(decideQuote).not.toHaveBeenCalled();

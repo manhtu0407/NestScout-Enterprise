@@ -90,6 +90,6 @@ test('a fixture invitation requires verified production pricing and shows no QR 
   await render(<SampleWorkerJobsScreen initialStage="offer" onBack={jest.fn()} />);
   expect(screen.queryByText(depositComingSoon.worker.title)).toBeNull();
   expect(screen.getAllByText(/Lời mời dùng giá thử, chưa có giá chính thức đã xác minh/).length).toBeGreaterThan(0);
-  expect(screen.getAllByText('Giá thử nghiệm').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('Giá chưa xác minh').length).toBeGreaterThan(0);
   expect(screen.queryByText(/xác minh tiền/)).toBeNull();
 });

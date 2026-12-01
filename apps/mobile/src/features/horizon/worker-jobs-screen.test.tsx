@@ -49,9 +49,9 @@ test('a stage without jobs says so instead of showing an empty list', async () =
   expect(screen.getByText('Chưa có lời mời nhận việc')).toBeTruthy();
 });
 
-test('a fixture invitation labels its price and offers no way to quote', async () => {
+test('a fixture invitation withholds its price and offers no way to quote', async () => {
   await render(<SampleWorkerJobsScreen initialStage="offer" onBack={jest.fn()} />);
-  expect(screen.getAllByText('Giá thử nghiệm')).toHaveLength(5);
+  expect(screen.getAllByText('Giá chưa xác minh')).toHaveLength(5);
   expect(screen.queryByLabelText(/báo giá/i)).toBeNull();
   expect(screen.queryByPlaceholderText(/giá/i)).toBeNull();
 });
@@ -240,7 +240,8 @@ test('fixture-priced Worker offers cannot invoke assignment even when a handler 
   const activate = { nativeEvent: { actionName: 'activate' } };
   const accept = screen.getByLabelText(`Nhận việc ${offerJob}`);
   expect(accept.props.accessibilityState).toMatchObject({ disabled: true });
-  expect(screen.getByText('Giá thử nghiệm')).toBeTruthy();
+  expect(screen.getByText('Giá chưa xác minh')).toBeTruthy();
+  expect(screen.queryByLabelText(/Giá khách đã chấp nhận \d/)).toBeNull();
   expect(screen.getByText(/Lời mời dùng giá thử,/)).toBeTruthy();
   await fireEvent(accept, 'accessibilityAction', activate);
   expect(perform).not.toHaveBeenCalled();

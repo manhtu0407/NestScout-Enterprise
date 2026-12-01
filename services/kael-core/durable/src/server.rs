@@ -92,6 +92,13 @@ impl Parsed {
     fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+
+    fn permits_gateway(&self, expected: &str) -> bool {
+        let mut keys = self.headers.iter().filter(|(name, _)| name == "x-kael-native-gateway");
+        let Some((_, supplied)) = keys.next() else { return false };
+        supplied.len() == expected.len() && keys.next().is_none()
+            && supplied.bytes().zip(expected.bytes()).fold(0, |difference, (left, right)| difference | (left ^ right)) == 0
+    }
 }
 
 fn read_request_with_limit(stream: &TcpStream, read_limit: Duration) -> io::Result<Option<Parsed>> {
@@ -372,9 +379,15 @@ fn handle_events(runtime: &Arc<Runtime>, stream: &mut TcpStream, request: &Parse
         Verification::Rejected => return failure(stream, 401, "unauthenticated"),
         Verification::Unavailable => return failure(stream, 503, "internal"),
     };
-    let owner = read_meta(&runtime.config, &run_id).and_then(|meta| meta["owner_id"].as_str().map(str::to_owned));
-    if owner.as_deref() != Some(user_id.as_str()) {
+    let meta = read_meta(&runtime.config, &run_id);
+    let owner = meta.as_ref().and_then(|meta| meta["owner_id"].as_str());
+    if owner != Some(user_id.as_str()) {
         return failure(stream, 404, "invalid_request");
+    }
+    if runtime.config.sovereignty_enabled && !meta.is_some_and(|row|
+        row["kind"] == "approval" || row["scope"].as_str().and_then(crate::domain::Scope::parse).is_some()
+    ) {
+        return failure(stream, 409, "incomplete_output");
     }
     let after = request
         .query
@@ -425,6 +438,10 @@ fn handle_ready(runtime: &Arc<Runtime>, stream: &mut TcpStream) -> io::Result<()
 
 fn handle(runtime: &Arc<Runtime>, mut stream: TcpStream) -> io::Result<()> {
     let Some(request) = read_request(&stream)? else { return Ok(()) };
+    if request.method != "OPTIONS" && (request.method != "GET" || request.path != "/health")
+        && runtime.config.ingress_key.as_deref().is_some_and(|key| !request.permits_gateway(key)) {
+        return failure(&mut stream, 403, "invalid_request");
+    }
     if request.oversized {
         return failure(&mut stream, 413, "invalid_request");
     }
@@ -433,9 +450,10 @@ fn handle(runtime: &Arc<Runtime>, mut stream: TcpStream) -> io::Result<()> {
         ("GET", "/health") => respond_json(&mut stream, 200, &json!({"status": "ok"}), ""),
         ("GET", "/ready") => handle_ready(runtime, &mut stream),
         ("POST", "/v1/media") => handle_media(runtime, &mut stream, &request),
-        ("POST", "/v1/turn") => handle_turn(runtime, &mut stream, &request),
+        ("POST", "/v1/sovereign-turn") if !runtime.config.sovereignty_enabled => failure(&mut stream, 503, "provider_unavailable"),
+        ("POST", "/v1/turn" | "/v1/sovereign-turn") => handle_turn(runtime, &mut stream, &request),
         ("GET", path) if path.starts_with("/v1/runs/") && path.ends_with("/events") => handle_events(runtime, &mut stream, &request),
-        (_, "/v1/media" | "/v1/turn" | "/ready" | "/health") => failure(&mut stream, 405, "invalid_request"),
+        (_, "/v1/media" | "/v1/turn" | "/v1/sovereign-turn" | "/ready" | "/health") => failure(&mut stream, 405, "invalid_request"),
         _ => failure(&mut stream, 404, "invalid_request"),
     }
 }

@@ -1,4 +1,4 @@
-import { hasVerifiedProductionPricing, isFixtureBasis } from '../fixture-basis';
+import { hasCommercialQuoteTerms, isFixtureBasis } from '../fixture-basis';
 
 import { BodyText } from './text';
 
@@ -7,9 +7,11 @@ export function BasisNotice({ basis, noun, productionPriceVerified = false }: { 
     <BodyText muted>
       {isFixtureBasis(basis)
         ? `Test ${noun} — not a real price or commitment.`
-        : hasVerifiedProductionPricing(basis, productionPriceVerified)
-          ? `This ${noun} uses a verified official price.`
-          : `This ${noun} has no verified official price and cannot be accepted here.`}
+        : basis === 'kael_evidence' && productionPriceVerified
+          ? 'Kael prepared these terms from market evidence. The Worker agreed to this exact scope and price.'
+          : hasCommercialQuoteTerms(basis, productionPriceVerified)
+            ? `This ${noun} uses a verified official price.`
+            : `This ${noun} has no verified official price and cannot be accepted here.`}
     </BodyText>
   );
 }
