@@ -33,6 +33,7 @@ use crate::policy::{Actor, Class, Decision, Tool, evaluate_call, harness_schema,
 use crate::request::{Action, TurnRequest, user_text_for};
 use crate::runctx::{Execution, RunContext, lock};
 use crate::store::{Outcome, Store, UserSession};
+use crate::suggestion::split_suggestion;
 use crate::tools::execute_tool;
 use crate::util::{fingerprint, now_ms, valid_uuid, vietnam_date};
 use crate::web_sources::web_source_block;
@@ -215,24 +216,36 @@ fn log_lease(live: &LiveRun, reason: &str, since_ok: Duration) {
     );
 }
 
-pub fn assistant_summary(entries: &Value) -> (String, Option<String>, Option<String>) {
-    let messages: Vec<&Value> = entries
+fn assistant_messages(entries: &Value) -> Vec<&Value> {
+    entries
         .as_array()
         .into_iter()
         .flatten()
         .flat_map(|entry| entry["model"].as_array().into_iter().flatten())
         .filter(|message| message["role"] == "assistant")
-        .collect();
+        .collect()
+}
+
+fn message_text(message: &Value) -> String {
+    message["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|block| block["type"] == "text")
+        .filter_map(|block| block["text"].as_str())
+        .collect()
+}
+
+pub fn final_suggestion(entries: &Value) -> Option<String> {
+    split_suggestion(&message_text(assistant_messages(entries).last()?)).1
+}
+
+pub fn assistant_summary(entries: &Value) -> (String, Option<String>, Option<String>) {
+    let messages = assistant_messages(entries);
     let mut texts: Vec<String> = Vec::new();
     for (index, message) in messages.iter().enumerate() {
         let superseded = index + 1 < messages.len() && matches!(message["stopReason"].as_str(), Some("aborted" | "error"));
-        let text: String = message["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|block| block["type"] == "text")
-            .filter_map(|block| block["text"].as_str())
-            .collect();
+        let text = split_suggestion(&message_text(message)).0;
         if !superseded && !text.trim().is_empty() {
             texts.push(text);
         }
@@ -240,6 +253,14 @@ pub fn assistant_summary(entries: &Value) -> (String, Option<String>, Option<Str
     let last_stop = messages.last().and_then(|message| message["stopReason"].as_str()).map(str::to_owned);
     let last_error = messages.last().and_then(|message| message["errorMessage"].as_str()).map(str::to_owned);
     (texts.join("\n\n"), last_stop, last_error)
+}
+
+fn completed_event(outcome: &Outcome) -> Value {
+    let mut event = json!({"type": "run_completed", "text": outcome.text});
+    if let Some(suggestion) = &outcome.suggestion {
+        event["suggestion"] = json!(suggestion);
+    }
+    event
 }
 
 fn classify_provider_error(message: &str, emitted: bool) -> &'static str {
@@ -663,6 +684,7 @@ impl Runtime {
             output_tokens: ctx.output_tokens.load(Ordering::SeqCst) as u64,
             steps: ctx.model_calls.load(Ordering::SeqCst).min(self.config.limits.max_model_calls),
             error: None,
+            suggestion: None,
         };
         let emitted = ctx.text_chars.load(Ordering::SeqCst) > 0;
         let code = if ctx.budget_hit.load(Ordering::SeqCst) || deadline_hit.load(Ordering::SeqCst) {
@@ -683,6 +705,7 @@ impl Runtime {
                 append_web_sources(ctx, &mut outcome.text);
                 outcome.status = "completed".into();
                 outcome.complete = true;
+                outcome.suggestion = final_suggestion(&entries);
             }
             Some(code) => outcome.error = Some(code.to_owned()),
         }
@@ -792,7 +815,7 @@ impl Runtime {
             })
         );
         if outcome.status == "completed" {
-            ctx.emit(json!({"type": "run_completed", "text": outcome.text}));
+            ctx.emit(completed_event(&outcome));
         } else {
             let code = outcome.error.clone().unwrap_or_else(|| "internal".into());
             ctx.emit(json!({"type": "run_failed", "code": code, "message": failure_message(&code), "retryable": is_retryable(&code)}));

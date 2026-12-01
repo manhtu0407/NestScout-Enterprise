@@ -2,6 +2,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::policy::{Actor, Tool};
+use crate::suggestion;
 use crate::web_sources::strip_web_source_markers;
 
 const CORE_PROMPT: &str = r#"You are Kael, the single AI assistant inside the NestScout app. You help with anything a capable general assistant helps with (explanations, advice, writing, translation, summaries, planning, reasoning) and you also operate NestScout home-service capabilities through the tools you are given.
@@ -171,6 +172,7 @@ pub fn build_system_prompt(
         } else {
             String::new()
         },
+        suggestion::INSTRUCTION.to_owned(),
         reply,
     ]
     .into_iter()

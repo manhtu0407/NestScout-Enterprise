@@ -642,6 +642,7 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
         output_tokens: 0,
         steps: 0,
         error: None,
+        suggestion: None,
     };
     let say = |outcome: &mut Outcome, text: &str| {
         outcome.text.push_str(text);

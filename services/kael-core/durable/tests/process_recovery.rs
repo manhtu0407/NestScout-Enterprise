@@ -264,6 +264,32 @@ fn another_account_can_neither_observe_nor_attach_to_a_run() {
 
 #[test]
 #[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
+fn a_next_message_hint_travels_beside_the_reply_and_is_never_stored() {
+    let stack = Stack::from_env();
+    let model = MockModel::start(vec![Step::Text("Bạn nên khoá van nước trước.
+<kael-next>Tìm thợ sửa giúp tôi</kael-next>")]);
+    let data = scratch("hint");
+    let service = Service::spawn(&stack, &data, "holder-hint", model.port, 120);
+    let user = stack.signup();
+
+    let mut reply = service.turn(&user, &turn_body(&kael_durable::util::random_uuid(), "Vòi nước bị rỉ"));
+    assert_eq!(reply.status, 200);
+    let events = reply.drain(Duration::from_secs(60));
+    assert_contiguous(&events);
+    let terminal = events.last().expect("terminal");
+    assert_eq!(terminal["type"], json!("run_completed"), "events: {events:?}");
+    assert_eq!(terminal["text"], json!("Bạn nên khoá van nước trước."));
+    assert_eq!(terminal["suggestion"], json!("Tìm thợ sửa giúp tôi"));
+    let streamed: String = events.iter().filter(|event| event["type"] == "message_delta").filter_map(|event| event["text"].as_str()).collect();
+    assert_eq!(streamed.trim_end(), "Bạn nên khoá van nước trước.");
+
+    let conversation_id = events[0]["conversation_id"].as_str().expect("conversation id").to_owned();
+    let messages = stack.rows(&user, &format!("kael_messages?select=role,content&conversation_id=eq.{conversation_id}&order=created_at.asc"));
+    assert_eq!(messages.last().expect("reply")["content"], json!("Bạn nên khoá van nước trước."));
+}
+
+#[test]
+#[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
 fn a_provider_failure_ends_the_run_with_a_typed_error() {
     let stack = Stack::from_env();
     let model = MockModel::start(vec![Step::Fail(400)]);

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::config::Config;
 use crate::runctx::{RunContext, lock};
+use crate::suggestion::HintFilter;
 
 pub(crate) const TEXT_CAP: usize = 32_000;
 
@@ -184,6 +185,12 @@ fn publish_text(ctx: &RunContext, delta: &str, separated: &mut bool) {
     }
 }
 
+fn publish_visible(ctx: &RunContext, visible: &str, separated: &mut bool) {
+    if !visible.is_empty() {
+        publish_text(ctx, visible, separated);
+    }
+}
+
 fn account_usage(ctx: &RunContext, message: &AssistantMessage) {
     let value = serde_json::to_value(message).unwrap_or(Value::Null);
     ctx.input_tokens.fetch_add(value["usage"]["input"].as_u64().unwrap_or(0) as usize, Ordering::SeqCst);
@@ -233,12 +240,13 @@ impl Models for RunModels {
             let mut stream = inner.stream_simple(&model, context.clone(), options.clone());
             let mut started = false;
             let mut separated = false;
+            let mut hint = HintFilter::default();
             let mut switched = has_image && fallback.as_ref().is_some_and(|(provider, id)| *provider == model.provider && *id == model.id);
             while let Some(mut event) = stream.next_event() {
                 match &event {
                     AssistantMessageEvent::TextDelta { delta, .. } => {
                         started = true;
-                        publish_text(&ctx, delta, &mut separated);
+                        publish_visible(&ctx, &hint.push(delta), &mut separated);
                     }
                     AssistantMessageEvent::ToolcallStart { .. } => started = true,
                     AssistantMessageEvent::Done { message, .. } => account_usage(&ctx, message),
@@ -265,11 +273,15 @@ impl Models for RunModels {
                     error.diagnostics = None;
                 }
                 let terminal = matches!(event, AssistantMessageEvent::Done { .. } | AssistantMessageEvent::Error { .. });
+                if terminal {
+                    publish_visible(&ctx, &hint.finish(), &mut separated);
+                }
                 sink.push(event);
                 if terminal {
                     break;
                 }
             }
+            publish_visible(&ctx, &hint.finish(), &mut separated);
             sink.end(None);
         });
         out
