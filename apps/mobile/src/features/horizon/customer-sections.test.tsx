@@ -405,7 +405,7 @@ test('a quote without a decision handler stays pending and explains why the cont
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
   expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
   expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
-  expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
+  expect(screen.getByText(/Đây là báo giá thử nên chưa thể chấp nhận/)).toBeTruthy();
   expect(screen.queryByText('Đã chấp nhận')).toBeNull();
 });
 
@@ -416,7 +416,7 @@ test('a fixture quote remains reviewable but cannot call the acceptance RPC', as
   await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
   expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
-  expect(screen.getByText(/Chưa thể chấp nhận báo giá thử nghiệm/)).toBeTruthy();
+  expect(screen.getByText(/Đây là báo giá thử nên chưa thể chấp nhận/)).toBeTruthy();
   expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
   expect(screen.queryByText('Trượt để chấp nhận')).toBeNull();
   await fireEvent.press(screen.getByLabelText('Quay lại, chưa chấp nhận'));
@@ -542,7 +542,7 @@ test('a catalog price the backend has not verified stays locked and says why', a
   await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={onDecide} />);
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
   expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
-  expect(screen.getByText('Chưa thể chấp nhận báo giá vì backend chưa xác minh nguồn giá production.')).toBeTruthy();
+  expect(screen.getByText('Chưa thể chấp nhận vì giá này chưa được xác minh là giá chính thức.')).toBeTruthy();
   expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
   expect(onDecide).not.toHaveBeenCalled();
 });

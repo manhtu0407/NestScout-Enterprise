@@ -60,7 +60,7 @@ test('Customer can review and reject a fixture scope, but cannot approve unverif
   const onRefresh = jest.fn();
   await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'working', version: 7 }} submissions={[]} cases={[]} changes={[change]} onRefresh={onRefresh} />);
   expect(screen.getByText(/difference 50 VND/)).toBeTruthy();
-  expect(screen.getByText(/No verified production pricing source is connected/)).toBeTruthy();
+  expect(screen.getByText(/The official price has not been verified yet/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Approve scope' })).toBeDisabled();
   await fireEvent.press(screen.getByRole('button', { name: 'Approve scope' }));
   expect(decideScope).not.toHaveBeenCalled();

@@ -164,7 +164,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
 
   const decideChange = (change: ScopeChange, decision: 'approved' | 'rejected') => {
     if (decision === 'approved' && !hasVerifiedProductionPricing(change.basis, change.productionPriceVerified)) {
-      setMessage(vi ? 'Chưa thể đồng ý với phạm vi này. Cần có nguồn giá production đã xác minh.' : 'This scope cannot be approved until its production pricing source is verified.');
+      setMessage(vi ? 'Chưa thể đồng ý với phạm vi này. Cần có giá chính thức đã xác minh.' : 'This scope cannot be approved until its official price is verified.');
       return;
     }
     void run((signal) => decideScope(userId, change.id, job.version, change.sequence, decision, signal),
@@ -212,7 +212,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
           <BodyText>{vi ? `${isFixtureBasis(change.basis) ? 'Thay đổi phạm vi thử nghiệm' : 'Thay đổi phạm vi'} ${change.sequence}: ${change.old_scope} (${change.old_amount_minor.toLocaleString('vi-VN')} ₫) → ${change.new_scope} (${change.new_amount_minor.toLocaleString('vi-VN')} ₫); chênh lệch ${(change.new_amount_minor - change.old_amount_minor).toLocaleString('vi-VN')} ₫. ${change.rationale}. ${decisionVi[change.decision]}.` : `${isFixtureBasis(change.basis) ? 'Fixture scope change' : 'Scope change'} ${change.sequence}: ${change.old_scope} (${change.old_amount_minor} VND) → ${change.new_scope} (${change.new_amount_minor} VND); difference ${change.new_amount_minor - change.old_amount_minor} VND. ${change.rationale}. Status: ${decisionVi[change.decision]}`}</BodyText>
           {change.decision === 'pending' && (job.stage === 'working' || job.stage === 'paused') ? (
             <>
-              <BodyText>{vi ? 'Chưa có nguồn giá production đã xác minh. Bạn vẫn có thể xem hoặc từ chối thay đổi phạm vi; chưa thể đồng ý.' : 'No verified production pricing source is connected. You can review or reject this scope change, but approval is unavailable.'}</BodyText>
+              <BodyText>{vi ? 'Chưa có giá chính thức đã xác minh. Bạn vẫn có thể xem hoặc từ chối thay đổi phạm vi; chưa thể đồng ý.' : 'The official price has not been verified yet. You can review or reject this scope change, but approval is unavailable.'}</BodyText>
               <ActionButton label={vi ? 'Đồng ý phạm vi' : 'Approve scope'} disabled={busy || !hasVerifiedProductionPricing(change.basis, change.productionPriceVerified)} onPress={() => decideChange(change, 'approved')} />
               <ActionButton secondary label={vi ? 'Từ chối phạm vi' : 'Reject scope'} disabled={busy} onPress={() => decideChange(change, 'rejected')} />
             </>

@@ -274,7 +274,7 @@ type EffectCopy = { label: string; kind: string; done: (resourceId: string) => s
 
 const workflowRefused = 'Hệ thống chưa thực hiện thao tác này vì dữ liệu đã thay đổi hoặc không còn hợp lệ. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.';
 const workflowUncertain = 'Chưa xác định được thao tác đã được ghi nhận hay chưa, nên Kael chưa báo là đã xong. Bạn có thể bấm "Kiểm tra lại": Kael dùng lại đúng thao tác bạn đã xác nhận. Nếu hệ thống đã ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, chính thao tác đó được hoàn tất. Không có thao tác thứ hai và không cần xác nhận lại.';
-const pricingUnavailableCopy = 'Chưa có cơ sở giá production được xác minh. Không có việc chấp nhận báo giá, nhận việc hay phê duyệt thay đổi giá nào được ghi nhận; bạn vẫn có thể xem hoặc từ chối.';
+const pricingUnavailableCopy = 'Chưa có giá chính thức được xác minh. Không có việc chấp nhận báo giá, nhận việc hay phê duyệt thay đổi giá nào được ghi nhận; bạn vẫn có thể xem hoặc từ chối.';
 
 function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
   const pricingUnavailable = !hasVerifiedProductionPricing(args.pricing_basis, args.production_price_verified);

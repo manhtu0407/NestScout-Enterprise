@@ -8,8 +8,8 @@ export function BasisNotice({ basis, noun, productionPriceVerified = false }: { 
       {isFixtureBasis(basis)
         ? `Test ${noun} — not a real price or commitment.`
         : hasVerifiedProductionPricing(basis, productionPriceVerified)
-          ? `This ${noun} uses a verified production price source.`
-          : `This ${noun} has no verified production price source and cannot be accepted here.`}
+          ? `This ${noun} uses a verified official price.`
+          : `This ${noun} has no verified official price and cannot be accepted here.`}
     </BodyText>
   );
 }

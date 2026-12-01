@@ -120,7 +120,7 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
           <Text style={styles.versionText}>Phiên bản {quote.version}</Text>
         </View>
       </View>
-      <Text style={styles.notice}>{recognised ? 'Báo giá thử nghiệm — không phải giá hay cam kết thật.' : 'Báo giá chưa có xác minh nguồn giá production.'}</Text>
+      <Text style={styles.notice}>{recognised ? 'Báo giá thử nghiệm — không phải giá hay cam kết thật.' : 'Giá này chưa được xác minh là giá chính thức.'}</Text>
       <View>
         <Text style={styles.label}>Giá báo</Text>
         <Text accessibilityLabel={`Giá báo ${amount}`} style={styles.amount}>{amount}</Text>
@@ -192,8 +192,8 @@ function AcceptanceLock({ reason }: { reason: string }) {
 
 function acceptanceUnavailableMessage(basis: string): string {
   return isFixtureBasis(basis)
-    ? 'Chưa thể chấp nhận báo giá thử nghiệm. Cần nguồn giá production đã xác minh.'
-    : 'Chưa thể chấp nhận báo giá vì backend chưa xác minh nguồn giá production.';
+    ? 'Đây là báo giá thử nên chưa thể chấp nhận. Bạn chỉ chấp nhận được khi có giá chính thức đã xác minh.'
+    : 'Chưa thể chấp nhận vì giá này chưa được xác minh là giá chính thức.';
 }
 
 const styles = StyleSheet.create({
