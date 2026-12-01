@@ -15,7 +15,6 @@ jest.mock('./use-worker-data', () => ({ useWorkerData: jest.fn() }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), readWorkerSettlements: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
 
-const area = { width: 400, height: 800 };
 const hidden = { includeHiddenElements: true };
 const empty: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
 
