@@ -35,6 +35,7 @@ index and working snapshots, docs paths, script references and schema. Unknown f
 | Local database, history, drift, pgTAP, generated types | [Supabase](supabase.md) | PostgreSQL clients only for explicit local diagnostics |
 | Secrets, workflows, Markdown, YAML, regression, evaluation | [Existing checks](checks.md) | OSV handles known dependency vulnerabilities, not secret discovery |
 | JSON, vulnerability, shell or Dockerfile analysis | [Optional tools](optional.md) | Compare overlap before downloading another scanner |
+| Web Preview interaction, browser reproduction, browser E2E | [Playwright](playwright.md) | Native device behavior needs a device harness; component behavior stays in Jest/RNTL |
 | App tests, devices, profiling, load, large build systems | [Activation / references](activation.md) | Use the mobile guide for existing unit/integration checks; native device and store-build verification remain separate |
 
 ## Readiness and evidence

@@ -85,7 +85,7 @@ export const horizonLayout = {
       height: 56, radius: 28, inset: 4, thumb: 48, thumbRadius: 24, iconSize: 22, iconStroke: 2,
       labelSize: 15, labelWeight: '600', labelGap: 12, threshold: 0.82, travelMinimum: 1,
       settleSpring: { damping: 26, stiffness: 320, mass: 1 }, confirmDuration: 160, reducedDuration: 120,
-      fadeDistance: 0.6, pressScale: 1.04,
+      fadeDistance: 0.6, pressScale: 1.04, thumbHitSlop: 8,
     },
     notificationBanner: {
       inset: 8, minTop: 12, topGap: 6, radius: 24, paddingHorizontal: 12, paddingVertical: 10, gap: 10, fallbackHeight: 62, hiddenPadding: 24,
@@ -323,7 +323,7 @@ export const horizonLayout = {
     },
     workerJobs: {
       chipsGap: 8, chipHeight: 38, chipPaddingHorizontal: 14, chipRadius: 19, chipFontSize: 14, chipFontWeight: '600', chipInnerGap: 6, chipsMarginTop: 16,
-      chipSlideDuration: 300, chipFadeDuration: 200, chipReducedDuration: 120, chipCountMinWidth: 20, chipCountHeight: 20, chipCountPadding: 6, chipCountRadius: 10, chipCountSize: 12,
+      chipSlideDuration: 300, chipFadeDuration: 200, chipReducedDuration: 120, chipCountMinWidth: 20, chipCountHeight: 20, chipCountPadding: 6, chipCountRadius: 10, chipCountSize: 12, chipNotePadding: 8, chipNoteSize: 11,
       noticeMarginTop: 14, noticePadding: 12, noticeRadius: 14, noticeSize: 13, noticeLineHeight: 18, noticeGap: 8, noticeIconSize: 16,
       descriptionSize: 14, descriptionLineHeight: 20, factsGap: 6, factGap: 8, factIconSize: 16, factSize: 13, factLineHeight: 18,
       amountLabelSize: 12, amountSize: 22, amountWeight: '700', amountTracking: -0.4, amountGap: 2,
@@ -537,6 +537,14 @@ export const horizonLayout = {
       rowHeight: 50, rowRadius: 16, rowGap: 14, rowPaddingHorizontal: 14, iconSize: 22,
       labelFontSize: 17, labelFontWeight: '400',
       contentFadeInput: [0, 0.35, 0.9, 2], contentFadeOutput: [0, 0, 1, 1],
+    },
+    whatsNew: {
+      inset: 20, maxWidth: 420, fullWidth: '100%', padding: 20, gap: 16, titleSize: 20, titleWeight: '700', listMaxHeight: 360,
+      rowGap: 12, rowInnerGap: 12, iconSize: 18, iconOffset: 2, textSize: 15, textLineHeight: 21,
+    },
+    sessionMenu: {
+      edgeGap: 12, anchorGap: 6, fallbackTop: 120, measureTimeout: 150,
+      bodyGap: 10, copySize: 15, copyLineHeight: 21,
     },
     signIn: {
       gutter: 20, sheetRadius: 36, sheetPadding: 22, sheetGap: 18, sheetBottomGap: 12,

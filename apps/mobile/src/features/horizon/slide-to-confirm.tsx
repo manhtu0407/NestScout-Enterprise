@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import type { LayoutChangeEvent, ViewProps } from 'react-native';
 
@@ -11,6 +11,8 @@ import { useConfirmationGesture } from './confirmation-gesture-scope';
 const metrics = horizonLayout.slideConfirm;
 const colors = horizonColors.slideConfirm;
 const activate = 'activate';
+const webTrack = Platform.select({ web: { userSelect: 'none', touchAction: 'pan-y' } as const, default: undefined });
+const webThumb = Platform.select({ web: { touchAction: 'none', cursor: 'grab' } as const, default: undefined });
 
 type Props = {
   label: string;
@@ -41,24 +43,27 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
 
   useEffect(() => () => { base.stopAnimation(); drag.stopAnimation(); grab.stopAnimation(); }, [base, drag, grab]);
 
-  const glide = (value: Animated.Value, toValue: number, finished?: () => void) => {
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => {
+    if (confirmed && claimConfirmation()) onConfirm();
+  }, [claimConfirmation, confirmed, onConfirm]);
+
+  const glide = useCallback((value: Animated.Value, toValue: number) => {
     const animation = reduceMotion
       ? Animated.timing(value, { toValue, duration: metrics.reducedDuration, useNativeDriver: false })
       : Animated.spring(value, { toValue, ...metrics.settleSpring, useNativeDriver: false });
-    animation.start(() => finished?.());
-  };
+    animation.start();
+  }, [reduceMotion]);
 
-  const release = () => glide(grab, 0);
-
-  const complete = (from: number) => {
-    if (locked || !claimConfirmation()) return;
+  const complete = useCallback((from: number) => {
+    if (locked) return;
     setDone(true);
+    setConfirmed(true);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     base.setValue(from);
     drag.setValue(0);
     glide(base, travel);
-    onConfirm();
-  };
+  }, [base, drag, glide, locked, travel]);
 
   const onKeyDown: ViewProps['onKeyDown'] = Platform.OS === 'web' ? event => {
     const key = event.nativeEvent;
@@ -68,32 +73,36 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
     complete(0);
   } : undefined;
 
-  const responder = PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (_event, gesture) => !locked && dragReady && gesture.dx > 8 && gesture.dx > Math.abs(gesture.dy) * 1.5,
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: () => {
-      base.stopAnimation();
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      glide(grab, 1);
-    },
-    onPanResponderMove: (_event, gesture) => drag.setValue(gesture.dx),
-    onPanResponderRelease: (_event, gesture) => {
-      release();
+  const responder = useMemo(() => {
+    const ready = () => !locked && dragReady;
+    const settle = (dx: number) => {
+      glide(grab, 0);
       base.stopAnimation(start => {
-        const reached = Math.min(travel, Math.max(0, start + gesture.dx));
+        const reached = Math.min(travel, Math.max(0, start + dx));
         drag.setValue(0);
         base.setValue(reached);
-        if (dragReady && reached / travel >= metrics.threshold) complete(reached);
+        if (ready() && reached / travel >= metrics.threshold) complete(reached);
         else glide(base, 0);
       });
-    },
-    onPanResponderTerminate: () => {
-      release();
-      drag.setValue(0);
-      glide(base, 0);
-    },
-  });
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: ready,
+      onStartShouldSetPanResponderCapture: ready,
+      onMoveShouldSetPanResponder: ready,
+      onMoveShouldSetPanResponderCapture: ready,
+      onPanResponderTerminationRequest: () => false,
+      onShouldBlockNativeResponder: () => true,
+      onPanResponderGrant: () => {
+        base.stopAnimation();
+        drag.setValue(0);
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        glide(grab, 1);
+      },
+      onPanResponderMove: (_event, gesture) => drag.setValue(Math.max(0, gesture.dx)),
+      onPanResponderRelease: (_event, gesture) => settle(gesture.dx),
+      onPanResponderTerminate: () => settle(0),
+    });
+  }, [base, complete, drag, dragReady, glide, grab, locked, travel]);
 
   const { offset, fillWidth, labelOpacity } = useMemo(() => {
     const position = Animated.add(base, drag).interpolate({ inputRange: [0, travel], outputRange: [0, travel], extrapolate: 'clamp' });
@@ -116,14 +125,15 @@ export function SlideToConfirm({ label, accessibilityLabel, onConfirm, disabled 
       accessibilityActions={[{ name: activate, label }]}
       onAccessibilityAction={event => { if (event.nativeEvent.actionName === activate) complete(0); }}
       onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
-      style={[styles.track, disabled && styles.disabled]}
+      style={[styles.track, webTrack, disabled && styles.disabled]}
     >
       <Animated.View pointerEvents="none" style={[styles.fill, { width: fillWidth }]} />
-      <Animated.Text pointerEvents="none" style={[styles.label, { opacity: labelOpacity }]}>{label}</Animated.Text>
+      <Animated.Text pointerEvents="none" selectable={false} style={[styles.label, { opacity: labelOpacity }]}>{label}</Animated.Text>
       <Animated.View
         {...(locked ? {} : responder.panHandlers)}
         testID="confirmation-thumb"
-        style={[styles.thumb, { transform: [{ translateX: offset }, { scale: thumbScale }] }]}
+        hitSlop={metrics.thumbHitSlop}
+        style={[styles.thumb, !locked && webThumb, { transform: [{ translateX: offset }, { scale: thumbScale }] }]}
       >
         <Icon name={done ? 'check' : 'arrowRight'} size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.thumbIcon} />
       </Animated.View>

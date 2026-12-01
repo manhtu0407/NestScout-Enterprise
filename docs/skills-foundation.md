@@ -14,7 +14,7 @@ The [Batch A record](skill-research-batch-a.md) is dated research, not adoption.
 The **NestScout Engineering Skills Library** (NESL) has machine ID
 `nestscout-engineering-skills` and semantic namespace `nestscout`.
 Its single canonical source is `.agents/skills/`: the existing lifecycle package
-plus the 24 specialist packages listed below. The namespace is library identity,
+plus the 26 specialist packages listed below. The namespace is library identity,
 not a name prefix, native routing field or replacement for the plugin namespace.
 
 | Consumer | Native project package | V1 inventory |
@@ -36,9 +36,10 @@ installation below; cloning alone installs nothing.
 Each package links its own source evidence, immutable upstream paths when
 applicable, legal notices, adaptation decision and individual quality assessment.
 Packages use string metadata identifying this library, domain, specialty,
-consumers and version. Twenty-one specialists are `1.0.0`; `be-auth-rls` and
-`be-transaction-integrity` are `1.0.1`, and `be-edge-api` is `1.0.2`.
-There are 25 total packages including
+consumers and version. Twenty-two specialists are `1.0.0`; `be-auth-rls` and
+`be-transaction-integrity` are `1.0.1`, `be-edge-api` is `1.0.2`, and
+`thermo-nuclear-code-quality-review` is `1.1.0`.
+There are 27 total packages including
 `skill-lifecycle`, whose files are unchanged.
 
 | Package | Responsibility | Source mode |
@@ -58,7 +59,9 @@ There are 25 total packages including
 | [kael-agent-evaluation](../.agents/skills/kael-agent-evaluation/SKILL.md) | Task/trace/end-state evaluation | PROJECT_NATIVE |
 | [qa-error-prevention](../.agents/skills/qa-error-prevention/SKILL.md) | Causal diagnosis and evidence-based prevention | ADAPTED, Matt Pocock/Lauren Tan MIT |
 | [qa-impact-review](../.agents/skills/qa-impact-review/SKILL.md) | Spec/contracts and downstream change impact | ADAPTED, Matt Pocock/Lauren Tan MIT |
-| [thermo-nuclear-code-quality-review](../.agents/skills/thermo-nuclear-code-quality-review/SKILL.md) | Explicit diff-scoped structural maintainability review | ADAPTED, Cursor MIT |
+| [thermo-nuclear-code-quality-review](../.agents/skills/thermo-nuclear-code-quality-review/SKILL.md) | Explicit diff-scoped structural maintainability review | ADAPTED, Cursor MIT; Ponytail MIT principles |
+| [qa-playwright](../.agents/skills/qa-playwright/SKILL.md) | Browser checks with the repository Playwright commands against the Canary Preview | PROJECT_NATIVE, Playwright Apache-2.0 tool |
+| [engineering-memory](../.agents/skills/engineering-memory/SKILL.md) | Retrieval and curation of [verified engineering lessons](engineering-lessons.md) | ADAPTED, Napkin MIT principles |
 | [codebase-graph](../.agents/skills/codebase-graph/SKILL.md) | Graph-based cross-file navigation with an owner-installed graphify CLI; no install, hooks or provider calls | ADAPTED, graphify Apache-2.0/MIT |
 | [emil-design-eng](../.agents/skills/emil-design-eng/SKILL.md) | Interface polish, motion decisions and review format | ADAPTED, Emil Kowalski MIT |
 | [apple-design](../.agents/skills/apple-design/SKILL.md) | Apple interface principles: feedback, fluid motion, restraint | ADAPTED, Emil Kowalski MIT |
@@ -136,6 +139,15 @@ installation or the flag, none of the project skills; after the installation bel
 normal session lists the 17 then-installed packages as `nestscout-skills:<name>`, invokes them and reads their
 `references/` files from `.agents/skills`; it loads the root `AGENTS.md` without any
 `CLAUDE.md`. Re-observe after upgrading either runtime.
+
+On 2026-11-30, Claude Code 2.1.323 on Windows was observed in noninteractive
+sessions with no tools, project and local settings only, in a clone whose parent
+directories held no instruction file. Without `--append-system-prompt-file`, it
+reported repository identity, Preview ports and language order from the root
+`AGENTS.md`; its session metadata listed a built-in `agents-md` plugin. The same
+session in a copy without that file answered unknown to each, and passing the file
+through the flag supplied them again. This observation does not cover interactive,
+user-settings or managed configurations.
 
 One-time Claude Code installation per clone, run from the repository root. The local scope
 records the machine-specific path in the ignored `.claude/settings.local.json`, and the
@@ -259,6 +271,20 @@ Keep permanent resource-validation tests in the existing `scripts/` runner. Do n
 put unregistered `.test.mjs` or `.spec.mjs` files inside a skill package. When
 combining changes to runner manifests and exact runner assertions, preserve every
 registered suite and the skill check rather than choosing one branch's full line.
+
+## Codex fresh-session sandbox on Windows
+
+On 2026-11-30 with Codex CLI 0.171.0-alpha.13.2, `codex exec --sandbox read-only`
+combined with `--ignore-user-config` rejected every shell command as blocked by
+policy, so the session could not read a skill. Adding only
+`-c windows.sandbox="elevated"` let it run commands under the same read-only
+sandbox. That option normally comes from the user configuration being ignored. Do
+not widen the sandbox to full access for this.
+
+Inside that sandbox, commands run as a separate account. Repository validators that
+call Git then stop on Git's ownership check, and with the `unelevated` backend
+Node could not start Git. Run those validators outside the agent sandbox, or report
+them BLOCKED. Changing Git trust or user configuration needs the owner's decision.
 
 ## Claude authentication and discovery gates
 

@@ -245,6 +245,20 @@ its job rows to `service_job_releases`, which a code rollback does not undo, so 
 handovers stay archived and the customer's request keeps its new search. Revert the
 client by shipping the previous build.
 
+## Account deletion sweep
+
+Migrations `20261209090000_schedule_account_deletion_sweeper.sql` and
+`20261209090100_shorten_account_deletion_grace.sql` register the pg_cron job
+`nestscout-account-deletion-sweeper`, which runs at minute 23 of every hour and calls
+`nestscout_private.sweep_account_deletions()`. It erases each account whose deletion request is
+older than 15 days through `erase_account_data`: personal data is deleted and the account is
+banned from signing in. Kael media is removed by the media cleanup job before the request is
+marked processed. A request can be cancelled in the app until erasure starts. The manual
+`process_account_deletions(interval)` path still requires the service role. Check the job with
+`select jobname, schedule, active from cron.job`. To stop new erasures, run
+`select cron.unschedule('nestscout-account-deletion-sweeper');` as the database owner. Erased
+data cannot be restored, so stopping the job only protects requests that have not started.
+
 ## Git and metadata backup
 
 Run from a clean checkout after `git fetch origin --prune`. Use an absolute, new

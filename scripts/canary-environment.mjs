@@ -117,10 +117,14 @@ export function parseCanaryQueryOutput(output) {
   return rows;
 }
 
+export function canaryAccountIdentity() {
+  const branch = execFileSync('git', ['symbolic-ref', 'HEAD'], { cwd: root, env: previewProcessEnvironment(process.env), encoding: 'utf8' }).trim();
+  return { id: canary.ref, environment: 'hosted-canary', branch, endpoints: { 'rest.http': { url: canary.origin } } };
+}
+
 export function canaryAccountRuntime() {
   const keys = canaryKeys(true);
-  const branch = execFileSync('git', ['symbolic-ref', 'HEAD'], { cwd: root, env: previewProcessEnvironment(process.env), encoding: 'utf8' }).trim();
-  const identity = { id: canary.ref, environment: 'hosted-canary', branch, endpoints: { 'rest.http': { url: canary.origin } } };
+  const identity = canaryAccountIdentity();
   return {
     runtime: { verify: () => identity, status: () => ({ identity, endpoints: identity.endpoints, env: { SERVICE_ROLE_KEY: keys.admin, PUBLISHABLE_KEY: keys.publishable } }) },
     database: { identity: canary.ref, query: sql => {

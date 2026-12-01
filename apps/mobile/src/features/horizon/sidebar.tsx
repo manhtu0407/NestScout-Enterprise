@@ -16,7 +16,7 @@ import { PopBadge } from './motion-count';
 import { SkeletonReveal } from './skeleton';
 import { RecentSkeleton } from './skeleton-layouts';
 import { RecentSessionRow } from './recent-session';
-import type { RecentSession } from './recent-session';
+import type { RecentSession, SessionMenuTrigger } from './recent-session';
 import { SessionActions, type SessionActionResult } from './session-actions';
 import { matchingItems } from './sidebar-search';
 import { NestScoutLockup } from './nestscout-lockup';
@@ -95,7 +95,8 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const [modeOpen, setModeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountCloseRequest, setAccountCloseRequest] = useState(0);
-  const [menuSessionId, setMenuSessionId] = useState<string | null>(null);
+  const [sessionMenu, setSessionMenu] = useState<{ id: string; trigger: SessionMenuTrigger } | null>(null);
+  const menuSessionId = sessionMenu?.id ?? null;
   const [searchOpen, setSearchOpen] = useState(false);
   const [lockupReplay, setLockupReplay] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -130,7 +131,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const avatarPlaceholder = initial ? <Text style={styles.avatarInitial}>{initial}</Text> : <Icon name="user" size={horizonLayout.sidebarList.accountAvatarIconSize} color={horizonColors.sidebarComponent.avatarForeground}/>;
   const pinnedSessions = recentSessions.filter(session => session.pinned);
   const unpinnedSessions = recentSessions.filter(session => !session.pinned);
-  const renderSession = (session: RecentSession) => <RecentSessionRow key={session.id} session={session} active={session.id === activeSessionId} onPress={() => onOpenSession?.(session.id)} onMore={() => (sessionHandlers ? setMenuSessionId(session.id) : onSessionMore?.(session.id))} onTogglePin={() => onTogglePin?.(session.id)}/>;
+  const renderSession = (session: RecentSession) => <RecentSessionRow key={session.id} session={session} active={session.id === activeSessionId} menuOpen={session.id === menuSessionId} onPress={() => onOpenSession?.(session.id)} onMore={trigger => (sessionHandlers ? setSessionMenu({ id: session.id, trigger }) : onSessionMore?.(session.id))} onTogglePin={() => onTogglePin?.(session.id)}/>;
   const pickerVisible = visible && modeOpen && !(requestedWorker && mode === 'worker');
   const closePicker = () => {
     if (requestedWorker && (modePending || !modeNotice)) onModeCancel();
@@ -143,7 +144,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
     setSearchOpen(false);
     if (sessionQuery !== '') onSessionQuery?.('');
   };
-  const closeSidebar = () => { closePicker(); closeAccount(); setMenuSessionId(null); leaveSearch(); onClose(); };
+  const closeSidebar = () => { closePicker(); closeAccount(); setSessionMenu(null); leaveSearch(); onClose(); };
   const [seenVisible, setSeenVisible] = useState(visible);
   if (seenVisible !== visible) {
     setSeenVisible(visible);
@@ -263,7 +264,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
         </View>}
       </Animated.View>
       {visible && accountOpen && <AccountSheet closeRequest={accountCloseRequest} reduceMotion={reduceMotion} profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} modeLabel={modeLabel} onClose={closeAccount}/>}
-      {visible && menuSession && sessionHandlers && <SessionActions key={menuSession.id} title={menuSession.title} pinned={menuSession.pinned} archived={archivedView} onClose={() => setMenuSessionId(null)} onRename={title => sessionHandlers.rename(menuSession.id, title)} onPin={() => sessionHandlers.setPinned(menuSession.id, !menuSession.pinned)} onArchive={() => sessionHandlers.setArchived(menuSession.id, !archivedView)} onDelete={() => sessionHandlers.remove(menuSession.id)}/>}
+      {visible && menuSession && sessionHandlers && <SessionActions key={menuSession.id} trigger={sessionMenu?.trigger ?? null} title={menuSession.title} pinned={menuSession.pinned} archived={archivedView} onClose={() => setSessionMenu(null)} onRename={title => sessionHandlers.rename(menuSession.id, title)} onPin={() => sessionHandlers.setPinned(menuSession.id, !menuSession.pinned)} onArchive={() => sessionHandlers.setArchived(menuSession.id, !archivedView)} onDelete={() => sessionHandlers.remove(menuSession.id)}/>}
       {pickerVisible && <ModePicker mode={mode} pending={requestedWorker && !modeNotice} notice={modeNotice} onSelect={selectMode} onClose={closePicker}/>}
     </View>
   </Modal>;

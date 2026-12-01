@@ -11,6 +11,7 @@ use crate::events::EventLog;
 use crate::policy::{Actor, Tool};
 use crate::store::{Store, StoreError};
 use crate::tasks::task_view;
+use crate::web_sources::WebSources;
 
 #[derive(Debug, Clone)]
 pub struct Execution {
@@ -67,6 +68,7 @@ pub struct RunContext {
     pub input_tokens: AtomicUsize,
     pub output_tokens: AtomicUsize,
     pub served: Mutex<Option<(String, String)>>,
+    pub web_sources: Mutex<WebSources>,
 }
 
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

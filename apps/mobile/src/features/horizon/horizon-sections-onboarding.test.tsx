@@ -80,14 +80,15 @@ async function openSection(id: string) {
   await elapse(1000);
 }
 
-test.each(['requests', 'quotes', 'saved', 'notifications', 'settings'])('%s loads without an unsolicited guide', async id => {
+test.each(['requests', 'quotes', 'saved', 'notifications', 'settings'])('the %s screen opens without a self-starting guide card', async id => {
   await openSection(id);
-  expect(screen.queryByTestId('screen-guide')).toBeNull();
   expect(mockService.evaluate).not.toHaveBeenCalled();
   expect(mockService.conclude).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('screen-guide')).toBeNull();
+  expect(screen.queryByLabelText('Để sau')).toBeNull();
 });
 
-test('Help lists the detailed guides and a customer link from the customer guide opens Quotes', async () => {
+test('Help lists the detailed guides and a customer link from the customer guide opens Quotes without another guide card', async () => {
   await openSection('help');
   await fireEvent.press(screen.getByText(journeyGuides.client.title.vi));
   const index = journeyGuides.client.steps.findIndex(step => step.id === 'quotes');

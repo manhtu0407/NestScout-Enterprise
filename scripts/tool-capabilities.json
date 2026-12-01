@@ -27,6 +27,7 @@
     { "id": "native-debugging", "name": "React Native DevTools / profiling", "tier": "C", "documentation": "docs/tool-library/activation.md", "officialReference": "https://reactnative.dev/docs/react-native-devtools", "versionSource": "future React Native version", "canonicalScripts": [] },
     { "id": "code-analysis", "name": "CodeQL / Semgrep evaluation", "tier": "C", "documentation": "docs/tool-library/activation.md", "officialReference": "https://codeql.github.com/docs/", "versionSource": "future language and license review", "canonicalScripts": [] },
     { "id": "k6", "name": "k6", "tier": "B", "documentation": "docs/tool-library/k6.md", "officialReference": "https://grafana.com/docs/k6/latest/", "versionSource": "scripts/tools.json via scripts/tool-path.mjs", "canonicalScripts": ["tools:install", "tools:help", "tools:k6:smoke", "tools:linux:smoke"] },
+    { "id": "playwright", "name": "Playwright browser automation", "tier": "B", "documentation": "docs/tool-library/playwright.md", "officialReference": "https://playwright.dev/docs/intro", "versionSource": "package.json devDependencies; package-lock.json", "canonicalScripts": ["playwright:version", "playwright:install", "playwright:smoke", "playwright:session", "playwright:e2e:canary"] },
     { "id": "architecture", "name": "Bazel / Buck2 / Backstage / Spinnaker / Cadence / Sorbet", "tier": "D", "documentation": "docs/tool-library/activation.md", "officialReference": "https://bazel.build/", "versionSource": "reference only; no installation", "canonicalScripts": [] }
   ]
 }

@@ -90,7 +90,9 @@ const native = {
   postgresql: ['psql', ['--version']],
   typescript: [process.execPath, [path.join(root, 'node_modules/typescript/bin/tsc'), '--version']],
   supabase: [process.execPath, [path.join(root, 'node_modules/supabase/dist/supabase.js'), '--version']],
+  playwright: [process.execPath, [path.join(root, 'node_modules/playwright-core/cli.js'), '--version']],
 };
+const packagePins = { typescript: 'typescript', supabase: 'supabase', playwright: '@playwright/test' };
 
 export function diagnose(entry, run = probe, platform = { os: process.platform, arch: process.arch }, environment = process.env) {
   const start = performance.now();
@@ -131,7 +133,7 @@ export function diagnose(entry, run = probe, platform = { os: process.platform, 
   result.available = result.condition === 'AVAILABLE';
   result.installed = result.binaryPresent === true || result.available ? true : result.condition === 'MISSING_BINARY' ? false : null;
   if (result.available) result.version = String(version.stdout).match(/\b(?:v?\d+\.\d+(?:\.\d+)?(?:[-.][a-zA-Z0-9]+)*)\b/)?.[0] ?? 'UNPARSED';
-  const pinnedVersion = ['typescript', 'supabase'].includes(entry.id) ? manifest.devDependencies[entry.id]
+  const pinnedVersion = Object.hasOwn(packagePins, entry.id) ? manifest.devDependencies[packagePins[entry.id]]
     : tools[entry.id] && (!tools[entry.id].optional || result.binaryPresent) ? tools[entry.id].version : undefined;
   if (result.available && ((entry.id === 'node' && !nodeVersionSupported(result.version))
     || (pinnedVersion && result.version.replace(/^v/, '') !== pinnedVersion))) {
@@ -142,6 +144,7 @@ export function diagnose(entry, run = probe, platform = { os: process.platform, 
     result.rules = 'NOT_RUN: use tools:trivy:smoke to test embedded checks';
     result.scan = 'NOT_RUN';
   }
+  if (entry.id === 'playwright') result.browser = 'NOT_INSPECTED: use playwright:version for bundled Chromium and playwright:smoke for behavior';
   if (entry.id === 'postgresql') {
     result.hostNativeInstalled = result.installed;
     result.localStack = 'NOT_RUN: use tools:postgresql; requires canonical local ownership verification';

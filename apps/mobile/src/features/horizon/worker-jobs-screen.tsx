@@ -142,7 +142,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
       </View>
       <View style={styles.chipsBlock}>
         <SlidingChips
-          items={workerJobStages.map(info => ({ key: info.stage, label: info.label, count: jobs.filter(job => job.stage === info.stage).length }))}
+          items={workerJobStages.map(info => ({ key: info.stage, label: info.label, count: jobs.filter(job => job.stage === info.stage).length, note: info.note }))}
           selectedKey={stage}
           onSelect={key => { const next = workerJobStages.find(info => info.stage === key); if (next) select(next.stage); }}
         />

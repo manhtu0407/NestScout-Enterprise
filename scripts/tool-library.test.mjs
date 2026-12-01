@@ -64,7 +64,7 @@ test('catalog checks the staged snapshot even when working metadata is repaired 
 
 test('all foundation and optional capabilities remain discoverable without executable pins in catalog', () => {
   const catalog = JSON.parse(readFileSync(path.join(root, 'scripts/tool-capabilities.json')));
-  for (const id of ['docker', 'compose', 'buildx', 'git', 'gh', 'node', 'npm', 'typescript', 'rg', 'supabase', 'gitleaks', 'actionlint', 'repository-checks', 'jq', 'osv-scanner', 'shellcheck', 'hadolint', 'trivy', 'postgresql']) {
+  for (const id of ['docker', 'compose', 'buildx', 'git', 'gh', 'node', 'npm', 'typescript', 'rg', 'supabase', 'gitleaks', 'actionlint', 'repository-checks', 'jq', 'osv-scanner', 'shellcheck', 'hadolint', 'trivy', 'postgresql', 'playwright']) {
     assert.ok(catalog.capabilities.some(item => item.id === id));
   }
   for (const id of Object.keys(tools)) assert.equal(catalog.capabilities.find(item => item.id === id).versionSource, 'scripts/tools.json via scripts/tool-path.mjs');
@@ -158,6 +158,17 @@ test('native probe arguments are never shell evaluated and subprocess output is 
   assert.equal(mismatchedPin.installed, true);
   assert.equal(mismatchedPin.available, false);
   assert.equal(mismatchedPin.condition, 'VERSION_MISMATCH');
+});
+
+test('doctor holds the Playwright CLI to the locked test package pin', () => {
+  const playwright = { ...entry, id: 'playwright', tier: 'B' };
+  const pinned = JSON.parse(readFileSync(path.join(root, 'package.json'))).devDependencies['@playwright/test'];
+  const platform = { os: 'win32', arch: 'x64' };
+  assert.equal(diagnose(playwright, () => ok(`Version ${pinned}`), platform, {}).available, true);
+  const drifted = diagnose(playwright, () => ok('Version 0.0.1'), platform, {});
+  assert.equal(drifted.condition, 'VERSION_MISMATCH');
+  assert.equal(drifted.verified, false);
+  assert.equal(doctorExitCode([playwright], [drifted]), 1);
 });
 
 test('Docker targets reject remote, malformed, override and unexpected contexts before mutation', () => {

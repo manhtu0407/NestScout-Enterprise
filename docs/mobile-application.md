@@ -16,12 +16,13 @@ unverified. See [architecture decisions](architecture.md),
 
 ## Design fidelity contract
 
-The iOS icon `apps/mobile/assets/horizon/app-icon.png` is a reconstructed render
-of the third, white-background mascot variant in the owner-supplied
-`NestScout Kael Mascot Style Guide.png` (source SHA-256
-`b15f95e9b647f80a9809bb238e692f2263b23271d931e5d4a2671d97b34bc0cf`).
-The opaque 1024-pixel PNG has SHA-256
-`23f1f799222a6c5746227a9c580e388bd1883265ea60d0487d6b97ed40c39277`.
+The iOS app icon `apps/mobile/assets/horizon/app-icon.png` uses Option 02
+(Pearl Halo) from the user-supplied `NestScout_AppIcon_Option02` asset set.
+The `ios.icon` setting in `apps/mobile/app.json` selects this opaque
+1024 × 1024 PNG (SHA-256
+`266183ecb97d8fa8e971e3c555693e89b55d91a2630742bf96310f52d0e79c26`).
+The EAS `testflight` and `app-store` profiles share this app config; a new iOS
+build is required before the updated icon appears in TestFlight or the App Store.
 
 The sidebar lockup is the NestScout wordmark alone, set as text in the app's system
 typeface and the screen-title size and weight, so it matches the rest of the app. It
@@ -711,6 +712,37 @@ only when a currently published row matches the id, revision and hash, and the c
 the stored title and excerpt. An unmatched marker is dropped without a chip. The hosted
 project had no knowledge rows on 2026-11-14, so no chip appears there until sources are
 ingested; community-sourced citations have no data source and are not shown.
+
+### Kael web sources
+
+When a completed turn ran a successful `web_search`, both Kael runtimes append a source
+block to the reply: a heading and up to five HTTPS Markdown links taken from the search
+results, each with the link title `kael-web` and the page date when the search returned one.
+Pages whose address the reply quotes come first, then one page for each other site the reply
+names, then the remaining results in search order.
+The links are the pages that were searched, not proof that a sentence relies on them, so the
+app labels each card as unverified web content. The block is part of the stored message, so
+it needs no new event type or migration, and builds without chip support show ordinary links.
+The app turns a well-formed trailing block into domain chips that open the page, and leaves
+it out of read-aloud and passage selection. Both runtimes remove the `kael-web` title from
+history before it reaches the model. A reply that fills the 32,000-character limit gets no
+block. The durable runtime keeps the collected results in memory only, so a run resumed after
+a process restart can finish without the block. Chips appear only after the backend with this
+behavior is deployed, which needs Founder approval.
+
+### What's new
+
+After an update, the first launch shows a What's new card listing the notes for the new version
+once. A fresh install records the current version without showing it. The card waits while the
+welcome tour runs. The Version row in Settings opens every version with its notes. The notes come
+from `apps/mobile/src/features/horizon/release-history.ts`, which `npm run release:version` writes.
+
+### Scrollbars
+
+Scroll areas stay scrollable but draw no scrollbar. On web, `src/theme/web-scrollbars.ts`
+adds one page-wide rule at startup, and the horizontal table and code blocks in replies also
+turn off the native indicator. A wide table is scrolled by dragging, a trackpad swipe or
+Shift with the mouse wheel.
 
 ### Follow-up on a selected passage
 
