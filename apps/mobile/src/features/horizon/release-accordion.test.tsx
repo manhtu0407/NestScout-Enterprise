@@ -45,3 +45,11 @@ test('a release without notes says so when opened', async () => {
   await press(/^Phiên bản 0\.1\.0/);
   expect(screen.getByText('Phiên bản này chưa có ghi chú thay đổi.')).toBeTruthy();
 });
+
+test('every note line starts with the same plain bullet, for features and fixes alike', async () => {
+  await renderList();
+  await press(/^Phiên bản 0\.2\.0/);
+  expect(screen.getAllByText('•')).toHaveLength(2);
+  expect(screen.getByLabelText('Sửa lỗi: Vuốt mượt hơn')).toBeTruthy();
+  expect(screen.getByLabelText('Tính năng mới: Nguồn web')).toBeTruthy();
+});

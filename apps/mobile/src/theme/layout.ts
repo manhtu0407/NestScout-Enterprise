@@ -573,7 +573,7 @@ export const horizonLayout = {
     },
     whatsNew: {
       inset: 20, maxWidth: 420, fullWidth: '100%', padding: 20, gap: 16, titleSize: 20, titleWeight: '700', listMaxHeight: 360,
-      rowGap: 12, rowInnerGap: 12, iconSize: 18, iconOffset: 2, textSize: 15, textLineHeight: 21,
+      rowGap: 12, rowInnerGap: 10, textSize: 15, textLineHeight: 21,
     },
     sessionMenu: {
       edgeGap: 12, anchorGap: 6, fallbackTop: 120, measureTimeout: 150,
