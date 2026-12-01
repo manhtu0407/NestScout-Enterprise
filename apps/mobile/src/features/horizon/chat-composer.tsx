@@ -152,10 +152,11 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
         numberOfLines={1}
         onLayout={event => {
           if (Platform.OS === 'web') setInputWidth(event.nativeEvent.layout.width);
+          else setInputHeight(event.nativeEvent.layout.height);
         }}
         submitBehavior={Platform.OS === 'web' ? 'submit' : 'newline'}
         blurOnSubmit={Platform.OS === 'web'}
-        scrollEnabled={Platform.OS !== 'web' || inputHeight >= metrics.inputMaxHeight}
+        scrollEnabled={value !== '' && inputHeight >= metrics.inputMaxHeight}
         onSubmitEditing={() => { Keyboard.dismiss(); submit(); }}
         autoCorrect
         spellCheck={false}

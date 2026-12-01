@@ -509,7 +509,7 @@ export const horizonLayout = {
       valueHeight: 26, valuePaddingHorizontal: 10, valueRadius: 13, valueSize: 13, valueWeight: '600',
     },
     autonomyPicker: {
-      triggerHeight: 32, triggerMinWidth: 68, triggerPaddingHorizontal: 14, triggerRadius: 16, triggerFontSize: 14, triggerFontWeight: '600', triggerTracking: 0.1, triggerHitSlop: 6,
+      triggerHeight: 32, triggerTouchHeight: 44, triggerMinWidth: 68, triggerPaddingHorizontal: 14, triggerRadius: 16, triggerFontSize: 14, triggerFontWeight: '600', triggerTracking: 0.1,
       swapSpring: { stiffness: 420, damping: 32, mass: 0.8 }, swapShift: 8, swapScale: 0.94,
       holdDuration: 2500, failureDuration: 5000,
     },

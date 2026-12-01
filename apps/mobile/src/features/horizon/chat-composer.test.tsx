@@ -247,3 +247,24 @@ test('a locked field keeps its usual prompt instead of a hint', async () => {
   await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} suggestion="Tìm thợ sửa giúp tôi" locked />);
   expect(screen.getByTestId('composer-placeholder', { includeHiddenElements: true }).props.children).toBe('Bạn cần hỗ trợ việc gì?');
 });
+
+test('the field only scrolls once the draft outgrows it, so a short field shows no scroll bar on the phone', async () => {
+  const view = await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} />);
+  const field = () => screen.getByLabelText('Nhắn Kael');
+  const grow = (height: number) => fireEvent(field(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height } } });
+  expect(field().props.scrollEnabled).toBe(false);
+  await view.rerender(<ChatComposer value="Vòi nước bị rỉ" onChange={jest.fn()} onSubmit={jest.fn()} />);
+  await grow(horizonLayout.chatComposer.inputMinHeight);
+  expect(field().props.scrollEnabled).toBe(false);
+  await grow(horizonLayout.chatComposer.inputMaxHeight);
+  expect(field().props.scrollEnabled).toBe(true);
+  await view.rerender(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} />);
+  expect(field().props.scrollEnabled).toBe(false);
+});
+
+test('the mode chip is a full-size touch target around its smaller pill', async () => {
+  await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} autonomy={autonomy} holdOpen />);
+  const target = StyleSheet.flatten(screen.getByLabelText(/Chế độ Kael/).props.style);
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  expect(target.backgroundColor).toBeUndefined();
+});

@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
-import { Animated, Platform, StyleSheet, Text } from 'react-native';
+import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import { PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -51,18 +51,20 @@ export function AutonomyPicker({ value, onChange, disabled = false }: Props) {
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={toggle}
-      hitSlop={metrics.triggerHitSlop}
-      style={[styles.trigger, styles[value]]}
+      style={styles.target}
     >
-      <Animated.View style={swap}>
-        <Text numberOfLines={1} style={[styles.label, { color: tint }]}>{choice.title}</Text>
-      </Animated.View>
+      <View style={[styles.pill, styles[value]]}>
+        <Animated.View style={swap}>
+          <Text numberOfLines={1} style={[styles.label, { color: tint }]}>{choice.title}</Text>
+        </Animated.View>
+      </View>
     </PressScale>
   );
 }
 
 const styles = StyleSheet.create({
-  trigger: { height: metrics.triggerHeight, minWidth: metrics.triggerMinWidth, paddingHorizontal: metrics.triggerPaddingHorizontal, borderRadius: metrics.triggerRadius, alignItems: 'center', justifyContent: 'center' },
+  target: { height: metrics.triggerTouchHeight, justifyContent: 'center' },
+  pill: { height: metrics.triggerHeight, minWidth: metrics.triggerMinWidth, paddingHorizontal: metrics.triggerPaddingHorizontal, borderRadius: metrics.triggerRadius, alignItems: 'center', justifyContent: 'center' },
   label: { fontSize: metrics.triggerFontSize, fontWeight: metrics.triggerFontWeight, letterSpacing: metrics.triggerTracking },
   ask: { backgroundColor: colors.askSurface },
   auto: { backgroundColor: colors.autoSurface },

@@ -54,3 +54,87 @@ test('without a signed-in user the hook stays on Ask and makes no request', asyn
   expect(result.current.value).toBe('ask');
   expect(request).not.toHaveBeenCalled();
 });
+
+function heldSaves() {
+  const sent: string[] = [];
+  const answers: ((ok: boolean) => void)[] = [];
+  request.mockImplementation((_user, path, init) => {
+    if (path !== 'rpc/set_kael_autonomy') return Promise.resolve(reply([{ mode: 'ask' }]));
+    const mode = (JSON.parse(String(init?.body)) as { p_mode: string }).p_mode;
+    sent.push(mode);
+    return new Promise<Response>(resolve => { answers.push(ok => resolve(reply(ok ? mode : null, ok))); });
+  });
+  const answer = (ok = true) => act(async () => { answers.shift()?.(ok); });
+  return { sent, answer };
+}
+
+async function loadedHook(initialMode: 'client' | 'worker' = 'client') {
+  const hook = await renderHook((mode: 'client' | 'worker') => useKaelAutonomy(user, mode), { initialProps: initialMode });
+  await waitFor(() => expect(hook.result.current.ready).toBe(true));
+  return hook;
+}
+
+test('a second tap while saving shows at once and is saved after the first, never beside it', async () => {
+  const { sent, answer } = heldSaves();
+  const { result } = await loadedHook();
+  await act(async () => result.current.choose('auto'));
+  await act(async () => result.current.choose('ask'));
+  expect(result.current.value).toBe('ask');
+  expect(result.current.saving).toBe(true);
+  expect(sent).toEqual(['auto']);
+  await answer();
+  expect(sent).toEqual(['auto', 'ask']);
+  expect(result.current.value).toBe('ask');
+  expect(result.current.saving).toBe(true);
+  await answer();
+  expect(result.current).toMatchObject({ value: 'ask', saving: false, failed: false });
+  expect(sent).toEqual(['auto', 'ask']);
+});
+
+test('tapping back to the choice already being saved sends nothing more', async () => {
+  const { sent, answer } = heldSaves();
+  const { result } = await loadedHook();
+  await act(async () => result.current.choose('auto'));
+  await act(async () => result.current.choose('ask'));
+  await act(async () => result.current.choose('auto'));
+  await answer();
+  expect(sent).toEqual(['auto']);
+  expect(result.current).toMatchObject({ value: 'auto', saving: false, failed: false });
+});
+
+test('the latest choice is still sent when the save before it fails', async () => {
+  const { sent, answer } = heldSaves();
+  const { result } = await loadedHook();
+  await act(async () => result.current.choose('auto'));
+  await act(async () => result.current.choose('ask'));
+  await answer(false);
+  expect(sent).toEqual(['auto', 'ask']);
+  await answer();
+  expect(result.current).toMatchObject({ value: 'ask', saving: false, failed: false });
+});
+
+test('when the latest choice cannot be saved the last saved one comes back', async () => {
+  const { sent, answer } = heldSaves();
+  const { result } = await loadedHook();
+  await act(async () => result.current.choose('auto'));
+  await act(async () => result.current.choose('ask'));
+  await answer();
+  await answer(false);
+  expect(sent).toEqual(['auto', 'ask']);
+  expect(result.current).toMatchObject({ value: 'auto', saving: false, failed: true });
+});
+
+test('a waiting choice is still sent for its own role after the screen switches role', async () => {
+  const { sent, answer } = heldSaves();
+  const { result, rerender } = await loadedHook('worker');
+  await act(async () => result.current.choose('auto'));
+  await act(async () => result.current.choose('ask'));
+  await act(async () => { await rerender('client'); });
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  await answer();
+  await answer();
+  expect(sent).toEqual(['auto', 'ask']);
+  const roles = request.mock.calls.filter(call => call[1] === 'rpc/set_kael_autonomy').map(call => (JSON.parse(String(call[2]?.body)) as { p_role: string }).p_role);
+  expect(roles).toEqual(['worker', 'worker']);
+  expect(result.current).toMatchObject({ value: 'ask', saving: false, failed: false });
+});
