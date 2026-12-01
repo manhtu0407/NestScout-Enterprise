@@ -16,6 +16,10 @@ export type GlassTone = 'neutral' | 'accent' | 'light';
 
 type Props = ViewProps & { variant: GlassVariant; radius: number; interactive?: boolean; tone?: GlassTone };
 
+export function nativeGlassAvailable(): boolean {
+  return isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+}
+
 function backdropStyle(variant: GlassVariant): ViewStyle | undefined {
   if (Platform.OS !== 'web') return undefined;
   const backdropFilter = metrics.backdrop[variant];
@@ -23,11 +27,12 @@ function backdropStyle(variant: GlassVariant): ViewStyle | undefined {
 }
 
 export function GlassSurface({ variant, radius, interactive = false, tone = 'neutral', children, style, onLayout, ...rest }: Props) {
-  const { reduceTransparency } = useGlassAccessibility();
+  const { reduceTransparency, increaseContrast } = useGlassAccessibility();
+  const opaque = reduceTransparency || increaseContrast;
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const shape = { borderRadius: radius, borderCurve: 'continuous' } as const;
   const accent = tone === 'accent';
-  if (!reduceTransparency && isLiquidGlassAvailable() && isGlassEffectAPIAvailable()) {
+  if (!opaque && nativeGlassAvailable()) {
     return <GlassView {...rest} glassEffectStyle="regular" colorScheme="auto" isInteractive={interactive} tintColor={colors.tint[tone]} onLayout={onLayout} style={[styles.surface, shape, style]}>{children}</GlassView>;
   }
   const handleLayout = (event: LayoutChangeEvent) => {
@@ -35,9 +40,9 @@ export function GlassSurface({ variant, radius, interactive = false, tone = 'neu
     setSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
     onLayout?.(event);
   };
-  const material = reduceTransparency ? accent ? styles.accentSolid : styles.solid : variant === 'sheet' ? styles.sheet : accent ? styles.accent : tone === 'light' ? styles.light : styles.control;
-  return <View {...rest} onLayout={handleLayout} style={[styles.surface, shape, material, !reduceTransparency && backdropStyle(variant), style]}>
-    {!reduceTransparency && size && <GlassSheen width={size.width} height={size.height} radius={radius}/>}
+  const material = opaque ? accent ? styles.accentSolid : styles.solid : variant === 'sheet' ? styles.sheet : accent ? styles.accent : tone === 'light' ? styles.light : styles.control;
+  return <View {...rest} onLayout={handleLayout} style={[styles.surface, shape, material, !opaque && backdropStyle(variant), increaseContrast && styles.contrastEdge, style]}>
+    {!opaque && size && <GlassSheen width={size.width} height={size.height} radius={radius}/>}
     {children}
   </View>;
 }
@@ -50,4 +55,5 @@ const styles = StyleSheet.create({
   light: { backgroundColor: colors.lightFill, boxShadow: colors.lightShadow },
   accentSolid: { backgroundColor: colors.accentSolid },
   solid: { backgroundColor: colors.solidFill, borderWidth: metrics.rimWidth, borderColor: colors.solidBorder },
+  contrastEdge: { borderWidth: metrics.rimWidth, borderColor: colors.contrastBorder },
 });

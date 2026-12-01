@@ -74,9 +74,10 @@ There are 27 total packages including
 The seven Emil Kowalski packages were adopted on 2026-11-09 from
 [emilkowalski/skills](https://github.com/emilkowalski/skills) at revision
 `715c1807e08c497cfd1dc4feb450a2a3300ef2a9`, at the owner's request for interface
-design work. Each links its own source evidence and MIT notice. Edits are packaging
-only (LF, portable frontmatter, lowercase `references/`, one moved section for the
-line limit). The remaining upstream skills (web-only, Swift, library-picking and
+design work. Each links its own source evidence and MIT notice. Adoption edits were
+packaging only (LF, portable frontmatter, lowercase `references/`, one moved section
+for the line limit). On 2026-12-01 `apple-design` 1.1.0 added a project-written
+Liquid Glass reference with its own Glisse evidence. The remaining upstream skills (web-only, Swift, library-picking and
 prototype-picker skills, and the other motion audit skills) were not adopted. For
 fe-native-motion, which adapts a different Emil Kowalski distribution, these
 packages are complementary design references, not replacements.

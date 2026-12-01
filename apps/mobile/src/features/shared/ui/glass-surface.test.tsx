@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo, Text } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text } from 'react-native';
 import * as glassEffect from 'expo-glass-effect';
 import { horizonColors } from '@/theme/palette';
 import { GlassSurface } from './glass-surface';
@@ -52,4 +52,15 @@ test('the accent tone tints the native glass and the neutral tone does not', asy
   expect(screen.getByTestId('native-glass').props.tintColor).toBe(horizonColors.liquid.tint.accent);
   await renderSurface();
   expect(screen.getAllByTestId('native-glass')[1]?.props.tintColor).toBeUndefined();
+});
+
+test('increased system contrast replaces glass with an outlined solid surface', async () => {
+  nativeGlass(true);
+  jest.spyOn(AccessibilityInfo, 'isReduceTransparencyEnabled').mockResolvedValue(false);
+  jest.spyOn(AccessibilityInfo, 'isDarkerSystemColorsEnabled').mockResolvedValue(true);
+  await renderSurface();
+  await waitFor(() => expect(screen.queryByTestId('native-glass')).toBeNull());
+  expect(StyleSheet.flatten(screen.getByTestId('surface').props.style)).toMatchObject({
+    backgroundColor: horizonColors.liquid.solidFill, borderColor: horizonColors.liquid.contrastBorder,
+  });
 });

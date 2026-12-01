@@ -23,7 +23,7 @@ export function ConversationMenu({ title, items, onClose }: Props) {
     if (leaving.current) return;
     const entrance = reduceMotion
       ? Animated.timing(progress, { toValue: 1, duration: glass.reducedDuration, useNativeDriver: true })
-      : Animated.spring(progress, { toValue: 1, ...glass.popSpring, useNativeDriver: true });
+      : Animated.spring(progress, { toValue: 1, ...glass.menuSpring, useNativeDriver: true });
     animation.current = entrance;
     entrance.start();
     return () => { alive.current = false; entrance.stop(); };
@@ -36,13 +36,14 @@ export function ConversationMenu({ title, items, onClose }: Props) {
     animation.current = exit;
     exit.start(({ finished }) => { if (finished && alive.current) { onClose(); action?.(); } });
   };
-  const scale = progress.interpolate({ inputRange: [0, 1], outputRange: [glass.popFromScale, 1] });
+  const scale = reduceMotion ? 1 : progress.interpolate({ inputRange: [0, 1], outputRange: [glass.menuFromScale, 1] });
+  const menuOpacity = progress.interpolate({ inputRange: [...glass.menuFadeInput], outputRange: [...glass.menuFadeOutput] });
   const contentOpacity = progress.interpolate({ inputRange: [...metrics.contentFadeInput], outputRange: [...metrics.contentFadeOutput] });
   return <View style={styles.overlay}>
     <Animated.View style={[styles.scrim, { opacity: progress }]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Đóng menu cuộc trò chuyện" onPress={() => dismiss()} style={styles.scrimTarget}/>
     </Animated.View>
-    <Animated.View style={[styles.menu, { transform: [{ scale }] }]}>
+    <Animated.View style={[styles.menu, { opacity: menuOpacity, transform: [{ scale }] }]}>
       <GlassSurface variant="sheet" radius={glass.sheetRadius} accessibilityRole="menu" accessibilityLabel="Menu cuộc trò chuyện" style={styles.surface}>
         <Animated.View style={{ opacity: contentOpacity }}>
           <Text numberOfLines={1} style={styles.title}>{title}</Text>

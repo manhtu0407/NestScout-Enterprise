@@ -217,7 +217,7 @@ test('a failed run after a verified one does not keep the earlier success banner
 });
 
 test('while the approved submission is in flight the task row shows the activity instead of a stored status', async () => {
-  jest.mocked(useGlassAccessibility).mockReturnValue({ reduceMotion: true, reduceTransparency: false });
+  jest.mocked(useGlassAccessibility).mockReturnValue({ reduceMotion: true, reduceTransparency: false, increaseContrast: false });
   let finish: () => void = () => undefined;
   const requests: KaelTurnRequest[] = [];
   mockStream.mockImplementationOnce(async (_user, request, onEvent) => {

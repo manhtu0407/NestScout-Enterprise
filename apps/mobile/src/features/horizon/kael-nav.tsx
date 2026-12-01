@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { GlassIconButton, GlassPill, Icon, useGlassAccessibility } from '@/features/shared';
+import { GlassIconButton, GlassPill, GlassTouch, Icon, useGlassAccessibility } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
 
 const metrics = horizonLayout.kaelCompanion;
@@ -33,12 +33,13 @@ export function KaelChatNav({ title, onMenu, onOptions }: ChatProps) {
     <View {...menuTarget}>
       <GlassIconButton label="Mở menu" onPress={onMenu}><Icon name="menu" size={horizonLayout.glass.iconSize}/></GlassIconButton>
     </View>
-    <View pointerEvents="none" style={styles.titleSlot}>
-      <GlassPill style={styles.pill}>
+    <View pointerEvents="box-none" style={styles.titleSlot}>
+      <GlassTouch testID="kael-title-glass" style={styles.pill}>{glow => <GlassPill style={styles.pillSurface}>
+        {glow}
         <Animated.View style={[styles.titleFrame, { opacity }]}>
           <Text accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={metrics.navTitleFontScale} style={styles.title}>{title}</Text>
         </Animated.View>
-      </GlassPill>
+      </GlassPill>}</GlassTouch>
     </View>
     <GlassIconButton label="Tùy chọn cuộc trò chuyện" onPress={onOptions}><Icon name="compose" size={horizonLayout.glass.iconSize}/></GlassIconButton>
   </View>;
@@ -48,6 +49,7 @@ const styles = StyleSheet.create({
   bar: { position: 'absolute', top: metrics.navInset, left: metrics.navSideInset, right: metrics.navSideInset, height: metrics.avatarSize, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   titleSlot: { flex: 1, minWidth: 0, maxWidth: metrics.navTitleMaxWidth, alignItems: 'center', marginHorizontal: metrics.navTitleGap },
   pill: { maxWidth: metrics.navTitleFill, flexShrink: 1, minWidth: 0 },
+  pillSurface: { maxWidth: metrics.navTitleFill, minWidth: 0 },
   titleFrame: { flexShrink: 1, minWidth: 0, paddingHorizontal: metrics.navTitlePaddingX },
   title: { color: colors.title, fontSize: metrics.navTitleSize, fontWeight: metrics.navTitleWeight, letterSpacing: metrics.navTitleSpacing, textAlign: 'center' },
 });

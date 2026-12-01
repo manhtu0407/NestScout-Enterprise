@@ -7,6 +7,7 @@ import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { createSheetDrag } from './sheet-drag';
 import { supportStyles } from './support-shell';
 
 const metrics = horizonLayout.editSheet;
@@ -33,10 +34,13 @@ export function EditSheet({ title, dirty, busy = false, done = false, onClose, f
   const [dismissed, setDismissed] = useState(false);
   const closing = dismissed || done;
   const latestClose = useRef(onClose);
+  const [drag] = useState(createSheetDrag);
 
   useEffect(() => {
     latestClose.current = onClose;
   });
+
+  useEffect(() => () => { drag.stop(); }, [drag]);
 
   useEffect(() => {
     const animation = Animated.timing(progress, {
@@ -55,7 +59,11 @@ export function EditSheet({ title, dirty, busy = false, done = false, onClose, f
     if (dirty) setConfirming(true);
     else leave();
   };
-  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.enterOffset, 0] });
+  const translateY = Animated.add(progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.enterOffset, 0] }), drag.offset);
+
+  useEffect(() => {
+    drag.update({ held: busy || closing, reduceMotion, dismiss: requestClose });
+  });
 
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={requestClose}>
@@ -63,13 +71,15 @@ export function EditSheet({ title, dirty, busy = false, done = false, onClose, f
         <Animated.View style={[styles.scrim, { opacity: progress }]}>
           <Pressable accessible={false} onPress={requestClose} style={styles.scrimTarget} />
         </Animated.View>
-        <Animated.View accessibilityViewIsModal style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, metrics.paddingBottom), opacity: progress, transform: [{ translateY }] }]}>
-          <View accessible={false} style={styles.handle} />
-          <View style={styles.header}>
-            <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{title}</Text>
-            <PressScale accessibilityRole="button" accessibilityLabel="Đóng bảng chỉnh sửa" accessibilityState={{ disabled: busy }} onPress={requestClose} style={styles.close}>
-              <Icon name="close" size={metrics.closeIconSize} color={colors.closeIcon} />
-            </PressScale>
+        <Animated.View accessibilityViewIsModal onLayout={event => drag.measure(event.nativeEvent.layout.height)} style={[styles.sheet, { marginBottom: Math.max(insets.bottom, metrics.floatGap), opacity: progress, transform: [{ translateY }] }]}>
+          <View testID="edit-sheet-grabber" {...drag.handlers}>
+            <View accessible={false} style={styles.handle} />
+            <View style={styles.header}>
+              <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{title}</Text>
+              <PressScale accessibilityRole="button" accessibilityLabel="Đóng bảng chỉnh sửa" accessibilityState={{ disabled: busy }} onPress={requestClose} style={styles.close}>
+                <Icon name="close" size={metrics.closeIconSize} color={colors.closeIcon} />
+              </PressScale>
+            </View>
           </View>
           <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {children}
@@ -94,10 +104,10 @@ export function EditSheet({ title, dirty, busy = false, done = false, onClose, f
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, justifyContent: 'flex-end' },
+  root: { flex: 1, justifyContent: 'flex-end', paddingHorizontal: metrics.floatGap },
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
   scrimTarget: { flex: 1 },
-  sheet: { maxHeight: metrics.maxHeight, width: metrics.fullWidth, maxWidth: metrics.maxWidth, alignSelf: 'center', paddingTop: metrics.paddingTop, paddingHorizontal: metrics.paddingHorizontal, borderTopLeftRadius: metrics.radius, borderTopRightRadius: metrics.radius, backgroundColor: colors.surface },
+  sheet: { maxHeight: metrics.maxHeight, width: metrics.fullWidth, maxWidth: metrics.maxWidth, alignSelf: 'center', paddingTop: metrics.paddingTop, paddingBottom: metrics.paddingBottom, paddingHorizontal: metrics.paddingHorizontal, borderRadius: metrics.radius, borderCurve: 'continuous', backgroundColor: colors.surface },
   handle: { alignSelf: 'center', width: metrics.handleWidth, height: metrics.handleHeight, borderRadius: metrics.handleRadius, backgroundColor: colors.handle },
   header: { minHeight: metrics.headerHeight, flexDirection: 'row', alignItems: 'center', gap: metrics.headerGap },
   title: { flex: 1, color: colors.title, fontSize: metrics.titleSize, fontWeight: metrics.titleWeight },

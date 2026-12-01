@@ -9,7 +9,7 @@ import { NestScoutLockup } from './nestscout-lockup';
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), useGlassAccessibility: jest.fn(jest.requireActual('@/features/shared').useGlassAccessibility) }));
 
 function reduceMotion(reduce: boolean) {
-  jest.mocked(useGlassAccessibility).mockReturnValue({ reduceMotion: reduce, reduceTransparency: false });
+  jest.mocked(useGlassAccessibility).mockReturnValue({ reduceMotion: reduce, reduceTransparency: false, increaseContrast: false });
 }
 
 afterEach(() => {
