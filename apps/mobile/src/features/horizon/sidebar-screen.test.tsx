@@ -108,3 +108,27 @@ test('pulling the menu down reloads conversations and settles again after the wo
   expect(control().props.refreshing).toBe(false);
   jest.useRealTimers();
 });
+
+const row = (id: string, title: string, pinned: boolean): RecentSession => ({ id, title, preview: 'Đã ghi nhận', timeLabel: 'Hôm nay', phase: null, pinned });
+const mixed = [row('p1', 'Sửa vòi nước', true), row('p2', 'Vệ sinh sofa', true), row('r1', 'Lắp quạt trần', false)];
+
+test('pinned conversations share one slot at the top of the recent list instead of a group of their own', async () => {
+  await renderSidebar({ sessions: mixed });
+  expect(screen.queryByText('Đã ghim')).toBeNull();
+  const slot = screen.getByTestId('pinned-shuffle');
+  expect(within(slot).getByLabelText(/^Sửa vòi nước, /)).toBeTruthy();
+  expect(screen.queryByLabelText(/^Vệ sinh sofa, /)).toBeNull();
+  expect(screen.getByLabelText(/^Lắp quạt trần, /)).toBeTruthy();
+  expect(screen.queryByText(/Chưa có cuộc trò chuyện nào/)).toBeNull();
+});
+
+test('the worker menu lists recent conversations with the same pinned slot and archive switch', async () => {
+  const onOpenSession = jest.fn();
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><Sidebar visible onClose={jest.fn()} onNavigate={jest.fn()} mode="worker" modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} recentSessions={mixed} onOpenSession={onOpenSession} onToggleArchivedView={jest.fn()}/></SafeAreaProvider>);
+  expect(screen.getByText('Gần đây')).toBeTruthy();
+  expect(screen.getByLabelText('Xem cuộc trò chuyện đã lưu trữ')).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByLabelText('Xem mục ghim tiếp theo, đang xem 1 trên 2')); });
+  await act(async () => { fireEvent.press(screen.getByLabelText(/^Vệ sinh sofa, /)); });
+  await act(async () => { fireEvent.press(screen.getByLabelText(/^Lắp quạt trần, /)); });
+  expect(onOpenSession.mock.calls).toEqual([['p2'], ['r1']]);
+});

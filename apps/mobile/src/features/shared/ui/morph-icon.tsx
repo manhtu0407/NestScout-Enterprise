@@ -26,6 +26,7 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
   plus: { motion: 'rotate', angle: 45, label: 'Cộng → Đóng' },
   arrowUp: { motion: 'swap', alt: Square, label: 'Gửi ↔ Dừng' },
   arrowRight: { motion: 'swap', alt: Check, label: 'Tiếp tục ↔ Xong' },
+  chevronsUpDown: { motion: 'pop', label: 'Nảy khi đổi mục' },
   chevron: { motion: 'rotate', angle: 90, label: 'Mở rộng ↔ Thu gọn' },
   close: { motion: 'rotate', angle: 90, label: 'Xoay khi đóng' },
   mic: { motion: 'swap', alt: MicOff, label: 'Nói ↔ Tắt mic' },

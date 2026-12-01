@@ -89,3 +89,15 @@ test('mutations call the owner scoped functions and reload; refusals are returne
   await act(async () => { await expect(result.current.remove('a')).resolves.toEqual({ ok: false, failure: 'effect_unresolved' }); });
   expect(api.list.mock.calls.length).toBe(before);
 });
+
+test('changing role or account leaves the archive view and the search behind', async () => {
+  const api = apiWith();
+  const { result, rerender } = await renderHook(({ user, mode }: { user: string; mode: 'client' | 'worker' }) => useKaelSessions(user, mode, true, api), { initialProps: { user: 'user-a', mode: 'client' } });
+  await act(() => { result.current.setQuery('sofa'); result.current.setArchived(true); });
+  api.list.mockClear();
+  await rerender({ user: 'user-a', mode: 'worker' });
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.query).toBe('');
+  expect(result.current.archived).toBe(false);
+  expect(api.list.mock.calls.map(call => call.slice(0, 3))).toEqual([['user-a', 'worker', { search: '', archived: false, limit: 50 }]]);
+});

@@ -191,6 +191,9 @@ export const horizonLight = {
   recentSession: {
     activeFill: 'rgba(14,158,142,0.10)', busyText: '#4A525C', actionIcon: '#1C2127',
   },
+  pinnedShuffle: {
+    fill: '#F4F6F8', activeFill: '#E3F5F1', badgeFill: '#FFFFFF', badgeIcon: '#0A6F64', turnFill: '#FFFFFF', turnIcon: '#1C2127',
+  },
   requestsScreen: {
     tabsFill: 'rgba(118,118,128,0.12)', indicator: '#FFFFFF', indicatorShadow: '0 1px 4px rgba(0,0,0,0.12)',
     tabText: '#5B6672', tabTextActive: '#11161C', cardFill: '#F5F6F8', tileFill: '#FFFFFF',
@@ -532,6 +535,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     ],
   },
   recentSession: { activeFill: 'rgba(47,212,191,0.14)', busyText: secondaryLabel, actionIcon: label },
+  pinnedShuffle: { fill: elevated, activeFill: mintSoft, badgeFill: elevatedSecond, badgeIcon: mintText, turnFill: elevatedSecond, turnIcon: label },
   requestsScreen: {
     tabsFill: fill, indicator: gray2, indicatorShadow: '0 1px 4px rgba(0,0,0,0.30)',
     tabText: secondaryLabel, tabTextActive: label, cardFill: elevated, tileFill: elevatedSecond,

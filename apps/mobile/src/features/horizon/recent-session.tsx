@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ComponentRef } from 'react';
+import type { ComponentRef, RefObject } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors, useHorizonPalette } from '@/theme/palette';
@@ -16,11 +16,54 @@ export type RecentSession = { id: string; title: string; preview: string; timeLa
 
 export type SessionMenuTrigger = ComponentRef<typeof View> | null;
 
+function busyPhaseOf(session: RecentSession): KaelPhase | null {
+  return session.phase !== null && ['busy', 'normal'].includes(findKaelPhaseEntry(session.phase).tone) ? session.phase : null;
+}
+
+function subtitleOf(session: RecentSession): string {
+  const busy = busyPhaseOf(session);
+  return busy === null ? session.preview : kaelPhaseLabels[busy];
+}
+
+export function sessionLabel(session: RecentSession): string {
+  return `${session.title}, ${subtitleOf(session)}, ${session.timeLabel}`;
+}
+
+export function SessionCopy({ session }: { session: RecentSession }) {
+  const busyText = useHorizonPalette().recentSession.busyText;
+  const thinking = session.phase !== null && isKaelThinking(session.phase);
+  const subtitle = subtitleOf(session);
+  return <>
+    <Text numberOfLines={1} style={styles.title}>{session.title}</Text>
+    {thinking
+      ? <Text numberOfLines={1} style={[styles.preview, styles.previewBusy]}><KaelShimmerText baseColor={busyText}>{subtitle}</KaelShimmerText></Text>
+      : <Text numberOfLines={1} style={[styles.preview, busyPhaseOf(session) !== null && styles.previewBusy]}>{subtitle}</Text>}
+  </>;
+}
+
+type MoreProps = { title: string; open: boolean; onPress: (trigger: SessionMenuTrigger) => void; onFocus?: () => void; onBlur?: () => void; triggerRef?: RefObject<ComponentRef<typeof View> | null> };
+
+export function SessionMoreButton({ title, open, onPress, onFocus, onBlur, triggerRef }: MoreProps) {
+  const { reduceMotion } = useGlassAccessibility();
+  const feedback = usePressFeedback(reduceMotion);
+  const ownRef = useRef<ComponentRef<typeof View>>(null);
+  const trigger = triggerRef ?? ownRef;
+  return <View ref={trigger} collapsable={false}>
+    <Animated.View style={{ transform: [{ scale: feedback.scale }] }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Tùy chọn khác cho ${title}`} accessibilityState={{ expanded: open }} hitSlop={metrics.actionHitSlop} onFocus={onFocus} onBlur={onBlur} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} onPress={() => onPress(trigger.current)} style={styles.action}>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: open ? 1 : feedback.press }]}>
+          <GlassSurface variant="control" radius={metrics.actionSize / 2} interactive style={styles.moreGlass}/>
+        </Animated.View>
+        <Icon name="more" size={metrics.actionIconSize} color={colors.actionIcon}/>
+      </Pressable>
+    </Animated.View>
+  </View>;
+}
+
 type Props = { session: RecentSession; active?: boolean; menuOpen?: boolean; onPress: () => void; onMore: (trigger: SessionMenuTrigger) => void; onTogglePin: () => void };
 
 export function RecentSessionRow({ session, active = false, menuOpen = false, onPress, onMore, onTogglePin }: Props) {
   const { reduceMotion } = useGlassAccessibility();
-  const busyText = useHorizonPalette().recentSession.busyText;
   const [hovered, setHovered] = useState(false);
   const release = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelRelease = () => {
@@ -38,7 +81,6 @@ export function RecentSessionRow({ session, active = false, menuOpen = false, on
   useEffect(() => cancelRelease, []);
   const [focused, setFocused] = useState(false);
   const revealed = active || hovered || focused || menuOpen;
-  const moreFeedback = usePressFeedback(reduceMotion);
   const moreTrigger = useRef<ComponentRef<typeof View>>(null);
   const openMore = () => onMore(moreTrigger.current);
   const [reveal] = useState(() => new Animated.Value(revealed ? 1 : 0));
@@ -47,30 +89,15 @@ export function RecentSessionRow({ session, active = false, menuOpen = false, on
     animation.start();
     return () => animation.stop();
   }, [reveal, revealed, reduceMotion]);
-  const busy = session.phase !== null && ['busy', 'normal'].includes(findKaelPhaseEntry(session.phase).tone);
-  const thinking = session.phase !== null && isKaelThinking(session.phase);
-  const subtitle = busy && session.phase ? kaelPhaseLabels[session.phase] : session.preview;
   return <Pressable accessible={false} focusable={false} onHoverIn={hoverIn} onHoverOut={hoverOut} style={[styles.row, active && styles.active]}>
-    <PressScale wrapperStyle={styles.mainWrap} accessibilityRole="button" accessibilityLabel={`${session.title}, ${subtitle}, ${session.timeLabel}`} accessibilityState={{ selected: active }} onPress={onPress} onLongPress={openMore} style={styles.main}>
-      <Text numberOfLines={1} style={styles.title}>{session.title}</Text>
-      {thinking
-        ? <Text numberOfLines={1} style={[styles.preview, styles.previewBusy]}><KaelShimmerText baseColor={busyText}>{subtitle}</KaelShimmerText></Text>
-        : <Text numberOfLines={1} style={[styles.preview, busy && styles.previewBusy]}>{subtitle}</Text>}
+    <PressScale wrapperStyle={styles.mainWrap} accessibilityRole="button" accessibilityLabel={sessionLabel(session)} accessibilityState={{ selected: active }} onPress={onPress} onLongPress={openMore} style={styles.main}>
+      <SessionCopy session={session}/>
     </PressScale>
     <Animated.View pointerEvents={revealed ? 'auto' : 'none'} style={[styles.actions, { opacity: reveal }]}>
       <PressScale accessibilityRole="button" accessibilityLabel={session.pinned ? `Bỏ ghim ${session.title}` : `Ghim ${session.title}`} accessibilityState={{ selected: session.pinned }} hitSlop={metrics.actionHitSlop} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={onTogglePin} style={styles.action}>
         <Icon name="pin" size={metrics.actionIconSize} color={colors.actionIcon} strokeWidth={metrics.actionStroke} fill={session.pinned ? colors.actionIcon : undefined}/>
       </PressScale>
-      <View ref={moreTrigger} collapsable={false}>
-        <Animated.View style={{ transform: [{ scale: moreFeedback.scale }] }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Tùy chọn khác cho ${session.title}`} accessibilityState={{ expanded: menuOpen }} hitSlop={metrics.actionHitSlop} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPressIn={moreFeedback.pressIn} onPressOut={moreFeedback.pressOut} onPress={openMore} style={styles.action}>
-            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: menuOpen ? 1 : moreFeedback.press }]}>
-              <GlassSurface variant="control" radius={metrics.actionSize / 2} interactive style={styles.moreGlass}/>
-            </Animated.View>
-            <Icon name="more" size={metrics.actionIconSize} color={colors.actionIcon}/>
-          </Pressable>
-        </Animated.View>
-      </View>
+      <SessionMoreButton triggerRef={moreTrigger} title={session.title} open={menuOpen} onPress={onMore} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}/>
     </Animated.View>
   </Pressable>;
 }

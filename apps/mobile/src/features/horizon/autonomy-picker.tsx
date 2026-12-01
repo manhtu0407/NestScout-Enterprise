@@ -1,11 +1,12 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Platform, StyleSheet, Text } from 'react-native';
-import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { Icon, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { IconName } from '@/features/shared';
 import type { KaelAutonomy } from './kael-autonomy';
+import { useContentSwap } from './use-content-swap';
 
 const metrics = horizonLayout.autonomyPicker;
 const colors = horizonColors.autonomyPicker;
@@ -33,35 +34,10 @@ export function useAutonomyFeedback(failed: boolean) {
   return { holding: active, failure: active && failed ? autonomySaveFailure : null, announce: () => setTaps(count => count + 1) };
 }
 
-function useContentSwap(value: KaelAutonomy) {
-  const { reduceMotion } = useGlassAccessibility();
-  const [progress] = useState(() => new Animated.Value(1));
-  const shown = useRef(value);
-  useLayoutEffect(() => {
-    const changed = shown.current !== value;
-    shown.current = value;
-    if (reduceMotion || !changed) {
-      progress.setValue(1);
-      return undefined;
-    }
-    progress.setValue(0);
-    const motion = Animated.spring(progress, { toValue: 1, ...metrics.swapSpring, useNativeDriver: true });
-    motion.start();
-    return () => motion.stop();
-  }, [value, reduceMotion, progress]);
-  return {
-    opacity: progress,
-    transform: [
-      { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.swapShift, 0] }) },
-      { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.swapScale, 1] }) },
-    ],
-  };
-}
-
 type Props = { value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; disabled?: boolean };
 
 export function AutonomyPicker({ value, onChange, disabled = false }: Props) {
-  const swap = useContentSwap(value);
+  const swap = useContentSwap(value, metrics);
   const choice = choices[value];
   const tint = tints[value];
   const toggle = () => {

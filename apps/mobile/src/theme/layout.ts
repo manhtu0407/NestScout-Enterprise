@@ -489,6 +489,10 @@ export const horizonLayout = {
       introLineWidths: [132, 112], introLineHeight: 18, introLineRadius: 9, introLineGap: 8, introKaelRadius: 110,
       recentTitleHeight: 14, recentTitleRadius: 7, recentRows: ['78%', '56%', '68%'],
     },
+    pinnedShuffle: {
+      minHeight: 60, radius: 22, padding: 10, gap: 10, marginBottom: 6, badgeSize: 38, badgeRadius: 19, badgeIconSize: 17, iconStroke: 1.9, turnSize: 36, turnRadius: 18, turnHitSlop: 4, turnIconSize: 18,
+      swapSpring: { stiffness: 420, damping: 32, mass: 0.8 }, swapShift: 14, swapScale: 0.96,
+    },
     recentSession: {
       rowMinHeight: 56, rowRadius: 14, rowPaddingHorizontal: 10, actionSize: 30, actionHitSlop: 7, actionIconSize: 17, actionStroke: 1.9, revealDuration: 150, hoverRelease: 160,
       titleSize: 15, titleWeight: '500', previewSize: 13, previewGap: 2, busyWeight: '500',
