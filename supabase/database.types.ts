@@ -971,7 +971,7 @@ isOneToOne: false
                            },
 "customer_job_signoffs":
 { Args: Record<PropertyKey, never>; Returns: {
-              "expires_at": string,"job_id": string,"opened_at": string,"request_id": string,"server_now": string,"signed_at": string,"state": string
+              "expires_at": string,"job_id": string,"opened_at": string,"request_id": string,"request_summary": string,"server_now": string,"signed_at": string,"state": string
             }[]
                            },
 "customer_pauses":

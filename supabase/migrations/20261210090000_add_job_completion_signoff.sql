@@ -117,18 +117,19 @@ $$;
 revoke all on function nestscout_private.valid_signature_strokes(jsonb) from public, anon, authenticated, service_role;
 
 create function nestscout_private.customer_job_signoffs()
-returns table (job_id uuid, request_id uuid, state text, opened_at timestamptz, expires_at timestamptz, signed_at timestamptz,
-  server_now timestamptz)
+returns table (job_id uuid, request_id uuid, request_summary text, state text, opened_at timestamptz, expires_at timestamptz,
+  signed_at timestamptz, server_now timestamptz)
 language sql
 volatile
 security definer
 set search_path = ''
 as $$
-  select g.job_id, t.request_id,
+  select g.job_id, t.request_id, r.description,
     case when g.signed_at is not null then 'signed' when c.moment >= g.expires_at then 'expired' else 'awaiting' end,
     g.opened_at, g.expires_at, g.signed_at, c.moment
   from nestscout_private.job_signoffs g
   join nestscout_private.job_settlements t on t.id = g.settlement_id
+  join public.service_requests r on r.id = t.request_id and r.owner_id = g.owner_id
   cross join (select clock_timestamp() as moment) c
   where g.owner_id = auth.uid() and coalesce(auth.jwt() ->> 'is_anonymous', 'false') = 'false'
   order by g.opened_at desc, g.job_id
@@ -137,8 +138,8 @@ $$;
 revoke all on function nestscout_private.customer_job_signoffs() from public, anon, authenticated, service_role;
 grant execute on function nestscout_private.customer_job_signoffs() to authenticated;
 create function public.customer_job_signoffs()
-returns table (job_id uuid, request_id uuid, state text, opened_at timestamptz, expires_at timestamptz, signed_at timestamptz,
-  server_now timestamptz)
+returns table (job_id uuid, request_id uuid, request_summary text, state text, opened_at timestamptz, expires_at timestamptz,
+  signed_at timestamptz, server_now timestamptz)
 language sql volatile security invoker set search_path = ''
 as $$ select * from nestscout_private.customer_job_signoffs(); $$;
 revoke all on function public.customer_job_signoffs() from public, anon, authenticated, service_role;

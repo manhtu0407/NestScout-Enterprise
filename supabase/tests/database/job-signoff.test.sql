@@ -182,6 +182,8 @@ select is((select count(*)::integer from public.customer_job_signoffs()), 2, 'Th
 select is((select c.state || '/' || c.request_id::text || '/' || (c.signed_at is null)::text || '/' || (c.server_now >= c.opened_at and c.server_now < c.expires_at)::text
   from public.customer_job_signoffs() c where c.job_id = current_setting('test.job1')::uuid),
   'awaiting/96100000-0000-4000-8000-000000000001/true/true', 'The state arrives with the server time');
+select is((select c.request_summary from public.customer_job_signoffs() c where c.job_id = current_setting('test.job1')::uuid),
+  'Signoff request 1', 'The Customer can tell which job is being signed');
 select public.tst_as('96000000-0000-4000-8000-000000000004');
 select is((select count(*)::integer from public.customer_job_signoffs()), 0, 'Another Customer sees no window');
 select throws_ok(format('select public.tst_sign(%L)', current_setting('test.job1')), '42501', 'signature unavailable', 'Another Customer cannot sign');
