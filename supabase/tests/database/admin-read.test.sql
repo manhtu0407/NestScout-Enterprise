@@ -23,7 +23,21 @@ update public.support_requests set created_at = '2026-11-30T17:00:00Z'
   where id = 'b0300000-0000-4000-8000-000000000201';
 insert into public.service_requests (id, owner_id, submission_key, description) values
   ('b0300000-0000-4000-8000-000000000301', 'b0300000-0000-4000-8000-000000000002',
-    'b0300000-0000-4000-8000-000000000302', 'Excluded private description');
+    'b0300000-0000-4000-8000-000000000302', 'Excluded private description'),
+  ('b0300000-0000-4000-8000-000000000311', 'b0300000-0000-4000-8000-000000000002',
+    'b0300000-0000-4000-8000-000000000312', 'Released fixture');
+insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at) values
+  ('b0300000-0000-4000-8000-000000000320', 'b0300000-0000-4000-8000-000000000311', 1, 'Fixture work', 1000, 'VND', now() + interval '1 hour');
+insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at) values
+  ('b0300000-0000-4000-8000-000000000330', 'b0300000-0000-4000-8000-000000000311',
+    'b0300000-0000-4000-8000-000000000320', 'b0300000-0000-4000-8000-000000000003', now() + interval '1 hour');
+insert into public.service_job_releases (job_id, request_id, quote_id, invitation_id, worker_id, stage, job_version,
+  released_by, released_by_role, reason, note, events, operation_key) values
+  ('b0300000-0000-4000-8000-000000000340', 'b0300000-0000-4000-8000-000000000311',
+    'b0300000-0000-4000-8000-000000000320', 'b0300000-0000-4000-8000-000000000330', 'b0300000-0000-4000-8000-000000000003',
+    'assigned', 1, 'b0300000-0000-4000-8000-000000000003', 'worker', 'unavailable', 'Private note',
+    '[{"id":"b0300000-0000-4000-8000-000000000341","event":"assigned","version":1,"created_at":"2026-12-01T00:00:00Z","actor_id":"b0300000-0000-4000-8000-000000000003"}]'::jsonb,
+    'b0300000-0000-4000-8000-000000000342');
 
 select set_config('test.admin_worker_total', (select count(*)::text from public.worker_access_grants where status = 'active' and revoked_at is null), true);
 select set_config('test.admin_support_total', (
@@ -83,6 +97,14 @@ select ok(exists (
 ), 'Support includes authoritative subject and keeps status, link and private body out');
 select is(public.admin_journeys('all', 0, 'b0300000-0000-4000-8000-000000000301') -> 0 ->> 'status', 'requested', 'Incomplete request remains visible');
 select is(public.admin_journey_events('b0300000-0000-4000-8000-000000000301', 0) -> 0 ->> 'state', 'requested', 'Timeline reflects the persisted request');
+select ok(exists (
+  select 1 from jsonb_array_elements(public.admin_journey_events('b0300000-0000-4000-8000-000000000311', 0)) e
+  where e ->> 'state' = 'assigned' and e ->> 'job_id' = 'b0300000-0000-4000-8000-000000000340' and not (e ? 'actor_id')
+), 'An archived assignment remains visible without its actor payload');
+select ok(exists (
+  select 1 from jsonb_array_elements(public.admin_journey_events('b0300000-0000-4000-8000-000000000311', 0)) e
+  where e ->> 'state' = 'job_released' and not (e ? 'note')
+), 'Release timeline shows verified release without its private note');
 
 reset role;
 update nestscout_private.admin_read_grants set revoked_at = now() where user_id = 'b0300000-0000-4000-8000-000000000001';

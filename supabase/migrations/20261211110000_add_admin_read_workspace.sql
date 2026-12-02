@@ -243,6 +243,16 @@ begin
       select e.id, 'job', e.event, e.created_at, e.version, e.job_id
       from public.service_job_events e join public.service_jobs j on j.id = e.job_id where j.request_id = p_request
       union all
+      select e.id, 'job', e.event, e.created_at, e.version, a.job_id
+      from public.service_job_releases a
+      cross join lateral jsonb_to_recordset(a.events) e(id uuid, event text, created_at timestamptz, version integer)
+      where a.request_id = p_request
+      union all
+      select a.id, 'release',
+        case when a.reason in ('agreed_cancellation', 'safety_termination') then a.reason else 'job_released' end,
+        a.released_at, a.job_version, a.job_id
+      from public.service_job_releases a where a.request_id = p_request
+      union all
       select s.id, 'settlement', v.state, v.at, null, s.job_id
       from nestscout_private.job_settlements s cross join lateral (values ('awaiting_balance', s.created_at),
         ('balance_failed', s.last_failure_at), ('closed', s.closed_at)) v(state, at)

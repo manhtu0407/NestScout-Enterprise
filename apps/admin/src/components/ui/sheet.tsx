@@ -85,17 +85,6 @@ function SheetHeader({ className, ...props }: SheetHeaderProps) {
   );
 }
 
-type SheetFooterProps = SheetFooterPrimitiveProps;
-
-function SheetFooter({ className, ...props }: SheetFooterProps) {
-  return (
-    <SheetFooterPrimitive
-      className={cn('mt-auto flex flex-col gap-2 p-4', className)}
-      {...props}
-    />
-  );
-}
-
 type SheetTitleProps = SheetTitlePrimitiveProps;
 
 function SheetTitle({ className, ...props }: SheetTitleProps) {
@@ -121,23 +110,11 @@ function SheetDescription({ className, ...props }: SheetDescriptionProps) {
 export {
   Sheet,
   SheetTrigger,
-  SheetClose,
   SheetContent,
   SheetHeader,
-  SheetFooter,
   SheetTitle,
   SheetDescription,
-  type SheetProps,
-  type SheetTriggerProps,
-  type SheetCloseProps,
-  type SheetContentProps,
-  type SheetHeaderProps,
-  type SheetFooterProps,
-  type SheetTitleProps,
-  type SheetDescriptionProps,
 };
-
-
 
 type SheetContextType = {
   isOpen: boolean;
@@ -276,12 +253,6 @@ function SheetHeaderPrimitive(props: SheetHeaderPrimitiveProps) {
   return <div data-slot="sheet-header" {...props} />;
 }
 
-type SheetFooterPrimitiveProps = React.ComponentProps<'div'>;
-
-function SheetFooterPrimitive(props: SheetFooterPrimitiveProps) {
-  return <div data-slot="sheet-footer" {...props} />;
-}
-
 type SheetTitlePrimitiveProps = React.ComponentProps<typeof SheetPrime.Title>;
 
 function SheetTitlePrimitive(props: SheetTitlePrimitiveProps) {
@@ -332,7 +303,6 @@ function getStrictContext<T>(
   return [Provider, useSafeContext] as const;
 }
 
-export { getStrictContext };
 
 interface CommonControlledStateProps<T> {
   value?: T;

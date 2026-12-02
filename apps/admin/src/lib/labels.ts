@@ -1,4 +1,4 @@
-export const labels: Record<string, string> = {
+const labels: Record<string, string> = {
   active: 'Có quyền làm thợ', revoked: 'Đã thu hồi',
   customer: 'Khách hàng', worker: 'Thợ', other: 'Nguồn khác',
   support: 'Yêu cầu hỗ trợ', dispute: 'Tranh chấp', aftercare: 'Hậu mãi', escalation: 'Chuyển xử lý',
@@ -15,10 +15,11 @@ export const labels: Record<string, string> = {
   disputed: 'Đã mở tranh chấp', delay_reported: 'Đã báo chậm', absence_reported: 'Đã báo vắng mặt',
   safety_escalated: 'Đã chuyển xử lý an toàn', safety_cleared: 'Đã xử lý sự cố an toàn',
   resume_requested: 'Đã yêu cầu tiếp tục', resumed: 'Đã tiếp tục', rescheduled: 'Đã đổi lịch',
+  job_released: 'Đã kết thúc phân công', agreed_cancellation: 'Đã hủy theo thỏa thuận', safety_termination: 'Đã dừng vì an toàn',
   awaiting_balance: 'Chờ số dư thanh toán', balance_failed: 'Thanh toán số dư thất bại', closed: 'Đã chốt quyết toán',
   signoff_opened: 'Đã mở ký xác nhận', signed: 'Đã ký xác nhận', signoff_expired: 'Đã hết hạn ký xác nhận',
   request: 'Yêu cầu', quote: 'Báo giá', dispatch: 'Điều phối', hold: 'Giữ lịch', job: 'Công việc',
-  settlement: 'Quyết toán', signoff: 'Ký xác nhận',
+  settlement: 'Quyết toán', signoff: 'Ký xác nhận', release: 'Kết thúc phân công',
 };
 
 export function label(value: string | null) {
