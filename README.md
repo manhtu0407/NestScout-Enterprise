@@ -1,9 +1,8 @@
 <!-- markdownlint-disable MD033 -->
-<p align="center">
-  <img src="apps/mobile/assets/horizon/app-icon.png" width="160" alt="NestScout">
-</p>
-
-<h1 align="center">NestScout</h1>
+<h1 align="center">
+  <img src="apps/mobile/assets/horizon/app-icon.png" width="160" alt="NestScout"><br>
+  NestScout
+</h1>
 
 <p align="center">
   <img src="apps/mobile/assets/horizon/kael-expression-idle.png" width="72" alt="Kael — idle">
