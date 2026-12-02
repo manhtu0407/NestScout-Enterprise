@@ -135,7 +135,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
 
       {section === 'tong-quan' && data?.overview && <section className="flex flex-col gap-3" aria-labelledby="metrics">
         <h2 className="text-lg font-medium" id="metrics">Chỉ số</h2>
-        <div className="grid gap-3 sm:grid-cols-2 min-[1281px]:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 min-[80.0625rem]:grid-cols-5">
           <Metric section="tho" value={data.overview.workers} hint="Đang có quyền làm thợ" />
           <Metric section="rut-tien" value={null} hint="Yêu cầu do thợ tạo" />
           <Metric section="ho-tro" value={data.overview.support} hint="Tất cả hồ sơ hỗ trợ và sự cố" />
