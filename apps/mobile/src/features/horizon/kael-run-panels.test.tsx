@@ -29,7 +29,7 @@ test('an uncertain confirmed submission is offered as a check of that same reque
   await render(<KaelApprovalCard approval={reconcile} disabled={false} onDecide={onDecide}/>);
   expect(screen.getByLabelText('Cần kiểm tra lại: Gửi yêu cầu dịch vụ')).toBeTruthy();
   expect(screen.getByText('Máy lạnh rò nước')).toBeTruthy();
-  expect(screen.getByText(/kiểm tra trạng thái để tránh gửi trùng/)).toBeTruthy();
+  expect(screen.getByText(/kiểm tra yêu cầu và bước tiếp theo mà không gửi trùng/)).toBeTruthy();
   expect(screen.getByText(/Bạn không cần xác nhận lại/)).toBeTruthy();
   expect(screen.queryByText(/mã gửi/)).toBeNull();
   expect(screen.queryByText('Trượt để xác nhận')).toBeNull();

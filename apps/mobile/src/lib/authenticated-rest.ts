@@ -1,4 +1,5 @@
 import { loadConfig } from './config';
+import { resolveFunctionName } from './environment-targets';
 import { getSupabaseClient } from './supabase-client';
 
 export type StorageSource = { uri: string; headers: Record<string, string> };
@@ -33,7 +34,9 @@ export async function authenticatedRequest(userId: string, path: string, init: R
 export type FunctionFetch = (url: string, init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<Response>;
 
 export async function authenticatedFunctionRequest(userId: string, name: string, body: unknown, signal: AbortSignal, fetcher: FunctionFetch): Promise<Response> {
-  const send = (accessToken: string, supabaseUrl: string, publishableKey: string) => fetcher(`${supabaseUrl}/functions/v1/${name}`, {
+  const { session, config } = await sessionFor(userId, signal);
+  const functionName = resolveFunctionName(config, name);
+  const send = (accessToken: string, supabaseUrl: string, publishableKey: string) => fetcher(`${supabaseUrl}/functions/v1/${functionName}`, {
     method: 'POST',
     signal,
     headers: {
@@ -44,7 +47,6 @@ export async function authenticatedFunctionRequest(userId: string, name: string,
     },
     body: JSON.stringify(body),
   });
-  const { session, config } = await sessionFor(userId, signal);
   const first = await send(session.access_token, config.supabaseUrl, config.supabasePublishableKey);
   if (first.status !== 401) return first;
   await first.body?.cancel();
@@ -56,7 +58,9 @@ export async function authenticatedFunctionRequest(userId: string, name: string,
 export async function authenticatedImageFunctionRequest(
   userId: string, name: string, body: Blob, requestId: string, conversationId: string | null, signal: AbortSignal,
 ): Promise<Response> {
-  const send = (accessToken: string, supabaseUrl: string, publishableKey: string) => fetch(`${supabaseUrl}/functions/v1/${name}`, {
+  const { session, config } = await sessionFor(userId, signal);
+  const functionName = resolveFunctionName(config, name);
+  const send = (accessToken: string, supabaseUrl: string, publishableKey: string) => fetch(`${supabaseUrl}/functions/v1/${functionName}`, {
     method: 'POST', signal, body,
     headers: {
       apikey: publishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': body.type,
@@ -64,7 +68,6 @@ export async function authenticatedImageFunctionRequest(
       ...(conversationId === null ? {} : { 'x-kael-conversation-id': conversationId }),
     },
   });
-  const { session, config } = await sessionFor(userId, signal);
   const first = await send(session.access_token, config.supabaseUrl, config.supabasePublishableKey);
   if (first.status !== 401) return first;
   await first.body?.cancel();

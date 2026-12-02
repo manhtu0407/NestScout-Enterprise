@@ -185,8 +185,80 @@ async function durableResearch(request: Request): Promise<Response> {
   return Response.json({ search_id: id, results: result.results }, { headers: { 'cache-control': 'no-store' } });
 }
 
+const syncProject = 'https://enrnsldktcgccgsqewqv.supabase.co';
+const syncRun = Deno.env.get('KAEL_SYNC_TEST_RUN');
+const syncUntil = Date.parse(Deno.env.get('KAEL_SYNC_EXPIRES_AT') ?? '');
+const syncPilot = Deno.env.get('KAEL_SYNC_EDGE_PILOT_ID');
+const syncReviewPilot = Deno.env.get('KAEL_SYNC_VISION_REVIEW_PILOT_ID');
+const syncVisionActor = Deno.env.get('KAEL_SYNC_VISION_ACTOR');
+const syncPaid = Deno.env.get('KAEL_SYNC_PAID_EXECUTION') === 'enabled' && syncPilot !== syncReviewPilot
+  && [syncPilot, syncReviewPilot, syncVisionActor].every(value => value && uuid.test(value));
+const syncHeaders = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+const syncPath = /^\/(?:functions\/v1\/)?kael-sync-candidate\/?$/;
+const syncHandler = createKaelHandler({
+  env: {
+    ...env,
+    KAEL_DURABLE_URL: undefined,
+    KAEL_CANARY_NATIVE_PILOT_ID: undefined,
+    KAEL_NATIVE_GATEWAY_KEY: undefined,
+    KAEL_CANARY_TEXT_PILOT_ID: undefined,
+    KAEL_CANARY_EDGE_AGENT_PILOT_ID: syncPilot,
+    KAEL_CANARY_VISION_ACTOR: undefined,
+    KAEL_DEVELOPER_PILOT: undefined,
+    KAEL_DEVELOPER_PILOT_ID: undefined,
+    KAEL_SOVEREIGNTY: 'enabled',
+    KAEL_MODEL_ROUTE: 'deepseek',
+    KAEL_DEEPSEEK_MODEL: 'deepseek-flash',
+    KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5',
+    KAEL_WEB_SEARCH: syncPaid ? 'enabled' : undefined,
+    KAEL_ENABLED_EFFECTS: syncPaid ? 'service_request_submit,service_quote_decision,worker_offer_decision' : undefined,
+  },
+  edgeVision: {
+    ...officialVision,
+    userId: syncVisionActor,
+    inference: { ...officialVision.inference, reviewPilotId: syncReviewPilot },
+  },
+});
+
+async function syncCandidate(request: Request): Promise<Response> {
+  const reject = (status: number) => new Response(null, { status, headers: syncHeaders });
+  if (!syncPath.test(new URL(request.url).pathname) || env.SUPABASE_URL !== syncProject || !syncRun || !uuid.test(syncRun)
+    || !Number.isFinite(syncUntil) || Date.now() >= syncUntil) return reject(404);
+  if (request.method === 'OPTIONS') return syncHandler(request);
+  const authorization = request.headers.get('authorization') ?? '';
+  if (!/^Bearer [A-Za-z0-9._-]{20,4096}$/.test(authorization)) return reject(401);
+  let actor: { id?: string; is_anonymous?: boolean; app_metadata?: { test_run?: string; test_role?: string } };
+  try {
+    const response = await fetch(syncProject + '/auth/v1/user', {
+      headers: { authorization, apikey: env.SUPABASE_PUBLISHABLE_KEY ?? '' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return reject(401);
+    actor = await response.json();
+  } catch {
+    return reject(503);
+  }
+  const role = actor?.app_metadata?.test_role;
+  if (!actor?.id || !uuid.test(actor.id) || actor.is_anonymous !== false || actor.app_metadata?.test_run !== syncRun
+    || (role !== 'customer' && role !== 'worker')) return reject(403);
+  if (request.method === 'GET' && request.headers.get('x-kael-readiness') === 'sync-candidate') {
+    const wasm = await loadWasm();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', wasm));
+    const digest = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+    const domain = await officialVision.inference.domain();
+    return Response.json({ deployment, wasm_sha256: digest, rust_agent: Boolean(domain.agent), paid_execution: syncPaid },
+      { headers: syncHeaders });
+  }
+  if (request.method !== 'POST' || !syncPaid || request.headers.get('x-kael-operation') === 'durable-research') {
+    return reject(403);
+  }
+  return syncHandler(request);
+}
+
 Deno.serve(request => {
   const path = new URL(request.url).pathname;
+  if (/^\/(?:functions\/v1\/)?kael-sync-candidate(?:\/|$)/.test(path)) return syncCandidate(request);
   if (/^\/(?:functions\/v1\/)?kael-media-cleanup$/.test(path)) return cleanupMedia(request);
   if (/^\/(?:functions\/v1\/)?kael-vision-canary(?:\/|$)/.test(path)) {
     return canary(request).then(response => {

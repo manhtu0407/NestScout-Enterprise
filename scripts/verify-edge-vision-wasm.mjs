@@ -108,6 +108,16 @@ assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: {
 assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: null, evidence: { kind: 'insufficient', min_vnd: 1 } }), []);
 assert.match(domain.agent.admission, /nonbinding price proposal for a household service or the authorized draft is service, never mixed/);
 assert.match(domain.agent.audit, /verified_amounts/);
+const splitPrices = { kind: 'market_estimate', unit: 'may', units: 1, scope: 'Vệ sinh máy lạnh',
+  min_vnd: 150000, max_vnd: 250000, observed_bands: [[150000, 150000], [200000, 200000], [250000, 250000]],
+  exclusions: 'Không gồm nạp gas.', uncertainty: 'Giá tham khảo.', selected: [{ url: 'https://a.example.vn/gia' }] };
+const disjointPrices = evidence => domain.agent.evaluate({ operation: 'market_has_disjoint_prices', evidence });
+assert.equal(disjointPrices(splitPrices), true);
+assert.equal(disjointPrices({ ...splitPrices, observed_bands: [[150000, 250000]] }), false);
+assert.equal(disjointPrices({ ...splitPrices, kind: 'insufficient' }), false);
+const splitSummary = domain.agent.evaluate({ operation: 'market_summary', evidence: splitPrices });
+assert.match(splitSummary, /150\.000 VND và 200\.000 VND và 250\.000 VND/);
+assert.doesNotMatch(splitSummary, /150\.000\s*[–-]\s*250\.000/);
 const offerLine = domain.agent.evaluate({ operation: 'offer_summary', evidence: { kind: 'market_estimate', units: 2, unit: 'may' },
   offer: { kind: 'kael_price_proposal', binding: false, amount_minor: 300000, comparable_urls: ['https://a.example.vn/gia', 'https://b.vn/gia'] } });
 assert.match(offerLine, /300\.000 VND cho 2 máy.*2 nguồn độc lập/);

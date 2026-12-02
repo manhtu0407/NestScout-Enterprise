@@ -21,6 +21,8 @@ test('Preview selects the pinned Canary and filters inherited credentials and do
   assert.equal(env.CI, '1');
   assert.equal(env.EXPO_NO_DOTENV, '1');
   assert.equal(env.SUPABASE_ACCESS_TOKEN, undefined);
+  assert.equal(previewEnvironment('hosted-canary', { ...configured, EXPO_PUBLIC_KAEL_SYNC_CANDIDATE: '1' }).EXPO_PUBLIC_KAEL_SYNC_CANDIDATE, undefined);
+  assert.equal(previewEnvironment('hosted-canary', { ...configured, NESTSCOUT_CANARY_KAEL_SYNC_CANDIDATE: '1' }).EXPO_PUBLIC_KAEL_SYNC_CANDIDATE, '1');
   for (const mode of ['local', 'production', 'design', 'toString']) assert.throws(() => previewEnvironment(mode, configured));
 });
 

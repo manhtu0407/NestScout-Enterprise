@@ -75,7 +75,7 @@ export function KaelApprovalCard({ approval, disabled, onDecide }: ApprovalProps
     return <View accessibilityLabel={`Cần kiểm tra lại: ${approval.summary}`} style={styles.card}>
       <ApprovalDetails approval={approval}/>
       <Text style={styles.detailLabel}>{approval.tool === 'service_request_submit'
-        ? 'Bạn đã đồng ý gửi yêu cầu nhưng chưa rõ yêu cầu đã được ghi nhận chưa. Chọn “Kiểm tra lại”; Kael sẽ kiểm tra trạng thái để tránh gửi trùng. Bạn không cần xác nhận lại.'
+        ? 'Bạn đã đồng ý gửi yêu cầu. Chọn “Kiểm tra lại”; Kael sẽ kiểm tra yêu cầu và bước tiếp theo mà không gửi trùng. Bạn không cần xác nhận lại.'
         : 'Bạn đã đồng ý thao tác này nhưng chưa rõ thao tác đã được ghi nhận chưa. Chọn “Kiểm tra lại” để Kael kiểm tra và tránh lặp thao tác. Bạn không cần xác nhận lại.'}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={`Kiểm tra lại ${approval.summary}`} disabled={disabled} onPress={() => onDecide(approval, true)} style={styles.decline}>
         <Text style={styles.declineText}>Kiểm tra lại</Text>

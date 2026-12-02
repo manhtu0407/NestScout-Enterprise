@@ -402,7 +402,8 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), reason, runtime: 'edge_wasm' });
         const marketState = estimate ?? (researchAttempted ? null : marketRefusal);
         const summary = marketState ? sovereign.evaluate<string>({ operation: 'market_summary', evidence: marketState }) : null;
-        if (!allowed) outcome.text = summary ?? ((scope === 'service' || scope === 'mixed') && sovereign.withheld ? sovereign.withheld : sovereign.clarify);
+        const disjointPrices = summary && estimate && sovereign.evaluate<boolean>({ operation: 'market_has_disjoint_prices', evidence: estimate }) === true;
+        if (!allowed || disjointPrices) outcome.text = summary ?? ((scope === 'service' || scope === 'mixed') && sovereign.withheld ? sovereign.withheld : sovereign.clarify);
         else if (summary) outcome.text += `\n\n${summary}`;
         const offerLine = priceOffer && estimate ? sovereign.evaluate<string>({ operation: 'offer_summary', evidence: estimate, offer: priceOffer }) : null;
         if (offerLine) outcome.text += `\n\n${offerLine}`;
