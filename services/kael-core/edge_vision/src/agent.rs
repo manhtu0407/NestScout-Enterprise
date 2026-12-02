@@ -99,6 +99,8 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "market_public" => Some(market_public(&input["evidence"])),
         "verified_amounts" => Some(json!(verified_amounts(&input["evidence"], &input["offer"]))),
         "offer_denial" => Some(offer_denial(&input["evidence"], &input["args"])),
+        "market_has_disjoint_prices" => Some(json!(input["evidence"]["kind"] == "market_estimate"
+            && input["evidence"]["observed_bands"].as_array().is_some_and(|bands| bands.len() > 1))),
         "market_summary" => Some(json!(render_market_summary(&input["evidence"])?)),
         "offer_summary" => Some(json!(render_offer(&input["evidence"], &input["offer"])?)),
         "commercial_tools" => Some(Value::Array(registry().into_iter().filter(|tool| commerce(tool.id)).map(|tool| json!({

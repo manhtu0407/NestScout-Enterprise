@@ -62,6 +62,7 @@ export function LiquidSwitch({ value, onValueChange, accessibilityLabel }: Props
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value }}
+      aria-checked={value}
       hitSlop={metrics.switchHitSlop}
       onPress={() => { void Haptics.selectionAsync(); onValueChange(!value); }}
       onPressIn={() => setPressed(true)}
