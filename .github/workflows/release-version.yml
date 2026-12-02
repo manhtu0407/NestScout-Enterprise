@@ -29,8 +29,22 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
+      - name: Install locked repository tooling
+        run: npm ci --ignore-scripts
       - name: Update the version and release notes
         run: node scripts/release-version.mjs
+      - name: Validate the generated release record
+        run: |
+          changed=$(git status --porcelain | cut -c4- | sort | tr '\n' ' ')
+          expected='apps/mobile/app.json apps/mobile/src/features/horizon/release-history.ts '
+          if [ -n "$changed" ] && [ "$changed" != "$expected" ]; then
+            echo "Unexpected changes: $changed"
+            exit 1
+          fi
+          npm run check:format
+          npm run check:comments
+          npm run check:hygiene
+          npm run check:languages
       - name: Commit the release record
         run: |
           if git diff --quiet; then

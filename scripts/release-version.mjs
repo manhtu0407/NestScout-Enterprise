@@ -59,7 +59,9 @@ export function notesFrom(commits) {
 }
 
 export function bumpFrom(commits) {
-  const levels = commits.flatMap(({ message }) => [...message.matchAll(bumpTrailer)].map(found => found[1].toLowerCase()));
+  const levels = commits
+    .filter(({ message }) => title.test(message.split(/\r?\n/, 1)[0].trim()))
+    .flatMap(({ message }) => [...message.matchAll(bumpTrailer)].map(found => found[1].toLowerCase()));
   if (levels.includes('major')) return 'major';
   return levels.includes('minor') ? 'minor' : 'patch';
 }

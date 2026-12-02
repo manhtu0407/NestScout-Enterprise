@@ -51,6 +51,8 @@ test('every release raises the patch number unless a commit asks for a larger bu
   assert.equal(bumpFrom([commit('fix: a'), commit('feat: b' + TRAILER_MINOR)]), 'minor');
   assert.equal(bumpFrom([commit('feat: b' + TRAILER_MINOR), commit('feat: c' + TRAILER_MAJOR)]), 'major');
   assert.equal(bumpFrom([commit('feat: b' + TRAILER_HUGE)]), 'patch');
+  assert.equal(bumpFrom([commit('chore: tooling' + TRAILER_MAJOR), commit('fix: a')]), 'patch');
+  assert.equal(bumpFrom([commit('docs: guide' + TRAILER_MINOR)]), 'patch');
 });
 
 test('a release is planned only from user-facing commits and only when app.json matches the history', () => {
