@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { KaelEvent, KaelSession, KaelTurnRequest } from '@/features/shared';
-import { deleteKaelSession, KaelSessionError, listKaelSessions, loadKaelConversation, loadPendingRequest, openKaelConversation, renameKaelSession, setKaelSessionArchived, setKaelSessionPinned, streamKaelTurn } from '@/features/shared';
+import { deleteKaelSession, KaelSessionError, listKaelSessions, loadKaelConversation, loadPendingRequest, openKaelConversation, renameKaelSession, setKaelSessionArchived, setKaelSessionPinned, streamKaelTurn, uploadKaelImage } from '@/features/shared';
 
 import { HorizonEntry } from './horizon-entry';
 import { handOffServiceEntry, handOffToKael } from './kael-handoff';
@@ -33,7 +33,7 @@ jest.mock('./use-worker-data', () => ({
 }));
 jest.mock('@/features/shared', () => ({
   ...jest.requireActual('@/features/shared'),
-  streamKaelTurn: jest.fn(), loadKaelConversation: jest.fn(), openKaelConversation: jest.fn(), listKaelSessions: jest.fn(), loadPendingRequest: jest.fn(),
+  streamKaelTurn: jest.fn(), uploadKaelImage: jest.fn(), loadKaelConversation: jest.fn(), openKaelConversation: jest.fn(), listKaelSessions: jest.fn(), loadPendingRequest: jest.fn(),
   renameKaelSession: jest.fn(), setKaelSessionPinned: jest.fn(), setKaelSessionArchived: jest.fn(), deleteKaelSession: jest.fn(),
 }));
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
@@ -79,10 +79,43 @@ async function openSidebar() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockAccess.horizonDraft = null;
   mockPending.mockResolvedValue(null);
   mockLoad.mockResolvedValue(snapshot(sessionA, ['Sửa vòi nước', 'Đã ghi nhận vòi nước']));
   mockList.mockResolvedValue([row(sessionA, 'Sửa vòi nước'), row(sessionB, 'Vệ sinh sofa', { pinned: true })]);
   mockOpen.mockImplementation(async (_user, _mode, id) => (id === sessionB ? snapshot(sessionB, ['Vệ sinh sofa', 'Đã ghi nhận sofa']) : snapshot(sessionA, ['Sửa vòi nước', 'Đã ghi nhận vòi nước'])));
+});
+
+test('an image and its text leave the composer while upload is pending and return if upload fails', async () => {
+  const image = { uri: 'file:///photo.png', mimeType: 'image/png' };
+  Object.assign(mockAccess, { horizonDraft: { text: 'Đây là ảnh gì?', images: [image] } });
+  let rejectUpload!: (error: Error) => void;
+  jest.mocked(uploadKaelImage).mockImplementation(() => new Promise((_resolve, reject) => { rejectUpload = reject; }));
+  await renderEntry();
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByDisplayValue('Đây là ảnh gì?')).toBeTruthy();
+  expect(screen.getByLabelText('Xóa ảnh 1')).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
+  expect(screen.queryByDisplayValue('Đây là ảnh gì?')).toBeNull();
+  expect(screen.queryByLabelText('Xóa ảnh 1')).toBeNull();
+  expect(screen.getByText('Đây là ảnh gì?')).toBeTruthy();
+  await act(async () => { rejectUpload(new Error('upload failed')); });
+  await waitFor(() => expect(screen.getByDisplayValue('Đây là ảnh gì?')).toBeTruthy());
+  expect(screen.getByLabelText('Xóa ảnh 1')).toBeTruthy();
+});
+
+test('an admitted image does not clear a new draft typed during upload', async () => {
+  Object.assign(mockAccess, { horizonDraft: { text: 'Ảnh trước', images: [{ uri: 'file:///photo.png', mimeType: 'image/png' }] } });
+  let finishUpload!: (id: string) => void;
+  jest.mocked(uploadKaelImage).mockImplementation(() => new Promise(resolve => { finishUpload = resolve; }));
+  scripted([], sessionA);
+  await renderEntry();
+  await act(async () => { await Promise.resolve(); });
+  await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
+  await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Tin tiếp theo');
+  await act(async () => { finishUpload('66666666-6666-4666-8666-666666666666'); });
+  expect(screen.getByDisplayValue('Tin tiếp theo')).toBeTruthy();
+  expect(screen.queryByLabelText('Xóa ảnh 1')).toBeNull();
 });
 
 test('the sidebar history is the list of real conversations, never service requests', async () => {
