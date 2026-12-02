@@ -26,6 +26,11 @@ declare
   result jsonb;
   urls jsonb := '["https://one.example.com/price","https://two.example.net/price"]';
 begin
+  assert has_function_privilege('service_role', 'public.kael_issue_evidence_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text,jsonb)', 'execute')
+    and not has_function_privilege('authenticated', 'public.kael_issue_evidence_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text,jsonb)', 'execute')
+    and not has_function_privilege('anon', 'public.kael_issue_evidence_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text,jsonb)', 'execute'), 'Quote issuance must remain service-role only';
+  assert has_function_privilege('authenticated', 'public.kael_open_conversation(uuid,text)', 'execute')
+    and not has_function_privilege('anon', 'public.kael_open_conversation(uuid,text)', 'execute'), 'Conversation recovery must remain authenticated';
   source_ref := 'kael:' || source_id || '@1#' || repeat('a',64);
   insert into auth.users(id,aud,role,raw_app_meta_data)
   values (customer,'authenticated','authenticated',jsonb_build_object('test_run',fixture_run,'test_role','customer')),
@@ -71,6 +76,12 @@ begin
   perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
   assert jsonb_array_length(public.kael_conversation_state('client')->'approvals')=0, 'Worker must not see Customer reconciliation';
   perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+  update nestscout_private.kael_pilot_search_attempts set pilot_id=null where run_id=market_run;
+  assert jsonb_array_length(public.kael_open_conversation(conversation,'client')->'approvals')=0, 'Ordinary account research must not enable Canary recovery';
+  update nestscout_private.kael_pilot_search_attempts set pilot_id=pilot where run_id=market_run;
+  update auth.users set raw_app_meta_data='{}'::jsonb where id=customer;
+  assert jsonb_array_length(public.kael_open_conversation(conversation,'client')->'approvals')=0, 'A non-fixture Customer must not see Canary recovery';
+  update auth.users set raw_app_meta_data=jsonb_build_object('test_run',fixture_run,'test_role','customer') where id=customer;
   snapshot := public.kael_open_conversation(conversation,'client');
   assert snapshot #>> '{approvals,0,kind}'='reconcile' and snapshot #>> '{approvals,0,id}'=approval::text, 'Confirmed submission with missing quote should be recoverable';
 
