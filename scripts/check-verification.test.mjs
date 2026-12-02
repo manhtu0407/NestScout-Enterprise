@@ -419,6 +419,33 @@ test('unsafe workflow changes fail in each Git state and for additional workflow
   }
 }));
 
+const releaseFile = '.github/workflows/release-version.yml';
+const releaseSource = readFileSync(path.join(root, releaseFile), 'utf8');
+const unsafeReleaseMutations = {
+  'top-level write permission': text => text.replace('permissions:\n  contents: read', 'permissions:\n  contents: write'),
+  'extra job permission': text => text.replace('      contents: write\n', '      contents: write\n      pull-requests: write\n'),
+  'write-all job permission': text => text.replace('    permissions:\n      contents: write\n', '    permissions: write-all\n'),
+  'extra trigger': text => text.replace('on:\n  push:', 'on:\n  workflow_dispatch:\n  push:'),
+  'pull request trigger': text => text.replace('on:\n  push:\n    branches: [main]', 'on:\n  pull_request:'),
+  'renamed job': text => text.replace('jobs:\n  release:', 'jobs:\n  publish:'),
+  'extra job': text => `${text}  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo other\n`,
+  'mutable action tag': text => text.replace('actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803', 'actions/checkout@v6'),
+};
+
+test('only the release workflow may write contents, and only from its release job on push to main', () => fixture(({ repository, write }) => {
+  write(releaseFile, releaseSource);
+  assert.doesNotThrow(() => checkWorkflowPolicy(repository));
+  for (const [label, mutate] of Object.entries(unsafeReleaseMutations)) {
+    const mutated = mutate(releaseSource);
+    assert.notEqual(mutated, releaseSource, label);
+    write(releaseFile, mutated);
+    assert.throws(() => checkWorkflowPolicy(repository), /Unsafe working workflow/, label);
+  }
+  write(releaseFile, releaseSource);
+  write('.github/workflows/extra.yml', releaseSource);
+  assert.throws(() => checkWorkflowPolicy(repository), /Unsafe working workflow .*extra\.yml.*read-only/);
+}));
+
 test('workflow lint rejects policy violations that actionlint accepts', () => fixture(({ repository, write }) => {
   write('.github/workflows/ci.yml', workflowSource.replace('contents: read', 'contents: write'));
   assert.throws(() => checkWorkflows(repository, 'pipe'), /Unsafe working workflow .*read-only/);

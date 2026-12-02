@@ -20,7 +20,8 @@ export function historyModule(history) {
 
 const title = /^(feat|fix)(?:\([a-z0-9-]+\))?!?: (.+?)(?: \(#\d+\))?$/;
 const trailer = /^Release-Note:[ \t]*(.*)$/gim;
-const semver = /^(\d+)\.(\d+)\.(\d+)$/;
+const bumpTrailer = /^Release-Bump:[ \t]*(minor|major)[ \t]*$/gim;
+const semver =/^(\d+)\.(\d+)\.(\d+)$/;
 const noteLimit = 160;
 
 export function readCommits(repository, base) {
@@ -57,11 +58,20 @@ export function notesFrom(commits) {
   return notes;
 }
 
-export function nextVersion(current, notes) {
+export function bumpFrom(commits) {
+  const levels = commits
+    .filter(({ message }) => title.test(message.split(/\r?\n/, 1)[0].trim()))
+    .flatMap(({ message }) => [...message.matchAll(bumpTrailer)].map(found => found[1].toLowerCase()));
+  if (levels.includes('major')) return 'major';
+  return levels.includes('minor') ? 'minor' : 'patch';
+}
+
+export function nextVersion(current, level = 'patch') {
   const parts = semver.exec(current);
   if (!parts) throw new Error(`Current version ${current} is not MAJOR.MINOR.PATCH.`);
   const [major, minor, patch] = parts.slice(1).map(Number);
-  if (notes.some(note => note.kind === 'feature')) return `${major}.${minor + 1}.0`;
+  if (level === 'major') return `${major + 1}.0.0`;
+  if (level === 'minor') return `${major}.${minor + 1}.0`;
   return `${major}.${minor}.${patch + 1}`;
 }
 
@@ -71,7 +81,7 @@ export function planRelease({ history, version, commits, head, date }) {
   if (latest.version !== version) throw new Error(`app.json version ${version} does not match the latest release ${latest.version}.`);
   const notes = notesFrom(commits);
   if (notes.length === 0) return null;
-  const release = { version: nextVersion(version, notes), date, commit: head, notes };
+  const release = { version: nextVersion(version, bumpFrom(commits)), date, commit: head, notes };
   return { release, history: { releases: [release, ...history.releases] } };
 }
 

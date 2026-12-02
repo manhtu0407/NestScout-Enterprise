@@ -1,6 +1,41 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.1",
+      "date": "2026-12-02",
+      "commit": "8fa3b7f62261c2cc1c4915eb5dc6923ede3e091d",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Giao diện mới được áp dụng, giá hiển thị bằng lời dễ hiểu"
+        },
+        {
+          "kind": "feature",
+          "text": "Khách xác nhận hoàn tất công việc bằng chữ ký"
+        },
+        {
+          "kind": "feature",
+          "text": "Kael chẩn đoán vấn đề, ước tính thị trường và gợi ý giá tham khảo không ràng buộc"
+        },
+        {
+          "kind": "feature",
+          "text": "Nút kính nhô lên theo ngón tay kèm ánh sáng, menu và bảng chỉnh sửa chuyển động mượt hơn"
+        },
+        {
+          "kind": "feature",
+          "text": "Ô soạn tin Kael và thanh tiêu đề dùng hiệu ứng kính"
+        },
+        {
+          "kind": "fix",
+          "text": "Tin nhắn ảnh được xoá khỏi ô soạn ngay khi máy chủ nhận, không chờ trả lời xong"
+        },
+        {
+          "kind": "fix",
+          "text": "Bảng kéo giữ đúng vị trí khi được kéo lại giữa chừng"
+        }
+      ]
+    },
+    {
       "version": "0.2.0",
       "date": "2026-11-30",
       "commit": "ccd70fbdeb9c7bdc8b5728b9cc1084b592e1ab84",

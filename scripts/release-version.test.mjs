@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { git } from './repository-files.mjs';
-import { historyModule, nextVersion, notesFrom, parseHistoryModule, planRelease, readCommits } from './release-version.mjs';
+import { bumpFrom, historyModule, nextVersion, notesFrom, parseHistoryModule, planRelease, readCommits } from './release-version.mjs';
 
 test('the release history module round-trips and rejects any other shape', () => {
   const history = { releases: [{ version: '0.1.0', date: '2026-11-30', commit: 'b'.repeat(40), notes: [{ kind: 'fix', text: 'A' }] }] };
@@ -12,6 +12,9 @@ test('the release history module round-trips and rejects any other shape', () =>
   assert.throws(() => parseHistoryModule('export const other = {};\n'), /unexpected shape/);
 });
 
+const TRAILER_MINOR = '\n\nRelease-Bump: minor';
+const TRAILER_MAJOR = '\n\nRelease-Bump: major';
+const TRAILER_HUGE = '\n\nRelease-Bump: huge';
 const commit = message => ({ sha: 'a'.repeat(40), message });
 const baseline = { releases: [{ version: '0.1.0', date: '2026-11-30', commit: 'b'.repeat(40), notes: [] }] };
 
@@ -39,16 +42,25 @@ test('Release-Note trailers replace the title, can be repeated, and none skips t
   ]);
 });
 
-test('a feature raises the minor version and fixes alone raise the patch version', () => {
-  assert.equal(nextVersion('0.1.0', [{ kind: 'fix', text: 'a' }, { kind: 'feature', text: 'b' }]), '0.2.0');
-  assert.equal(nextVersion('0.2.3', [{ kind: 'fix', text: 'a' }]), '0.2.4');
-  assert.throws(() => nextVersion('0.1', []), /MAJOR\.MINOR\.PATCH/);
+test('every release raises the patch number unless a commit asks for a larger bump', () => {
+  assert.equal(nextVersion('0.2.239'), '0.2.240');
+  assert.equal(nextVersion('0.2.239', 'minor'), '0.3.0');
+  assert.equal(nextVersion('0.2.239', 'major'), '1.0.0');
+  assert.throws(() => nextVersion('0.1'), /MAJOR\.MINOR\.PATCH/);
+  assert.equal(bumpFrom([commit('feat: new card')]), 'patch');
+  assert.equal(bumpFrom([commit('fix: a'), commit('feat: b' + TRAILER_MINOR)]), 'minor');
+  assert.equal(bumpFrom([commit('feat: b' + TRAILER_MINOR), commit('feat: c' + TRAILER_MAJOR)]), 'major');
+  assert.equal(bumpFrom([commit('feat: b' + TRAILER_HUGE)]), 'patch');
+  assert.equal(bumpFrom([commit('chore: tooling' + TRAILER_MAJOR), commit('fix: a')]), 'patch');
+  assert.equal(bumpFrom([commit('docs: guide' + TRAILER_MINOR)]), 'patch');
 });
 
 test('a release is planned only from user-facing commits and only when app.json matches the history', () => {
   const head = 'c'.repeat(40);
   assert.equal(planRelease({ history: baseline, version: '0.1.0', commits: [commit('chore: tidy')], head, date: '2026-12-01' }), null);
   const plan = planRelease({ history: baseline, version: '0.1.0', commits: [commit('fix: smoother swipe')], head, date: '2026-12-01' });
+  const large = planRelease({ history: baseline, version: '0.1.0', commits: [commit('feat: redesign' + TRAILER_MINOR)], head, date: '2026-12-01' });
+  assert.equal(large.release.version, '0.2.0');
   assert.deepEqual(plan.release, { version: '0.1.1', date: '2026-12-01', commit: head, notes: [{ kind: 'fix', text: 'Smoother swipe' }] });
   assert.deepEqual(plan.history.releases.map(release => release.version), ['0.1.1', '0.1.0']);
   assert.throws(() => planRelease({ history: baseline, version: '0.3.0', commits: [], head, date: '2026-12-01' }), /does not match/);
