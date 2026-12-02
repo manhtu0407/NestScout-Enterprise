@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.2",
+      "date": "2026-12-02",
+      "commit": "cf937ee3771790ed2d5af3d72a6108d85724baab",
+      "notes": [
+        {
+          "kind": "fix",
+          "text": "Clear image composer when sending"
+        }
+      ]
+    },
+    {
       "version": "0.2.1",
       "date": "2026-12-02",
       "commit": "8fa3b7f62261c2cc1c4915eb5dc6923ede3e091d",
