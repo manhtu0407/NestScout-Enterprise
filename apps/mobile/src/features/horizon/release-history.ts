@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.3",
+      "date": "2026-12-02",
+      "commit": "cb9e786898cedf2d639677d60d961881d6538f3e",
+      "notes": [
+        {
+          "kind": "fix",
+          "text": "Preserve Kael Canary acceptance fixes and isolation"
+        }
+      ]
+    },
+    {
       "version": "0.2.2",
       "date": "2026-12-02",
       "commit": "cf937ee3771790ed2d5af3d72a6108d85724baab",
