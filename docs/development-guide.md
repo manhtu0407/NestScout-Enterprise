@@ -407,8 +407,10 @@ since the release recorded in `apps/mobile/src/features/horizon/release-history.
 patch number. A `Release-Bump: minor` or `Release-Bump: major` line in a `feat` or `fix` commit body raises
 the minor or major number instead. Other commit types are left out. After each push to `main`,
 `.github/workflows/release-version.yml` runs the script and commits `chore(release): vX.Y.Z` with the two
-files it changed. It is the only workflow allowed `contents: write`, which requires `github-actions[bot]`
-to be allowed to push to `main` in the branch protection settings.
+files it changed, after checking that only those files changed and that the format, comment, hygiene and
+language checks pass. It is the only workflow allowed `contents: write`. On 2026-12-02 `main` had no branch
+protection rule or ruleset, so the push needed no bypass; if protection is enabled later, add GitHub Actions
+to its bypass list or the push step fails.
 Each `feat` or `fix` becomes one note in the app's What's new card, written from its title
 without the type prefix or PR number. A `Release-Note:` line in the commit body replaces the
 title and can be repeated; `Release-Note: none` leaves that commit out. Run it with `--dry-run`
