@@ -61,15 +61,21 @@ export function DashboardLayout({ children, section, reload, signOut, searchWork
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  function submitWorkerSearch(form: HTMLFormElement) {
+    searchWorkers(String(new FormData(form).get('search')).trim());
+    setMobileSearchOpen(false);
+  }
+
   return (
     <div className="tallie-dashboard flex h-svh overflow-hidden no-scrollbar">
-      <aside className={cn('hidden shrink-0 transition-[width] md:block', collapsed ? 'w-17' : 'w-[18.125rem]')}>
+      <aside className={cn('hidden shrink-0 transition-[width] min-[769px]:block', collapsed ? 'w-17' : 'w-[18.125rem]')}>
         <Sidebar section={section} collapsed={collapsed} toggle={() => setCollapsed(value => !value)} signOut={signOut} />
       </aside>
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b px-4 md:h-20 md:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div className="md:hidden">
+            <div className="min-[769px]:hidden">
               <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
                 <SheetTrigger asChild><Button variant="outline" size="icon" aria-label="Mở điều hướng"><Menu aria-hidden /></Button></SheetTrigger>
                 <SheetContent side="left" className="w-[min(18.125rem,85vw)] gap-0 border-0 p-0" showCloseButton={false}>
@@ -79,16 +85,32 @@ export function DashboardLayout({ children, section, reload, signOut, searchWork
                 </SheetContent>
               </Sheet>
             </div>
-            <form role="search" className="flex h-11 w-full max-w-[26.25rem] min-w-0 items-center gap-1 rounded-xl bg-secondary px-2.5" onSubmit={event => { event.preventDefault(); searchWorkers(String(new FormData(event.currentTarget).get('search')).trim()); }}>
-              <SearchIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              <Input name="search" type="search" maxLength={80} aria-label="Tìm theo tên, mã thợ, nghề hoặc khu vực" placeholder="Tìm thợ" className="h-9 min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none dark:bg-transparent" />
-              <Button type="submit" variant="ghost" size="sm" className="h-6 shrink-0 bg-background px-2 text-xs">Tìm</Button>
-            </form>
+            <div className="hidden w-full max-w-[26.25rem] sm:block"><WorkerSearch submit={submitWorkerSearch} /></div>
           </div>
-          <Button variant="outline" size="icon" onClick={reload} aria-label="Tải lại dữ liệu" title="Tải lại dữ liệu"><ArrowsCounterClockwiseIcon aria-hidden /></Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="sm:hidden">
+              <Sheet open={mobileSearchOpen} onOpenChange={setMobileSearchOpen}>
+                <SheetTrigger asChild><Button variant="outline" size="icon" aria-label="Mở tìm thợ"><SearchIcon aria-hidden /></Button></SheetTrigger>
+                <SheetContent side="top" className="gap-3 px-4 pb-5 pt-4">
+                  <SheetTitle>Tìm thợ</SheetTitle>
+                  <SheetDescription className="sr-only">Nhập tên, mã thợ, nghề hoặc khu vực.</SheetDescription>
+                  <WorkerSearch submit={submitWorkerSearch} />
+                </SheetContent>
+              </Sheet>
+            </div>
+            <Button variant="outline" size="icon" onClick={reload} aria-label="Tải lại dữ liệu" title="Tải lại dữ liệu"><ArrowsCounterClockwiseIcon aria-hidden /></Button>
+          </div>
         </header>
         <div className="flex-1 overflow-y-auto">{children}</div>
       </main>
     </div>
   );
+}
+
+function WorkerSearch({ submit }: { submit: (form: HTMLFormElement) => void }) {
+  return <form role="search" className="flex h-11 w-full min-w-0 items-center gap-1 rounded-xl bg-secondary px-2.5" onSubmit={event => { event.preventDefault(); submit(event.currentTarget); }}>
+    <SearchIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    <Input name="search" type="search" maxLength={80} aria-label="Tìm theo tên, mã thợ, nghề hoặc khu vực" placeholder="Tìm thợ" className="h-9 min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none dark:bg-transparent" />
+    <Button type="submit" variant="ghost" size="sm" className="h-6 shrink-0 bg-background px-2 text-xs">Tìm</Button>
+  </form>;
 }
