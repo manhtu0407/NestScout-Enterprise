@@ -403,8 +403,12 @@ application stack or authorize hosted operations.
 ### App version and release notes
 
 `npm run release:version` sets the app version in `apps/mobile/app.json` from the commits made
-since the release recorded in `apps/mobile/src/features/horizon/release-history.ts`. A `feat` commit raises the
-minor number and `fix` commits alone raise the patch number. Other commit types are left out.
+since the release recorded in `apps/mobile/src/features/horizon/release-history.ts`. Every release raises the
+patch number. A `Release-Bump: minor` or `Release-Bump: major` line in a `feat` or `fix` commit body raises
+the minor or major number instead. Other commit types are left out. After each push to `main`,
+`.github/workflows/release-version.yml` runs the script and commits `chore(release): vX.Y.Z` with the two
+files it changed. It is the only workflow allowed `contents: write`, which requires `github-actions[bot]`
+to be allowed to push to `main` in the branch protection settings.
 Each `feat` or `fix` becomes one note in the app's What's new card, written from its title
 without the type prefix or PR number. A `Release-Note:` line in the commit body replaces the
 title and can be repeated; `Release-Note: none` leaves that commit out. Run it with `--dry-run`

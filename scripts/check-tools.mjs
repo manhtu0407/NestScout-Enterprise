@@ -16,7 +16,11 @@ const pinnedAction = /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)
 const readOnly = value => value === 'read-all' || (value && typeof value === 'object' && !Array.isArray(value)
   && Object.values(value).every(level => level === 'read' || level === 'none'));
 
-export function workflowPolicyViolations(text) {
+const releaseWorkflow = '.github/workflows/release-version.yml';
+const contentsWriter = value => value && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).join() === 'contents' && value.contents === 'write';
+
+export function workflowPolicyViolations(text, file = '') {
   const document = parseDocument(text, { uniqueKeys: true });
   const workflow = document.toJS();
   const found = [];
@@ -30,11 +34,15 @@ export function workflowPolicyViolations(text) {
       found.push('push must be limited to branches: [main]');
     }
   }
+  const isReleaseWorkflow = file === releaseWorkflow;
+  if (isReleaseWorkflow && (Object.keys(triggers ?? {}).join() !== 'push' || Object.keys(workflow.jobs ?? {}).join() !== 'release')) {
+    found.push('the release workflow must have only the push trigger and the release job');
+  }
   if (!readOnly(workflow.permissions)) found.push('top-level permissions must be explicit and read-only');
   const jobs = workflow.jobs && typeof workflow.jobs === 'object' ? Object.entries(workflow.jobs) : [];
   if (!jobs.length) found.push('workflow has no jobs');
   for (const [id, job] of jobs) {
-    if (job?.permissions !== undefined && !readOnly(job.permissions)) found.push(`job ${id}: permissions must be read-only`);
+    if (job?.permissions !== undefined && !readOnly(job.permissions) && !(isReleaseWorkflow && id === 'release' && contentsWriter(job.permissions))) found.push(`job ${id}: permissions must be read-only`);
     if (typeof job?.uses === 'string' && !pinnedAction.test(job.uses)) found.push(`job ${id}: reusable workflow is not immutably pinned`);
     for (const [index, step] of (Array.isArray(job?.steps) ? job.steps : []).entries()) {
       if (typeof step?.uses === 'string' && !pinnedAction.test(step.uses)) found.push(`job ${id} step ${index + 1}: action is not pinned to a full commit SHA`);
@@ -45,7 +53,7 @@ export function workflowPolicyViolations(text) {
 
 export function checkWorkflowPolicy(repository = root) {
   for (const { file, state, content } of repositoryFiles(repository).filter(item => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(item.file))) {
-    const violations = workflowPolicyViolations(new TextDecoder('utf-8', { fatal: true }).decode(content));
+    const violations = workflowPolicyViolations(new TextDecoder('utf-8', { fatal: true }).decode(content), file);
     if (violations.length) throw new Error(`Unsafe ${state} workflow ${file}: ${violations.join('; ')}.`);
   }
 }
