@@ -381,15 +381,20 @@ export function HorizonEntry() {
       const text = inputRef.current;
       const owner = { scope, conversationKey };
       setComposerError(null);
+      inputRef.current = '';
+      imagesRef.current = [];
+      setInput('');
+      setDraftImages([]);
+      draftSync.cancel();
       void sendImageToKael(text, image).then(sent => {
-        if (!sent || draftOwnerRef.current.scope !== owner.scope || draftOwnerRef.current.conversationKey !== owner.conversationKey) return;
-        if (imagesRef.current.length === 1 && imagesRef.current[0]?.uri === image.uri) {
-          imagesRef.current = [];
-          setDraftImages([]);
-        }
-        if (inputRef.current === text) { inputRef.current = ''; setInput(''); }
-        if (isEmptyDraft({ text: inputRef.current, images: imagesRef.current })) clearHorizonDraft();
-        else draftSync.write(accessUserId, { text: inputRef.current, images: imagesRef.current });
+        if (draftOwnerRef.current.scope !== owner.scope || draftOwnerRef.current.conversationKey !== owner.conversationKey
+          || !isEmptyDraft({ text: inputRef.current, images: imagesRef.current })) return;
+        if (sent) { clearHorizonDraft(); return; }
+        inputRef.current = text;
+        imagesRef.current = [image];
+        setInput(text);
+        setDraftImages([image]);
+        draftSync.write(accessUserId, { text, images: [image] });
       });
       return;
     }

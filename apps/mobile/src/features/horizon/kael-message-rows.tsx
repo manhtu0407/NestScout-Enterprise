@@ -75,7 +75,7 @@ export const UserRow = memo(function UserRow({ message, userId }: { message: Kae
       : message.mediaId && userId ? <ConversationImage userId={userId} mediaId={message.mediaId}/> : null}
     {message.text !== '' && <ChatMessage role="user" text={message.text} sentAt={message.sentAt}/>}
     {message.imageDelivery && <Text style={styles.imageNotice} accessibilityLiveRegion="polite">{message.imageDelivery === 'uploading'
-      ? 'Đang tải ảnh lên…' : message.imageDelivery === 'admitting' ? 'Đang gửi…' : 'Chưa xác nhận đã gửi. Bản nháp vẫn còn.'}</Text>}
+      ? 'Đang tải ảnh lên…' : message.imageDelivery === 'admitting' ? 'Đang gửi…' : 'Chưa xác nhận đã gửi. Vui lòng thử lại.'}</Text>}
   </View>;
 });
 
