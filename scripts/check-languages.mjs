@@ -12,7 +12,7 @@ const kaelBackendPaths = ['services/kael-core/', 'supabase/functions/kael/'];
 const kaelCrates = new Map([['services/kael-core/durable/', 'src/main.rs'], ['services/kael-core/edge_vision/', 'src/lib.rs']]);
 const javascriptTest = /^scripts\/(?:fixtures\/(?:[a-z0-9-]+\/)*[a-z0-9-]+|(?:[a-z0-9-]+\/)*[a-z0-9-]+(?:\.integration)?\.(?:test|spec))\.mjs$/;
 const databaseOwners = ['supabase/database.types.ts', 'supabase/seed.sql'];
-const typescriptOwners = new Set(['apps/mobile/', 'supabase/functions/push-dispatch/', 'supabase/functions/send-sms-hook/']);
+const typescriptOwners = new Set(['apps/mobile/', 'apps/admin/', 'supabase/functions/push-dispatch/', 'supabase/functions/send-sms-hook/']);
 
 function fail(label, message) {
   throw new Error(`${label}: ${message}`);

@@ -32,6 +32,7 @@ select is_empty($$
       'register_push_token','unregister_push_token','job_change_participant','request_job_change','decide_job_change','job_change_outcome',
       'add_worker_document','remove_worker_document','my_worker_payout_account','set_worker_payout_account','remove_worker_payout_account',
       'toggle_review_reaction','review_reactions',
+      'admin_access','admin_overview','admin_workers','admin_support','admin_journeys','admin_journey_events',
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
       'dispatch_summary','cancel_service_request','redispatch_service_request','retry_service_dispatch','set_request_service','release_service_job','request_service_reassignment','escalate_service_job',
@@ -54,6 +55,8 @@ select is_empty($$
 $$, 'The trusted server role reaches only the reviewed Kael-internal operations in the private schema');
 
 select ok(not has_schema_privilege('anon','nestscout_private','usage'), 'Anonymous users cannot use the private schema');
+select ok(not has_function_privilege('authenticated','nestscout_private.require_admin_read()','execute'),
+  'The Admin staff and session guard is not a client operation');
 select ok(not has_function_privilege('authenticated','nestscout_private.lock_current_worker()','execute'),
   'Worker lock helper is not a client operation');
 select ok(not has_function_privilege('authenticated','nestscout_private.require_fixture_operator()','execute')

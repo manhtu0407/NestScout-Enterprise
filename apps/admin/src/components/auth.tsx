@@ -1,0 +1,145 @@
+'use client';
+
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { getAdminClient, type AdminClient } from '@/lib/client';
+import { useTheme } from './tallie/theme-provider';
+
+type Access = { token: string; state: 'allowed' | 'denied' | 'error' | 'enrollment' | 'mfa'; factor?: string };
+
+export function Auth({ children }: { children: (client: AdminClient, deny: () => void, signOut: () => void) => ReactNode }) {
+  const [client, setClient] = useState<AdminClient | null | undefined>(undefined);
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [access, setAccess] = useState<Access>();
+  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+
+  useEffect(() => {
+    const instance = getAdminClient();
+    setClient(instance);
+    if (!instance) return;
+    const { data } = instance.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  const token = session?.access_token;
+  useEffect(() => {
+    if (!client || !token) return;
+    const controller = new AbortController();
+    const publish = (value: Omit<Access, 'token'>) => {
+      if (!controller.signal.aborted) setAccess({ token, ...value });
+    };
+    async function verify(instance: AdminClient) {
+      const { data, error } = await instance.auth.mfa.getAuthenticatorAssuranceLevel(token);
+      if (error) return publish({ state: 'error' });
+      if (data.currentLevel !== 'aal2') {
+        const factors = await instance.auth.mfa.listFactors();
+        if (factors.error) return publish({ state: 'error' });
+        const factor = factors.data.totp[0];
+        return publish(factor ? { state: 'mfa', factor: factor.id } : { state: 'enrollment' });
+      }
+      const result = await instance.rpc('admin_access').abortSignal(controller.signal);
+      if (result.data === true && !result.error) return publish({ state: 'allowed' });
+      publish({ state: result.error?.code === '42501' || [401, 403].includes(result.status) ? 'denied' : 'error' });
+    }
+    void verify(client).catch(() => publish({ state: 'error' }));
+    return () => controller.abort();
+  }, [client, token, revision]);
+
+  const deny = useCallback(() => {
+    if (token) setAccess({ token, state: 'denied' });
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    function revalidate() {
+      if (document.visibilityState === 'visible') {
+        setAccess(undefined);
+        setRevision(value => value + 1);
+      }
+    }
+    document.addEventListener('visibilitychange', revalidate);
+    return () => document.removeEventListener('visibilitychange', revalidate);
+  }, [token]);
+
+  function signOut() {
+    if (!client) return;
+    setSession(null);
+    setAccess(undefined);
+    setError('');
+    setSignOutFailed(true);
+    void client.auth.signOut({ scope: 'local' }).then(({ error }) => {
+      setSignOutFailed(Boolean(error));
+      if (error) setError('Không xác nhận được việc kết thúc phiên trên máy chủ.');
+    }).catch(() => setError('Không kết nối được máy chủ để kết thúc phiên.'));
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>, factor?: string) {
+    event.preventDefault();
+    if (!client || busy) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      const result = factor
+        ? await client.auth.mfa.challengeAndVerify({ factorId: factor, code: String(form.get('code')).trim() })
+        : await client.auth.signInWithPassword({ email: String(form.get('email')).trim(), password: String(form.get('password')) });
+      if (result.error) setError(factor ? 'Mã xác thực không hợp lệ hoặc đã hết hạn.' : 'Đăng nhập không thành công.');
+    } catch {
+      setError('Không kết nối được máy chủ xác thực.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const current = token && access?.token === token ? access : undefined;
+  if (client && !signOutFailed && current?.state === 'allowed') return children(client, deny, signOut);
+
+  return (
+    <AuthFrame>
+      {client === undefined ? <p role="status">Đang kiểm tra phiên…</p>
+        : !client ? <p role="alert">Admin chưa được cấu hình cho môi trường này.</p>
+        : signOutFailed ? <Button variant="outline" onClick={signOut}>Kết thúc phiên</Button>
+        : session === undefined || (session && !current) ? <p role="status">Đang kiểm tra phiên…</p>
+        : !session ? (
+          <form className="flex flex-col gap-4" onSubmit={submit}>
+            <label className="grid gap-2">Email <Input name="email" type="email" autoComplete="username" required /></label>
+            <label className="grid gap-2">Mật khẩu <Input name="password" type="password" autoComplete="current-password" required /></label>
+            <Button disabled={busy} type="submit">Đăng nhập</Button>
+          </form>
+        ) : current?.state === 'mfa' ? (
+          <form className="flex flex-col gap-4" onSubmit={event => submit(event, current.factor)}>
+            <label className="grid gap-2">Mã từ ứng dụng xác thực <Input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+            <Button disabled={busy} type="submit">Xác thực</Button>
+            <Button variant="outline" type="button" onClick={signOut}>Đăng xuất</Button>
+          </form>
+        ) : (
+          <div className="grid gap-4">
+            <p role="alert">{current?.state === 'denied' ? 'Tài khoản hoặc phiên này không có quyền Admin.' : current?.state === 'enrollment' ? 'Tài khoản cần đăng ký ứng dụng xác thực qua quy trình cấp quyền nhân sự.' : 'Không xác minh được quyền Admin.'}</p>
+            {current?.state === 'error' && <Button onClick={() => { setAccess(undefined); setRevision(value => value + 1); }}>Thử lại</Button>}
+            <Button variant="outline" onClick={signOut}>Đăng xuất</Button>
+          </div>
+        )}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </AuthFrame>
+  );
+}
+
+function AuthFrame({ children }: { children: ReactNode }) {
+  const { resolvedTheme, setTheme } = useTheme();
+  return (
+    <main className="tallie-dashboard grid min-h-svh place-items-center px-4 py-8">
+      <section className="grid w-full max-w-sm gap-5 rounded-xl border bg-zinc-50 p-6 dark:bg-card">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="font-serif text-3xl leading-snug tracking-tight">NestScout Admin</h1>
+          <Button variant="ghost" size="sm" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>{resolvedTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</Button>
+        </div>
+        {children}
+      </section>
+    </main>
+  );
+}

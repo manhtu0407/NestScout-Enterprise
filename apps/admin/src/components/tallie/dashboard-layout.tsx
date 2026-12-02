@@ -1,0 +1,94 @@
+import { useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
+import { useTheme } from './theme-provider';
+import { ArrowsCounterClockwiseIcon, FileIcon, HomeIcon, SearchIcon, SidebarCollapseIcon, ToggleIcon, UserIcon, UsersIcon, WarningIcon } from './icons';
+import { Menu, Wallet } from 'lucide-react';
+
+export const sections = {
+  'tong-quan': { title: 'Tổng quan', icon: HomeIcon },
+  'tho': { title: 'Thợ', icon: UsersIcon },
+  'rut-tien': { title: 'Rút tiền', icon: Wallet },
+  'ho-tro': { title: 'Hỗ trợ', icon: WarningIcon },
+  'quy-trinh': { title: 'Quy trình dịch vụ', icon: FileIcon },
+  'hoa-hong': { title: 'Hoa hồng', icon: Wallet },
+};
+
+export type Section = keyof typeof sections;
+const groups = [
+  { label: 'Vận hành', routes: ['tong-quan', 'tho', 'ho-tro', 'quy-trinh'] },
+  { label: 'Tài chính', routes: ['rut-tien', 'hoa-hong'] },
+] satisfies { label: string; routes: Section[] }[];
+
+const menuButton = 'flex h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-base text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent aria-[current=page]:bg-background aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground [&>svg]:size-5 [&>svg]:shrink-0';
+
+function Sidebar({ section, collapsed, toggle, close, signOut }: {
+  section: Section; collapsed: boolean; toggle?: () => void; close?: () => void; signOut: () => void;
+}) {
+  const { resolvedTheme, setTheme } = useTheme();
+  const width = collapsed && 'justify-center px-0';
+  return (
+    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+      <div className={cn('flex h-16 shrink-0 items-center justify-between gap-4.75 border-b border-sidebar-border px-4 md:h-20', collapsed && 'justify-center px-0')}>
+        {!collapsed && <span className="truncate text-xl font-semibold">NestScout</span>}
+        {toggle && <Button variant="secondary" className="size-9.5 shrink-0 rounded-lg p-0" onClick={toggle} aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}><SidebarCollapseIcon className={collapsed ? 'rotate-90' : '-rotate-90'} /></Button>}
+      </div>
+      <nav aria-label="Điều hướng Admin" className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-4">
+        {groups.map(group => (
+          <div key={group.label} className="grid gap-2">
+            {!collapsed && <p className="px-3 py-1 text-base text-muted-foreground">{group.label}</p>}
+            <ul className="grid gap-2">
+              {group.routes.map(route => {
+                const { title, icon: Icon } = sections[route];
+                return <li key={route}><a className={cn(menuButton, width)} href={'#' + route} aria-current={section === route ? 'page' : undefined} title={collapsed ? title : undefined} aria-label={title} onClick={close}><Icon aria-hidden />{!collapsed && <span>{title}</span>}</a></li>;
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <div className="grid gap-2 border-t border-sidebar-border px-3 py-3">
+        <button type="button" className={cn(menuButton, width)} aria-label="Đổi giao diện" aria-pressed={resolvedTheme === 'dark'} title="Đổi giao diện" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}><ToggleIcon aria-hidden />{!collapsed && <span>{resolvedTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</span>}</button>
+        <button type="button" className={cn(menuButton, width)} aria-label="Đăng xuất" title="Đăng xuất" onClick={signOut}><UserIcon aria-hidden />{!collapsed && <span>Đăng xuất</span>}</button>
+      </div>
+    </div>
+  );
+}
+
+export function DashboardLayout({ children, section, reload, signOut, searchWorkers }: {
+  children: ReactNode; section: Section; reload: () => void; signOut: () => void; searchWorkers: (search: string) => void;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  return (
+    <div className="tallie-dashboard flex h-svh overflow-hidden no-scrollbar">
+      <aside className={cn('hidden shrink-0 transition-[width] md:block', collapsed ? 'w-17' : 'w-[18.125rem]')}>
+        <Sidebar section={section} collapsed={collapsed} toggle={() => setCollapsed(value => !value)} signOut={signOut} />
+      </aside>
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b px-4 md:h-20 md:px-8">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="md:hidden">
+              <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+                <SheetTrigger asChild><Button variant="outline" size="icon" aria-label="Mở điều hướng"><Menu aria-hidden /></Button></SheetTrigger>
+                <SheetContent side="left" className="w-[min(18.125rem,85vw)] gap-0 border-0 p-0" showCloseButton={false}>
+                  <SheetTitle className="sr-only">Điều hướng Admin</SheetTitle>
+                  <SheetDescription className="sr-only">Chọn một mục để mở.</SheetDescription>
+                  <Sidebar section={section} collapsed={false} close={() => setMobileOpen(false)} signOut={signOut} />
+                </SheetContent>
+              </Sheet>
+            </div>
+            <form role="search" className="flex h-11 w-full max-w-[26.25rem] min-w-0 items-center gap-1 rounded-xl bg-secondary px-2.5" onSubmit={event => { event.preventDefault(); searchWorkers(String(new FormData(event.currentTarget).get('search')).trim()); }}>
+              <SearchIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <Input name="search" type="search" maxLength={80} aria-label="Tìm theo tên, mã thợ, nghề hoặc khu vực" placeholder="Tìm thợ" className="h-9 min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none dark:bg-transparent" />
+              <Button type="submit" variant="ghost" size="sm" className="h-6 shrink-0 bg-background px-2 text-xs">Tìm</Button>
+            </form>
+          </div>
+          <Button variant="outline" size="icon" onClick={reload} aria-label="Tải lại dữ liệu" title="Tải lại dữ liệu"><ArrowsCounterClockwiseIcon aria-hidden /></Button>
+        </header>
+        <div className="flex-1 overflow-y-auto">{children}</div>
+      </main>
+    </div>
+  );
+}

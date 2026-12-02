@@ -90,6 +90,13 @@
       ]
     },
     {
+      "path": "apps/admin/",
+      "domain": "NestScout Admin web UI and client transport",
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
       "path": "services/kael-core/durable/",
       "domain": "Kael backend core and durable runtime",
       "languages": [

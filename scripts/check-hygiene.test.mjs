@@ -210,6 +210,13 @@ test('unapproved application, native, service and process paths still fail', () 
     assert.throws(() => checkPath(file), /docs\/processes must contain only an empty \.gitkeep/, file);
   }
 });
+
+test('the Admin workspace owns its Next application and TypeScript client paths', () => {
+  for (const file of ['apps/admin/next.config.ts', 'apps/admin/src/app/page.tsx', 'apps/admin/src/components/tallie/dashboard.css',
+    'apps/admin/src/lib/environment.test.ts']) assert.doesNotThrow(() => checkPath(file));
+  for (const file of ['apps/admin/package-lock.json', 'apps/admin/src/app/page.js', 'apps/admin/src/lib/client.js',
+    'apps/admin/src/server/database.ts', 'apps/admin/src/lib/Client.ts']) assert.throws(() => checkPath(file));
+});
 test('the process folder marker must be empty in working files and staged blobs', () => {
   const { repository, write, run } = fixture();
   write('docs/processes/.gitkeep', '');

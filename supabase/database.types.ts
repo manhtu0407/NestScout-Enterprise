@@ -920,6 +920,24 @@ isOneToOne: false
 "add_worker_document":
 { Args: { "p_kind": string,"p_path": string,"p_title": string }; Returns: string
                            },
+"admin_access":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"admin_journey_events":
+{ Args: { "p_offset": number,"p_request": string }; Returns: Json
+                           },
+"admin_journeys":
+{ Args: { "p_from"?: string,"p_offset": number,"p_request"?: string,"p_status": string,"p_to"?: string }; Returns: Json
+                           },
+"admin_overview":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_support":
+{ Args: { "p_from"?: string,"p_offset": number,"p_source": string,"p_to"?: string }; Returns: Json
+                           },
+"admin_workers":
+{ Args: { "p_offset": number,"p_search": string,"p_status": string }; Returns: Json
+                           },
 "advance_service_job":
 { Args: { "p_job_id": string,"p_next": string,"p_version": number }; Returns: number
                            },

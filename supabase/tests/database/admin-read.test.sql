@@ -1,0 +1,100 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+select no_plan();
+
+insert into auth.users (id, aud, role, email, is_anonymous) values
+  ('b0300000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'admin-operator@example.invalid', false),
+  ('b0300000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'admin-customer@example.invalid', false),
+  ('b0300000-0000-4000-8000-000000000003', 'authenticated', 'authenticated', 'admin-worker@example.invalid', false),
+  ('b0300000-0000-4000-8000-000000000004', 'authenticated', 'authenticated', 'admin-revoked-worker@example.invalid', false);
+select nestscout_private.grant_beta_operator('b0300000-0000-4000-8000-000000000001', 'admin verification', 1);
+insert into nestscout_private.admin_read_grants (user_id) values ('b0300000-0000-4000-8000-000000000001');
+insert into auth.sessions (id, user_id, not_after) values
+  ('b0300000-0000-4000-8000-000000000101', 'b0300000-0000-4000-8000-000000000001', now() + interval '1 hour'),
+  ('b0300000-0000-4000-8000-000000000102', 'b0300000-0000-4000-8000-000000000002', null),
+  ('b0300000-0000-4000-8000-000000000103', 'b0300000-0000-4000-8000-000000000003', null);
+insert into public.worker_access_grants (user_id, status, revoked_at) values
+  ('b0300000-0000-4000-8000-000000000003', 'active', null),
+  ('b0300000-0000-4000-8000-000000000004', 'revoked', now());
+insert into public.support_requests (id, owner_id, subject, body, submission_key) values
+  ('b0300000-0000-4000-8000-000000000201', 'b0300000-0000-4000-8000-000000000002',
+    'Admin test subject', 'Excluded private body', 'b0300000-0000-4000-8000-000000000202');
+update public.support_requests set created_at = '2026-11-30T17:00:00Z'
+  where id = 'b0300000-0000-4000-8000-000000000201';
+insert into public.service_requests (id, owner_id, submission_key, description) values
+  ('b0300000-0000-4000-8000-000000000301', 'b0300000-0000-4000-8000-000000000002',
+    'b0300000-0000-4000-8000-000000000302', 'Excluded private description');
+
+select set_config('test.admin_worker_total', (select count(*)::text from public.worker_access_grants where status = 'active' and revoked_at is null), true);
+select set_config('test.admin_support_total', (
+  select ((select count(*) from public.support_requests) + (select count(*) from public.service_cases) + (select count(*) from public.service_job_escalations))::text
+), true);
+select set_config('test.admin_journey_total', (select count(*)::text from public.service_requests), true);
+
+set local role anon;
+select throws_ok('select public.admin_access()', '42501', 'permission denied for function admin_access', 'Anonymous has no execute grant');
+reset role;
+set local role authenticated;
+
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000002","session_id":"b0300000-0000-4000-8000-000000000102","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
+select throws_ok('select public.admin_support(''all'', 0)', '42501', 'admin access required', 'Customer AAL2 cannot read support');
+select throws_ok('select * from nestscout_private.admin_support_rows', '42501', 'permission denied for view admin_support_rows', 'Customer cannot call the private projection');
+
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000003","session_id":"b0300000-0000-4000-8000-000000000103","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
+select throws_ok('select public.admin_workers(''all'', '''', 0)', '42501', 'admin access required', 'Worker AAL2 cannot read workers');
+
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":false,"aal":"aal1"}', true);
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'Staff AAL1 denied');
+select throws_ok('select public.admin_overview()', '42501', 'admin access required', 'Staff AAL1 cannot read counts');
+select throws_ok('select public.admin_journeys(''all'', 0)', '42501', 'admin access required', 'Staff AAL1 cannot read journeys');
+select throws_ok('select public.admin_journey_events(''b0300000-0000-4000-8000-000000000301'', 0)', '42501', 'admin access required', 'Staff AAL1 cannot read timeline');
+
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":false,"aal":"aal2","amr":[{"method":"otp"}]}', true);
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'Non-TOTP authentication denied');
+
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
+select is(public.admin_access(), true, 'Active staff with live AAL2 TOTP session');
+select is(public.admin_overview() ->> 'workers', current_setting('test.admin_worker_total'), 'Worker total agrees with grants and excludes revoked');
+select is(public.admin_overview() ->> 'support', current_setting('test.admin_support_total'), 'Support total agrees with three sources');
+select is(public.admin_overview() ->> 'journeys', current_setting('test.admin_journey_total'), 'Journey total agrees with requests');
+select is(public.admin_workers('active', 'b0300000-0000-4000-8000-000000000003', 0) -> 0 ->> 'id',
+  'b0300000-0000-4000-8000-000000000003', 'Worker without profile remains visible');
+select is(public.admin_workers('revoked', 'b0300000-0000-4000-8000-000000000004', 0) -> 0 ->> 'status', 'revoked', 'Revoked filter is separate');
+select is(public.admin_workers('active', 'b0300000-0000-4000-8000-000000000003', 25), '[]'::jsonb, 'An exhausted page is empty');
+select throws_ok('select public.admin_workers(''all'', '''', 1)', '22023', 'invalid admin worker filter', 'Reject invalid pagination');
+select throws_ok('select public.admin_support(''unknown'', 0)', '22023', 'invalid admin support filter', 'Reject invalid support source');
+select throws_ok('select public.admin_support(''all'', 0, ''2026-12-03'', ''2026-12-02'')', '22023', 'invalid admin support filter', 'Reject reversed business dates');
+select ok(exists (
+  select 1 from jsonb_array_elements(public.admin_support('support', 0, '2026-12-01', '2026-12-01')) s
+  where s ->> 'id' = 'b0300000-0000-4000-8000-000000000201'
+), 'An event at UTC 17:00 belongs to the next day in Vietnam');
+select ok(not exists (
+  select 1 from jsonb_array_elements(public.admin_support('support', 0, '2026-11-30', '2026-11-30')) s
+  where s ->> 'id' = 'b0300000-0000-4000-8000-000000000201'
+), 'Date range excludes the next Vietnam calendar day');
+select ok(not has_column_privilege('authenticated', 'nestscout_private.admin_signoff_timing', 'signed_at', 'select')
+  and not exists (
+    select 1 from pg_attribute where attrelid = 'nestscout_private.admin_signoff_timing'::regclass and attname = 'strokes'
+  ), 'Signoff timing projection remains private and omits drawings');
+select ok(exists (
+  select 1 from jsonb_array_elements(public.admin_support('support', 0)) s
+  where s ->> 'id' = 'b0300000-0000-4000-8000-000000000201' and s ->> 'subject' = 'Admin test subject'
+    and s ->> 'status' is null and s ->> 'request_id' is null and not (s ? 'body')
+), 'Support includes authoritative subject and keeps status, link and private body out');
+select is(public.admin_journeys('all', 0, 'b0300000-0000-4000-8000-000000000301') -> 0 ->> 'status', 'requested', 'Incomplete request remains visible');
+select is(public.admin_journey_events('b0300000-0000-4000-8000-000000000301', 0) -> 0 ->> 'state', 'requested', 'Timeline reflects the persisted request');
+
+reset role;
+update nestscout_private.admin_read_grants set revoked_at = now() where user_id = 'b0300000-0000-4000-8000-000000000001';
+set local role authenticated;
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'Staff revocation takes effect with existing claims');
+
+reset role;
+update nestscout_private.admin_read_grants set revoked_at = null where user_id = 'b0300000-0000-4000-8000-000000000001';
+update auth.sessions set not_after = now() - interval '1 minute' where id = 'b0300000-0000-4000-8000-000000000101';
+set local role authenticated;
+select throws_ok('select public.admin_overview()', '42501', 'admin access required', 'Expired session denied with existing claims');
+
+reset role;
+select * from finish();
+rollback;
