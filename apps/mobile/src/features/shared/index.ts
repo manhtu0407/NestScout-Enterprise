@@ -41,6 +41,7 @@ export { IconButton } from './ui/icon-button';
 export { GlassSurface, type GlassTone, type GlassVariant } from './ui/glass-surface';
 export { GlassCapsuleButton, GlassIconButton, GlassPill, GlassSegment, PressScale } from './ui/glass-controls';
 export { useGlassAccessibility, usePressFeedback } from './ui/glass-interaction';
+export { GlassTouch } from './ui/glass-touch';
 export { Icon, type IconName } from './ui/icon';
 export { AuthSessionError, type StorageSource } from '@/lib/authenticated-rest';
 export { kaelImageUploadNotice, loadKaelConversation, setKaelFeedback, streamKaelTurn, uploadKaelImage, type KaelFeedbackReason, type KaelFeedbackRating, type KaelFeedbackTarget, type KaelImage, type KaelMode, type KaelRestRequest, type KaelTurnAction, type KaelTurnOutcome, type KaelTurnRequest } from './kael-runtime-repository';

@@ -7,7 +7,7 @@ metadata:
   domain: frontend
   specialty: apple-interface-principles
   consumer: codex,claude-code
-  version: "1.0.0"
+  version: "1.1.0"
   source: https://github.com/emilkowalski/skills/tree/715c1807e08c497cfd1dc4feb450a2a3300ef2a9/skills/apple-design
   source_revision: 715c1807e08c497cfd1dc4feb450a2a3300ef2a9
 ---
@@ -207,6 +207,10 @@ Apple uses translucent materials as a floating functional layer that brings stru
   border-top: 1px solid rgba(255, 255, 255, 0.4); /* bright top edge = light catching the material */
 }
 ```
+
+For glass buttons, menus, sheets and bars, also read
+[Liquid Glass controls](references/liquid-glass.md). Its press spring is a scoped
+exception to the default in section 4.
 
 ## 13. Multimodal feedback — motion + sound + haptics
 

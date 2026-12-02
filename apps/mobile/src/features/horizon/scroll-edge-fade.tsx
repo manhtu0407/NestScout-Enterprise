@@ -1,10 +1,12 @@
 import { useId } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import type { ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { horizonLayout } from '@/theme/layout';
 import { useHorizonPalette } from '@/theme/palette';
+import { useGlassAccessibility } from '@/features/shared';
 
-const ramp = horizonLayout.kaelCompanion.edgeFade.ramp;
+const { ramp, blur } = horizonLayout.kaelCompanion.edgeFade;
 
 type Props = { edge: 'top' | 'bottom'; solid: number; fade: number; testID?: string };
 
@@ -17,6 +19,7 @@ export function ScrollEdgeFade({ edge, solid, fade, testID }: Props) {
   const stops = ramp.map(([position, opacity]) => ({ offset: solidShare + position * (1 - solidShare), opacity }));
   const fromTop = edge === 'top';
   return <View testID={testID} pointerEvents="none" style={[styles.edge, fromTop ? styles.top : styles.bottom, { height }]}>
+    {Platform.OS === 'web' && <EdgeBlur edge={edge} solidShare={solidShare}/>}
     <Svg width="100%" height={height}>
       <Defs>
         <LinearGradient id={id} x1={0} y1={fromTop ? 0 : 1} x2={0} y2={fromTop ? 1 : 0}>
@@ -26,6 +29,18 @@ export function ScrollEdgeFade({ edge, solid, fade, testID }: Props) {
       <Rect width="100%" height={height} fill={`url(#${id})`}/>
     </Svg>
   </View>;
+}
+
+export function edgeBlurStyle(edge: Props['edge'], solidShare: number): ViewStyle {
+  const filter = `blur(${blur}px)`;
+  const mask = `linear-gradient(to ${edge === 'top' ? 'bottom' : 'top'}, #000 ${Math.round(solidShare * 100)}%, transparent 100%)`;
+  return { backdropFilter: filter, WebkitBackdropFilter: filter, maskImage: mask, WebkitMaskImage: mask } as ViewStyle;
+}
+
+function EdgeBlur({ edge, solidShare }: { edge: Props['edge']; solidShare: number }) {
+  const { reduceTransparency, increaseContrast } = useGlassAccessibility();
+  if (reduceTransparency || increaseContrast) return null;
+  return <View testID="edge-blur" style={[StyleSheet.absoluteFill, edgeBlurStyle(edge, solidShare)]}/>;
 }
 
 const styles = StyleSheet.create({

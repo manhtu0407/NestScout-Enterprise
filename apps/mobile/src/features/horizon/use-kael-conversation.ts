@@ -276,7 +276,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     setState(current => ({ ...idleState, approvals: accountChecks(current.approvals) }));
   }, [setOpening]);
 
-  const run = useCallback(async (action: KaelTurnAction, userText: string, decided: KaelApproval | null = null, image?: KaelImage): Promise<boolean> => {
+  const run = useCallback(async (action: KaelTurnAction, userText: string, decided: KaelApproval | null = null, image?: KaelImage, admitted?: () => void): Promise<boolean> => {
     if (userId === null || runningRef.current || openingRef.current !== null) return false;
     runningRef.current = true;
     restoreRef.current?.abort();
@@ -341,6 +341,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
           conversationId = event.conversation_id;
           replayed = event.replayed;
           started = true;
+          admitted?.();
           if (attempt) attempt.admittedId = event.conversation_id;
           if (event.replayed) interruptedRef.current = null;
           else usersAfterAnchorRef.current += 1;
@@ -426,7 +427,9 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
   const sendImage = useCallback((text: string, image: KaelImage) => {
     if (mode !== 'client') return Promise.resolve(false);
     const trimmed = text.trim();
-    return run({ type: 'message', text: trimmed }, trimmed, null, image);
+    return new Promise<boolean>(resolve => {
+      void run({ type: 'message', text: trimmed }, trimmed, null, image, () => resolve(true)).then(resolve, () => resolve(false));
+    });
   }, [mode, run]);
 
   const decide = useCallback((approval: KaelApproval, approve: boolean) => {

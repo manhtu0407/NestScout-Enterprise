@@ -58,6 +58,29 @@ test('uploads an image and binds the same request id to an image-only turn', asy
   expect(uploader.mock.calls[0]?.[2]).toBe(requests[0]?.requestId);
 });
 
+test('reports an image message as accepted once the server admits it, before the reply finishes', async () => {
+  let finish: () => void = () => undefined;
+  const streamer = jest.fn(async (_userId: string, _request: KaelTurnRequest, onEvent: (event: KaelEvent) => void) => {
+    onEvent({ ...started, v: 1, run_id: runId, seq: 1 } as KaelEvent);
+    await new Promise<void>(resolve => { finish = resolve; });
+    const event = { type: 'run_completed', text: 'Đã xem.', v: 1, run_id: runId, seq: 2 } as KaelEvent;
+    onEvent(event);
+    return { kind: 'terminal', event } as KaelTurnOutcome;
+  });
+  const uploader = jest.fn(async () => '33333333-3333-4333-8333-333333333333');
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader, undefined, undefined, uploader));
+  let accepted: boolean | null = null;
+  let sending: Promise<boolean> = Promise.resolve(false);
+  await act(async () => {
+    sending = result.current.sendImage('Đây là ảnh gì?', { uri: 'file:///photo.png', mimeType: 'image/png' });
+    void sending.then(value => { accepted = value; });
+  });
+  expect(result.current.running).toBe(true);
+  expect(accepted).toBe(true);
+  await act(async () => { finish(); await sending; });
+  expect(result.current.running).toBe(false);
+});
+
 test('labels a failed image as unconfirmed and retries with its original request identity', async () => {
   const { streamer } = scriptedStreamer([]);
   const uploader = jest.fn(async (_userId: string, _image: unknown, _requestId: string, _conversationId: string | null, _signal: AbortSignal) => {

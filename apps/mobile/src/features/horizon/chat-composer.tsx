@@ -5,7 +5,7 @@ import type { ComponentRef } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Animated, Dimensions, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { composerImageLimit, useComposerMedia, type ComposerImage } from './composer-media';
-import { Icon, PressScale, useGlassAccessibility, usePressFeedback } from '@/features/shared';
+import { GlassSurface, GlassTouch, Icon, PressScale, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
 import { AttachmentStrip } from './attachment-strip';
 import { AutonomyPicker, useAutonomyFeedback } from './autonomy-picker';
@@ -129,7 +129,9 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     <Presence visible={Boolean(errorText)} style={styles.errorSlot}>
       <Text accessibilityLiveRegion="polite" style={styles.error}>{retainedError}</Text>
     </Presence>
-    <View {...composerTarget} style={styles.frame}>
+    <View {...composerTarget}>
+    <GlassTouch testID="composer-glass">{glow => <GlassSurface testID="composer-frame" variant="control" radius={metrics.frameRadius} interactive style={styles.frame}>
+    {glow}
     <Animated.View testID="composer-focus-ring" pointerEvents="none" style={[styles.focusRing, { opacity: ringOpacity }]}/>
     <AttachmentStrip files={media.images.map((item, index) => ({ id: String(index), name: `Ảnh ${index + 1}`, kind: 'image', progress: undefined, uri: item.uri, removeLabel: `Xóa ảnh ${index + 1}` }))} onRemove={id => { media.remove(Number(id)); onMediaChange?.(); }}/>
     <View style={styles.controls}>
@@ -202,12 +204,13 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     </View>
     {voice.recording && <View style={styles.voiceLayer}><LiquidVoiceCapsule meter={voice.meter} onCancel={voice.cancel} onSend={voice.finish}/></View>}
     </View>
+    </GlassSurface>}</GlassTouch>
     </View>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  frame: { minHeight: metrics.frameMinHeight, padding: metrics.framePadding, borderRadius: metrics.frameRadius, borderWidth: metrics.frameBorderWidth, borderColor: colors.surfaceBorder, backgroundColor: colors.surface, boxShadow: colors.surfaceShadow },
+  frame: { minHeight: metrics.frameMinHeight, padding: metrics.framePadding, borderWidth: metrics.frameBorderWidth, borderColor: colors.surfaceBorder },
   controls: { gap: metrics.controlGap },
   row: { flexDirection: 'row', alignItems: 'center', gap: metrics.controlGap },
   rowSpacer: { flex: 1 },

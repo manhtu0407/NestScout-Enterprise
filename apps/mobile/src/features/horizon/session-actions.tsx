@@ -87,7 +87,7 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
     if (!placed || leaving.current) return () => { alive.current = false; };
     const entrance = reduceMotion
       ? Animated.timing(progress, { toValue: 1, duration: glass.reducedDuration, useNativeDriver: true })
-      : Animated.spring(progress, { toValue: 1, ...glass.popSpring, useNativeDriver: true });
+      : Animated.spring(progress, { toValue: 1, ...glass.menuSpring, useNativeDriver: true });
     animation.current = entrance;
     entrance.start();
     return () => { alive.current = false; entrance.stop(); };
@@ -120,7 +120,8 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
   ];
 
   const placement = placeSessionMenu(frame ?? null, menuHeight, window);
-  const scale = progress.interpolate({ inputRange: [0, 1], outputRange: [glass.popFromScale, 1] });
+  const scale = reduceMotion ? 1 : progress.interpolate({ inputRange: [0, 1], outputRange: [glass.menuFromScale, 1] });
+  const menuOpacity = progress.interpolate({ inputRange: [...glass.menuFadeInput], outputRange: [...glass.menuFadeOutput] });
   const contentOpacity = progress.interpolate({ inputRange: [...metrics.contentFadeInput], outputRange: [...metrics.contentFadeOutput] });
 
   return <View style={styles.overlay}>
@@ -130,7 +131,7 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
     <Animated.View
       testID="session-actions-menu"
       onLayout={event => setMenuHeight(event.nativeEvent.layout.height)}
-      style={[styles.menu, { top: placement.top, right: placement.right, width: placement.width, opacity: placed ? 1 : 0, transformOrigin: placement.opensUp ? 'bottom right' : 'top right', transform: [{ scale }] }]}>
+      style={[styles.menu, { top: placement.top, right: placement.right, width: placement.width, opacity: placed ? menuOpacity : 0, transformOrigin: placement.opensUp ? 'bottom right' : 'top right', transform: [{ scale }] }]}>
       <GlassSurface variant="sheet" radius={glass.sheetRadius} role="dialog" accessibilityLabel={`Tùy chọn cho ${title}`} style={styles.surface}>
         <Animated.View style={{ opacity: contentOpacity }}>
           <Text numberOfLines={1} style={styles.heading}>{title}</Text>
