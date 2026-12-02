@@ -24,6 +24,7 @@ type MediaStage = (phase: string, details?: Record<string, string | number | nul
 type EdgeVision = { userId?: string; normalize: (bytes: Uint8Array, mime: string, stage?: MediaStage) => Promise<{ bytes: Uint8Array<ArrayBuffer>; width: number; height: number } | null>;
   inference?: { sessionId?: string; signingKey?: Uint8Array<ArrayBuffer>; checkedAt: number; build: VisionRequestBuilder;
     domain?: () => Promise<VisionDomain>;
+    reviewPilotId?: string;
     authorize?: (actor: string, run: string, media: string, payloadHash?: string) => Promise<number | null> } };
 
 export type GatewayDependencies = {
@@ -270,8 +271,9 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
   text: string, settings: NonNullable<EdgeVision['inference']>, signal: AbortSignal, now: () => Date, scopeRequired: boolean, log: (event: Record<string, string | number | null>) => void): Promise<ModelProvider & { dispose(): void }> {
   if (!config.anthropic || config.anthropic.model !== 'claude-haiku-5-5') throw new ProviderError('anthropic', 'unavailable', 'Vision provider is unavailable.');
   const domain = scopeRequired ? await settings.domain?.() : undefined;
+  const reviewPilot = settings.reviewPilotId ?? (config.canaryVisionActor ? config.developerPilotId : undefined);
   const judge = domain && config.deepseek
-    ? config.canaryVisionActor ? developerPilotProviders(config, userId, runId, '', fetcher)[0]
+    ? reviewPilot ? developerPilotProviders({ ...config, developerPilotId: reviewPilot }, userId, runId, '', fetcher)[0]
       : createDeepSeekProvider({ ...config.deepseek, thinking: false }, fetcher)
     : undefined;
   if (scopeRequired && (!domain || !judge)) throw new ProviderError('anthropic', 'unavailable', 'Vision scope protection is unavailable.');

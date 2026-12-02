@@ -16,6 +16,7 @@ export function previewEnvironment(mode, source) {
   const keys = canaryKeys(false, source);
   return { ...previewProcessEnvironment(source), BROWSER: 'none', CI: '1', EXPO_NO_DOTENV: '1',
     EXPO_PUBLIC_NESTSCOUT_TARGET: mode, EXPO_PUBLIC_SUPABASE_URL: assertCanaryUrl(canary.origin),
+    ...(source.NESTSCOUT_CANARY_KAEL_SYNC_CANDIDATE === '1' ? { EXPO_PUBLIC_KAEL_SYNC_CANDIDATE: '1' } : {}),
     EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: keys.publishable };
 }
 

@@ -1,10 +1,20 @@
 import { Platform } from 'react-native';
 
 import { ConfigError, hostedKaelPreviewEnabled, hostedTestFlightEnabled, loadConfig, parseConfig, validateWebEnvironment } from './config';
+import { hostedTargets, resolveFunctionName } from './environment-targets';
 
 const valid = { target: 'local', supabaseUrl: 'http://127.0.0.1:54321', supabaseKey: 'sb_publishable_example' };
 const hosted = { ...valid, target: 'kael-hosted-preview', supabaseUrl: 'https://axpdymbusiwxfzurfclg.supabase.co' };
 const testFlight = { ...hosted, target: 'testflight' };
+
+test('routes Kael to the candidate only for an explicitly switched Canary', () => {
+  const canary = { target: 'hosted-canary', supabaseUrl: hostedTargets.canary.origin, supabasePublishableKey: valid.supabaseKey } as const;
+  expect(resolveFunctionName(canary, 'kael', '1')).toBe('kael-sync-candidate');
+  expect(resolveFunctionName(canary, 'kael', '')).toBe('kael');
+  expect(resolveFunctionName(canary, 'kael-vision', '1')).toBe('kael-vision');
+  expect(resolveFunctionName({ ...canary, supabaseUrl: hostedTargets.production.origin }, 'kael', '1')).toBe('kael');
+  expect(resolveFunctionName({ ...canary, target: 'testflight' }, 'kael', '1')).toBe('kael');
+});
 
 function jwt(role: string): string {
   const encode = (value: object) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
