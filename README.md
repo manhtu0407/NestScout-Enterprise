@@ -1,6 +1,10 @@
-# NestScout
-
 <!-- markdownlint-disable MD033 -->
+<p align="center">
+  <img src="apps/mobile/assets/horizon/app-icon.png" width="160" alt="NestScout">
+</p>
+
+<h1 align="center">NestScout</h1>
+
 <p align="center">
   <img src="apps/mobile/assets/horizon/kael-expression-idle.png" width="72" alt="Kael — idle">
   <img src="apps/mobile/assets/horizon/kael-expression-thinking.png" width="72" alt="Kael — thinking">
@@ -9,8 +13,15 @@
   <img src="apps/mobile/assets/horizon/kael-expression-calm.png" width="72" alt="Kael — calm">
   <img src="apps/mobile/assets/horizon/kael-expression-happy.png" width="72" alt="Kael — happy">
   <img src="apps/mobile/assets/horizon/kael-expression-heart.png" width="72" alt="Kael — heart">
-  <img src="apps/mobile/assets/horizon/kael-login-auth-state.png" width="72" alt="Kael — account sign-in">
-  <img src="apps/mobile/assets/horizon/kael-login-otp-confirm-state.png" width="72" alt="Kael — OTP confirmation">
+</p>
+
+<p align="center">
+  <img src="apps/mobile/assets/horizon/kael-state-greeting.png" width="96" alt="Kael — greeting">
+  <img src="apps/mobile/assets/horizon/kael-state-research.png" width="96" alt="Kael — researching">
+  <img src="apps/mobile/assets/horizon/kael-state-working.png" width="96" alt="Kael — working">
+  <img src="apps/mobile/assets/horizon/kael-state-confirm.png" width="96" alt="Kael — needs confirmation">
+  <img src="apps/mobile/assets/horizon/kael-state-complete.png" width="96" alt="Kael — complete">
+  <img src="apps/mobile/assets/horizon/kael-state-failure.png" width="96" alt="Kael — unsuccessful">
 </p>
 <!-- markdownlint-enable MD033 -->
 

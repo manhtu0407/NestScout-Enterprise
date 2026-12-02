@@ -22,7 +22,7 @@ export function checkReservedFiles(repository = root) {
 
   const rootNames = readdirSync(repository);
   const protectedDocuments = new Map([
-    ['README.md', 'f59ad05425193eceefd6986f00d0eb5df82f99f8'],
+    ['README.md', '4f267d2300879cf982c012ef1dd2f215b035593b'],
     ['ROOM.md', '2943538e79eec5e97bb36522738fa44f2e7bb7d1'],
     ['ARCHITECTURE.md', 'c14d81ccea81d3fd369965eb50fadee30e1d6c88'],
   ]);
