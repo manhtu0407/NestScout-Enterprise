@@ -66,12 +66,11 @@ The client rejects privileged keys and a mismatched target or origin. An
 unconfigured export fails closed. A loopback static server is a local review
 surface even when its backend is Production.
 
-Production Admin reads require the single designated Auth identity, an active
-Admin read grant, verified TOTP at AAL2, and a live session younger than 12
-hours. Provision the identity and grant in the approved privileged workflow
-and have the Founder set the password and enroll TOTP privately. The read grant
-does not confer legacy operator authority. The repository's local Supabase
-configuration enables TOTP for isolated testing.
+Admin reads require the single designated Supabase Auth identity, an active
+Admin read grant, and a live password-authenticated session younger than 12
+hours. Assign the identity and grant in the approved privileged workflow.
+The Founder sets and enters the password privately. The Admin read grant
+does not confer legacy operator authority.
 
 The source is Watermelon UI's [Tallie Dashboard](https://ui.watermelon.sh/dashboard/tallie-dashboard)
 under the MIT notice in `apps/admin/LICENSE`. The official registry snapshot

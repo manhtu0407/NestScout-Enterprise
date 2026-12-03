@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { getAdminClient, type AdminClient } from '@/lib/client';
 import { useTheme } from './tallie/theme-provider';
 
-type Access = { token: string; state: 'allowed' | 'denied' | 'error' | 'enrollment' | 'mfa'; factor?: string };
+type Access = { token: string; state: 'allowed' | 'denied' | 'error' };
 
 export function Auth({ children }: { children: (client: AdminClient, deny: () => void, signOut: () => void) => ReactNode }) {
   const [client, setClient] = useState<AdminClient | null | undefined>(undefined);
@@ -32,28 +32,15 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
   useEffect(() => {
     if (!client || !token) return;
     const controller = new AbortController();
-    const publish = (value: Omit<Access, 'token'>) => {
-      if (!controller.signal.aborted) setAccess({ token, ...value });
+    const publish = (state: Access['state']) => {
+      if (!controller.signal.aborted) setAccess({ token, state });
     };
     async function verify(instance: AdminClient) {
-      const direct = process.env.NEXT_PUBLIC_ADMIN_TARGET === 'production'
-        ? null : await instance.rpc('admin_access').abortSignal(controller.signal);
-      if (direct?.data === true && !direct.error) return publish({ state: 'allowed' });
-      if (controller.signal.aborted) return;
-      if (direct && direct.error?.code !== '42501' && ![401, 403].includes(direct.status)) return publish({ state: 'error' });
-      const { data, error } = await instance.auth.mfa.getAuthenticatorAssuranceLevel(token);
-      if (error) return publish({ state: 'error' });
-      if (data.currentLevel !== 'aal2') {
-        const factors = await instance.auth.mfa.listFactors();
-        if (factors.error) return publish({ state: 'error' });
-        const factor = factors.data.totp[0];
-        return publish(factor ? { state: 'mfa', factor: factor.id } : { state: 'enrollment' });
-      }
-      const result = direct ?? await instance.rpc('admin_access').abortSignal(controller.signal);
-      if (result.data === true && !result.error) return publish({ state: 'allowed' });
-      publish({ state: result.error?.code === '42501' || [401, 403].includes(result.status) ? 'denied' : 'error' });
+      const result = await instance.rpc('admin_access').abortSignal(controller.signal);
+      if (result.data === true && !result.error) return publish('allowed');
+      publish(result.error?.code === '42501' || [401, 403].includes(result.status) ? 'denied' : 'error');
     }
-    void verify(client).catch(() => publish({ state: 'error' }));
+    void verify(client).catch(() => publish('error'));
     return () => controller.abort();
   }, [client, token, revision]);
 
@@ -85,17 +72,15 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
       .finally(() => setSigningOut(false));
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>, factor?: string) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!client || busy) return;
     const form = new FormData(event.currentTarget);
     setBusy(true);
     setError('');
     try {
-      const result = factor
-        ? await client.auth.mfa.challengeAndVerify({ factorId: factor, code: String(form.get('code')).trim() })
-        : await client.auth.signInWithPassword({ email: String(form.get('email')).trim(), password: String(form.get('password')) });
-      if (result.error) setError(factor ? 'Mã xác thực không hợp lệ hoặc đã hết hạn.' : 'Đăng nhập không thành công.');
+      const result = await client.auth.signInWithPassword({ email: String(form.get('email')).trim(), password: String(form.get('password')) });
+      if (result.error) setError('Đăng nhập không thành công.');
     } catch {
       setError('Không kết nối được máy chủ xác thực.');
     } finally {
@@ -124,15 +109,9 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
               Tính năng khôi phục mật khẩu Admin hiện chưa khả dụng.
             </p>
           </form>
-        ) : current?.state === 'mfa' ? (
-          <form className="flex flex-col gap-4" onSubmit={event => submit(event, current.factor)}>
-            <label className="grid gap-2">Mã từ ứng dụng xác thực <Input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
-            <Button disabled={busy} type="submit">Xác thực</Button>
-            <Button variant="outline" type="button" onClick={signOut}>Đăng xuất</Button>
-          </form>
         ) : (
           <div className="grid gap-4">
-            <p role="alert">{current?.state === 'denied' ? 'Tài khoản hoặc phiên này không có quyền Admin.' : current?.state === 'enrollment' ? 'Tài khoản cần đăng ký ứng dụng xác thực qua quy trình cấp quyền nhân sự.' : 'Không xác minh được quyền Admin.'}</p>
+            <p role="alert">{current?.state === 'denied' ? 'Tài khoản hoặc phiên này không có quyền Admin.' : 'Không xác minh được quyền Admin.'}</p>
             {current?.state === 'error' && <Button onClick={() => { setAccess(undefined); setRevision(value => value + 1); }}>Thử lại</Button>}
             <Button variant="outline" onClick={signOut}>Đăng xuất</Button>
           </div>
