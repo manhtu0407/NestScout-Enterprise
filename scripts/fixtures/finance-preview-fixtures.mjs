@@ -15,6 +15,8 @@ const scenarios = new Map([
   ['worker-introduction', { amount: 1000000, count: 1, role: 'operator', referred: true }],
   ['refund-full', { amount: 200000, count: 1 }],
   ['refund-partial', { amount: 200000, count: 1 }],
+  ['refund-direct', { amount: 200000, count: 1 }],
+  ['qr-exception', { amount: 200000, count: 3 }],
   ['debt-active', { amounts: [14000000, 666667, 100], count: 3, active: true }],
   ['rewards', { amount: 20000, count: 101 }],
 ]);

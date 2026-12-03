@@ -35,7 +35,8 @@ select is_empty($$
       'admin_access','admin_overview','admin_workers','admin_support','admin_journeys','admin_journey_events',
       'admin_finance_summary','finance_checkout_read','finance_confirm_direct','finance_reconfirm_direct','finance_worker_account','finance_referral','finance_request_signature','finance_direct_commitment',
       'finance_my_withdrawals','admin_finance_withdrawals','admin_finance_withdrawal_update','finance_worker_rewards','finance_sandbox_access',
-      'admin_finance_refund_reviews','admin_finance_refund_review',
+      'admin_finance_refund_reviews','admin_finance_refund_review','admin_finance_refund_allocate',
+      'admin_finance_collection_review','admin_finance_collection_reviews',
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
       'dispatch_summary','cancel_service_request','redispatch_service_request','retry_service_dispatch','set_request_service','release_service_job','request_service_reassignment','escalate_service_job',
@@ -84,7 +85,7 @@ select is_empty($$
       'reconcile_job_settlement','customer_settlement_status','worker_settlement_status','operator_request_worker_payout','approve_worker_payout',
       'begin_worker_payout','record_worker_payout_outcome','operator_pending_worker_payouts','guard_payout_change','operator_payable_settlements',
       'worker_payout_standing','lock_settlement_for_case','lock_settlement_for_refund',
-      'finance_refund_review_json','admin_finance_refund_reviews','admin_finance_refund_review',
+      'finance_refund_review_json','admin_finance_refund_reviews','admin_finance_refund_review','admin_finance_refund_allocate',
       'finance_debt_repayment_basis','finance_debt_repayment_json','finance_open_debt_repayment',
       'finance_debt_repayment_context','finance_record_debt_repayment')
 $$, 'Only reviewed deposit, evidence and refund functions exist');
@@ -100,7 +101,7 @@ select is_empty($$
   where n.nspname in ('public','nestscout_private') and c.relkind in ('r','v','m','p')
     and c.relname ~* '(pay|paid|settle|refund|webhook|ledger)'
     and c.relname not in ('worker_payout_accounts','worker_payout_accounts_qr','payment_evidence','service_refunds','refund_events','job_settlements','worker_payout_policy','worker_payouts','worker_payout_events',
-      'finance_refund_reviews','finance_refund_evidence','finance_refund_adjustments',
+      'finance_refund_reviews','finance_refund_evidence','finance_refund_adjustments','finance_refund_allocations',
       'finance_debt_repayment_intents','finance_debt_repayment_evidence','finance_debt_repayment_journal','finance_debt_repayment_allocations')
 $$, 'Only reviewed server-only payment relations exist');
 select is_empty($$

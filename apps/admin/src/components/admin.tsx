@@ -12,6 +12,7 @@ import { LoadState, useRead } from './read-state';
 import { WithdrawalInbox } from './withdrawal-inbox';
 import { FinanceSummary, type FinanceSummaryData } from './finance-summary';
 import { FinanceRefundReviews } from './finance-refund-reviews';
+import { FinanceCollectionReviews } from './finance-collection-reviews';
 import { Pagination, RecordDetails, Records, journeyColumns, supportColumns, workerColumns, type RecordRow } from './records';
 import { DashboardLayout, sections, type Section } from './tallie/dashboard-layout';
 import { RefreshCcw, SlidersHorizontal } from 'lucide-react';
@@ -158,7 +159,10 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
 
       {section === 'hoa-hong' ? data?.finance ? <>
         <FinanceSummary data={data.finance} />
-        {sandbox ? <FinanceRefundReviews client={client} revision={revision} reload={reload} deny={deny} /> : null}
+        {sandbox ? <>
+          <FinanceCollectionReviews client={client} revision={revision} reload={reload} deny={deny} />
+          <FinanceRefundReviews client={client} revision={revision} reload={reload} deny={deny} />
+        </> : null}
         {data.sandbox ? <section className="grid gap-3"><h2 className="admin-section-title">Sổ quyết toán thử nghiệm</h2><FinanceSummary data={data.sandbox} /></section> : null}
       </> : <LoadState failed={state?.failed} retry={reload} /> : section === 'rut-tien' ? <WithdrawalInbox client={client} request={request} revision={revision} reload={reload} deny={deny} /> :
         <section className="flex flex-col gap-5" aria-labelledby="records">

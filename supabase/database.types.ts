@@ -923,6 +923,15 @@ isOneToOne: false
 "admin_access":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"admin_finance_collection_review":
+{ Args: { "p_action": string,"p_event": string,"p_note": string,"p_reconcile": boolean }; Returns: string
+                           },
+"admin_finance_collection_reviews":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_finance_refund_allocate":
+{ Args: { "p_approval": string,"p_commission": number,"p_job": string,"p_promotion": number,"p_rationale": string,"p_reconcile": boolean,"p_worker": number }; Returns: Json
+                           },
 "admin_finance_refund_review":
 { Args: { "p_amount"?: number,"p_evidence"?: string,"p_job": string,"p_note"?: string }; Returns: Json
                            },
