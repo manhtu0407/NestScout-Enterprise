@@ -1,46 +1,63 @@
 # Financial Ecosystem V2 acceptance
 
-This matrix takes the original Financial Ecosystem A01–A25 gate IDs.
-Founder Policy V2 replaces the fixed acquisition promotion and the platform
-reward budget gates. The issued policy is version 2 and can apply only to
-an expiring synthetic run. The monetary warning and ceiling are Canary
-values. The SQL test environment is the isolated local stack. Seeded
-financial fixtures in tests do not establish a Kael or Preview journey.
+This matrix uses the original A01–A25 gate IDs. Founder Policy V2 replaces
+the original fixed acquisition discount and the aggregate reward budget.
+The local database suite exercised 3,148 assertions. Its Founder Policy V2
+scenarios include 101 distinct signed and verified synthetic orders in one
+month. That is local fixture evidence. The Canary exercise used ordinary
+authenticated Preview interactions for market research, Worker scope
+agreement, Customer approval, dispatch, completion, signature, QR and
+withdrawal. Its test identities, verified phone prerequisites and payout
+destination were scoped synthetic setup.
 
 | Gate | Implementation | Local verification | Canary Preview | External verification or remaining work |
 | --- | --- | --- | --- | --- |
-| A01 | Existing Kael routes and legacy settlement kept. V2 adds a signature at final checkout. | Existing workflow and signature suites. | NOT RUN | Genuine end-to-end Kael journey still required. |
-| A02 | Dual exact confirmations post the net commission once after signature. | PASS for signed fixture, 100 VND debit and 850,000 VND earnings. | NOT RUN | Live operation is disabled. |
-| A03 | Pending and review states hold unmatched or single-sided cash confirmation. | Cash disagreement and single-confirmation SQL cases. | NOT RUN | Live operation is disabled. |
-| A04 | Synthetic QR can settle and attach matched evidence. | PASS for signed fixture with 900,000 VND synthetic receipt. | NOT RUN | BLOCKED on enterprise bank and provider. |
-| A05 | Journal requires exact final evidence. Replay fingerprint includes finality. | Exact replay, changed finality, wrong actor and partial amount covered. | NOT RUN | Genuine provider signature, late and other mismatch scenarios still need evidence. |
-| A06 | A job holds one method. Partial and uncertain evidence remain in review. | Cash-to-QR conflict and partial receipt tested. | NOT RUN | Operator resolution and live late receipt evidence pending. |
-| A07 | Per-obligation debt and same-worker credit allocation. | One QR receipt recovers the preceding debt lot. | NOT RUN | Independent multi-lot maturity and standalone debt repayment pending. |
-| A08 | Active cash reservation and under-lock exposure check. | Idempotent reservation tested. | NOT RUN | Full threshold and concurrent V2 evidence pending. |
-| A09 | Verified beneficiary snapshot and atomic hold with a finance inbox. | V1 regression and V2 authority cases. | NOT RUN | Bank rails remain disconnected. |
-| A10 | Worker lock, idempotency key and available-balance recheck. | Stale basis, replay and overspend checked. | NOT RUN | Concurrent V2 withdrawal evidence pending. |
-| A11 | Two MFA operators can reconcile a synthetic withdrawal. | Synthetic and legacy evidence cases. | NOT RUN | BLOCKED on enterprise bank and verified real statement. |
-| A12 | Uncertain transfer retains the hold and suppresses repeat QR. | Legacy uncertainty and immutable evidence checked. | NOT RUN | Live bank failure or uncertain-transfer evidence pending. |
-| A13 | V2 offer revealed to customer after completion signature and selection. | PASS for redacted pre-signature state and 1,499-basis-point final offer. | NOT RUN | Worker referral journey still needs Preview. |
-| A14 | Fixed V2 arithmetic for both methods and both subsidies. | Rust reference vectors and SQL journal checks. | NOT RUN | Live collection is disabled. |
-| A15 | Customer inviter receives one entitlement only after payment. | PASS for paid generation and 10% redemption. | NOT RUN | Synthetic Preview required. |
-| A16 | Verified phone, one attribution, cycle guard, unique reservations and non-stacking selection. | Self and cycle guards plus serial immutable reservations. | NOT RUN | Concurrent referrals and role transition still need direct evidence. |
-| A17 | Phone identity and paid event qualify a single-level referral. | Partial. Household similarity is not used to reject an identity. | NOT RUN | Dedicated offline-client and household cases still required. |
-| A18 | Separate events, configurable worker points and automatically released monthly awards. | Monthly award increments and order-101 cap covered. | NOT RUN | Worker-referral progress still needs complete acceptance. |
-| A19 | V2 removes the platform funding cap gate and retains the worker monthly cap. | Four cumulative thresholds, cap and timezone boundary tested. | NOT RUN | Cross-cycle liability and high-volume concurrency still need evidence. |
-| A20 | New orders exclude existing deposits and unresolved cases. | Legacy case suites. | NOT RUN | BLOCKED on repository implementation of compensating entries and refund reconciliation. |
-| A21 | Client denies raw finance writes and unrelated reads. Separate run-scoped MFA authority. | Private grants, unrelated customer and Admin authority cases. | NOT RUN | Cross-role UI coverage still required. |
-| A22 | Per-order journal stores cash, worker delta, fee and subsidy separately. | Exact integer arithmetic and fixture reconstruction. | NOT RUN | Full journal reconstruction with adjustments and crash/retry still pending. |
-| A23 | Admin reports stored ledger, holds, reward liability, referrals and overdue debt. | Database-backed query and authorization exercised. | NOT RUN | Populated Preview and independent hosted readback required. |
-| A24 | Existing Customer, Worker and Admin surfaces extended. | Type, lint and application suites. | NOT RUN | Mobile viewport, desktop and native evidence separate. |
-| A25 | Additive migration, existing V1 policy compatibility and synthetic-only V2 gate. | Local fresh migration replay and database suite. | NOT RUN | Exact reviewed PR head, hosted CI and Canary readback tracked on PR #239. |
+| A01 | Existing Kael workflow serves the approved quote and completion. | Workflow and legacy sign-off suites passed. | PASS for one complete 150,000 VND Kael journey. The second stopped before quote approval. | Pricing eligibility still applies to every new quote. |
+| A02 | Dual exact confirmations post the commission once after signing. | PASS for signed cash fixture with 100 VND net debit and 850,000 VND earnings. | PARTIAL. Cash exposure reserved before work. No verified cash settlement in Preview. | Live operation is disabled. |
+| A03 | Cash stays pending or enters review on missing or differing confirmations. | Cash disagreement and single-confirmation scenarios passed. | NOT RUN | Denied-path Preview still required. |
+| A04 | Synthetic QR posts only exact, matched final evidence. | PASS for signed fixture and one QR posting. | PASS. A 127,515 VND receipt credited 127,500 VND to the Worker. | BLOCKED for real collection on enterprise bank and provider. |
+| A05 | Evidence derives from an authenticated adapter. The event fingerprint includes finality. | Exact replay, changed finality, wrong actor and partial receipt covered. | PARTIAL. One exact receipt and one journal entry verified. | Genuine provider authentication and remaining mismatch cases need evidence. |
+| A06 | Each job has one payment method. Partial, uncertain and late evidence is retained for review. | Cash-to-QR method conflict and partial receipt tested. | PARTIAL. Reserved cash exposure released when the Customer chose QR. | Exception resolution and live late receipts pending. |
+| A07 | Separate debt lots and same-worker recovery from verified order credits. | One QR receipt recovered the preceding debt lot. | NOT RUN | Multiple-lot maturity, dedicated debt repayment and related reconciliation pending. |
+| A08 | Active cash reservation and an under-lock exposure check. | Idempotent reservation tested. | PARTIAL. Cash reserved against genuine assigned work before completion. | Full threshold and concurrent V2 evidence still pending. |
+| A09 | Available balance, immutable beneficiary snapshot, atomic hold and Admin inbox. | V2 one-VND hold and legacy verified beneficiary tests passed. | PASS. A 1 VND hold dropped available balance to 127,499 VND and appeared in the Admin inbox. | Live bank rails remain disconnected. |
+| A10 | Worker lock, idempotency key and current available-balance recheck. | Two separate 1 VND holds, stale basis, replay and overspend covered. | PARTIAL. One actual Worker request posted one hold. | Concurrent V2 browser acceptance remains. |
+| A11 | Two MFA operators can reconcile an isolated synthetic withdrawal. | Synthetic separation and exact evidence tests passed. | PASS. Reconciliation required a second operator and debited 1 VND once. | BLOCKED on genuine bank and verified operational statement. |
+| A12 | Uncertain transfer retains the hold and hides its transfer QR. | Uncertainty, re-entry and immutable evidence covered. | PASS for uncertain hold, suppressed QR and same-actor denial. | Live bank failure/restart acceptance pending. |
+| A13 | Discount is revealed to the Customer after service completion and signature. | Pre-signature redaction and the 1,499-basis-point final offer passed. | PASS for viewer timing and amounts. | A Worker-origin referral journey remains separate. |
+| A14 | Fixed V2 arithmetic for both methods and subsidies. | Rust reference vectors and SQL journal checks passed. | PARTIAL. QR showed 22,485 VND discount on 150,000 VND gross. | Cash and inviter redemption Preview remain. |
+| A15 | One inviter entitlement is issued after the introduced Customer pays. | Issuance and 10% redemption tested. | PARTIAL. Authoritative readback showed one entitlement with no redemption. | The inviter needs a valid subsequent attested order. |
+| A16 | Verified identity, single attribution, cycle guard and non-stacking selection. | Self, cycle and serial immutable-reservation checks passed. | PARTIAL. One attributed Customer produced one entitlement. | Concurrent referrals, role changes and broader abuse cases need evidence. |
+| A17 | Single-level referral qualification uses verified identity and a paid event. | Device or household similarity is not used as a hard exclusion. | NOT RUN | Offline-client and same-household scenarios remain. |
+| A18 | Separate Worker referral events and exactly-once monthly increments. | All four monetary increments and the order-101 cap passed. | PARTIAL. Worker progress showed one verified order. | Worker referral qualification and all four Canary milestones remain. |
+| A19 | V2 retains the 1,000,000 VND worker monthly cap without an aggregate accrual ceiling. | Increment, cap and local timezone boundary tested. | PARTIAL. Worker progress and reward liability fields rendered. | Cross-cycle liabilities and high-volume concurrency need evidence. |
+| A20 | Existing deposit and unresolved case exclusions are preserved. | Existing case suites passed. | NOT RUN | Refund policy and repository implementation for compensating entries, liability adjustments and reversals remain open. |
+| A21 | Private finance grants and run-scoped Admin MFA check actor authority. | Private grant, unrelated Customer and Finance Admin authorization checked. | PASS for scoped Admin sign-in, isolation of roles and denial of same-actor payout reconciliation. | Further cross-run and role-transition tests remain. |
+| A22 | Journal exposes fee, subsidy, cash and signed balance separately. | Integer arithmetic and fixture reconstruction passed. | PARTIAL. One matched QR plus one paid withdrawal rebuilt the 127,499 VND balance exactly. | Crash and adjustment reconstruction remain. |
+| A23 | Admin reads the ledger, pending holds, rewards, referral count and overdue debt. | Query totals and authority covered. | PASS for populated dashboard, 1 VND inbox item, QR and reconciliation. | Real banking metrics remain disabled. |
+| A24 | Current Customer and Worker surfaces and the existing Admin Dashboard are used. | Type, lint and relevant component tests passed. | PASS for the exercised mobile-sized and desktop web flows. | Native acceptance and outstanding journeys remain. |
+| A25 | Additive migrations, legacy compatibility and a synthetic-only V2 gate. | Local replay, schema lint and types passed. | PASS for Canary migration and Edge readback. | Exact-head Hosted CI is tracked in the PR verification record. |
 
-Local SQL evidence is in [V2 scenarios][v2-tests],
-[checkout regression][checkout-tests] and [withdrawal regression][withdrawal-tests].
-Candidate hashes and environment-specific evidence belong in the
-[PR verification record][pr].
+## Canary evidence
+
+The 3 December 2026 ICT run used NestScout-Canary. Kael quote and assignment
+evidence used `6e9e52f564e59931f687bf7df3efa539d014902d`.
+Signed checkout, QR and initial withdrawal evidence used
+`508dac88d43361bc48cdc1492ab4dbe22cc45a8c`. The Admin application and
+finance Edge source match the shipping finance implementation at those
+revisions. The later mobile withdrawal update has separate component
+coverage for the refreshed available amount and the zero-balance state.
+
+Screenshots include the pre-payment signature, labeled QR and receipt,
+Worker hold, Admin notification and transfer code, uncertain hold, second
+operator reconciliation and populated finance summary. The evidence
+packet and independent readback are held privately. The PR records
+Hosted CI and the exact delivery head.
 
 [v2-tests]: ../supabase/tests/database/finance-founder-policy.test.sql
 [checkout-tests]: ../supabase/tests/database/finance-checkout.test.sql
 [withdrawal-tests]: ../supabase/tests/database/finance-withdrawal.test.sql
 [pr]: https://github.com/manhtu0407/NestScout-Enterprise/pull/239
+
+See [V2 tests][v2-tests], the [checkout regression][checkout-tests],
+the [withdrawal regression][withdrawal-tests] and the [PR verification record][pr].

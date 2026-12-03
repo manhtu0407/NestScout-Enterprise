@@ -34,8 +34,9 @@ function isItem(value: unknown): value is Item {
 function data(value: unknown): Ledger {
   if (typeof value === 'object' && value !== null) {
     const row = value as Record<string, unknown>;
-    if ([row.minimum, row.maximum].every(limit => limit === null || (typeof limit === 'string' && amountPattern.test(limit)))
-      && Array.isArray(row.items) && row.items.every(isItem)) return row as Ledger;
+    const minimumValid = row.minimum === null || (typeof row.minimum === 'string' && amountPattern.test(row.minimum));
+    const maximumValid = row.maximum === null || row.maximum === '0' || (typeof row.maximum === 'string' && amountPattern.test(row.maximum));
+    if (minimumValid && maximumValid && Array.isArray(row.items) && row.items.every(isItem)) return row as Ledger;
   }
   throw new Error('Invalid withdrawal data');
 }
@@ -46,6 +47,8 @@ export function WorkerWithdrawals({ userId, onChange }: { userId: string; onChan
   const [request, setRequest] = useState<{ key: string; amount: string }>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [revision, setRevision] = useState(0);
 
   const storageKey = 'nestscout.pending-withdrawal.' + userId;
 
@@ -64,13 +67,19 @@ export function WorkerWithdrawals({ userId, onChange }: { userId: string; onChan
         }
         setLedger(value);
       })
-      .catch(() => { if (!control.signal.aborted) setFailure('Chưa tải được yêu cầu rút tiền.'); });
+      .catch(() => {
+        if (!control.signal.aborted) {
+          setLedger(previous => previous && { ...previous, maximum: null });
+          setFailure('Chưa tải được yêu cầu rút tiền.');
+        }
+      })
+      .finally(() => { if (!control.signal.aborted) setRefreshing(false); });
     return () => control.abort();
-  }, [storageKey, userId]);
+  }, [revision, storageKey, userId]);
 
   const minimum = ledger?.minimum;
   const maximum = ledger?.maximum;
-  const enabled = Boolean(request || minimum && maximum);
+  const enabled = Boolean(request || !refreshing && minimum && maximum && maximum !== '0');
   const canRequest = Boolean(request) || enabled && amountPattern.test(amount) && Number(amount) >= Number(minimum) && Number(amount) <= Number(maximum);
 
   async function submit() {
@@ -94,10 +103,12 @@ export function WorkerWithdrawals({ userId, onChange }: { userId: string; onChan
       const item: unknown = await response.json();
       if (!isItem(item)) throw new Error('Invalid withdrawal confirmation');
       setLedger(previous => previous ? { ...previous, items: [item, ...previous.items.filter(entry => entry.id !== item.id)] } : previous);
-      onChange();
       await deviceStorage.removeItem(storageKey);
+      setRefreshing(true);
       setRequest(undefined);
       setAmount('');
+      setRevision(value => value + 1);
+      onChange();
     } catch {
       setFailure('Chưa xác định được kết quả. Gửi lại cùng số tiền để kiểm tra yêu cầu này.');
     } finally {
@@ -107,6 +118,8 @@ export function WorkerWithdrawals({ userId, onChange }: { userId: string; onChan
   }
 
   return <SupportSection title="Rút về ngân hàng">
+    {refreshing ? <Text accessibilityLiveRegion="polite" style={styles.text}>Đang cập nhật số dư khả dụng.</Text> : null}
+    {!refreshing && !request && maximum === '0' ? <Text style={styles.text}>Chưa có số dư khả dụng để rút.</Text> : null}
     {enabled ? <SupportCard>
       {request ? <Text style={styles.text}>Kiểm tra yêu cầu {vnd(Number(request.amount))}.</Text> : <Text style={styles.text}>Từ {vnd(Number(minimum))} đến {vnd(Number(maximum))}</Text>}
       <TextInput accessibilityLabel="Số tiền muốn rút" editable={!busy && request === undefined} keyboardType="number-pad" maxLength={13}

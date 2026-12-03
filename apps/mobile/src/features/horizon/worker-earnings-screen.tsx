@@ -87,8 +87,8 @@ export function WorkerEarningsScreen({ initialMode, financeUserId, earnings, pay
           <>
             <View {...summaryTarget}><EarningsChartCard earnings={earnings} /></View>
             <EarningsContributionsCard earnings={earnings} />
-            {financeUserId ? <WorkerRewards key={financeUserId} userId={financeUserId} /> : null}
-            {financeUserId ? <ReferralSection key={financeUserId} userId={financeUserId} claim={false} /> : null}
+            {financeUserId ? <WorkerRewards key={'rewards-' + financeUserId} userId={financeUserId} /> : null}
+            {financeUserId ? <ReferralSection key={'referral-' + financeUserId} userId={financeUserId} claim={false} /> : null}
             {entries.length > 0 ? (
               <SupportSection title="Việc khách đã nghiệm thu trong tháng">
                 <SupportCard>
