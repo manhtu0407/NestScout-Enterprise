@@ -59,14 +59,19 @@ loopback REST URL and publishable key using the approved local tooling. Set
 `NEXT_PUBLIC_ADMIN_SUPABASE_KEY` in the launch environment, then run
 `npm run dev:admin` on port 8088. Canary mode requires `NEXT_PUBLIC_ADMIN_TARGET=canary`
 and the exact Canary origin and publishable key defined in
-[release governance](release-governance.md). The Admin client accepts no
-Production target or privileged key. An unconfigured export fails closed.
+[release governance](release-governance.md). For an approved release, build
+with `NEXT_PUBLIC_ADMIN_TARGET=production`, the exact Production origin
+`https://axpdymbusiwxfzurfclg.supabase.co`, and that project's publishable key.
+The client rejects privileged keys and a mismatched target or origin. An
+unconfigured export fails closed. A loopback static server is a local review
+surface even when its backend is Production.
 
-Admin reads require an active beta operator grant, a separate trusted Admin read
-grant, a live Supabase session, and verified TOTP at AAL2. Use the established
-operator credential process and enroll TOTP before signing in. The repository's
-local Supabase configuration enables TOTP for isolated testing. Account
-provisioning and Admin grants are outside the browser interface.
+Production Admin reads require the single designated Auth identity, an active
+Admin read grant, verified TOTP at AAL2, and a live session younger than 12
+hours. Provision the identity and grant in the approved privileged workflow
+and have the Founder set the password and enroll TOTP privately. The read grant
+does not confer legacy operator authority. The repository's local Supabase
+configuration enables TOTP for isolated testing.
 
 The source is Watermelon UI's [Tallie Dashboard](https://ui.watermelon.sh/dashboard/tallie-dashboard)
 under the MIT notice in `apps/admin/LICENSE`. The official registry snapshot

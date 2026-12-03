@@ -9,8 +9,9 @@ insert into auth.users (id, aud, role, email, is_anonymous) values
   ('b0300000-0000-4000-8000-000000000004', 'authenticated', 'authenticated', 'admin-revoked-worker@example.invalid', false);
 update auth.users set email_confirmed_at = now()
 where id in ('b0300000-0000-4000-8000-000000000001', 'b0300000-0000-4000-8000-000000000002');
-select nestscout_private.grant_beta_operator('b0300000-0000-4000-8000-000000000001', 'admin verification', 1);
 insert into nestscout_private.admin_read_grants (user_id) values ('b0300000-0000-4000-8000-000000000001');
+select ok(not nestscout_private.is_escalation_operator('b0300000-0000-4000-8000-000000000001'),
+  'The designated read-only Admin receives no legacy operator authority');
 insert into nestscout_private.admin_access_identity (user_id, email)
 values ('b0300000-0000-4000-8000-000000000001', 'admin-operator@example.invalid');
 insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at) values
@@ -77,7 +78,7 @@ select throws_ok('select public.admin_journeys(''all'', 0)', '42501', 'admin acc
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000003","session_id":"b0300000-0000-4000-8000-000000000103","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
 select throws_ok('select public.admin_workers(''all'', '''', 0)', '42501', 'admin access required', 'Worker AAL2 cannot read workers');
 
-select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":false,"aal":"aal1"}', true);
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":false,"aal":"aal1","amr":[{"method":"password"}]}', true);
 select throws_ok('select public.admin_access()', '42501', 'admin access required', 'Staff AAL1 denied');
 select throws_ok('select public.admin_overview()', '42501', 'admin access required', 'Staff AAL1 cannot read counts');
 select throws_ok('select public.admin_journeys(''all'', 0)', '42501', 'admin access required', 'Staff AAL1 cannot read journeys');

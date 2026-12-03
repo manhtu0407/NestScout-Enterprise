@@ -13,6 +13,16 @@ test('Canary accepts only its pinned origin and a publishable key', () => {
   assert.equal(resolveEnvironment(undefined, hostedTargets.canary.origin, key), null);
 });
 
+test('Production accepts only its pinned HTTPS origin and a publishable key', () => {
+  const { origin } = hostedTargets.production;
+  const key = 'sb_publishable_example';
+  assert.deepEqual(resolveEnvironment('production', origin, key), { url: origin, key });
+  assert.equal(resolveEnvironment('production', hostedTargets.canary.origin, key), null);
+  assert.equal(resolveEnvironment('production', 'http://127.0.0.1:54321', key), null);
+  assert.equal(resolveEnvironment('production', origin + '.invalid', key), null);
+  assert.equal(resolveEnvironment('production', origin, 'sb_secret_example'), null);
+});
+
 test('local mode accepts loopback and rejects a privileged credential', () => {
   const url = 'http://127.0.0.1:54321';
   const key = 'sb_publishable_example';

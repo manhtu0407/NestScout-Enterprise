@@ -36,6 +36,11 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
       if (!controller.signal.aborted) setAccess({ token, ...value });
     };
     async function verify(instance: AdminClient) {
+      const direct = process.env.NEXT_PUBLIC_ADMIN_TARGET === 'production'
+        ? null : await instance.rpc('admin_access').abortSignal(controller.signal);
+      if (direct?.data === true && !direct.error) return publish({ state: 'allowed' });
+      if (controller.signal.aborted) return;
+      if (direct && direct.error?.code !== '42501' && ![401, 403].includes(direct.status)) return publish({ state: 'error' });
       const { data, error } = await instance.auth.mfa.getAuthenticatorAssuranceLevel(token);
       if (error) return publish({ state: 'error' });
       if (data.currentLevel !== 'aal2') {
@@ -44,7 +49,7 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
         const factor = factors.data.totp[0];
         return publish(factor ? { state: 'mfa', factor: factor.id } : { state: 'enrollment' });
       }
-      const result = await instance.rpc('admin_access').abortSignal(controller.signal);
+      const result = direct ?? await instance.rpc('admin_access').abortSignal(controller.signal);
       if (result.data === true && !result.error) return publish({ state: 'allowed' });
       publish({ state: result.error?.code === '42501' || [401, 403].includes(result.status) ? 'denied' : 'error' });
     }

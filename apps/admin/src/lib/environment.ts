@@ -7,8 +7,8 @@ export function resolveEnvironment(mode?: string, url?: string, key?: string) {
     const endpoint = new URL(url);
     if (endpoint.origin !== url) return null;
     const publishable = /^sb_publishable_[A-Za-z0-9_-]+$/u.test(key);
-    if (mode === 'canary' && endpoint.origin === hostedTargets.canary.origin && publishable) {
-      return { url, key };
+    if (mode === 'canary' || mode === 'production') {
+      return endpoint.origin === hostedTargets[mode].origin && publishable ? { url, key } : null;
     }
 
     if (mode !== 'local' || endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1' || !endpoint.port) {

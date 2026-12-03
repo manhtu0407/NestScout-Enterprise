@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { useTheme } from './theme-provider';
-import { CircleQuestionMark, ClipboardList, House, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Receipt, RefreshCcw, Search, Sun, TextAlignStart, Users, Wallet } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CircleQuestionMark, ClipboardList, House, LogOut, Moon, Receipt, RefreshCcw, Search, Sun, TextAlignStart, Users, Wallet } from 'lucide-react';
 
 export const sections = {
   'tong-quan': { title: 'Tổng quan', icon: House },
@@ -28,13 +28,13 @@ function Sidebar({ section, collapsed, toggle, close, signOut }: {
 }) {
   const { resolvedTheme, setTheme } = useTheme();
   const width = collapsed && 'justify-center px-0';
-  const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
+  const CollapseIcon = collapsed ? ChevronRight : ChevronLeft;
   const ThemeIcon = resolvedTheme === 'dark' ? Sun : Moon;
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       <div className={cn('flex h-16 shrink-0 items-center justify-between gap-4.75 border-b border-sidebar-border px-4 md:h-20', collapsed && 'justify-center px-0')}>
         {!collapsed && <span className="admin-wordmark truncate">NestScout</span>}
-        {toggle && <Button variant="secondary" className="size-9.5 shrink-0 rounded-lg p-0" onClick={toggle} aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}><CollapseIcon aria-hidden /></Button>}
+        {toggle && <Button variant="secondary" size="icon" className="size-9.5 rounded-lg" onClick={toggle} aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'} aria-expanded={!collapsed}><CollapseIcon className="size-5" strokeWidth={1.8} aria-hidden /></Button>}
       </div>
       <nav aria-label="Điều hướng Admin" className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-4">
         {groups.map(group => (
@@ -113,7 +113,7 @@ export function DashboardLayout({ children, section, reload, signOut, searchWork
 function WorkerSearch({ submit }: { submit: (form: HTMLFormElement) => void }) {
   return <form role="search" className="flex h-11 w-full min-w-0 items-center gap-1 rounded-(--search-radius) bg-(--search-surface) px-2.5" onSubmit={event => { event.preventDefault(); submit(event.currentTarget); }}>
     <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-    <Input name="search" type="search" maxLength={80} aria-label="Tìm theo tên, mã thợ, nghề hoặc khu vực" placeholder="Tìm thợ" className="h-9 min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none dark:bg-transparent" />
+    <Input name="search" type="search" maxLength={80} aria-label="Tìm theo tên, mã thợ, nghề hoặc khu vực" placeholder="Tìm thợ" className="h-9 min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none focus-visible:outline-hidden dark:bg-transparent" />
     <Button type="submit" variant="ghost" size="sm" className="h-6 shrink-0 rounded-(--pill-radius) bg-card px-2 text-xs">Tìm</Button>
   </form>;
 }
