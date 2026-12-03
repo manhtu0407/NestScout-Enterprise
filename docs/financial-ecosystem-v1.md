@@ -81,7 +81,7 @@ matrix records the tested and pending boundaries.
    V2 orders and preserve any pending V2 receipts for reconciliation.
    Avoid removing schema or rewriting a posted entry.
 
-See the [policy manifest](financial-policy-v2.json),
+See the [policy manifest](../scripts/financial-policy-v2.json),
 [A01–A25 acceptance matrix](financial-ecosystem-v2-acceptance.md) and
 [Canary release governance](release-governance.md). Provider implementation
 references include the [Supabase API security guide][supabase-api] and
