@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -11,7 +11,7 @@ type Column<T> = { name: string; render: (row: T) => ReactNode };
 
 export type RecordRow = WorkerRow | SupportRow | JourneyRow;
 
-const idCell = (value: string) => <span title={value} className="font-mono text-sm">{value.slice(0, 8)}</span>;
+const idCell = (value: string) => <span title={value} className="text-sm tabular-nums">{value.slice(0, 8)}</span>;
 const yesNo = (value: boolean | null, yes: string, no: string) => value === null ? 'Chưa có hồ sơ' : value ? yes : no;
 
 export const workerColumns: Column<WorkerRow>[] = [
@@ -43,19 +43,19 @@ export const journeyColumns: Column<JourneyRow>[] = [
 
 export function Records<T extends RecordRow>({ rows, columns, onSelect }: { rows: T[]; columns: Column<T>[]; onSelect: (row: T) => void }) {
   return (
-    <div className="overflow-hidden rounded-xl bg-zinc-50/40 dark:bg-card/40">
+    <div className="overflow-hidden rounded-xl border bg-card">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            {columns.map((column, index) => <TableHead key={column.name} scope="col" className={(index === 0 ? 'min-w-40 px-4' : 'min-w-36 px-3') + ' h-12.5 bg-zinc-50 text-base font-medium dark:bg-card'}>{column.name}</TableHead>)}
+            {columns.map((column, index) => <TableHead key={column.name} scope="col" className={(index === 0 ? 'min-w-40 px-4' : 'min-w-36 px-3') + ' h-12.5 bg-muted text-sm font-semibold'}>{column.name}</TableHead>)}
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.length === 0 ? <TableRow className="hover:bg-transparent"><TableCell colSpan={columns.length} className="h-24 px-4 text-center text-muted-foreground">Không có kết quả phù hợp.</TableCell></TableRow> :
             rows.slice(0, pageSize).map(row => (
-              <TableRow key={'source' in row ? row.source + row.id : row.id} className="h-18 cursor-pointer hover:bg-muted/50" onClick={() => onSelect(row)}>
-                {columns.map((column, index) => <TableCell key={column.name} className={index === 0 ? 'px-4 py-4' : 'px-3 py-4 text-base font-medium tracking-tight'}>
-                  {index === 0 ? <button className="inline-flex h-7.5 items-center rounded-xl pl-2 pr-3 text-sm font-medium text-(--status-processing)" type="button" onClick={event => { event.stopPropagation(); onSelect(row); }} aria-label={'Mở chi tiết ' + row.id}>{column.render(row)}</button> : column.render(row)}
+              <TableRow key={'source' in row ? row.source + row.id : row.id} className="h-18 cursor-pointer hover:bg-muted" onClick={event => { event.currentTarget.querySelector('button')?.focus(); onSelect(row); }}>
+                {columns.map((column, index) => <TableCell key={column.name} className={index === 0 ? 'px-4 py-4' : 'px-3 py-4 text-sm'}>
+                  {index === 0 ? <button className="admin-feedback inline-flex h-7.5 items-center rounded-full bg-(--sidebar-selected) px-3 text-sm font-medium text-(--action-ink)" type="button" onClick={event => { event.stopPropagation(); onSelect(row); }} aria-label={'Mở chi tiết ' + row.id}>{column.render(row)}</button> : column.render(row)}
                 </TableCell>)}
               </TableRow>
             ))}
@@ -85,7 +85,7 @@ function Timeline({ client, id, deny }: { client: AdminClient; id: string; deny:
       {state.value.slice(0, pageSize).map((event: EventRow) => <li key={event.source + event.id + event.state} className="rounded-xl border p-3">
         <p className="font-medium">{label(event.state)}</p>
         <p className="text-sm text-muted-foreground">{label(event.source)} · {formatDate(event.at)}{event.version === null ? '' : ' · Phiên bản ' + event.version}</p>
-        {event.job_id && <p className="break-all font-mono text-xs">{event.job_id}</p>}
+        {event.job_id && <p className="break-all text-xs tabular-nums">{event.job_id}</p>}
       </li>)}
     </ol>
     {state.value.length === 0 && <p>Chưa ghi nhận sự kiện.</p>}
@@ -94,6 +94,7 @@ function Timeline({ client, id, deny }: { client: AdminClient; id: string; deny:
 }
 
 export function RecordDetails({ row, close, client, deny }: { row: RecordRow | null; close: () => void; client: AdminClient; deny: () => void }) {
+  const opener = useRef<HTMLElement | null>(null);
   let fields: [string, ReactNode][] = [];
   if (row && 'granted_at' in row) {
     fields = [
@@ -120,13 +121,19 @@ export function RecordDetails({ row, close, client, deny }: { row: RecordRow | n
   }
 
   return <Sheet open={row !== null} onOpenChange={open => { if (!open) close(); }}>
-    <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-xl">
+    <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-xl"
+      onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+      onCloseAutoFocus={event => {
+        if (!opener.current?.isConnected) return;
+        event.preventDefault();
+        opener.current.focus();
+      }}>
       <SheetHeader className="border-b px-6 py-5">
-        <SheetTitle className="font-serif text-2xl">Chi tiết hồ sơ</SheetTitle>
+        <SheetTitle>Chi tiết hồ sơ</SheetTitle>
         <SheetDescription>Mốc thời gian theo giờ Việt Nam.</SheetDescription>
       </SheetHeader>
       {row && <div className="flex flex-col gap-5 p-6">
-        <dl className="grid gap-3 rounded-xl border bg-zinc-50/40 p-4 dark:bg-card/40">
+        <dl className="grid gap-3 rounded-xl border bg-card p-4">
           {fields.map(([name, value]) => <div key={name} className="grid grid-cols-[minmax(5rem,1fr)_minmax(0,2fr)] gap-2 text-sm"><dt className="text-muted-foreground">{name}</dt><dd className="break-words">{value ?? '—'}</dd></div>)}
         </dl>
         {'job_stage' in row && <><h3 className="font-medium">Diễn tiến</h3><Timeline key={row.id} client={client} id={row.id} deny={deny} /></>}

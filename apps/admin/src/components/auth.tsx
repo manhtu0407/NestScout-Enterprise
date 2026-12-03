@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getAdminClient, type AdminClient } from '@/lib/client';
@@ -131,12 +132,14 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
 
 function AuthFrame({ children }: { children: ReactNode }) {
   const { resolvedTheme, setTheme } = useTheme();
+  const ThemeIcon = resolvedTheme === 'dark' ? Sun : Moon;
+  const themeLabel = resolvedTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối';
   return (
-    <main className="tallie-dashboard grid min-h-svh place-items-center px-4 py-8">
-      <section className="grid w-full max-w-sm gap-5 rounded-xl border bg-zinc-50 p-6 dark:bg-card">
+    <main className="grid min-h-svh place-items-center bg-(--auth-background) px-4 py-8">
+      <section className="grid w-full max-w-sm gap-5 rounded-xl border bg-(--auth-card) p-6 shadow-(--auth-shadow)">
         <div className="flex items-center justify-between gap-2">
-          <h1 className="font-serif text-3xl leading-snug tracking-tight">NestScout Admin</h1>
-          <Button variant="ghost" size="sm" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>{resolvedTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</Button>
+          <h1 className="admin-heading">NestScout Admin</h1>
+          <Button variant="ghost" size="icon" aria-label={themeLabel} title={themeLabel} onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}><ThemeIcon aria-hidden /></Button>
         </div>
         {children}
       </section>

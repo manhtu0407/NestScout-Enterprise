@@ -10,7 +10,7 @@ import { Auth } from './auth';
 import { LoadState, useRead } from './read-state';
 import { Pagination, RecordDetails, Records, journeyColumns, supportColumns, workerColumns, type RecordRow } from './records';
 import { DashboardLayout, sections, type Section } from './tallie/dashboard-layout';
-import { ArrowsCounterClockwiseIcon, FadersHorizontalIcon } from './tallie/icons';
+import { RefreshCcw, SlidersHorizontal } from 'lucide-react';
 import { ThemeProvider } from './tallie/theme-provider';
 
 function subscribe(listener: () => void) {
@@ -127,14 +127,14 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
     <div className="flex flex-col gap-10 px-4 py-6 md:px-8 md:py-10">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="flex flex-col gap-1">
-          <h1 className="font-serif text-3xl leading-snug tracking-tight">{sections[section].title}</h1>
-          <p className="text-lg text-muted-foreground">{descriptions[section]}</p>
+          <h1 className="admin-heading">{sections[section].title}</h1>
+          <p className="text-base text-muted-foreground">{descriptions[section]}</p>
         </div>
-        {!finance && <Button variant="outline" className="h-10 w-fit gap-1 px-3.5 shadow-sm" onClick={reload}>Tải lại <ArrowsCounterClockwiseIcon aria-hidden /></Button>}
+        {!finance && <Button variant="outline" className="h-10 w-fit gap-1 px-3.5 shadow-sm" onClick={reload}>Tải lại <RefreshCcw aria-hidden /></Button>}
       </div>
 
       {section === 'tong-quan' && data?.overview && <section className="flex flex-col gap-3" aria-labelledby="metrics">
-        <h2 className="text-lg font-medium" id="metrics">Chỉ số</h2>
+        <h2 className="admin-section-title" id="metrics">Chỉ số</h2>
         <div className="grid gap-3 sm:grid-cols-2 min-[80.0625rem]:grid-cols-5">
           <Metric section="tho" value={data.overview.workers} hint="Đang có quyền làm thợ" />
           <Metric section="rut-tien" value={null} hint="Yêu cầu do thợ tạo" />
@@ -144,17 +144,17 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
         </div>
       </section>}
 
-      {finance ? <p className="rounded-xl border bg-zinc-50 p-4 dark:bg-card" role="status">{finance}</p> :
+      {finance ? <p className="rounded-xl border bg-card p-4" role="status">{finance}</p> :
         <section className="flex flex-col gap-5" aria-labelledby="records">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
             <div className="flex flex-col gap-2">
-              <h2 id="records" className="text-lg font-medium">{section === 'tong-quan' ? 'Hỗ trợ gần đây' : request ? 'Yêu cầu liên kết' : 'Danh sách'}</h2>
+              <h2 id="records" className="admin-section-title">{section === 'tong-quan' ? 'Hỗ trợ gần đây' : request ? 'Yêu cầu liên kết' : 'Danh sách'}</h2>
               {state?.at && <p className="text-sm text-muted-foreground">Cập nhật {formatDate(state.at)} · Giờ Việt Nam</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {section === 'tong-quan' ? <a href="#ho-tro" className="rounded-lg border px-3 py-2 text-sm shadow-sm">Xem hỗ trợ</a> :
-                request ? <a href="#quy-trinh" className="rounded-lg border px-3 py-2 text-sm shadow-sm">Tất cả yêu cầu</a> :
-                  <label className="inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm shadow-sm"><FadersHorizontalIcon className="size-4" aria-hidden /><select aria-label="Lọc hồ sơ" value={status} className="bg-background" onChange={event => changeFilter(event.target.value)}>
+              {section === 'tong-quan' ? <a href="#ho-tro" className="admin-feedback rounded-md border bg-card px-3 py-2 text-sm font-medium hover:bg-secondary">Xem hỗ trợ</a> :
+                request ? <a href="#quy-trinh" className="admin-feedback rounded-md border bg-card px-3 py-2 text-sm font-medium hover:bg-secondary">Tất cả yêu cầu</a> :
+                  <label className="admin-feedback inline-flex h-9 items-center gap-2 rounded-md border bg-card px-3 text-sm focus-within:border-ring"><SlidersHorizontal className="size-4" aria-hidden /><select aria-label="Lọc hồ sơ" value={status} className="bg-card" onChange={event => changeFilter(event.target.value)}>
                     {options[section as keyof typeof options].map(item => <option key={item} value={item}>{item === 'all' ? 'Tất cả' : label(item)}</option>)}
                   </select></label>}
             </div>
@@ -176,11 +176,11 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
 
 function Metric({ section, value, hint }: { section: Section; value: number | null; hint: string }) {
   const { title, icon: Icon } = sections[section];
-  return <a href={'#' + section} className="flex h-37.5 flex-col justify-between rounded-xl border bg-zinc-50 p-4 hover:bg-muted dark:bg-card">
-    <div className="flex items-start gap-2"><Icon aria-hidden className="size-5 shrink-0" /><span className="text-sm font-medium tracking-tight">{title}</span></div>
+  return <a href={'#' + section} className="admin-feedback flex h-37.5 flex-col justify-between rounded-xl border bg-card p-4 hover:border-ring hover:bg-muted">
+    <div className="flex items-start gap-2"><Icon aria-hidden className="size-5 shrink-0 text-(--action-ink)" /><span className="text-sm font-medium">{title}</span></div>
     <div className="flex flex-col gap-3">
-      <p className={value === null ? 'text-lg leading-none font-medium' : 'text-3xl leading-none font-medium'}>{value === null ? 'Chưa khả dụng' : numberFormat.format(value)}</p>
-      <p className="text-xs text-muted-foreground">{hint}</p>
+      <p className={value === null ? 'text-lg leading-none font-semibold' : 'text-3xl leading-none font-semibold tabular-nums text-(--number-ink)'}>{value === null ? 'Chưa khả dụng' : numberFormat.format(value)}</p>
+      <p className="admin-caption text-muted-foreground">{hint}</p>
     </div>
   </a>;
 }

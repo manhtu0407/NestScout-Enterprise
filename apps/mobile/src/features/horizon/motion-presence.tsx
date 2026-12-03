@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, Easing } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { horizonLayout } from '@/theme/layout';
+import { horizonEasing, horizonLayout } from '@/theme/layout';
 import { useGlassAccessibility } from '@/features/shared';
 
 const metrics = horizonLayout.appMotion;
-const presenceEasing = Easing.bezier(0.23, 1, 0.32, 1);
+const presenceEasing = Easing.bezier(...horizonEasing.standard);
 
 export function useRetained<T>(value: T | null): T | null {
   const [kept, setKept] = useState<T | null>(value);

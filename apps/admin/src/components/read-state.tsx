@@ -24,13 +24,13 @@ export function useRead<T>(key: string, loader: (signal: AbortSignal) => Promise
 
 export function LoadState({ failed, retry }: { failed?: boolean; retry: () => void }) {
   return failed ? (
-    <div role="alert" className="flex items-center justify-between gap-4 rounded-xl border bg-zinc-50 p-4 dark:bg-card">
+    <div role="alert" className="admin-presence flex items-center justify-between gap-4 rounded-xl border bg-card p-4">
       <p>Không tải được dữ liệu.</p><Button onClick={retry} variant="outline">Thử lại</Button>
     </div>
   ) : (
-    <div role="status" className="grid gap-3 rounded-xl border bg-zinc-50 p-4 dark:bg-card">
+    <div role="status" className="grid gap-3 rounded-xl border bg-card p-4">
       <p className="text-sm text-muted-foreground">Đang tải dữ liệu…</p>
-      <div className="h-8 w-full animate-pulse rounded-lg bg-muted" />
+      <div aria-hidden className="admin-skeleton h-8 w-full rounded-lg" />
     </div>
   );
 }

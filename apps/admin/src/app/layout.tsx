@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { designLanguageCss } from '@/lib/design-language';
 import { resolveEnvironment } from '@/lib/environment';
 import './globals.css';
 
@@ -17,7 +18,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   );
   const policy = ["connect-src 'self'" + (environment ? ' ' + environment.url : ''), "object-src 'none'", "base-uri 'none'", "form-action 'self'"].join('; ');
   return <html lang="vi">
-    <head>{process.env.NODE_ENV === 'production' && <meta httpEquiv="Content-Security-Policy" content={policy} />}</head>
+    <head>
+      {process.env.NODE_ENV === 'production' && <meta httpEquiv="Content-Security-Policy" content={policy} />}
+      <style>{designLanguageCss}</style>
+    </head>
     <body>{children}</body>
   </html>;
 }
