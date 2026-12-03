@@ -1,0 +1,29 @@
+.admin-sidebar {
+  transition: width var(--drawer-enter) var(--standard-ease);
+}
+
+.admin-sidebar[data-collapsed="true"] {
+  transition-duration: var(--drawer-exit);
+}
+
+.admin-nav-item {
+  border: 1px solid transparent;
+  font-size: var(--nav-size);
+  font-weight: var(--nav-weight);
+}
+
+.admin-nav-item[aria-current="page"] {
+  background-color: var(--sidebar-selected);
+  border-color: var(--sidebar-selected-border);
+  color: var(--sidebar-selected-foreground);
+}
+
+.no-scrollbar,
+.no-scrollbar * {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar,
+.no-scrollbar *::-webkit-scrollbar {
+  display: none;
+}

@@ -45,6 +45,42 @@ consumers and verification under the root policy, rather than importing the
 HomeServices implementation. Pinned tooling currently supports Windows/Linux x64;
 macOS tooling and native iOS execution have not been verified.
 
+## NestScout Admin web
+
+The independent `@nestscout/admin` workspace provides a Vietnamese read-only
+dashboard. Run `npm run check:admin` to typecheck, lint, test, and build it. Next.js
+exports the static app to `apps/admin/out/`. The aggregate repository check runs
+the same Admin checks. No mobile build or backend service is required to build the
+static app.
+
+For local preview, start the checkout's owned Supabase stack and obtain its
+loopback REST URL and publishable key using the approved local tooling. Set
+`NEXT_PUBLIC_ADMIN_TARGET=local`, `NEXT_PUBLIC_ADMIN_SUPABASE_URL`, and
+`NEXT_PUBLIC_ADMIN_SUPABASE_KEY` in the launch environment, then run
+`npm run dev:admin` on port 8088. Canary mode requires `NEXT_PUBLIC_ADMIN_TARGET=canary`
+and the exact Canary origin and publishable key defined in
+[release governance](release-governance.md). For an approved release, build
+with `NEXT_PUBLIC_ADMIN_TARGET=production`, the exact Production origin
+`https://axpdymbusiwxfzurfclg.supabase.co`, and that project's publishable key.
+The client rejects privileged keys and a mismatched target or origin. An
+unconfigured export fails closed. A loopback static server is a local review
+surface even when its backend is Production.
+
+Production Admin reads require the single designated Auth identity, an active
+Admin read grant, verified TOTP at AAL2, and a live session younger than 12
+hours. Provision the identity and grant in the approved privileged workflow
+and have the Founder set the password and enroll TOTP privately. The read grant
+does not confer legacy operator authority. The repository's local Supabase
+configuration enables TOTP for isolated testing.
+
+The source is Watermelon UI's [Tallie Dashboard](https://ui.watermelon.sh/dashboard/tallie-dashboard)
+under the MIT notice in `apps/admin/LICENSE`. The official registry snapshot
+SHA-256 is `f121fd662aeb6f6eff354cb64606e04089346ab2ec1d91c1e2b073f274d30021`.
+The integration retains the Tallie tokens, fonts, layout classes, icons and
+table, form and sheet treatments with NestScout navigation, labels, and actions.
+The app reports worker-initiated withdrawals and verified commission receipts as
+unavailable because their required sources are absent from the reviewed contracts.
+
 ## Engineering Foundation V1 audit
 
 Audited main `98187746fc67ea64848a544b4a938e4c643a807e` on 2026-10-27, including

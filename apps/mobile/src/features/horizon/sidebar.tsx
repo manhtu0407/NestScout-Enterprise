@@ -1,4 +1,4 @@
-import { horizonLayout } from '@/theme/layout';
+import { horizonEasing, horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { GlassCapsuleButton, GlassIconButton, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
@@ -64,7 +64,7 @@ type Props = {
 };
 
 const listColors = horizonColors.sidebarList;
-const drawerEasing = Easing.bezier(0.23, 1, 0.32, 1);
+const drawerEasing = Easing.bezier(...horizonEasing.standard);
 
 function Group({ title, first, children }: { title?: string; first?: boolean; children: React.ReactNode }) {
   return <View style={first ? undefined : styles.group}>

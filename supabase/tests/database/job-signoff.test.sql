@@ -309,5 +309,24 @@ select is((select count(*)::integer from nestscout_private.job_signoffs where ow
 select is((select count(*)::integer from nestscout_private.job_settlements where owner_id = '96000000-0000-4000-8000-000000000001'), 4,
   'Erasing signatures keeps the settlement records');
 
+update auth.users set email = 'settlement-admin@example.invalid', email_confirmed_at = now()
+where id = '96000000-0000-4000-8000-000000000005';
+insert into nestscout_private.admin_read_grants (user_id) values ('96000000-0000-4000-8000-000000000005');
+insert into nestscout_private.admin_access_identity (user_id, email)
+values ('96000000-0000-4000-8000-000000000005', 'settlement-admin@example.invalid');
+insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at)
+values ('96000000-0000-4000-8000-000000000011', '96000000-0000-4000-8000-000000000005', 'totp', 'verified', now(), now());
+insert into auth.sessions (id, user_id, created_at)
+values ('96000000-0000-4000-8000-000000000012', '96000000-0000-4000-8000-000000000005', now());
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"96000000-0000-4000-8000-000000000005","session_id":"96000000-0000-4000-8000-000000000012","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
+select ok(exists (select 1 from jsonb_array_elements(public.admin_journey_events('96100000-0000-4000-8000-000000000001', 0)) e
+  where e ->> 'state' = 'awaiting_balance'), 'Admin timeline preserves recorded positive-balance settlements');
+select ok(exists (select 1 from jsonb_array_elements(public.admin_journey_events('96100000-0000-4000-8000-000000000002', 0)) e
+  where e ->> 'state' = 'closed'), 'Admin timeline reports direct settlement closure');
+select ok(not exists (select 1 from jsonb_array_elements(public.admin_journey_events('96100000-0000-4000-8000-000000000002', 0)) e
+  where e ->> 'state' = 'awaiting_balance'), 'A fully prepaid job never appears to await a balance');
+reset role;
+
 select * from finish();
 rollback;

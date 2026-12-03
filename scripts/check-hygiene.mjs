@@ -24,6 +24,8 @@ const fixedPaths = new Set([
   'supabase/seed.sql', 'supabase/supabase.lock', 'supabase/migrations/.gitkeep',
   'apps/mobile/package.json', 'apps/mobile/app.json', 'apps/mobile/eas.json', 'apps/mobile/tsconfig.json', 'apps/mobile/eslint.config.mjs',
   'apps/mobile/.env.example', 'docs/processes/.gitkeep',
+  'apps/admin/.gitignore', 'apps/admin/.postcssrc.json', 'apps/admin/package.json', 'apps/admin/tsconfig.json',
+  'apps/admin/next.config.ts',
 ]);
 const word = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const segments = `(?:${word}/)*`;
@@ -84,6 +86,9 @@ export function checkPath(file, artifacts = []) {
     || new RegExp(`^services/kael-core/src/${word}\\.ts$`).test(file)
     || new RegExp(`^apps/mobile/src/app/(?:(?:${word}|\\(${word}\\))/)*(?:${word}|_layout)\\.tsx$`).test(file)
     || (!file.startsWith('apps/mobile/src/app/') && new RegExp(`^${mobileSource}${word}(?:\\.test)?\\.tsx?$`).test(file))
+    || /^apps\/admin\/src\/app\/(?:layout\.tsx|page\.tsx|globals\.css)$/.test(file)
+    || new RegExp(`^apps/admin/src/(?:components|lib)/${segments}${word}(?:\\.test)?\\.tsx?$`).test(file)
+    || file === 'apps/admin/src/components/tallie/dashboard.css'
     || new RegExp(`^(?:${word}/)+(?:README\\.md|LICENSE|NOTICE|AUTHORS|CONTRIBUTORS\\.md)$`).test(file)
     || new RegExp(`^\\.(?:agents|claude)/skills/${word}/(?:SKILL\\.md|references/${word}\\.md)$`).test(file)) return;
   throw new Error(`No approved naming convention for path: ${JSON.stringify(file)}`);

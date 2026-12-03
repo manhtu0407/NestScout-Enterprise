@@ -4,7 +4,7 @@ import type { ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
-import { horizonLayout } from '@/theme/layout';
+import { horizonEasing, horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { createSheetDrag } from './sheet-drag';
@@ -12,8 +12,8 @@ import { supportStyles } from './support-shell';
 
 const metrics = horizonLayout.editSheet;
 const colors = horizonColors.editSheet;
-const enterEasing = Easing.bezier(0.32, 0.72, 0, 1);
-const exitEasing = Easing.bezier(0.23, 1, 0.32, 1);
+const enterEasing = Easing.bezier(...horizonEasing.sheetEnter);
+const exitEasing = Easing.bezier(...horizonEasing.standard);
 
 type Props = {
   title: string;

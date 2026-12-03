@@ -47,6 +47,7 @@ test('governed modules accept their approved languages', () => {
   fixture(({ repository, write, run }) => {
     write('apps/mobile/src/features/access/state.ts');
     write('apps/mobile/src/app/index.tsx');
+    write('apps/admin/src/app/page.tsx');
     write('services/kael-core/durable/src/agent.rs', 'pub fn assess() {}\n');
     write('services/kael-core/durable/tests/assessment.rs', '#[test]\nfn assesses() {}\n');
     write('services/kael-core/edge_vision/src/image.rs', 'pub fn normalize() {}\n');
@@ -60,7 +61,7 @@ test('governed modules accept their approved languages', () => {
     write('.githooks/pre-commit', '#!/bin/sh\nexit 0\n');
     write('docs/example.md', '# Example\n');
     run(['add', '--all']);
-    const expected = actualPolicy.kaelBackend.legacyTypeScript.length + actualPolicy.legacyJavaScript.length + actualPolicy.exceptions.length + 13;
+    const expected = actualPolicy.kaelBackend.legacyTypeScript.length + actualPolicy.legacyJavaScript.length + actualPolicy.exceptions.length + 14;
     assert.deepEqual(checkLanguages(repository), [expected, expected]);
   });
 });
@@ -129,6 +130,7 @@ for (const [label, file, content] of [
   ['plain JavaScript in the mobile app', 'apps/mobile/src/legacy.js', 'export {};\n'],
   ['new non-test JavaScript tooling', 'scripts/new-tool.mjs', 'export {};\n'],
   ['TypeScript in repository tooling', 'scripts/new-tool.ts', 'export {};\n'],
+  ['JavaScript in the Admin workspace', 'apps/admin/src/lib/client.js', 'export {};\n'],
   ['TypeScript in a new service', 'services/ordinary/backend.ts', 'export {};\n'],
   ['TypeScript in a new Edge function', 'supabase/functions/core/index.ts', 'export {};\n'],
   ['SQL outside the database module', 'services/kael-core/query.sql', 'select 1;\n'],
