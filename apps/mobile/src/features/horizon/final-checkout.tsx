@@ -27,6 +27,7 @@ type Order = {
   qr_payload?: string | null;
   promotion_bps?: number | null;
   refund?: { state: 'posted' | 'manual_review'; amount: string } | null;
+  cash_review?: boolean;
 };
 type Checkout = Ready | Order | { state: 'unavailable' | 'signature_required' };
 
@@ -56,6 +57,7 @@ function parseCheckout(value: unknown): Checkout {
     && typeof row.confirmed === 'boolean' && typeof row.sandbox === 'boolean'
     && (row.qr_payload == null || (row.sandbox && typeof row.qr_payload === 'string' && row.qr_payload.startsWith('NS-SYNTHETIC:')))
     && (row.refund == null || (row.sandbox && row.state === 'settled' && isRefund(row.refund)))
+    && (row.cash_review === undefined || typeof row.cash_review === 'boolean')
     && (row.promotion_bps == null || row.promotion_bps === 1499 || row.promotion_bps === 1000)) return row as Order;
   throw new Error('Invalid checkout response');
 }
@@ -177,7 +179,7 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
       } else if (method) {
         setCheckout(await open(method, controller.signal));
       } else if ('reference' in checkout && checkout.method === 'direct' && isMoney(amount)) {
-        const result = await financeRpc(userId, 'finance_confirm_direct', {
+        const result = await financeRpc(userId, checkout.cash_review ? 'finance_reconfirm_direct' : 'finance_confirm_direct', {
           p_job: jobId, p_reference: checkout.reference, p_amount: Number(amount),
         }, controller.signal);
         setCheckout(parseCheckout(result));
@@ -210,7 +212,7 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
   const worker = audience === 'worker';
   const ready = checkout?.state === 'ready' && !worker;
   const needsSignature = checkout?.state === 'signature_required' && !worker;
-  const canConfirm = order?.method === 'direct' && order.state === 'awaiting_payment' && !order.confirmed;
+  const canConfirm = order?.method === 'direct' && (order.state === 'awaiting_payment' || order.cash_review === true) && !order.confirmed;
   const canSimulate = !worker && order?.method === 'enterprise_qr' && order.state === 'awaiting_payment' && order.qr_payload;
   const promotion = order?.promotion_bps === 1499 ? '14,99%' : order?.promotion_bps === 1000 ? '10%' : '';
 
@@ -237,6 +239,8 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
       </Text> : null}
     </> : null}
     {checkout?.state === 'unavailable' && worker ? <Text style={styles.copy}>Chưa có giao dịch để xác nhận.</Text> : null}
+    {order?.cash_review ? <Text accessibilityLiveRegion="polite" style={styles.copy}>{order.confirmed
+      ? 'Đã ghi nhận xác nhận lại. Đang chờ bên còn lại.' : 'Hai bên cần xác nhận lại đúng số tiền của đơn.'}</Text> : null}
     {canConfirm ? <TextInput accessibilityLabel={worker ? 'Số tiền thực nhận' : 'Số tiền đã trả'}
       editable={!busy} keyboardType="number-pad" maxLength={16} onChangeText={setAmount} placeholder={worker ? 'Số tiền thực nhận' : 'Số tiền đã trả'}
       placeholderTextColor={horizonColors.muted} style={styles.input} value={amount} /> : null}
@@ -257,7 +261,7 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
     </> : null}
     {canConfirm ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy || !isMoney(amount) }}
       onPress={() => void submit()} disabled={busy || !isMoney(amount)} style={styles.action}>
-      <Text style={styles.title}>{worker ? 'Xác nhận đã nhận tiền' : 'Xác nhận đã trả tiền'}</Text>
+      <Text style={styles.title}>{order?.cash_review ? 'Xác nhận lại số tiền' : worker ? 'Xác nhận đã nhận tiền' : 'Xác nhận đã trả tiền'}</Text>
     </PressScale> : null}
     {failure ? <Text accessibilityRole="alert" style={styles.copy}>{failure}</Text> : null}
     {order?.state !== 'settled' ? <PressScale accessibilityRole="button" accessibilityState={{ disabled: busy }}

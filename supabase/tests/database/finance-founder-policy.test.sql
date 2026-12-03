@@ -280,7 +280,7 @@ insert into public.worker_access_grants (user_id) values ('99100000-0000-4000-80
 insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active)
 values ('99100000-0000-4000-8000-000000000007', 'local_fixture', true);
 
-create function public.finance_test_create_debt() returns void language plpgsql as $$
+create function public.finance_test_create_debt(p_first_amount bigint default 200000) returns uuid language plpgsql as $$
 declare
   v_request uuid;
   v_quote uuid;
@@ -304,9 +304,10 @@ begin
   perform public.finance_request_signature(v_job);
   perform public.sign_job_completion(v_job, '[[[10,20],[300,200],[640,120]]]');
   v_order := public.finance_v2_open(v_job, v_customer, 'direct', public.finance_v2_checkout_basis(v_job, v_customer), 30000, 0);
-  perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, 200000);
+  perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, p_first_amount);
   perform public.finance_test_actor(7);
   perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, 200000);
+  return v_job;
 end;
 $$;
 
@@ -456,6 +457,46 @@ select is(public.admin_finance_summary(true)->>'refunds_verified', '1230000', 'O
 reset role;
 select is((select count(*) from nestscout_private.finance_refund_adjustments), 1::bigint,
   'Manual reconciliation leaves both original balances intact without another adjustment');
+
+set constraints all deferred;
+select set_config('test.cash_review_job', public.finance_test_create_debt(199999)::text, true);
+select set_config('test.cash_review_ref', (select reference::text from nestscout_private.finance_orders where job_id=current_setting('test.cash_review_job')::uuid), true);
+set local role authenticated;
+select public.finance_test_actor(1);
+select throws_ok($$select public.finance_reconfirm_direct(current_setting('test.cash_review_job')::uuid,
+  current_setting('test.cash_review_ref')::uuid, 200000)$$,
+  '42501', 'cash review unavailable', 'An unrelated Customer cannot resolve another direct payment');
+select public.finance_test_actor(4);
+select is(public.finance_checkout_read(current_setting('test.cash_review_job')::uuid)->>'state', 'review', 'Original mismatched confirmation stays in review');
+select throws_ok($$select public.finance_reconfirm_direct(current_setting('test.cash_review_job')::uuid,
+  current_setting('test.cash_review_ref')::uuid, 199999)$$, '22023', 'reconfirmation amount does not match the order',
+  'Review cannot change the approved payable amount');
+select is(public.finance_reconfirm_direct(current_setting('test.cash_review_job')::uuid,
+  current_setting('test.cash_review_ref')::uuid, 200000)->>'state', 'review', 'One fresh confirmation leaves the payment in review');
+select is(public.finance_checkout_read(current_setting('test.cash_review_job')::uuid)->>'confirmed', 'true', 'Readback distinguishes the new confirmation from the original');
+select public.finance_test_actor(7);
+savepoint interrupted_cash_reconciliation;
+select public.finance_reconfirm_direct(current_setting('test.cash_review_job')::uuid,
+  current_setting('test.cash_review_ref')::uuid, 200000);
+rollback to interrupted_cash_reconciliation;
+select is(public.finance_checkout_read(current_setting('test.cash_review_job')::uuid)->>'state', 'review', 'An interrupted settlement leaves no committed paid state');
+select is(public.finance_checkout_read(current_setting('test.cash_review_job')::uuid)->>'confirmed', 'false', 'An interrupted settlement leaves no committed second confirmation');
+select is(public.finance_reconfirm_direct(current_setting('test.cash_review_job')::uuid,
+  current_setting('test.cash_review_ref')::uuid, 200000)->>'state', 'settled', 'Matching confirmations from both participants settle the order');
+select is(public.finance_reconfirm_direct(current_setting('test.cash_review_job')::uuid,
+  current_setting('test.cash_review_ref')::uuid, 200000)->>'state', 'settled', 'Replaying a reviewed payment returns its existing journal result');
+reset role;
+set constraints all immediate;
+select is((select count(*) from nestscout_private.finance_order_journal where job_id=current_setting('test.cash_review_job')::uuid),
+  1::bigint, 'Financial reconstruction finds exactly one journal entry after review');
+select is((select min(amount_minor) from nestscout_private.finance_direct_confirmations where job_id=current_setting('test.cash_review_job')::uuid),
+  199999::bigint, 'Original mismatched evidence remains intact');
+select is((select balance from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000007')),
+  (select sum(delta)::bigint from (
+    select j.worker_delta_minor as delta from nestscout_private.finance_order_journal j join nestscout_private.finance_orders o using (job_id)
+      where o.worker_id='99100000-0000-4000-8000-000000000007'
+    union all select amount_minor from nestscout_private.finance_debt_repayment_journal where worker_id='99100000-0000-4000-8000-000000000007'
+  ) entries), 'Signed Worker balance can be rebuilt independently from the cash and debt repayment postings');
 
 select * from finish();
 rollback;

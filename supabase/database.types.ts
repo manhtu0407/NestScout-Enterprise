@@ -1062,6 +1062,9 @@ isOneToOne: false
 "finance_open_direct":
 { Args: { "p_actor": string,"p_basis": Json,"p_commission": number,"p_job": string }; Returns: Json
                            },
+"finance_reconfirm_direct":
+{ Args: { "p_amount": number,"p_job": string,"p_reference": string }; Returns: Json
+                           },
 "finance_record_collection":
 { Args: { "p_actor": string,"p_amount": number,"p_currency": string,"p_event": string,"p_final": boolean,"p_job": string,"p_reference": string,"p_scope": string }; Returns: Json
                            },
