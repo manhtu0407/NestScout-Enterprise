@@ -36,19 +36,42 @@ insert into public.service_requests (id, owner_id, submission_key, description) 
   ('b0300000-0000-4000-8000-000000000301', 'b0300000-0000-4000-8000-000000000002',
     'b0300000-0000-4000-8000-000000000302', 'Excluded private description'),
   ('b0300000-0000-4000-8000-000000000311', 'b0300000-0000-4000-8000-000000000002',
-    'b0300000-0000-4000-8000-000000000312', 'Released fixture');
+    'b0300000-0000-4000-8000-000000000312', 'Released fixture'),
+  ('b0300000-0000-4000-8000-000000000316', 'b0300000-0000-4000-8000-000000000002',
+    'b0300000-0000-4000-8000-000000000317', 'Safety stopped fixture'),
+  ('b0300000-0000-4000-8000-000000000318', 'b0300000-0000-4000-8000-000000000002',
+    'b0300000-0000-4000-8000-000000000319', 'Expired hold fixture');
 insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at) values
-  ('b0300000-0000-4000-8000-000000000320', 'b0300000-0000-4000-8000-000000000311', 1, 'Fixture work', 1000, 'VND', now() + interval '1 hour');
+  ('b0300000-0000-4000-8000-000000000320', 'b0300000-0000-4000-8000-000000000311', 1, 'Fixture work', 1000, 'VND', now() + interval '1 hour'),
+  ('b0300000-0000-4000-8000-000000000326', 'b0300000-0000-4000-8000-000000000316', 1, 'Fixture work', 1000, 'VND', now() + interval '1 hour'),
+  ('b0300000-0000-4000-8000-000000000328', 'b0300000-0000-4000-8000-000000000318', 1, 'Fixture work', 1000, 'VND', now() + interval '1 hour');
+update public.service_quotes set accepted_at = now() - interval '15 minutes', accepted_by = 'b0300000-0000-4000-8000-000000000002'
+where id in ('b0300000-0000-4000-8000-000000000326', 'b0300000-0000-4000-8000-000000000328');
 insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at) values
   ('b0300000-0000-4000-8000-000000000330', 'b0300000-0000-4000-8000-000000000311',
-    'b0300000-0000-4000-8000-000000000320', 'b0300000-0000-4000-8000-000000000003', now() + interval '1 hour');
+    'b0300000-0000-4000-8000-000000000320', 'b0300000-0000-4000-8000-000000000003', now() + interval '1 hour'),
+  ('b0300000-0000-4000-8000-000000000336', 'b0300000-0000-4000-8000-000000000316',
+    'b0300000-0000-4000-8000-000000000326', 'b0300000-0000-4000-8000-000000000003', now() + interval '1 hour'),
+  ('b0300000-0000-4000-8000-000000000338', 'b0300000-0000-4000-8000-000000000318',
+    'b0300000-0000-4000-8000-000000000328', 'b0300000-0000-4000-8000-000000000003', now() + interval '1 hour');
+insert into public.service_dispatch_rounds (request_id, quote_id, round, invited_count, reason, outcome, created_at) values
+  ('b0300000-0000-4000-8000-000000000316', 'b0300000-0000-4000-8000-000000000326', 1, 1, 'quote_accepted', 'invited', now() - interval '14 minutes'),
+  ('b0300000-0000-4000-8000-000000000318', 'b0300000-0000-4000-8000-000000000328', 1, 1, 'quote_accepted', 'invited', now() - interval '14 minutes');
+insert into public.service_booking_holds (id, request_id, invitation_id, quote_id, quote_version, owner_id, worker_id, hold_key, expires_at, created_at) values
+  ('b0300000-0000-4000-8000-000000000348', 'b0300000-0000-4000-8000-000000000318', 'b0300000-0000-4000-8000-000000000338',
+    'b0300000-0000-4000-8000-000000000328', 1, 'b0300000-0000-4000-8000-000000000002', 'b0300000-0000-4000-8000-000000000003',
+    'b0300000-0000-4000-8000-000000000349', now() - interval '1 minute', now() - interval '10 minutes');
 insert into public.service_job_releases (job_id, request_id, quote_id, invitation_id, worker_id, stage, job_version,
   released_by, released_by_role, reason, note, events, operation_key) values
   ('b0300000-0000-4000-8000-000000000340', 'b0300000-0000-4000-8000-000000000311',
     'b0300000-0000-4000-8000-000000000320', 'b0300000-0000-4000-8000-000000000330', 'b0300000-0000-4000-8000-000000000003',
     'assigned', 1, 'b0300000-0000-4000-8000-000000000003', 'worker', 'unavailable', 'Private note',
     '[{"id":"b0300000-0000-4000-8000-000000000341","event":"assigned","version":1,"created_at":"2026-12-01T00:00:00Z","actor_id":"b0300000-0000-4000-8000-000000000003"}]'::jsonb,
-    'b0300000-0000-4000-8000-000000000342');
+    'b0300000-0000-4000-8000-000000000342'),
+  ('b0300000-0000-4000-8000-000000000346', 'b0300000-0000-4000-8000-000000000316',
+    'b0300000-0000-4000-8000-000000000326', 'b0300000-0000-4000-8000-000000000336', 'b0300000-0000-4000-8000-000000000003',
+    'paused', 4, 'b0300000-0000-4000-8000-000000000001', 'operator', 'safety_termination', null, '[]',
+    'b0300000-0000-4000-8000-000000000347');
 
 select set_config('test.admin_worker_total', (select count(*)::text from public.worker_access_grants where status = 'active' and revoked_at is null), true);
 select set_config('test.admin_support_total', (
@@ -126,6 +149,25 @@ select ok(exists (
   select 1 from jsonb_array_elements(public.admin_journey_events('b0300000-0000-4000-8000-000000000311', 0)) e
   where e ->> 'state' = 'job_released' and not (e ? 'note')
 ), 'Release timeline shows verified release without its private note');
+select is(public.admin_journeys('all', 0, 'b0300000-0000-4000-8000-000000000316') -> 0 ->> 'status', 'safety_termination',
+  'An archived safety stop takes precedence over stale dispatch');
+select is(public.admin_journeys('hold_expired', 0, 'b0300000-0000-4000-8000-000000000318') -> 0 ->> 'status', 'hold_expired',
+  'An overdue live hold appears in the expired filter');
+
+reset role;
+select nestscout_private.sweep_expired_booking_holds(100);
+select is((select state from public.service_booking_holds where id = 'b0300000-0000-4000-8000-000000000348'), 'expired',
+  'The sweeper persisted hold expiry');
+set local role authenticated;
+select is(public.admin_journeys('hold_expired', 0, 'b0300000-0000-4000-8000-000000000318') -> 0 ->> 'status', 'hold_expired',
+  'Sweeping a hold leaves it in the expired filter');
+
+reset role;
+insert into public.service_dispatch_rounds (request_id, quote_id, round, invited_count, reason, outcome, created_at) values
+  ('b0300000-0000-4000-8000-000000000318', 'b0300000-0000-4000-8000-000000000328', 2, 1, 'manual_retry', 'invited', clock_timestamp() + interval '1 second');
+set local role authenticated;
+select is(public.admin_journeys('all', 0, 'b0300000-0000-4000-8000-000000000318') -> 0 ->> 'status', 'invited',
+  'A retry after hold expiry reports the newer dispatch');
 
 reset role;
 update nestscout_private.admin_read_grants set revoked_at = now() where user_id = 'b0300000-0000-4000-8000-000000000001';
