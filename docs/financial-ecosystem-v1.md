@@ -42,6 +42,16 @@ synthetic intent and verifies run, reference, amount, currency and finality.
 Ambiguous evidence is retained for review. Duplicate evidence preserves the
 first result and method changes cannot post a second settlement.
 
+Workers with outstanding commission in an active synthetic run can open a
+separate repayment QR for the exact outstanding amount. The repayment uses
+the Worker account lock shared by settlements and withdrawals. The adapter
+matches final evidence to the Worker, run, intent, amount and currency.
+The transaction posts one receipt and allocates it to the open debt lots.
+Duplicate evidence returns the recorded result. The Admin Dashboard lists the
+reference, matching status and amounts for recent exceptions. Repayment reduces
+receivables and updates the signed balance and cash receipts without adding
+gross order value, commission accrual or Worker earnings.
+
 Customers can reserve cash exposure against approved active work. On
 checkout, a valid reservation covers the terms it reserved. A later approved
 scope change requires a new exposure decision, and QR remains available to
@@ -58,9 +68,9 @@ beneficiary, amount and memo and requires a separate reconciler. Its QR is
 labeled and carries no bank transfer instructions. The design has no
 automatic outbound payment.
 
-Provider-backed collections, bank statement ingestion, refunds with
-compensating entries and standalone debt repayment are open. The acceptance
-matrix records the tested and pending boundaries.
+Provider-backed collections and repayments, bank statement ingestion, and
+refunds with compensating entries remain open. The acceptance matrix records
+the tested and pending boundaries.
 
 ## Canary rollout and recovery
 

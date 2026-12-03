@@ -11,8 +11,18 @@ const metrics = [
   ['reward_cost', 'Chi phí thưởng thợ'],
 ] as const;
 
+const reviewKind = { direct: 'Tiền mặt', enterprise_qr: 'Thanh toán QR', debt_repayment: 'Trả hoa hồng' } as const;
+const reviewReason = {
+  confirmation_mismatch: 'Hai bên xác nhận khác nhau', partial: 'Nhận thiếu tiền', mismatch: 'Thông tin giao dịch không khớp',
+  uncertain: 'Chưa xác định được giao dịch', late: 'Giao dịch đến sau khi mã hết hạn', balance_changed: 'Số dư phải trả đã thay đổi',
+} as const;
+
+type ReviewItem = { reference: string; kind: keyof typeof reviewKind; reason: keyof typeof reviewReason;
+  expected: string; observed: string | null; reported_at: string };
+
 export type FinanceSummaryData = Record<typeof metrics[number][0], string> & {
   payment_exceptions: number; sandbox: boolean; overdue_debt?: string; referred_orders?: number;
+  review_items?: ReviewItem[];
 };
 
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
@@ -36,5 +46,15 @@ export function FinanceSummary({ data }: { data: FinanceSummaryData }) {
       <h2 className="text-sm text-muted-foreground">Đơn giới thiệu đã thanh toán</h2>
       <p className="text-2xl font-semibold tabular-nums">{count.format(data.referred_orders)}</p>
     </div> : null}
+    {data.review_items?.length ? <section className="grid gap-3 rounded-xl border bg-card p-4 sm:col-span-2 xl:col-span-4">
+      <h2 className="text-sm font-semibold">Giao dịch cần đối soát</h2>
+      <ul className="grid gap-3">
+        {data.review_items.map(item => <li key={item.reference} className="grid gap-1 border-t pt-3 text-sm">
+          <p className="font-medium">{reviewKind[item.kind]} · {reviewReason[item.reason] ?? 'Cần đối soát'}</p>
+          <p>Dự kiến {currency.format(BigInt(item.expected))}{item.observed === null ? '' : ` · Ghi nhận ${currency.format(BigInt(item.observed))}`}</p>
+          <p className="break-all text-muted-foreground">{item.reference}</p>
+        </li>)}
+      </ul>
+    </section> : null}
   </section>;
 }

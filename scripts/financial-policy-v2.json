@@ -23,7 +23,8 @@
   "commission_debt": {
     "repayment_calendar_days": 30,
     "proposed_canary_warning": 400000,
-    "proposed_canary_ceiling": 500000
+    "proposed_canary_ceiling": 500000,
+    "standalone_repayment": "verified_canary_synthetic_receipt"
   },
   "withdrawals": {
     "minimum_positive_amount": 1,

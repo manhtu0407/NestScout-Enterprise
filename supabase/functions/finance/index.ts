@@ -10,7 +10,8 @@ type Basis = {
 
 type Withdrawal = { key: string; amount: string };
 type PaymentMethod = 'direct' | 'enterprise_qr';
-type Command = { job: string; method?: PaymentMethod; simulate?: true } | Withdrawal | { reward: true };
+type Repayment = { repayment: 'open' } | { repayment: 'simulate'; reference: string };
+type Command = { job: string; method?: PaymentMethod; simulate?: true } | Withdrawal | { reward: true } | Repayment;
 
 type FinanceWasm = {
   reward_increment(target: bigint, released: bigint, cap: bigint, remaining: bigint): bigint;
@@ -74,6 +75,11 @@ async function readCommand(request: Request): Promise<Command | null> {
     const body = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length))));
     if (!body) return null;
     if (Object.keys(body).length === 1 && body.action === 'reward') return { reward: true };
+    if (Object.keys(body).length === 1 && body.action === 'open_debt_repayment') return { repayment: 'open' };
+    if (Object.keys(body).length === 2 && body.action === 'simulate_debt_repayment'
+      && typeof body.reference === 'string' && uuid.test(body.reference)) {
+      return { repayment: 'simulate', reference: body.reference };
+    }
     if (typeof body.job_id === 'string' && uuid.test(body.job_id)) {
       const fields = Object.keys(body).length;
       if (fields === 1) return { job: body.job_id };
@@ -130,6 +136,25 @@ Deno.serve(async request => {
     if (typeof actor !== 'string' || !uuid.test(actor) || user?.is_anonymous !== false) return problem(401, 'authentication_required');
 
     const serviceAuthorization = 'Bearer ' + serviceKey;
+    if ('repayment' in command) {
+      if (command.repayment === 'open') {
+        const result = await rpc('finance_open_debt_repayment', { p_worker: actor }, serviceKey, serviceAuthorization);
+        if (!result.ok) return problem(503, 'repayment_unavailable');
+        const intent: unknown = await result.json();
+        return intent === null ? problem(409, 'repayment_unavailable') : response(200, intent);
+      }
+      const context = await rpc('finance_debt_repayment_context', {
+        p_worker: actor, p_reference: command.reference,
+      }, serviceKey, serviceAuthorization);
+      if (!context.ok) return problem(503, 'repayment_unavailable');
+      const evidence = record(await context.json());
+      if (!evidence) return problem(409, 'repayment_unavailable');
+      const result = await rpc('finance_record_debt_repayment', {
+        p_worker: actor, p_reference: command.reference, p_event: command.reference, p_scope: evidence.scope,
+        p_amount: evidence.amount, p_currency: 'VND', p_final: true,
+      }, serviceKey, serviceAuthorization);
+      return result.ok ? response(200, await result.json()) : problem(409, 'repayment_unavailable');
+    }
     if ('key' in command) {
       const context = await rpc('finance_withdrawal_basis', { p_actor: actor }, serviceKey, serviceAuthorization);
       if (!context.ok) return problem(503, 'withdrawal_unavailable');

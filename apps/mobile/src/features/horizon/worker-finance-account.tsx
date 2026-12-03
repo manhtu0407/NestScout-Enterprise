@@ -3,21 +3,23 @@ import { Text } from 'react-native';
 
 import { financeRpc } from '@/features/shared';
 
+import { WorkerDebtRepayment } from './worker-debt-repayment';
 import { WorkerWithdrawals } from './worker-withdrawals';
 import { vnd } from './booking-views';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection } from './support-shell';
 
-type Entry = { job: string; at: string; delta: string; commission: string; promotion: string };
+type Entry = { job: string; at: string; delta: string; commission: string; promotion: string; kind?: 'debt_repayment' };
 type Debt = { job: string; due_on: string; outstanding: string };
 type Account = { balance: string; available: string; held: string; reserved: string; debt: string; entries: Entry[];
-  earned?: string; debt_warning?: boolean; debt_obligations?: Debt[] };
+  earned?: string; debt_warning?: boolean; debt_obligations?: Debt[]; debt_repayment_available?: boolean };
 
 const minor = (value: unknown): value is string => typeof value === 'string' && /^-?\d{1,16}$/u.test(value) && Number.isSafeInteger(Number(value));
 
 function isEntry(value: unknown): value is Entry {
   if (typeof value !== 'object' || value === null) return false;
   const row = value as Record<string, unknown>;
-  return typeof row.job === 'string' && typeof row.at === 'string' && minor(row.delta) && minor(row.commission) && minor(row.promotion);
+  return typeof row.job === 'string' && typeof row.at === 'string' && minor(row.delta) && minor(row.commission) && minor(row.promotion)
+    && (row.kind === undefined || row.kind === 'debt_repayment');
 }
 
 function isDebt(value: unknown): value is Debt {
@@ -32,6 +34,7 @@ function parse(value: unknown): Account {
     if (minor(row.balance) && minor(row.available) && minor(row.held) && minor(row.reserved) && minor(row.debt)
       && Array.isArray(row.entries) && row.entries.every(isEntry)
       && (row.earned === undefined || minor(row.earned)) && (row.debt_warning === undefined || typeof row.debt_warning === 'boolean')
+      && (row.debt_repayment_available === undefined || typeof row.debt_repayment_available === 'boolean')
       && (row.debt_obligations === undefined || (Array.isArray(row.debt_obligations) && row.debt_obligations.every(isDebt)))) return row as Account;
   }
   throw new Error('Invalid settlement account');
@@ -71,9 +74,12 @@ export function WorkerFinanceAccount({ userId }: { userId: string }) {
       {account.debt_obligations?.map(debt => <SupportRow key={debt.job} icon="receipt" title={money(debt.outstanding)}
         detail={'Hạn trả ' + debt.due_on.split('-').reverse().join('/')} />)}
     </SupportCard> : null}
+    <WorkerDebtRepayment key={userId} userId={userId} available={account?.debt_repayment_available === true}
+      onChange={() => setRevision(value => value + 1)} />
     {account?.entries.length ? <SupportCard>
       {account.entries.map(entry => <SupportRow key={entry.job} icon="receipt" title={money(entry.delta)}
-        detail={new Date(entry.at).toLocaleDateString('vi-VN') + ' · Hoa hồng ' + money(entry.commission)}
+        detail={new Date(entry.at).toLocaleDateString('vi-VN') + (entry.kind === 'debt_repayment'
+          ? ' · Trả hoa hồng thử nghiệm' : ' · Hoa hồng ' + money(entry.commission))}
         trailing={entry.promotion === '0' ? undefined : <Text accessibilityLabel={'Hỗ trợ NestScout ' + money(entry.promotion)}>{money(entry.promotion)}</Text>} />)}
     </SupportCard> : null}
     {account || failed ? <SupportCard>

@@ -273,5 +273,105 @@ select is(public.finance_worker_rewards()->>'orders', '101', 'Worker progress re
 select is(public.finance_worker_rewards()->>'released', '1000000', 'Worker progress displays the persisted liability');
 reset role;
 
+insert into auth.users (id, aud, role, phone, phone_confirmed_at, raw_app_meta_data)
+values ('99100000-0000-4000-8000-000000000007', 'authenticated', 'authenticated', '+12025550107', now(),
+  '{"test_run":"finance-database-tests"}');
+insert into public.worker_access_grants (user_id) values ('99100000-0000-4000-8000-000000000007');
+insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active)
+values ('99100000-0000-4000-8000-000000000007', 'local_fixture', true);
+
+create function public.finance_test_create_debt() returns void language plpgsql as $$
+declare
+  v_request uuid;
+  v_quote uuid;
+  v_invitation uuid;
+  v_job uuid;
+  v_customer uuid := '99100000-0000-4000-8000-000000000004';
+  v_worker uuid := '99100000-0000-4000-8000-000000000007';
+  v_order jsonb;
+begin
+  perform public.finance_test_actor(4);
+  insert into public.service_requests (owner_id, submission_key, description, location, service_id)
+    values (v_customer, gen_random_uuid(), 'Repayment fixture', 'Fixture location', 'electric') returning id into v_request;
+  insert into public.service_quotes (request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
+    values (v_request, 1, 'Fixture quote', 200000, 'VND', clock_timestamp() + interval '1 day', clock_timestamp(), v_customer)
+    returning id into v_quote;
+  insert into public.service_invitations (request_id, quote_id, worker_id, expires_at)
+    values (v_request, v_quote, v_worker, clock_timestamp() + interval '1 hour') returning id into v_invitation;
+  insert into public.service_jobs (request_id, quote_id, invitation_id, worker_id, stage)
+    values (v_request, v_quote, v_invitation, v_worker, 'completed') returning id into v_job;
+  insert into public.service_job_events (job_id, actor_id, event, version) values (v_job, v_customer, 'accepted', 1);
+  perform public.finance_request_signature(v_job);
+  perform public.sign_job_completion(v_job, '[[[10,20],[300,200],[640,120]]]');
+  v_order := public.finance_v2_open(v_job, v_customer, 'direct', public.finance_v2_checkout_basis(v_job, v_customer), 30000, 0);
+  perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, 200000);
+  perform public.finance_test_actor(7);
+  perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, 200000);
+end;
+$$;
+
+set constraints all deferred;
+select public.finance_test_create_debt();
+select public.finance_test_create_debt();
+set constraints all immediate;
+set local role authenticated;
+select is(public.finance_worker_account()->>'debt_repayment_available', 'true', 'Eligible synthetic worker sees debt repayment');
+select ok(not has_function_privilege('authenticated', 'public.finance_open_debt_repayment(uuid)', 'execute'),
+  'Worker may not bypass the authenticated Edge adapter');
+select ok(not has_table_privilege('service_role', 'nestscout_private.finance_debt_repayment_journal', 'insert'),
+  'No service role journal writes outside the verified repayment command');
+reset role;
+set local role service_role;
+select set_config('test.repayment', public.finance_open_debt_repayment('99100000-0000-4000-8000-000000000007')::text, true);
+select is(current_setting('test.repayment')::jsonb->>'amount', '60000', 'QR matches both outstanding obligations');
+select is(public.finance_open_debt_repayment('99100000-0000-4000-8000-000000000007')->>'reference',
+  current_setting('test.repayment')::jsonb->>'reference', 'Retry finds the same unsettled intent');
+select ok(public.finance_debt_repayment_context('99100000-0000-4000-8000-000000000002',
+  (current_setting('test.repayment')::jsonb->>'reference')::uuid) is null, 'Reference remains private even within the same run');
+select is(public.finance_record_debt_repayment('99100000-0000-4000-8000-000000000007',
+  (current_setting('test.repayment')::jsonb->>'reference')::uuid, '99100000-0000-4000-8000-000000000047',
+  'finance-database-tests', 60000, 'VND', true)->>'state', 'settled', 'Verified receipt clears the intent');
+select is(public.finance_record_debt_repayment('99100000-0000-4000-8000-000000000007',
+  (current_setting('test.repayment')::jsonb->>'reference')::uuid, '99100000-0000-4000-8000-000000000047',
+  'finance-database-tests', 60000, 'VND', true)->>'state', 'settled', 'Exact receipt replay preserves the first posting');
+select throws_ok($$select public.finance_record_debt_repayment('99100000-0000-4000-8000-000000000007',
+  (current_setting('test.repayment')::jsonb->>'reference')::uuid, '99100000-0000-4000-8000-000000000047',
+  'finance-database-tests', 59999, 'VND', true)$$, '22023', 'repayment evidence conflict', 'Changed evidence cannot reuse the same event');
+select ok(public.finance_open_debt_repayment('99100000-0000-4000-8000-000000000007') is null,
+  'Cleared debt does not accept another repayment');
+reset role;
+select is((select count(*) from nestscout_private.finance_debt_repayment_journal), 1::bigint, 'Journal posted exactly once');
+select is((select count(*) from nestscout_private.finance_debt_repayment_allocations), 2::bigint, 'One verified receipt clears both lots');
+set local role authenticated;
+select is(public.finance_worker_account()->>'balance', '0', 'Debt repayment restores the signed balance');
+select is(public.finance_worker_account()->>'earned', '340000', 'Repayment does not create Worker earnings');
+select is(public.finance_worker_account()->'entries'->0->>'kind', 'debt_repayment', 'Worker transaction history recognizes repayment');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000006","session_id":"99100000-0000-4000-8000-000000000016","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select is(public.admin_finance_summary(true)->>'commission_receivable', '0', 'Admin no longer reports cleared debt');
+select is(public.admin_finance_summary(true)->>'enterprise_receipts', '20760000', 'Admin counts the settled receipt once');
+reset role;
+
+set constraints all deferred;
+select public.finance_test_create_debt();
+set constraints all immediate;
+set local role service_role;
+select set_config('test.partial_repayment', public.finance_open_debt_repayment('99100000-0000-4000-8000-000000000007')::text, true);
+select is(public.finance_record_debt_repayment('99100000-0000-4000-8000-000000000007',
+  (current_setting('test.partial_repayment')::jsonb->>'reference')::uuid, '99100000-0000-4000-8000-000000000048',
+  'finance-database-tests', 29999, 'VND', true)->>'state', 'review', 'Partial receipt is retained for review without settling debt');
+select is(public.finance_record_debt_repayment('99100000-0000-4000-8000-000000000007',
+  (current_setting('test.partial_repayment')::jsonb->>'reference')::uuid, '99100000-0000-4000-8000-000000000049',
+  'finance-database-tests', 30000, 'VND', true)->>'state', 'review', 'An ambiguous intent cannot auto-post a later full receipt');
+reset role;
+select is((select outstanding from nestscout_private.finance_open_debts('99100000-0000-4000-8000-000000000007')),
+  30000::bigint, 'Partial and uncertain evidence leave the original obligation intact');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000006","session_id":"99100000-0000-4000-8000-000000000016","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select is(public.admin_finance_summary(true)->>'payment_exceptions', '2', 'Admin counts each unresolved intent once');
+select ok(jsonb_path_exists(public.admin_finance_summary(true),
+  '$.review_items[*] ? (@.kind == "debt_repayment" && @.reason == "uncertain" && @.expected == "30000")'),
+  'Admin sees the unresolved synthetic repayment evidence');
+reset role;
+
 select * from finish();
 rollback;

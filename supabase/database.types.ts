@@ -1041,17 +1041,26 @@ isOneToOne: false
 "finance_credit_reward":
 { Args: { "p_actor": string,"p_amount": number,"p_basis": Json }; Returns: Json
                            },
+"finance_debt_repayment_context":
+{ Args: { "p_reference": string,"p_worker": string }; Returns: Json
+                           },
 "finance_direct_commitment":
 { Args: { "p_job": string,"p_reserve": boolean }; Returns: Json
                            },
 "finance_my_withdrawals":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"finance_open_debt_repayment":
+{ Args: { "p_worker": string }; Returns: Json
+                           },
 "finance_open_direct":
 { Args: { "p_actor": string,"p_basis": Json,"p_commission": number,"p_job": string }; Returns: Json
                            },
 "finance_record_collection":
 { Args: { "p_actor": string,"p_amount": number,"p_currency": string,"p_event": string,"p_final": boolean,"p_job": string,"p_reference": string,"p_scope": string }; Returns: Json
+                           },
+"finance_record_debt_repayment":
+{ Args: { "p_amount": number,"p_currency": string,"p_event": string,"p_final": boolean,"p_reference": string,"p_scope": string,"p_worker": string }; Returns: Json
                            },
 "finance_referral":
 { Args: { "p_code"?: string }; Returns: Json

@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import Svg, { Path, Rect } from 'react-native-svg';
-import { toQR } from 'toqr';
 
 import { financeRpc, PressScale, signJobCompletion } from '@/features/shared';
 import { authenticatedFunctionRequest } from '@/lib/authenticated-rest';
@@ -11,6 +9,7 @@ import { horizonColors } from '@/theme/palette';
 import { vnd } from './booking-views';
 import { SignatureSheet, type SignatureOutcome } from './signature-sheet';
 import type { Strokes } from './signature-strokes';
+import { SyntheticFinanceCode } from './synthetic-finance-code';
 
 type Method = 'direct' | 'enterprise_qr';
 type Ready = { state: 'ready'; gross: string; syntheticQr: boolean };
@@ -62,17 +61,6 @@ const stateLabel = {
   review: 'Đang xem xét khoản thanh toán',
   settled: 'Đã xác nhận thanh toán',
 } as const;
-
-function SyntheticCode({ payload }: { payload: string }) {
-  const cells = toQR(payload);
-  const width = Math.sqrt(cells.length);
-  const ink = Array.from(cells, (set, index) => set ? 'M' + (index % width) + ' ' + Math.floor(index / width) + 'h1v1h-1z' : '').join('');
-  return <Svg accessible accessibilityRole="image" accessibilityLabel="Mã QR thử nghiệm" width={168} height={168}
-    viewBox={`-4 -4 ${width + 8} ${width + 8}`}>
-    <Rect x={-4} y={-4} width={width + 8} height={width + 8} fill="#fff" />
-    <Path d={ink} fill="#000" />
-  </Svg>;
-}
 
 type Commitment = 'unavailable' | 'eligible' | 'reserved' | 'qr_available';
 
@@ -249,7 +237,7 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
       <Text style={styles.title}>Chọn thanh toán QR thử nghiệm</Text>
     </PressScale> : null}
     {canSimulate ? <>
-      <SyntheticCode payload={canSimulate} />
+      <SyntheticFinanceCode payload={canSimulate} />
       <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
         onPress={() => void submit('simulate')} disabled={busy} style={styles.action}>
         <Text style={styles.title}>Xác nhận giao dịch thử nghiệm</Text>
