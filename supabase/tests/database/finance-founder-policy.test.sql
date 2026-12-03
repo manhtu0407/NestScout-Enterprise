@@ -416,6 +416,14 @@ select public.finance_test_actor(2);
 select is(public.finance_worker_account()->'entries'->0->>'kind', 'refund', 'Worker sees a separate refund adjustment');
 select is(public.finance_worker_rewards()->>'released', '1000000', 'Already accrued milestone rewards remain recorded');
 select is(public.finance_worker_rewards()->>'orders', '99', 'Verified refunds no longer contribute qualifying orders');
+select is(public.finance_checkout_read('99500000-0000-4000-8000-000000000002')->'refund',
+  '{"state":"manual_review","amount":"900000"}'::jsonb, 'Worker sees the refund status and amount without Admin evidence details');
+select public.finance_test_actor(3);
+select is(public.finance_checkout_read('99500000-0000-4000-8000-000000000002')->'refund'->>'state',
+  'manual_review', 'Customer sees manual refund review');
+select public.finance_test_actor(1);
+select ok(public.finance_checkout_read('99500000-0000-4000-8000-000000000002')->'refund' is null,
+  'Unrelated Customer cannot see another order refund');
 reset role;
 
 select * from finish();

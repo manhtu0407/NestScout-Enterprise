@@ -26,6 +26,7 @@ type Order = {
   sandbox: boolean;
   qr_payload?: string | null;
   promotion_bps?: number | null;
+  refund?: { state: 'posted' | 'manual_review'; amount: string } | null;
 };
 type Checkout = Ready | Order | { state: 'unavailable' | 'signature_required' };
 
@@ -33,6 +34,12 @@ const digits = /^\d{1,16}$/u;
 
 function isMoney(value: unknown): value is string {
   return typeof value === 'string' && digits.test(value) && Number.isSafeInteger(Number(value));
+}
+
+function isRefund(value: unknown): value is NonNullable<Order['refund']> {
+  if (typeof value !== 'object' || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (row.state === 'posted' || row.state === 'manual_review') && isMoney(row.amount);
 }
 
 function parseCheckout(value: unknown): Checkout {
@@ -48,6 +55,7 @@ function parseCheckout(value: unknown): Checkout {
     && isMoney(row.payable) && isMoney(row.discount) && (row.worker_earnings === null || isMoney(row.worker_earnings))
     && typeof row.confirmed === 'boolean' && typeof row.sandbox === 'boolean'
     && (row.qr_payload == null || (row.sandbox && typeof row.qr_payload === 'string' && row.qr_payload.startsWith('NS-SYNTHETIC:')))
+    && (row.refund == null || (row.sandbox && row.state === 'settled' && isRefund(row.refund)))
     && (row.promotion_bps == null || row.promotion_bps === 1499 || row.promotion_bps === 1000)) return row as Order;
   throw new Error('Invalid checkout response');
 }
@@ -223,6 +231,10 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
       {!worker || order.method === 'direct' ? <Text style={styles.title}>{order.state === 'settled' ? 'Đã thanh toán' : worker ? 'Số tiền cần nhận' : 'Số tiền cần trả'} {vnd(Number(order.payable))}</Text> : null}
       {order.worker_earnings ? <Text style={styles.copy}>Thu nhập theo đơn {vnd(Number(order.worker_earnings))}</Text> : null}
       {order.state === 'settled' ? <Text selectable style={styles.copy}>Mã thanh toán {order.reference}</Text> : null}
+      {order.refund ? <Text accessibilityLiveRegion="polite" style={styles.copy}>
+        {order.refund.state === 'posted' ? 'Đã đối soát hoàn tiền thử nghiệm' : 'Hoàn tiền thử nghiệm đang được xem xét'}
+        {' · ' + vnd(Number(order.refund.amount))}
+      </Text> : null}
     </> : null}
     {checkout?.state === 'unavailable' && worker ? <Text style={styles.copy}>Chưa có giao dịch để xác nhận.</Text> : null}
     {canConfirm ? <TextInput accessibilityLabel={worker ? 'Số tiền thực nhận' : 'Số tiền đã trả'}
