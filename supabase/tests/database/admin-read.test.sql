@@ -14,9 +14,6 @@ select ok(not nestscout_private.is_escalation_operator('b0300000-0000-4000-8000-
   'The designated read-only Admin receives no legacy operator authority');
 insert into nestscout_private.admin_access_identity (user_id, email)
 values ('b0300000-0000-4000-8000-000000000001', 'admin-operator@example.invalid');
-insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at) values
-  ('b0300000-0000-4000-8000-000000000111', 'b0300000-0000-4000-8000-000000000001', 'totp', 'verified', now(), now()),
-  ('b0300000-0000-4000-8000-000000000112', 'b0300000-0000-4000-8000-000000000002', 'totp', 'verified', now(), now());
 insert into auth.sessions (id, user_id, created_at, not_after) values
   ('b0300000-0000-4000-8000-000000000101', 'b0300000-0000-4000-8000-000000000001', now(), now() + interval '1 hour'),
   ('b0300000-0000-4000-8000-000000000102', 'b0300000-0000-4000-8000-000000000002', now(), null),
@@ -84,8 +81,8 @@ select throws_ok('select public.admin_access()', '42501', 'permission denied for
 reset role;
 set local role authenticated;
 
-select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000002","session_id":"b0300000-0000-4000-8000-000000000102","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
-select throws_ok('select public.admin_support(''all'', 0)', '42501', 'admin access required', 'Customer AAL2 cannot read support');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000002","session_id":"b0300000-0000-4000-8000-000000000102","is_anonymous":false,"aal":"aal1","amr":[{"method":"password"}]}', true);
+select throws_ok('select public.admin_support(''all'', 0)', '42501', 'admin access required', 'Password-authenticated Customer cannot read support');
 select throws_ok('select * from nestscout_private.admin_support_rows', '42501', 'permission denied for view admin_support_rows', 'Customer cannot call the private projection');
 select ok(not has_table_privilege('authenticated', 'nestscout_private.admin_access_identity', 'INSERT')
   and not has_table_privilege('service_role', 'nestscout_private.admin_access_identity', 'UPDATE'),
@@ -95,23 +92,26 @@ reset role;
 select nestscout_private.grant_beta_operator('b0300000-0000-4000-8000-000000000002', 'admin denial verification', 1);
 insert into nestscout_private.admin_read_grants (user_id) values ('b0300000-0000-4000-8000-000000000002');
 set local role authenticated;
-select throws_ok('select public.admin_access()', '42501', 'admin access required', 'A second granted operator with AAL2 still has no Admin access');
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'A second granted operator still has no Admin access');
 select throws_ok('select public.admin_journeys(''all'', 0)', '42501', 'admin access required', 'A second granted operator cannot read Admin data');
 
-select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000003","session_id":"b0300000-0000-4000-8000-000000000103","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
-select throws_ok('select public.admin_workers(''all'', '''', 0)', '42501', 'admin access required', 'Worker AAL2 cannot read workers');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000003","session_id":"b0300000-0000-4000-8000-000000000103","is_anonymous":false,"aal":"aal1","amr":[{"method":"password"}]}', true);
+select throws_ok('select public.admin_workers(''all'', '''', 0)', '42501', 'admin access required', 'Password-authenticated Worker cannot read workers');
 
-select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":false,"aal":"aal1","amr":[{"method":"password"}]}', true);
-select throws_ok('select public.admin_access()', '42501', 'admin access required', 'Staff AAL1 denied');
-select throws_ok('select public.admin_overview()', '42501', 'admin access required', 'Staff AAL1 cannot read counts');
-select throws_ok('select public.admin_journeys(''all'', 0)', '42501', 'admin access required', 'Staff AAL1 cannot read journeys');
-select throws_ok('select public.admin_journey_events(''b0300000-0000-4000-8000-000000000301'', 0)', '42501', 'admin access required', 'Staff AAL1 cannot read timeline');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000102","is_anonymous":false,"aal":"aal1","amr":[{"method":"password"}]}', true);
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'A session owned by another user does not qualify');
+
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":true,"aal":"aal1","amr":[{"method":"password"}]}', true);
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'Anonymous Auth sessions do not qualify');
 
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":false,"aal":"aal2","amr":[{"method":"otp"}]}', true);
-select throws_ok('select public.admin_access()', '42501', 'admin access required', 'Non-TOTP authentication denied');
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'OTP without password authentication is denied');
+select throws_ok('select public.admin_overview()', '42501', 'admin access required', 'OTP without password authentication cannot read counts');
+select throws_ok('select public.admin_journeys(''all'', 0)', '42501', 'admin access required', 'OTP without password authentication cannot read journeys');
+select throws_ok('select public.admin_journey_events(''b0300000-0000-4000-8000-000000000301'', 0)', '42501', 'admin access required', 'OTP without password authentication cannot read timeline');
 
-select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
-select is(public.admin_access(), true, 'Active staff with live AAL2 TOTP session');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000001","session_id":"b0300000-0000-4000-8000-000000000101","is_anonymous":false,"aal":"aal1","amr":[{"method":"password"}]}', true);
+select is(public.admin_access(), true, 'Designated staff can use a live password-only session');
 select is(public.admin_overview() ->> 'workers', current_setting('test.admin_worker_total'), 'Worker total agrees with grants and excludes revoked');
 select is(public.admin_overview() ->> 'support', current_setting('test.admin_support_total'), 'Support total agrees with three sources');
 select is(public.admin_overview() ->> 'journeys', current_setting('test.admin_journey_total'), 'Journey total agrees with requests');
@@ -194,9 +194,9 @@ select throws_ok('select public.admin_access()', '42501', 'admin access required
 
 reset role;
 update auth.users set email = 'admin-operator@example.invalid' where id = 'b0300000-0000-4000-8000-000000000001';
-delete from auth.mfa_factors where id = 'b0300000-0000-4000-8000-000000000111';
+delete from auth.sessions where id = 'b0300000-0000-4000-8000-000000000101';
 set local role authenticated;
-select throws_ok('select public.admin_access()', '42501', 'admin access required', 'Removing the verified TOTP factor invalidates existing Admin claims');
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'A revoked session is denied even with existing password claims');
 
 reset role;
 select * from finish();
