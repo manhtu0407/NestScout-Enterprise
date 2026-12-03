@@ -426,5 +426,36 @@ select ok(public.finance_checkout_read('99500000-0000-4000-8000-000000000002')->
   'Unrelated Customer cannot see another order refund');
 reset role;
 
+select set_config('test.partial_refund_job', (select job::text from finance_monthly_jobs where seq = 99), true);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000005","session_id":"99100000-0000-4000-8000-000000000015","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select throws_ok($$select public.admin_finance_refund_review(current_setting('test.partial_refund_job')::uuid,
+  'Excess synthetic refund', p_amount => 200001)$$,
+  '22023', 'refund amount exceeds the original payment', 'A refund review cannot exceed the recorded charge');
+select set_config('test.partial_refund_ref', public.admin_finance_refund_review(current_setting('test.partial_refund_job')::uuid,
+  'Partial synthetic QR receipt', p_amount => 30000)->>'reference', true);
+select throws_ok($$select public.admin_finance_refund_review(current_setting('test.partial_refund_job')::uuid,
+  'Changed synthetic amount', p_amount => 50000)$$,
+  '22023', 'refund amount already recorded', 'The requested amount remains immutable');
+select set_config('test.direct_refund_ref', public.admin_finance_refund_review('99500000-0000-4000-8000-000000000001',
+  'Synthetic direct receipt', p_amount => 100000)->>'reference', true);
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000006","session_id":"99100000-0000-4000-8000-000000000016","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select throws_ok($$select public.admin_finance_refund_review(current_setting('test.partial_refund_job')::uuid,
+  p_evidence => 'SYNTHETIC-REFUND-' || upper(current_setting('test.partial_refund_ref')), p_amount => 200000)$$,
+  '22023', 'refund evidence does not match', 'Evidence must match the approved partial refund amount');
+select is(public.admin_finance_refund_review(current_setting('test.partial_refund_job')::uuid,
+  p_evidence => 'SYNTHETIC-REFUND-' || upper(current_setting('test.partial_refund_ref')), p_amount => 30000)->>'state',
+  'manual_review', 'A verified partial QR refund preserves allocation for manual review');
+select is(public.admin_finance_refund_review('99500000-0000-4000-8000-000000000001',
+  p_evidence => 'SYNTHETIC-REFUND-' || upper(current_setting('test.direct_refund_ref')), p_amount => 100000)->>'decision',
+  'direct_cash_review', 'Direct refunds use independent evidence and manual cash reconciliation');
+select is(public.admin_finance_refund_review('99500000-0000-4000-8000-000000000001',
+  p_evidence => 'SYNTHETIC-REFUND-' || upper(current_setting('test.direct_refund_ref')), p_amount => 100000)->>'state',
+  'manual_review', 'Matching direct replay stays in the same review');
+select is(public.admin_finance_summary(true)->>'refunds_verified', '1230000', 'Only uniquely matched refund evidence reaches reporting');
+reset role;
+select is((select count(*) from nestscout_private.finance_refund_adjustments), 1::bigint,
+  'Manual reconciliation leaves both original balances intact without another adjustment');
+
 select * from finish();
 rollback;
