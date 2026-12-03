@@ -447,6 +447,9 @@ select throws_ok($$select public.admin_finance_refund_review(current_setting('te
 select is(public.admin_finance_refund_review(current_setting('test.partial_refund_job')::uuid,
   p_evidence => 'SYNTHETIC-REFUND-' || upper(current_setting('test.partial_refund_ref')), p_amount => 30000)->>'state',
   'manual_review', 'A verified partial QR refund preserves allocation for manual review');
+select is(public.admin_finance_refund_review(current_setting('test.partial_refund_job')::uuid,
+  p_evidence => 'SYNTHETIC-REFUND-' || upper(current_setting('test.partial_refund_ref')), p_amount => 30000)->>'decision',
+  'benefit_used', 'A verified refund that contributes to an earned milestone stays in manual review');
 select is(public.admin_finance_refund_review('99500000-0000-4000-8000-000000000001',
   p_evidence => 'SYNTHETIC-REFUND-' || upper(current_setting('test.direct_refund_ref')), p_amount => 100000)->>'decision',
   'direct_cash_review', 'Direct refunds use independent evidence and manual cash reconciliation');
@@ -497,6 +500,19 @@ select is((select balance from nestscout_private.finance_worker_position('991000
       where o.worker_id='99100000-0000-4000-8000-000000000007'
     union all select amount_minor from nestscout_private.finance_debt_repayment_journal where worker_id='99100000-0000-4000-8000-000000000007'
   ) entries), 'Signed Worker balance can be rebuilt independently from the cash and debt repayment postings');
+
+select set_config('test.worker_prior_balance', (select balance::text from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000002')), true);
+update nestscout_private.finance_reward_points set posted_at =
+  (nestscout_private.finance_business_month(statement_timestamp())::timestamp at time zone 'Asia/Ho_Chi_Minh') - interval '1 minute'
+where worker_id='99100000-0000-4000-8000-000000000002';
+update nestscout_private.finance_monthly_awards set cycle = (cycle - interval '1 month')::date
+where worker_id='99100000-0000-4000-8000-000000000002';
+set local role authenticated;
+select public.finance_test_actor(2);
+select is(public.finance_worker_rewards()->>'orders', '0', 'The current month starts with zero eligible orders after a prior-cycle fixture');
+select is(public.finance_worker_rewards()->>'released', '0', 'Prior-cycle awards do not consume the current cycle cap');
+select is(public.finance_worker_account()->>'balance', current_setting('test.worker_prior_balance'), 'Prior-cycle liabilities remain in the unified signed balance');
+reset role;
 
 select * from finish();
 rollback;

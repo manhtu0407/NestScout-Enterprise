@@ -34,7 +34,9 @@
   },
   "refunds": {
     "automatic_transfers": false,
-    "reconciliation": "independent_verified_full_synthetic_qr",
+    "reconciliation": "independent_verified_synthetic_evidence",
+    "full_unencumbered_qr": "compensating_posting",
+    "partial_or_direct": "manual_allocation_or_cash_review",
     "used_funds_or_benefits": "manual_review"
   },
   "activation": "expiring_canary_synthetic_run"

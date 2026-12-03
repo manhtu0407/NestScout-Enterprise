@@ -11,10 +11,11 @@ const scenarios = new Map([
   ['cash-review', { amount: 1000000, count: 1 }],
   ['customer-introduction', { amount: 1000000, count: 1, referred: true }],
   ['inviter-redemption', { amount: 1000000, count: 1, role: 'operator' }],
+  ['inviter-repeat', { amount: 1000000, count: 1, role: 'operator' }],
   ['worker-introduction', { amount: 1000000, count: 1, role: 'operator', referred: true }],
   ['refund-full', { amount: 200000, count: 1 }],
   ['refund-partial', { amount: 200000, count: 1 }],
-  ['debt-active', { amount: 2000000, count: 2, active: true }],
+  ['debt-active', { amounts: [14000000, 666667, 100], count: 3, active: true }],
   ['rewards', { amount: 20000, count: 101 }],
 ]);
 
@@ -26,6 +27,7 @@ const hosted = environment === 'hosted-canary';
 const selected = scenarios.get(name);
 const stage = selected.active ? 'assigned' : 'completed';
 const event = selected.active ? 'assigned' : 'accepted';
+const amount = selected.amounts ? `(array[${selected.amounts.join(',')}])[n]` : selected.amount;
 const runId = sqlLiteral(run);
 const fixtureLabel = sqlLiteral('THỬ NGHIỆM TÀI CHÍNH · ' + name);
 const reference = `md5(${runId} || ${sqlLiteral('finance-preview-' + name + '-')} || n::text)::uuid`;
@@ -68,7 +70,7 @@ begin
     insert into public.service_requests (owner_id, submission_key, description, location, service_id)
     values (v_customer,v_key,${fixtureLabel} || ' ' || n,'Địa điểm mô phỏng','electric') returning id into v_request;
     insert into public.service_quotes (request_id,version,scope,amount_minor,currency,expires_at,accepted_at,accepted_by,basis)
-    values (v_request,1,${fixtureLabel},${selected.amount},'VND',clock_timestamp()+interval '1 hour',clock_timestamp(),v_customer,'local_fixture')
+    values (v_request,1,${fixtureLabel},${amount},'VND',clock_timestamp()+interval '1 hour',clock_timestamp(),v_customer,'local_fixture')
     returning id into v_quote;
     insert into public.service_invitations (request_id,quote_id,worker_id,expires_at)
     values (v_request,v_quote,v_worker,clock_timestamp()+interval '1 hour') returning id into v_invitation;

@@ -74,9 +74,20 @@ dependencies, the ledger adds an exact compensating entry. When money has
 already been withdrawn, held or used, an entitlement has been reserved, a
 reward has accrued, or order proceeds repaid debt, the verified case stays in
 manual review. Paid benefits and original postings remain in the audit history.
-Refunded orders stop contributing to future milestone progress. The current
-refund action applies to exact full synthetic QR receipts. Partial and direct
-refunds or genuine bank evidence require their own verified reconciliation.
+Refunded orders stop contributing to future milestone progress. A synthetic
+refund review binds one immutable amount to the original payment reference.
+When a partial QR or direct refund is independently verified, Admin retains
+it for manual allocation or cash reconciliation. The full QR posting path
+reverses the original amounts only when its funds remain available. Verified
+manual cases still require an explicit commercial allocation decision. The
+current review supports one amount per order.
+
+A direct payment in review accepts fresh exact confirmations from the original
+Customer and Worker under an active V2 synthetic policy. The signed order
+terms and original evidence stay in place. The order lock serializes the fresh
+confirmations, and the second confirmation posts one original-price settlement.
+Retrying after a commit returns the recorded state. Rolling back the second
+confirmation also rolls back any resulting settlement and reward.
 
 Provider-backed collections, repayments and refunds and genuine statement
 ingestion remain open. The acceptance matrix records pending verification.
@@ -99,6 +110,22 @@ ingestion remain open. The acceptance matrix records pending verification.
    Edge bundle from a verified revision. An Edge rollback must prevent new
    V2 orders and preserve any pending V2 receipts for reconciliation.
    Avoid removing schema or rewriting a posted entry.
+
+## Fixture acceptance
+
+Use `scripts/fixtures/finance-preview-fixtures.mjs` with `local` or
+`hosted-canary`, an owned test run ID and a named scenario. Provision the
+identities using the repository's test-account lifecycle and activate an
+expiring run-scoped finance policy first. Record referral attribution through
+the app before seeding referral orders. The harness labels every order and
+leaves signature, payment and award records to application commands.
+
+For the milestone scenario, `scripts/fixtures/finance-preview-settlements.mjs`
+takes the owned Canary run and inclusive fixture ordinals. It signs with the
+synthetic Customer and uses authenticated synthetic QR checkout. Check the
+actual Worker and Admin views at each boundary. Fixture-derived work stages
+and scripted payments support financial evidence. The genuine Kael journey has
+its own independent application evidence in the acceptance matrix.
 
 See the [policy manifest](../scripts/financial-policy-v2.json),
 [A01–A25 acceptance matrix](financial-ecosystem-v2-acceptance.md) and
