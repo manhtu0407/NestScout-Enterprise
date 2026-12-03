@@ -18,6 +18,7 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [showRecoveryStatus, setShowRecoveryStatus] = useState(false);
 
   useEffect(() => {
     const instance = getAdminClient();
@@ -111,6 +112,12 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
             <label className="grid gap-2">Email <Input name="email" type="email" autoComplete="username" required /></label>
             <label className="grid gap-2">Mật khẩu <Input name="password" type="password" autoComplete="current-password" required /></label>
             <Button disabled={busy} type="submit">Đăng nhập</Button>
+            <Button type="button" variant="link" className="self-start px-0"
+              aria-expanded={showRecoveryStatus} aria-controls="admin-recovery-status"
+              onClick={() => setShowRecoveryStatus(value => !value)}>Quên mật khẩu?</Button>
+            <p id="admin-recovery-status" className="text-sm text-muted-foreground" role="status" hidden={!showRecoveryStatus}>
+              Tính năng khôi phục mật khẩu Admin hiện chưa khả dụng.
+            </p>
           </form>
         ) : current?.state === 'mfa' ? (
           <form className="flex flex-col gap-4" onSubmit={event => submit(event, current.factor)}>

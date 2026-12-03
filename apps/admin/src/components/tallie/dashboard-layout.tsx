@@ -57,8 +57,9 @@ function Sidebar({ section, collapsed, toggle, close, signOut }: {
   );
 }
 
-export function DashboardLayout({ children, section, reload, signOut, searchWorkers }: {
+export function DashboardLayout({ children, section, reload, signOut, searchWorkers, accountSettings }: {
   children: ReactNode; section: Section; reload: () => void; signOut: () => void; searchWorkers: (search: string) => void;
+  accountSettings: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -100,6 +101,7 @@ export function DashboardLayout({ children, section, reload, signOut, searchWork
               </Sheet>
             </div>
             <Button variant="outline" size="icon" onClick={reload} aria-label="Tải lại dữ liệu" title="Tải lại dữ liệu"><RefreshCcw aria-hidden /></Button>
+            {accountSettings}
           </div>
         </header>
         <div className="flex-1 overflow-y-auto">{children}</div>

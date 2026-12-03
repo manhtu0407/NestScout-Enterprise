@@ -7,6 +7,7 @@ import type { AdminClient } from '@/lib/client';
 import { loadJourneys, loadOverview, loadSupport, loadWorkers, type DateRange, type JourneyRow, type Overview, type SupportRow, type WorkerRow } from '@/lib/data';
 import { financeUnavailable, formatDate, label, numberFormat, pageSize } from '@/lib/labels';
 import { Auth } from './auth';
+import { AccountSettings } from './account-settings';
 import { LoadState, useRead } from './read-state';
 import { Pagination, RecordDetails, Records, journeyColumns, supportColumns, workerColumns, type RecordRow } from './records';
 import { DashboardLayout, sections, type Section } from './tallie/dashboard-layout';
@@ -44,7 +45,8 @@ function Dashboard({ client, deny, signOut }: { client: AdminClient; deny: () =>
     window.location.hash = 'tho';
   }
 
-  return <DashboardLayout section={section} reload={reload} signOut={signOut} searchWorkers={searchWorkers}>
+  return <DashboardLayout section={section} reload={reload} signOut={signOut} searchWorkers={searchWorkers}
+    accountSettings={<AccountSettings client={client} deny={deny} />}>
     <DashboardPage key={section + '/' + (request ?? '') + '/' + (section === 'tho' ? search.revision : 0)} section={section} request={request} client={client} deny={deny} revision={revision} reload={reload} search={search.term} />
   </DashboardLayout>;
 }
