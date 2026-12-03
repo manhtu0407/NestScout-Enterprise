@@ -20,14 +20,15 @@ const second = 1000;
 
 export type SignatureOutcome = 'awaiting' | 'signed' | 'expired';
 
-type Props = { summary: string; deadline: number; outcome: SignatureOutcome; onSign: (strokes: Strokes) => Promise<void>; onClose: () => void };
+type Props = { summary: string; deadline: number; outcome: SignatureOutcome; onSign: (strokes: Strokes) => Promise<void>; onClose: () => void;
+  paymentPending?: boolean };
 
 function remainingLabel(milliseconds: number) {
   const seconds = Math.ceil(milliseconds / second);
   return `Còn ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-export function SignatureSheet({ summary, deadline, outcome, onSign, onClose }: Props) {
+export function SignatureSheet({ summary, deadline, outcome, onSign, onClose, paymentPending = false }: Props) {
   const insets = useSafeAreaInsets();
   const { reduceMotion } = useGlassAccessibility();
   const [progress] = useState(() => new Animated.Value(0));
@@ -106,7 +107,7 @@ export function SignatureSheet({ summary, deadline, outcome, onSign, onClose }: 
           ) : expired ? (
             <>
               <View accessibilityLiveRegion="polite" style={styles.result}>
-                <Text style={styles.expired}>Đã hết thời gian ký. Công việc đã đóng.</Text>
+                <Text style={styles.expired}>{paymentPending ? 'Đã hết thời gian ký. Bạn có thể mở lại để ký xác nhận.' : 'Đã hết thời gian ký. Công việc đã đóng.'}</Text>
               </View>
               <PressScale accessibilityRole="button" accessibilityLabel="Đóng" onPress={close} style={supportStyles.secondary}>
                 <Text style={supportStyles.secondaryLabel}>Đóng</Text>
@@ -114,7 +115,7 @@ export function SignatureSheet({ summary, deadline, outcome, onSign, onClose }: 
             </>
           ) : (
             <>
-              <Text style={styles.paid}>Công việc đã được thanh toán đủ.</Text>
+              <Text style={styles.paid}>{paymentPending ? 'Bạn có thể chọn cách thanh toán sau khi ký xác nhận.' : 'Công việc đã được thanh toán đủ.'}</Text>
               <SignaturePad strokes={strokes} disabled={saving} onChange={setStrokes} />
               <Text style={styles.note}>Xác nhận trong ứng dụng, không phải chữ ký số có chứng thực.</Text>
               {failed ? <Text accessibilityLiveRegion="polite" style={styles.failure}>Chưa lưu được chữ ký. Vui lòng thử lại.</Text> : null}

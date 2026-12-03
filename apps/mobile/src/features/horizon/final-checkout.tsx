@@ -262,7 +262,7 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
     {failure ? <Text accessibilityRole="alert" style={styles.copy}>{failure}</Text> : null}
     {order?.state !== 'settled' ? <PressScale accessibilityRole="button" accessibilityState={{ disabled: busy }}
       onPress={refresh} disabled={busy} style={styles.action}><Text style={styles.copy}>Tải lại thanh toán</Text></PressScale> : null}
-    {signature ? <SignatureSheet {...signature} onClose={() => setSignature(undefined)} onSign={sign} /> : null}
+    {signature ? <SignatureSheet {...signature} paymentPending onClose={() => setSignature(undefined)} onSign={sign} /> : null}
   </View>;
 }
 
