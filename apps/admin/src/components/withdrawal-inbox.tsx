@@ -19,11 +19,11 @@ const stateLabel: Record<WithdrawalState, string> = {
   failed: 'Không phát sinh chuyển tiền',
 };
 
-function TransferCode({ payload }: { payload: string }) {
+function TransferCode({ payload, sandbox }: { payload: string; sandbox: boolean }) {
   const cells = toQR(payload);
   const width = Math.sqrt(cells.length);
   const ink = Array.from(cells, (set, index) => set ? 'M' + (index % width) + ' ' + Math.floor(index / width) + 'h1v1h-1z' : '').join('');
-  return <svg role="img" aria-label="Mã VietQR chuyển tiền" className="size-44" viewBox={`-4 -4 ${width + 8} ${width + 8}`} shapeRendering="crispEdges">
+  return <svg role="img" aria-label={sandbox ? 'Mã QR rút tiền thử nghiệm' : 'Mã VietQR chuyển tiền'} className="size-44" viewBox={`-4 -4 ${width + 8} ${width + 8}`} shapeRendering="crispEdges">
     <rect x="-4" y="-4" width={width + 8} height={width + 8} fill="#fff" /><path d={ink} fill="#000" />
   </svg>;
 }
@@ -53,10 +53,12 @@ function WithdrawalDetails({ client, item, reload }: { client: AdminClient; item
   const [change, setChange] = useState<WithdrawalState>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
-  const payload = !item.sandbox && item.state === 'processing' ? transferPayload(item) : null;
+  const payload = item.state === 'processing' ? item.synthetic_reconciliation
+    ? 'NS-SYNTHETIC-WITHDRAWAL:' + item.memo + ':VND:' + item.amount
+    : item.sandbox ? null : transferPayload(item) : null;
   const choices: WithdrawalState[] = item.state === 'requested' ? ['processing', 'rejected']
     : item.state === 'processing' ? ['uncertain', 'failed'] : item.state === 'uncertain' ? ['failed'] : [];
-  if (!item.sandbox && (item.state === 'processing' || item.state === 'uncertain')) choices.push('paid');
+  if ((!item.sandbox || item.synthetic_reconciliation) && (item.state === 'processing' || item.state === 'uncertain')) choices.push('paid');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,7 +67,7 @@ function WithdrawalDetails({ client, item, reload }: { client: AdminClient; item
     setBusy(true);
     setFailure(false);
     try {
-      await updateFinanceWithdrawal(client, item.id, change, form);
+      await updateFinanceWithdrawal(client, item, change, form);
       reload();
     } catch {
       setFailure(true);
@@ -85,7 +87,7 @@ function WithdrawalDetails({ client, item, reload }: { client: AdminClient; item
       <div><dt className="text-muted-foreground">Nội dung chuyển khoản</dt><dd>{item.memo}</dd></div>
       <div><dt className="text-muted-foreground">Ngày yêu cầu</dt><dd>{formatDate(item.requested_at)}</dd></div>
     </dl>
-    {payload ? <TransferCode payload={payload} /> : null}
+    {payload ? <TransferCode payload={payload} sandbox={item.sandbox} /> : null}
     {item.state === 'uncertain' ? <p role="status">Kiểm tra sao kê trước khi cập nhật. Không thực hiện chuyển tiền lần nữa.</p> : null}
     {item.events.length ? <ul className="grid gap-1 text-sm text-muted-foreground">
       {item.events.map(event => <li key={event.state}>{formatDate(event.at)} · {stateLabel[event.state]} · {event.reason} · {event.actor}</li>)}
@@ -96,8 +98,10 @@ function WithdrawalDetails({ client, item, reload }: { client: AdminClient; item
     </div> : null}
     {change ? <form key={change} onSubmit={submit} className="grid max-w-md gap-2">
       <label className="grid gap-1">Lý do hoặc nội dung đối soát <Input name="reason" required maxLength={240} disabled={busy} /></label>
-      {change === 'failed' ? <label className="grid gap-1">Mã tham chiếu sao kê đã kiểm tra <Input name="statement" required maxLength={100} disabled={busy} /></label> : null}
-      {change === 'paid' ? <>
+      {item.synthetic_reconciliation && (change === 'paid' || change === 'failed')
+        ? <p role="status">Đối soát dữ liệu thử nghiệm · {item.memo} · {formatAmount.format(BigInt(item.amount))}</p> : null}
+      {change === 'failed' && !item.synthetic_reconciliation ? <label className="grid gap-1">Mã tham chiếu sao kê đã kiểm tra <Input name="statement" required maxLength={100} disabled={busy} /></label> : null}
+      {change === 'paid' && !item.synthetic_reconciliation ? <>
         <label className="grid gap-1">Mã giao dịch ngân hàng <Input name="transaction" required maxLength={100} disabled={busy} /></label>
         <label className="grid gap-1">Mã tham chiếu sao kê đã kiểm tra <Input name="statement" required maxLength={100} disabled={busy} /></label>
         <label className="grid gap-1">Thời gian trên sao kê (giờ Việt Nam) <Input name="bank_time" type="datetime-local" required disabled={busy} /></label>

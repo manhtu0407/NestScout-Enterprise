@@ -1,71 +1,91 @@
 # Financial Ecosystem V1
 
-## Existing boundaries
+## Founder Policy V2
 
-The completion event and the persisted `completed` job stage jointly establish
-service acceptance. The booked, customer-accepted quote and the latest approved
-scope change provide the immutable price source. The existing sign-off prompt
-opens after a deposit-backed settlement closes. Its signature remains in that
-workflow. For the new prepayment-free path, final checkout opens after service
-acceptance and records separate customer and worker payment confirmations.
-Orders with existing deposit intents or legacy settlements stay with the
-legacy payment and sign-off flow.
+Use the customer-approved booked quote and the latest mutually approved scope
+change. The existing approved work event and completed job state establish
+completion. In V2 the customer must sign that price snapshot through the
+existing signature capture and validator before selecting cash or QR. The
+deposit-backed settlement and signature flow retains its existing rules.
+Kael intake, research, pricing, approval, dispatch and booking use their
+existing entry points.
 
-The new path uses an integer VND snapshot per job and request. The Rust core
-computes half-up 15% commission from the authoritative gross, checks direct debt
-exposure and withdrawal availability, and computes incremental funded reward
-awards. Supabase Edge executes this core through WebAssembly and verifies the
-bearer token with Auth. Service-role RPCs receive the decision basis. PostgreSQL
-locks the job, worker account and relevant shared budget before committing,
-revalidates the basis and enforces the financial constraints.
-
-## Policy and financial reconciliation
-
-| Policy | Delivery state |
+| Policy | V2 rule |
 | --- | --- |
-| Commission and promotion timing | 15% fixed. Discounts appear only after service acceptance and an atomic reservation. |
-| Direct exposure | A versioned ceiling is required. Checkout stays unavailable without an applicable policy. |
-| Enterprise QR | Provider, merchant account, callback contract and bank verification await selection. The enterprise method has no live ingress. |
-| Referral promotion | Fixed offer, minimum, budget and expiry require a policy version. One attribution and one reservation per customer. |
-| Worker rewards | Cycle, eligible order minimum, point rules, tiers, per-worker cap, total budget and share of collected commission require a policy. |
-| Customer inviter benefit | Future service-benefit amount, eligibility and expiry await Founder approval and implementation. |
-| Withdrawal | Verified beneficiary, approved bank BIN, limits and designated finance authority are required. Paid reconciliation needs statement evidence and an MFA session. Existing independent reconciliation policy still applies. |
-| Refunds, late adjustments and legal terms | Provider reconciliation, compensating entries, consumer terms and tax treatment require further policy and implementation. |
+| Commission | 1,500 basis points of approved gross. VND amounts use integer arithmetic and half-up rounding. |
+| First referred order | 1,499 basis points funded by NestScout. Only the customer can see the offer at final checkout after signing. |
+| Customer inviter | One 1,000-basis-point entitlement per verified qualifying introduction. First-order discounts take precedence. At most one discount per order. |
+| Worker inviter | An eligible worker's verified single-level introduction may earn configurable referral points. Referral points do not count as milestone orders. |
+| Monthly milestone | 5 orders earn 100,000 VND, 25 earn 300,000, 50 earn 500,000 and 100 earn 1,000,000 cumulatively. No accrual above 1,000,000 VND per worker per Vietnamese calendar month. |
+| Reward expense | Credit only eligible verified completed orders. Award in increments, once per worker, month and milestone. Earned liabilities carry forward and are eligible for withdrawal. |
+| Commission debt | Separate lots have a 30-calendar-day due date in Asia/Ho_Chi_Minh. Proposed Canary warning 400,000 VND and ceiling 500,000 VND. Same-worker QR proceeds reduce the oldest debt first. |
+| Withdrawal | Positive VND up to verified available balance. The inherited VietQR amount field has 13 digits. The request holds funds and snapshots the verified beneficiary. |
+| Provider activation | Each V2 policy requires an expiring synthetic run. Enterprise bank, provider and real reconciliation require separate authorization and verification. |
 
-For a 400,000 VND approved job with a 20,000 VND test promotion, the
-customer pays 380,000 VND and the worker earns 340,000 VND. The direct ledger
-records 60,000 VND commission and 20,000 VND subsidy. The worker balance drops
-40,000 VND and the enterprise cash entry is zero. The debt is a receivable.
-A completed payout subtracts the held amount once and clears the hold.
-An uncertain transfer keeps the hold and the payout inbox suppresses another
-transfer QR.
+For an approved 1,000,000 VND order the gross commission is 150,000 VND and
+worker earnings are 850,000 VND. The first-order subsidy is 149,900 VND,
+so the customer pays 850,100 VND. Direct payment leaves a 100 VND net
+debit in the worker account and zero enterprise receipts. For QR, NestScout
+records 850,100 VND in synthetic receipts and a worker credit of 850,000 VND
+before same-worker debt recovery. The inviter's 10% entitlement applies a
+100,000 VND subsidy and leaves 900,000 VND payable. Neither promotion changes
+the approved price or the worker's 850,000 VND earnings.
 
-Synthetic policy versions match the test-run identity stored by Auth and expire
-at a specified time. Synthetic financial data is separately labeled in
-checkout and the Canary Admin reporting view. The migrations seed zero policy
-versions, funding, bank identifiers, or transactions.
+## Engineering and operations
 
-## Rollout and recovery
+Rust calculates cash and QR terms in WebAssembly. The finance Edge function
+checks the signed-in user with Auth and sends the policy, terms and amounts
+to restricted persistence operations. PostgreSQL binds them to approved order
+terms, locks the job and worker account and serializes referral selection.
+Cash requires two matching confirmations. The QR adapter uses an opaque
+synthetic intent and verifies run, reference, amount, currency and finality.
+Ambiguous evidence is retained for review. Duplicate evidence preserves the
+first result and method changes cannot post a second settlement.
 
-Build the finance WebAssembly binary from the locked Rust toolchain with the
-command in Repository CI. Package it as the Edge Function's static file. Apply
-the additive migrations in version order after confirming the target and the
-exact migration list. Run local replay, RLS, ownership and tests before Canary.
-Keep live policy rows absent until approved rollout. Retain financial history.
-To suspend a synthetic run, let its scoped policy expire and revoke its test
-sessions. Keep auditable records of completed or uncertain financial effects.
-Suspend new live activity with a new disabled policy version under an approved
-rollout. Reconcile any existing payment or withdrawal separately.
+Customers can reserve cash exposure against approved active work. On
+checkout, a valid reservation covers the terms it reserved. A later approved
+scope change requires a new exposure decision, and QR remains available to
+the scoped synthetic customer. A sign-off window binds the approved terms.
+Orders with existing deposit intents or legacy settlements use their existing
+workflow.
 
-The mobile changes use the completed-job detail, account settings, and worker
-earnings and payout screens. The Admin Dashboard uses its existing commission
-and withdrawal sections. Statement entry and the transfer QR stay behind
-existing designated Admin, finance operator, finance policy and MFA checks.
+Worker account screens show earnings, signed and available balances, holds,
+debt due dates, monthly progression and withdrawals. The Admin Dashboard
+shows database-backed amounts. Synthetic Finance Admins need a current
+password session, an explicit grant to the test run and MFA. They see that
+run's finance pages. Synthetic withdrawal evidence matches the snapshotted
+beneficiary, amount and memo and requires a separate reconciler. Its QR is
+labeled and carries no bank transfer instructions. The design has no
+automatic outbound payment.
 
-Technical sources include the [Supabase API security guide][supabase-api],
-[Supabase RLS guide][supabase-rls], and the
-[NAPAS QR switching specification][napas-qr].
+Provider-backed collections, bank statement ingestion, refunds with
+compensating entries and standalone debt repayment are open. The acceptance
+matrix records the tested and pending boundaries.
+
+## Canary rollout and recovery
+
+1. Record the candidate commit and verify the repository identity before
+   remote writes. Replay migrations locally, run database and repository
+   verification, and build the locked Rust finance WebAssembly artifact.
+2. Check that the target is NestScout-Canary on the Free plan. Dry-run the
+   exact additive migration list. Deploy the finance Edge function with its
+   WebAssembly from the same source revision and verify registration.
+3. Use isolated approved fixture identities and an expiring V2 policy. Record
+   what was seeded and verify user interactions independently against the
+   journal, evidence and holds. Use sanitized screenshots with the candidate
+   SHA and environment.
+4. Suspend a run by expiring its V2 policies, revoking Finance Admin grants
+   and revoking test sessions. Retain settled and uncertain records. If
+   a deployment fails after migration, roll forward with the corrected
+   Edge bundle from a verified revision. An Edge rollback must prevent new
+   V2 orders and preserve any pending V2 receipts for reconciliation.
+   Avoid removing schema or rewriting a posted entry.
+
+See the [policy manifest](financial-policy-v2.json),
+[A01–A25 acceptance matrix](financial-ecosystem-v2-acceptance.md) and
+[Canary release governance](release-governance.md). Provider implementation
+references include the [Supabase API security guide][supabase-api] and
+[Supabase TOTP guidance][supabase-mfa].
 
 [supabase-api]: https://supabase.com/docs/guides/api/securing-your-api
-[supabase-rls]: https://supabase.com/docs/guides/database/postgres/row-level-security
-[napas-qr]: https://www.kiemtrabank.com/documents/QR_Format_T%26C_v1.5.2_EN_102022.pdf
+[supabase-mfa]: https://supabase.com/docs/guides/auth/auth-mfa/totp

@@ -23,8 +23,9 @@ const groups = [
 
 const menuButton = 'admin-nav-item admin-feedback flex h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sidebar-foreground hover:bg-sidebar-accent [&>svg]:size-5 [&>svg]:shrink-0 [&>svg]:stroke-[1.7]';
 
-function Sidebar({ section, collapsed, toggle, close, signOut }: {
+function Sidebar({ section, collapsed, toggle, close, signOut, financeOnly }: {
   section: Section; collapsed: boolean; toggle?: () => void; close?: () => void; signOut: () => void;
+  financeOnly: boolean;
 }) {
   const { resolvedTheme, setTheme } = useTheme();
   const width = collapsed && 'justify-center px-0';
@@ -37,7 +38,7 @@ function Sidebar({ section, collapsed, toggle, close, signOut }: {
         {toggle && <Button variant="secondary" size="icon" className="size-9.5 rounded-lg" onClick={toggle} aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'} aria-expanded={!collapsed}><CollapseIcon className="size-5" strokeWidth={1.8} aria-hidden /></Button>}
       </div>
       <nav aria-label="Điều hướng Admin" className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-4">
-        {groups.map(group => (
+        {groups.filter(group => !financeOnly || group.routes.some(route => route === 'hoa-hong')).map(group => (
           <div key={group.label} className="grid gap-2">
             {!collapsed && <p className="admin-caption px-3 py-1 font-medium text-muted-foreground">{group.label}</p>}
             <ul className="grid gap-2">
@@ -57,22 +58,23 @@ function Sidebar({ section, collapsed, toggle, close, signOut }: {
   );
 }
 
-export function DashboardLayout({ children, section, reload, signOut, searchWorkers, accountSettings }: {
-  children: ReactNode; section: Section; reload: () => void; signOut: () => void; searchWorkers: (search: string) => void;
+export function DashboardLayout({ children, section, reload, signOut, searchWorkers, accountSettings, financeOnly = false }: {
+  children: ReactNode; section: Section; reload: () => void; signOut: () => void; searchWorkers?: (search: string) => void;
   accountSettings: ReactNode;
+  financeOnly?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   function submitWorkerSearch(form: HTMLFormElement) {
-    searchWorkers(String(new FormData(form).get('search')).trim());
+    searchWorkers?.(String(new FormData(form).get('search')).trim());
     setMobileSearchOpen(false);
   }
 
   return (
     <div className="tallie-dashboard flex h-svh overflow-hidden bg-background text-foreground no-scrollbar">
       <aside data-collapsed={collapsed} className={cn('admin-sidebar hidden shrink-0 min-[769px]:block', collapsed ? 'w-17' : 'w-[18.125rem]')}>
-        <Sidebar section={section} collapsed={collapsed} toggle={() => setCollapsed(value => !value)} signOut={signOut} />
+        <Sidebar section={section} collapsed={collapsed} toggle={() => setCollapsed(value => !value)} signOut={signOut} financeOnly={financeOnly} />
       </aside>
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b px-4 md:h-20 md:px-8">
@@ -83,14 +85,14 @@ export function DashboardLayout({ children, section, reload, signOut, searchWork
                 <SheetContent side="left" className="w-[min(18.125rem,85vw)] gap-0 border-0 p-0" showCloseButton={false}>
                   <SheetTitle className="sr-only">Điều hướng Admin</SheetTitle>
                   <SheetDescription className="sr-only">Chọn một mục để mở.</SheetDescription>
-                  <Sidebar section={section} collapsed={false} close={() => setMobileOpen(false)} signOut={signOut} />
+                  <Sidebar section={section} collapsed={false} close={() => setMobileOpen(false)} signOut={signOut} financeOnly={financeOnly} />
                 </SheetContent>
               </Sheet>
             </div>
-            <div className="hidden w-full max-w-[26.25rem] sm:block"><WorkerSearch submit={submitWorkerSearch} /></div>
+            {searchWorkers ? <div className="hidden w-full max-w-[26.25rem] sm:block"><WorkerSearch submit={submitWorkerSearch} /></div> : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <div className="sm:hidden">
+            {searchWorkers ? <div className="sm:hidden">
               <Sheet open={mobileSearchOpen} onOpenChange={setMobileSearchOpen}>
                 <SheetTrigger asChild><Button variant="outline" size="icon" aria-label="Mở tìm thợ"><Search aria-hidden /></Button></SheetTrigger>
                 <SheetContent side="top" className="gap-3 px-4 pb-5 pt-4">
@@ -99,7 +101,7 @@ export function DashboardLayout({ children, section, reload, signOut, searchWork
                   <WorkerSearch submit={submitWorkerSearch} />
                 </SheetContent>
               </Sheet>
-            </div>
+            </div> : null}
             <Button variant="outline" size="icon" onClick={reload} aria-label="Tải lại dữ liệu" title="Tải lại dữ liệu"><RefreshCcw aria-hidden /></Button>
             {accountSettings}
           </div>

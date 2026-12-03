@@ -11,7 +11,9 @@ const metrics = [
   ['reward_cost', 'Chi phí thưởng thợ'],
 ] as const;
 
-export type FinanceSummaryData = Record<typeof metrics[number][0], string> & { payment_exceptions: number; sandbox: boolean };
+export type FinanceSummaryData = Record<typeof metrics[number][0], string> & {
+  payment_exceptions: number; sandbox: boolean; overdue_debt?: string; referred_orders?: number;
+};
 
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const count = new Intl.NumberFormat('vi-VN');
@@ -26,5 +28,13 @@ export function FinanceSummary({ data }: { data: FinanceSummaryData }) {
       <h2 className="text-sm text-muted-foreground">Giao dịch cần xem xét</h2>
       <p className="text-2xl font-semibold tabular-nums">{count.format(data.payment_exceptions)}</p>
     </div>
+    {data.overdue_debt !== undefined ? <div className="grid gap-3 rounded-xl border bg-card p-4">
+      <h2 className="text-sm text-muted-foreground">Hoa hồng quá hạn</h2>
+      <p className="text-2xl font-semibold tabular-nums">{currency.format(BigInt(data.overdue_debt))}</p>
+    </div> : null}
+    {data.referred_orders !== undefined ? <div className="grid gap-3 rounded-xl border bg-card p-4">
+      <h2 className="text-sm text-muted-foreground">Đơn giới thiệu đã thanh toán</h2>
+      <p className="text-2xl font-semibold tabular-nums">{count.format(data.referred_orders)}</p>
+    </div> : null}
   </section>;
 }

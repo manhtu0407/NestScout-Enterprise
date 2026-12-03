@@ -1,4 +1,33 @@
-const COMMISSION_PERCENT: i64 = 15;
+const COMMISSION_BPS: i64 = 1_500;
+const FIRST_ORDER_BPS: i64 = 1_499;
+const CUSTOMER_INVITER_BPS: i64 = 1_000;
+
+fn rounded_bps(amount: i64, basis_points: i64) -> i64 {
+    (amount / 10_000) * basis_points + ((amount % 10_000) * basis_points + 5_000) / 10_000
+}
+
+#[no_mangle]
+pub extern "C" fn checkout_discount(gross: i64, promotion: i32) -> i64 {
+    if gross <= 0 {
+        return -1;
+    }
+    match promotion {
+        0 => 0,
+        1 => rounded_bps(gross, FIRST_ORDER_BPS),
+        2 => rounded_bps(gross, CUSTOMER_INVITER_BPS),
+        _ => -1,
+    }
+}
+
+pub fn monthly_reward_target(eligible_orders: i64) -> i64 {
+    match eligible_orders {
+        100.. => 1_000_000,
+        50..=99 => 500_000,
+        25..=49 => 300_000,
+        5..=24 => 100_000,
+        _ => 0,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Checkout {
@@ -30,8 +59,7 @@ impl Checkout {
             return None;
         }
 
-        let commission =
-            (gross / 100) * COMMISSION_PERCENT + ((gross % 100) * COMMISSION_PERCENT + 50) / 100;
+        let commission = rounded_bps(gross, COMMISSION_BPS);
         Some(Self {
             gross,
             commission,
@@ -132,6 +160,45 @@ pub extern "C" fn reward_increment(target: i64, released: i64, cap: i64, remaini
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn founder_v2_preserves_worker_earnings_for_both_promotions() {
+        for (promotion, discount, payable, retained) in
+            [(1, 149_900, 850_100, 100), (2, 100_000, 900_000, 50_000)]
+        {
+            assert_eq!(checkout_discount(1_000_000, promotion), discount);
+            let terms = Checkout::new(1_000_000, discount).unwrap();
+            assert_eq!(terms.commission, 150_000);
+            assert_eq!(terms.payable, payable);
+            assert_eq!(terms.worker_earnings, 850_000);
+            assert_eq!(
+                terms.posting(PaymentMethod::Direct).worker_balance_change,
+                -retained
+            );
+            let enterprise = terms.posting(PaymentMethod::EnterpriseQr);
+            assert_eq!(enterprise.enterprise_cash, payable);
+            assert_eq!(enterprise.worker_balance_change, 850_000);
+            assert_eq!(enterprise.platform_contribution, retained);
+        }
+    }
+
+    #[test]
+    fn founder_v2_milestones_are_cumulative_and_capped() {
+        let cases = [
+            (4, 0),
+            (5, 100_000),
+            (24, 100_000),
+            (25, 300_000),
+            (49, 300_000),
+            (50, 500_000),
+            (99, 500_000),
+            (100, 1_000_000),
+            (101, 1_000_000),
+        ];
+        for (orders, cumulative) in cases {
+            assert_eq!(monthly_reward_target(orders), cumulative);
+        }
+    }
 
     #[test]
     fn releases_only_a_funded_incremental_milestone() {

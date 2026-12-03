@@ -114,6 +114,7 @@ export type WithdrawalItem = {
   state: WithdrawalState;
   amount: string;
   sandbox: boolean;
+  synthetic_reconciliation?: boolean;
   worker_id: string;
   worker_name: string;
   bank_name: string;
@@ -131,14 +132,21 @@ export function loadFinanceWithdrawals(client: AdminClient, request: string | nu
   );
 }
 
-export function updateFinanceWithdrawal(client: AdminClient, id: string, state: WithdrawalState, form: FormData) {
+export function updateFinanceWithdrawal(client: AdminClient, item: WithdrawalItem, state: WithdrawalState, form: FormData) {
   const value = (name: string) => String(form.get(name) ?? '').trim();
-  const evidence = state === 'paid' ? {
+  const fixtureId = item.id.toUpperCase();
+  const evidence = state === 'paid' && item.synthetic_reconciliation ? {
+    p_transaction: 'SYNTHETIC-' + fixtureId, p_statement: 'SYNTHETIC-STATEMENT-' + fixtureId,
+    p_bank_time: item.events.find(event => event.state === 'processing')?.at,
+    p_account: item.account, p_memo: item.memo, p_amount: Number(item.amount),
+  } : state === 'paid' ? {
     p_transaction: value('transaction'), p_statement: value('statement'),
     p_bank_time: new Date(value('bank_time') + '+07:00').toISOString(),
     p_account: value('account'), p_memo: value('memo'), p_amount: Number(value('amount')),
-  } : state === 'failed' ? { p_statement: value('statement') } : {};
+  } : state === 'failed' ? {
+    p_statement: item.synthetic_reconciliation ? 'SYNTHETIC-NO-TRANSFER-' + fixtureId : value('statement'),
+  } : {};
   return read<{ state: WithdrawalState }>(client.rpc('admin_finance_withdrawal_update', {
-    p_request: id, p_state: state, p_reason: value('reason'), ...evidence,
+    p_request: item.id, p_state: state, p_reason: value('reason'), ...evidence,
   }), false);
 }

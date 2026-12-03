@@ -9,12 +9,14 @@ type Basis = {
 };
 
 type Withdrawal = { key: string; amount: string };
-type Command = { job: string } | Withdrawal | { reward: true };
+type PaymentMethod = 'direct' | 'enterprise_qr';
+type Command = { job: string; method?: PaymentMethod; simulate?: true } | Withdrawal | { reward: true };
 
 type FinanceWasm = {
   reward_increment(target: bigint, released: bigint, cap: bigint, remaining: bigint): bigint;
   withdrawal_allowed(balance: bigint, reserved: bigint, held: bigint, requested: bigint): number;
   checkout_commission(gross: bigint, discount: bigint): bigint;
+  checkout_discount(gross: bigint, promotion: number): bigint;
   checkout_direct_allowed(balance: bigint, reserved: bigint, held: bigint, commission: bigint, limit: bigint): number;
 };
 
@@ -72,8 +74,13 @@ async function readCommand(request: Request): Promise<Command | null> {
     const body = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length))));
     if (!body) return null;
     if (Object.keys(body).length === 1 && body.action === 'reward') return { reward: true };
-    if (Object.keys(body).length === 1 && typeof body.job_id === 'string' && uuid.test(body.job_id)) {
-      return { job: body.job_id };
+    if (typeof body.job_id === 'string' && uuid.test(body.job_id)) {
+      const fields = Object.keys(body).length;
+      if (fields === 1) return { job: body.job_id };
+      if (fields === 2 && (body.method === 'direct' || body.method === 'enterprise_qr')) {
+        return { job: body.job_id, method: body.method };
+      }
+      if (fields === 2 && body.action === 'simulate_qr') return { job: body.job_id, simulate: true };
     }
     if (Object.keys(body).length === 3 && body.action === 'withdraw' && typeof body.key === 'string' && uuid.test(body.key)
       && typeof body.amount === 'string' && /^[1-9][0-9]{0,15}$/u.test(body.amount) && Number.isSafeInteger(Number(body.amount))) {
@@ -161,12 +168,49 @@ Deno.serve(async request => {
     }
 
 
-    const { job } = command;
+    const { job, method, simulate } = command;
+    if (simulate) {
+      const context = await rpc('finance_simulation_context', { p_job: job, p_actor: actor }, serviceKey, serviceAuthorization);
+      if (!context.ok) return problem(503, 'simulation_unavailable');
+      const evidence = record(await context.json());
+      if (!evidence) return problem(409, 'simulation_unavailable');
+      const posted = await rpc('finance_record_collection', {
+        p_job: job, p_actor: actor, p_event: evidence.reference, p_reference: evidence.reference,
+        p_scope: evidence.scope, p_amount: evidence.amount, p_currency: evidence.currency, p_final: true,
+      }, serviceKey, serviceAuthorization);
+      return posted.ok ? response(200, await posted.json()) : problem(409, 'simulation_unavailable');
+    }
+
     const checkout = await rpc('finance_checkout_read', { p_job: job }, publicKey, authorization);
     if (!checkout.ok) return problem(503, 'checkout_unavailable');
     const order = record(await checkout.json());
-    if (order?.method === 'direct' && order.reference && order.worker_earnings == null) return response(200, order);
+    if (order?.reference && order.worker_earnings == null) {
+      return order.method === (method ?? 'direct') ? response(200, order) : problem(409, 'method_conflict');
+    }
     if (order?.state !== 'ready') return problem(409, 'checkout_unavailable');
+
+    if (order.synthetic_qr === true) {
+      const context = await rpc('finance_v2_checkout_basis', { p_job: job, p_actor: actor }, serviceKey, serviceAuthorization);
+      if (!context.ok) return problem(503, 'checkout_unavailable');
+      const basis = record(await context.json());
+      if (!basis || typeof basis.gross !== 'string' || !integer.test(basis.gross)
+        || typeof basis.promotion !== 'number') return problem(409, 'checkout_changed');
+      const core = await wasm();
+      const gross = BigInt(basis.gross);
+      const commission = core.checkout_commission(gross, 0n);
+      const discount = core.checkout_discount(gross, basis.promotion);
+      if (commission < 0n || discount < 0n) return problem(409, 'checkout_unavailable');
+      const opened = await rpc('finance_v2_open', {
+        p_job: job, p_actor: actor, p_method: method ?? 'direct', p_basis: basis,
+        p_commission: commission.toString(), p_discount: discount.toString(),
+      }, serviceKey, serviceAuthorization);
+      if (opened.ok) return response(200, await opened.json());
+      const fault = record(await opened.json());
+      if (fault?.code === '40001') return problem(409, 'checkout_changed');
+      if (fault?.code === '22023') return problem(409, method === 'enterprise_qr' ? 'checkout_changed' : 'direct_unavailable');
+      return problem(503, 'checkout_unavailable');
+    }
+    if (method === 'enterprise_qr') return problem(409, 'checkout_unavailable');
 
     const context = await rpc('finance_checkout_basis', { p_job: job, p_actor: actor }, serviceKey, serviceAuthorization);
     if (!context.ok) return problem(503, 'checkout_unavailable');

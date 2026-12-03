@@ -33,11 +33,12 @@ function dashboardRoute(hash: string) {
 }
 
 export function Admin() {
-  return <ThemeProvider storageKey="nestscout-admin-theme"><Auth>{(client, deny, signOut) => <Dashboard client={client} deny={deny} signOut={signOut} />}</Auth></ThemeProvider>;
+  return <ThemeProvider storageKey="nestscout-admin-theme"><Auth>{(client, deny, signOut, sandbox) => <Dashboard client={client} deny={deny} signOut={signOut} sandbox={sandbox} />}</Auth></ThemeProvider>;
 }
 
-function Dashboard({ client, deny, signOut }: { client: AdminClient; deny: () => void; signOut: () => void }) {
-  const { section, request } = dashboardRoute(useSyncExternalStore(subscribe, route, () => ''));
+function Dashboard({ client, deny, signOut, sandbox }: { client: AdminClient; deny: () => void; signOut: () => void; sandbox: boolean }) {
+  const routeState = dashboardRoute(useSyncExternalStore(subscribe, route, () => ''));
+  const { section, request } = sandbox && routeState.section !== 'rut-tien' ? { section: 'hoa-hong' as const, request: null } : routeState;
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState({ term: '', revision: 0 });
   const reload = () => setRevision(value => value + 1);
@@ -47,9 +48,9 @@ function Dashboard({ client, deny, signOut }: { client: AdminClient; deny: () =>
     window.location.hash = 'tho';
   }
 
-  return <DashboardLayout section={section} reload={reload} signOut={signOut} searchWorkers={searchWorkers}
-    accountSettings={<AccountSettings client={client} deny={deny} />}>
-    <DashboardPage key={section + '/' + (request ?? '') + '/' + (section === 'tho' ? search.revision : 0)} section={section} request={request} client={client} deny={deny} revision={revision} reload={reload} search={search.term} />
+  return <DashboardLayout section={section} reload={reload} signOut={signOut} searchWorkers={sandbox ? undefined : searchWorkers}
+    accountSettings={sandbox ? null : <AccountSettings client={client} deny={deny} />} financeOnly={sandbox}>
+    <DashboardPage key={section + '/' + (request ?? '') + '/' + (section === 'tho' ? search.revision : 0)} section={section} request={request} client={client} deny={deny} revision={revision} reload={reload} search={search.term} sandbox={sandbox} />
   </DashboardLayout>;
 }
 
@@ -68,8 +69,9 @@ const descriptions: Record<Section, string> = {
   'hoa-hong': 'Khoản hoa hồng đã xác minh theo từng đơn',
 };
 
-function DashboardPage({ section, request, client, deny, revision, reload, search }: {
+function DashboardPage({ section, request, client, deny, revision, reload, search, sandbox }: {
   section: Section; request: string | null; client: AdminClient; deny: () => void; revision: number; reload: () => void; search: string;
+  sandbox: boolean;
 }) {
   const [status, setStatus] = useState(section === 'tho' ? 'active' : 'all');
   const [dates, setDates] = useState<DateRange>({ from: '', to: '' });
@@ -81,6 +83,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
   }> => {
     switch (section) {
       case 'hoa-hong': {
+        if (sandbox) return loadFinanceSummary(client, signal, true).then(finance => ({ finance }));
         if (process.env.NEXT_PUBLIC_ADMIN_TARGET !== 'canary') return loadFinanceSummary(client, signal).then(finance => ({ finance }));
         return Promise.all([loadFinanceSummary(client, signal), loadFinanceSummary(client, signal, true)])
           .then(([finance, sandbox]) => ({ finance, sandbox }));
@@ -93,7 +96,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
       case 'quy-trinh': return loadJourneys(client, status, request, page, signal, dates).then(journeys => ({ journeys }));
       default: return Promise.resolve({});
     }
-  }, [client, dates, page, request, search, section, status]);
+  }, [client, dates, page, request, sandbox, search, section, status]);
 
   const state = useRead([section, page, request, search, status, dates.from, dates.to, revision].join('|'), loader, deny);
   const data = state?.value;

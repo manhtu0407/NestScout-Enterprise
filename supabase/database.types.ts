@@ -1041,20 +1041,41 @@ isOneToOne: false
 "finance_credit_reward":
 { Args: { "p_actor": string,"p_amount": number,"p_basis": Json }; Returns: Json
                            },
+"finance_direct_commitment":
+{ Args: { "p_job": string,"p_reserve": boolean }; Returns: Json
+                           },
 "finance_my_withdrawals":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "finance_open_direct":
 { Args: { "p_actor": string,"p_basis": Json,"p_commission": number,"p_job": string }; Returns: Json
                            },
+"finance_record_collection":
+{ Args: { "p_actor": string,"p_amount": number,"p_currency": string,"p_event": string,"p_final": boolean,"p_job": string,"p_reference": string,"p_scope": string }; Returns: Json
+                           },
 "finance_referral":
 { Args: { "p_code"?: string }; Returns: Json
+                           },
+"finance_request_signature":
+{ Args: { "p_job": string }; Returns: Json
                            },
 "finance_request_withdrawal":
 { Args: { "p_actor": string,"p_amount": number,"p_approved": boolean,"p_basis": Json,"p_key": string }; Returns: Json
                            },
 "finance_reward_basis":
 { Args: { "p_worker": string }; Returns: Json
+                           },
+"finance_sandbox_access":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"finance_simulation_context":
+{ Args: { "p_actor": string,"p_job": string }; Returns: Json
+                           },
+"finance_v2_checkout_basis":
+{ Args: { "p_actor": string,"p_job": string }; Returns: Json
+                           },
+"finance_v2_open":
+{ Args: { "p_actor": string,"p_basis": Json,"p_commission": number,"p_discount": number,"p_job": string,"p_method": string }; Returns: Json
                            },
 "finance_withdrawal_basis":
 { Args: { "p_actor": string }; Returns: Json

@@ -8,14 +8,16 @@ import { horizonColors } from '@/theme/palette';
 import { vnd } from './booking-views';
 import { SupportCard, SupportRow, SupportSection, supportStyles } from './support-shell';
 
-type Progress = { points: string; released: string; claim_available: boolean };
+type Progress = { points: string; released: string; claim_available: boolean; orders?: string; cycle?: string };
 
 function progress(value: unknown): Progress | null {
   if (typeof value !== 'object' || value === null) return null;
   const row = value as Record<string, unknown>;
   if (typeof row.points !== 'string' || !/^\d+$/u.test(row.points)
     || typeof row.released !== 'string' || !/^\d+$/u.test(row.released)
-    || typeof row.claim_available !== 'boolean') return null;
+    || typeof row.claim_available !== 'boolean'
+    || (row.orders !== undefined && (typeof row.orders !== 'string' || !/^\d+$/u.test(row.orders)))
+    || (row.cycle !== undefined && (typeof row.cycle !== 'string' || !/^\d{4}-\d{2}-01$/u.test(row.cycle)))) return null;
   return row as Progress;
 }
 
@@ -54,7 +56,10 @@ export function WorkerRewards({ userId }: { userId: string }) {
   if (!current) return null;
   return <SupportSection title="Thưởng theo đơn đã thanh toán">
     <SupportCard>
-      <SupportRow icon="star" title="Điểm đủ điều kiện" detail={Number(current.points).toLocaleString('vi-VN')} />
+      {current.orders !== undefined && current.cycle ? <SupportRow icon="check"
+        title={'Đơn đủ điều kiện tháng ' + current.cycle.slice(5, 7) + '/' + current.cycle.slice(0, 4)}
+        detail={Number(current.orders).toLocaleString('vi-VN') + ' đơn · Các mốc 5, 25, 50 và 100'} /> : null}
+      <SupportRow icon="star" title={current.orders === undefined ? 'Điểm đủ điều kiện' : 'Điểm giới thiệu'} detail={Number(current.points).toLocaleString('vi-VN')} />
       <SupportRow icon="wallet" title="Thưởng đã ghi vào quyết toán" detail={vnd(Number(current.released))} />
       {current.claim_available ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
         disabled={busy} onPress={() => void claim()} style={supportStyles.secondary}>

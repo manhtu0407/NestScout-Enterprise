@@ -290,8 +290,9 @@ reset role;
 select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname in ('public', 'nestscout_private') and p.prosrc ~ 'nestscout_private\.job_signoffs'
-    and p.proname not in ('open_job_signoff', 'guard_job_signoff_change', 'customer_job_signoffs', 'sign_job_completion', 'erase_account_data', 'export_my_data')
-$$, 'No payment, payout or settlement function reads signatures');
+    and p.proname not in ('open_job_signoff', 'guard_job_signoff_change', 'customer_job_signoffs', 'sign_job_completion',
+      'finance_request_signature', 'finance_v2_signature_present', 'erase_account_data', 'export_my_data')
+$$, 'Only reviewed signature operations access the signature relation');
 
 set local role authenticated;
 select public.tst_as('96000000-0000-4000-8000-000000000001');

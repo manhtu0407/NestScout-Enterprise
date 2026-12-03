@@ -1,0 +1,276 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+select no_plan();
+
+insert into auth.users (id, aud, role, phone, phone_confirmed_at) values
+  ('99100000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', '+12025550101', now()),
+  ('99100000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', '+12025550102', now()),
+  ('99100000-0000-4000-8000-000000000003', 'authenticated', 'authenticated', '+12025550103', now()),
+  ('99100000-0000-4000-8000-000000000004', 'authenticated', 'authenticated', '+12025550104', now());
+update auth.users set raw_app_meta_data = jsonb_build_object('test_run', 'finance-database-tests')
+where id::text like '99100000-%';
+insert into public.worker_access_grants (user_id) values ('99100000-0000-4000-8000-000000000002');
+insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active)
+values ('99100000-0000-4000-8000-000000000002', 'local_fixture', true);
+
+create function public.finance_test_actor(p_actor integer) returns void language sql as $$
+  select set_config('request.jwt.claims', jsonb_build_object(
+    'sub', '99100000-0000-4000-8000-00000000000' || p_actor, 'role', 'authenticated', 'is_anonymous', false
+  )::text, true);
+$$;
+
+insert into nestscout_private.finance_policy_versions
+  (policy_revision, direct_debt_limit, direct_debt_warning_minor, referral_enabled, test_run, test_expires_at)
+values (2, 500000, 400000, true, 'finance-database-tests', now() + interval '1 day');
+
+select public.finance_test_actor(3);
+select set_config('test.inviter', public.finance_referral()->>'code', true);
+select public.finance_test_actor(1);
+select is(public.finance_referral(current_setting('test.inviter'))->>'claimed', 'true', 'Customer attributes referral before work');
+
+insert into public.service_requests (id, owner_id, submission_key, description, location, service_id)
+  select ('99200000-0000-4000-8000-00000000000' || n)::uuid,
+    ('99100000-0000-4000-8000-00000000000' || (case n when 1 then 1 when 2 then 3 else 4 end))::uuid,
+    gen_random_uuid(), 'Finance checkout fixture ' || n, 'Fixture location', 'electric'
+  from generate_series(1, 6) n;
+insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
+  select ('99300000-0000-4000-8000-00000000000' || n)::uuid, r.id, 1, 'Fixture quote', 1000000,
+    'VND', now() + interval '1 day', now(), r.owner_id
+  from generate_series(1, 6) n join public.service_requests r on r.id = ('99200000-0000-4000-8000-00000000000' || n)::uuid;
+insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at)
+  select ('99400000-0000-4000-8000-00000000000' || n)::uuid, q.request_id, q.id,
+    '99100000-0000-4000-8000-000000000002', now() + interval '1 hour'
+  from generate_series(1, 6) n join public.service_quotes q on q.id = ('99300000-0000-4000-8000-00000000000' || n)::uuid;
+insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage, created_at)
+  select ('99500000-0000-4000-8000-00000000000' || n)::uuid, i.request_id, i.quote_id, i.id, i.worker_id,
+    case when n in (3, 6) then 'working' else 'completed' end, clock_timestamp() + n * interval '1 second'
+  from generate_series(1, 6) n join public.service_invitations i on i.id = ('99400000-0000-4000-8000-00000000000' || n)::uuid;
+insert into public.service_job_events (job_id, actor_id, event, version)
+  select j.id, r.owner_id, 'accepted', 1 from public.service_jobs j
+  join public.service_requests r on r.id = j.request_id where j.id::text like '99500000-%';
+
+
+set local role authenticated;
+select public.finance_test_actor(1);
+select is(public.finance_checkout_read('99500000-0000-4000-8000-000000000001'),
+  '{"state":"signature_required"}'::jsonb, 'Unsigned V2 checkout exposes no quote or promotional amount');
+select is(public.finance_request_signature('99500000-0000-4000-8000-000000000001')->>'state',
+  'awaiting', 'Customer opens a V2 completion signature');
+select public.finance_test_actor(4);
+select throws_ok($$select public.finance_request_signature('99500000-0000-4000-8000-000000000001')$$,
+  '42501', 'signature unavailable', 'Unrelated customer cannot open the signature');
+select is(public.finance_direct_commitment('99500000-0000-4000-8000-000000000006', true)->>'state',
+  'reserved', 'Customer may reserve approved cash exposure on an active job');
+select is(public.finance_direct_commitment('99500000-0000-4000-8000-000000000006', true)->>'state',
+  'reserved', 'The active reservation is idempotent');
+reset role;
+
+set local role service_role;
+select ok(public.finance_checkout_basis('99500000-0000-4000-8000-000000000001', '99100000-0000-4000-8000-000000000001') is null,
+  'Legacy checkout cannot bypass V2 signing');
+select ok(public.finance_v2_checkout_basis('99500000-0000-4000-8000-000000000001', '99100000-0000-4000-8000-000000000001') is null,
+  'Unsigned checkout has no V2 financial basis');
+reset role;
+
+set local role authenticated;
+select public.finance_test_actor(1);
+select is(public.sign_job_completion('99500000-0000-4000-8000-000000000001', '[[[10,20],[300,200],[640,120]]]')->>'state',
+  'signed', 'Existing signature validator persists the approved V2 order');
+select is(public.finance_checkout_read('99500000-0000-4000-8000-000000000001')->>'state',
+  'ready', 'Only a signed order can select a method');
+select ok(not (public.finance_checkout_read('99500000-0000-4000-8000-000000000001') ? 'discount'),
+  'The checkout state has no unreserved promotion');
+select public.finance_test_actor(3);
+select public.finance_request_signature('99500000-0000-4000-8000-000000000002');
+select public.sign_job_completion('99500000-0000-4000-8000-000000000002', '[[[10,20],[300,200],[640,120]]]');
+select public.finance_test_actor(4);
+select public.finance_request_signature('99500000-0000-4000-8000-000000000004');
+select public.sign_job_completion('99500000-0000-4000-8000-000000000004', '[[[10,20],[300,200],[640,120]]]');
+reset role;
+
+set local role service_role;
+select set_config('test.direct', public.finance_v2_open(
+  '99500000-0000-4000-8000-000000000001', '99100000-0000-4000-8000-000000000001', 'direct',
+  public.finance_v2_checkout_basis('99500000-0000-4000-8000-000000000001', '99100000-0000-4000-8000-000000000001'),
+  150000, 149900)::text, true);
+select is(current_setting('test.direct')::jsonb->>'payable', '850100', 'First-order promotion has exact VND payable');
+select is(current_setting('test.direct')::jsonb->>'promotion_bps', '1499', 'First-order promotion is 1499 basis points');
+select throws_ok($$select public.finance_v2_open(
+  '99500000-0000-4000-8000-000000000001', '99100000-0000-4000-8000-000000000001', 'enterprise_qr', null, 150000, 149900)$$,
+  '22023', 'payment method already committed', 'Existing direct intent refuses a payment method change');
+select is(public.finance_v2_checkout_basis('99500000-0000-4000-8000-000000000002',
+  '99100000-0000-4000-8000-000000000003')->>'promotion', '0', 'Unpaid introduction earns no entitlement');
+reset role;
+
+set local role authenticated;
+select public.finance_test_actor(1);
+select is(public.finance_confirm_direct('99500000-0000-4000-8000-000000000001',
+  (current_setting('test.direct')::jsonb->>'reference')::uuid, 850100)->>'state', 'awaiting_payment',
+  'Customer confirmation does not settle the order alone');
+select public.finance_test_actor(2);
+select is(public.finance_confirm_direct('99500000-0000-4000-8000-000000000001',
+  (current_setting('test.direct')::jsonb->>'reference')::uuid, 850100)->>'worker_earnings', '850000',
+  'Verified direct order leaves worker earnings unchanged');
+select is(public.finance_worker_account()->>'debt', '100', 'The direct commission net of promotion is 100 VND');
+reset role;
+select is((select due_on from nestscout_private.finance_debt_obligations),
+  (statement_timestamp() at time zone 'Asia/Ho_Chi_Minh')::date + 30, 'Debt is due 30 local calendar days from accrual');
+select is((select count(*) from nestscout_private.finance_inviter_entitlements), 1::bigint,
+  'Verified first order credits one customer inviter entitlement');
+
+set local role service_role;
+select set_config('test.qr', public.finance_v2_open(
+  '99500000-0000-4000-8000-000000000002', '99100000-0000-4000-8000-000000000003', 'enterprise_qr',
+  public.finance_v2_checkout_basis('99500000-0000-4000-8000-000000000002', '99100000-0000-4000-8000-000000000003'),
+  150000, 100000)::text, true);
+select is(current_setting('test.qr')::jsonb->>'payable', '900000', 'Customer inviter receives one 10 percent discount');
+select ok(current_setting('test.qr')::jsonb->>'qr_payload' like 'NS-SYNTHETIC:%', 'QR intent is visibly synthetic');
+select ok(public.finance_simulation_context('99500000-0000-4000-8000-000000000002', '99100000-0000-4000-8000-000000000004') is null,
+  'Unrelated synthetic customer cannot obtain collection evidence context');
+select is(public.finance_record_collection('99500000-0000-4000-8000-000000000002', '99100000-0000-4000-8000-000000000003',
+  '99600000-0000-4000-8000-000000000001', (current_setting('test.qr')::jsonb->>'reference')::uuid,
+  'finance-database-tests', 900000, 'VND', true)->>'state', 'settled', 'Exact synthetic evidence posts the QR payment');
+select is(public.finance_record_collection('99500000-0000-4000-8000-000000000002', '99100000-0000-4000-8000-000000000003',
+  '99600000-0000-4000-8000-000000000001', (current_setting('test.qr')::jsonb->>'reference')::uuid,
+  'finance-database-tests', 900000, 'VND', true)->>'state', 'settled', 'Exact evidence replay is idempotent');
+select throws_ok($$select public.finance_record_collection('99500000-0000-4000-8000-000000000002', '99100000-0000-4000-8000-000000000003',
+  '99600000-0000-4000-8000-000000000001', (current_setting('test.qr')::jsonb->>'reference')::uuid,
+  'finance-database-tests', 900000, 'VND', false)$$, '22023', 'collection evidence conflict', 'Changed finality for the same event is rejected');
+select set_config('test.review_qr', public.finance_v2_open(
+  '99500000-0000-4000-8000-000000000004', '99100000-0000-4000-8000-000000000004', 'enterprise_qr',
+  public.finance_v2_checkout_basis('99500000-0000-4000-8000-000000000004', '99100000-0000-4000-8000-000000000004'),
+  150000, 0)::text, true);
+select is(public.finance_record_collection('99500000-0000-4000-8000-000000000004', '99100000-0000-4000-8000-000000000004',
+  '99600000-0000-4000-8000-000000000002', (current_setting('test.review_qr')::jsonb->>'reference')::uuid,
+  'finance-database-tests', 999999, 'VND', true)->>'state', 'review', 'An incomplete transfer remains for reconciliation');
+reset role;
+
+set constraints all immediate;
+select results_eq($$select commission_minor, promotion_minor, enterprise_cash_minor, worker_delta_minor
+  from nestscout_private.finance_order_journal order by job_id$$,
+  $$values (150000::bigint, 149900::bigint, 0::bigint, -100::bigint), (150000::bigint, 100000::bigint, 900000::bigint, 850000::bigint)$$,
+  'Only two reconciled orders post balanced journal entries');
+select is((select amount_minor from nestscout_private.finance_debt_allocations), 100::bigint,
+  'Verified QR proceeds automatically recover the earlier same-worker debt');
+select is((select disposition from nestscout_private.finance_collection_evidence
+  where event_id = '99600000-0000-4000-8000-000000000002'), 'partial', 'The original incomplete evidence is retained');
+select is(nestscout_private.finance_business_month('2026-12-31 16:59:59+00'), '2026-12-01'::date, 'One second before Vietnamese midnight stays in December');
+select is(nestscout_private.finance_business_month('2026-12-31 17:00:00+00'), '2027-01-01'::date, 'Vietnamese midnight opens a new monthly cycle');
+select ok(not has_function_privilege('authenticated', 'public.finance_record_collection(uuid,uuid,uuid,uuid,text,bigint,text,boolean)', 'execute'),
+  'Only the trusted Edge role may record synthetic payment evidence');
+
+
+
+insert into auth.users (id, aud, role, email, email_confirmed_at, raw_app_meta_data) values
+  ('99100000-0000-4000-8000-000000000005', 'authenticated', 'authenticated', 'finance-fixture-a@example.invalid', now(),
+    '{"test_run":"finance-database-tests"}'),
+  ('99100000-0000-4000-8000-000000000006', 'authenticated', 'authenticated', 'finance-fixture-b@example.invalid', now(),
+    '{"test_run":"finance-database-tests"}');
+insert into auth.sessions (id, user_id, created_at, not_after) values
+  ('99100000-0000-4000-8000-000000000015', '99100000-0000-4000-8000-000000000005', now(), now() + interval '1 hour'),
+  ('99100000-0000-4000-8000-000000000016', '99100000-0000-4000-8000-000000000006', now(), now() + interval '1 hour');
+insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at) values
+  ('99100000-0000-4000-8000-000000000025', '99100000-0000-4000-8000-000000000005', 'totp', 'verified', now(), now()),
+  ('99100000-0000-4000-8000-000000000026', '99100000-0000-4000-8000-000000000006', 'totp', 'verified', now(), now());
+insert into nestscout_private.finance_sandbox_admins (test_run, user_id) values
+  ('finance-database-tests', '99100000-0000-4000-8000-000000000005'),
+  ('finance-database-tests', '99100000-0000-4000-8000-000000000006');
+insert into nestscout_private.finance_bank_bins (bank_code, bin, approval_reference)
+  values ('SYNTH', '000001', 'local V2 finance test fixture');
+insert into public.worker_payout_accounts (worker_id, bank_code, bank_name, account_number, account_holder, qr_path, status)
+  values ('99100000-0000-4000-8000-000000000002', 'SYNTH', 'Synthetic destination', '000000000001', 'SYNTHETIC WORKER',
+    '99100000-0000-4000-8000-000000000002/fixture.png', 'verified');
+
+set local role service_role;
+select set_config('test.withdrawal', public.finance_request_withdrawal('99100000-0000-4000-8000-000000000002',
+  '99100000-0000-4000-8000-000000000035', 1, public.finance_withdrawal_basis('99100000-0000-4000-8000-000000000002'), true)->>'id', true);
+select isnt(public.finance_request_withdrawal('99100000-0000-4000-8000-000000000002',
+  '99100000-0000-4000-8000-000000000036', 1, public.finance_withdrawal_basis('99100000-0000-4000-8000-000000000002'), true)->>'id',
+  current_setting('test.withdrawal'), 'Distinct valid one-VND requests may share the same value');
+reset role;
+select is((select held from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000002')), 2::bigint,
+  'Separate requests reserve both one-VND amounts');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000005","session_id":"99100000-0000-4000-8000-000000000015","is_anonymous":false,"aal":"aal1","amr":[{"method":"password"}]}', true);
+select is(public.finance_sandbox_access(), 'mfa_required', 'Designated synthetic Admin must step up');
+select throws_ok($$select public.admin_finance_withdrawals()$$, '42501', 'admin access required',
+  'A single factor grants no withdrawal access');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000005","session_id":"99100000-0000-4000-8000-000000000015","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select is(public.finance_sandbox_access(), 'allowed', 'An active synthetic Admin MFA session is authorized for the run');
+select throws_ok($$select public.admin_finance_summary(false)$$, '42501', 'admin access required',
+  'Synthetic Admin cannot read real finance metrics');
+select is(public.admin_finance_summary(true)->>'commission_collected', '50100', 'Collection reporting includes net QR contribution and recovered debt');
+select is(public.admin_finance_withdrawals()->>'pending_count', '2', 'MFA finance inbox shows the two synthetic holds');
+select is(public.admin_finance_withdrawal_update(current_setting('test.withdrawal')::uuid, 'processing', 'Synthetic review')->>'state',
+  'processing', 'First operator records the synthetic transfer stage');
+select is(public.admin_finance_withdrawal_update(current_setting('test.withdrawal')::uuid, 'uncertain', 'Synthetic evidence pending')->>'state',
+  'uncertain', 'Uncertain withdrawal remains in the inbox');
+select set_config('test.withdrawal_memo', public.admin_finance_withdrawals(current_setting('test.withdrawal')::uuid)->'items'->0->>'memo', true);
+select set_config('test.withdrawal_time', (select e->>'at' from jsonb_array_elements(
+  public.admin_finance_withdrawals(current_setting('test.withdrawal')::uuid)->'items'->0->'events') e where e->>'state'='processing'), true);
+select throws_ok($$select public.admin_finance_withdrawal_update(current_setting('test.withdrawal')::uuid, 'paid', 'First admin attempts reconciliation')$$,
+  '42501', 'independent reconciliation required', 'The first operator cannot reconcile the synthetic transfer');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000006","session_id":"99100000-0000-4000-8000-000000000016","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select throws_ok($$select public.admin_finance_withdrawal_update(current_setting('test.withdrawal')::uuid, 'paid', 'Unlabeled evidence',
+  'not-a-synthetic-reference', current_setting('test.withdrawal_time')::timestamptz, 'ordinary statement', 1, '000000000001', current_setting('test.withdrawal_memo'))$$,
+  '22023', 'verified bank evidence required', 'Synthetic settlement refuses non-synthetic proof');
+select is(public.admin_finance_withdrawal_update(current_setting('test.withdrawal')::uuid, 'paid', 'Synthetic statement matched',
+  'SYNTHETIC-' || upper(current_setting('test.withdrawal')), current_setting('test.withdrawal_time')::timestamptz,
+  'SYNTHETIC-STATEMENT-' || upper(current_setting('test.withdrawal')), 1, '000000000001', current_setting('test.withdrawal_memo'))->>'state',
+  'paid', 'A distinct MFA operator reconciles matching synthetic evidence');
+select is(public.admin_finance_withdrawal_update(current_setting('test.withdrawal')::uuid, 'paid', 'Synthetic statement matched',
+  'SYNTHETIC-' || upper(current_setting('test.withdrawal')), current_setting('test.withdrawal_time')::timestamptz,
+  'SYNTHETIC-STATEMENT-' || upper(current_setting('test.withdrawal')), 1, '000000000001', current_setting('test.withdrawal_memo'))->>'state',
+  'paid', 'Replaying the exact withdrawal statement is idempotent');
+reset role;
+select results_eq($$select balance, held from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000002')$$,
+  $$values (849899::bigint, 1::bigint)$$, 'A paid withdrawal releases its hold and debits once');
+
+create temporary table finance_monthly_jobs (job uuid primary key, seq integer not null);
+do $$
+declare
+  v_request uuid;
+  v_quote uuid;
+  v_invitation uuid;
+  v_job uuid;
+  v_customer uuid := '99100000-0000-4000-8000-000000000004';
+  v_worker uuid := '99100000-0000-4000-8000-000000000002';
+  v_order jsonb;
+begin
+  perform public.finance_test_actor(4);
+  for n in 3..101 loop
+    insert into public.service_requests (owner_id, submission_key, description, location, service_id)
+      values (v_customer, gen_random_uuid(), 'Monthly eligible-order fixture', 'Fixture location', 'electric') returning id into v_request;
+    insert into public.service_quotes (request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
+      values (v_request, 1, 'Fixture quote', 200000, 'VND', clock_timestamp() + interval '1 day', clock_timestamp(), v_customer)
+      returning id into v_quote;
+    insert into public.service_invitations (request_id, quote_id, worker_id, expires_at)
+      values (v_request, v_quote, v_worker, clock_timestamp() + interval '1 hour') returning id into v_invitation;
+    insert into public.service_jobs (request_id, quote_id, invitation_id, worker_id, stage)
+      values (v_request, v_quote, v_invitation, v_worker, 'completed') returning id into v_job;
+    insert into public.service_job_events (job_id, actor_id, event, version) values (v_job, v_customer, 'accepted', 1);
+    perform public.finance_request_signature(v_job);
+    perform public.sign_job_completion(v_job, '[[[10,20],[300,200],[640,120]]]');
+    v_order := public.finance_v2_open(v_job, v_customer, 'enterprise_qr', public.finance_v2_checkout_basis(v_job, v_customer), 30000, 0);
+    perform public.finance_record_collection(v_job, v_customer, gen_random_uuid(), (v_order ->> 'reference')::uuid,
+      'finance-database-tests', 200000, 'VND', true);
+    insert into finance_monthly_jobs (job, seq) values (v_job, n);
+  end loop;
+end;
+$$;
+select results_eq($$
+  select j.seq, a.milestone, a.amount_minor
+  from nestscout_private.finance_monthly_awards a join finance_monthly_jobs j on j.job = a.source_job
+  order by a.milestone
+$$, $$values (5, 5, 100000::bigint), (25, 25, 200000::bigint), (50, 50, 200000::bigint), (100, 100, 500000::bigint)$$,
+  'Monthly orders accrue all four increments at the exact milestones');
+select is((select sum(amount_minor)::bigint from nestscout_private.finance_monthly_awards), 1000000::bigint,
+  'Order 101 does not exceed the worker monthly cap');
+set local role authenticated;
+select public.finance_test_actor(2);
+select is(public.finance_worker_rewards()->>'orders', '101', 'Worker progress reports verified order count');
+select is(public.finance_worker_rewards()->>'released', '1000000', 'Worker progress displays the persisted liability');
+reset role;
+
+select * from finish();
+rollback;
