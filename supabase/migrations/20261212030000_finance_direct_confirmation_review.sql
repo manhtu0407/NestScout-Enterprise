@@ -90,3 +90,24 @@ as $$
   left join nestscout_private.finance_refund_evidence f on f.job_id = o.job_id
   where o.job_id = p_job and p_actor in (o.customer_id, o.worker_id);
 $$;
+
+create or replace function nestscout_private.admin_finance_refund_reviews()
+returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_run text := nestscout_private.finance_sandbox_admin_run(true);
+begin
+  if v_run is null then raise exception using errcode = '42501', message = 'synthetic finance administration required'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('job', o.job_id, 'order_reference', o.reference,
+    'expected', o.payable_minor::text, 'method', o.method, 'review', nestscout_private.finance_refund_review_json(o.job_id))
+    order by o.created_at desc, o.job_id) from (
+      select ranked.* from (
+        select orders.*, row_number() over (partition by orders.method order by orders.created_at desc, orders.job_id) as rank
+        from nestscout_private.finance_orders orders
+        join nestscout_private.finance_policy_versions p on p.version = orders.policy_version
+        where p.test_run = v_run and p.policy_revision = 2 and orders.status = 'settled'
+      ) ranked where ranked.rank <= 25
+    ) o), '[]'::jsonb);
+end;
+$$;
