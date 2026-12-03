@@ -75,6 +75,11 @@ KAEL_DEVELOPER_PILOT_ID = "env(NESTSCOUT_LOCAL_KAEL_DEVELOPER_PILOT_ID)"
 KAEL_PILOT_GENERATION = "env(NESTSCOUT_LOCAL_KAEL_PILOT_GENERATION)"
 KAEL_PILOT_WORKER_ID = "env(NESTSCOUT_LOCAL_KAEL_PILOT_WORKER_ID)"
 
+[functions.finance]
+verify_jwt = true
+static_files = ["./functions/finance/finance.wasm"]
+
+
 [analytics]
 enabled = false
 

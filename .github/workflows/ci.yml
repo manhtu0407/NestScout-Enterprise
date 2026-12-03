@@ -119,6 +119,14 @@ jobs:
         run: git switch --create ci-supabase
       - name: Install locked repository tooling
         run: npm ci --ignore-scripts
+      - name: Test and build finance WebAssembly
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --no-self-update
+          rustup target add --toolchain 1.90.0 wasm32-unknown-unknown
+          cargo +1.90.0 test --locked --manifest-path services/finance/Cargo.toml
+          cargo +1.90.0 build --locked --release --target wasm32-unknown-unknown --manifest-path services/finance/Cargo.toml
+          cp services/finance/target/wasm32-unknown-unknown/release/nestscout_finance.wasm supabase/functions/finance/finance.wasm
+
       - name: Build the Edge Vision package
         run: |
           rustup toolchain install 1.90.0 --profile minimal --no-self-update

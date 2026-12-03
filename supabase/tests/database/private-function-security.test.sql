@@ -33,6 +33,8 @@ select is_empty($$
       'add_worker_document','remove_worker_document','my_worker_payout_account','set_worker_payout_account','remove_worker_payout_account',
       'toggle_review_reaction','review_reactions',
       'admin_access','admin_overview','admin_workers','admin_support','admin_journeys','admin_journey_events',
+      'admin_finance_summary','finance_checkout_read','finance_confirm_direct','finance_worker_account','finance_referral',
+      'finance_my_withdrawals','admin_finance_withdrawals','admin_finance_withdrawal_update','finance_worker_rewards',
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
       'dispatch_summary','cancel_service_request','redispatch_service_request','retry_service_dispatch','set_request_service','release_service_job','request_service_reassignment','escalate_service_job',
@@ -51,6 +53,7 @@ select is_empty($$
       'kael_media_reserve','kael_media_uploaded','kael_media_cleanup_queue','kael_media_cleanup_done','kael_media_for_run','kael_media_for_history',
       'kael_durable_start_media_run','kael_edge_start_media_run','kael_vision_authorize',
       'claim_push_deliveries','finish_push_delivery','process_account_deletions','purge_expired_data',
+      'finance_checkout_basis','finance_open_direct','finance_withdrawal_basis','finance_request_withdrawal','finance_reward_basis','finance_credit_reward',
       'record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome','sweep_expired_booking_holds','reconcile_job_settlement','begin_worker_payout','record_worker_payout_outcome')
 $$, 'The trusted server role reaches only the reviewed Kael-internal operations in the private schema');
 
@@ -93,7 +96,10 @@ select is_empty($$
 $$, 'Only reviewed server-only payment relations exist');
 select is_empty($$
   select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
-  where n.nspname='nestscout_private' and c.relname in ('payment_evidence','service_refunds','refund_events','deposit_consents','job_settlements','service_case_resolutions','worker_payout_policy','worker_payouts','worker_payout_events','operator_finance_policy','service_case_claims','service_case_events','service_job_adjustments')
+  where n.nspname='nestscout_private' and c.relname in ('payment_evidence','service_refunds','refund_events','deposit_consents','job_settlements','service_case_resolutions','worker_payout_policy','worker_payouts','worker_payout_events','operator_finance_policy','service_case_claims','service_case_events','service_job_adjustments',
+      'finance_policy_versions','finance_worker_accounts','finance_orders','finance_direct_confirmations','finance_order_journal',
+      'finance_referral_codes','finance_referral_attributions','finance_referral_limits','finance_referral_reservations',
+      'finance_bank_bins','finance_withdrawal_requests','finance_withdrawal_events','finance_reward_tiers','finance_reward_points','finance_reward_awards')
     and (has_table_privilege('authenticated',c.oid,'select,insert,update,delete') or has_table_privilege('anon',c.oid,'select,insert,update,delete'))
 $$, 'Clients cannot read or write payment evidence, consents or refunds directly');
 

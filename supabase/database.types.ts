@@ -923,6 +923,15 @@ isOneToOne: false
 "admin_access":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"admin_finance_summary":
+{ Args: { "p_sandbox"?: boolean }; Returns: Json
+                           },
+"admin_finance_withdrawal_update":
+{ Args: { "p_account"?: string,"p_amount"?: number,"p_bank_time"?: string,"p_memo"?: string,"p_reason": string,"p_request": string,"p_state": string,"p_statement"?: string,"p_transaction"?: string }; Returns: Json
+                           },
+"admin_finance_withdrawals":
+{ Args: { "p_request"?: string }; Returns: Json
+                           },
 "admin_journey_events":
 { Args: { "p_offset": number,"p_request": string }; Returns: Json
                            },
@@ -1018,6 +1027,42 @@ isOneToOne: false
 { Args: { "p_key": string,"p_note"?: string,"p_request_id": string }; Returns: Json
                            },
 "export_my_data":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"finance_checkout_basis":
+{ Args: { "p_actor": string,"p_job": string }; Returns: Json
+                           },
+"finance_checkout_read":
+{ Args: { "p_job": string }; Returns: Json
+                           },
+"finance_confirm_direct":
+{ Args: { "p_amount": number,"p_job": string,"p_reference": string }; Returns: Json
+                           },
+"finance_credit_reward":
+{ Args: { "p_actor": string,"p_amount": number,"p_basis": Json }; Returns: Json
+                           },
+"finance_my_withdrawals":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"finance_open_direct":
+{ Args: { "p_actor": string,"p_basis": Json,"p_commission": number,"p_job": string }; Returns: Json
+                           },
+"finance_referral":
+{ Args: { "p_code"?: string }; Returns: Json
+                           },
+"finance_request_withdrawal":
+{ Args: { "p_actor": string,"p_amount": number,"p_approved": boolean,"p_basis": Json,"p_key": string }; Returns: Json
+                           },
+"finance_reward_basis":
+{ Args: { "p_worker": string }; Returns: Json
+                           },
+"finance_withdrawal_basis":
+{ Args: { "p_actor": string }; Returns: Json
+                           },
+"finance_worker_account":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"finance_worker_rewards":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "finish_push_delivery":
