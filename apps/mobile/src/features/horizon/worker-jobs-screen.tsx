@@ -18,6 +18,7 @@ import { workerJobStages, workerJobStepActions, workerJobSteps, type WorkerComma
 import { workflowMessage } from './workflow-messages';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
+import { FinalCheckout } from './final-checkout';
 
 const webField = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 const metrics = horizonLayout.workerJobs;
@@ -514,6 +515,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
         </View>
       ) : null}
       {stage === 'assigned' ? <DepositComingSoon audience="worker" /> : null}
+      {stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" /> : null}
       {note ? <Text style={styles.footnoteInline}>{note}</Text> : null}
       {form ? <JobForm key={form.key} job={job} form={form} busy={busy} error={error} onCancel={onCancelForm} onRun={onRun} onInvalid={onInvalid} /> : <JobActions job={job} actions={actions} />}
     </View>

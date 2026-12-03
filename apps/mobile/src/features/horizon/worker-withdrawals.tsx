@@ -1,0 +1,130 @@
+import { randomUUID } from 'expo-crypto';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, TextInput } from 'react-native';
+
+import { financeRpc, PressScale } from '@/features/shared';
+import { deviceStorage } from '@/lib/device-storage';
+import { authenticatedFunctionRequest } from '@/lib/authenticated-rest';
+import { horizonLayout } from '@/theme/layout';
+import { horizonColors } from '@/theme/palette';
+
+import { vnd } from './booking-views';
+import { SupportCard, SupportRow, SupportSection, supportStyles } from './support-shell';
+
+const status = {
+  requested: 'Chờ xử lý',
+  processing: 'Đang xử lý',
+  uncertain: 'Đang giữ để đối soát',
+  paid: 'Đã đối soát',
+  rejected: 'Đã từ chối',
+  failed: 'Không phát sinh chuyển tiền',
+} as const;
+
+type Item = { id: string; amount: string; state: keyof typeof status };
+type Ledger = { minimum: string | null; maximum: string | null; items: Item[] };
+
+const amountPattern = /^[1-9]\d{0,12}$/u;
+
+function isItem(value: unknown): value is Item {
+  const row = typeof value === 'object' && value !== null ? value as Record<string, unknown> : null;
+  return row !== null && typeof row.id === 'string' && typeof row.amount === 'string' && amountPattern.test(row.amount)
+    && typeof row.state === 'string' && Object.hasOwn(status, row.state);
+}
+
+function data(value: unknown): Ledger {
+  if (typeof value === 'object' && value !== null) {
+    const row = value as Record<string, unknown>;
+    if ([row.minimum, row.maximum].every(limit => limit === null || (typeof limit === 'string' && amountPattern.test(limit)))
+      && Array.isArray(row.items) && row.items.every(isItem)) return row as Ledger;
+  }
+  throw new Error('Invalid withdrawal data');
+}
+
+export function WorkerWithdrawals({ userId, onChange }: { userId: string; onChange: () => void }) {
+  const [ledger, setLedger] = useState<Ledger>();
+  const [amount, setAmount] = useState('');
+  const [request, setRequest] = useState<{ key: string; amount: string }>();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+
+  const storageKey = 'nestscout.pending-withdrawal.' + userId;
+
+  useEffect(() => {
+    const control = new AbortController();
+    Promise.all([financeRpc(userId, 'finance_my_withdrawals', {}, control.signal).then(data), deviceStorage.getItem(storageKey)])
+      .then(([value, saved]) => {
+        if (control.signal.aborted) return;
+        if (saved) {
+          const pending = JSON.parse(saved) as { key: string; amount: string };
+          if (typeof pending.key !== 'string' || !/^[0-9a-f-]{36}$/iu.test(pending.key) || !amountPattern.test(pending.amount)) {
+            throw new Error('Invalid pending withdrawal');
+          }
+          setRequest(pending);
+          setAmount(pending.amount);
+        }
+        setLedger(value);
+      })
+      .catch(() => { if (!control.signal.aborted) setFailure('Chưa tải được yêu cầu rút tiền.'); });
+    return () => control.abort();
+  }, [storageKey, userId]);
+
+  const minimum = ledger?.minimum;
+  const maximum = ledger?.maximum;
+  const enabled = Boolean(request || minimum && maximum);
+  const canRequest = Boolean(request) || enabled && amountPattern.test(amount) && Number(amount) >= Number(minimum) && Number(amount) <= Number(maximum);
+
+  async function submit() {
+    if (!canRequest || busy) return;
+    const command = request ?? { key: randomUUID(), amount };
+    setRequest(command);
+    setBusy(true);
+    setFailure('');
+    const control = new AbortController();
+    const timeout = setTimeout(() => control.abort(), 15_000);
+    try {
+      await deviceStorage.setItem(storageKey, JSON.stringify(command));
+      const response = await authenticatedFunctionRequest(userId, 'finance', { action: 'withdraw', ...command }, control.signal, fetch);
+      if (response.status === 409) {
+        await deviceStorage.removeItem(storageKey);
+        setRequest(undefined);
+        setFailure('Chưa thể giữ khoản tiền này. Kiểm tra số dư và tài khoản nhận tiền.');
+        return;
+      }
+      if (!response.ok) throw new Error('Uncertain withdrawal');
+      const item: unknown = await response.json();
+      if (!isItem(item)) throw new Error('Invalid withdrawal confirmation');
+      setLedger(previous => previous ? { ...previous, items: [item, ...previous.items.filter(entry => entry.id !== item.id)] } : previous);
+      onChange();
+      await deviceStorage.removeItem(storageKey);
+      setRequest(undefined);
+      setAmount('');
+    } catch {
+      setFailure('Chưa xác định được kết quả. Gửi lại cùng số tiền để kiểm tra yêu cầu này.');
+    } finally {
+      clearTimeout(timeout);
+      setBusy(false);
+    }
+  }
+
+  return <SupportSection title="Rút về ngân hàng">
+    {enabled ? <SupportCard>
+      {request ? <Text style={styles.text}>Kiểm tra yêu cầu {vnd(Number(request.amount))}.</Text> : <Text style={styles.text}>Từ {vnd(Number(minimum))} đến {vnd(Number(maximum))}</Text>}
+      <TextInput accessibilityLabel="Số tiền muốn rút" editable={!busy && request === undefined} keyboardType="number-pad" maxLength={13}
+        onChangeText={setAmount} placeholder="Số tiền muốn rút" placeholderTextColor={horizonColors.muted}
+        style={styles.field} value={amount} />
+      <PressScale accessibilityRole="button" accessibilityState={{ disabled: !canRequest || busy, busy }} disabled={!canRequest || busy}
+        style={supportStyles.secondary} onPress={() => void submit()}><Text style={supportStyles.secondaryLabel}>Gửi yêu cầu</Text></PressScale>
+    </SupportCard> : <PressScale accessibilityRole="button" accessibilityLabel="Rút về ngân hàng, chưa mở" accessibilityState={{ disabled: true }}
+      disabled style={supportStyles.secondary}><Text style={supportStyles.secondaryLabel}>Rút về ngân hàng</Text></PressScale>}
+    {failure ? <Text accessibilityRole="alert" style={styles.text}>{failure}</Text> : null}
+    {ledger?.items.length ? <SupportCard>{ledger.items.map(item => (
+      <SupportRow key={item.id} icon="wallet" title={vnd(Number(item.amount))} detail={status[item.state]} />
+    ))}</SupportCard> : null}
+  </SupportSection>;
+}
+
+const metrics = horizonLayout.requestsScreen;
+const styles = StyleSheet.create({
+  field: { color: horizonColors.text, minHeight: metrics.actionHeight },
+  text: { color: horizonColors.text },
+});

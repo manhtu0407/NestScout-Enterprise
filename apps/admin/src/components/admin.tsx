@@ -4,11 +4,13 @@ import { useCallback, useState, useSyncExternalStore, type FormEvent, type React
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { AdminClient } from '@/lib/client';
-import { loadJourneys, loadOverview, loadSupport, loadWorkers, type DateRange, type JourneyRow, type Overview, type SupportRow, type WorkerRow } from '@/lib/data';
-import { financeUnavailable, formatDate, label, numberFormat, pageSize } from '@/lib/labels';
+import { loadFinanceSummary, loadJourneys, loadOverview, loadSupport, loadWorkers, type DateRange, type JourneyRow, type Overview, type SupportRow, type WorkerRow } from '@/lib/data';
+import { formatDate, label, numberFormat, pageSize } from '@/lib/labels';
 import { Auth } from './auth';
 import { AccountSettings } from './account-settings';
 import { LoadState, useRead } from './read-state';
+import { WithdrawalInbox } from './withdrawal-inbox';
+import { FinanceSummary, type FinanceSummaryData } from './finance-summary';
 import { Pagination, RecordDetails, Records, journeyColumns, supportColumns, workerColumns, type RecordRow } from './records';
 import { DashboardLayout, sections, type Section } from './tallie/dashboard-layout';
 import { RefreshCcw, SlidersHorizontal } from 'lucide-react';
@@ -27,7 +29,7 @@ function dashboardRoute(hash: string) {
   const [key, id] = hash.split('/');
   const section = key && Object.hasOwn(sections, key) ? key as Section : 'tong-quan';
   const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-  return { section, request: section === 'quy-trinh' && id && idPattern.test(id) ? id : null };
+  return { section, request: (section === 'quy-trinh' || section === 'rut-tien') && id && idPattern.test(id) ? id : null };
 }
 
 export function Admin() {
@@ -75,9 +77,14 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<{ row: RecordRow; revision: number }>();
   const loader = useCallback((signal: AbortSignal): Promise<{
-    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[]; workers?: WorkerRow[];
+    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[]; workers?: WorkerRow[]; finance?: FinanceSummaryData; sandbox?: FinanceSummaryData;
   }> => {
     switch (section) {
+      case 'hoa-hong': {
+        if (process.env.NEXT_PUBLIC_ADMIN_TARGET !== 'canary') return loadFinanceSummary(client, signal).then(finance => ({ finance }));
+        return Promise.all([loadFinanceSummary(client, signal), loadFinanceSummary(client, signal, true)])
+          .then(([finance, sandbox]) => ({ finance, sandbox }));
+      }
       case 'tong-quan':
         return Promise.all([loadOverview(client, signal), loadSupport(client, 'all', 0, signal)])
           .then(([overview, support]) => ({ overview, support }));
@@ -90,7 +97,6 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
 
   const state = useRead([section, page, request, search, status, dates.from, dates.to, revision].join('|'), loader, deny);
   const data = state?.value;
-  const finance = section === 'rut-tien' ? financeUnavailable.withdrawals : section === 'hoa-hong' ? financeUnavailable.commission : null;
   const select = (row: RecordRow) => setSelected({ row, revision });
 
   function changeFilter(value: string) {
@@ -132,7 +138,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
           <h1 className="admin-heading">{sections[section].title}</h1>
           <p className="text-base text-muted-foreground">{descriptions[section]}</p>
         </div>
-        {!finance && <Button variant="outline" className="h-10 w-fit gap-1 px-3.5 shadow-sm" onClick={reload}>Tải lại <RefreshCcw aria-hidden /></Button>}
+        <Button variant="outline" className="h-10 w-fit gap-1 px-3.5 shadow-sm" onClick={reload}>Tải lại <RefreshCcw aria-hidden /></Button>
       </div>
 
       {section === 'tong-quan' && data?.overview && <section className="flex flex-col gap-3" aria-labelledby="metrics">
@@ -146,7 +152,10 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
         </div>
       </section>}
 
-      {finance ? <p className="rounded-xl border bg-card p-4" role="status">{finance}</p> :
+      {section === 'hoa-hong' ? data?.finance ? <>
+        <FinanceSummary data={data.finance} />
+        {data.sandbox ? <section className="grid gap-3"><h2 className="admin-section-title">Sổ quyết toán thử nghiệm</h2><FinanceSummary data={data.sandbox} /></section> : null}
+      </> : <LoadState failed={state?.failed} retry={reload} /> : section === 'rut-tien' ? <WithdrawalInbox client={client} request={request} revision={revision} reload={reload} deny={deny} /> :
         <section className="flex flex-col gap-5" aria-labelledby="records">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
             <div className="flex flex-col gap-2">

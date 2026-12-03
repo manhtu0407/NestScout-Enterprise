@@ -4,6 +4,7 @@ import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type IconName, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor } from '@/features/shared';
+import { FinalCheckout } from './final-checkout';
 import { BookingPanel, type DepositActions } from './booking-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
 import type { BookingView, SettlementView } from './booking-views';
@@ -190,6 +191,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           ) : null}
           {request.pendingSubmission && onDecideSubmission ? <SubmissionDecisionPanel key={request.pendingSubmission.id} evidence={request.pendingSubmission.evidence} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} /> : null}
           {activity?.data.jobs.filter(job => job.request_id === request.id).map(job => <View key={job.id} style={styles.detail}>
+            {job.stage === 'completed' ? <FinalCheckout key={activity.userId} userId={activity.userId} jobId={job.id} audience="customer" /> : null}
             <Text style={styles.detailTitle}>Phạm vi và hỗ trợ công việc</Text>
             <CustomerJobActivity userId={activity.userId} job={job} showSubmissionDecisions={false} language="vi" onFailure={workflowMessage}
               submissions={activity.data.submissions.filter(item => item.job_id === job.id)}

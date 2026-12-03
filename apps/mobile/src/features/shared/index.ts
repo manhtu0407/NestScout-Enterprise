@@ -60,3 +60,4 @@ export { SocialButton, socialLabels, type SocialBrand } from './ui/social-button
 export { readReviewReactions, reviewReactionIds, toggleReviewReaction, type ReviewReactionCount, type ReviewReactionId, type ReviewReactionMap } from './review-reactions-repository';
 export { signoffEvents } from './signoff-events';
 export { readCustomerJobSignoffs, signJobCompletion, type CustomerJobSignoff, type SignatureStrokes } from './signoff-repository';
+export { financeRpc } from './finance-repository';
