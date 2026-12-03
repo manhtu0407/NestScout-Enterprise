@@ -46,7 +46,8 @@ insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker
     case when n in (3, 6) then 'working' else 'completed' end, clock_timestamp() + n * interval '1 second'
   from generate_series(1, 6) n join public.service_invitations i on i.id = ('99400000-0000-4000-8000-00000000000' || n)::uuid;
 insert into public.service_job_events (job_id, actor_id, event, version)
-  select j.id, r.owner_id, 'accepted', 1 from public.service_jobs j
+  select j.id, case j.stage when 'completed' then r.owner_id else j.worker_id end,
+    case j.stage when 'completed' then 'accepted' else 'assigned' end, 1 from public.service_jobs j
   join public.service_requests r on r.id = j.request_id where j.id::text like '99500000-%';
 
 
