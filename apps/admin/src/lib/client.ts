@@ -15,7 +15,11 @@ export function getAdminClient() {
   );
 
   browserClient = config ? createClient<Database>(config.url, config.key, {
-    auth: { persistSession: false, detectSessionInUrl: false },
+    auth: {
+      persistSession: true,
+      detectSessionInUrl: false,
+      storageKey: 'nestscout-admin-session:' + new URL(config.url).host,
+    },
     global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store', redirect: 'error' }) },
   }) : null;
   return browserClient;

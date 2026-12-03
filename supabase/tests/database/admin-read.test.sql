@@ -7,12 +7,22 @@ insert into auth.users (id, aud, role, email, is_anonymous) values
   ('b0300000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'admin-customer@example.invalid', false),
   ('b0300000-0000-4000-8000-000000000003', 'authenticated', 'authenticated', 'admin-worker@example.invalid', false),
   ('b0300000-0000-4000-8000-000000000004', 'authenticated', 'authenticated', 'admin-revoked-worker@example.invalid', false);
+update auth.users set email_confirmed_at = now()
+where id in ('b0300000-0000-4000-8000-000000000001', 'b0300000-0000-4000-8000-000000000002');
 select nestscout_private.grant_beta_operator('b0300000-0000-4000-8000-000000000001', 'admin verification', 1);
 insert into nestscout_private.admin_read_grants (user_id) values ('b0300000-0000-4000-8000-000000000001');
-insert into auth.sessions (id, user_id, not_after) values
-  ('b0300000-0000-4000-8000-000000000101', 'b0300000-0000-4000-8000-000000000001', now() + interval '1 hour'),
-  ('b0300000-0000-4000-8000-000000000102', 'b0300000-0000-4000-8000-000000000002', null),
-  ('b0300000-0000-4000-8000-000000000103', 'b0300000-0000-4000-8000-000000000003', null);
+insert into nestscout_private.admin_access_identity (user_id, email)
+values ('b0300000-0000-4000-8000-000000000001', 'admin-operator@example.invalid');
+insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at) values
+  ('b0300000-0000-4000-8000-000000000111', 'b0300000-0000-4000-8000-000000000001', 'totp', 'verified', now(), now()),
+  ('b0300000-0000-4000-8000-000000000112', 'b0300000-0000-4000-8000-000000000002', 'totp', 'verified', now(), now());
+insert into auth.sessions (id, user_id, created_at, not_after) values
+  ('b0300000-0000-4000-8000-000000000101', 'b0300000-0000-4000-8000-000000000001', now(), now() + interval '1 hour'),
+  ('b0300000-0000-4000-8000-000000000102', 'b0300000-0000-4000-8000-000000000002', now(), null),
+  ('b0300000-0000-4000-8000-000000000103', 'b0300000-0000-4000-8000-000000000003', now(), null);
+select throws_ok($test$insert into nestscout_private.admin_access_identity (user_id, email)
+values ('b0300000-0000-4000-8000-000000000002', 'admin-customer@example.invalid')$test$,
+  '23505', 'duplicate key value violates unique constraint "admin_access_identity_pkey"', 'Only one identity can be configured');
 insert into public.worker_access_grants (user_id, status, revoked_at) values
   ('b0300000-0000-4000-8000-000000000003', 'active', null),
   ('b0300000-0000-4000-8000-000000000004', 'revoked', now());
@@ -53,6 +63,16 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000002","session_id":"b0300000-0000-4000-8000-000000000102","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
 select throws_ok('select public.admin_support(''all'', 0)', '42501', 'admin access required', 'Customer AAL2 cannot read support');
 select throws_ok('select * from nestscout_private.admin_support_rows', '42501', 'permission denied for view admin_support_rows', 'Customer cannot call the private projection');
+select ok(not has_table_privilege('authenticated', 'nestscout_private.admin_access_identity', 'INSERT')
+  and not has_table_privilege('service_role', 'nestscout_private.admin_access_identity', 'UPDATE'),
+  'Identity configuration is restricted to the database owner');
+
+reset role;
+select nestscout_private.grant_beta_operator('b0300000-0000-4000-8000-000000000002', 'admin denial verification', 1);
+insert into nestscout_private.admin_read_grants (user_id) values ('b0300000-0000-4000-8000-000000000002');
+set local role authenticated;
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'A second granted operator with AAL2 still has no Admin access');
+select throws_ok('select public.admin_journeys(''all'', 0)', '42501', 'admin access required', 'A second granted operator cannot read Admin data');
 
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b0300000-0000-4000-8000-000000000003","session_id":"b0300000-0000-4000-8000-000000000103","is_anonymous":false,"aal":"aal2","amr":[{"method":"totp"}]}', true);
 select throws_ok('select public.admin_workers(''all'', '''', 0)', '42501', 'admin access required', 'Worker AAL2 cannot read workers');
@@ -116,6 +136,24 @@ update nestscout_private.admin_read_grants set revoked_at = null where user_id =
 update auth.sessions set not_after = now() - interval '1 minute' where id = 'b0300000-0000-4000-8000-000000000101';
 set local role authenticated;
 select throws_ok('select public.admin_overview()', '42501', 'admin access required', 'Expired session denied with existing claims');
+
+reset role;
+update auth.sessions set not_after = null, created_at = now() - interval '12 hours'
+where id = 'b0300000-0000-4000-8000-000000000101';
+set local role authenticated;
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'A refreshed session cannot extend the absolute Admin lifetime');
+
+reset role;
+update auth.sessions set created_at = now() where id = 'b0300000-0000-4000-8000-000000000101';
+update auth.users set email = 'moved-operator@example.invalid' where id = 'b0300000-0000-4000-8000-000000000001';
+set local role authenticated;
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'A changed email invalidates the designation without waiting for new claims');
+
+reset role;
+update auth.users set email = 'admin-operator@example.invalid' where id = 'b0300000-0000-4000-8000-000000000001';
+delete from auth.mfa_factors where id = 'b0300000-0000-4000-8000-000000000111';
+set local role authenticated;
+select throws_ok('select public.admin_access()', '42501', 'admin access required', 'Removing the verified TOTP factor invalidates existing Admin claims');
 
 reset role;
 select * from finish();

@@ -17,7 +17,7 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [signOutFailed, setSignOutFailed] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     const instance = getAdminClient();
@@ -68,15 +68,15 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
   }, [token]);
 
   function signOut() {
-    if (!client) return;
+    if (!client || signingOut) return;
     setSession(null);
     setAccess(undefined);
     setError('');
-    setSignOutFailed(true);
+    setSigningOut(true);
     void client.auth.signOut({ scope: 'local' }).then(({ error }) => {
-      setSignOutFailed(Boolean(error));
-      if (error) setError('Không xác nhận được việc kết thúc phiên trên máy chủ.');
-    }).catch(() => setError('Không kết nối được máy chủ để kết thúc phiên.'));
+      if (error) setError('Chưa xác nhận được việc thu hồi phiên trên máy chủ.');
+    }).catch(() => setError('Chưa xác nhận được việc thu hồi phiên trên máy chủ.'))
+      .finally(() => setSigningOut(false));
   }
 
   async function submit(event: FormEvent<HTMLFormElement>, factor?: string) {
@@ -98,13 +98,13 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
   }
 
   const current = token && access?.token === token ? access : undefined;
-  if (client && !signOutFailed && current?.state === 'allowed') return children(client, deny, signOut);
+  if (client && !signingOut && current?.state === 'allowed') return children(client, deny, signOut);
 
   return (
     <AuthFrame>
       {client === undefined ? <p role="status">Đang kiểm tra phiên…</p>
         : !client ? <p role="alert">Admin chưa được cấu hình cho môi trường này.</p>
-        : signOutFailed ? <Button variant="outline" onClick={signOut}>Kết thúc phiên</Button>
+        : signingOut ? <p role="status">Đang kết thúc phiên…</p>
         : session === undefined || (session && !current) ? <p role="status">Đang kiểm tra phiên…</p>
         : !session ? (
           <form className="flex flex-col gap-4" onSubmit={submit}>
