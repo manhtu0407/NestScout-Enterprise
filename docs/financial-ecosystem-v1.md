@@ -68,9 +68,18 @@ beneficiary, amount and memo and requires a separate reconciler. Its QR is
 labeled and carries no bank transfer instructions. The design has no
 automatic outbound payment.
 
-Provider-backed collections and repayments, bank statement ingestion, and
-refunds with compensating entries remain open. The acceptance matrix records
-the tested and pending boundaries.
+Full synthetic QR refunds require a recorded reason and independently matched
+evidence. If the funds remain available and the refund has no paid or redeemed
+dependencies, the ledger adds an exact compensating entry. When money has
+already been withdrawn, held or used, an entitlement has been reserved, a
+reward has accrued, or order proceeds repaid debt, the verified case stays in
+manual review. Paid benefits and original postings remain in the audit history.
+Refunded orders stop contributing to future milestone progress. The current
+refund action applies to exact full synthetic QR receipts. Partial and direct
+refunds or genuine bank evidence require their own verified reconciliation.
+
+Provider-backed collections, repayments and refunds and genuine statement
+ingestion remain open. The acceptance matrix records pending verification.
 
 ## Canary rollout and recovery
 

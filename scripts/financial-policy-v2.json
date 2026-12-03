@@ -32,5 +32,10 @@
     "independent_reconciliation": true,
     "automatic_transfers": false
   },
+  "refunds": {
+    "automatic_transfers": false,
+    "reconciliation": "independent_verified_full_synthetic_qr",
+    "used_funds_or_benefits": "manual_review"
+  },
   "activation": "expiring_canary_synthetic_run"
 }

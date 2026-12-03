@@ -8,7 +8,7 @@ import { WorkerWithdrawals } from './worker-withdrawals';
 import { vnd } from './booking-views';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection } from './support-shell';
 
-type Entry = { job: string; at: string; delta: string; commission: string; promotion: string; kind?: 'debt_repayment' };
+type Entry = { job: string; at: string; delta: string; commission: string; promotion: string; kind?: 'debt_repayment' | 'refund' };
 type Debt = { job: string; due_on: string; outstanding: string };
 type Account = { balance: string; available: string; held: string; reserved: string; debt: string; entries: Entry[];
   earned?: string; debt_warning?: boolean; debt_obligations?: Debt[]; debt_repayment_available?: boolean };
@@ -19,7 +19,7 @@ function isEntry(value: unknown): value is Entry {
   if (typeof value !== 'object' || value === null) return false;
   const row = value as Record<string, unknown>;
   return typeof row.job === 'string' && typeof row.at === 'string' && minor(row.delta) && minor(row.commission) && minor(row.promotion)
-    && (row.kind === undefined || row.kind === 'debt_repayment');
+    && (row.kind === undefined || row.kind === 'debt_repayment' || row.kind === 'refund');
 }
 
 function isDebt(value: unknown): value is Debt {
@@ -41,6 +41,8 @@ function parse(value: unknown): Account {
 }
 
 const money = (value: string) => vnd(Number(value));
+const entryLabel = (entry: Entry) => entry.kind === 'debt_repayment' ? 'Trả hoa hồng thử nghiệm'
+  : entry.kind === 'refund' ? 'Điều chỉnh hoàn tiền thử nghiệm' : 'Hoa hồng ' + money(entry.commission);
 
 export function WorkerFinanceAccount({ userId }: { userId: string }) {
   const [account, setAccount] = useState<Account>();
@@ -78,8 +80,7 @@ export function WorkerFinanceAccount({ userId }: { userId: string }) {
       onChange={() => setRevision(value => value + 1)} />
     {account?.entries.length ? <SupportCard>
       {account.entries.map(entry => <SupportRow key={entry.job} icon="receipt" title={money(entry.delta)}
-        detail={new Date(entry.at).toLocaleDateString('vi-VN') + (entry.kind === 'debt_repayment'
-          ? ' · Trả hoa hồng thử nghiệm' : ' · Hoa hồng ' + money(entry.commission))}
+        detail={new Date(entry.at).toLocaleDateString('vi-VN') + ' · ' + entryLabel(entry)}
         trailing={entry.promotion === '0' ? undefined : <Text accessibilityLabel={'Hỗ trợ NestScout ' + money(entry.promotion)}>{money(entry.promotion)}</Text>} />)}
     </SupportCard> : null}
     {account || failed ? <SupportCard>

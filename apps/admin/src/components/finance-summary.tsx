@@ -23,6 +23,7 @@ type ReviewItem = { reference: string; kind: keyof typeof reviewKind; reason: ke
 export type FinanceSummaryData = Record<typeof metrics[number][0], string> & {
   payment_exceptions: number; sandbox: boolean; overdue_debt?: string; referred_orders?: number;
   review_items?: ReviewItem[];
+  refunds_verified?: string; refunds_manual_review?: number;
 };
 
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
@@ -45,6 +46,11 @@ export function FinanceSummary({ data }: { data: FinanceSummaryData }) {
     {data.referred_orders !== undefined ? <div className="grid gap-3 rounded-xl border bg-card p-4">
       <h2 className="text-sm text-muted-foreground">Đơn giới thiệu đã thanh toán</h2>
       <p className="text-2xl font-semibold tabular-nums">{count.format(data.referred_orders)}</p>
+    </div> : null}
+    {data.refunds_verified !== undefined && data.sandbox ? <div className="grid gap-3 rounded-xl border bg-card p-4">
+      <h2 className="text-sm text-muted-foreground">Hoàn tiền thử nghiệm đã xác minh</h2>
+      <p className="text-2xl font-semibold tabular-nums">{currency.format(BigInt(data.refunds_verified))}</p>
+      <p className="text-sm text-muted-foreground">{count.format(data.refunds_manual_review ?? 0)} hồ sơ cần xem xét thủ công</p>
     </div> : null}
     {data.review_items?.length ? <section className="grid gap-3 rounded-xl border bg-card p-4 sm:col-span-2 xl:col-span-4">
       <h2 className="text-sm font-semibold">Giao dịch cần đối soát</h2>

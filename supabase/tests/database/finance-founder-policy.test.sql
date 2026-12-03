@@ -373,5 +373,50 @@ select ok(jsonb_path_exists(public.admin_finance_summary(true),
   'Admin sees the unresolved synthetic repayment evidence');
 reset role;
 
+select set_config('test.refund_job', (select job::text from finance_monthly_jobs where seq = 101), true);
+set local role authenticated;
+select public.finance_test_actor(1);
+select throws_ok($$select public.admin_finance_refund_reviews()$$, '42501', 'synthetic finance administration required',
+  'A Customer cannot read the Admin refund queue');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000005","session_id":"99100000-0000-4000-8000-000000000015","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select set_config('test.refund_review', public.admin_finance_refund_review(current_setting('test.refund_job')::uuid,
+  'Synthetic receipt review')->>'reference', true);
+select is(public.admin_finance_refund_review(current_setting('test.refund_job')::uuid, 'Retry') ->> 'reference',
+  current_setting('test.refund_review'), 'Opening a refund review is idempotent');
+select throws_ok($$select public.admin_finance_refund_review(current_setting('test.refund_job')::uuid, p_evidence =>
+  'SYNTHETIC-REFUND-' || upper(current_setting('test.refund_review')), p_amount => 200000)$$,
+  '42501', 'independent refund reconciliation required', 'The first operator cannot verify refund evidence');
+select set_config('test.refund_manual', public.admin_finance_refund_review('99500000-0000-4000-8000-000000000002',
+  'Worker funds already used')->>'reference', true);
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000006","session_id":"99100000-0000-4000-8000-000000000016","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select throws_ok($$select public.admin_finance_refund_review(current_setting('test.refund_job')::uuid, p_evidence =>
+  'SYNTHETIC-REFUND-' || upper(current_setting('test.refund_review')), p_amount => 199999)$$,
+  '22023', 'refund evidence does not match', 'A partial refund cannot post an exact full-order adjustment');
+select is(public.admin_finance_refund_review(current_setting('test.refund_job')::uuid, p_evidence =>
+  'SYNTHETIC-REFUND-' || upper(current_setting('test.refund_review')), p_amount => 200000)->>'state',
+  'posted', 'The second operator posts a verified full refund when the Worker funds remain available');
+select is(public.admin_finance_refund_review(current_setting('test.refund_job')::uuid, p_evidence =>
+  'SYNTHETIC-REFUND-' || upper(current_setting('test.refund_review')), p_amount => 200000)->>'state',
+  'posted', 'Exact verification replay adds no second adjustment');
+select is(public.admin_finance_refund_review('99500000-0000-4000-8000-000000000002', p_evidence =>
+  'SYNTHETIC-REFUND-' || upper(current_setting('test.refund_manual')), p_amount => 900000)->>'state',
+  'manual_review', 'A verified refund with an intervening withdrawal remains in manual review');
+select is(public.admin_finance_summary(true)->>'refunds_verified', '1100000', 'Admin separates verified refunds from original receipts');
+select is(public.admin_finance_summary(true)->>'refunds_manual_review', '1', 'Admin sees the held refund review');
+reset role;
+select results_eq($$select commission_minor, promotion_minor, enterprise_cash_minor, worker_delta_minor
+  from nestscout_private.finance_refund_adjustments$$,
+  $$values (30000::bigint, 0::bigint, 200000::bigint, 170000::bigint)$$,
+  'Only the eligible refund receives an exact compensating entry');
+select is((select count(*) from nestscout_private.finance_order_journal where job_id in
+  (current_setting('test.refund_job')::uuid, '99500000-0000-4000-8000-000000000002')), 2::bigint,
+  'Both original journal entries remain intact');
+set local role authenticated;
+select public.finance_test_actor(2);
+select is(public.finance_worker_account()->'entries'->0->>'kind', 'refund', 'Worker sees a separate refund adjustment');
+select is(public.finance_worker_rewards()->>'released', '1000000', 'Already accrued milestone rewards remain recorded');
+select is(public.finance_worker_rewards()->>'orders', '99', 'Verified refunds no longer contribute qualifying orders');
+reset role;
+
 select * from finish();
 rollback;

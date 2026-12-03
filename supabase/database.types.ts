@@ -923,6 +923,12 @@ isOneToOne: false
 "admin_access":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"admin_finance_refund_review":
+{ Args: { "p_amount"?: number,"p_evidence"?: string,"p_job": string,"p_note"?: string }; Returns: Json
+                           },
+"admin_finance_refund_reviews":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "admin_finance_summary":
 { Args: { "p_sandbox"?: boolean }; Returns: Json
                            },

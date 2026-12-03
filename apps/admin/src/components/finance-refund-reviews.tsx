@@ -1,0 +1,79 @@
+import { useCallback, useState, type FormEvent } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import type { AdminClient } from '@/lib/client';
+
+import { LoadState, useRead } from './read-state';
+
+type RefundState = 'awaiting_evidence' | 'manual_review' | 'posted';
+type RefundReview = { reference: string; reason: string; state: RefundState; decision: string | null };
+type RefundOrder = { job: string; order_reference: string; expected: string; review: RefundReview | null };
+
+const status: Record<RefundState, string> = {
+  awaiting_evidence: 'Chờ người thứ hai đối soát', manual_review: 'Cần xem xét thủ công', posted: 'Đã ghi bút toán điều chỉnh',
+};
+const decision: Record<string, string> = {
+  worker_funds_used: 'Số dư đã sử dụng, đang giữ hoặc đã rút', benefit_used: 'Ưu đãi hoặc thưởng đã phát sinh',
+  debt_recovered: 'Khoản thu đã được dùng để trả hoa hồng',
+};
+const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+
+export function FinanceRefundReviews({ client, revision, reload, deny }: {
+  client: AdminClient; revision: number; reload: () => void; deny: () => void;
+}) {
+  const loader = useCallback(async (signal: AbortSignal) => {
+    const { data, error } = await client.rpc('admin_finance_refund_reviews').abortSignal(signal);
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error('Invalid refund review list');
+    return data as RefundOrder[];
+  }, [client]);
+  const load = useRead(String(revision), loader, deny);
+  if (!load?.value) return <LoadState failed={load?.failed} retry={reload} />;
+  return <section className="grid gap-3" aria-label="Đối soát hoàn tiền thử nghiệm">
+    <h2 className="admin-section-title">Đối soát hoàn tiền thử nghiệm</h2>
+    {load.value.length === 0 ? <p className="rounded-xl border bg-card p-4">Chưa có khoản thanh toán QR đủ điều kiện.</p>
+      : load.value.map(order => <RefundRow key={order.job} client={client} order={order} reload={reload} />)}
+  </section>;
+}
+
+function RefundRow({ client, order, reload }: { client: AdminClient; order: RefundOrder; reload: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const review = order.review;
+  const evidence = review?.state === 'awaiting_evidence' ? 'SYNTHETIC-REFUND-' + review.reference.toUpperCase() : null;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const args = evidence ? { p_job: order.job, p_evidence: evidence, p_amount: Number(order.expected) }
+      : { p_job: order.job, p_note: String(form.get('reason') ?? '') };
+    setBusy(true);
+    setFailed(false);
+    try {
+      const { error } = await client.rpc('admin_finance_refund_review', args);
+      if (error) throw error;
+      reload();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <details className="grid gap-2 rounded-xl border bg-card p-4">
+    <summary className="cursor-pointer break-words font-medium">{currency.format(BigInt(order.expected))} · {order.order_reference}</summary>
+    {review ? <div className="mt-2 grid gap-1 text-sm">
+      <p role="status">{status[review.state]}</p>
+      <p>{review.reason}</p>
+      {review.state === 'manual_review' && review.decision ? <p>{decision[review.decision]}</p> : null}
+    </div> : null}
+    {!review || evidence ? <form className="mt-2 grid max-w-md gap-2" onSubmit={submit}>
+      {evidence ? <p className="break-all text-sm">Mã bằng chứng thử nghiệm {evidence}</p>
+        : <label className="grid gap-1">Lý do hoàn tiền <Input name="reason" required minLength={4} maxLength={500} disabled={busy} /></label>}
+      <Button type="submit" disabled={busy}>{evidence ? 'Ghi nhận bằng chứng thử nghiệm' : 'Mở hồ sơ hoàn tiền thử nghiệm'}</Button>
+      {failed ? <p role="alert" className="text-destructive">Chưa cập nhật được hồ sơ. Kiểm tra quyền và trạng thái trước khi thử lại.</p> : null}
+    </form> : null}
+  </details>;
+}
