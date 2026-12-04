@@ -21,8 +21,10 @@ scheduled recovery tests verify the scoped reconciliation of an approved request
 with eligible evidence. Four historical Edge 401s followed an Auth
 `session_not_found` for the same JWT session while its expiry was still in the
 future. The retained Auth window showed successful password sign-ins and two
-local sign-outs on different sessions. It did not establish why the four
-sessions disappeared. Stabilization used no paid provider calls and left Kael
+local sign-outs on different sessions. A fresh synthetic Auth test reproduced
+`session_not_found` for the session that was signed out and verified the
+other session and its refresh. That does not identify what removed the
+historical sessions. Stabilization used no paid provider calls and left Kael
 unchanged.
 
 ## Layer B · Isolated financial fixtures and Preview
@@ -50,7 +52,7 @@ approved refund allocation with independent reconciliation, and audited
 cancellation of unposted allocations. Fresh Admin Preview exercised those
 controls in two independently authenticated contexts. Canary race calls used
 separate authenticated sessions and were checked against committed state.
-The local database suite spans 75 files with 3,246 assertions.
+The local database suite spans 75 files with 3,250 assertions.
 
 | Gate | Implementation and local evidence | Canary Preview evidence | Remaining verification |
 | --- | --- | --- | --- |
@@ -74,7 +76,7 @@ The local database suite spans 75 files with 3,246 assertions.
 | A18 | Worker points and eligible order count are independent. Local replay and money caps passed. | PASS at 4/5, 24/25, 49/50, 99/100 and 100/101 using fixture postings and actual Worker and Admin Preview. | Exact-head genuine order volume is outside this fixture verification. |
 | A19 | Local prior-cycle fixture preserves the signed balance and resets current progress. Per-worker cap held at 1,000,000 VND. | PASS for the 100-to-101 cap and Admin amounts. | A real hosted month transition and cross-Worker award race remain unverified. |
 | A20 | Full unencumbered QR evidence posts one compensation. Complex cases require immutable evidence, explicit allocation, and independent reconciliation. Cancellation of an unposted proposal is audited. | PASS for a 100,000 VND direct adjustment and a 30,000 VND partial QR adjustment. Admin rejected a reversal that touched previously recovered debt, cancelled that pending proposal, and independently posted a replacement while preserving the debt. The 200,000 VND full QR and withdrawn-funds cases are historical. | A second instalment fails closed. Live banking evidence is in Layer C. |
-| A21 | Database grant tests cover private writes, authorized functions, unrelated participants and stale run metadata on a live session. | PASS for separate synthetic Admins, scoped MFA and denial of same-actor verification. | A hosted role-transition journey remains unverified. |
+| A21 | Database grant tests cover private writes, authorized functions, unrelated participants, and stale or expired run scope on a live session. Confirmations and postings retain the original policy scope. | PASS for scoped MFA and denial of same-actor verification. A Customer run change and policy expiry both denied a second cash confirmation. Readback retained one confirmation and zero postings. | Native role-switch journeys remain unverified. |
 | A22 | Cash reconciliation rollback, retry and independent ledger reconstruction passed locally. Journal, payments, debt repayment and adjustments are distinct. | PASS. Independent totals rebuilt 2,703,000 VND and 1,700,000 VND signed balances. Replaying the last two reward payments preserved the award total. | Hosted interrupted execution was not forced. |
 | A23 | Admin totals read committed financial sources. Local amount, scope and payout checks passed. | PASS for live test-run receivables, refund queue, reward cost at every boundary and historical withdrawal notices. | External operational totals depend on Layer C. |
 | A24 | Mobile tests and Admin type, lint and build require the existing application surfaces. | PASS for exercised mobile-sized Customer/Worker and desktop/mobile-sized Admin Preview. | Native device acceptance remains unrun. |

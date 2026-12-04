@@ -280,7 +280,7 @@ insert into public.worker_access_grants (user_id) values ('99100000-0000-4000-80
 insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active)
 values ('99100000-0000-4000-8000-000000000007', 'local_fixture', true);
 
-create function public.finance_test_create_debt(p_first_amount bigint default 200000) returns uuid language plpgsql as $$
+create function public.finance_test_create_debt(p_first_amount bigint default 200000, p_first_only boolean default false) returns uuid language plpgsql as $$
 declare
   v_request uuid;
   v_quote uuid;
@@ -305,8 +305,10 @@ begin
   perform public.sign_job_completion(v_job, '[[[10,20],[300,200],[640,120]]]');
   v_order := public.finance_v2_open(v_job, v_customer, 'direct', public.finance_v2_checkout_basis(v_job, v_customer), 30000, 0);
   perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, p_first_amount);
-  perform public.finance_test_actor(7);
-  perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, 200000);
+  if not p_first_only then
+    perform public.finance_test_actor(7);
+    perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, 200000);
+  end if;
   return v_job;
 end;
 $$;
@@ -631,15 +633,39 @@ reset role;
 select is((select sum(enterprise_cash_minor)::bigint from nestscout_private.finance_order_journal
   where job_id in ('99500000-0000-4000-8000-000000000004','99500000-0000-4000-8000-000000000005')),
   1000000::bigint, 'Only the independently reconciled late receipt reaches the journal');
+set constraints all deferred;
+select set_config('test.stale_direct_job', public.finance_test_create_debt(200000, true)::text, true);
+select set_config('test.stale_direct_ref', (select reference::text from nestscout_private.finance_orders
+  where job_id=current_setting('test.stale_direct_job')::uuid), true);
 update auth.users set raw_app_meta_data = jsonb_build_object('test_run', 'other-finance-run')
 where id in ('99100000-0000-4000-8000-000000000004','99100000-0000-4000-8000-000000000005');
 set local role authenticated;
 select throws_ok($$select public.admin_finance_collection_reviews()$$, '42501', 'synthetic finance administration required',
   'A changed run cannot reuse a previous Admin session grant');
+select public.finance_test_actor(7);
+select throws_ok($$select public.finance_confirm_direct(current_setting('test.stale_direct_job')::uuid,
+  current_setting('test.stale_direct_ref')::uuid, 200000)$$, '42501', 'checkout unavailable',
+  'The original Worker cannot confirm cash for a Customer in a different run');
 set local role service_role;
 select ok(public.finance_simulation_context('99500000-0000-4000-8000-000000000005',
   '99100000-0000-4000-8000-000000000004') is null, 'A changed run cannot retrieve its previous collection authority');
 reset role;
+update auth.users set raw_app_meta_data = jsonb_build_object('test_run', 'finance-database-tests')
+where id='99100000-0000-4000-8000-000000000004';
+update nestscout_private.finance_policy_versions set test_expires_at=clock_timestamp() where test_run='finance-database-tests';
+set local role authenticated;
+select public.finance_test_actor(7);
+select throws_ok($$select public.finance_confirm_direct(current_setting('test.stale_direct_job')::uuid,
+  current_setting('test.stale_direct_ref')::uuid, 200000)$$, '42501', 'checkout unavailable',
+  'An expired run cannot record the second cash confirmation');
+reset role;
+select is((select count(*) from nestscout_private.finance_order_journal where job_id=current_setting('test.stale_direct_job')::uuid),
+  0::bigint, 'Scope changes and expiration leave the original cash order and journal untouched');
+select throws_ok($$insert into nestscout_private.finance_order_journal
+  (job_id, actor_id, commission_minor, promotion_minor, enterprise_cash_minor, worker_delta_minor)
+  values (current_setting('test.stale_direct_job')::uuid, '99100000-0000-4000-8000-000000000007', 30000, 0, 0, -30000)$$,
+  '42501', 'order posting scope unavailable', 'The journal enforces scope even at the shared posting boundary');
+set constraints all immediate;
 
 select * from finish();
 rollback;
