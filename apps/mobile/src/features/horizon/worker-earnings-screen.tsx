@@ -28,6 +28,7 @@ export type EarningsMode = 'overview' | 'payout';
 type Props = {
   initialMode: EarningsMode;
   financeUserId?: string;
+  financeFailed?: boolean;
   earnings: EarningsView;
   payout: WorkerPayoutView | null;
   payoutUnavailable?: boolean;
@@ -49,7 +50,7 @@ function payoutSteps(payout: WorkerPayoutView | null, approved: boolean | null, 
   ];
 }
 
-export function WorkerEarningsScreen({ initialMode, financeUserId, earnings, payout, payoutUnavailable = false, payoutLoading = false, settlements, performPayout, loadQr, onBack }: Props) {
+export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed, earnings, payout, payoutUnavailable = false, payoutLoading = false, settlements, performPayout, loadQr, onBack }: Props) {
   const entries = earnings.entries.month;
   const approved = settlements?.status === 'ready' && settlements.items.length > 0 ? settlements.items.some(item => item.payoutEnabled) : null;
   const payoutMode = initialMode === 'payout';
@@ -63,6 +64,7 @@ export function WorkerEarningsScreen({ initialMode, financeUserId, earnings, pay
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {payoutMode ? (
           <>
+            {financeFailed ? <SupportEmpty icon="clock" title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
             {financeUserId ? <View {...summaryTarget}>
               <WorkerFinanceAccount key={financeUserId} userId={financeUserId} />
             </View> : <View {...summaryTarget} style={styles.balance}>
@@ -85,6 +87,7 @@ export function WorkerEarningsScreen({ initialMode, financeUserId, earnings, pay
           </>
         ) : (
           <>
+            {financeFailed ? <SupportEmpty icon="clock" title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
             <View {...summaryTarget}><EarningsChartCard earnings={earnings} /></View>
             <EarningsContributionsCard earnings={earnings} />
             {financeUserId ? <WorkerRewards key={'rewards-' + financeUserId} userId={financeUserId} /> : null}

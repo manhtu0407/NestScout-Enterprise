@@ -5,10 +5,11 @@ import type { Session } from '@supabase/supabase-js';
 import { Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { checkAdminAccess, type AdminAccess } from '@/lib/admin-access';
 import { getAdminClient, type AdminClient } from '@/lib/client';
 import { useTheme } from './tallie/theme-provider';
 
-type Access = { token: string; state: 'allowed' | 'sandbox' | 'mfa_required' | 'denied' | 'error' };
+type Access = { token: string; state: AdminAccess };
 
 export function Auth({ children }: { children: (client: AdminClient, deny: () => void, signOut: () => void, sandbox: boolean) => ReactNode }) {
   const [client, setClient] = useState<AdminClient | null | undefined>(undefined);
@@ -35,17 +36,7 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
     const publish = (state: Access['state']) => {
       if (!controller.signal.aborted) setAccess({ token, state });
     };
-    async function verify(instance: AdminClient) {
-      const result = await instance.rpc('admin_access').abortSignal(controller.signal);
-      if (result.data === true && !result.error) return publish('allowed');
-      if (process.env.NEXT_PUBLIC_ADMIN_TARGET === 'canary') {
-        const synthetic = await instance.rpc('finance_sandbox_access').abortSignal(controller.signal);
-        if (synthetic.data === 'allowed' && !synthetic.error) return publish('sandbox');
-        if (synthetic.data === 'mfa_required' && !synthetic.error) return publish('mfa_required');
-      }
-      publish(result.error?.code === '42501' || [401, 403].includes(result.status) ? 'denied' : 'error');
-    }
-    void verify(client).catch(() => publish('error'));
+    void checkAdminAccess(client, process.env.NEXT_PUBLIC_ADMIN_TARGET, controller.signal).then(publish, () => publish('error'));
     return () => controller.abort();
   }, [client, token, revision]);
 

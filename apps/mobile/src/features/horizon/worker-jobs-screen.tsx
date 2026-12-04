@@ -28,6 +28,7 @@ const cardColors = horizonColors.requestsScreen;
 const scopePricingUnavailable = 'Chưa thể gửi: hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử. Cần có giá chính thức đã xác minh và hệ thống hỗ trợ gửi giá đó; chưa có thay đổi nào được ghi.';
 
 type Props = {
+  financeEnabled?: boolean;
   initialStage: WorkerJobStage;
   jobs: readonly WorkerJob[];
   perform: WorkerPerform;
@@ -57,11 +58,11 @@ type Actions = {
 
 type FormProps = { job: WorkerJob; form: FormState; busy: boolean; error: string | null; onCancel: () => void; onRun: (command: WorkerCommand) => void; onInvalid: (message: string) => void };
 
-type CardProps = { job: WorkerJob; actions: Actions; form: FormState | null; busy: boolean; error: string | null; onCancelForm: () => void; onRun: (command: WorkerCommand) => void; onInvalid: (message: string) => void; jobChanges?: { userId: string; api: JobChangesApi } };
+type CardProps = { financeEnabled?: boolean; job: WorkerJob; actions: Actions; form: FormState | null; busy: boolean; error: string | null; onCancelForm: () => void; onRun: (command: WorkerCommand) => void; onInvalid: (message: string) => void; jobChanges?: { userId: string; api: JobChangesApi } };
 
 const maxText = 4000;
 
-export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId, jobChanges, onBack, onAskKael, sample = false }: Props) {
+export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId, jobChanges, financeEnabled, onBack, onAskKael, sample = false }: Props) {
   const [stage, setStage] = useState(initialStage);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -173,7 +174,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
               onCancelForm={() => { setForm(null); setError(null); }}
               onRun={command => void run(job.id, command)}
               onInvalid={setError}
-              jobChanges={jobChanges}
+              jobChanges={jobChanges} financeEnabled={financeEnabled}
             />
             </GuideTarget>
           ))
@@ -457,7 +458,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
   }
 }
 
-function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInvalid, jobChanges }: CardProps) {
+function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInvalid, jobChanges, financeEnabled }: CardProps) {
   const { stage } = job;
   const step = job.step ?? 0;
   const amount = formatMoney(job.amountMinor, 'VND');
@@ -515,7 +516,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
         </View>
       ) : null}
       {stage === 'assigned' ? <DepositComingSoon audience="worker" /> : null}
-      {stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" /> : null}
+      {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" /> : null}
       {note ? <Text style={styles.footnoteInline}>{note}</Text> : null}
       {form ? <JobForm key={form.key} job={job} form={form} busy={busy} error={error} onCancel={onCancelForm} onRun={onRun} onInvalid={onInvalid} /> : <JobActions job={job} actions={actions} />}
     </View>

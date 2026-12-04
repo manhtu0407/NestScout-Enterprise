@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
+import { useFinanceCapability } from './use-finance-capability';
 
 import { formatNational, toNationalDigits, useAccess } from '@/features/access';
 import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, readDeletionRequest, readReviewReactions, toggleReviewReaction, recordConsent, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
@@ -48,6 +49,7 @@ function StateShell({ title, onBack, children }: { title: string; onBack: () => 
 export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget, onAskKael, onReplayTour }: Props) {
   const access = useAccess();
   const userId = access.identity === 'verified' ? access.userId : null;
+  const finance = useFinanceCapability(id === 'requests' || id === 'settings' ? userId : null, 'customer');
   const customer = useCustomerData(userId, id);
   const reviewReactions = useMemo(() => userId === null ? undefined : {
     load: (reviewIds: readonly string[], signal: AbortSignal) => readReviewReactions(userId, reviewIds, signal),
@@ -135,7 +137,8 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
       focusId={focusId}
       bookingStatusUnavailable={data.bookingStatusUnavailable}
       settlementStatusUnavailable={data.settlementStatusUnavailable}
-      activity={{ userId, data: data.activity, onRefresh: customer.refresh }}
+      financeFailed={finance === 'failed'}
+      activity={{ userId, financeEnabled: finance === 'enabled', data: data.activity, onRefresh: customer.refresh }}
       deposit={{ onPrepare: customer.prepareDeposit, onLoadTerms: customer.loadDepositTerms, onConsent: customer.consentDeposit }}
       jobChanges={jobChanges}
       onBack={onBack}
@@ -214,6 +217,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     accountDeletion={compliance?.accountDeletion}
     aiConsent={aiConsent}
     dataExport={dataExport}
-    referralUserId={userId}
+    referralUserId={finance === 'enabled' ? userId : undefined}
+    financeFailed={finance === 'failed'}
   />;
 }

@@ -102,8 +102,8 @@ export function loadTimeline(client: AdminClient, requestId: string, page: numbe
 }
 
 
-export function loadFinanceSummary(client: AdminClient, signal: AbortSignal, sandbox = false) {
-  return read<FinanceSummaryData>(client.rpc('admin_finance_summary', { p_sandbox: sandbox }).abortSignal(signal), false);
+export function loadFinanceSummary(client: AdminClient, signal: AbortSignal) {
+  return read<FinanceSummaryData>(client.rpc('admin_finance_sandbox_summary').abortSignal(signal), false);
 }
 
 
@@ -128,7 +128,7 @@ export type WithdrawalItem = {
 
 export function loadFinanceWithdrawals(client: AdminClient, request: string | null, signal: AbortSignal) {
   return read<{ items: WithdrawalItem[] | null; pending_count: number }>(
-    client.rpc('admin_finance_withdrawals', request ? { p_request: request } : {}).abortSignal(signal), false,
+    client.rpc('admin_finance_sandbox_withdrawals', request ? { p_request: request } : {}).abortSignal(signal), false,
   );
 }
 
@@ -146,7 +146,7 @@ export function updateFinanceWithdrawal(client: AdminClient, item: WithdrawalIte
   } : state === 'failed' ? {
     p_statement: item.synthetic_reconciliation ? 'SYNTHETIC-NO-TRANSFER-' + fixtureId : value('statement'),
   } : {};
-  return read<{ state: WithdrawalState }>(client.rpc('admin_finance_withdrawal_update', {
+  return read<{ state: WithdrawalState }>(client.rpc('admin_finance_sandbox_withdrawal_update', {
     p_request: item.id, p_state: state, p_reason: value('reason'), ...evidence,
   }), false);
 }

@@ -47,6 +47,7 @@ type Props = {
   aiConsent?: AiConsent;
   dataExport?: DataExportApi;
   referralUserId?: string;
+  financeFailed?: boolean;
 };
 
 function OptionList<T extends string>({ options, labels, value, onSelect, note, strings }: { options: readonly T[]; labels: Record<T, string>; value: T; onSelect: (next: T) => void; note?: string; strings: SettingsStrings }) {
@@ -144,7 +145,7 @@ function ClearHistoryView({ strings, onClear, onBack }: { strings: SettingsStrin
   );
 }
 
-export function SettingsScreen({ onBack, profile, onEditProfile, settings, onChangeSettings, onClearHistory, accountDeletion, aiConsent, dataExport, referralUserId }: Props) {
+export function SettingsScreen({ onBack, profile, onEditProfile, settings, onChangeSettings, onClearHistory, accountDeletion, aiConsent, dataExport, referralUserId, financeFailed }: Props) {
   const preferences = usePreferences();
   const strings = settingsStrings(preferences.language);
   const [toggles, setToggles] = useState<CustomerSettings>(settings ?? defaultSettings);
@@ -234,6 +235,7 @@ export function SettingsScreen({ onBack, profile, onEditProfile, settings, onCha
         </SupportSection>
       ) : null}
       {referralUserId ? <ReferralSection key={referralUserId} userId={referralUserId} claim /> : null}
+      {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>{language === 'vi' ? 'Không xác minh được quyền tài chính.' : 'Finance access could not be verified.'}</Text> : null}
       <SupportSection title={strings.notifications}>
         {saveError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{saveError}</Text> : null}
         <SupportCard>

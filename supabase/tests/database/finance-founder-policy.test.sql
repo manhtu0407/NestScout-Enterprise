@@ -22,6 +22,8 @@ $$;
 insert into nestscout_private.finance_policy_versions
   (policy_revision, direct_debt_limit, direct_debt_warning_minor, referral_enabled, test_run, test_expires_at)
 values (2, 500000, 400000, true, 'finance-database-tests', now() + interval '1 day');
+insert into nestscout_private.finance_policy_versions(policy_revision, direct_debt_limit, direct_debt_warning_minor, test_run, test_expires_at)
+values (2, 500000, 400000, 'other-finance-run', statement_timestamp() + interval '1 hour');
 
 select public.finance_test_actor(3);
 select set_config('test.inviter', public.finance_referral()->>'code', true);
@@ -182,6 +184,8 @@ insert into public.worker_payout_accounts (worker_id, bank_code, bank_name, acco
   values ('99100000-0000-4000-8000-000000000002', 'SYNTH', 'Synthetic destination', '000000000001', 'SYNTHETIC WORKER',
     '99100000-0000-4000-8000-000000000002/fixture.png', 'verified');
 
+select public.finance_test_actor(2);
+select set_config('test.earnings_before_withdrawal', public.finance_worker_account()->>'earned', true);
 set local role service_role;
 select set_config('test.withdrawal', public.finance_request_withdrawal('99100000-0000-4000-8000-000000000002',
   '99100000-0000-4000-8000-000000000035', 1, public.finance_withdrawal_basis('99100000-0000-4000-8000-000000000002'), true)->>'id', true);
@@ -196,13 +200,15 @@ select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000
 select is(public.finance_sandbox_access(), 'mfa_required', 'Designated synthetic Admin must step up');
 select throws_ok($$select public.admin_finance_withdrawals()$$, '42501', 'admin access required',
   'A single factor grants no withdrawal access');
+select throws_ok($$select public.admin_finance_sandbox_withdrawals()$$, '42501', 'synthetic finance administration required',
+  'The sandbox withdrawal route cannot fall back to regular Admin access');
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000005","session_id":"99100000-0000-4000-8000-000000000015","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
 select is(public.finance_sandbox_access(), 'allowed', 'An active synthetic Admin MFA session is authorized for the run');
 select throws_ok($$select public.admin_finance_summary(false)$$, '42501', 'admin access required',
   'Synthetic Admin cannot read real finance metrics');
-select is(public.admin_finance_summary(true)->>'commission_collected', '50100', 'Collection reporting includes net QR contribution and recovered debt');
-select is(public.admin_finance_withdrawals()->>'pending_count', '2', 'MFA finance inbox shows the two synthetic holds');
-select is(public.admin_finance_withdrawal_update(current_setting('test.withdrawal')::uuid, 'processing', 'Synthetic review')->>'state',
+select is(public.admin_finance_sandbox_summary()->>'commission_collected', '50100', 'Collection reporting includes net QR contribution and recovered debt');
+select is(public.admin_finance_sandbox_withdrawals()->>'pending_count', '2', 'MFA finance inbox shows the two synthetic holds');
+select is(public.admin_finance_sandbox_withdrawal_update(current_setting('test.withdrawal')::uuid, 'processing', 'Synthetic review')->>'state',
   'processing', 'First operator records the synthetic transfer stage');
 select is(public.admin_finance_withdrawal_update(current_setting('test.withdrawal')::uuid, 'uncertain', 'Synthetic evidence pending')->>'state',
   'uncertain', 'Uncertain withdrawal remains in the inbox');
@@ -224,6 +230,9 @@ select is(public.admin_finance_withdrawal_update(current_setting('test.withdrawa
   'SYNTHETIC-STATEMENT-' || upper(current_setting('test.withdrawal')), 1, '000000000001', current_setting('test.withdrawal_memo'))->>'state',
   'paid', 'Replaying the exact withdrawal statement is idempotent');
 reset role;
+select public.finance_test_actor(2);
+select is(public.finance_worker_account()->>'earned', current_setting('test.earnings_before_withdrawal'),
+  'A paid withdrawal changes the settlement balance without changing service earnings');
 select results_eq($$select balance, held from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000002')$$,
   $$values (849899::bigint, 1::bigint)$$, 'A paid withdrawal releases its hold and debits once');
 
@@ -280,7 +289,7 @@ insert into public.worker_access_grants (user_id) values ('99100000-0000-4000-80
 insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active)
 values ('99100000-0000-4000-8000-000000000007', 'local_fixture', true);
 
-create function public.finance_test_create_debt(p_first_amount bigint default 200000, p_first_only boolean default false) returns uuid language plpgsql as $$
+create function public.finance_test_create_debt(p_first_amount bigint default 200000, p_first_only boolean default false, p_gross bigint default 200000, p_qr boolean default false) returns uuid language plpgsql as $$
 declare
   v_request uuid;
   v_quote uuid;
@@ -294,7 +303,7 @@ begin
   insert into public.service_requests (owner_id, submission_key, description, location, service_id)
     values (v_customer, gen_random_uuid(), 'Repayment fixture', 'Fixture location', 'electric') returning id into v_request;
   insert into public.service_quotes (request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
-    values (v_request, 1, 'Fixture quote', 200000, 'VND', clock_timestamp() + interval '1 day', clock_timestamp(), v_customer)
+    values (v_request, 1, 'Fixture quote', p_gross, 'VND', clock_timestamp() + interval '1 day', clock_timestamp(), v_customer)
     returning id into v_quote;
   insert into public.service_invitations (request_id, quote_id, worker_id, expires_at)
     values (v_request, v_quote, v_worker, clock_timestamp() + interval '1 hour') returning id into v_invitation;
@@ -303,11 +312,17 @@ begin
   insert into public.service_job_events (job_id, actor_id, event, version) values (v_job, v_customer, 'accepted', 1);
   perform public.finance_request_signature(v_job);
   perform public.sign_job_completion(v_job, '[[[10,20],[300,200],[640,120]]]');
-  v_order := public.finance_v2_open(v_job, v_customer, 'direct', public.finance_v2_checkout_basis(v_job, v_customer), 30000, 0);
+  v_order := public.finance_v2_open(v_job, v_customer, case when p_qr then 'enterprise_qr' else 'direct' end,
+    public.finance_v2_checkout_basis(v_job, v_customer), (p_gross * 1500 + 5000) / 10000, 0);
+  if p_qr then
+    perform public.finance_record_collection(v_job, v_customer, gen_random_uuid(), (v_order->>'reference')::uuid,
+      'finance-database-tests', p_gross, 'VND', true);
+    return v_job;
+  end if;
   perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, p_first_amount);
   if not p_first_only then
     perform public.finance_test_actor(7);
-    perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, 200000);
+    perform public.finance_confirm_direct(v_job, (v_order->>'reference')::uuid, p_gross);
   end if;
   return v_job;
 end;
@@ -368,6 +383,13 @@ select is(public.finance_record_debt_repayment('99100000-0000-4000-8000-00000000
 reset role;
 select is((select outstanding from nestscout_private.finance_open_debts('99100000-0000-4000-8000-000000000007')),
   30000::bigint, 'Partial and uncertain evidence leave the original obligation intact');
+select throws_ok($$update auth.users set raw_app_meta_data = jsonb_build_object('test_run', 'other-finance-run')
+  where id='99100000-0000-4000-8000-000000000007'$$, '42501', 'finance identity scope is immutable',
+  'The existing Worker cannot bring outstanding Run A debt or repayment evidence into Run B');
+select throws_ok($$update auth.users set raw_app_meta_data = '{}' where id='99100000-0000-4000-8000-000000000007'$$,
+  '42501', 'finance identity scope is immutable', 'Synthetic Worker debt cannot become commercial by removing the run');
+select results_eq($$select run_scope, outstanding from nestscout_private.finance_debt_repayment_basis('99100000-0000-4000-8000-000000000007')$$,
+  $$values ('finance-database-tests'::text, 30000::bigint)$$, 'The unchanged debt can only be serviced within the original finance run');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000006","session_id":"99100000-0000-4000-8000-000000000016","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
 select is(public.admin_finance_summary(true)->>'payment_exceptions', '2', 'Admin counts each unresolved intent once');
@@ -378,6 +400,8 @@ reset role;
 
 select set_config('test.refund_job', (select job::text from finance_monthly_jobs where seq = 101), true);
 set local role authenticated;
+select public.finance_test_actor(2);
+select set_config('test.earnings_before_qr_refund', public.finance_worker_account()->>'earned', true);
 select public.finance_test_actor(1);
 select throws_ok($$select public.admin_finance_refund_reviews()$$, '42501', 'synthetic finance administration required',
   'A Customer cannot read the Admin refund queue');
@@ -417,6 +441,8 @@ select is((select count(*) from nestscout_private.finance_order_journal where jo
 set local role authenticated;
 select public.finance_test_actor(2);
 select is(public.finance_worker_account()->'entries'->0->>'kind', 'refund', 'Worker sees a separate refund adjustment');
+select is((public.finance_worker_account()->>'earned')::bigint - current_setting('test.earnings_before_qr_refund')::bigint,
+  -170000::bigint, 'C: the full 200000 QR refund leaves zero of the original 170000 earnings');
 select is(public.finance_worker_rewards()->>'released', '1000000', 'Already accrued milestone rewards remain recorded');
 select is(public.finance_worker_rewards()->>'orders', '99', 'Verified refunds no longer contribute qualifying orders');
 select is(public.finance_checkout_read('99500000-0000-4000-8000-000000000002')->'refund',
@@ -634,31 +660,85 @@ select is((select sum(enterprise_cash_minor)::bigint from nestscout_private.fina
   where job_id in ('99500000-0000-4000-8000-000000000004','99500000-0000-4000-8000-000000000005')),
   1000000::bigint, 'Only the independently reconciled late receipt reaches the journal');
 set constraints all deferred;
+select public.finance_test_create_debt(p_gross => 2000000, p_qr => true);
+select public.finance_test_actor(7);
+select set_config('test.before_direct_earnings', public.finance_worker_account()->>'earned', true);
+select set_config('test.direct_a', public.finance_test_create_debt(1000000, p_gross => 1000000)::text, true);
+select set_config('test.direct_b', public.finance_test_create_debt(1000000, p_gross => 1000000)::text, true);
+select is((public.finance_worker_account()->>'earned')::bigint - current_setting('test.before_direct_earnings')::bigint,
+  1700000::bigint, 'Both million-VND direct orders contribute 850000 each before refunds');
+select ok((select balance - reserved - held > 0 from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000007')),
+  'Available balance covers both direct fees before refund');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000005","session_id":"99100000-0000-4000-8000-000000000015","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select set_config('test.direct_a_refund', public.admin_finance_refund_review(current_setting('test.direct_a')::uuid, 'Direct partial cash A', p_amount => 100000)->>'reference', true);
+select set_config('test.direct_b_refund', public.admin_finance_refund_review(current_setting('test.direct_b')::uuid, 'Direct partial cash B', p_amount => 100000)->>'reference', true);
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000006","session_id":"99100000-0000-4000-8000-000000000016","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select public.admin_finance_refund_review(current_setting('test.direct_a')::uuid, p_evidence =>
+  'SYNTHETIC-REFUND-' || upper(current_setting('test.direct_a_refund')), p_amount => 100000);
+select public.admin_finance_refund_review(current_setting('test.direct_b')::uuid, p_evidence =>
+  'SYNTHETIC-REFUND-' || upper(current_setting('test.direct_b_refund')), p_amount => 100000);
+select public.admin_finance_refund_allocate(current_setting('test.direct_a')::uuid, 'TEST-EARNINGS-A', 'Explicit commission reversal', 15000, 0, -15000, false);
+select public.admin_finance_refund_allocate(current_setting('test.direct_b')::uuid, 'TEST-EARNINGS-B', 'Cash only, no account adjustment', 0, 0, 0, false);
+select public.finance_test_actor(7);
+select is((public.finance_worker_account()->>'earned')::bigint - current_setting('test.before_direct_earnings')::bigint,
+  1700000::bigint, 'Unposted direct refund allocations do not change earnings');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000005","session_id":"99100000-0000-4000-8000-000000000015","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select public.admin_finance_refund_allocate(current_setting('test.direct_a')::uuid, 'TEST-EARNINGS-A', 'Explicit commission reversal', 15000, 0, -15000, true);
+select public.finance_test_actor(7);
+select is((public.finance_worker_account()->>'earned')::bigint - current_setting('test.before_direct_earnings')::bigint - 850000,
+  765000::bigint, 'A: direct cash returned less explicitly reversed commission leaves 765000 earned');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000005","session_id":"99100000-0000-4000-8000-000000000015","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select public.admin_finance_refund_allocate(current_setting('test.direct_b')::uuid, 'TEST-EARNINGS-B', 'Cash only, no account adjustment', 0, 0, 0, true);
+select public.finance_test_actor(7);
+select is((public.finance_worker_account()->>'earned')::bigint - current_setting('test.before_direct_earnings')::bigint - 765000,
+  750000::bigint, 'B: the full direct cash returned reduces earnings even without an account adjustment');
+reset role;
 select set_config('test.stale_direct_job', public.finance_test_create_debt(200000, true)::text, true);
 select set_config('test.stale_direct_ref', (select reference::text from nestscout_private.finance_orders
   where job_id=current_setting('test.stale_direct_job')::uuid), true);
-update auth.users set raw_app_meta_data = jsonb_build_object('test_run', 'other-finance-run')
-where id in ('99100000-0000-4000-8000-000000000004','99100000-0000-4000-8000-000000000005');
+select set_config('test.historical_withdrawal_count', (select count(*)::text from nestscout_private.finance_withdrawal_requests), true);
+select set_config('test.historical_balance', (select balance::text from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000002')), true);
+select throws_ok($$update auth.users set raw_app_meta_data = jsonb_build_object('test_run', 'other-finance-run')
+  where id='99100000-0000-4000-8000-000000000002'$$, '42501', 'finance identity scope is immutable',
+  'A Worker with posted credits and rewards cannot move to a second active run');
+select throws_ok($$update auth.users set raw_app_meta_data = '{}' where id='99100000-0000-4000-8000-000000000002'$$,
+  '42501', 'finance identity scope is immutable', 'Synthetic funds and reward liabilities cannot become commercial');
+select throws_ok($$update auth.users set raw_app_meta_data = jsonb_build_object('test_run', 'other-finance-run')
+  where id='99100000-0000-4000-8000-000000000003'$$, '42501', 'finance identity scope is immutable',
+  'A referral participant cannot carry entitlements into a second run');
 set local role authenticated;
-select throws_ok($$select public.admin_finance_collection_reviews()$$, '42501', 'synthetic finance administration required',
-  'A changed run cannot reuse a previous Admin session grant');
 select public.finance_test_actor(7);
-select throws_ok($$select public.finance_confirm_direct(current_setting('test.stale_direct_job')::uuid,
-  current_setting('test.stale_direct_ref')::uuid, 200000)$$, '42501', 'checkout unavailable',
-  'The original Worker cannot confirm cash for a Customer in a different run');
-set local role service_role;
-select ok(public.finance_simulation_context('99500000-0000-4000-8000-000000000005',
-  '99100000-0000-4000-8000-000000000004') is null, 'A changed run cannot retrieve its previous collection authority');
+select ok(public.finance_participant_capability('worker') is not null, 'Eligible scoped Worker receives active capability');
+select public.finance_test_actor(4);
+select ok(public.finance_participant_capability('worker') is null, 'Customer cannot receive Worker finance capability');
+select ok(public.finance_participant_capability('customer') is not null, 'Scoped Customer receives active capability');
 reset role;
-update auth.users set raw_app_meta_data = jsonb_build_object('test_run', 'finance-database-tests')
-where id='99100000-0000-4000-8000-000000000004';
 update nestscout_private.finance_policy_versions set test_expires_at=clock_timestamp() where test_run='finance-database-tests';
 set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000005","session_id":"99100000-0000-4000-8000-000000000015","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);
+select is(public.finance_sandbox_access(), 'denied', 'An expired synthetic grant cannot authorize the Admin UI');
+select throws_ok($$select public.admin_finance_sandbox_summary()$$, '42501', 'synthetic finance administration required',
+  'An expired grant cannot see a combined summary of other synthetic runs');
+select throws_ok($$select public.admin_finance_sandbox_withdrawals(current_setting('test.withdrawal')::uuid)$$,
+  '42501', 'synthetic finance administration required', 'An expired grant cannot load a direct withdrawal link');
+select throws_ok($$select public.admin_finance_sandbox_withdrawal_update(current_setting('test.withdrawal')::uuid,
+  'processing', 'Attempt after expiry')$$, '42501', 'synthetic finance administration required',
+  'An expired grant cannot update a previously opened withdrawal');
 select public.finance_test_actor(7);
 select throws_ok($$select public.finance_confirm_direct(current_setting('test.stale_direct_job')::uuid,
   current_setting('test.stale_direct_ref')::uuid, 200000)$$, '42501', 'checkout unavailable',
   'An expired run cannot record the second cash confirmation');
 reset role;
+select ok(public.finance_withdrawal_basis('99100000-0000-4000-8000-000000000002') is null,
+  'Run B does not supply a new withdrawal basis for the expired Run A Worker');
+select throws_ok($$select public.finance_request_withdrawal('99100000-0000-4000-8000-000000000002',
+  '99100000-0000-4000-8000-000000000077', 850000, public.finance_withdrawal_basis('99100000-0000-4000-8000-000000000002'), true)$$,
+  '40001', 'withdrawal changed; retry', 'Run A funds cannot create a new withdrawal hold under Run B');
+select is((select count(*)::text from nestscout_private.finance_withdrawal_requests),
+  current_setting('test.historical_withdrawal_count'), 'Denied scope changes and withdrawal requests add no hold');
+select is((select balance::text from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000002')),
+  current_setting('test.historical_balance'), 'Expired run history and the original signed balance stay auditable');
 select is((select count(*) from nestscout_private.finance_order_journal where job_id=current_setting('test.stale_direct_job')::uuid),
   0::bigint, 'Scope changes and expiration leave the original cash order and journal untouched');
 select is((select reserved from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000007')),

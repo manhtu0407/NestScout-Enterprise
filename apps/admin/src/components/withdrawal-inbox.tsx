@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { AdminClient } from '@/lib/client';
 import { loadFinanceWithdrawals, updateFinanceWithdrawal, type WithdrawalItem, type WithdrawalState } from '@/lib/data';
-import { formatDate, numberFormat } from '@/lib/labels';
+import { formatDate } from '@/lib/labels';
 import { transferPayload } from '@/lib/transfer-qr';
 import { LoadState, useRead } from './read-state';
 
@@ -34,13 +34,11 @@ export function WithdrawalInbox({ client, request, revision, reload, deny }: {
   const loader = useCallback((signal: AbortSignal) => loadFinanceWithdrawals(client, request, signal), [client, request]);
   const load = useRead(`${request ?? ''}/${revision}`, loader, deny);
   if (!load?.value) return <LoadState failed={load?.failed} retry={reload} />;
-  const { items, pending_count: pending } = load.value;
+  const items = load.value.items?.filter(item => item.sandbox && item.synthetic_reconciliation) ?? [];
 
   return <section className="grid gap-4" aria-label="Hộp thư yêu cầu rút tiền">
     {request ? <a href="#rut-tien" className="w-fit underline">Tất cả yêu cầu rút tiền</a> : null}
-    {items === null ? <p className="rounded-xl border bg-card p-4" role="status">
-      {numberFormat.format(pending)} yêu cầu thực đang chờ. Cần quyền tài chính và xác thực hai bước để xem chi tiết.
-    </p> : items.length === 0 ? <p className="rounded-xl border bg-card p-4" role="status">Không có yêu cầu rút tiền trong danh sách này.</p>
+    {items.length === 0 ? <p className="rounded-xl border bg-card p-4" role="status">Không có yêu cầu rút tiền thử nghiệm trong danh sách này.</p>
       : items.map(item => request ? <WithdrawalDetails key={item.id} client={client} item={item} reload={reload} />
         : <a key={item.id} href={'#rut-tien/' + item.id} className="admin-feedback rounded-xl border bg-card p-4 hover:bg-muted">
           <span className="font-medium">{item.worker_name} · {formatAmount.format(BigInt(item.amount))}</span>

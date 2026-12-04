@@ -6,6 +6,7 @@ import { PressScale, readPayoutQrSource } from '@/features/shared';
 
 import { NotificationsScreen } from './notifications-screen';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
+import { useFinanceCapability } from './use-finance-capability';
 import { useWorkerData } from './use-worker-data';
 import { toEarningsView } from './worker-earnings';
 import { WorkerEarningsScreen } from './worker-earnings-screen';
@@ -40,6 +41,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   const profileTab = workerProfileTabForSidebarId(id);
   const profile = useMemo(() => toWorkerProfileView(data.profile, now), [data.profile, now]);
   const earningsMode = id === 'worker-earnings' ? 'overview' : id === 'worker-payout' ? 'payout' : null;
+  const finance = useFinanceCapability(earningsMode !== null || stage !== null ? userId : null, 'worker');
   const earnings = useMemo(() => toEarningsView(data.earnings, now), [data.earnings, now]);
   const payout = useMemo(() => toWorkerPayoutView(data.payout), [data.payout]);
   const loadQr = useCallback((path: string, version: string, signal: AbortSignal) => readPayoutQrSource(userId ?? '', path, version, signal), [userId]);
@@ -103,9 +105,9 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
 
 
   if (notices) return <NotificationsScreen items={notificationItems} onBack={onBack} onMarkRead={worker.markRead} onOpenTarget={onNavigate} />;
-  if (earningsMode !== null) return <WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} financeUserId={userId} earnings={earnings} payout={payout} payoutUnavailable={data.payoutUnavailable} payoutLoading={pending.includes('payout')} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />;
+  if (earningsMode !== null) return <WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} financeUserId={finance === 'enabled' ? userId : undefined} financeFailed={finance === 'failed'} earnings={earnings} payout={payout} payoutUnavailable={data.payoutUnavailable} payoutLoading={pending.includes('payout')} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />;
   if (profileTab !== null) return <WorkerProfileScreen key={profileTab} initialTab={profileTab} profile={profile} fallbackName="" perform={worker.performProfile} onBack={onBack} />;
   if (stage === null) return null;
   const quoteReviewerId = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET === 'hosted-canary' ? userId : undefined;
-  return <WorkerJobsScreen key={`${userId}:${stage}`} initialStage={stage} jobs={jobs} perform={worker.perform} quoteReviewerId={quoteReviewerId} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />;
+  return <WorkerJobsScreen key={`${userId}:${stage}`} initialStage={stage} jobs={jobs} perform={worker.perform} quoteReviewerId={quoteReviewerId} financeEnabled={finance === 'enabled'} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />;
 }

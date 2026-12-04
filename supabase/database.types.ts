@@ -941,6 +941,15 @@ isOneToOne: false
 "admin_finance_refund_reviews":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"admin_finance_sandbox_summary":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_finance_sandbox_withdrawal_update":
+{ Args: { "p_account"?: string,"p_amount"?: number,"p_bank_time"?: string,"p_memo"?: string,"p_reason": string,"p_request": string,"p_state": string,"p_statement"?: string,"p_transaction"?: string }; Returns: Json
+                           },
+"admin_finance_sandbox_withdrawals":
+{ Args: { "p_request"?: string }; Returns: Json
+                           },
 "admin_finance_summary":
 { Args: { "p_sandbox"?: boolean }; Returns: Json
                            },
@@ -1073,6 +1082,9 @@ isOneToOne: false
                            },
 "finance_open_direct":
 { Args: { "p_actor": string,"p_basis": Json,"p_commission": number,"p_job": string }; Returns: Json
+                           },
+"finance_participant_capability":
+{ Args: { "p_audience": string }; Returns: string
                            },
 "finance_reconfirm_direct":
 { Args: { "p_amount": number,"p_job": string,"p_reference": string }; Returns: Json

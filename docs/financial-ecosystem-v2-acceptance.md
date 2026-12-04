@@ -18,6 +18,45 @@ environment and source revision.
 | D07 | VERIFIED | Targeted historical and local investigation reproduced cross-session invalidation during Admin MFA on a shared synthetic identity. The comparative review found no regression in the Mobile and Kael authentication path. |
 | D08 | FOUNDER-APPROVED V1 LIMITATION | Authorized Finance Admins manually handle insufficient, partial, late or conflicting evidence. Unresolved evidence stays pending without posting. A signed order requires independently reconciled, unambiguous evidence to post once. |
 
+## Final code review remediation
+
+Reviewed candidate `3e6c582439f7004bf5941c23d061419ea644f932`. The
+regressions below use local test data. Historical Canary evidence keeps its
+original revision. The branch adds no production policy, activation or
+deployment configuration.
+
+| Finding | Disposition | Correction and targeted evidence |
+| --- | --- | --- |
+| F01 | Confirmed · RESOLVED | Worker and Customer route parents previously mounted finance children from identity alone. A backend capability now requires an active V2 synthetic policy and an eligible actor. Worker payout integration covers Production-compatible legacy UI with zero finance calls, missing RPC, disabled and expired capability, an unexpected error, authorized Canary and a role switch. Customer request integration retains both active and completed legacy job panels with zero finance calls. |
+| F02 | Confirmed · RESOLVED | Both regular Admin finance routes use the intentional unavailable state. Scoped MFA Admin uses synthetic-only summary, withdrawal list, detail and update RPCs. The local Admin browser exercised legacy routes with absent or inactive finance, a scoped synthetic QR and summary, revoked or expired access, MFA step-up and an unexpected network failure. Database tests verify authorization independently of the browser responses. |
+| F03 | Confirmed · RESOLVED | Earned service income is original Worker earnings minus the signed Worker journal reversal minus direct cash physically returned. Reference cases produce 765,000 VND, 750,000 VND and zero after a full 200,000 VND QR refund. The SQL tests distinguish pending and posted allocations, show that payouts and debt repayment do not change earnings, and retain discounted orders, partial refunds, duplicate evidence and recovered-debt controls. |
+| F04 | Confirmed · RESOLVED | The reviewed Worker position exposed 19,334,399 VND from expired Run A after local reassignment to Run B and accepted an 850,000 VND synthetic withdrawal. The additive migration validates existing provenance and binds finance identity to its run. Tests deny reassignment, synthetic-to-commercial conversion and a new withdrawal after expiration, retain the signed position and cover monthly liability carryover. |
+| F05 | DOCUMENTED TECHNICAL DEBT | Rust WASM calculates checkout terms and proposes guarded commands. PostgreSQL rechecks supplied basis and bounds against locked state and owns journal posting, one-time allocation and V2 monthly accrual. Rust contract vectors and pgTAP tests cover policy values. The unchanged Founder manifest governs future changes. |
+
+F01 wiring is in [WorkerSection](../apps/mobile/src/features/horizon/worker-sections.tsx#L44),
+[CustomerSection](../apps/mobile/src/features/horizon/customer-sections.tsx#L52)
+and the [capability hook](../apps/mobile/src/features/horizon/use-finance-capability.ts#L9).
+F02 is in the [Admin route](../apps/admin/src/components/admin.tsx#L100),
+[access check](../apps/admin/src/lib/admin-access.ts#L5) and the
+[scoped Admin RPCs](../supabase/migrations/20261212090000_finance_review_compatibility.sql#L26).
+The additive migration owns the [earned income projection](../supabase/migrations/20261212090000_finance_review_compatibility.sql#L157)
+and [run provenance and binding](../supabase/migrations/20261212090000_finance_review_compatibility.sql#L90).
+The reference scenarios and denial checks live in the
+[financial database suite](../supabase/tests/database/finance-founder-policy.test.sql#L650).
+
+The V2 [Founder policy manifest](../scripts/financial-policy-v2.json) specifies
+1,500 basis points commission, 1,499 and 1,000 basis points for the two
+promotions, half-up integer VND rounding, 500,000 VND Canary debt exposure and
+withdrawal bounded by the verified available balance. The
+[Rust vectors](../services/finance/src/lib.rs#L165) and
+[SQL settlement and accrual](../supabase/migrations/20261211210000_finance_founder_policy_v2.sql#L635)
+agree on 5, 25, 50 and 100 orders, incremental credits of 100,000, 200,000,
+200,000 and 500,000 VND, and a 1,000,000 VND cumulative cap. The Rust
+`monthly_reward_target` is a tested reference for V2. The Edge reward command
+uses the existing funded-increment calculation for legacy policy. Future
+policy changes must update the manifest, serving calculation, transactional
+assertions and parity vectors together.
+
 ## Layer A · Genuine Kael integration
 
 The 3 December 2026 ICT Canary journey used genuine research, Worker scope

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { AdminClient } from '@/lib/client';
 import { loadFinanceSummary, loadJourneys, loadOverview, loadSupport, loadWorkers, type DateRange, type JourneyRow, type Overview, type SupportRow, type WorkerRow } from '@/lib/data';
-import { formatDate, label, numberFormat, pageSize } from '@/lib/labels';
+import { financeUnavailable, formatDate, label, numberFormat, pageSize } from '@/lib/labels';
 import { Auth } from './auth';
 import { AccountSettings } from './account-settings';
 import { LoadState, useRead } from './read-state';
@@ -81,15 +81,10 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<{ row: RecordRow; revision: number }>();
   const loader = useCallback((signal: AbortSignal): Promise<{
-    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[]; workers?: WorkerRow[]; finance?: FinanceSummaryData; sandbox?: FinanceSummaryData;
+    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[]; workers?: WorkerRow[]; finance?: FinanceSummaryData;
   }> => {
     switch (section) {
-      case 'hoa-hong': {
-        if (sandbox) return loadFinanceSummary(client, signal, true).then(finance => ({ finance }));
-        if (process.env.NEXT_PUBLIC_ADMIN_TARGET !== 'canary') return loadFinanceSummary(client, signal).then(finance => ({ finance }));
-        return Promise.all([loadFinanceSummary(client, signal), loadFinanceSummary(client, signal, true)])
-          .then(([finance, sandbox]) => ({ finance, sandbox }));
-      }
+      case 'hoa-hong': return sandbox ? loadFinanceSummary(client, signal).then(finance => ({ finance })) : Promise.resolve({});
       case 'tong-quan':
         return Promise.all([loadOverview(client, signal), loadSupport(client, 'all', 0, signal)])
           .then(([overview, support]) => ({ overview, support }));
@@ -100,8 +95,10 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
     }
   }, [client, dates, page, request, sandbox, search, section, status]);
 
-  const state = useRead([section, page, request, search, status, dates.from, dates.to, revision].join('|'), loader, deny);
+  const state = useRead([section, sandbox, page, request, search, status, dates.from, dates.to, revision].join('|'), loader, deny);
   const data = state?.value;
+  const inactiveFinance = !sandbox && (section === 'hoa-hong' ? financeUnavailable.commission
+    : section === 'rut-tien' ? financeUnavailable.withdrawals : null);
   const select = (row: RecordRow) => setSelected({ row, revision });
 
   function changeFilter(value: string) {
@@ -157,13 +154,13 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
         </div>
       </section>}
 
-      {section === 'hoa-hong' ? data?.finance ? <>
+      {inactiveFinance ? <p className="rounded-xl border bg-card p-4" role="status">{inactiveFinance}</p>
+        : section === 'hoa-hong' ? data?.finance ? <>
         <FinanceSummary data={data.finance} />
         {sandbox ? <>
           <FinanceCollectionReviews client={client} revision={revision} reload={reload} deny={deny} />
           <FinanceRefundReviews client={client} revision={revision} reload={reload} deny={deny} />
         </> : null}
-        {data.sandbox ? <section className="grid gap-3"><h2 className="admin-section-title">Sổ quyết toán thử nghiệm</h2><FinanceSummary data={data.sandbox} /></section> : null}
       </> : <LoadState failed={state?.failed} retry={reload} /> : section === 'rut-tien' ? <WithdrawalInbox client={client} request={request} revision={revision} reload={reload} deny={deny} /> :
         <section className="flex flex-col gap-5" aria-labelledby="records">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
