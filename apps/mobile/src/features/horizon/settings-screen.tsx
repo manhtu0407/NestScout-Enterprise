@@ -235,7 +235,7 @@ export function SettingsScreen({ onBack, profile, onEditProfile, settings, onCha
         </SupportSection>
       ) : null}
       {referralUserId ? <ReferralSection key={referralUserId} userId={referralUserId} claim /> : null}
-      {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>{language === 'vi' ? 'Không xác minh được quyền tài chính.' : 'Finance access could not be verified.'}</Text> : null}
+      {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>{preferences.language === 'vi' ? 'Không xác minh được quyền tài chính.' : 'Finance access could not be verified.'}</Text> : null}
       <SupportSection title={strings.notifications}>
         {saveError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{saveError}</Text> : null}
         <SupportCard>
