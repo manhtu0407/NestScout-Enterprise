@@ -121,9 +121,8 @@ The final read-only release review found the finance schema absent in
 Production. Canary had zero commercial V2 policies and zero active test
 policies. The applicable repository workflows have no deployment step.
 Supabase Production is connected to GitHub with deploy-to-production
-switched off. The Admin Cloudflare Pages project has no connected Git
-repository. No repository EAS workflow configures a deployment on merge.
-Account-side Expo automation was outside the independently verified scope.
+switched off. The Admin Cloudflare Pages and Expo projects have no connected
+Git repository. No repository EAS workflow configures a deployment on merge.
 
 See the [financial contract](financial-ecosystem-v1.md),
 [database cases](../supabase/tests/database/finance-founder-policy.test.sql),
