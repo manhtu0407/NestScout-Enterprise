@@ -661,6 +661,8 @@ select throws_ok($$select public.finance_confirm_direct(current_setting('test.st
 reset role;
 select is((select count(*) from nestscout_private.finance_order_journal where job_id=current_setting('test.stale_direct_job')::uuid),
   0::bigint, 'Scope changes and expiration leave the original cash order and journal untouched');
+select is((select reserved from nestscout_private.finance_worker_position('99100000-0000-4000-8000-000000000007')),
+  0::bigint, 'An expired synthetic checkout cannot retain an active Worker reservation');
 select throws_ok($$insert into nestscout_private.finance_order_journal
   (job_id, actor_id, commission_minor, promotion_minor, enterprise_cash_minor, worker_delta_minor)
   values (current_setting('test.stale_direct_job')::uuid, '99100000-0000-4000-8000-000000000007', 30000, 0, 0, -30000)$$,

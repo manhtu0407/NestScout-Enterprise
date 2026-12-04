@@ -99,7 +99,8 @@ confirmations, and the second confirmation posts one original-price settlement.
 Retrying after a commit returns the recorded state. Rolling back the second
 confirmation also rolls back any resulting settlement and reward.
 Both original participants must remain in the order's active synthetic run to
-confirm cash or post money. An expired run retains its original audit records.
+confirm cash or post money. An expired run retains its original audit records
+and releases its effect on Worker availability.
 
 Provider-backed collections, repayments and refunds and genuine statement
 ingestion remain open. The acceptance matrix records pending verification.
