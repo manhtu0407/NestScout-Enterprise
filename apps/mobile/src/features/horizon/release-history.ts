@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.4",
+      "date": "2026-12-04",
+      "commit": "c34a0850f5f8940ddf038f60445d763961aafd90",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Release Financial Ecosystem V1"
+        }
+      ]
+    },
+    {
       "version": "0.2.3",
       "date": "2026-12-02",
       "commit": "cb9e786898cedf2d639677d60d961881d6538f3e",
