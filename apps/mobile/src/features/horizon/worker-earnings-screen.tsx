@@ -5,6 +5,9 @@ import type { StorageSource } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { WorkerRewards } from './worker-rewards';
+import { WorkerFinanceAccount } from './worker-finance-account';
+import { ReferralSection } from './referral-section';
 import { formatMoney } from './content';
 import { EarningsChartCard } from './earnings-chart-card';
 import { EarningsContributionsCard } from './earnings-contributions-card';
@@ -24,6 +27,8 @@ export type EarningsMode = 'overview' | 'payout';
 
 type Props = {
   initialMode: EarningsMode;
+  financeUserId?: string;
+  financeFailed?: boolean;
   earnings: EarningsView;
   payout: WorkerPayoutView | null;
   payoutUnavailable?: boolean;
@@ -45,7 +50,7 @@ function payoutSteps(payout: WorkerPayoutView | null, approved: boolean | null, 
   ];
 }
 
-export function WorkerEarningsScreen({ initialMode, earnings, payout, payoutUnavailable = false, payoutLoading = false, settlements, performPayout, loadQr, onBack }: Props) {
+export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed, earnings, payout, payoutUnavailable = false, payoutLoading = false, settlements, performPayout, loadQr, onBack }: Props) {
   const entries = earnings.entries.month;
   const approved = settlements?.status === 'ready' && settlements.items.length > 0 ? settlements.items.some(item => item.payoutEnabled) : null;
   const payoutMode = initialMode === 'payout';
@@ -59,12 +64,15 @@ export function WorkerEarningsScreen({ initialMode, earnings, payout, payoutUnav
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {payoutMode ? (
           <>
-            <View {...summaryTarget} style={styles.balance}>
+            {financeFailed ? <SupportEmpty icon="clock" title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
+            {financeUserId ? <View {...summaryTarget}>
+              <WorkerFinanceAccount key={financeUserId} userId={financeUserId} />
+            </View> : <View {...summaryTarget} style={styles.balance}>
               <Text style={styles.balanceLabel}>Số dư có thể rút</Text>
               <Text accessibilityLabel="Số dư có thể rút chưa có thông tin" style={styles.balanceAmount}>Chưa có thông tin</Text>
               <Text style={styles.balanceMeta}>Chưa có thông tin số dư có thể rút. Xem trạng thái quyết toán từng việc bên dưới.</Text>
               <ActionButton disabled label="Rút về ngân hàng" accessibilityLabel="Rút về ngân hàng, chưa mở" onPress={() => undefined} />
-            </View>
+            </View>}
             {settlements === undefined ? null : <WorkerSettlements state={settlements} />}
             <SupportSection title="Tài khoản nhận tiền">
               {payoutLoading ? <SupportEmpty icon="clock" title="Đang tải tài khoản nhận tiền" body="Vui lòng chờ trong giây lát." /> : payoutUnavailable ? <SupportEmpty icon="clock" title="Không tải được tài khoản nhận tiền" body="Kiểm tra kết nối rồi mở lại mục này." /> : <WorkerPayoutSection payout={payout} perform={performPayout} loadQr={loadQr} />}
@@ -79,8 +87,11 @@ export function WorkerEarningsScreen({ initialMode, earnings, payout, payoutUnav
           </>
         ) : (
           <>
+            {financeFailed ? <SupportEmpty icon="clock" title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
             <View {...summaryTarget}><EarningsChartCard earnings={earnings} /></View>
             <EarningsContributionsCard earnings={earnings} />
+            {financeUserId ? <WorkerRewards key={'rewards-' + financeUserId} userId={financeUserId} /> : null}
+            {financeUserId ? <ReferralSection key={'referral-' + financeUserId} userId={financeUserId} claim={false} /> : null}
             {entries.length > 0 ? (
               <SupportSection title="Việc khách đã nghiệm thu trong tháng">
                 <SupportCard>

@@ -53,7 +53,7 @@ const settlementOf = (overrides: Partial<WorkerSettlement> = {}): WorkerSettleme
 
 test('the payout view lists settlements and says that payouts are not open while the policy is off', async () => {
   await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf()] }} performPayout={noPayout} onBack={jest.fn()} />);
-  expect(screen.getByText('Quyết toán các việc đã làm')).toBeTruthy();
+  expect(screen.getByText('Quyết toán đơn có đặt cọc')).toBeTruthy();
   expect(screen.getByText('Khách đã thanh toán đủ. Chi trả cho thợ chưa được NestScout bật nên chưa có tiền chuyển.')).toBeTruthy();
   expect(screen.getByText('Chưa mở')).toBeTruthy();
   expect(screen.getByText('Chưa bật')).toBeTruthy();
@@ -62,7 +62,7 @@ test('the payout view lists settlements and says that payouts are not open while
 
 test('an unavailable receiving account does not hide settlement status or claim no account is linked', async () => {
   await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} payoutUnavailable settlements={{ status: 'ready', items: [settlementOf()] }} performPayout={noPayout} onBack={jest.fn()} />);
-  expect(screen.getByText('Quyết toán các việc đã làm')).toBeTruthy();
+  expect(screen.getByText('Quyết toán đơn có đặt cọc')).toBeTruthy();
   expect(screen.getAllByText('Không tải được tài khoản nhận tiền').length).toBeGreaterThan(0);
   expect(screen.getByText('Chưa rõ')).toBeTruthy();
   expect(screen.queryByText('Chưa liên kết')).toBeNull();
@@ -70,7 +70,7 @@ test('an unavailable receiving account does not hide settlement status or claim 
 
 test('the overview never shows the settlement list', async () => {
   await render(<WorkerEarningsScreen initialMode="overview" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf()] }} performPayout={noPayout} onBack={jest.fn()} />);
-  expect(screen.queryByText('Quyết toán các việc đã làm')).toBeNull();
+  expect(screen.queryByText('Quyết toán đơn có đặt cọc')).toBeNull();
 });
 
 test('an enabled policy is not presented as an approved payout or available balance', async () => {
@@ -82,7 +82,7 @@ test('an enabled policy is not presented as an approved payout or available bala
 test.each([
   ['loading', { status: 'loading' as const }, 'Đang tải'],
   ['error', { status: 'error' as const }, 'Không tải được quyết toán'],
-  ['empty', { status: 'ready' as const, items: [] }, 'Chưa có việc nào được quyết toán'],
+  ['empty', { status: 'ready' as const, items: [] }, 'Chưa có đơn đặt cọc đã quyết toán'],
 ])('the settlement section reports its %s state', async (_label, state, text) => {
   await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={state} performPayout={noPayout} onBack={jest.fn()} />);
   expect(screen.getByText(text)).toBeTruthy();

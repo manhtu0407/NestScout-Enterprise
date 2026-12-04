@@ -113,6 +113,11 @@ test('session names isolate agent, task and role and reject injection', () => {
 
 test('interaction commands are deny-by-default and reject browser attach, storage, script and config escapes', () => {
   assert.equal(parseInteraction(['claude', 'demo', 'guest', 'mousewheel', '0', '-300']).positional.length, 2);
+  assert.deepEqual(parseInteraction(['codex', 'finance', 'customer', 'mousemove', '100', '200']).positional, ['100', '200']);
+  assert.equal(parseInteraction(['codex', 'finance', 'customer', 'mousedown']).positional.length, 0);
+  assert.equal(parseInteraction(['codex', 'finance', 'customer', 'mouseup']).positional.length, 0);
+  assert.throws(() => parseInteraction(['codex', 'finance', 'customer', 'mousemove', '100', 'url']), /arguments/);
+  assert.throws(() => parseInteraction(['codex', 'finance', 'customer', 'mouseup', 'right']), /arguments/);
   for (const command of ['attach', 'eval', 'run-code', 'state-save', 'state-load', 'cookie-list', 'localstorage-list', 'sessionstorage-get', 'request', 'request-headers',
     'response-body', 'route', 'upload', 'drop', 'tab-new', 'install', 'install-browser', 'close-all', 'kill-all', 'delete-data', 'webmcp-call', 'tracing-start', 'pdf', 'toString']) {
     assert.throws(() => parseInteraction(['claude', 'demo', 'guest', command]), /not authorized/);

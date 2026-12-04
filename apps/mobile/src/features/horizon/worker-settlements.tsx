@@ -43,11 +43,11 @@ export function describeSettlement(settlement: WorkerSettlement): SettlementLine
 
 export function WorkerSettlements({ state }: { state: WorkerSettlementsState }) {
   return (
-    <SupportSection title="Quyết toán các việc đã làm">
+    <SupportSection title="Quyết toán đơn có đặt cọc">
       <SupportCard>
         {state.status === 'loading' ? <SupportRow icon="clock" title="Đang tải" detail="Vui lòng chờ trong giây lát." />
           : state.status === 'error' ? <SupportRow icon="help" title="Không tải được quyết toán" detail="Kiểm tra kết nối rồi mở lại mục này." danger />
-            : state.items.length === 0 ? <SupportRow icon="receipt" title="Chưa có việc nào được quyết toán" detail="Khi khách thanh toán đủ, việc sẽ hiện ở đây cùng trạng thái chi trả." />
+            : state.items.length === 0 ? <SupportRow icon="receipt" title="Chưa có đơn đặt cọc đã quyết toán" detail="Các đơn có đặt cọc sẽ hiện ở đây sau khi quyết toán." />
               : state.items.map(settlement => {
                 const line = describeSettlement(settlement);
                 return (

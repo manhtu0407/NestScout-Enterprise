@@ -33,6 +33,12 @@ select is_empty($$
       'add_worker_document','remove_worker_document','my_worker_payout_account','set_worker_payout_account','remove_worker_payout_account',
       'toggle_review_reaction','review_reactions',
       'admin_access','admin_overview','admin_workers','admin_support','admin_journeys','admin_journey_events',
+      'admin_finance_summary','finance_checkout_read','finance_confirm_direct','finance_reconfirm_direct','finance_worker_account','finance_referral','finance_request_signature','finance_direct_commitment',
+      'finance_participant_capability','finance_my_withdrawals','admin_finance_withdrawals','admin_finance_withdrawal_update','finance_worker_rewards','finance_sandbox_access',
+      'admin_finance_sandbox_summary','admin_finance_sandbox_withdrawals','admin_finance_sandbox_withdrawal_update',
+      'admin_finance_refund_reviews','admin_finance_refund_review','admin_finance_refund_allocate',
+      'admin_finance_refund_cancel_allocation',
+      'admin_finance_collection_review','admin_finance_collection_reviews',
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
       'dispatch_summary','cancel_service_request','redispatch_service_request','retry_service_dispatch','set_request_service','release_service_job','request_service_reassignment','escalate_service_job',
@@ -51,6 +57,9 @@ select is_empty($$
       'kael_media_reserve','kael_media_uploaded','kael_media_cleanup_queue','kael_media_cleanup_done','kael_media_for_run','kael_media_for_history',
       'kael_durable_start_media_run','kael_edge_start_media_run','kael_vision_authorize',
       'claim_push_deliveries','finish_push_delivery','process_account_deletions','purge_expired_data',
+      'finance_checkout_basis','finance_open_direct','finance_withdrawal_basis','finance_request_withdrawal','finance_reward_basis','finance_credit_reward',
+      'finance_v2_checkout_basis','finance_v2_open','finance_simulation_context','finance_record_collection',
+      'finance_open_debt_repayment','finance_debt_repayment_context','finance_record_debt_repayment',
       'record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome','sweep_expired_booking_holds','reconcile_job_settlement','begin_worker_payout','record_worker_payout_outcome')
 $$, 'The trusted server role reaches only the reviewed Kael-internal operations in the private schema');
 
@@ -77,11 +86,16 @@ select is_empty($$
       'record_deposit_payment_evidence','record_balance_payment_evidence','settlement_collected_minor','open_job_settlement',
       'reconcile_job_settlement','customer_settlement_status','worker_settlement_status','operator_request_worker_payout','approve_worker_payout',
       'begin_worker_payout','record_worker_payout_outcome','operator_pending_worker_payouts','guard_payout_change','operator_payable_settlements',
-      'worker_payout_standing','lock_settlement_for_case','lock_settlement_for_refund')
+      'worker_payout_standing','lock_settlement_for_case','lock_settlement_for_refund',
+      'finance_refund_review_json','admin_finance_refund_reviews','admin_finance_refund_review','admin_finance_refund_allocate',
+      'admin_finance_refund_cancel_allocation','finance_refund_allocation_reference_guard',
+      'finance_debt_repayment_basis','finance_debt_repayment_json','finance_open_debt_repayment',
+      'finance_debt_repayment_context','finance_record_debt_repayment')
 $$, 'Only reviewed deposit, evidence and refund functions exist');
 select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-  where n.nspname='public' and p.proname in ('record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome')
+  where n.nspname='public' and p.proname in ('record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome',
+    'finance_open_debt_repayment','finance_debt_repayment_context','finance_record_debt_repayment')
     and (has_function_privilege('authenticated',p.oid,'execute') or has_function_privilege('anon',p.oid,'execute'))
 $$, 'Clients cannot assert payment evidence or refund outcomes');
 
@@ -89,11 +103,20 @@ select is_empty($$
   select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
   where n.nspname in ('public','nestscout_private') and c.relkind in ('r','v','m','p')
     and c.relname ~* '(pay|paid|settle|refund|webhook|ledger)'
-    and c.relname not in ('worker_payout_accounts','worker_payout_accounts_qr','payment_evidence','service_refunds','refund_events','job_settlements','worker_payout_policy','worker_payouts','worker_payout_events')
+    and c.relname not in ('worker_payout_accounts','worker_payout_accounts_qr','payment_evidence','service_refunds','refund_events','job_settlements','worker_payout_policy','worker_payouts','worker_payout_events',
+      'finance_refund_reviews','finance_refund_evidence','finance_refund_adjustments','finance_refund_allocations',
+      'finance_refund_allocation_cancellations',
+      'finance_debt_repayment_intents','finance_debt_repayment_evidence','finance_debt_repayment_journal','finance_debt_repayment_allocations')
 $$, 'Only reviewed server-only payment relations exist');
 select is_empty($$
   select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
-  where n.nspname='nestscout_private' and c.relname in ('payment_evidence','service_refunds','refund_events','deposit_consents','job_settlements','service_case_resolutions','worker_payout_policy','worker_payouts','worker_payout_events','operator_finance_policy','service_case_claims','service_case_events','service_job_adjustments')
+  where n.nspname='nestscout_private' and c.relname in ('payment_evidence','service_refunds','refund_events','deposit_consents','job_settlements','service_case_resolutions','worker_payout_policy','worker_payouts','worker_payout_events','operator_finance_policy','service_case_claims','service_case_events','service_job_adjustments',
+      'finance_policy_versions','finance_worker_accounts','finance_orders','finance_direct_confirmations','finance_direct_review_confirmations','finance_order_journal',
+      'finance_referral_codes','finance_referral_attributions','finance_referral_limits','finance_referral_reservations',
+      'finance_inviter_entitlements','finance_debt_obligations','finance_debt_allocations','finance_collection_intents','finance_collection_evidence','finance_monthly_awards','finance_direct_commitments','finance_sandbox_admins',
+      'finance_debt_repayment_intents','finance_debt_repayment_evidence','finance_debt_repayment_journal','finance_debt_repayment_allocations','finance_debt_recoveries',
+      'finance_refund_reviews','finance_refund_evidence','finance_refund_adjustments',
+      'finance_bank_bins','finance_withdrawal_requests','finance_withdrawal_events','finance_reward_tiers','finance_reward_points','finance_reward_awards')
     and (has_table_privilege('authenticated',c.oid,'select,insert,update,delete') or has_table_privilege('anon',c.oid,'select,insert,update,delete'))
 $$, 'Clients cannot read or write payment evidence, consents or refunds directly');
 

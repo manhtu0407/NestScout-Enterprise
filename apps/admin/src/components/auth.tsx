@@ -5,12 +5,13 @@ import type { Session } from '@supabase/supabase-js';
 import { Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { checkAdminAccess, type AdminAccess } from '@/lib/admin-access';
 import { getAdminClient, type AdminClient } from '@/lib/client';
 import { useTheme } from './tallie/theme-provider';
 
-type Access = { token: string; state: 'allowed' | 'denied' | 'error' };
+type Access = { token: string; state: AdminAccess };
 
-export function Auth({ children }: { children: (client: AdminClient, deny: () => void, signOut: () => void) => ReactNode }) {
+export function Auth({ children }: { children: (client: AdminClient, deny: () => void, signOut: () => void, sandbox: boolean) => ReactNode }) {
   const [client, setClient] = useState<AdminClient | null | undefined>(undefined);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [access, setAccess] = useState<Access>();
@@ -35,12 +36,7 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
     const publish = (state: Access['state']) => {
       if (!controller.signal.aborted) setAccess({ token, state });
     };
-    async function verify(instance: AdminClient) {
-      const result = await instance.rpc('admin_access').abortSignal(controller.signal);
-      if (result.data === true && !result.error) return publish('allowed');
-      publish(result.error?.code === '42501' || [401, 403].includes(result.status) ? 'denied' : 'error');
-    }
-    void verify(client).catch(() => publish('error'));
+    void checkAdminAccess(client, process.env.NEXT_PUBLIC_ADMIN_TARGET, controller.signal).then(publish, () => publish('error'));
     return () => controller.abort();
   }, [client, token, revision]);
 
@@ -88,8 +84,34 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
     }
   }
 
+  async function verifyMfa(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!client || busy) return;
+    const form = event.currentTarget;
+    const code = String(new FormData(form).get('otp') ?? '');
+    form.reset();
+    setBusy(true);
+    setError('');
+    try {
+      const factors = await client.auth.mfa.listFactors();
+      const factor = factors.data?.totp.find(item => item.status === 'verified');
+      if (!factor) {
+        setError('Tài khoản chưa có ứng dụng xác thực đã xác minh.');
+        return;
+      }
+      const result = await client.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+      if (result.error) setError('Không xác minh được mã xác thực.');
+    } catch {
+      setError('Không kết nối được máy chủ xác thực.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const current = token && access?.token === token ? access : undefined;
-  if (client && !signingOut && current?.state === 'allowed') return children(client, deny, signOut);
+  if (client && !signingOut && (current?.state === 'allowed' || current?.state === 'sandbox')) {
+    return children(client, deny, signOut, current.state === 'sandbox');
+  }
 
   return (
     <AuthFrame>
@@ -108,6 +130,14 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
             <p id="admin-recovery-status" className="text-sm text-muted-foreground" role="status" hidden={!showRecoveryStatus}>
               Tính năng khôi phục mật khẩu Admin hiện chưa khả dụng.
             </p>
+          </form>
+        ) : current?.state === 'mfa_required' ? (
+          <form className="flex flex-col gap-4" onSubmit={verifyMfa}>
+            <label className="grid gap-2">Mã xác thực tài chính thử nghiệm
+              <Input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
+            </label>
+            <Button disabled={busy} type="submit">Xác minh</Button>
+            <Button variant="outline" type="button" onClick={signOut}>Đăng xuất</Button>
           </form>
         ) : (
           <div className="grid gap-4">

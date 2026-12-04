@@ -4,11 +4,15 @@ import { useCallback, useState, useSyncExternalStore, type FormEvent, type React
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { AdminClient } from '@/lib/client';
-import { loadJourneys, loadOverview, loadSupport, loadWorkers, type DateRange, type JourneyRow, type Overview, type SupportRow, type WorkerRow } from '@/lib/data';
+import { loadFinanceSummary, loadJourneys, loadOverview, loadSupport, loadWorkers, type DateRange, type JourneyRow, type Overview, type SupportRow, type WorkerRow } from '@/lib/data';
 import { financeUnavailable, formatDate, label, numberFormat, pageSize } from '@/lib/labels';
 import { Auth } from './auth';
 import { AccountSettings } from './account-settings';
 import { LoadState, useRead } from './read-state';
+import { WithdrawalInbox } from './withdrawal-inbox';
+import { FinanceSummary, type FinanceSummaryData } from './finance-summary';
+import { FinanceRefundReviews } from './finance-refund-reviews';
+import { FinanceCollectionReviews } from './finance-collection-reviews';
 import { Pagination, RecordDetails, Records, journeyColumns, supportColumns, workerColumns, type RecordRow } from './records';
 import { DashboardLayout, sections, type Section } from './tallie/dashboard-layout';
 import { RefreshCcw, SlidersHorizontal } from 'lucide-react';
@@ -27,15 +31,16 @@ function dashboardRoute(hash: string) {
   const [key, id] = hash.split('/');
   const section = key && Object.hasOwn(sections, key) ? key as Section : 'tong-quan';
   const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-  return { section, request: section === 'quy-trinh' && id && idPattern.test(id) ? id : null };
+  return { section, request: (section === 'quy-trinh' || section === 'rut-tien') && id && idPattern.test(id) ? id : null };
 }
 
 export function Admin() {
-  return <ThemeProvider storageKey="nestscout-admin-theme"><Auth>{(client, deny, signOut) => <Dashboard client={client} deny={deny} signOut={signOut} />}</Auth></ThemeProvider>;
+  return <ThemeProvider storageKey="nestscout-admin-theme"><Auth>{(client, deny, signOut, sandbox) => <Dashboard client={client} deny={deny} signOut={signOut} sandbox={sandbox} />}</Auth></ThemeProvider>;
 }
 
-function Dashboard({ client, deny, signOut }: { client: AdminClient; deny: () => void; signOut: () => void }) {
-  const { section, request } = dashboardRoute(useSyncExternalStore(subscribe, route, () => ''));
+function Dashboard({ client, deny, signOut, sandbox }: { client: AdminClient; deny: () => void; signOut: () => void; sandbox: boolean }) {
+  const routeState = dashboardRoute(useSyncExternalStore(subscribe, route, () => ''));
+  const { section, request } = sandbox && routeState.section !== 'rut-tien' ? { section: 'hoa-hong' as const, request: null } : routeState;
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState({ term: '', revision: 0 });
   const reload = () => setRevision(value => value + 1);
@@ -45,9 +50,9 @@ function Dashboard({ client, deny, signOut }: { client: AdminClient; deny: () =>
     window.location.hash = 'tho';
   }
 
-  return <DashboardLayout section={section} reload={reload} signOut={signOut} searchWorkers={searchWorkers}
-    accountSettings={<AccountSettings client={client} deny={deny} />}>
-    <DashboardPage key={section + '/' + (request ?? '') + '/' + (section === 'tho' ? search.revision : 0)} section={section} request={request} client={client} deny={deny} revision={revision} reload={reload} search={search.term} />
+  return <DashboardLayout section={section} reload={reload} signOut={signOut} searchWorkers={sandbox ? undefined : searchWorkers}
+    accountSettings={sandbox ? null : <AccountSettings client={client} deny={deny} />} financeOnly={sandbox}>
+    <DashboardPage key={section + '/' + (request ?? '') + '/' + (section === 'tho' ? search.revision : 0)} section={section} request={request} client={client} deny={deny} revision={revision} reload={reload} search={search.term} sandbox={sandbox} />
   </DashboardLayout>;
 }
 
@@ -66,8 +71,9 @@ const descriptions: Record<Section, string> = {
   'hoa-hong': 'Khoản hoa hồng đã xác minh theo từng đơn',
 };
 
-function DashboardPage({ section, request, client, deny, revision, reload, search }: {
+function DashboardPage({ section, request, client, deny, revision, reload, search, sandbox }: {
   section: Section; request: string | null; client: AdminClient; deny: () => void; revision: number; reload: () => void; search: string;
+  sandbox: boolean;
 }) {
   const [status, setStatus] = useState(section === 'tho' ? 'active' : 'all');
   const [dates, setDates] = useState<DateRange>({ from: '', to: '' });
@@ -75,9 +81,10 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<{ row: RecordRow; revision: number }>();
   const loader = useCallback((signal: AbortSignal): Promise<{
-    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[]; workers?: WorkerRow[];
+    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[]; workers?: WorkerRow[]; finance?: FinanceSummaryData;
   }> => {
     switch (section) {
+      case 'hoa-hong': return sandbox ? loadFinanceSummary(client, signal).then(finance => ({ finance })) : Promise.resolve({});
       case 'tong-quan':
         return Promise.all([loadOverview(client, signal), loadSupport(client, 'all', 0, signal)])
           .then(([overview, support]) => ({ overview, support }));
@@ -86,11 +93,12 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
       case 'quy-trinh': return loadJourneys(client, status, request, page, signal, dates).then(journeys => ({ journeys }));
       default: return Promise.resolve({});
     }
-  }, [client, dates, page, request, search, section, status]);
+  }, [client, dates, page, request, sandbox, search, section, status]);
 
-  const state = useRead([section, page, request, search, status, dates.from, dates.to, revision].join('|'), loader, deny);
+  const state = useRead([section, sandbox, page, request, search, status, dates.from, dates.to, revision].join('|'), loader, deny);
   const data = state?.value;
-  const finance = section === 'rut-tien' ? financeUnavailable.withdrawals : section === 'hoa-hong' ? financeUnavailable.commission : null;
+  const inactiveFinance = !sandbox && (section === 'hoa-hong' ? financeUnavailable.commission
+    : section === 'rut-tien' ? financeUnavailable.withdrawals : null);
   const select = (row: RecordRow) => setSelected({ row, revision });
 
   function changeFilter(value: string) {
@@ -132,7 +140,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
           <h1 className="admin-heading">{sections[section].title}</h1>
           <p className="text-base text-muted-foreground">{descriptions[section]}</p>
         </div>
-        {!finance && <Button variant="outline" className="h-10 w-fit gap-1 px-3.5 shadow-sm" onClick={reload}>Tải lại <RefreshCcw aria-hidden /></Button>}
+        <Button variant="outline" className="h-10 w-fit gap-1 px-3.5 shadow-sm" onClick={reload}>Tải lại <RefreshCcw aria-hidden /></Button>
       </div>
 
       {section === 'tong-quan' && data?.overview && <section className="flex flex-col gap-3" aria-labelledby="metrics">
@@ -146,7 +154,14 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
         </div>
       </section>}
 
-      {finance ? <p className="rounded-xl border bg-card p-4" role="status">{finance}</p> :
+      {inactiveFinance ? <p className="rounded-xl border bg-card p-4" role="status">{inactiveFinance}</p>
+        : section === 'hoa-hong' ? data?.finance ? <>
+        <FinanceSummary data={data.finance} />
+        {sandbox ? <>
+          <FinanceCollectionReviews client={client} revision={revision} reload={reload} deny={deny} />
+          <FinanceRefundReviews client={client} revision={revision} reload={reload} deny={deny} />
+        </> : null}
+      </> : <LoadState failed={state?.failed} retry={reload} /> : section === 'rut-tien' ? <WithdrawalInbox client={client} request={request} revision={revision} reload={reload} deny={deny} /> :
         <section className="flex flex-col gap-5" aria-labelledby="records">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
             <div className="flex flex-col gap-2">

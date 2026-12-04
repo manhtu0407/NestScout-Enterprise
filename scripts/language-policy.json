@@ -111,6 +111,20 @@
       ]
     },
     {
+      "path": "services/finance/",
+      "domain": "NestScout financial domain and Edge WebAssembly",
+      "languages": [
+        "rust"
+      ]
+    },
+    {
+      "path": "supabase/functions/finance/",
+      "domain": "Supabase transport for verified financial commands",
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
       "path": "supabase/functions/push-dispatch/",
       "domain": "Existing Supabase push transport adapter",
       "languages": [

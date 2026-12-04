@@ -1,5 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
+import { authenticatedRequest } from '@/lib/authenticated-rest';
+import { loadConfig } from '@/lib/config';
 import { formatMoney } from './content';
 import type { WorkerData, WorkerDataController } from './use-worker-data';
 import { useWorkerData } from './use-worker-data';
@@ -9,6 +11,8 @@ const mockAccess = jest.fn();
 jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess() }));
 jest.mock('./use-worker-data', () => ({ useWorkerData: jest.fn() }));
+jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn() }));
+jest.mock('@/lib/config', () => ({ ...jest.requireActual('@/lib/config'), loadConfig: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
 
 const empty: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
@@ -177,6 +181,42 @@ test('the payout entry shows an unknown balance even when work was accepted', as
   await render(<WorkerSection id="worker-payout" onBack={() => undefined} />);
   expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
   expect(screen.getByLabelText('Rút về ngân hàng, chưa mở').props.accessibilityState).toMatchObject({ disabled: true });
+});
+
+test.each([
+  ['testflight', null, false, false],
+  ['hosted-canary', { code: 'PGRST202' }, false, false],
+  ['hosted-canary', null, false, false],
+  ['hosted-canary', '2000-01-01T00:00:00Z', false, false],
+  ['hosted-canary', { code: 'XX000' }, false, true],
+  ['hosted-canary', '2099-01-01T00:00:00Z', true, false],
+] as const)('Worker payout respects the deployment and scoped capability (%s, %p)', async (target, response, enabled, failed) => {
+  const savedTarget = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
+  process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = target;
+  try {
+    jest.mocked(loadConfig).mockReturnValue({ target, supabaseUrl: 'https://fixture.invalid', supabasePublishableKey: 'fixture' });
+    jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => ({
+      ok: path !== 'rpc/finance_participant_capability' || !response || typeof response === 'string',
+      json: async () => path === 'rpc/finance_participant_capability' ? response : null,
+    } as Response));
+    jest.mocked(useWorkerData).mockReturnValue(controller());
+    const view = await render(<WorkerSection id="worker-payout" onBack={() => undefined} />);
+    const calls = () => jest.mocked(authenticatedRequest).mock.calls.map(([, path]) => path).filter(path => path.includes('finance_'));
+    if (enabled) {
+      await waitFor(() => expect(calls()).toContain('rpc/finance_worker_account'));
+      mockAccess.mockReturnValue({ identity: 'verified', userId: 'worker-1', phase: 'client' });
+      await view.rerender(<WorkerSection id="worker-payout" onBack={() => undefined} />);
+      expect(screen.getByText('Chỉ dành cho Thợ')).toBeTruthy();
+      expect(screen.queryByText('Tài khoản quyết toán')).toBeNull();
+    } else {
+      expect(screen.getByLabelText('Rút về ngân hàng, chưa mở')).toBeTruthy();
+      expect(calls()).toEqual(target === 'testflight' ? [] : ['rpc/finance_participant_capability']);
+      expect(Boolean(screen.queryByText('Không xác minh được quyền tài chính'))).toBe(failed);
+    }
+  } finally {
+    if (savedTarget === undefined) delete process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
+    else process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = savedTarget;
+  }
 });
 
 test('worker notifications open from the worker data and jump to the matching tab', async () => {

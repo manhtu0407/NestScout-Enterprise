@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { WorkflowError, recordConsent, setPreferredVisit, submitSupportRequest, type DispatchSummary } from '@/features/shared';
+import { authenticatedRequest } from '@/lib/authenticated-rest';
 
 import type { CustomerData, CustomerDataController } from './use-customer-data';
 import { CustomerSection } from './customer-sections';
@@ -10,6 +11,7 @@ import { sampleQuotes } from './content';
 
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => ({ identity: 'verified', userId: 'user-1', phase: 'client' }) }));
 jest.mock('./use-customer-data', () => ({ useCustomerData: jest.fn() }));
+jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn() }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]) }));
 jest.mock('./use-ai-consent', () => ({ useAiConsent: () => ({ status: 'ready', granted: false, set: mockSetAiConsent }) }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
@@ -62,6 +64,25 @@ test('requests come from the loaded records', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request] } }));
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
+});
+
+test('a verified Production Customer retains request activity without finance calls', async () => {
+  const savedTarget = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
+  process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = 'app-store';
+  try {
+    jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request],
+      activity: { ...empty.activity, jobs: [
+        { id: 'j1', request_id: 'r1', stage: 'assigned', version: 1 },
+        { id: 'j2', request_id: 'r1', stage: 'completed', version: 1 },
+      ] },
+    } }));
+    await render(<CustomerSection id="requests" focusId="r1" onBack={() => undefined} onNavigate={() => undefined} />);
+    expect(screen.getAllByText('Phạm vi và hỗ trợ công việc')).toHaveLength(2);
+    expect(jest.mocked(authenticatedRequest).mock.calls.map(([, path]) => path).filter(path => path.includes('finance_'))).toEqual([]);
+  } finally {
+    if (savedTarget === undefined) delete process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
+    else process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = savedTarget;
+  }
 });
 
 test('a verified request remains visible while its details are pending', async () => {

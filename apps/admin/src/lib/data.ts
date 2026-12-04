@@ -1,6 +1,7 @@
 import type { Database } from '../../../../supabase/database.types';
 import type { AdminClient } from './client';
 import { pageSize } from './labels';
+import type { FinanceSummaryData } from '@/components/finance-summary';
 
 type Tables = Database['public']['Tables'];
 type Worker = Tables['worker_public_profiles']['Row'];
@@ -98,4 +99,54 @@ export function loadTimeline(client: AdminClient, requestId: string, page: numbe
   return read<EventRow[]>(client.rpc('admin_journey_events', {
     p_request: requestId, p_offset: page * pageSize,
   }).abortSignal(signal), true);
+}
+
+
+export function loadFinanceSummary(client: AdminClient, signal: AbortSignal) {
+  return read<FinanceSummaryData>(client.rpc('admin_finance_sandbox_summary').abortSignal(signal), false);
+}
+
+
+export type WithdrawalState = 'requested' | 'processing' | 'uncertain' | 'paid' | 'rejected' | 'failed';
+
+export type WithdrawalItem = {
+  id: string;
+  state: WithdrawalState;
+  amount: string;
+  sandbox: boolean;
+  synthetic_reconciliation?: boolean;
+  worker_id: string;
+  worker_name: string;
+  bank_name: string;
+  bin: string;
+  account: string;
+  holder: string;
+  memo: string;
+  requested_at: string;
+  events: { state: WithdrawalState; at: string; actor: string; reason: string }[];
+};
+
+export function loadFinanceWithdrawals(client: AdminClient, request: string | null, signal: AbortSignal) {
+  return read<{ items: WithdrawalItem[] | null; pending_count: number }>(
+    client.rpc('admin_finance_sandbox_withdrawals', request ? { p_request: request } : {}).abortSignal(signal), false,
+  );
+}
+
+export function updateFinanceWithdrawal(client: AdminClient, item: WithdrawalItem, state: WithdrawalState, form: FormData) {
+  const value = (name: string) => String(form.get(name) ?? '').trim();
+  const fixtureId = item.id.toUpperCase();
+  const evidence = state === 'paid' && item.synthetic_reconciliation ? {
+    p_transaction: 'SYNTHETIC-' + fixtureId, p_statement: 'SYNTHETIC-STATEMENT-' + fixtureId,
+    p_bank_time: item.events.find(event => event.state === 'processing')?.at,
+    p_account: item.account, p_memo: item.memo, p_amount: Number(item.amount),
+  } : state === 'paid' ? {
+    p_transaction: value('transaction'), p_statement: value('statement'),
+    p_bank_time: new Date(value('bank_time') + '+07:00').toISOString(),
+    p_account: value('account'), p_memo: value('memo'), p_amount: Number(value('amount')),
+  } : state === 'failed' ? {
+    p_statement: item.synthetic_reconciliation ? 'SYNTHETIC-NO-TRANSFER-' + fixtureId : value('statement'),
+  } : {};
+  return read<{ state: WithdrawalState }>(client.rpc('admin_finance_sandbox_withdrawal_update', {
+    p_request: item.id, p_state: state, p_reason: value('reason'), ...evidence,
+  }), false);
 }

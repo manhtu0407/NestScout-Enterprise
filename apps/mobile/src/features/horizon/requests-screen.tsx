@@ -4,6 +4,7 @@ import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type IconName, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor } from '@/features/shared';
+import { ActiveCheckout, FinalCheckout } from './final-checkout';
 import { BookingPanel, type DepositActions } from './booking-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
 import type { BookingView, SettlementView } from './booking-views';
@@ -78,7 +79,8 @@ type Props = {
   focusId?: string;
   bookingStatusUnavailable?: boolean;
   settlementStatusUnavailable?: boolean;
-  activity?: { userId: string; data: CustomerActivity; onRefresh: () => void };
+  financeFailed?: boolean;
+  activity?: { userId: string; financeEnabled?: boolean; data: CustomerActivity; onRefresh: () => void };
 };
 
 function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, bookingStatusUnavailable, activity }: CardProps) {
@@ -190,6 +192,8 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           ) : null}
           {request.pendingSubmission && onDecideSubmission ? <SubmissionDecisionPanel key={request.pendingSubmission.id} evidence={request.pendingSubmission.evidence} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} /> : null}
           {activity?.data.jobs.filter(job => job.request_id === request.id).map(job => <View key={job.id} style={styles.detail}>
+            {activity.financeEnabled && (job.stage === 'completed' ? <FinalCheckout key={activity.userId} userId={activity.userId} jobId={job.id} audience="customer" />
+              : <ActiveCheckout key={activity.userId} userId={activity.userId} jobId={job.id} />)}
             <Text style={styles.detailTitle}>Phạm vi và hỗ trợ công việc</Text>
             <CustomerJobActivity userId={activity.userId} job={job} showSubmissionDecisions={false} language="vi" onFailure={workflowMessage}
               submissions={activity.data.submissions.filter(item => item.job_id === job.id)}
@@ -273,10 +277,10 @@ type CardProps = {
   jobChanges?: { userId: string; api: JobChangesApi };
   deposit?: DepositActions;
   bookingStatusUnavailable?: boolean;
-  activity?: { userId: string; data: CustomerActivity; onRefresh: () => void };
+  activity?: { userId: string; financeEnabled?: boolean; data: CustomerActivity; onRefresh: () => void };
 };
 
-export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId, bookingStatusUnavailable, settlementStatusUnavailable, activity }: Props) {
+export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId, bookingStatusUnavailable, settlementStatusUnavailable, activity, financeFailed }: Props) {
   const focused = requests.find(request => request.id === focusId);
   const [expandedIds, setExpandedIds] = useState<readonly string[]>(focused ? [focused.id] : []);
   const { reduceMotion } = useGlassAccessibility();
@@ -326,6 +330,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
         {bookingStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>Không tải được trạng thái đặt lịch. Kiểm tra kết nối rồi mở lại để xem thông tin mới nhất.</Text> : null}
         {settlementStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>Không tải được trạng thái quyết toán. Kiểm tra kết nối rồi mở lại để xem thông tin mới nhất.</Text> : null}
+        {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>Không xác minh được quyền tài chính. Mở lại mục này để thử lại.</Text> : null}
         {visible.length > 0 ? (
           visible.map((request, position) => (
             <GuideTarget key={request.id} id="requests-first" active={position === 0}>

@@ -1,0 +1,43 @@
+{
+  "revision": 2,
+  "currency": "VND",
+  "rounding": "half_up",
+  "commission_basis_points": 1500,
+  "promotions": {
+    "referred_first_order_basis_points": 1499,
+    "customer_inviter_basis_points": 1000,
+    "stacking": false,
+    "disclosure": "completed_signed_checkout",
+    "worker_referral_points": "versioned_optional"
+  },
+  "monthly_rewards": {
+    "time_zone": "Asia/Ho_Chi_Minh",
+    "cumulative_thresholds": {
+      "5": 100000,
+      "25": 300000,
+      "50": 500000,
+      "100": 1000000
+    },
+    "maximum_per_worker": 1000000
+  },
+  "commission_debt": {
+    "repayment_calendar_days": 30,
+    "proposed_canary_warning": 400000,
+    "proposed_canary_ceiling": 500000,
+    "standalone_repayment": "verified_canary_synthetic_receipt"
+  },
+  "withdrawals": {
+    "minimum_positive_amount": 1,
+    "maximum_amount": "verified_available_balance_subject_to_rail_limit",
+    "independent_reconciliation": true,
+    "automatic_transfers": false
+  },
+  "refunds": {
+    "automatic_transfers": false,
+    "reconciliation": "independent_verified_synthetic_evidence",
+    "full_unencumbered_qr": "compensating_posting",
+    "partial_or_direct": "manual_allocation_or_cash_review",
+    "used_funds_or_benefits": "manual_review"
+  },
+  "activation": "expiring_canary_synthetic_run"
+}

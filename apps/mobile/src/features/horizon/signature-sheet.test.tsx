@@ -10,8 +10,9 @@ const start = Date.parse('2026-12-01T09:00:00.000Z');
 const onSign = jest.fn();
 const onClose = jest.fn();
 
-function sheet(outcome: SignatureOutcome = 'awaiting') {
-  return <SignatureSheet summary="Sửa vòi nước bị rò" deadline={start + 600_000} outcome={outcome} onSign={onSign} onClose={onClose}/>;
+function sheet(outcome: SignatureOutcome = 'awaiting', paymentPending = false) {
+  return <SignatureSheet summary="Sửa vòi nước bị rò" deadline={start + 600_000} outcome={outcome} onSign={onSign} onClose={onClose}
+    paymentPending={paymentPending} />;
 }
 
 const pad = () => screen.getByLabelText('Vùng ký tên');
@@ -61,6 +62,14 @@ test('nothing can be sent until a line has been drawn, and a tap alone is not on
   expect(screen.queryByText('Ký tại đây')).toBeNull();
   await drawLine();
   expect(done()).toBeEnabled();
+});
+
+test('checkout signature explains that payment follows and an expired window can be reopened', async () => {
+  const view = await render(sheet('awaiting', true));
+  expect(screen.getByText('Bạn có thể chọn cách thanh toán sau khi ký xác nhận.')).toBeTruthy();
+  expect(screen.queryByText('Công việc đã được thanh toán đủ.')).toBeNull();
+  await view.rerender(sheet('expired', true));
+  expect(screen.getByText('Đã hết thời gian ký. Bạn có thể mở lại để ký xác nhận.')).toBeTruthy();
 });
 
 test('the pad keeps the finger even when the sheet asks for it back', async () => {

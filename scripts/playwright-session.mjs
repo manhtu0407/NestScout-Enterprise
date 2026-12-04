@@ -35,6 +35,9 @@ export const interactionRules = Object.freeze({
   'go-forward': none,
   reload: none,
   resize: { positional: [2, 2] },
+  mousemove: { positional: [2, 2], validate: values => values.every(value => /^\d{1,5}$/u.test(value)) },
+  mousedown: none,
+  mouseup: none,
   mousewheel: { positional: [2, 2], signed: true },
   'dialog-accept': { positional: [0, 1] },
   'dialog-dismiss': none,
@@ -55,6 +58,7 @@ export function parseInteraction(args) {
     throw new Error(`Unauthorized or repeated option for ${command}.`);
   }
   if (positional.length < rule.positional[0] || positional.length > rule.positional[1]) throw new Error(`Wrong number of arguments for ${command}.`);
+  if (rule.validate && !rule.validate(positional)) throw new Error(`Invalid arguments for ${command}.`);
   return { session, role, command, positional, options };
 }
 
