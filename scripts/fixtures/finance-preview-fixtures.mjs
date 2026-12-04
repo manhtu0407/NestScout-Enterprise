@@ -18,6 +18,7 @@ const scenarios = new Map([
   ['refund-direct', { amount: 200000, count: 1 }],
   ['qr-exception', { amount: 200000, count: 3 }],
   ['debt-active', { amounts: [14000000, 666667, 100], count: 3, active: true }],
+  ['debt-race', { amount: 4000000, count: 2, active: true }],
   ['rewards', { amount: 20000, count: 101 }],
 ]);
 

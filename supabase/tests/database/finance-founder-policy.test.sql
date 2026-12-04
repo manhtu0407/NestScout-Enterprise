@@ -479,6 +479,15 @@ select is(public.admin_finance_refund_allocate(current_setting('test.partial_ref
 select throws_ok($$select public.admin_finance_refund_allocate(current_setting('test.partial_refund_job')::uuid,
   'SYNTHETIC-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, true)$$,
   '42501', 'independent allocation reconciliation required', 'The allocating Admin cannot reconcile the same decision');
+select is(public.admin_finance_refund_cancel_allocation(current_setting('test.partial_refund_job')::uuid,
+  'SYNTHETIC-ALLOCATION', 'Fixture approval needs correction')->>'state',
+  'manual_review', 'The proposing Admin can return an unposted allocation to manual review');
+select throws_ok($$select public.admin_finance_refund_allocate(current_setting('test.partial_refund_job')::uuid,
+  'SYNTHETIC-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, false)$$,
+  '22023', 'withdrawn refund approval cannot be reused', 'A withdrawn approval cannot authorize a later adjustment');
+select is(public.admin_finance_refund_allocate(current_setting('test.partial_refund_job')::uuid,
+  'SYNTHETIC-SECOND-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, false)->>'state',
+  'awaiting_allocation_reconciliation', 'A new approval can replace an audited withdrawal');
 select is(public.admin_finance_refund_allocate('99500000-0000-4000-8000-000000000001',
   'SYNTHETIC-DIRECT-CUSTOMER', 'Fixture direct evidence with unchanged financial accounts', 0, 0, 0, false)->>'state',
   'awaiting_allocation_reconciliation', 'A direct refund can record the approved external cash disposition');
@@ -488,16 +497,16 @@ select throws_ok($$select public.admin_finance_refund_allocate(current_setting('
   '22023', 'refund allocation already recorded', 'Independent reconciliation cannot change the approved allocation');
 savepoint interrupted_refund_reconciliation;
 select public.admin_finance_refund_allocate(current_setting('test.partial_refund_job')::uuid,
-  'SYNTHETIC-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, true);
+  'SYNTHETIC-SECOND-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, true);
 rollback to interrupted_refund_reconciliation;
 select is(public.admin_finance_refund_allocate(current_setting('test.partial_refund_job')::uuid,
-  'SYNTHETIC-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, false)->>'state',
+  'SYNTHETIC-SECOND-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, false)->>'state',
   'awaiting_allocation_reconciliation', 'An interrupted allocation remains pending');
 select is(public.admin_finance_refund_allocate(current_setting('test.partial_refund_job')::uuid,
-  'SYNTHETIC-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, true)->>'state',
+  'SYNTHETIC-SECOND-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, true)->>'state',
   'posted', 'Independent reconciliation posts the approved QR adjustment');
 select is(public.admin_finance_refund_allocate(current_setting('test.partial_refund_job')::uuid,
-  'SYNTHETIC-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, true)->>'state',
+  'SYNTHETIC-SECOND-ALLOCATION', 'Fixture authorization', 4500, 0, 25500, true)->>'state',
   'posted', 'Replay returns the same posted allocation');
 select is(public.admin_finance_refund_allocate('99500000-0000-4000-8000-000000000001',
   'SYNTHETIC-DIRECT-CUSTOMER', 'Fixture direct evidence with unchanged financial accounts', 0, 0, 0, true)->>'state',
@@ -512,6 +521,8 @@ select is((select direct_cash_minor from nestscout_private.finance_refund_adjust
   100000::bigint, 'Direct return is tracked independently of enterprise cash');
 select is((select outcome from nestscout_private.finance_refund_evidence where job_id=current_setting('test.partial_refund_job')::uuid),
   'manual_review', 'The original manual evidence disposition remains immutable');
+select is((select count(*) from nestscout_private.finance_refund_allocation_cancellations
+  where job_id=current_setting('test.partial_refund_job')::uuid), 1::bigint, 'The withdrawn proposal and its approval survive settlement');
 
 set constraints all deferred;
 select set_config('test.cash_review_job', public.finance_test_create_debt(199999)::text, true);

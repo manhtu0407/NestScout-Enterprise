@@ -18,9 +18,12 @@ with no qualified overlap, a submitted survey without an approved price and a
 Canary candidate HTTP 401 during confirmation after reauthentication. The
 commercial pricing tests reproduce rejection at the attestation boundary. The
 scheduled recovery tests verify the scoped reconciliation of an approved request
-with eligible evidence. A sanitized trail establishes the 401 response. Causal
-diagnosis of that historical request remains unverified. The closeout used zero
-additional paid provider calls and left the Kael sources unchanged.
+with eligible evidence. Four historical Edge 401s followed an Auth
+`session_not_found` for the same JWT session while its expiry was still in the
+future. The retained Auth window showed successful password sign-ins and two
+local sign-outs on different sessions. It did not establish why the four
+sessions disappeared. Stabilization used no paid provider calls and left Kael
+unchanged.
 
 ## Layer B · Isolated financial fixtures and Preview
 
@@ -42,7 +45,12 @@ follow-up schema and Preview at `887854d64826cbead0b1035e5955f9b86a4b56d8`.
 Later closeout changes bind the fixture catalog and local tests to the report.
 The PR records the exact delivery head and Hosted CI result. The private evidence
 packet contains screenshots, scenario provenance and database readback.
-The final local database suite spans 75 files with 3,211 assertions.
+Stabilization added independent synthetic QR evidence review, an explicitly
+approved refund allocation with independent reconciliation, and audited
+cancellation of unposted allocations. Fresh Admin Preview exercised those
+controls in two independently authenticated contexts. Canary race calls used
+separate authenticated sessions and were checked against committed state.
+The local database suite spans 75 files with 3,246 assertions.
 
 | Gate | Implementation and local evidence | Canary Preview evidence | Remaining verification |
 | --- | --- | --- | --- |
@@ -51,22 +59,22 @@ The final local database suite spans 75 files with 3,211 assertions.
 | A03 | Missing confirmation remains pending. Disagreement requires two new exact confirmations. Tests include an unrelated actor, replay and an interrupted transaction. | PASS. A wrong amount entered review. The first fresh confirmation left it pending, and the second settled it. | Multi-actor races on this specific correction route were tested only through local integrity checks. |
 | A04 | Synthetic QR accepts matching final evidence. Posting identity and exact amount are covered locally. | PASS in the historical genuine Kael journey and separate fixture checkout and inviter journeys. | Genuine provider evidence is blocked by Layer C. |
 | A05 | Replays, amount and finality mismatches, actor isolation and partial receipt review are covered locally. | PASS for the exact synthetic receipt and one posting. Denied evidence paths have local evidence. | Genuine provider callback verification is blocked by Layer C. |
-| A06 | Active reservation is released at QR checkout. An exception preserves partial, late or uncertain collection evidence. Direct disagreements have a two-participant correction path. | Historical cash-to-QR evidence and current direct correction PASS. | An outstanding QR exception still needs a verified provider decision. Hosted late and conflicting QR receipts were not exercised. |
+| A06 | Active reservation is released at QR checkout. QR and cash review each require independent verification. One unambiguous final receipt can settle a signed order. | PASS for two Finance Admins settling one exact late synthetic receipt and retaining partial and currency-conflicting receipts without posting. Historical cash correction remains recorded. | Partial or conflicting evidence stays pending until separate verified disposition. Provider evidence is in Layer C. |
 | A07 | Local separate maturities, oldest-first allocation, repayment replay and partial evidence were covered. | PASS for Worker QR repayment of 150,100 VND across two lots and resulting account history. | Different due dates and oldest-first ordering were exercised locally. Provider-backed repayment is in Layer C. |
-| A08 | Local race admitted one commitment and routed the competitor to QR. | PASS. Customer reserved at projected exposure of 400,000 VND and 500,000 VND. The next order stayed eligible for QR. | Concurrent hosted reservation race and commercial rollout require separate evidence. |
+| A08 | Local race admitted one commitment and routed the competitor to QR. | PASS. Prior Preview crossed 400,000 and 500,000 VND. Two new Canary requests returned one reservation and one QR option with a single committed row. | Commercial activation needs Founder approval. |
 | A09 | Atomic hold and verified beneficiary snapshot are covered locally. | Historical PASS for a 1 VND hold and the populated Admin Inbox. | Live bank evidence is in Layer C. |
-| A10 | Local two-session race rejected a stale withdrawal basis. Distinct positive amounts do not share an artificial frequency limit. | Historical one-VND and larger synthetic hold evidence. | Concurrent Browser withdrawals remain unverified. |
+| A10 | Local two-session race rejected a stale withdrawal basis. Distinct positive amounts do not share an artificial frequency limit. | PASS for the Canary API race. Two 425,001 VND attempts against 850,000 VND created one hold and a conflict. The original Preview history remains historical. | The concurrent submissions used authenticated APIs. |
 | A11 | Only an independently authenticated Admin can close a matching transfer. | Historical PASS for a 1 VND synthetic reconciliation with zero extra fee. | Real payment statement matching is in Layer C. |
 | A12 | Uncertain state retains the hold and suppresses a repeated transfer code. Replay preserves the outcome. | Historical PASS for uncertainty, held balance, suppressed code and same-actor denial. | Real bank recovery is in Layer C. |
 | A13 | Worker-origin referral uses verified attribution and a paid signed job. Pre-signature checkout redacts the discount. | PASS. Worker code was entered in Preview, checkout displayed 14.99% only after signing, and settlement generated three scoped referral points. | Device acceptance remains unrun. |
 | A14 | Rust reference vectors and SQL journal tests cover both methods. | PASS for 14.99% cash and QR, historical QR on a 150,000 VND quote and current 10% inviter QR. | Real receipt totals depend on Layer C. |
 | A15 | Verified payment generates one entitlement, consumed once at signed checkout. | PASS. A distinct order redeemed the 10% benefit. The next signed checkout showed the full amount. | Native device acceptance remains unrun. |
-| A16 | Local tests cover self-referral, duplicate claim, cycles and non-stacking. | PASS for same-account refusal and single redemption using distinct scoped actors. | Concurrent referral abuse, parity for role transitions and collusion scenarios remain unverified. |
-| A17 | Verified identity and a settled in-app source qualify the referral. Device or household data does not automatically disqualify it. | PASS for a distinct synthetic Worker introduction. | A same-household/off-platform-client workflow was not verified separately. |
+| A16 | Local tests cover self-referral, duplicate claim, cycles and non-stacking. | PASS for the prior Preview self-referral rejection. Two concurrent Canary attribution calls created one row. Competing signed checkouts reserved exactly one inviter discount. | Broader collusion scenarios remain unverified. |
+| A17 | Verified identity and a settled in-app source qualify the referral. Device or household data does not automatically disqualify it. | Prior Worker introduction PASS. Two separate legitimate fixture accounts used the same service location and qualified through the synthetic financial API. | Same-location evidence uses the app's represented location. Off-platform activity cannot supply a qualifying settlement. |
 | A18 | Worker points and eligible order count are independent. Local replay and money caps passed. | PASS at 4/5, 24/25, 49/50, 99/100 and 100/101 using fixture postings and actual Worker and Admin Preview. | Exact-head genuine order volume is outside this fixture verification. |
 | A19 | Local prior-cycle fixture preserves the signed balance and resets current progress. Per-worker cap held at 1,000,000 VND. | PASS for the 100-to-101 cap and Admin amounts. | A real hosted month transition and cross-Worker award race remain unverified. |
-| A20 | Full unencumbered QR evidence posts one compensating entry. Partial and direct evidence is amount-bound and sent to manual review where allocation requires approval. Local replay and conflicting amount checks passed. | PASS for a 200,000 VND full QR compensating entry and manual 30,000 VND partial QR and 100,000 VND direct refunds. Historical withdrawn-funds refund remained in review. | Settlement of manual commercial allocations and multiple instalments for one refund order remain open. Live evidence is in Layer C. |
-| A21 | Database grant tests cover private writes, authorized functions and unrelated participants. | PASS for separate synthetic identities, scoped Admin MFA and refusal of same-actor verification. | Additional cross-run and role-transition coverage remains open. |
+| A20 | Full unencumbered QR evidence posts one compensation. Complex cases require immutable evidence, explicit allocation, and independent reconciliation. Cancellation of an unposted proposal is audited. | PASS for a 100,000 VND direct adjustment and a 30,000 VND partial QR adjustment. Admin rejected a reversal that touched previously recovered debt, cancelled that pending proposal, and independently posted a replacement while preserving the debt. The 200,000 VND full QR and withdrawn-funds cases are historical. | A second instalment fails closed. Live banking evidence is in Layer C. |
+| A21 | Database grant tests cover private writes, authorized functions, unrelated participants and stale run metadata on a live session. | PASS for separate synthetic Admins, scoped MFA and denial of same-actor verification. | A hosted role-transition journey remains unverified. |
 | A22 | Cash reconciliation rollback, retry and independent ledger reconstruction passed locally. Journal, payments, debt repayment and adjustments are distinct. | PASS. Independent totals rebuilt 2,703,000 VND and 1,700,000 VND signed balances. Replaying the last two reward payments preserved the award total. | Hosted interrupted execution was not forced. |
 | A23 | Admin totals read committed financial sources. Local amount, scope and payout checks passed. | PASS for live test-run receivables, refund queue, reward cost at every boundary and historical withdrawal notices. | External operational totals depend on Layer C. |
 | A24 | Mobile tests and Admin type, lint and build require the existing application surfaces. | PASS for exercised mobile-sized Customer/Worker and desktop/mobile-sized Admin Preview. | Native device acceptance remains unrun. |

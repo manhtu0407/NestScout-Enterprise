@@ -41,6 +41,11 @@ Cash requires two matching confirmations. The QR adapter uses an opaque
 synthetic intent and verifies run, reference, amount, currency and finality.
 Ambiguous evidence is retained for review. Duplicate evidence preserves the
 first result and method changes cannot post a second settlement.
+Scoped Finance Admins review synthetic receipt evidence independently. One
+exact, final receipt may settle a signed order after expiry when no competing
+positive receipt exists. Partial and conflicting receipts remain pending
+after the Admins record their review. The retained evidence never advances the
+journal. Expired runs cannot submit or reconcile fresh synthetic evidence.
 
 Workers with outstanding commission in an active synthetic run can open a
 separate repayment QR for the exact outstanding amount. The repayment uses
@@ -76,11 +81,16 @@ reward has accrued, or order proceeds repaid debt, the verified case stays in
 manual review. Paid benefits and original postings remain in the audit history.
 Refunded orders stop contributing to future milestone progress. A synthetic
 refund review binds one immutable amount to the original payment reference.
-When a partial QR or direct refund is independently verified, Admin retains
-it for manual allocation or cash reconciliation. The full QR posting path
-reverses the original amounts only when its funds remain available. Verified
-manual cases still require an explicit commercial allocation decision. The
-current review supports one amount per order.
+When a partial QR or direct refund is independently verified, Admin records
+an explicit approval reference, rationale, and balanced allocation against
+the original settlement. A different Finance Admin reconciles the same
+proposal. The accounting entry and reconciliation commit together. Positive
+Worker reversals cannot debit held or reserved funds. Adjustments to amounts
+already applied to commission debt remain pending if the proposed Worker
+reversal touches that debt. A proposing Admin can cancel an unposted
+allocation with an audited reason and record a fresh approval. The original
+refund evidence and any prior decision remain available in the audit trail.
+The review supports one amount per order and a second instalment fails closed.
 
 A direct payment in review accepts fresh exact confirmations from the original
 Customer and Worker under an active V2 synthetic policy. The signed order
@@ -97,9 +107,9 @@ ingestion remain open. The acceptance matrix records pending verification.
 1. Record the candidate commit and verify the repository identity before
    remote writes. Replay migrations locally, run database and repository
    verification, and build the locked Rust finance WebAssembly artifact.
-2. Check that the target is NestScout-Canary on the Free plan. Dry-run the
-   exact additive migration list. Deploy the finance Edge function with its
-   WebAssembly from the same source revision and verify registration.
+2. Check that the target is NestScout-Canary on the Free plan and dry-run the
+   exact additive migration list. When the finance Edge source changes, deploy
+   it with its WebAssembly from the same source revision and verify registration.
 3. Use isolated approved fixture identities and an expiring V2 policy. Record
    what was seeded and verify user interactions independently against the
    journal, evidence and holds. Use sanitized screenshots with the candidate

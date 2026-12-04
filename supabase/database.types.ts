@@ -932,6 +932,9 @@ isOneToOne: false
 "admin_finance_refund_allocate":
 { Args: { "p_approval": string,"p_commission": number,"p_job": string,"p_promotion": number,"p_rationale": string,"p_reconcile": boolean,"p_worker": number }; Returns: Json
                            },
+"admin_finance_refund_cancel_allocation":
+{ Args: { "p_approval": string,"p_job": string,"p_note": string }; Returns: Json
+                           },
 "admin_finance_refund_review":
 { Args: { "p_amount"?: number,"p_evidence"?: string,"p_job": string,"p_note"?: string }; Returns: Json
                            },

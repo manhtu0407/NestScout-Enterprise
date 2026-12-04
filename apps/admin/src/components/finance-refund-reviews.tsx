@@ -9,12 +9,13 @@ import { LoadState, useRead } from './read-state';
 type RefundState = 'awaiting_evidence' | 'manual_review' | 'awaiting_allocation_reconciliation' | 'posted';
 type Allocation = {
   reference: string; rationale: string; commission: string; promotion: string; worker: string;
-  proposed_at: string; reconciled_at: string | null;
+  proposed_at: string; reconciled_at: string | null; can_withdraw?: boolean;
 };
 type RefundReview = {
   reference: string; reason: string; expected: string; state: RefundState; decision: string | null;
   evidence?: { reference: string; amount: string; verified_at: string } | null;
   allocation?: Allocation | null;
+  withdrawals?: { reference: string; reason: string; withdrawn_at: string }[];
 };
 type RefundOrder = {
   job: string; order_reference: string; expected: string; method?: 'direct' | 'enterprise_qr'; review: RefundReview | null;
@@ -90,6 +91,25 @@ function RefundRow({ client, order, reload }: { client: AdminClient; order: Refu
     }
   }
 
+  async function withdraw(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !allocation) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setFailed(false);
+    try {
+      const { error } = await client.rpc('admin_finance_refund_cancel_allocation', {
+        p_job: order.job, p_approval: allocation.reference, p_note: String(form.get('reason') ?? ''),
+      });
+      if (error) throw error;
+      reload();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <details className="grid gap-2 rounded-xl border bg-card p-4">
     <summary className="cursor-pointer break-words font-medium">{currency.format(BigInt(order.expected))} · {order.method === 'direct' ? 'Trực tiếp' : 'QR'} · {order.order_reference}</summary>
     {order.quote && order.gross && order.commission && order.promotion && order.worker && order.settled_at
@@ -109,6 +129,9 @@ function RefundRow({ client, order, reload }: { client: AdminClient; order: Refu
         <p>Hoàn hoa hồng {currency.format(BigInt(allocation.commission))} · Hoàn ưu đãi {currency.format(BigInt(allocation.promotion))} · Đảo số dư thợ {currency.format(BigInt(allocation.worker))}</p>
         <p>Ghi nhận {dateTime.format(new Date(allocation.proposed_at))}{allocation.reconciled_at ? ` · Đối soát ${dateTime.format(new Date(allocation.reconciled_at))}` : ''}</p>
       </> : null}
+      {review.withdrawals?.map(item => <p key={item.reference} className="break-all">
+        Đã rút phân bổ {item.reference} · {item.reason} · {dateTime.format(new Date(item.withdrawn_at))}
+      </p>)}
     </div> : null}
     {!review || evidence || propose || reconcile ? <form className="mt-2 grid max-w-md gap-2" onSubmit={submit}>
       {!review ? <>
@@ -126,6 +149,10 @@ function RefundRow({ client, order, reload }: { client: AdminClient; order: Refu
       <Button type="submit" disabled={busy}>{reconcile ? 'Đối soát và ghi bút toán' : propose ? 'Ghi phân bổ đã phê duyệt'
         : evidence ? 'Ghi nhận bằng chứng thử nghiệm' : 'Mở hồ sơ hoàn tiền thử nghiệm'}</Button>
       {failed ? <p role="alert" className="text-destructive">Chưa cập nhật được hồ sơ. Kiểm tra quyền và trạng thái trước khi thử lại.</p> : null}
+    </form> : null}
+    {reconcile && allocation?.can_withdraw ? <form className="mt-3 grid max-w-md gap-2" onSubmit={withdraw}>
+      <label className="grid gap-1">Lý do rút phân bổ <Input name="reason" required minLength={4} maxLength={500} disabled={busy} /></label>
+      <Button type="submit" variant="outline" disabled={busy}>Rút phân bổ đang chờ</Button>
     </form> : null}
   </details>;
 }
