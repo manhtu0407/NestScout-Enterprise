@@ -7,6 +7,16 @@ const awaiting: ServiceRequest = {
   description: 'Bình nóng lạnh rò điện', createdLabel: '7 phút trước', pendingSubmission: { id: 'submission-1', evidence: 'Đã thay gioăng và dây tiếp địa', jobVersion: 3 },
 };
 
+test('a pricing proposal waiting on the Worker is visible without asking the Customer to decide', async () => {
+  const pending: ServiceRequest = { ...awaiting, step: 0, status: 'Chờ thợ xác nhận đề xuất', nextAction: 'Chờ thợ đồng ý.',
+    quoteCount: 1, awaitingWorkerAgreement: true, pendingSubmission: undefined };
+  await render(<RequestsScreen onBack={jest.fn()} requests={[pending]} onViewQuotes={jest.fn()} />);
+  expect(screen.getByLabelText('Bước 1/6 · Đã gửi')).toBeTruthy();
+  expect(screen.getByText('Đề xuất giá')).toBeTruthy();
+  expect(screen.getByText('Chờ thợ đồng ý.')).toBeTruthy();
+  expect(screen.queryByText('Việc của bạn')).toBeNull();
+});
+
 test('a request awaiting acceptance offers a direct way to its result and the decision panel', async () => {
   const onDecideSubmission = jest.fn().mockResolvedValue(undefined);
   await render(<RequestsScreen onBack={jest.fn()} requests={[awaiting]} onDecideSubmission={onDecideSubmission} onAskKael={jest.fn()} />);

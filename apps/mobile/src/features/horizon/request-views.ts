@@ -17,6 +17,7 @@ export type RequestProgress = {
   status: string;
   nextAction: string;
   quoteCount: number;
+  awaitingWorkerAgreement?: boolean;
   closed?: 'cancelled';
   dispatch?: { canRetry: boolean; canCancel: boolean; canReclassify?: boolean; canReassign?: boolean; reassignAt?: string | null; canEscalate?: boolean; escalateAt?: string | null; escalatedAt?: string | null; escalationStatus?: EscalationStatus | null; escalationResolution?: EscalationResolution | null; nextRetryAt?: string | null; retriesLeft?: number };
 };
@@ -135,9 +136,13 @@ export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: Cust
     return { step: 3, stage: 'waiting', quoteCount: 0, dispatch, ...dispatchProgress(summary) };
   }
   const latest = latestQuote(quotes);
-  if (!latest) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Báo giá sẽ hiện ở mục Báo giá khi có.' };
+  if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Báo giá sẽ hiện ở mục Báo giá khi có.' };
   if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: 'Chờ báo giá mới.' };
   if (isExpired(latest, now)) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Báo giá đã hết hạn', nextAction: 'Chờ báo giá mới.' };
+  if (latest.basis === 'kael_evidence' && latest.productionPriceVerified !== true) {
+    return { step: 0, stage: 'waiting', quoteCount: 1, dispatch, awaitingWorkerAgreement: true,
+      status: 'Chờ thợ xác nhận đề xuất', nextAction: 'Thợ cần đồng ý phạm vi và giá trước khi bạn có thể duyệt.' };
+  }
   return { step: 1, stage: 'waiting', quoteCount: 1, dispatch, status: 'Có báo giá mới', nextAction: 'Xem báo giá và quyết định.' };
 }
 
@@ -210,6 +215,7 @@ export function toRequestViews(records: Records, now: Date, language: Language =
       status: current.status,
       stage: current.stage,
       quoteCount: current.quoteCount > 0 ? current.quoteCount : undefined,
+      ...(current.awaitingWorkerAgreement ? { awaitingWorkerAgreement: true } : {}),
       step: current.step,
       nextAction: current.nextAction,
       closed: current.closed,

@@ -36,6 +36,7 @@ export type ServiceRequest = {
   status: string;
   stage: RequestStage;
   quoteCount?: number;
+  awaitingWorkerAgreement?: boolean;
   step: number;
   nextAction: string;
   description: string;
@@ -100,12 +101,15 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
   const caption = request.closed === 'cancelled' ? localize('Đã hủy', 'Cancelled')
     : finished ? localize(`Đủ ${stepCount}/${stepCount} bước`, `${stepCount} of ${stepCount} steps complete`)
       : localize(`Bước ${stepNumber}/${stepCount} · ${workflowSteps[request.step]}`, `Step ${stepNumber} of ${stepCount} · ${englishWorkflowSteps[request.step]}`);
-  const needsYou = Boolean(request.quoteCount);
+  const needsYou = Boolean(request.quoteCount) && !request.awaitingWorkerAgreement;
+  const status = request.awaitingWorkerAgreement ? localize(request.status, 'Waiting for the professional to review the proposal') : request.status;
+  const nextAction = request.awaitingWorkerAgreement
+    ? localize(request.nextAction, 'The professional must agree to the scope and price before you can approve.') : request.nextAction;
   return (
     <View style={styles.card}>
       <PressScale
         accessibilityRole="button"
-        accessibilityLabel={`${request.title}, ${request.meta}, ${request.status}`}
+        accessibilityLabel={`${request.title}, ${request.meta}, ${status}`}
         accessibilityState={{ expanded }}
         onPress={onToggle}
         style={styles.cardTop}
@@ -124,9 +128,10 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
       <View style={styles.cardBottom}>
         <View style={styles.statusRow}>
           <StatusDot tone={stageDots[request.stage]} />
-          <Text style={styles.status}>{request.status}</Text>
+          <Text style={styles.status}>{status}</Text>
         </View>
-        {request.quoteCount ? <Chip label={localize(`${request.quoteCount} báo giá`, "Quotes: " + (request.quoteCount))} variant="bold" hue="lime" /> : null}
+        {request.quoteCount ? <Chip label={request.awaitingWorkerAgreement ? localize('Đề xuất giá', 'Price proposal')
+          : localize(`${request.quoteCount} báo giá`, "Quotes: " + (request.quoteCount))} variant="bold" hue="lime" /> : null}
       </View>
       <View style={styles.block}>
         <View accessibilityRole="progressbar" accessibilityLabel={caption} style={styles.segments}>
@@ -142,7 +147,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
         </View>
         <View style={styles.nextCopy}>
           <Text style={styles.nextLabel}>{needsYou ? localize('Việc của bạn', "Your next step") : localize('Hiện tại', "Current status")}</Text>
-          <Text style={styles.nextText}>{request.nextAction}</Text>
+          <Text style={styles.nextText}>{nextAction}</Text>
         </View>
       </View>
       {request.dispatch && !request.closed && onRetryDispatch && onCancelRequest ? (
