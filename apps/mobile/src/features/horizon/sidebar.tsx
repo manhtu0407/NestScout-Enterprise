@@ -52,7 +52,6 @@ type Props = {
   recentSessions?: readonly RecentSession[];
   activeSessionId?: string;
   onOpenSession?: (id: string) => void;
-  onTogglePin?: (id: string) => void;
   onSessionMore?: (id: string) => void;
   sessionHandlers?: SessionHandlers;
   sessionsStatus?: SessionsStatus;
@@ -87,7 +86,7 @@ function ItemRow({ item, onPress, badge = 0 }: { item: SidebarItem; onPress: () 
   </Animated.View>;
 }
 
-export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onTogglePin, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
+export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
   const localize = useLocalizedCopy();
   const { language } = usePreferences();
   const { width } = useWindowDimensions();
@@ -137,7 +136,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const initial = profileName?.trim().charAt(0).toLocaleUpperCase();
   const avatarPlaceholder = initial ? <Text style={styles.avatarInitial}>{initial}</Text> : <Icon name="user" size={horizonLayout.sidebarList.accountAvatarIconSize} color={horizonColors.sidebarComponent.avatarForeground}/>;
   const openSessionMenu = (id: string, trigger: SessionMenuTrigger) => (sessionHandlers ? setSessionMenu({ id, trigger }) : onSessionMore?.(id));
-  const renderSession = (session: RecentSession) => <RecentSessionRow key={session.id} session={session} active={session.id === activeSessionId} menuOpen={session.id === menuSessionId} onPress={() => onOpenSession?.(session.id)} onMore={trigger => openSessionMenu(session.id, trigger)} onTogglePin={() => onTogglePin?.(session.id)}/>;
+  const renderSession = (session: RecentSession) => <RecentSessionRow key={session.id} session={session} active={session.id === activeSessionId} menuOpen={session.id === menuSessionId} onPress={() => onOpenSession?.(session.id)} onMore={trigger => openSessionMenu(session.id, trigger)}/>;
   const pickerVisible = visible && modeOpen && !(requestedWorker && mode === 'worker');
   const closePicker = () => {
     if (requestedWorker && (modePending || !modeNotice)) onModeCancel();
@@ -192,7 +191,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   const canSearch = mode !== 'worker' && onSessionQuery !== undefined;
   const menuSession = menuSessionId === null ? undefined : recentSessions.find(session => session.id === menuSessionId);
   const searching = sessionQuery.trim() !== '';
-  const recentSection = <RecentSessions sessions={recentSessions} status={sessionsStatus} loading={recentLoading} archivedView={archivedView} searching={searching} activeId={activeSessionId} menuOpenId={menuSessionId} onOpen={id => onOpenSession?.(id)} onMore={openSessionMenu} renderSession={renderSession} onToggleArchivedView={onToggleArchivedView} onRetry={onRetrySessions}/>;
+  const recentSection = <RecentSessions sessions={recentSessions} status={sessionsStatus} loading={recentLoading} archivedView={archivedView} searching={searching} renderSession={renderSession} onToggleArchivedView={onToggleArchivedView} onRetry={onRetrySessions}/>;
   const selectMode = (next: HorizonMode) => {
     if (next === mode || next === 'guest') { closePicker(); return; }
     if (next === 'worker' && mode !== 'guest') setRequestedWorker(true);

@@ -288,7 +288,7 @@ export function HorizonEntry() {
     }
     newConversation();
   }, [activeConversationId, newConversation, parkedDrafts, scope]);
-  const { rename: renameSession, setPinned: pinSession, setSessionArchived: archiveSession, remove: removeSession, sessions: sessionList } = sessions;
+  const { rename: renameSession, setPinned: pinSession, setSessionArchived: archiveSession, remove: removeSession } = sessions;
   const sessionHandlers = useMemo<SessionHandlers>(() => ({
     rename: renameSession,
     setPinned: pinSession,
@@ -303,10 +303,6 @@ export function HorizonEntry() {
       return result;
     },
   }), [archiveSession, leaveIfActive, pinSession, removeSession, renameSession]);
-  const toggleSessionPin = useCallback((id: string) => {
-    const pinned = sessionList.find(session => session.id === id)?.pinned ?? false;
-    void pinSession(id, !pinned).then(result => { if (!result.ok) setDataNotice(localize('Chưa ghim được cuộc trò chuyện. Vui lòng thử lại.', "Could not pin this conversation. Please try again.")); });
-  }, [localize, pinSession, sessionList]);
 
   const sendToKael = kael.send;
   const sendImageToKael = kael.sendImage;
@@ -454,7 +450,7 @@ export function HorizonEntry() {
       </KeyboardAvoidingView>
     </SafeAreaView>
     {kaelUserId !== null && scope === memoryScope && <KaelMemorySettings key={scope} userId={kaelUserId} mode={kaelMode} onClose={() => setMemoryScope(null)}/>}
-    <Sidebar visible={drawerOpen} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={data.profile?.display_name || undefined} profileAvatarUri={data.avatar?.uri} profileAvatarHeaders={data.avatar?.headers} badges={badges} workerProfile={workerProfile} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} onTogglePin={toggleSessionPin} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
+    <Sidebar visible={drawerOpen} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={data.profile?.display_name || undefined} profileAvatarUri={data.avatar?.uri} profileAvatarHeaders={data.avatar?.headers} badges={badges} workerProfile={workerProfile} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
       if (access.phase === 'guest') {
         kaelIntroSession.markPlayed();
         draftSync.cancel();
