@@ -18,7 +18,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "fix",
-          "text": "Sửa lỗi mất báo giá Kael khi gửi yêu cầu đặt lịch trên Canary"
+          "text": "Sửa lỗi mất báo giá Kael khi gửi yêu cầu đặt lịch"
         }
       ]
     },
