@@ -730,12 +730,11 @@ block. The durable runtime keeps the collected results in memory only, so a run 
 a process restart can finish without the block. Chips appear only after the backend with this
 behavior is deployed, which needs Founder approval.
 
-### What's new
+### Version history
 
-After an update, the first launch shows a What's new card listing the notes for the new version
-once. A fresh install records the current version without showing it. The card waits while the
-welcome tour runs. The Version row in Settings opens every version with its notes. The notes come
-from `apps/mobile/src/features/horizon/release-history.ts`, which `npm run release:version` writes.
+The app opens without a release announcement after an update. The Version row in Settings
+opens every version with its notes. The notes come from
+`apps/mobile/src/features/horizon/release-history.ts`, which `npm run release:version` writes.
 
 ### Scrollbars
 

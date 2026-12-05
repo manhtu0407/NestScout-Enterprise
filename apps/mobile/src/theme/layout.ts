@@ -592,10 +592,7 @@ export const horizonLayout = {
     },
     releaseList: {
       splitGap: 10, noteGap: 12, bodyPaddingTop: 4, revealDuration: 220, hideDuration: 160, chevronClosedRotation: '90deg', chevronOpenRotation: '270deg',
-    },
-    whatsNew: {
-      inset: 20, maxWidth: 420, fullWidth: '100%', padding: 20, gap: 16, titleSize: 20, titleWeight: '700', listMaxHeight: 360,
-      rowGap: 12, rowInnerGap: 10, textSize: 15, textLineHeight: 21,
+      noteRowGap: 10, noteTextSize: 15, noteLineHeight: 21,
     },
     sessionMenu: {
       edgeGap: 12, anchorGap: 6, fallbackTop: 120, measureTimeout: 150,
