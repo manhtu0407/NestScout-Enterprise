@@ -38,6 +38,7 @@ export type JourneyRow = Pick<Request, 'id' | 'service_id' | 'created_at' | 'can
   quote_version: number | null;
   quote_id: string | null;
   job_id: string | null;
+  order_reference?: string | null;
   job_version: number | null;
   worker_id: string | null;
   job_stage: string | null;
@@ -88,9 +89,10 @@ export function loadSupport(client: AdminClient, source: string, page: number, s
   }).abortSignal(signal), true);
 }
 
-export function loadJourneys(client: AdminClient, status: string, requestId: string | null, page: number, signal: AbortSignal, dates: DateRange) {
-  return read<JourneyRow[]>(client.rpc('admin_journeys', {
+export function loadJourneys(client: AdminClient, status: string, requestId: string | null, page: number, signal: AbortSignal, dates: DateRange, reference: string) {
+  return read<JourneyRow[]>(client.rpc('admin_journeys_with_references', {
     p_status: status, p_offset: page * pageSize, ...(requestId ? { p_request: requestId } : {}),
+    ...(reference ? { p_reference: reference } : {}),
     ...(dates.from ? { p_from: dates.from } : {}), ...(dates.to ? { p_to: dates.to } : {}),
   }).abortSignal(signal), true);
 }

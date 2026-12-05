@@ -36,6 +36,7 @@ export type GatewayDependencies = {
   store?: (rest: Rest, userId: string) => KaelStore;
   edgeVision?: EdgeVision;
   canaryOnly?: boolean;
+  textOnly?: boolean;
   canaryReservationStatus?: () => Promise<{ status: 'active'; remaining: number } | { status: 'expired' | 'disabled' }>;
 };
 
@@ -642,6 +643,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     if (!token) return failure(401, 'unauthenticated');
     const accessToken = token;
     if (request.method === 'POST' && request.headers.get('x-kael-operation') === 'media-upload') {
+      if (dependencies.textOnly) return failure(403, 'invalid_request');
       if ((!durableUrl && !dependencies.edgeVision) || (config.developerPilotId && !config.canaryVisionActor)) {
         log({ event: 'kael_media_route_unavailable', deployment, reason: config.developerPilotId ? 'pilot' : dependencies.env.KAEL_DURABLE_URL?.trim() ? 'invalid_route' : 'missing_route' });
         return failure(503, 'provider_unavailable');
@@ -744,6 +746,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const parsed = parseTurnRequest(raw, config.limits.maxInputChars);
     if (!parsed) return failure(400, 'invalid_request');
     const turn: TurnRequest = parsed;
+    if (dependencies.textOnly && turn.action.type === 'message' && turn.action.media_id) return failure(403, 'invalid_request');
     const imageTurn = turn.action.type === 'message' && turn.action.media_id !== undefined;
     if (config.canaryTextPilot && imageTurn && (!config.canaryVisionActor
       || dependencies.edgeVision?.userId !== config.canaryVisionActor || !dependencies.edgeVision.inference?.authorize)) {
@@ -909,8 +912,10 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         const meter = !core || !runConfig.deepseek ? undefined
           : intelligence === 'production' ? accountModelMeter(rpc, { actor: userId, run: runId }, () => { quotaExhausted = true; })
           : edgePilot ? pilotModelMeter(rpc, { actor: userId, pilot: edgePilot, run: runId }) : undefined;
-        if (edgeAgent && !meter) throw new Error('Agent core is unavailable.');
-        const commercial = core && holder ? { evaluate: core.evaluate, rpc } : undefined;
+        if (edgeAgent && (!meter || typeof core?.evaluate({ operation: 'order_reference_instruction' }) !== 'string')) {
+          throw new Error('Agent core is unavailable.');
+        }
+        const commercial = core && holder && intelligence === 'canary' && edgePilot ? { evaluate: core.evaluate, rpc } : undefined;
         const perplexity = runConfig.perplexity;
         const research = meter && perplexity ? (() => {
           const charge = async (action: string, fields: Record<string, unknown> = {}) => {
@@ -969,7 +974,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         ? 'completed' : signal.aborted ? 'interrupted' : result.status;
       try {
         await store.finishRun({
-          runId, status, text: result.text, complete: result.complete, provider: result.provider, model: result.model,
+          runId, status, text: result.persistedText ?? result.text, complete: result.complete, provider: result.provider, model: result.model,
           inputTokens: result.inputTokens, outputTokens: result.outputTokens, steps: result.steps, error: result.error,
         });
         persisted = true;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { expiredRuns, findUser, validateRun, testAccounts, withAccountLock } from './local-test-accounts.mjs';
+import { deactivateRunAccounts, expiredRuns, findUser, retainedRequestAudit, validateRun, testAccounts, withAccountLock } from './local-test-accounts.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +32,49 @@ test('cleanup discovers only the matching run and role', () => {
   assert.throws(() => findUser(database([{ id: user, owner: randomUUID(), role: 'worker' }]), run, account));
   assert.throws(() => findUser(database([{ id: user, owner: id, role: 'operator' }]), run, account));
   assert.throws(() => findUser(database([{ id: user, owner: id, role: 'worker' }, { id: user, owner: id, role: 'worker' }]), run, account));
+});
+
+test('cleanup recognizes only verified cancelled unassigned approval-key requests as retained audit', () => {
+  const run = { id: randomUUID() };
+  const customer = randomUUID();
+  const database = (requests, verified_cancelled) => ({ query(sql) {
+    assert.ok(sql.startsWith('select'));
+    for (const condition of ['r.cancelled_at is not null', 'a.id=r.submission_key', "a.outcome='succeeded'", "a.result->>'resource_id'=r.id::text",
+      'j.request_id=r.id', run.id, customer]) assert.ok(sql.includes(condition));
+    return JSON.stringify({ requests, verified_cancelled });
+  } });
+  assert.equal(retainedRequestAudit(database(2, 2), customer, run), 2);
+  assert.throws(() => retainedRequestAudit(database(2, 1), customer, run), /cleanup stopped/);
+});
+
+test('cleanup deactivates verified accounts together before resource cleanup can stop', () => {
+  const id = randomUUID();
+  const accounts = ['customer', 'worker', 'operator'].map(role => ({ role, email: `test-${id}-${role}@example.invalid` }));
+  const run = { id, accounts };
+  const userIds = accounts.map(() => randomUUID());
+  const queries = [];
+  let ownershipMismatch = false;
+  let paused = false;
+  const database = { query(sql) {
+    queries.push(sql);
+    const index = accounts.findIndex(account => sql.includes(account.email));
+    if (index >= 0) return JSON.stringify([{ id: userIds[index], role: accounts[index].role,
+      owner: ownershipMismatch && index === 2 ? randomUUID() : id }]);
+    assert.match(sql, /delete from auth\.sessions s using matching/);
+    assert.match(sql, /set accepting_jobs=false from matching/);
+    assert.match(sql, /and m\.role='worker'/);
+    assert.match(sql, /count\(\*\) from matching\)=3/);
+    assert.ok(userIds.every(user => sql.includes(user)));
+    const result = { matched: 3, sessions_revoked: paused ? 0 : 3, workers_paused: paused ? 0 : 1 };
+    paused = true;
+    return JSON.stringify(result);
+  } };
+  assert.deepEqual(deactivateRunAccounts(database, run), { sessions_revoked: 3, workers_paused: 1 });
+  assert.deepEqual(deactivateRunAccounts(database, run), { sessions_revoked: 0, workers_paused: 0 });
+  assert.equal(queries.length, 8);
+  ownershipMismatch = true;
+  assert.throws(() => deactivateRunAccounts(database, run), /ownership mismatch/);
+  assert.equal(queries.length, 11);
 });
 
 

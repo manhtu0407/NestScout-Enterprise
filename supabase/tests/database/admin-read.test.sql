@@ -140,6 +140,10 @@ select ok(exists (
     and s ->> 'status' is null and s ->> 'request_id' is null and not (s ? 'body')
 ), 'Support includes authoritative subject and keeps status, link and private body out');
 select is(public.admin_journeys('all', 0, 'b0300000-0000-4000-8000-000000000301') -> 0 ->> 'status', 'requested', 'Incomplete request remains visible');
+select is(public.admin_journeys_with_references('all', 0, 'b0300000-0000-4000-8000-000000000301') -> 0 ->> 'order_reference',
+  null::text, 'Admin details show no order reference for an incomplete request');
+select is(public.admin_journeys_with_references('all', 0, p_reference => 'NS-2345'), '[]'::jsonb,
+  'An authorized Admin cannot search for a partial reference');
 select is(public.admin_journey_events('b0300000-0000-4000-8000-000000000301', 0) -> 0 ->> 'state', 'requested', 'Timeline reflects the persisted request');
 select ok(exists (
   select 1 from jsonb_array_elements(public.admin_journey_events('b0300000-0000-4000-8000-000000000311', 0)) e

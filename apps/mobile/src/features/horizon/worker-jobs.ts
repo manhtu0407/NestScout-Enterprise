@@ -7,6 +7,7 @@ export type WorkerJobPause = 'paused' | 'resume' | 'safety' | 'cleared';
 export type WorkerJob = {
   id: string;
   stage: WorkerJobStage;
+  orderReference?: string | null;
   title: string;
   icon: IconName;
   area: string;

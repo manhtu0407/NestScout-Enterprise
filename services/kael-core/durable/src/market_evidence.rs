@@ -623,48 +623,58 @@ fn supported_totals(selected: &[Value], units: u64) -> Vec<Value> {
     groups
 }
 
-#[cfg(any(test, target_arch = "wasm32"))]
+#[cfg(test)]
 pub(crate) fn offer_denial(market: &Value, args: &Value) -> Value {
-    let reason = if market["kind"] != "market_estimate" {
-        "market_estimate_required"
-    } else if args["standard_scope_confirmed"] != true {
-        "standard_scope_confirmation_required"
-    } else if !args["rationale"].as_str().is_some_and(|text| (35..=500).contains(&text.trim().chars().count())) {
-        "rationale_length_35_to_500"
-    } else if !args["comparable_urls"].as_array().is_some_and(|urls| urls.iter().all(|url| market["selected"].as_array()
-        .is_some_and(|selected| selected.iter().any(|source| source["url"] == *url)))) {
-        "comparable_urls_must_be_selected_sources"
-    } else {
-        "amount_outside_supported_totals"
-    };
-    json!({"error":"exact_price_lacks_comparable_support","reason":reason,"supported_totals":market["supported_totals"]})
+    json!({"reason":check_offer(market, args).err()})
 }
 
 pub(crate) fn validated_offer(market: &Value, args: &Value) -> Option<Value> {
-    if market["kind"] != "market_estimate" || args["standard_scope_confirmed"] != true {
-        return None;
+    check_offer(market, args).ok()
+}
+
+fn check_offer(market: &Value, args: &Value) -> Result<Value, &'static str> {
+    if market["kind"] != "market_estimate" {
+        return Err("insufficient_independent_scope_comparables");
     }
-    let rationale = args["rationale"].as_str()?.trim();
-    let units = market["units"].as_u64().filter(|units| (1..=10).contains(units))?;
-    let amount = args["amount_minor"].as_u64().filter(|amount| (10_000..=100_000_000).contains(amount))?;
-    let urls: HashSet<_> = args["comparable_urls"].as_array()?.iter().map(Value::as_str).collect::<Option<_>>()?;
-    if !(35..=500).contains(&rationale.chars().count()) || !(2..=5).contains(&urls.len()) {
-        return None;
+    if args["standard_scope_confirmed"] != true {
+        return Err("standard_scope_confirmation_required");
+    }
+    let rationale = args["rationale"].as_str().map(str::trim)
+        .filter(|text| (35..=500).contains(&text.chars().count())).ok_or("rationale_length_35_to_500")?;
+    let units = market["units"].as_u64().filter(|units| (1..=10).contains(units)).ok_or("incompatible_research_scope_or_units")?;
+    let amount = args["amount_minor"].as_u64().filter(|amount| (10_000..=100_000_000).contains(amount))
+        .ok_or("amount_outside_supported_totals")?;
+    let selected = market["selected"].as_array().ok_or("insufficient_independent_scope_comparables")?;
+    let urls: HashSet<_> = args["comparable_urls"].as_array()
+        .and_then(|items| items.iter().map(Value::as_str).collect::<Option<_>>())
+        .ok_or("comparable_urls_must_be_selected_sources")?;
+    if !(2..=5).contains(&urls.len()) || urls.iter().any(|url| !selected.iter().any(|source| source["url"] == *url)) {
+        return Err("comparable_urls_must_be_selected_sources");
     }
     let mut publishers = HashSet::new();
     let mut supported = Vec::new();
-    for source in market["selected"].as_array()? {
-        let url = source["url"].as_str()?;
-        let low = source["min_vnd"].as_u64()?.checked_mul(units)?;
-        let high = source["max_vnd"].as_u64()?.checked_mul(units)?;
-        if urls.contains(url) && (low..=high).contains(&amount) && publishers.insert(source_host(url)?) {
+    let mut common_low = 0;
+    let mut common_high = u64::MAX;
+    for source in selected {
+        let url = source["url"].as_str().ok_or("invalid_comparable_evidence")?;
+        let low = source["min_vnd"].as_u64().and_then(|value| value.checked_mul(units)).ok_or("invalid_comparable_evidence")?;
+        let high = source["max_vnd"].as_u64().and_then(|value| value.checked_mul(units)).ok_or("invalid_comparable_evidence")?;
+        if urls.contains(url) && !supported.contains(&url) {
+            if !publishers.insert(source_host(url).ok_or("invalid_comparable_evidence")?) {
+                return Err("comparable_publishers_not_independent");
+            }
+            common_low = common_low.max(low);
+            common_high = common_high.min(high);
             supported.push(url);
         }
     }
-    if supported.len() != urls.len() {
-        return None;
+    if common_low > common_high {
+        return Err("non_overlapping_supported_totals");
     }
-    Some(json!({"kind":"kael_price_proposal","algorithm":"comparable-labor-v1","binding":false,
+    if !(common_low..=common_high).contains(&amount) {
+        return Err("amount_outside_supported_totals");
+    }
+    Ok(json!({"kind":"kael_price_proposal","algorithm":"comparable-labor-v1","binding":false,
         "amount_minor":amount,"scope":market["scope"],"rationale":rationale,"comparable_urls":supported}))
 }
 
@@ -832,21 +842,73 @@ pub(crate) fn research_artifact(task: &Value, evidence: &Value, run_id: &str, pe
     Some(artifact)
 }
 
-pub(crate) fn prepare_offer_artifact(task: &Value, evidence: &Value, args: &Value, conversation: &str, run_id: &str) -> Option<Value> {
+pub(crate) fn revise_draft_artifact(artifact: &Value, draft: &Value) -> Value {
+    let mut fields = artifact.as_object().cloned().unwrap_or_default();
+    if fields.get("draft") != Some(draft) {
+        fields.remove("diagnostic_readiness");
+        fields.remove("price_offer");
+    }
+    fields.insert("draft".into(), draft.clone());
+    Value::Object(fields)
+}
+
+pub(crate) fn submission_price_summary(artifact: &Value) -> String {
+    let readiness = &artifact["diagnostic_readiness"];
+    let offer = &artifact["price_offer"];
+    let current = offer["kind"] == "kael_price_proposal" && offer["binding"] == false
+        && readiness["market_evidence_persisted"] == true
+        && offer["draft_fingerprint"] == readiness["draft_fingerprint"]
+        && offer["draft_fingerprint"] == fingerprint(&artifact["draft"]);
+    if current && let Some(amount) = offer["amount_minor"].as_u64() {
+        return format!("Đề xuất {} VND để thợ xem xét. Chưa chốt giá hoặc đặt lịch.", vnd(amount));
+    }
+    "Gửi yêu cầu chưa có báo giá. Chưa chốt giá hoặc đặt lịch.".into()
+}
+
+pub(crate) fn prepare_offer_artifact(task: &Value, evidence: &Value, args: &Value, conversation: &str, run_id: &str) -> Result<Value, &'static str> {
     let mut artifact = task["artifact"].clone();
     let ready = &artifact["diagnostic_readiness"];
-    let case = ready["case_id"].as_str()?;
-    if !draft_matches(task, conversation, case) || task["id"] != args["task_id"]
-        || ready["research_run_id"] != run_id || ready["market_evidence_persisted"] != true
-        || ready["draft_fingerprint"] != fingerprint(&artifact["draft"])
-        || ready["provider_request_id"] != evidence["perplexity_id"] || ready["knowledge_ref"] != evidence["knowledge_ref"] {
-        return None;
+    if task["kind"] != "service_request" || task["id"] != args["task_id"] || task["conversation_id"] != conversation {
+        return Err("current_service_task_required");
     }
-    let mut offer = validated_offer(evidence, args)?;
+    if !matches!(task["status"].as_str(), Some("running" | "waiting_for_input")) {
+        return Err("pricing_task_not_active");
+    }
+    let draft = &artifact["draft"];
+    if draft["missing"].as_array().is_none_or(|missing| !missing.is_empty())
+        || draft["description"].as_str().is_none_or(|description| description.trim().is_empty()) {
+        return Err("draft_incomplete");
+    }
+    if ready["market_evidence_persisted"] != true {
+        return Err("task_bound_research_required");
+    }
+    let case = ready["case_id"].as_str().ok_or("unsupported_service_scope")?;
+    if ready["draft_fingerprint"] != fingerprint(draft) {
+        return Err("pricing_draft_fingerprint_mismatch");
+    }
+    if !draft_matches(task, conversation, case) {
+        return Err("unsupported_service_scope");
+    }
+    if ready["research_run_id"] != run_id {
+        return Err("pricing_research_run_mismatch");
+    }
+    if evidence.is_null() {
+        return Err("current_market_evidence_required");
+    }
+    if ready["provider_request_id"] != evidence["perplexity_id"] {
+        return Err("pricing_provider_request_mismatch");
+    }
+    if ready["knowledge_ref"] != evidence["knowledge_ref"] {
+        return Err("pricing_knowledge_reference_mismatch");
+    }
+    if ready["case_id"] != evidence["case_id"] || ready["scope"] != evidence["scope"] || ready["units"] != evidence["units"] {
+        return Err("incompatible_research_scope_or_units");
+    }
+    let mut offer = check_offer(evidence, args)?;
     offer["draft_fingerprint"] = ready["draft_fingerprint"].clone();
     offer["research_run_id"] = json!(run_id);
     artifact["price_offer"] = offer;
-    Some(artifact)
+    Ok(artifact)
 }
 
 pub(crate) fn quote_arguments(task: &Value, offer: &Value, request: &str) -> Option<Value> {
@@ -912,6 +974,34 @@ fn vnd(amount: u64) -> String {
     grouped
 }
 
+pub(crate) fn recovery_outcome(action: &str, status: &str) -> Value {
+    let (outcome, reason, retryable) = match (action, status) {
+        ("start" | "evidence", "ready") | ("issue", "proposed") => ("succeeded", None, false),
+        (_, "unavailable" | "access_denied" | "limit" | "unsupported_scope") =>
+            ("denied", Some(status), false),
+        (_, "no_eligible_reviewer" | "dependency_unavailable" | "rate_limited") =>
+            ("unavailable", Some(status), true),
+        (_, "interrupted" | "stale_draft" | "stale_evidence" | "fresh_evidence_required" | "evidence_unavailable" | "insufficient_comparables") =>
+            ("failed", Some(status), true),
+        (_, "stale_proposal" | "stale_counter" | "proposal_unavailable" | "worker_declined") =>
+            ("failed", Some(status), false),
+        ("evidence", _) => ("unavailable", Some("recovery_read_unconfirmed"), true),
+        _ => ("uncertain", Some("recovery_write_unconfirmed"), true),
+    };
+    let mut content = json!({"status":reason.unwrap_or(status),"retryable":retryable});
+    if let Some(error) = reason { content["error"] = json!(error); }
+    json!({"outcome":outcome,"content":content})
+}
+
+pub(crate) fn recovery_http_status(status: u64) -> &'static str {
+    match status {
+        401 | 403 => "access_denied",
+        404 => "dependency_unavailable",
+        429 => "rate_limited",
+        _ => "transport_unconfirmed",
+    }
+}
+
 pub(crate) fn render_offer(market: &Value, offer: &Value) -> Option<String> {
     if offer["kind"] != "kael_price_proposal" || offer["binding"] != false || market["kind"] != "market_estimate" {
         return None;
@@ -921,7 +1011,15 @@ pub(crate) fn render_offer(market: &Value, offer: &Value) -> Option<String> {
     let unit = match market["unit"].as_str() { Some("may") => "máy", Some("voi") => "vòi", Some("met") => "mét tới", _ => "hạng mục" };
     let mut hosts: Vec<String> = offer["comparable_urls"].as_array()?.iter().filter_map(|url| source_host(url.as_str()?)).collect();
     hosts.dedup();
-    (hosts.len() >= 2).then(|| format!("**Mức Kael đề xuất:** {} VND cho {units} {unit}. Mức này nằm trong giá công bố của cả {} nguồn độc lập ({}) cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.",
+    let next = match offer["pricing_recovery_status"].as_str() {
+        Some("proposed") => "Đề xuất đã được gửi cho thợ xem xét trên yêu cầu hiện tại. Bạn sẽ xác nhận riêng nếu thợ đồng ý. Lịch chỉ được chốt sau khi thợ xác nhận lần cuối.",
+        Some("recovery_write_unconfirmed") => "Mức đề xuất đã lưu. Kael chưa xác nhận được thợ đã nhận đề xuất hay chưa. Hãy kiểm tra lại trên cùng yêu cầu.",
+        Some("no_eligible_reviewer") => "Mức đề xuất đã lưu. Hiện chưa có thợ phù hợp để xem xét.",
+        Some("worker_declined") => "Thợ đã từ chối đề xuất giá này.",
+        Some(_) => "Đề xuất đã lưu trên yêu cầu hiện tại nhưng chưa gửi được cho thợ. Bạn có thể tiếp tục bước tra giá trên cùng yêu cầu.",
+        None => "Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.",
+    };
+    (hosts.len() >= 2).then(|| format!("**Mức Kael đề xuất:** {} VND cho {units} {unit}. Mức này nằm trong giá công bố của cả {} nguồn độc lập ({}) cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc. {next}",
         vnd(amount), hosts.len(), hosts.join(", ")))
 }
 
@@ -960,6 +1058,22 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recovery_requires_success_for_the_requested_action() {
+        use super::{recovery_http_status, recovery_outcome};
+        for (action, status, expected) in [
+            ("start", "ready", "succeeded"), ("issue", "proposed", "succeeded"), ("issue", "ready", "uncertain"),
+            ("start", "access_denied", "denied"), ("issue", "stale_draft", "failed"),
+            ("evidence", "fresh_evidence_required", "failed"), ("issue", "worker_declined", "failed"),
+            ("issue", "no_eligible_reviewer", "unavailable"), ("issue", "interrupted", "failed"),
+            ("issue", recovery_http_status(0), "uncertain"), ("evidence", recovery_http_status(404), "unavailable"),
+        ] {
+            let result = recovery_outcome(action, status);
+            assert_eq!(result["outcome"], expected, "{action} {status}");
+            assert_eq!(result["content"]["error"].is_string(), expected != "succeeded");
+        }
+    }
+
     use super::*;
 
     #[test]
@@ -1202,6 +1316,60 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
             &json!({"search_id":"provider-fixture","results":[source("https://single.vn/gia", "| Dịch vụ vệ sinh máy lạnh | Công suất/Loại máy | Đơn giá (VNĐ) |\n| Vệ sinh máy lạnh treo tường | Dưới 1.5 HP | 150.000 |"),
                 source("https://higher.vn/gia", "| Gói dịch vụ | Loại máy lạnh | Đơn giá (VNĐ) |\n| Vệ Sinh Máy Lạnh Treo tường | 1HP - 2.5HP | 250,000 |")]}), now, Some("1 HP"));
         assert_eq!(disjoint["supported_totals"], json!([]));
+        args["comparable_urls"] = json!(["https://single.vn/gia","https://higher.vn/gia"]);
+        assert_eq!(offer_denial(&disjoint, &args)["reason"], "non_overlapping_supported_totals");
+    }
+
+    #[test]
+    fn price_preparation_reports_the_state_that_prevents_a_binding_to_the_draft() {
+        let evidence = json!({
+            "kind":"market_estimate","case_id":"air_conditioning.deep-clean","scope":"Standard cleaning","units":1,
+            "knowledge_ref":"kael:cleaning","perplexity_id":"search-1",
+            "selected":[{"url":"https://first-cleaning.vn/clean","min_vnd":100000,"max_vnd":150000},
+                {"url":"https://second-cleaning.vn/clean","min_vnd":120000,"max_vnd":160000}]
+        });
+        let mut task = json!({"id":"task-1","kind":"service_request","conversation_id":"conversation-1",
+            "status":"running","artifact":{"draft":{"description":"Vệ sinh máy lạnh treo tường","service_id":"aircon","missing":[]}}});
+        task["artifact"] = research_artifact(&task, &evidence, "run-1", true).unwrap();
+        let args = json!({"task_id":"task-1","standard_scope_confirmed":true,"amount_minor":130000,
+            "rationale":"Hai bảng giá có khoảng tiền công giao nhau ở mức giá này.",
+            "comparable_urls":["https://first-cleaning.vn/clean","https://second-cleaning.vn/clean"]});
+        let evaluate = |task: &Value, evidence: &Value, run: &str| prepare_offer_artifact(task, evidence, &args, "conversation-1", run);
+        let prepared = evaluate(&task, &evidence, "run-1").unwrap();
+        assert_eq!(prepared["price_offer"]["amount_minor"], 130000);
+        assert!(submission_price_summary(&prepared).contains("130.000 VND"));
+        assert!(submission_price_summary(&task["artifact"]).starts_with("Gửi yêu cầu chưa có báo giá"));
+        assert_eq!(evaluate(&task, &evidence, "run-2").unwrap_err(), "pricing_research_run_mismatch");
+        assert_eq!(evaluate(&task, &Value::Null, "run-1").unwrap_err(), "current_market_evidence_required");
+        let mut other = evidence.clone();
+        other["perplexity_id"] = json!("search-2");
+        assert_eq!(evaluate(&task, &other, "run-1").unwrap_err(), "pricing_provider_request_mismatch");
+        other = evidence.clone();
+        other["knowledge_ref"] = json!("kael:changed");
+        assert_eq!(evaluate(&task, &other, "run-1").unwrap_err(), "pricing_knowledge_reference_mismatch");
+        other = evidence.clone();
+        other["units"] = json!(2);
+        assert_eq!(evaluate(&task, &other, "run-1").unwrap_err(), "incompatible_research_scope_or_units");
+        let mut changed = task.clone();
+        changed["artifact"]["draft"]["location"] = json!("District 7");
+        assert_eq!(evaluate(&changed, &evidence, "run-1").unwrap_err(), "pricing_draft_fingerprint_mismatch");
+        let mut changed_offer = prepared;
+        changed_offer["draft"]["location"] = json!("District 7");
+        assert!(submission_price_summary(&changed_offer).starts_with("Gửi yêu cầu chưa có báo giá"));
+        task["status"] = json!("completed");
+        assert_eq!(evaluate(&task, &evidence, "run-1").unwrap_err(), "pricing_task_not_active");
+    }
+
+    #[test]
+    fn revising_a_draft_drops_price_evidence_but_keeps_unrelated_task_state() {
+        let draft = json!({"description":"Vệ sinh 1 máy lạnh","location":"Quận 7","missing":[]});
+        let artifact = json!({"draft":draft,"price_offer":{"kind":"kael_price_proposal"},"diagnostic_readiness":{"scope_ready":true},"effect_required":true});
+        assert_eq!(revise_draft_artifact(&artifact, &draft), artifact);
+        for (field, replacement) in [("description", json!("Vệ sinh 2 máy lạnh")), ("location", json!("Quận 3"))] {
+            let mut changed = draft.clone();
+            changed[field] = replacement;
+            assert_eq!(revise_draft_artifact(&artifact, &changed), json!({"draft":changed,"effect_required":true}));
+        }
     }
 
     #[test]

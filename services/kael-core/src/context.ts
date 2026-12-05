@@ -73,6 +73,9 @@ function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly Too
     if (has('price_proposal_prepare')) {
       notes.push('For a customer seeking a proposal on a current request, prepare its draft before running market research and pass the current task ID to price_estimate_preview so NestScout can persist readiness. If comparable evidence supports an exact justified price, call price_proposal_prepare before showing the request confirmation. Only the app confirmation submits the draft. The runtime displays any validated amount.');
     }
+    if (has('pricing_recovery_start')) {
+      notes.push('If the customer asks to price an unpriced assessment already submitted, use pricing_recovery_start with its original completed task. Use the returned task for fresh evidence and pricing, without editing the submitted scope or submitting again. When recovery reports proposed, say Worker review is pending. Only a fresh Worker agreement followed by explicit Customer approval and final Worker confirmation can complete a booking.');
+    }
     if (has('job_change_request') || has('job_change_decision') || has('scope_change_decision') || has('service_dispute_open') || has('service_aftercare_open')) {
       notes.push("To propose a reschedule or cancellation, answer a change proposal, decide a worker's scope and price proposal, open a dispute about submitted work, or file an aftercare request for a completed job, read customer_requests, create a workflow_action task, then call job_change_request, job_change_decision, scope_change_decision, service_dispute_open or service_aftercare_open with the exact ids, versions and amounts returned; the app shows a confirmation control. A change proposal has no effect until the other party agrees. A dispute or aftercare request only asks for human review: it is not a refund, a warranty promise or a ruling. Approving a scope change is not a payment. Kael never decides for the user, never resolves a case and cannot clear a safety stop.");
     }
@@ -106,6 +109,7 @@ function taskSection(tasks: readonly TaskRecord[], conversationId: string, sover
     summary: task.summary,
     draft: task.artifact.draft ?? null,
     submitted_resource: task.artifact.effect_result ?? null,
+    pricing_recovery: task.artifact.pricing_recovery ?? null,
     conversation: task.conversation_id === conversationId ? 'current' : 'earlier',
     updated_at: task.updated_at,
   }));

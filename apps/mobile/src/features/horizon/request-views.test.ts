@@ -44,7 +44,15 @@ test('icon follows the service keyword and falls back to requests', () => {
 });
 
 test('a request without quotes waits for a quote', () => {
-  expect(deriveRequestProgress([], undefined, now)).toMatchObject({ step: 1, stage: 'waiting', quoteCount: 0, status: 'Đang chờ báo giá' });
+  expect(deriveRequestProgress([], undefined, now)).toMatchObject({ step: 0, stage: 'waiting', quoteCount: 0, status: 'Đang chờ báo giá' });
+});
+
+test('an unsigned Kael proposal keeps the submitted milestone until the Worker agrees', () => {
+  const proposal = quote({ basis: 'kael_evidence' });
+  const views = toRequestViews({ requests: [request], quotes: [proposal], activity: emptyActivity }, now);
+  expect(views[0]).toMatchObject({ id: request.id, step: 0, quoteCount: 1, unverifiedProposal: true, status: 'Chưa thể duyệt đề xuất giá' });
+  const signed = { ...proposal, productionPriceVerified: true };
+  expect(deriveRequestProgress([signed], undefined, now)).toMatchObject({ step: 1, quoteCount: 1, status: 'Có báo giá mới' });
 });
 
 test('an open quote needs the customer and counts once', () => {

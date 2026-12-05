@@ -111,7 +111,8 @@ test('an admitted image does not clear a new draft typed during upload', async (
   scripted([], sessionA);
   await renderEntry();
   await act(async () => { await Promise.resolve(); });
-  await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
+  await fireEvent.press(screen.getByLabelText('Gửi'));
+  expect(uploadKaelImage).toHaveBeenCalledTimes(1);
   await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Tin tiếp theo');
   await act(async () => { finishUpload('66666666-6666-4666-8666-666666666666'); });
   expect(screen.getByDisplayValue('Tin tiếp theo')).toBeTruthy();

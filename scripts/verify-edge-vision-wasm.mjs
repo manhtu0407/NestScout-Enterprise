@@ -3,6 +3,9 @@ import { copyFile, readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 import { serviceCases } from '../services/kael-core/src/knowledge-cases.ts';
 import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionRequestBuilder } from '../services/kael-core/src/gateway.ts';
+import { readKaelConfig } from '../services/kael-core/src/config.ts';
+import { runAgentTurn } from '../services/kael-core/src/runtime.ts';
+import { baseEnv, createDb, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
 
 const file = process.argv[2];
 if (!file || process.argv.length < 3 || process.argv.length > 4) throw new Error('Provide one compiled Edge Vision WASM module and an optional output path.');
@@ -61,6 +64,75 @@ assert.deepEqual(output.subarray(0, 8), pngHeader);
 assert.equal(output.includes(metadata), false);
 const readDomain = createEdgeVisionDomain(async () => new Uint8Array(await readFile(file)));
 const domain = await readDomain();
+const draft = { description: 'Vệ sinh máy lạnh', service_id: 'aircon', location: 'Quận 7', missing: [] };
+const pricedDraft = { draft, diagnostic_readiness: { scope_ready: true }, price_offer: { kind: 'kael_price_proposal' }, effect_required: true };
+const revise = next => domain.agent.evaluate({ operation: 'revise_draft', artifact: pricedDraft, draft: next });
+assert.deepEqual(revise(draft), pricedDraft);
+const moved = { ...draft, location: 'Quận 3' };
+assert.deepEqual(revise(moved), { draft: moved, effect_required: true });
+assert.match(domain.agent.evaluate({ operation: 'submission_price_summary', artifact: pricedDraft }), /^Gửi yêu cầu chưa có báo giá/);
+const completedDraft = { id: 'task', kind: 'service_request', status: 'completed', conversation_id: 'conversation', artifact: pricedDraft };
+assert.deepEqual(domain.agent.evaluate({ operation: 'prepare_price', task: completedDraft, args: { task_id: 'task' },
+  conversation: 'conversation', run_id: 'run', evidence: null }), { error: 'pricing_task_not_active' });
+const commercialTools = domain.agent.evaluate({ operation: 'commercial_tools' });
+for (const [action, status, outcome] of [
+  ['start', 'ready', 'succeeded'], ['issue', 'proposed', 'succeeded'], ['start', 'proposed', 'uncertain'],
+  ['start', 'unavailable', 'denied'], ['start', 'access_denied', 'denied'], ['start', 'unsupported_scope', 'denied'],
+  ['issue', 'worker_declined', 'failed'], ['issue', 'no_eligible_reviewer', 'unavailable'],
+  ['issue', 'stale_draft', 'failed'], ['evidence', 'fresh_evidence_required', 'failed'],
+  ['issue', 'interrupted', 'failed'], ['issue', 'transport_unconfirmed', 'uncertain'],
+]) {
+  const result = domain.agent.evaluate({ operation: 'recovery_outcome', action, status });
+  assert.equal(result.outcome, outcome);
+  assert.equal(typeof result.content.error === 'string', outcome !== 'succeeded');
+}
+const recoveryTools = commercialTools.filter(tool => tool.id.startsWith('pricing_recovery_'));
+assert.deepEqual(recoveryTools.map(tool => tool.id), ['pricing_recovery_start', 'pricing_recovery_issue']);
+for (const tool of recoveryTools) {
+  assert.equal(tool.effect, 'service_quote_decision');
+  assert.equal(tool.requires, 'customer');
+  assert.deepEqual(tool.modes, ['client']);
+  const taskId = '11111111-1111-4111-8111-111111111111';
+  assert.equal(domain.agent.evaluate({ operation: 'commercial_args', id: tool.id, args: { task_id: taskId } }), true);
+  assert.equal(domain.agent.evaluate({ operation: 'commercial_args', id: tool.id, args: { task_id: taskId, amount_minor: 1 } }), false);
+}
+const ownCode = 'NS-7K4M-9Q2D-3C5F';
+const revokedCode = 'NS-3456-789A-BCDE';
+const inventedCode = 'NS-5555-6666-7777';
+const assigned = [{ jobs: [{ job_id: 'current', order_reference: ownCode }, { job_id: 'replaced', order_reference: revokedCode }] }];
+const orderReply = (reads, current, chunks) => domain.agent.evaluate({ operation: 'order_reference_reply', mode: 'worker', reads, current, text: chunks.join('') });
+assert.equal(orderReply(assigned, [{ order_reference: ownCode }], [ownCode, ' ', revokedCode, ' ', 'NS-5555-', '6666-7777']), `${ownCode} … …`);
+assert.equal(orderReply([], [{ order_reference: ownCode }], [ownCode]), '…');
+assert.equal(orderReply(assigned, [], [ownCode]), '…');
+assert.deepEqual(domain.agent.evaluate({ operation: 'order_reference_event', event: { question: { prompt: inventedCode } } }), { question: { prompt: '…' } });
+const store = memoryStore(createDb(), users.worker.id);
+const started = await store.startRun(crypto.randomUUID(), null, 'worker', `Mã đơn của công việc là gì? Có phải ${inventedCode}?`);
+const activeJob = crypto.randomUUID();
+let workerReads = 0;
+const events = [];
+const outcome = await runAgentTurn({
+  actor: { mode: 'worker', userId: users.worker.id, capabilities: new Set(['worker']), autonomy: 'ask' },
+  config: readKaelConfig(baseEnv), store,
+  rest: async path => {
+    if (path === 'rpc/worker_jobs_with_references') {
+      workerReads += 1;
+      return Response.json(workerReads === 1
+        ? [{ job_id: activeJob, stage: 'assigned', order_reference: ownCode }, { job_id: crypto.randomUUID(), stage: 'assigned', order_reference: revokedCode }]
+        : [{ job_id: activeJob, stage: 'assigned', order_reference: ownCode }]);
+    }
+    assert.notEqual(path, 'rpc/worker_jobs');
+    return Response.json([]);
+  },
+  sovereign: { ...domain.agent, review: scriptedProvider('deepseek', [{ text: ['{"scope":"service"}'] }, { text: ['allow'] }]) },
+  providers: [scriptedProvider('deepseek', [{ tools: [{ id: 'worker-read', name: 'worker_jobs', input: {} }] },
+    { text: ['Mã đơn ', ownCode, ', ', revokedCode, ', NS-5555-', '6666-7777.'] }])],
+  runId: started.run_id, conversationId: started.conversation_id, emit: event => events.push(event), signal: new AbortController().signal,
+  fetcher: async () => assert.fail('No provider or network requests'), today: '2026-12-05',
+});
+assert.equal(workerReads, 2);
+assert.equal(outcome.text, `Mã đơn ${ownCode}, …, ….`);
+assert.equal(outcome.persistedText, 'Mã đơn …, …, ….');
+assert.deepEqual(events.filter(event => event.type === 'message_delta').map(event => event.text), [outcome.text]);
 assert.match(domain.instruction, /household work/);
 assert.equal(domain.allowsReply('allow'), true);
 assert.match(domain.outletHazardReply('Ổ cắm đang phát tia lửa và có mùi khét. Cần sửa ngay.'), /Đừng chạm vào ổ cắm, rút phích hoặc tự sửa/);
