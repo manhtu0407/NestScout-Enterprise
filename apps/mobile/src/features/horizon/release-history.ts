@@ -18,7 +18,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "fix",
-          "text": "Preserve Kael Canary acceptance fixes and isolation"
+          "text": "Sửa lỗi mất báo giá Kael khi gửi yêu cầu đặt lịch"
         }
       ]
     },
