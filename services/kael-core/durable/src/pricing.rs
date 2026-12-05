@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
-use crate::market_evidence::{counter_arguments, market_public, prepare_offer_artifact, proposal, quote_arguments, research_artifact, research_intent};
+use crate::market_evidence::{counter_arguments, market_public, prepare_offer_artifact, proposal, quote_arguments, recovery_http_status, recovery_outcome, research_artifact, research_intent};
 use crate::runctx::{Execution, RunContext, failed_with, lock, succeeded};
 use crate::util::now_ms;
 
@@ -67,6 +67,11 @@ pub fn prepare_offer(ctx: &RunContext, args: &Value) -> Execution {
     let recovered = if current_market.is_none() && task["artifact"]["pricing_recovery"].is_object() {
         recovery_rpc(ctx, &task, "evidence").unwrap_or(Value::Null)
     } else { Value::Null };
+    if current_market.is_none() && task["artifact"]["pricing_recovery"].is_object() && recovered["status"] != "ready" {
+        let classified = recovery_outcome("evidence", recovered["status"].as_str().unwrap_or(""));
+        return Execution { outcome: classified["outcome"].as_str().unwrap_or("unavailable").into(),
+            content: classified["content"].clone(), task_id: task["id"].as_str().map(str::to_owned) };
+    }
     let market = current_market.as_ref().unwrap_or(&recovered["evidence"]);
     let research_run = recovered["research_run_id"].as_str().unwrap_or(&ctx.run_id);
     let artifact = match prepare_offer_artifact(&task, market, args, &ctx.conversation_id, research_run) {
@@ -81,11 +86,18 @@ pub fn prepare_offer(ctx: &RunContext, args: &Value) -> Execution {
     if saved.outcome != "succeeded" {
         return saved;
     }
+    if recovered["status"] == "ready" { offer["recovered_market"] = market_public(market); }
     if task["artifact"]["pricing_recovery"].is_object()
         && let Some(updated) = ctx.known_task(&task["id"]) {
-        offer["pricing_recovery_status"] = recover(ctx, &updated, "issue").content["status"].clone();
+        let mut issued = recover(ctx, &updated, "issue");
+        offer["pricing_recovery_status"] = issued.content["status"].clone();
+        offer["proposal_saved"] = json!(true);
+        if let (Some(offer), Some(fields)) = (offer.as_object_mut(), issued.content.as_object()) {
+            offer.extend(fields.clone());
+        }
+        issued.content = offer;
+        return issued;
     }
-    if recovered["status"] == "ready" { offer["recovered_market"] = market_public(market); }
     succeeded(offer, saved.task_id)
 }
 
@@ -97,25 +109,36 @@ pub(crate) fn recovery_tool(ctx: &RunContext, args: &Value, action: &str) -> Exe
 }
 
 fn recover(ctx: &RunContext, task: &Value, action: &str) -> Execution {
-    let result = recovery_rpc(ctx, task, action).unwrap_or_else(|| json!({"status":"unavailable"}));
+    let result = recovery_rpc(ctx, task, action).unwrap_or(Value::Null);
+    let classified = recovery_outcome(action, result["status"].as_str().unwrap_or(""));
+    let outcome = classified["outcome"].as_str().unwrap_or("uncertain");
     let saved = &result["task"];
-    if saved.is_object() { ctx.remember_task(saved); }
+    if outcome == "succeeded" && saved.is_object() { ctx.remember_task(saved); }
     let id = saved["id"].as_str().or_else(|| task["id"].as_str());
-    succeeded(json!({
-        "status": result["status"], "task_id": id,
-        "attempt_version": saved["artifact"]["pricing_recovery"]["attempt_version"],
-        "booking_created": false,
-    }), id.map(str::to_owned))
+    let mut content = classified["content"].clone();
+    content["task_id"] = json!(id);
+    content["attempt_version"] = saved["artifact"]["pricing_recovery"]["attempt_version"].clone();
+    content["booking_created"] = json!(false);
+    Execution { outcome: outcome.into(), content, task_id: id.map(str::to_owned) }
 }
 
 fn recovery_rpc(ctx: &RunContext, task: &Value, action: &str) -> Option<Value> {
+    if ctx.lease_lost.load(Ordering::SeqCst) { return Some(json!({"status":"interrupted"})); }
     match ctx.store.call("kael_pricing_recovery", json!({
         "p_run_id": ctx.run_id, "p_task_id": task["id"], "p_action": action, "p_expected_version": task["version"],
     })) {
-        Ok(result) => Some(result),
+        Ok(result) => {
+            let missing_proof = match (action, result["status"].as_str()) {
+                ("start", Some("ready")) => !result["task"]["id"].is_string(),
+                ("issue", Some("proposed")) => !result["quote_id"].is_string() || !result["task"]["id"].is_string(),
+                ("evidence", Some("ready")) => !result["research_run_id"].is_string() || !result["evidence"].is_object(),
+                _ => false,
+            };
+            (!missing_proof).then_some(result)
+        }
         Err(error) => {
             ctx.note_store_error(&error);
-            None
+            Some(json!({"status":recovery_http_status(error.status.into())}))
         }
     }
 }

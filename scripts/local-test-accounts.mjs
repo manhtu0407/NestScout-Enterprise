@@ -102,6 +102,23 @@ export function deleteOperatorEvents(database, user, run) {
   database.query(`delete from nestscout_private.operator_grant_events where user_id=${sqlLiteral(user)} and reference=${sqlLiteral(`test-${run}`)};`);
 }
 
+export function retainedRequestAudit(database, customer, run) {
+  requireLocal(uuid.test(customer ?? '') && uuid.test(run?.id ?? ''), 'Invalid retained request owner.');
+  const result = JSON.parse(database.query(`select json_build_object('requests',count(*),'verified_cancelled',count(*) filter (
+    where r.cancelled_at is not null and exists (
+      select 1 from nestscout_private.kael_approvals a join public.kael_tasks t on t.id=a.task_id and t.owner_id=r.owner_id
+      where a.id=r.submission_key and a.owner_id=r.owner_id and a.tool='service_request_submit'
+        and a.status='consumed' and a.outcome='succeeded' and a.result->>'resource_kind'='service_request'
+        and a.result->>'resource_id'=r.id::text
+    ) and not exists (select 1 from public.service_jobs j where j.request_id=r.id)))
+    from public.service_requests r join auth.users u on u.id=r.owner_id
+    where r.owner_id=${sqlLiteral(customer)} and r.submission_key<>${sqlLiteral(run.id)}
+      and u.raw_app_meta_data->>'test_run'=${sqlLiteral(run.id)} and u.raw_app_meta_data->>'test_role'='customer';`));
+  requireLocal(Number.isSafeInteger(result.requests) && result.requests >= 0
+    && result.requests === result.verified_cancelled, 'Unregistered request resources require explicit recovery; cleanup stopped.');
+  return result.requests;
+}
+
 async function api(runtime, identity, method, suffix, body) {
   requireLocal(runtime.verify().id === identity.id, 'Local stack changed before Auth operation.');
   const status = runtime.status();
@@ -199,6 +216,9 @@ export async function testAccounts(action, id, environment = 'local', onProgress
       if (['cleanup', 'expire'].includes(action)) {
         const deactivation = deactivateRunAccounts(database, run);
         await onProgress({ action, run: id, environment, phase: 'deactivated', ...deactivation, timestamp: new Date().toISOString() });
+        const customer = findUser(database, run, run.accounts.find(account => account.role === 'customer'));
+        const retained = customer ? retainedRequestAudit(database, customer, run) : 0;
+        if (retained > 0) return { run: id, environment, disposition: 'retained_audit', retained_requests: retained, ...deactivation };
       }
       const accounts = [];
       for (const account of run.accounts) {

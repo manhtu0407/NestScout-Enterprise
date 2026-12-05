@@ -771,15 +771,18 @@ function codeHealthDimension(repository, files, mergeBase, head, attestation) {
   return { ...verdictOf(findings, []), diagnostics };
 }
 
-export function reviewDiff({ repository = root, base = 'origin/main', head = 'HEAD', scope = [], run = [], reviewer = null } = {}) {
+export function reviewDiff({ repository = root, base = 'origin/main', head = 'HEAD', scope = [], run = [], reviewer = null, requireAcceptance = false } = {}) {
   const baseSha = git(repository, ['rev-parse', '--verify', `${base}^{commit}`]).trim();
+  if (requireAcceptance && baseSha !== git(repository, ['rev-parse', '--verify', 'origin/main^{commit}']).trim()) {
+    throw new Error('Component acceptance requires the fetched origin/main revision.');
+  }
   const headSha = git(repository, ['rev-parse', '--verify', `${head}^{commit}`]).trim();
   const mergeBase = git(repository, ['merge-base', baseSha, headSha]).trim();
   const files = changedFiles(repository, mergeBase, headSha);
   const views = { before: revisionView(repository, mergeBase), after: revisionView(repository, headSha) };
   const packages = files.filter(file => manifestFile.test(file.path) && file.status === 'M').map(file => packageChanges(repository, mergeBase, headSha, file.path));
   const commands = runCommands(repository, run, headSha);
-  const attestation = verifyAttestation(repository, reviewer, { headSha, mergeBase, view: views.after });
+  const attestation = verifyAttestation(repository, reviewer, { headSha, mergeBase, baseSha, requireAcceptance, view: views.after });
   const scopeResult = scopeDimension(repository, files, mergeBase, headSha, scope, packages);
   const authorizationPaths = scopeResult.findings.flatMap(finding => {
     const match = finding.match(/^(.+): changed lines mention /);
@@ -807,6 +810,10 @@ function parseArguments(argv) {
   const names = new Map([['--base', 'base'], ['--head', 'head'], ['--repository', 'repository'], ['--reviewer', 'reviewer']]);
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
+    if (flag === '--require-acceptance') {
+      options.requireAcceptance = true;
+      continue;
+    }
     const value = argv[++index];
     if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a value.`);
     if (names.has(flag)) options[names.get(flag)] = value;

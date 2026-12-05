@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { deactivateRunAccounts, expiredRuns, findUser, validateRun, testAccounts, withAccountLock } from './local-test-accounts.mjs';
+import { deactivateRunAccounts, expiredRuns, findUser, retainedRequestAudit, validateRun, testAccounts, withAccountLock } from './local-test-accounts.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +32,19 @@ test('cleanup discovers only the matching run and role', () => {
   assert.throws(() => findUser(database([{ id: user, owner: randomUUID(), role: 'worker' }]), run, account));
   assert.throws(() => findUser(database([{ id: user, owner: id, role: 'operator' }]), run, account));
   assert.throws(() => findUser(database([{ id: user, owner: id, role: 'worker' }, { id: user, owner: id, role: 'worker' }]), run, account));
+});
+
+test('cleanup recognizes only verified cancelled unassigned approval-key requests as retained audit', () => {
+  const run = { id: randomUUID() };
+  const customer = randomUUID();
+  const database = (requests, verified_cancelled) => ({ query(sql) {
+    assert.ok(sql.startsWith('select'));
+    for (const condition of ['r.cancelled_at is not null', 'a.id=r.submission_key', "a.outcome='succeeded'", "a.result->>'resource_id'=r.id::text",
+      'j.request_id=r.id', run.id, customer]) assert.ok(sql.includes(condition));
+    return JSON.stringify({ requests, verified_cancelled });
+  } });
+  assert.equal(retainedRequestAudit(database(2, 2), customer, run), 2);
+  assert.throws(() => retainedRequestAudit(database(2, 1), customer, run), /cleanup stopped/);
 });
 
 test('cleanup deactivates verified accounts together before resource cleanup can stop', () => {

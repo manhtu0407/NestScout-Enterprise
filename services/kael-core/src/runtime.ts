@@ -365,17 +365,40 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         provider_id: String(evidence.perplexity_id), knowledge_ref: String(evidence.knowledge_ref) });
       return { outcome: 'succeeded', content: published, taskId: task?.id ?? null };
     };
+    const readRecovery = async (commercial: Commercial, task: TaskRecord, action: 'start' | 'issue' | 'evidence') => {
+      let result: Record<string, unknown> | undefined;
+      let http_status: number | undefined;
+      if (signal.aborted) result = { status: 'interrupted' };
+      else try {
+        const response = await commercial.rpc('kael_pricing_recovery', {
+          p_actor: actor.userId, p_run_id: input.runId, p_action: action, p_task_id: task.id, p_expected_version: task.version,
+        }, signal);
+        if (response.ok) result = await response.json();
+        else {
+          http_status = response.status;
+          await response.body?.cancel();
+        }
+      } catch {
+        result = undefined;
+      }
+      const status = result?.status;
+      const missingProof = (action === 'start' && status === 'ready' && !(result?.task as TaskRecord | undefined)?.id)
+        || (action === 'issue' && status === 'proposed' && (typeof result?.quote_id !== 'string' || !(result.task as TaskRecord | undefined)?.id))
+        || (action === 'evidence' && status === 'ready' && (!result?.evidence || typeof result.research_run_id !== 'string'));
+      const classified = commercial.evaluate<Pick<ToolExecution, 'outcome' | 'content'>>({
+        operation: 'recovery_outcome', action, status: missingProof ? undefined : status, http_status,
+      }) ?? { outcome: 'uncertain', content: { status: 'recovery_write_unconfirmed', error: 'recovery_write_unconfirmed', retryable: true } };
+      return { result, classified };
+    };
     const pricingRecovery = async (commercial: Commercial, task: TaskRecord, action: 'start' | 'issue'): Promise<ToolExecution> => {
-      const result = await commercialRpc(commercial, actor, input.runId, signal, 'kael_pricing_recovery', {
-        p_action: action, p_task_id: task.id, p_expected_version: task.version,
-      });
+      const { result, classified } = await readRecovery(commercial, task, action);
       const saved = result?.task as TaskRecord | undefined;
-      if (saved?.id) {
+      if (classified.outcome === 'succeeded' && saved?.id) {
         tasks.set(saved.id, saved);
         emit({ type: 'task_updated', task: toTaskView(saved) });
       }
       const taskId = saved?.id ?? task.id;
-      return { outcome: 'succeeded', content: { status: result?.status ?? 'unavailable', task_id: taskId,
+      return { outcome: classified.outcome, content: { ...classified.content, task_id: taskId,
         attempt_version: saved?.artifact.pricing_recovery?.attempt_version, booking_created: false }, taskId };
     };
     const runCommercial = async (name: string, args: Record<string, unknown>, commercial: Commercial): Promise<ToolExecution> => {
@@ -388,10 +411,9 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       }
       if (name === 'price_proposal_prepare') {
         if (task.artifact.pricing_recovery && !config.enabledEffects.has('service_quote_decision')) return denied('effect_disabled');
-        const recovered = task.artifact.pricing_recovery && !estimate
-          ? await commercialRpc(commercial, actor, input.runId, signal, 'kael_pricing_recovery', {
-            p_action: 'evidence', p_task_id: task.id, p_expected_version: task.version,
-          }) : null;
+        const read = task.artifact.pricing_recovery && !estimate ? await readRecovery(commercial, task, 'evidence') : null;
+        if (read && read.classified.outcome !== 'succeeded') return { ...read.classified, taskId: task.id };
+        const recovered = read?.result;
         const prepared = commercial.evaluate<{ artifact?: TaskArtifact; error?: string }>({ operation: 'prepare_price',
           task, args, evidence: recovered?.evidence ?? estimate, conversation: input.conversationId,
           run_id: recovered?.research_run_id ?? input.runId });
@@ -407,7 +429,12 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         emit({ type: 'task_updated', task: toTaskView(saved.task) });
         if (recovered?.evidence) estimate = commercial.evaluate<Record<string, unknown>>({ operation: 'market_public', evidence: recovered.evidence });
         pricedTask = saved.task.id;
-        recoveryProposalStatus = artifact.pricing_recovery ? (await pricingRecovery(commercial, saved.task, 'issue')).content.status : null;
+        recoveryProposalStatus = null;
+        if (artifact.pricing_recovery) {
+          const issued = await pricingRecovery(commercial, saved.task, 'issue');
+          recoveryProposalStatus = issued.content.status;
+          return { ...issued, content: { ...currentPriceOffer(), ...issued.content, proposal_saved: true } };
+        }
         return { outcome: 'succeeded', content: currentPriceOffer() ?? artifact.price_offer, taskId: task.id };
       }
       if (name === 'price_counter_read') {

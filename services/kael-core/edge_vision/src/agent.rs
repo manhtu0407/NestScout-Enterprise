@@ -117,6 +117,10 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             && input["evidence"]["observed_bands"].as_array().is_some_and(|bands| bands.len() > 1))),
         "market_summary" => Some(json!(render_market_summary(&input["evidence"])?)),
         "offer_summary" => Some(json!(render_offer(&input["evidence"], &input["offer"])?)),
+        "recovery_outcome" => {
+            let transport = input["http_status"].as_u64().map(crate::market_evidence::recovery_http_status);
+            Some(crate::market_evidence::recovery_outcome(input["action"].as_str()?, input["status"].as_str().or(transport).unwrap_or("")))
+        },
         "commercial_tools" => Some(Value::Array(registry().into_iter().filter(|tool| commerce(tool.id)).map(|tool| json!({
             "id":tool.id,"description":tool.description,"inputSchema":tool.schema,"sideEffect":tool.side_effect,
             "executionClass":if tool.class == Class::Read { "authorized_read" } else { "internal_prepare" },

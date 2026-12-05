@@ -124,6 +124,11 @@ begin
     'Pricing recovery must not be callable by customers or guests directly';
   perform set_config('request.jwt.claims','{"role":"service_role"}',true);
   assert public.kael_pricing_recovery(worker,active_run,unpriced_task,'start',1)->>'status'='unavailable', 'The Worker cannot start recovery';
+  assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='dependency_unavailable', 'A disabled budget cannot start recovery';
+  update nestscout_private.kael_pilot_budgets set enabled=true where id=pilot;
+  update auth.users set raw_app_meta_data='{}'::jsonb where id=customer;
+  assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='access_denied', 'Ordinary accounts cannot use the Canary commercial adapter';
+  update auth.users set raw_app_meta_data=jsonb_build_object('test_run',fixture_run,'test_role','customer') where id=customer;
   assert public.kael_pricing_recovery(customer,active_run,task,'start',1)->>'status'='unavailable', 'Already priced requests cannot use this recovery';
   begin
     perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
@@ -137,6 +142,11 @@ begin
   update public.service_requests set location='Different location' where id=unpriced_request;
   assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='unavailable', 'An incompatible request cannot recover';
   update public.service_requests set location='District 7' where id=unpriced_request;
+  update public.kael_tasks set updated_at=clock_timestamp()-interval '2 days' where id=unpriced_task;
+  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+  assert exists(select 1 from jsonb_array_elements(public.kael_context_tasks(conversation,'client')) t where t->>'id'=unpriced_task::text),
+    'An eligible older assessment remains visible to recovery';
+  perform set_config('request.jwt.claims','{"role":"service_role"}',true);
   result := public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1);
   assert result->>'status'='ready' and result #>> '{task,artifact,pricing_recovery,attempt_version}'='1', result::text;
   assert result #>> '{task,artifact,pricing_recovery,request_id}'=unpriced_request::text
@@ -182,6 +192,10 @@ begin
     where t.id=recovery_task;
   assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'evidence',1)->>'research_run_id'=fresh_market_run::text,
     'A later run can resume with fresh evidence already saved to the same attempt';
+  update nestscout_private.kael_pilot_search_attempts set pilot_id=null where run_id=fresh_market_run;
+  assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'evidence',1)->>'status'='fresh_evidence_required',
+    'Account-backed research cannot be loaded into the Canary quote flow';
+  update nestscout_private.kael_pilot_search_attempts set pilot_id=pilot where run_id=fresh_market_run;
   result := public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1);
   assert result->>'status'='insufficient_comparables', result::text;
   assert exists(select 1 from public.kael_tasks where id=recovery_task and status='running' and not (artifact ? 'effect_result')),
@@ -191,6 +205,16 @@ begin
   assert result->>'status'='proposed' and result->>'version'='1', result::text;
   recovered_quote := (result->>'quote_id')::uuid;
   assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)=result, 'An interrupted response reconciles to the original proposal';
+  begin
+    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
+    assert public.worker_decide_quote_scope(recovered_quote,1,false)->>'status'='declined';
+    perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+    assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)->>'status'='worker_declined',
+      'A declined quote is never replayed as awaiting Worker review';
+    raise sqlstate 'PRA03';
+  exception when sqlstate 'PRA03' then
+    null;
+  end;
   assert (select count(*) from public.service_quotes q where q.request_id=unpriced_request)=1
     and (select count(*) from public.service_requests where owner_id=customer)=2
     and exists(select 1 from public.kael_tasks where id=unpriced_task and artifact=source_artifact and version=1)

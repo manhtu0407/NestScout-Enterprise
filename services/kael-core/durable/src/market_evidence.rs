@@ -974,6 +974,34 @@ fn vnd(amount: u64) -> String {
     grouped
 }
 
+pub(crate) fn recovery_outcome(action: &str, status: &str) -> Value {
+    let (outcome, reason, retryable) = match (action, status) {
+        ("start" | "evidence", "ready") | ("issue", "proposed") => ("succeeded", None, false),
+        (_, "unavailable" | "access_denied" | "limit" | "unsupported_scope") =>
+            ("denied", Some(status), false),
+        (_, "no_eligible_reviewer" | "dependency_unavailable" | "rate_limited") =>
+            ("unavailable", Some(status), true),
+        (_, "interrupted" | "stale_draft" | "stale_evidence" | "fresh_evidence_required" | "evidence_unavailable" | "insufficient_comparables") =>
+            ("failed", Some(status), true),
+        (_, "stale_proposal" | "stale_counter" | "proposal_unavailable" | "worker_declined") =>
+            ("failed", Some(status), false),
+        ("evidence", _) => ("unavailable", Some("recovery_read_unconfirmed"), true),
+        _ => ("uncertain", Some("recovery_write_unconfirmed"), true),
+    };
+    let mut content = json!({"status":reason.unwrap_or(status),"retryable":retryable});
+    if let Some(error) = reason { content["error"] = json!(error); }
+    json!({"outcome":outcome,"content":content})
+}
+
+pub(crate) fn recovery_http_status(status: u64) -> &'static str {
+    match status {
+        401 | 403 => "access_denied",
+        404 => "dependency_unavailable",
+        429 => "rate_limited",
+        _ => "transport_unconfirmed",
+    }
+}
+
 pub(crate) fn render_offer(market: &Value, offer: &Value) -> Option<String> {
     if offer["kind"] != "kael_price_proposal" || offer["binding"] != false || market["kind"] != "market_estimate" {
         return None;
@@ -985,6 +1013,9 @@ pub(crate) fn render_offer(market: &Value, offer: &Value) -> Option<String> {
     hosts.dedup();
     let next = match offer["pricing_recovery_status"].as_str() {
         Some("proposed") => "Đề xuất đã được gửi cho thợ xem xét trên yêu cầu hiện tại. Bạn sẽ xác nhận riêng nếu thợ đồng ý. Lịch chỉ được chốt sau khi thợ xác nhận lần cuối.",
+        Some("recovery_write_unconfirmed") => "Mức đề xuất đã lưu. Kael chưa xác nhận được thợ đã nhận đề xuất hay chưa. Hãy kiểm tra lại trên cùng yêu cầu.",
+        Some("no_eligible_reviewer") => "Mức đề xuất đã lưu. Hiện chưa có thợ phù hợp để xem xét.",
+        Some("worker_declined") => "Thợ đã từ chối đề xuất giá này.",
         Some(_) => "Đề xuất đã lưu trên yêu cầu hiện tại nhưng chưa gửi được cho thợ. Bạn có thể tiếp tục bước tra giá trên cùng yêu cầu.",
         None => "Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.",
     };
@@ -1027,6 +1058,22 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recovery_requires_success_for_the_requested_action() {
+        use super::{recovery_http_status, recovery_outcome};
+        for (action, status, expected) in [
+            ("start", "ready", "succeeded"), ("issue", "proposed", "succeeded"), ("issue", "ready", "uncertain"),
+            ("start", "access_denied", "denied"), ("issue", "stale_draft", "failed"),
+            ("evidence", "fresh_evidence_required", "failed"), ("issue", "worker_declined", "failed"),
+            ("issue", "no_eligible_reviewer", "unavailable"), ("issue", "interrupted", "failed"),
+            ("issue", recovery_http_status(0), "uncertain"), ("evidence", recovery_http_status(404), "unavailable"),
+        ] {
+            let result = recovery_outcome(action, status);
+            assert_eq!(result["outcome"], expected, "{action} {status}");
+            assert_eq!(result["content"]["error"].is_string(), expected != "succeeded");
+        }
+    }
+
     use super::*;
 
     #[test]

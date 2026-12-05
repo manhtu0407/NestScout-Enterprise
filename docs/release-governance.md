@@ -106,3 +106,18 @@ Check the actual gateway and Rust routes before accepting the candidate.
 Exercise both signed-in roles in Canary. Verify persisted provider evidence,
 source attribution, application behavior and guard rejections against the
 same deployed source. Preserve the current pricing and booking authorities.
+## Kael commercial component acceptance
+
+Hosted Canary uses the synthetic campaign adapter for Kael evidence quotes
+and pricing recovery. Standard Production Edge can admit ordinary-account
+market research under its own metering policy. That research is nonbinding.
+The approved Production pricing gates remain closed.
+
+For acceptance of the Canary commercial changes, fetch `origin/main` and
+run `npm run health:review-diff -- --require-acceptance --reviewer <tag>`
+with the existing independent signed review. The signed acceptance metadata
+binds the head, main, Canary runtime version and WASM digest, test evidence,
+direct Preview evidence, cleanup and all mandatory component criteria.
+The verifier checks the signature, evidence identities and timestamps.
+The reviewer still verifies actual evidence and provenance, including
+whether screenshots came from direct Codex Preview.

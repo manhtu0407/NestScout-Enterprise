@@ -75,6 +75,17 @@ const completedDraft = { id: 'task', kind: 'service_request', status: 'completed
 assert.deepEqual(domain.agent.evaluate({ operation: 'prepare_price', task: completedDraft, args: { task_id: 'task' },
   conversation: 'conversation', run_id: 'run', evidence: null }), { error: 'pricing_task_not_active' });
 const commercialTools = domain.agent.evaluate({ operation: 'commercial_tools' });
+for (const [action, status, outcome] of [
+  ['start', 'ready', 'succeeded'], ['issue', 'proposed', 'succeeded'], ['start', 'proposed', 'uncertain'],
+  ['start', 'unavailable', 'denied'], ['start', 'access_denied', 'denied'], ['start', 'unsupported_scope', 'denied'],
+  ['issue', 'worker_declined', 'failed'], ['issue', 'no_eligible_reviewer', 'unavailable'],
+  ['issue', 'stale_draft', 'failed'], ['evidence', 'fresh_evidence_required', 'failed'],
+  ['issue', 'interrupted', 'failed'], ['issue', 'transport_unconfirmed', 'uncertain'],
+]) {
+  const result = domain.agent.evaluate({ operation: 'recovery_outcome', action, status });
+  assert.equal(result.outcome, outcome);
+  assert.equal(typeof result.content.error === 'string', outcome !== 'succeeded');
+}
 const recoveryTools = commercialTools.filter(tool => tool.id.startsWith('pricing_recovery_'));
 assert.deepEqual(recoveryTools.map(tool => tool.id), ['pricing_recovery_start', 'pricing_recovery_issue']);
 for (const tool of recoveryTools) {
