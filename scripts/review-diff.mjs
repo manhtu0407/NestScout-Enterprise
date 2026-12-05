@@ -771,7 +771,7 @@ function codeHealthDimension(repository, files, mergeBase, head, attestation) {
   return { ...verdictOf(findings, []), diagnostics };
 }
 
-export function reviewDiff({ repository = root, base = 'origin/main', head = 'HEAD', scope = [], run = [], reviewer = null, requireAcceptance = false } = {}) {
+export function reviewDiff({ repository = root, base = 'origin/main', head = 'HEAD', scope = [], run = [], reviewer = null, requireAcceptance = false, acceptanceDirectory = null } = {}) {
   const baseSha = git(repository, ['rev-parse', '--verify', `${base}^{commit}`]).trim();
   if (requireAcceptance && baseSha !== git(repository, ['rev-parse', '--verify', 'origin/main^{commit}']).trim()) {
     throw new Error('Component acceptance requires the fetched origin/main revision.');
@@ -782,7 +782,7 @@ export function reviewDiff({ repository = root, base = 'origin/main', head = 'HE
   const views = { before: revisionView(repository, mergeBase), after: revisionView(repository, headSha) };
   const packages = files.filter(file => manifestFile.test(file.path) && file.status === 'M').map(file => packageChanges(repository, mergeBase, headSha, file.path));
   const commands = runCommands(repository, run, headSha);
-  const attestation = verifyAttestation(repository, reviewer, { headSha, mergeBase, baseSha, requireAcceptance, view: views.after });
+  const attestation = verifyAttestation(repository, reviewer, { headSha, mergeBase, baseSha, requireAcceptance, acceptanceDirectory, view: views.after });
   const scopeResult = scopeDimension(repository, files, mergeBase, headSha, scope, packages);
   const authorizationPaths = scopeResult.findings.flatMap(finding => {
     const match = finding.match(/^(.+): changed lines mention /);
@@ -807,7 +807,7 @@ export function reviewDiff({ repository = root, base = 'origin/main', head = 'HE
 
 function parseArguments(argv) {
   const options = { run: [], scope: [] };
-  const names = new Map([['--base', 'base'], ['--head', 'head'], ['--repository', 'repository'], ['--reviewer', 'reviewer']]);
+  const names = new Map([['--base', 'base'], ['--head', 'head'], ['--repository', 'repository'], ['--reviewer', 'reviewer'], ['--acceptance-evidence', 'acceptanceDirectory']]);
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
     if (flag === '--require-acceptance') {

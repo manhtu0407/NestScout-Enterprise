@@ -22,7 +22,9 @@ test('signed acceptance metadata must be current, complete and scoped to the obs
     runtime: { function: 'kael-sync-candidate', version: 19, wasmSha256: artifactSha256, observedAt },
     local: record('local'), hosted_ci: record('hosted_ci'), direct_preview: record('direct_preview'), cleanup: record('cleanup'),
     blockers: [], criteria: Array.from({ length: 12 }, (_, i) => ({ id: i + 1, status: 'PASS', artifactSha256 })) };
+  identity.artifactDigests = Object.fromEntries(['local', 'hosted_ci', 'direct_preview', 'cleanup'].map(category => [category, artifactSha256]));
   assert.deepEqual(acceptanceEvidenceIssues(packet, identity), []);
+  assert.match(acceptanceEvidenceIssues(packet, { ...identity, artifactDigests: {} }).join(' '), /mismatched/);
   for (const invalid of [
     { main: 'd'.repeat(40) }, { head: 'd'.repeat(40) }, { environment: 'axpdymbusiwxfzurfclg' },
     { runtime: { ...packet.runtime, version: 0 } }, { direct_preview: record('playwright') },

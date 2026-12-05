@@ -114,10 +114,13 @@ market research under its own metering policy. That research is nonbinding.
 The approved Production pricing gates remain closed.
 
 For acceptance of the Canary commercial changes, fetch `origin/main` and
-run `npm run health:review-diff -- --require-acceptance --reviewer <tag>`
+run `npm run health:review-diff -- --require-acceptance --reviewer <tag> --acceptance-evidence <directory> --run check --run verify:negative`
 with the existing independent signed review. The signed acceptance metadata
 binds the head, main, Canary runtime version and WASM digest, test evidence,
 direct Preview evidence, cleanup and all mandatory component criteria.
-The verifier checks the signature, evidence identities and timestamps.
+The verifier checks the signature, fingerprints of the four evidence reports,
+the recorded environment and runtime identities, and the timestamps.
+The evidence directory contains `local.json`, `hosted_ci.json`,
+`direct_preview.json` and `cleanup.json`.
 The reviewer still verifies actual evidence and provenance, including
 whether screenshots came from direct Codex Preview.

@@ -36,7 +36,7 @@ export type ServiceRequest = {
   status: string;
   stage: RequestStage;
   quoteCount?: number;
-  awaitingWorkerAgreement?: boolean;
+  unverifiedProposal?: boolean;
   step: number;
   nextAction: string;
   description: string;
@@ -101,10 +101,10 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
   const caption = request.closed === 'cancelled' ? localize('Đã hủy', 'Cancelled')
     : finished ? localize(`Đủ ${stepCount}/${stepCount} bước`, `${stepCount} of ${stepCount} steps complete`)
       : localize(`Bước ${stepNumber}/${stepCount} · ${workflowSteps[request.step]}`, `Step ${stepNumber} of ${stepCount} · ${englishWorkflowSteps[request.step]}`);
-  const needsYou = Boolean(request.quoteCount) && !request.awaitingWorkerAgreement;
-  const status = request.awaitingWorkerAgreement ? localize(request.status, 'Waiting for the professional to review the proposal') : request.status;
-  const nextAction = request.awaitingWorkerAgreement
-    ? localize(request.nextAction, 'The professional must agree to the scope and price before you can approve.') : request.nextAction;
+  const needsYou = Boolean(request.quoteCount) && !request.unverifiedProposal;
+  const status = request.unverifiedProposal ? localize(request.status, 'Price proposal cannot be approved yet') : request.status;
+  const nextAction = request.unverifiedProposal
+    ? localize(request.nextAction, 'You can approve after the professional’s agreement to the scope and price is verified.') : request.nextAction;
   return (
     <View style={styles.card}>
       <PressScale
@@ -130,7 +130,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           <StatusDot tone={stageDots[request.stage]} />
           <Text style={styles.status}>{status}</Text>
         </View>
-        {request.quoteCount ? <Chip label={request.awaitingWorkerAgreement ? localize('Đề xuất giá', 'Price proposal')
+        {request.quoteCount ? <Chip label={request.unverifiedProposal ? localize('Đề xuất giá', 'Price proposal')
           : localize(`${request.quoteCount} báo giá`, "Quotes: " + (request.quoteCount))} variant="bold" hue="lime" /> : null}
       </View>
       <View style={styles.block}>

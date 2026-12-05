@@ -8,12 +8,12 @@ const awaiting: ServiceRequest = {
 };
 
 test('a pricing proposal waiting on the Worker is visible without asking the Customer to decide', async () => {
-  const pending: ServiceRequest = { ...awaiting, step: 0, status: 'Chờ thợ xác nhận đề xuất', nextAction: 'Chờ thợ đồng ý.',
-    quoteCount: 1, awaitingWorkerAgreement: true, pendingSubmission: undefined };
+  const pending: ServiceRequest = { ...awaiting, step: 0, status: 'Chưa thể duyệt đề xuất giá', nextAction: 'Cần xác minh thợ đã đồng ý.',
+    quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined };
   await render(<RequestsScreen onBack={jest.fn()} requests={[pending]} onViewQuotes={jest.fn()} />);
   expect(screen.getByLabelText('Bước 1/6 · Đã gửi')).toBeTruthy();
   expect(screen.getByText('Đề xuất giá')).toBeTruthy();
-  expect(screen.getByText('Chờ thợ đồng ý.')).toBeTruthy();
+  expect(screen.getByText('Cần xác minh thợ đã đồng ý.')).toBeTruthy();
   expect(screen.queryByText('Việc của bạn')).toBeNull();
 });
 

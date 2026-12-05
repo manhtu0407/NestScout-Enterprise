@@ -50,7 +50,7 @@ test('a request without quotes waits for a quote', () => {
 test('an unsigned Kael proposal keeps the submitted milestone until the Worker agrees', () => {
   const proposal = quote({ basis: 'kael_evidence' });
   const views = toRequestViews({ requests: [request], quotes: [proposal], activity: emptyActivity }, now);
-  expect(views[0]).toMatchObject({ id: request.id, step: 0, quoteCount: 1, awaitingWorkerAgreement: true, status: 'Chờ thợ xác nhận đề xuất' });
+  expect(views[0]).toMatchObject({ id: request.id, step: 0, quoteCount: 1, unverifiedProposal: true, status: 'Chưa thể duyệt đề xuất giá' });
   const signed = { ...proposal, productionPriceVerified: true };
   expect(deriveRequestProgress([signed], undefined, now)).toMatchObject({ step: 1, quoteCount: 1, status: 'Có báo giá mới' });
 });
