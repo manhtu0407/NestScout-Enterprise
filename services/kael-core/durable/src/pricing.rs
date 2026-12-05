@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use serde_json::{Value, json};
 
 use crate::market_evidence::{counter_arguments, market_public, prepare_offer_artifact, proposal, quote_arguments, research_artifact, research_intent};
-use crate::runctx::{Execution, RunContext, lock, succeeded};
+use crate::runctx::{Execution, RunContext, failed_with, lock, succeeded};
 use crate::util::now_ms;
 
 pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Execution) -> Execution {
@@ -54,16 +54,16 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
 
 pub fn prepare_offer(ctx: &RunContext, args: &Value) -> Execution {
     let Some(task) = ctx.known_task(&args["task_id"]) else {
-        return succeeded(json!({"kind":"insufficient","reason":"current_draft_required"}), None);
+        return failed_with("current_service_task_required", None, "denied");
     };
     let readiness = &task["artifact"]["diagnostic_readiness"];
     let market = lock(&ctx.executed).values()
-        .find(|entry| entry.content["kind"] == "market_estimate"
-            && entry.content["perplexity_id"] == readiness["provider_request_id"]
-            && entry.content["knowledge_ref"] == readiness["knowledge_ref"])
+        .find(|entry| entry.content["perplexity_id"].is_string()
+            && entry.content["perplexity_id"] == readiness["provider_request_id"])
         .map(|entry| entry.content.clone());
-    let Some(artifact) = market.and_then(|market| prepare_offer_artifact(&task, &market, args, &ctx.conversation_id, &ctx.run_id)) else {
-        return succeeded(json!({"kind":"insufficient","reason":"exact_price_lacks_comparable_support","binding":false}), None);
+    let artifact = match prepare_offer_artifact(&task, market.as_ref().unwrap_or(&Value::Null), args, &ctx.conversation_id, &ctx.run_id) {
+        Ok(artifact) => artifact,
+        Err(reason) => return failed_with(reason, task["id"].as_str().map(str::to_owned), "denied"),
     };
     let offer = artifact["price_offer"].clone();
     let saved = crate::tools::save_task(ctx, Some(&task), json!({

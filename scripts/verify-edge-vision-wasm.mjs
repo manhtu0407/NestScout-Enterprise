@@ -64,6 +64,16 @@ assert.deepEqual(output.subarray(0, 8), pngHeader);
 assert.equal(output.includes(metadata), false);
 const readDomain = createEdgeVisionDomain(async () => new Uint8Array(await readFile(file)));
 const domain = await readDomain();
+const draft = { description: 'Vệ sinh máy lạnh', service_id: 'aircon', location: 'Quận 7', missing: [] };
+const pricedDraft = { draft, diagnostic_readiness: { scope_ready: true }, price_offer: { kind: 'kael_price_proposal' }, effect_required: true };
+const revise = next => domain.agent.evaluate({ operation: 'revise_draft', artifact: pricedDraft, draft: next });
+assert.deepEqual(revise(draft), pricedDraft);
+const moved = { ...draft, location: 'Quận 3' };
+assert.deepEqual(revise(moved), { draft: moved, effect_required: true });
+assert.match(domain.agent.evaluate({ operation: 'submission_price_summary', artifact: pricedDraft }), /^Gửi yêu cầu chưa có báo giá/);
+const completedDraft = { id: 'task', kind: 'service_request', status: 'completed', conversation_id: 'conversation', artifact: pricedDraft };
+assert.deepEqual(domain.agent.evaluate({ operation: 'prepare_price', task: completedDraft, args: { task_id: 'task' },
+  conversation: 'conversation', run_id: 'run', evidence: null }), { error: 'pricing_task_not_active' });
 const ownCode = 'NS-7K4M-9Q2D-3C5F';
 const revokedCode = 'NS-3456-789A-BCDE';
 const inventedCode = 'NS-5555-6666-7777';

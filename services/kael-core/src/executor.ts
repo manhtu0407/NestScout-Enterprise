@@ -22,6 +22,8 @@ export type ToolContext = {
   fetcher: Fetcher;
   signal: AbortSignal;
   orderReferences?: boolean;
+  reviseDraftArtifact?: (artifact: TaskArtifact, draft: NonNullable<TaskArtifact['draft']>) => TaskArtifact | null;
+  submissionPriceSummary?: (artifact: TaskArtifact) => string | null;
 };
 
 export type ToolExecution = {
@@ -615,7 +617,9 @@ async function draftServiceRequest(ctx: ToolContext, args: Record<string, unknow
   const draft = { description: String(args.description).trim(), location: String(args.location).trim(), preferred_time: String(args.preferred_time).trim(), service_id: String(args.service_id ?? '').trim(), missing };
   const status: KaelTaskStatus = missing.length > 0 ? 'waiting_for_input' : 'running';
   const summary = missing.length > 0 ? `Bản nháp còn thiếu: ${missing.join(', ')}` : 'Bản nháp đã đủ thông tin, chưa gửi';
-  return await saveTask(ctx, task, { title: task.title, kind: task.kind, status, summary, artifact: { ...task.artifact, draft }, event: 'draft_prepared' });
+  const artifact = ctx.reviseDraftArtifact ? ctx.reviseDraftArtifact(task.artifact, draft) : { ...task.artifact, draft };
+  if (!artifact) return failed('pricing_draft_validation_unavailable', task.id, 'unavailable');
+  return await saveTask(ctx, task, { title: task.title, kind: task.kind, status, summary, artifact, event: 'draft_prepared' });
 }
 
 async function requestSubmitApproval(ctx: ToolContext, args: Record<string, unknown>, tool: string): Promise<ToolExecution> {
@@ -631,9 +635,10 @@ async function requestSubmitApproval(ctx: ToolContext, args: Record<string, unkn
     'Địa điểm': draft.location || 'Chưa cung cấp',
     'Thời gian mong muốn': draft.preferred_time || 'Chưa cung cấp',
   };
+  const price = ctx.submissionPriceSummary?.(task.artifact);
   const result = await ctx.store.requestApproval({
     runId: ctx.runId, taskId: task.id, expectedVersion: task.version, tool, args: approvalArgs, fingerprint: bound,
-    summary: 'Gửi yêu cầu dịch vụ', details, ttlSeconds: ctx.config.limits.approvalTtlSeconds,
+    summary: 'Gửi yêu cầu dịch vụ', details: price ? { ...details, 'Báo giá': price } : details, ttlSeconds: ctx.config.limits.approvalTtlSeconds,
   });
   if (result.status === 'unresolved') {
     return {

@@ -592,16 +592,7 @@ fn draft_service_request(ctx: &RunContext, args: &Value) -> Execution {
     } else {
         format!("Bản nháp còn thiếu: {}", names.join(", "))
     };
-    let mut artifact = task["artifact"].clone();
-    if !artifact.is_object() {
-        artifact = json!({});
-    }
-    if artifact["draft"] != draft {
-        let fields = artifact.as_object_mut().expect("draft artifact is an object");
-        fields.remove("diagnostic_readiness");
-        fields.remove("price_offer");
-    }
-    artifact["draft"] = draft;
+    let artifact = crate::market_evidence::revise_draft_artifact(&task["artifact"], &draft);
     save_task(
         ctx,
         Some(&task),
@@ -649,6 +640,7 @@ fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execut
     let details = json!({
         "Mô tả": draft["description"], "Danh mục dịch vụ": service_category_label(&draft["service_id"]),
         "Địa điểm": none_given(&draft["location"]), "Thời gian mong muốn": none_given(&draft["preferred_time"]),
+        "Báo giá": crate::market_evidence::submission_price_summary(&task["artifact"]),
     });
     let result = match ctx.store.call(
         "kael_request_approval",

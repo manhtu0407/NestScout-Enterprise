@@ -250,10 +250,15 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     const toolContext: ToolContext = {
       actor, config, store, rest: input.rest, runId: input.runId, conversationId: input.conversationId, tasks, emit, fetcher: input.fetcher, signal,
       orderReferences: Boolean(referenceInstruction),
+      ...(sovereign ? {
+        reviseDraftArtifact: (artifact, draft) => sovereign.evaluate<TaskArtifact>({ operation: 'revise_draft', artifact, draft }),
+        submissionPriceSummary: artifact => sovereign.evaluate<string>({ operation: 'submission_price_summary', artifact }),
+      } : {}),
     };
     const executed = new Map<string, ToolExecution>();
     let estimate: Record<string, unknown> | null = null;
-    let priceOffer: Record<string, unknown> | null = null;
+    let pricedTask: string | null = null;
+    const currentPriceOffer = () => pricedTask ? tasks.get(pricedTask)?.artifact.price_offer ?? null : null;
     let researchAttempted = false;
     let marketRefusal: Record<string, unknown> | null = null;
     const marketCase = scope === 'service' && sovereign?.research
@@ -361,20 +366,20 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       const task = typeof args.task_id === 'string' ? tasks.get(args.task_id) : undefined;
       if (task?.conversation_id !== input.conversationId) return denied('current_service_task_required');
       if (name === 'price_proposal_prepare') {
-        const artifact = commercial.evaluate<TaskArtifact>({ operation: 'prepare_price',
+        const prepared = commercial.evaluate<{ artifact?: TaskArtifact; error?: string }>({ operation: 'prepare_price',
           task, args, evidence: estimate, conversation: input.conversationId, run_id: input.runId });
+        const artifact = prepared?.artifact;
         if (!artifact?.price_offer) {
-          const reason = commercial.evaluate<Record<string, unknown>>({ operation: 'offer_denial', evidence: estimate, args });
-          return { outcome: 'denied', content: reason ?? { error: 'exact_price_lacks_comparable_support' }, taskId: null };
+          return { outcome: 'denied', content: { error: prepared?.error ?? 'pricing_validation_unavailable' }, taskId: task.id };
         }
         const saved = await store.saveTask({ taskId: task.id, conversationId: input.conversationId, runId: input.runId,
           expectedVersion: task.version, title: task.title, kind: task.kind, status: task.status, summary: task.summary,
           artifact, event: 'price_proposal_prepared' });
-        if (saved.status !== 'ok') return denied('stale_draft');
+        if (saved.status !== 'ok') return denied('pricing_task_version_conflict');
         tasks.set(saved.task.id, saved.task);
         emit({ type: 'task_updated', task: toTaskView(saved.task) });
-        priceOffer = artifact.price_offer;
-        return { outcome: 'succeeded', content: priceOffer, taskId: task.id };
+        pricedTask = saved.task.id;
+        return { outcome: 'succeeded', content: artifact.price_offer, taskId: task.id };
       }
       if (name === 'price_counter_read') {
         const counter = await commercialRpc(commercial, actor, input.runId, signal, 'kael_read_quote_counter', { p_task_id: task.id });
@@ -426,6 +431,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     const completeReply = async () => {
       if (sovereign) {
         const researchState = estimate ? 'validated' : researchAttempted ? 'unverified' : 'not_performed';
+        const priceOffer = currentPriceOffer();
         const verifiedAmounts = estimate ? sovereign.evaluate<number[]>({ operation: 'verified_amounts', evidence: estimate, offer: priceOffer }) ?? [] : [];
         const verdict = outcome.text.length <= 6000 ? await judge(sovereign.audit, {
           latest: message, scope, research_state: researchState, ...(verifiedAmounts.length ? { verified_amounts: verifiedAmounts } : {}), reply: outcome.text,
@@ -563,6 +569,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     }
     if (sovereign && estimate && !signal.aborted) {
       const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: estimate });
+      const priceOffer = currentPriceOffer();
       const offerLine = priceOffer ? sovereign.evaluate<string>({ operation: 'offer_summary', evidence: estimate, offer: priceOffer }) : null;
       if (summary) {
         input.log?.({ event: 'kael_step_limit_summary', run_id: input.runId, offer: Number(Boolean(offerLine)) });

@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, verified_amounts, offer_denial};
+use crate::market_evidence::{counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, verified_amounts};
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::order_reference;
 use crate::util::fingerprint;
@@ -109,9 +109,10 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             Some(evidence)
         }
         "diagnostic" => research_artifact(&input["task"], &input["evidence"], input["run_id"].as_str()?, input["persisted"] == true),
+        "revise_draft" => Some(crate::market_evidence::revise_draft_artifact(&input["artifact"], &input["draft"])),
+        "submission_price_summary" => Some(json!(crate::market_evidence::submission_price_summary(&input["artifact"]))),
         "market_public" => Some(market_public(&input["evidence"])),
         "verified_amounts" => Some(json!(verified_amounts(&input["evidence"], &input["offer"]))),
-        "offer_denial" => Some(offer_denial(&input["evidence"], &input["args"])),
         "market_has_disjoint_prices" => Some(json!(input["evidence"]["kind"] == "market_estimate"
             && input["evidence"]["observed_bands"].as_array().is_some_and(|bands| bands.len() > 1))),
         "market_summary" => Some(json!(render_market_summary(&input["evidence"])?)),
@@ -126,8 +127,11 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let id = input["id"].as_str()?;
             Some(json!(commerce(id) && find_tool(&registry(), id).is_some_and(|tool| validate_arguments(tool, &input["args"]))))
         }
-        "prepare_price" => prepare_offer_artifact(&input["task"], &input["evidence"], &input["args"],
-            input["conversation"].as_str()?, input["run_id"].as_str()?),
+        "prepare_price" => Some(match prepare_offer_artifact(&input["task"], &input["evidence"], &input["args"],
+            input["conversation"].as_str()?, input["run_id"].as_str()?) {
+            Ok(artifact) => json!({"artifact":artifact}),
+            Err(reason) => json!({"error":reason}),
+        }),
         "issue_price" => quote_arguments(&input["task"], &input["task"]["artifact"]["price_offer"], input["request"].as_str()?),
         "evaluate_counter" => counter_arguments(&input["task"], &input["counter"], &input["args"]),
         "fingerprint" => Some(json!(fingerprint(&input["value"]))),
