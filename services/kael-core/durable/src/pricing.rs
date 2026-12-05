@@ -56,16 +56,24 @@ pub fn prepare_offer(ctx: &RunContext, args: &Value) -> Execution {
     let Some(task) = ctx.known_task(&args["task_id"]) else {
         return failed_with("current_service_task_required", None, "denied");
     };
+    if task["artifact"]["pricing_recovery"].is_object() && !ctx.config.enabled_effects.contains("service_quote_decision") {
+        return failed_with("effect_disabled", task["id"].as_str().map(str::to_owned), "denied");
+    }
     let readiness = &task["artifact"]["diagnostic_readiness"];
-    let market = lock(&ctx.executed).values()
+    let current_market = lock(&ctx.executed).values()
         .find(|entry| entry.content["perplexity_id"].is_string()
             && entry.content["perplexity_id"] == readiness["provider_request_id"])
         .map(|entry| entry.content.clone());
-    let artifact = match prepare_offer_artifact(&task, market.as_ref().unwrap_or(&Value::Null), args, &ctx.conversation_id, &ctx.run_id) {
+    let recovered = if current_market.is_none() && task["artifact"]["pricing_recovery"].is_object() {
+        recovery_rpc(ctx, &task, "evidence").unwrap_or(Value::Null)
+    } else { Value::Null };
+    let market = current_market.as_ref().unwrap_or(&recovered["evidence"]);
+    let research_run = recovered["research_run_id"].as_str().unwrap_or(&ctx.run_id);
+    let artifact = match prepare_offer_artifact(&task, market, args, &ctx.conversation_id, research_run) {
         Ok(artifact) => artifact,
         Err(reason) => return failed_with(reason, task["id"].as_str().map(str::to_owned), "denied"),
     };
-    let offer = artifact["price_offer"].clone();
+    let mut offer = artifact["price_offer"].clone();
     let saved = crate::tools::save_task(ctx, Some(&task), json!({
         "p_title": task["title"], "p_kind": task["kind"], "p_status": task["status"], "p_summary": task["summary"],
         "p_artifact": artifact, "p_event": "price_proposal_prepared",
@@ -73,7 +81,43 @@ pub fn prepare_offer(ctx: &RunContext, args: &Value) -> Execution {
     if saved.outcome != "succeeded" {
         return saved;
     }
+    if task["artifact"]["pricing_recovery"].is_object()
+        && let Some(updated) = ctx.known_task(&task["id"]) {
+        offer["pricing_recovery_status"] = recover(ctx, &updated, "issue").content["status"].clone();
+    }
+    if recovered["status"] == "ready" { offer["recovered_market"] = market_public(market); }
     succeeded(offer, saved.task_id)
+}
+
+pub(crate) fn recovery_tool(ctx: &RunContext, args: &Value, action: &str) -> Execution {
+    let Some(task) = ctx.known_task(&args["task_id"]) else {
+        return failed_with("current_service_task_required", None, "denied");
+    };
+    recover(ctx, &task, action)
+}
+
+fn recover(ctx: &RunContext, task: &Value, action: &str) -> Execution {
+    let result = recovery_rpc(ctx, task, action).unwrap_or_else(|| json!({"status":"unavailable"}));
+    let saved = &result["task"];
+    if saved.is_object() { ctx.remember_task(saved); }
+    let id = saved["id"].as_str().or_else(|| task["id"].as_str());
+    succeeded(json!({
+        "status": result["status"], "task_id": id,
+        "attempt_version": saved["artifact"]["pricing_recovery"]["attempt_version"],
+        "booking_created": false,
+    }), id.map(str::to_owned))
+}
+
+fn recovery_rpc(ctx: &RunContext, task: &Value, action: &str) -> Option<Value> {
+    match ctx.store.call("kael_pricing_recovery", json!({
+        "p_run_id": ctx.run_id, "p_task_id": task["id"], "p_action": action, "p_expected_version": task["version"],
+    })) {
+        Ok(result) => Some(result),
+        Err(error) => {
+            ctx.note_store_error(&error);
+            None
+        }
+    }
 }
 
 pub fn issue_offer(ctx: &RunContext, task: &Value, resource: &str) -> bool {
@@ -127,16 +171,19 @@ pub fn evaluate_counter(ctx: &RunContext, args: &Value) -> Execution {
 
 pub fn verified_review_amounts(ctx: &RunContext) -> Vec<u64> {
     let results = lock(&ctx.executed);
-    let Some(estimate) = results.values().find(|entry| entry.content["research_attempt"] == true) else { return Vec::new() };
     let offer = results.values().find(|entry| entry.content["kind"] == "kael_price_proposal").map_or(Value::Null, |entry| entry.content.clone());
-    crate::market_evidence::verified_amounts(&estimate.content, &offer)
+    let market = results.values().find(|entry| entry.content["research_attempt"] == true)
+        .map_or(&offer["recovered_market"], |entry| &entry.content);
+    crate::market_evidence::verified_amounts(market, &offer)
 }
 
 pub fn customer_summary(ctx: &RunContext) -> Option<String> {
     let results = lock(&ctx.executed);
-    let estimate = &results.values().find(|entry| entry.content["research_attempt"] == true)?.content;
+    let offer = results.values().find(|entry| entry.content["kind"] == "kael_price_proposal");
+    let estimate = results.values().find(|entry| entry.content["research_attempt"] == true)
+        .map(|entry| &entry.content).or_else(|| offer.and_then(|entry| entry.content.get("recovered_market")))?;
     let mut summary = crate::market_evidence::render_market_estimate(estimate)?;
-    if let Some(offer) = results.values().find(|entry| entry.content["kind"] == "kael_price_proposal")
+    if let Some(offer) = offer
         && let Some(line) = crate::market_evidence::render_offer(estimate, &offer.content) {
         summary.push_str(&format!("\n\n{line}"));
     }

@@ -612,6 +612,7 @@ async function webSearch(ctx: ToolContext, query: string): Promise<ToolExecution
 async function draftServiceRequest(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolExecution> {
   const task = knownTask(ctx, args.task_id);
   if (!task) return failed('unknown_task');
+  if (task.artifact.pricing_recovery) return failed('submitted_scope_is_locked', task.id, 'denied');
   if (task.kind !== 'service_request' || isTerminal(task.status)) return failed('task_not_open_service_request', task.id);
   const missing = (args.missing as string[]).filter(item => item !== 'description' || String(args.description).trim() === '');
   const draft = { description: String(args.description).trim(), location: String(args.location).trim(), preferred_time: String(args.preferred_time).trim(), service_id: String(args.service_id ?? '').trim(), missing };
@@ -625,6 +626,7 @@ async function draftServiceRequest(ctx: ToolContext, args: Record<string, unknow
 async function requestSubmitApproval(ctx: ToolContext, args: Record<string, unknown>, tool: string): Promise<ToolExecution> {
   const task = knownTask(ctx, args.task_id);
   if (!task) return failed('unknown_task');
+  if (task.artifact.pricing_recovery) return failed('service_request_already_submitted', task.id, 'denied');
   const draft = task.artifact.draft;
   if (task.kind !== 'service_request' || !draft || draft.missing.length > 0 || draft.description === '') return failed('draft_incomplete', task.id);
   const approvalArgs = { task_id: task.id, description: draft.description, location: draft.location, preferred_time: draft.preferred_time, service_id: draft.service_id ?? '' };

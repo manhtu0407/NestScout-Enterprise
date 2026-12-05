@@ -159,5 +159,5 @@ fn parse_verdict(raw: &str) -> Option<Scope> {
 }
 
 fn commerce(id: &str) -> bool {
-    matches!(id, "price_proposal_prepare" | "price_counter_read" | "price_counter_evaluate")
+    matches!(id, "price_proposal_prepare" | "price_counter_read" | "price_counter_evaluate" | "pricing_recovery_start" | "pricing_recovery_issue")
 }

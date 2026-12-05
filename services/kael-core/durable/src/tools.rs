@@ -570,6 +570,9 @@ fn draft_service_request(ctx: &RunContext, args: &Value) -> Execution {
         return failed("unknown_task", None);
     };
     let task_id = task["id"].as_str().map(str::to_owned);
+    if task["artifact"]["pricing_recovery"].is_object() {
+        return failed_with("submitted_scope_is_locked", task_id, "denied");
+    }
     if task["kind"] != "service_request" || is_terminal(task["status"].as_str().unwrap_or("")) {
         return failed("task_not_open_service_request", task_id);
     }
@@ -624,6 +627,9 @@ fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execut
         return failed("unknown_task", None);
     };
     let task_id = task["id"].as_str().map(str::to_owned);
+    if task["artifact"]["pricing_recovery"].is_object() {
+        return failed_with("service_request_already_submitted", task_id, "denied");
+    }
     let draft = &task["artifact"]["draft"];
     let incomplete = draft.is_null()
         || draft["missing"].as_array().is_none_or(|missing| !missing.is_empty())
@@ -1234,6 +1240,8 @@ pub fn execute_tool(ctx: &RunContext, tool: &Tool, args: &Value) -> Execution {
         "web_search" => web_search(ctx, &text_of(&args["query"]), false),
         "knowledge_search" => knowledge_search(ctx, &text_of(&args["query"])),
         "price_proposal_prepare" => crate::pricing::prepare_offer(ctx, args),
+        "pricing_recovery_start" => crate::pricing::recovery_tool(ctx, args, "start"),
+        "pricing_recovery_issue" => crate::pricing::recovery_tool(ctx, args, "issue"),
         "price_counter_read" => crate::pricing::read_counter(ctx, args),
         "price_counter_evaluate" => crate::pricing::evaluate_counter(ctx, args),
         "price_estimate_preview" if ctx.config.sovereignty_enabled =>

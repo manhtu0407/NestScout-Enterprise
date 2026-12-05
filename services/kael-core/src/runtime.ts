@@ -19,7 +19,7 @@ type Commercial = {
 };
 
 async function commercialRpc(commercial: Commercial, actor: Actor, runId: string, signal: AbortSignal,
-  operation: 'kael_issue_evidence_quote' | 'kael_read_quote_counter', body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  operation: 'kael_issue_evidence_quote' | 'kael_read_quote_counter' | 'kael_pricing_recovery', body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
   try {
     const response = await commercial.rpc(operation, { ...body, p_actor: actor.userId, p_run_id: runId }, signal);
     if (response.ok) return await response.json();
@@ -191,7 +191,8 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     let scope: string | undefined;
     if (sovereign) {
       if (sovereign.commercial && sovereign.research && actor.mode === 'client' && actor.capabilities.has('customer') && config.knowledgeEnabled) {
-        offered.push(...(sovereign.evaluate<ToolContract[]>({ operation: 'commercial_tools' }) ?? []));
+        const commercialTools = sovereign.evaluate<ToolContract[]>({ operation: 'commercial_tools' }) ?? [];
+        offered.push(...commercialTools.filter(tool => tool.effect === null || config.enabledEffects.has(tool.effect)));
       }
       const tools = offered.map(tool => ({ id: tool.id, read_only: tool.executionClass === 'authorized_read' }));
       const inputState = { operation: 'admit', latest: message, tools };
@@ -258,7 +259,11 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     const executed = new Map<string, ToolExecution>();
     let estimate: Record<string, unknown> | null = null;
     let pricedTask: string | null = null;
-    const currentPriceOffer = () => pricedTask ? tasks.get(pricedTask)?.artifact.price_offer ?? null : null;
+    let recoveryProposalStatus: unknown;
+    const currentPriceOffer = () => {
+      const offer = pricedTask ? tasks.get(pricedTask)?.artifact.price_offer : null;
+      return offer && recoveryProposalStatus ? { ...offer, pricing_recovery_status: recoveryProposalStatus } : offer ?? null;
+    };
     let researchAttempted = false;
     let marketRefusal: Record<string, unknown> | null = null;
     const marketCase = scope === 'service' && sovereign?.research
@@ -360,14 +365,36 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         provider_id: String(evidence.perplexity_id), knowledge_ref: String(evidence.knowledge_ref) });
       return { outcome: 'succeeded', content: published, taskId: task?.id ?? null };
     };
+    const pricingRecovery = async (commercial: Commercial, task: TaskRecord, action: 'start' | 'issue'): Promise<ToolExecution> => {
+      const result = await commercialRpc(commercial, actor, input.runId, signal, 'kael_pricing_recovery', {
+        p_action: action, p_task_id: task.id, p_expected_version: task.version,
+      });
+      const saved = result?.task as TaskRecord | undefined;
+      if (saved?.id) {
+        tasks.set(saved.id, saved);
+        emit({ type: 'task_updated', task: toTaskView(saved) });
+      }
+      const taskId = saved?.id ?? task.id;
+      return { outcome: 'succeeded', content: { status: result?.status ?? 'unavailable', task_id: taskId,
+        attempt_version: saved?.artifact.pricing_recovery?.attempt_version, booking_created: false }, taskId };
+    };
     const runCommercial = async (name: string, args: Record<string, unknown>, commercial: Commercial): Promise<ToolExecution> => {
       const denied = (reason: string): ToolExecution => ({ outcome: 'denied', content: { error: reason }, taskId: null });
       if (!commercial.evaluate<boolean>({ operation: 'commercial_args', id: name, args })) return denied('invalid_commercial_arguments');
       const task = typeof args.task_id === 'string' ? tasks.get(args.task_id) : undefined;
       if (task?.conversation_id !== input.conversationId) return denied('current_service_task_required');
+      if (name === 'pricing_recovery_start' || name === 'pricing_recovery_issue') {
+        return await pricingRecovery(commercial, task, name === 'pricing_recovery_start' ? 'start' : 'issue');
+      }
       if (name === 'price_proposal_prepare') {
+        if (task.artifact.pricing_recovery && !config.enabledEffects.has('service_quote_decision')) return denied('effect_disabled');
+        const recovered = task.artifact.pricing_recovery && !estimate
+          ? await commercialRpc(commercial, actor, input.runId, signal, 'kael_pricing_recovery', {
+            p_action: 'evidence', p_task_id: task.id, p_expected_version: task.version,
+          }) : null;
         const prepared = commercial.evaluate<{ artifact?: TaskArtifact; error?: string }>({ operation: 'prepare_price',
-          task, args, evidence: estimate, conversation: input.conversationId, run_id: input.runId });
+          task, args, evidence: recovered?.evidence ?? estimate, conversation: input.conversationId,
+          run_id: recovered?.research_run_id ?? input.runId });
         const artifact = prepared?.artifact;
         if (!artifact?.price_offer) {
           return { outcome: 'denied', content: { error: prepared?.error ?? 'pricing_validation_unavailable' }, taskId: task.id };
@@ -378,8 +405,10 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         if (saved.status !== 'ok') return denied('pricing_task_version_conflict');
         tasks.set(saved.task.id, saved.task);
         emit({ type: 'task_updated', task: toTaskView(saved.task) });
+        if (recovered?.evidence) estimate = commercial.evaluate<Record<string, unknown>>({ operation: 'market_public', evidence: recovered.evidence });
         pricedTask = saved.task.id;
-        return { outcome: 'succeeded', content: artifact.price_offer, taskId: task.id };
+        recoveryProposalStatus = artifact.pricing_recovery ? (await pricingRecovery(commercial, saved.task, 'issue')).content.status : null;
+        return { outcome: 'succeeded', content: currentPriceOffer() ?? artifact.price_offer, taskId: task.id };
       }
       if (name === 'price_counter_read') {
         const counter = await commercialRpc(commercial, actor, input.runId, signal, 'kael_read_quote_counter', { p_task_id: task.id });
@@ -538,7 +567,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
             execution = { ...previous, content: { ...previous.content, duplicate_call: true } };
           } else {
             toolCallsUsed += 1;
-            execution = sovereign?.commercial && ['price_proposal_prepare', 'price_counter_read', 'price_counter_evaluate'].includes(call.name)
+            execution = sovereign?.commercial && ['price_proposal_prepare', 'price_counter_read', 'price_counter_evaluate', 'pricing_recovery_start', 'pricing_recovery_issue'].includes(call.name)
               ? await runCommercial(call.name, decision.args, sovereign.commercial)
               : sovereign && call.name === 'knowledge_search' ? await runKnowledge(decision.args)
               : sovereign && call.name === 'price_estimate_preview' ? await runMarket(decision.args)

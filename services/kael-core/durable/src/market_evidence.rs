@@ -983,7 +983,12 @@ pub(crate) fn render_offer(market: &Value, offer: &Value) -> Option<String> {
     let unit = match market["unit"].as_str() { Some("may") => "máy", Some("voi") => "vòi", Some("met") => "mét tới", _ => "hạng mục" };
     let mut hosts: Vec<String> = offer["comparable_urls"].as_array()?.iter().filter_map(|url| source_host(url.as_str()?)).collect();
     hosts.dedup();
-    (hosts.len() >= 2).then(|| format!("**Mức Kael đề xuất:** {} VND cho {units} {unit}. Mức này nằm trong giá công bố của cả {} nguồn độc lập ({}) cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc. Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.",
+    let next = match offer["pricing_recovery_status"].as_str() {
+        Some("proposed") => "Đề xuất đã được gửi cho thợ xem xét trên yêu cầu hiện tại. Bạn sẽ xác nhận riêng nếu thợ đồng ý. Lịch chỉ được chốt sau khi thợ xác nhận lần cuối.",
+        Some(_) => "Đề xuất đã lưu trên yêu cầu hiện tại nhưng chưa gửi được cho thợ. Bạn có thể tiếp tục bước tra giá trên cùng yêu cầu.",
+        None => "Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.",
+    };
+    (hosts.len() >= 2).then(|| format!("**Mức Kael đề xuất:** {} VND cho {units} {unit}. Mức này nằm trong giá công bố của cả {} nguồn độc lập ({}) cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc. {next}",
         vnd(amount), hosts.len(), hosts.join(", ")))
 }
 

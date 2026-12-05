@@ -63,6 +63,9 @@ fn capability_notes(actor: &Actor, offered: &[Tool], has_image: bool) -> Vec<Str
         if has("service_quote_decision") || has("work_submission_decision") {
             notes.push("To act on a quote or on submitted work, read customer_requests, create a workflow_action task, then call service_quote_decision or work_submission_decision with the exact ids and versions returned; the app shows a confirmation control. Never decide for the user.".to_owned());
         }
+        if has("pricing_recovery_start") {
+            notes.push("If the customer asks to price an unpriced assessment already submitted, use pricing_recovery_start with its original completed task. Use the returned task for fresh evidence and pricing, without editing the submitted scope or submitting again. When recovery reports proposed, say Worker review is pending. Only a fresh Worker agreement followed by explicit Customer approval and final Worker confirmation can complete a booking.".to_owned());
+        }
         notes.push("Report booking, deposit, refund and settlement only from customer_requests booking.phase, settlement.status and the verified amounts. A Worker hold, an accepted quote, a QR code or a customer saying they transferred money never proves payment; say a refund happened only when refund_succeeded_minor covers it. Kael cannot create a payment link, confirm a payment or issue a refund.".to_owned());
         notes.push("The current backend has no verified production pricing contract. Never prepare or report acceptance of a quote, Worker offer or scope price when its basis is local_fixture, missing, malformed or unverified. Tell the user in plain words that no official verified price is available yet, without technical terms such as production or backend; the user can review or reject the quote or scope change, and the actual QR deposit interface remains Coming Soon.".to_owned());
         if ["job_change_request", "job_change_decision", "scope_change_decision", "service_dispute_open", "service_aftercare_open"].iter().any(|id| has(id)) {
@@ -101,6 +104,7 @@ fn task_section(tasks: &[Value], conversation_id: &str) -> String {
                 "version": task["version"], "summary": task["summary"],
                 "draft": task["artifact"].get("draft").cloned().unwrap_or(Value::Null),
                 "submitted_resource": task["artifact"].get("effect_result").cloned().unwrap_or(Value::Null),
+                "pricing_recovery": task["artifact"]["pricing_recovery"],
                 "conversation": if task["conversation_id"].as_str() == Some(conversation_id) { "current" } else { "earlier" },
                 "updated_at": task["updated_at"],
             })

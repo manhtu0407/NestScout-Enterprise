@@ -315,6 +315,29 @@ fn knowledge_item(kind: &str) -> Value {
 }
 
 #[test]
+fn pricing_recovery_requires_customer_capability_research_and_the_quote_effect() {
+    let catalog = registry();
+    let customer = actor("client", &["customer"]);
+    let mut settings = config(&[]);
+    let offered = |caller: &Actor, settings: &Config| select_tools(&catalog, caller, settings);
+    let is_recovery = |tool: &kael_durable::policy::Tool| tool.id.starts_with("pricing_recovery_");
+    settings.enabled_effects.insert("service_quote_decision".into());
+    assert!(!offered(&customer, &settings).iter().any(is_recovery));
+    settings.sovereignty_enabled = true;
+    settings.research_pilot = Some(REQUEST.into());
+    let tools = offered(&customer, &settings);
+    for id in ["pricing_recovery_start", "pricing_recovery_issue"] {
+        let tool = tools.iter().find(|tool| tool.id == id).expect("eligible recovery tool");
+        assert!(validate_arguments(tool, &json!({"task_id": REQUEST})));
+        assert!(!validate_arguments(tool, &json!({"task_id": REQUEST, "amount_minor": 1})));
+    }
+    assert!(!offered(&actor("worker", &["customer", "worker"]), &settings).iter().any(is_recovery));
+    assert!(!offered(&actor("client", &[]), &settings).iter().any(is_recovery));
+    settings.enabled_effects.remove("service_quote_decision");
+    assert!(!offered(&customer, &settings).iter().any(is_recovery));
+}
+
+#[test]
 fn knowledge_tools_are_offered_validated_and_compacted() {
     use kael_durable::knowledge::{Retrieval, parse_retrieval, tool_result, valid_item};
     let catalog = registry();
