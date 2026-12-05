@@ -256,7 +256,7 @@ async function openMenuFor(titlePattern: RegExp) {
   await act(async () => { await Promise.resolve(); });
   await openSidebar();
   await waitFor(() => expect(screen.getByLabelText(titlePattern)).toBeTruthy());
-  await act(async () => { fireEvent.press(screen.getByLabelText(/^Tùy chọn khác cho Sửa vòi nước/)); });
+  await act(async () => { fireEvent(screen.getByLabelText(titlePattern), 'longPress'); });
 }
 
 test('rename, pin and archive call the owner-scoped functions and refresh the list', async () => {
@@ -268,10 +268,10 @@ test('rename, pin and archive call the owner-scoped functions and refresh the li
   await fireEvent.changeText(screen.getByLabelText('Tên cuộc trò chuyện'), 'Sửa vòi bếp');
   await act(async () => { fireEvent.press(screen.getByLabelText('Lưu tên')); });
   await waitFor(() => expect(renameKaelSession).toHaveBeenCalledWith('customer-a', sessionA, 'Sửa vòi bếp', expect.any(AbortSignal)));
-  await act(async () => { fireEvent.press(screen.getByLabelText(/^Tùy chọn khác cho Sửa vòi nước/)); });
+  await act(async () => { fireEvent(screen.getByLabelText(/^Sửa vòi nước, /), 'longPress'); });
   await act(async () => { fireEvent.press(screen.getByLabelText('Ghim')); });
   await waitFor(() => expect(setKaelSessionPinned).toHaveBeenCalledWith('customer-a', sessionA, true, expect.any(AbortSignal)));
-  await act(async () => { fireEvent.press(screen.getByLabelText(/^Tùy chọn khác cho Sửa vòi nước/)); });
+  await act(async () => { fireEvent(screen.getByLabelText(/^Sửa vòi nước, /), 'longPress'); });
   await act(async () => { fireEvent.press(screen.getByLabelText('Lưu trữ')); });
   await waitFor(() => expect(setKaelSessionArchived).toHaveBeenCalledWith('customer-a', sessionA, true, expect.any(AbortSignal)));
   await waitFor(() => expect(mockList.mock.calls.length).toBeGreaterThanOrEqual(3));
@@ -424,7 +424,7 @@ test('a service pro loads, opens and pins only their service pro conversations',
     await openSidebar();
     await waitFor(() => expect(screen.getByLabelText(/^Sửa vòi nước, /)).toBeTruthy());
     expect(mockList.mock.calls.every(call => call[0] === 'worker-a' && call[1] === 'worker')).toBe(true);
-    await act(async () => { fireEvent.press(screen.getByLabelText('Tùy chọn khác cho Sửa vòi nước')); });
+    await act(async () => { fireEvent(screen.getByLabelText(/^Sửa vòi nước, /), 'longPress'); });
     await act(async () => { fireEvent.press(screen.getByLabelText('Ghim')); });
     await waitFor(() => expect(setKaelSessionPinned).toHaveBeenCalledWith('worker-a', sessionA, true, expect.any(AbortSignal)));
     await act(async () => { fireEvent.press(screen.getByLabelText(/^Vệ sinh sofa, /)); });

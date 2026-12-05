@@ -6,14 +6,24 @@ import type { Language } from '@/lib/preferences';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import type { Release } from './release-notes';
+import type { Release, ReleaseNote } from './release-notes';
 import type { SettingsStrings } from './settings-strings';
-import { ReleaseNoteRow } from './whats-new-sheet';
 
 const metrics = horizonLayout.releaseList;
 const card = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
 const revealEasing = Easing.bezier(0.23, 1, 0.32, 1);
+const noteLabels = {
+  vi: { feature: 'Tính năng mới', fix: 'Sửa lỗi' },
+  en: { feature: 'New', fix: 'Fixed' },
+} as const;
+
+function ReleaseNoteRow({ note, language }: { note: ReleaseNote; language: Language }) {
+  return <View style={styles.noteRow} accessible accessibilityLabel={`${noteLabels[language][note.kind]}: ${note.text}`}>
+    <Text style={styles.noteBullet}>•</Text>
+    <Text style={styles.noteText}>{note.text}</Text>
+  </View>;
+}
 
 type ItemProps = {
   title: string;
@@ -105,5 +115,8 @@ const styles = StyleSheet.create({
   detail: { color: horizonColors.muted, fontSize: card.rowDetailSize, lineHeight: card.rowDetailLineHeight, marginTop: card.rowDetailGap },
   clip: { overflow: 'hidden' },
   body: { position: 'absolute', top: 0, left: 0, right: 0, gap: metrics.noteGap, paddingHorizontal: card.rowPaddingHorizontal, paddingTop: metrics.bodyPaddingTop, paddingBottom: card.rowPaddingHorizontal },
+  noteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: metrics.noteRowGap },
+  noteBullet: { color: horizonColors.text, fontSize: metrics.noteTextSize, lineHeight: metrics.noteLineHeight },
+  noteText: { flex: 1, color: horizonColors.text, fontSize: metrics.noteTextSize, lineHeight: metrics.noteLineHeight },
   empty: { color: horizonColors.muted, fontSize: card.rowDetailSize, lineHeight: card.rowDetailLineHeight },
 });

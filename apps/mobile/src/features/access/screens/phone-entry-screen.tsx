@@ -1,8 +1,9 @@
+import { usePreferences } from '@/lib/preferences-provider';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 
 import type { AuthFailure } from '../auth/auth-gateway';
-import { authMessages, phoneMessages } from '../auth/auth-messages';
+import { authCopy } from '../auth/auth-messages';
 import { usePhoneSignIn } from '../auth/use-phone-sign-in';
 import { useSocialSignIn } from '../auth/use-social-sign-in';
 import { toDialable } from '../sign-in/phone-format';
@@ -11,6 +12,7 @@ import { parseSignInRole, type SignInRole } from '../sign-in/sign-in-types';
 import { useAccess } from '../state/access-provider';
 
 export function PhoneEntryScreen() {
+  const { authMessages, phoneMessages } = authCopy(usePreferences().language);
   const router = useRouter();
   const signIn = usePhoneSignIn();
   const social = useSocialSignIn();

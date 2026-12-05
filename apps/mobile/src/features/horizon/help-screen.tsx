@@ -4,11 +4,11 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { GuidePlayer, journeyGuideIds, journeyGuides, type GuideCapabilities, type JourneyGuideId, type OnboardingRole } from '@/features/onboarding';
 import { Icon, PressScale } from '@/features/shared';
-import { usePreferences } from '@/lib/preferences-provider';
+import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { helpContacts, helpTopics } from './content';
+import { helpContent } from './content';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 
 const metrics = horizonLayout.supportScreens;
@@ -27,6 +27,7 @@ const guideStrings = {
 } as const;
 
 export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, guides }: Props) {
+  const localize = useLocalizedCopy();
   const { language } = usePreferences();
   const [playing, setPlaying] = useState<JourneyGuideId | null>(null);
   const playingGuide = playing === null ? null : journeyGuides[playing];
@@ -57,27 +58,28 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
     if (outcome !== 'sending') setOutcome('idle');
     if (value !== '') submissionKey.current = null;
   };
-  const needle = query.trim().toLocaleLowerCase('vi');
-  const topics = needle ? helpTopics.filter(topic => `${topic.question} ${topic.answer}`.toLocaleLowerCase('vi').includes(needle)) : helpTopics;
+  const { contacts, topics: allTopics } = helpContent(language);
+  const needle = query.trim().toLocaleLowerCase(language);
+  const topics = needle ? allTopics.filter(topic => `${topic.question} ${topic.answer}`.toLocaleLowerCase(language).includes(needle)) : allTopics;
   return (
     <>
-    <SupportShell title="Trợ giúp" onBack={onBack}>
+    <SupportShell title={localize("Trợ giúp", "Help")} onBack={onBack}>
       <View style={styles.search}>
         <Icon name="search" size={metrics.searchIconSize} color={colors.searchIcon} />
         <TextInput
-          accessibilityLabel="Tìm trong trợ giúp"
+          accessibilityLabel={localize("Tìm trong trợ giúp", "Search help")}
           style={[styles.searchInput, webInputStyle]}
           value={query}
           onChangeText={setQuery}
-          placeholder="Tìm câu hỏi..."
+          placeholder={localize("Tìm câu hỏi...", "Search questions…")}
           placeholderTextColor={colors.searchPlaceholder}
           spellCheck={false}
           returnKeyType="search"
         />
       </View>
-      <SupportSection title="Liên hệ">
+      <SupportSection title={localize("Liên hệ", "Contact")}>
         <View style={styles.contacts}>
-          {helpContacts.map(contact => {
+          {contacts.map(contact => {
             const available = contact.id === 'kael';
             return (
               <PressScale
@@ -113,28 +115,28 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
         </SupportSection>
       ) : null}
       {onReplayTour ? (
-        <SupportSection title="Làm quen">
+        <SupportSection title={localize("Làm quen", "Getting started")}>
           <SupportCard>
-            <SupportRow icon="home" title="Xem lại hướng dẫn làm quen" detail="Giới thiệu nhanh cách dùng NestScout và Kael" onPress={onReplayTour} />
+            <SupportRow icon="home" title={localize("Xem lại hướng dẫn làm quen", "Replay the introduction")} detail={localize("Giới thiệu nhanh cách dùng NestScout và Kael", "A quick guide to NestScout and Kael")} onPress={onReplayTour} />
           </SupportCard>
         </SupportSection>
       ) : null}
       {onSubmitSupport ? (
-        <SupportSection title="Gửi yêu cầu hỗ trợ">
+        <SupportSection title={localize("Gửi yêu cầu hỗ trợ", "Send a support request")}>
           <View style={styles.form}>
-            <TextInput accessibilityLabel="Chủ đề hỗ trợ" style={[styles.formInput, webInputStyle]} value={subject} onChangeText={edit(setSubject)} placeholder="Chủ đề" placeholderTextColor={colors.searchPlaceholder} maxLength={120} />
-            <TextInput accessibilityLabel="Nội dung hỗ trợ" style={[styles.formInput, styles.formBody, webInputStyle]} value={message} onChangeText={edit(setMessage)} placeholder="Mô tả vấn đề bạn gặp" placeholderTextColor={colors.searchPlaceholder} multiline maxLength={4000} textAlignVertical="top" />
-            {outcome === 'sent' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>Đã gửi yêu cầu hỗ trợ. Chúng tôi sẽ phản hồi sớm.</Text> : null}
-            {outcome === 'failed' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>Chưa gửi được. Nhấn Gửi để thử lại, nội dung vẫn được giữ.</Text> : null}
-            <PressScale accessibilityRole="button" accessibilityLabel="Gửi yêu cầu hỗ trợ" accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={() => void send()} style={[supportStyles.primary, !canSend && styles.contactIdle]}>
-              <Text style={supportStyles.primaryLabel}>{outcome === 'sending' ? 'Đang gửi…' : 'Gửi'}</Text>
+            <TextInput accessibilityLabel={localize("Chủ đề hỗ trợ", "Support request subject")} style={[styles.formInput, webInputStyle]} value={subject} onChangeText={edit(setSubject)} placeholder={localize("Chủ đề", "Subject")} placeholderTextColor={colors.searchPlaceholder} maxLength={120} />
+            <TextInput accessibilityLabel={localize("Nội dung hỗ trợ", "Support request message")} style={[styles.formInput, styles.formBody, webInputStyle]} value={message} onChangeText={edit(setMessage)} placeholder={localize("Mô tả vấn đề bạn gặp", "Describe the problem")} placeholderTextColor={colors.searchPlaceholder} multiline maxLength={4000} textAlignVertical="top" />
+            {outcome === 'sent' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Đã gửi yêu cầu hỗ trợ. Chúng tôi sẽ phản hồi sớm.", "Your support request was sent. We will get back to you soon.")}</Text> : null}
+            {outcome === 'failed' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Chưa gửi được. Nhấn Gửi để thử lại, nội dung vẫn được giữ.", "Could not send your request. Your message is still here. Tap Send to try again.")}</Text> : null}
+            <PressScale accessibilityRole="button" accessibilityLabel={localize("Gửi yêu cầu hỗ trợ", "Send a support request")} accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={() => void send()} style={[supportStyles.primary, !canSend && styles.contactIdle]}>
+              <Text style={supportStyles.primaryLabel}>{outcome === 'sending' ? localize('Đang gửi…', "Sending…") : localize('Gửi', "Send")}</Text>
             </PressScale>
           </View>
         </SupportSection>
       ) : null}
-      <SupportSection title="Câu hỏi thường gặp">
+      <SupportSection title={localize("Câu hỏi thường gặp", "Frequently asked questions")}>
         {topics.length === 0 ? (
-          <SupportEmpty icon="search" title="Không tìm thấy kết quả" body="Thử từ khoá khác hoặc hỏi Kael." />
+          <SupportEmpty icon="search" title={localize("Không tìm thấy kết quả", "No results found")} body={localize("Thử từ khoá khác hoặc hỏi Kael.", "Try different words or ask Kael.")} />
         ) : (
           <SupportCard>
             {topics.map(topic => {

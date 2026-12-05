@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 
@@ -31,6 +32,7 @@ function StateShell({ title, onBack, children }: { title: string; onBack: () => 
 }
 
 export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
+  const localize = useLocalizedCopy();
   const access = useAccess();
   const userId = access.phase === 'worker' && access.identity === 'verified' ? access.userId : null;
   const worker = useWorkerData(userId);
@@ -48,11 +50,11 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   const settlements = useWorkerSettlements(userId, earningsMode !== null);
   const notices = id === 'worker-notifications';
   const notificationItems = useMemo(() => toWorkerNotificationItems(data.notifications, now), [data.notifications, now]);
-  const title = notices ? 'Thông báo' : earningsMode === 'payout' ? 'Rút tiền' : earningsMode !== null ? 'Thu nhập' : profileTab === null ? 'Công việc' : 'Hồ sơ nghề';
+  const title = notices ? localize('Thông báo', "Notifications") : earningsMode === 'payout' ? localize('Rút tiền', "Withdraw funds") : earningsMode !== null ? localize('Thu nhập', "Earnings") : profileTab === null ? localize('Công việc', "Jobs") : localize('Hồ sơ nghề', "Professional profile");
 
   if (userId === null || (stage === null && profileTab === null && earningsMode === null && !notices)) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="user" title="Chỉ dành cho Thợ" body="Đăng nhập bằng tài khoản Thợ đã được cấp quyền để xem mục này." />
+      <SupportEmpty icon="user" title={localize("Chỉ dành cho Thợ", "For professionals only")} body={localize("Đăng nhập bằng tài khoản Thợ đã được cấp quyền để xem mục này.", "Sign in with an authorized professional account to view this section.")} />
     </StateShell>;
   }
 
@@ -69,14 +71,14 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
       : jobs.filter(job => job.stage === stage).map(job => ({ id: job.id, title: job.title }));
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty icon="clock"
-        title={data.snapshotChanged ? 'Dữ liệu vừa thay đổi' : failed ? 'Không tải được dữ liệu' : 'Đang tải'}
-        body={failed ? 'Tải lại để kiểm tra trạng thái mới nhất và tiếp tục.' : 'Đang kiểm tra trạng thái công việc. Bạn có thể xem tóm tắt trong lúc chờ.'}
+        title={data.snapshotChanged ? localize('Dữ liệu vừa thay đổi', "The information has changed") : failed ? localize('Không tải được dữ liệu', "Could not load data") : localize('Đang tải', "Loading")}
+        body={failed ? localize('Tải lại để kiểm tra trạng thái mới nhất và tiếp tục.', "Reload to check the latest status and continue.") : localize('Đang kiểm tra trạng thái công việc. Bạn có thể xem tóm tắt trong lúc chờ.', "Checking job status. You can read the summary while you wait.")}
       />
-      {previews.length > 0 ? <SupportSection title="Tóm tắt công việc">
+      {previews.length > 0 ? <SupportSection title={localize("Tóm tắt công việc", "Job summary")}>
         <SupportCard>{previews.map(preview => <SupportRow key={preview.id} icon="briefcase" title={preview.title} />)}</SupportCard>
       </SupportSection> : null}
-      {failed ? <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={worker.refresh} style={supportStyles.primary}>
-        <Text style={supportStyles.primaryLabel}>Tải lại</Text>
+      {failed ? <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={worker.refresh} style={supportStyles.primary}>
+        <Text style={supportStyles.primaryLabel}>{localize("Tải lại", "Reload")}</Text>
       </PressScale> : null}
     </StateShell>;
   }
@@ -90,16 +92,16 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
 
   if ((worker.status === 'error' && !worker.loaded) || (worker.loaded && missingSource)) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title="Không tải được dữ liệu" body="Kiểm tra kết nối rồi thử lại." />
-      <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={worker.refresh} style={supportStyles.primary}>
-        <Text style={supportStyles.primaryLabel}>Tải lại</Text>
+      <SupportEmpty icon="clock" title={localize("Không tải được dữ liệu", "Could not load data")} body={localize("Kiểm tra kết nối rồi thử lại.", "Check your connection and try again.")} />
+      <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={worker.refresh} style={supportStyles.primary}>
+        <Text style={supportStyles.primaryLabel}>{localize("Tải lại", "Reload")}</Text>
       </PressScale>
     </StateShell>;
   }
 
   if (!worker.loaded || waitingSource) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
+      <SupportEmpty icon="clock" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
   }
 

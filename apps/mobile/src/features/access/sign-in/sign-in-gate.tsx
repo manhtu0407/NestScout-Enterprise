@@ -1,3 +1,4 @@
+import { usePreferences } from '@/lib/preferences-provider';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, PressScale, SocialButton, socialLabels } from '@/features/shared';
@@ -5,7 +6,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import type { SocialProvider } from '../auth/auth-gateway';
-import { signInCopy } from '../auth/auth-messages';
+import { authCopy } from '../auth/auth-messages';
 import { AuthFooterLink, AuthScreen } from './auth-screen';
 import { CodeCells } from './code-cells';
 import { isCompleteNational } from './phone-format';
@@ -47,7 +48,7 @@ function isReady(props: SignInGateProps): boolean {
   return props.step === 'phone' ? isCompleteNational(props.digits) : props.code.length === codeLength;
 }
 
-function footerFor(props: SignInGateProps) {
+function footerFor(props: SignInGateProps, signInCopy: ReturnType<typeof authCopy>['signInCopy']) {
   const tint = colors.accentText[props.role];
   if (props.step === 'code') {
     return <AuthFooterLink prompt={signInCopy.wrongNumber} action={signInCopy.changeNumber} accessibilityLabel={signInCopy.changeNumber} disabled={props.busy} tint={tint} onPress={props.onChangeNumber} />;
@@ -57,6 +58,7 @@ function footerFor(props: SignInGateProps) {
 }
 
 export function SignInGate(props: SignInGateProps) {
+  const { signInCopy } = authCopy(usePreferences().language);
   const { role, step, busy, success } = props;
   const copy = signInCopy.roles[role];
   const ready = isReady(props);
@@ -67,7 +69,7 @@ export function SignInGate(props: SignInGateProps) {
   const ctaDisabled = !ready || busy || success;
 
   return (
-    <AuthScreen stateKey={step} onBack={props.onBack} footer={footerFor(props)}>
+    <AuthScreen stateKey={step} onBack={props.onBack} footer={footerFor(props, signInCopy)}>
       <View style={styles.copy}>
         <Text accessibilityRole="header" style={styles.title}>{title}</Text>
         {subtitle !== null && <Text style={styles.subtitle}>{subtitle}</Text>}

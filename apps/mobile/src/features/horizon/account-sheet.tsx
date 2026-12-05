@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +16,7 @@ const webControlStyle = Platform.select({ web: { outlineStyle: 'solid', outlineW
 type Props = { profileName?: string; avatarUri?: string; avatarHeaders?: Readonly<Record<string, string>>; modeLabel: string; reduceMotion: boolean; closeRequest: number; onClose: () => void };
 
 export function AccountSheet({ profileName, avatarUri, avatarHeaders, modeLabel, reduceMotion, closeRequest, onClose }: Props) {
+  const localize = useLocalizedCopy();
   const insets = useSafeAreaInsets();
   const placeholder = profileName ? <Text style={styles.initial}>{profileName.trim().charAt(0).toLocaleUpperCase()}</Text> : <Icon name="user" size={account.avatarIconSize} color={tones.avatarInitial}/>;
   const [focused, setFocused] = useState<'close' | null>(null);
@@ -73,21 +75,21 @@ export function AccountSheet({ profileName, avatarUri, avatarHeaders, modeLabel,
   }, [closeSheet]);
   return <View style={styles.overlay}>
     <Animated.View style={[styles.scrim, { opacity: progress }]}><Pressable style={styles.scrimTarget} onPress={closeSheet} accessible={false} aria-hidden tabIndex={-1}/></Animated.View>
-    <Animated.View nativeID="horizon-account-sheet" pointerEvents={exiting ? 'none' : 'auto'} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, metrics.sheetBottomPadding), opacity: progress, transform: [{ translateY }] }]} accessibilityViewIsModal role="dialog" aria-modal accessibilityLabel="Tài khoản">
+    <Animated.View nativeID="horizon-account-sheet" pointerEvents={exiting ? 'none' : 'auto'} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, metrics.sheetBottomPadding), opacity: progress, transform: [{ translateY }] }]} accessibilityViewIsModal role="dialog" aria-modal accessibilityLabel={localize("Tài khoản", "Account")}>
       <View accessible={false} style={styles.handle}/>
       <ScrollView showsVerticalScrollIndicator={false}>
         <View style={styles.heading}>
-          <Text accessibilityRole="header" style={styles.title}>Tài khoản</Text>
-          <PressScale accessibilityRole="button" accessibilityLabel="Đóng bảng tài khoản" onPress={closeSheet} onFocus={() => setFocused('close')} onBlur={() => setFocused(null)} style={[styles.close, webControlStyle, focused === 'close' && styles.closeFocused]}><Icon name="close" size={account.closeIconSize}/></PressScale>
+          <Text accessibilityRole="header" style={styles.title}>{localize("Tài khoản", "Account")}</Text>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize("Đóng bảng tài khoản", "Close account panel")} onPress={closeSheet} onFocus={() => setFocused('close')} onBlur={() => setFocused(null)} style={[styles.close, webControlStyle, focused === 'close' && styles.closeFocused]}><Icon name="close" size={account.closeIconSize}/></PressScale>
         </View>
         <View style={styles.identity}>
           <View style={styles.avatar}>{avatarUri ? <AvatarImage uri={avatarUri} headers={avatarHeaders} fallback={placeholder}/> : placeholder}</View>
           <View style={styles.copy}>
-            <Text numberOfLines={1} style={styles.name}>{profileName ?? 'Chưa có thông tin hồ sơ'}</Text>
+            <Text numberOfLines={1} style={styles.name}>{profileName ?? localize('Chưa có thông tin hồ sơ', "No profile information yet")}</Text>
             <View style={styles.chip}><Text style={styles.chipText}>{modeLabel}</Text></View>
           </View>
         </View>
-        {profileName ? null : <Text numberOfLines={1} style={styles.notice}>Thiết lập hồ sơ của bạn trong Cài đặt.</Text>}
+        {profileName ? null : <Text numberOfLines={1} style={styles.notice}>{localize("Thiết lập hồ sơ của bạn trong Cài đặt.", "Set up your profile in Settings.")}</Text>}
       </ScrollView>
     </Animated.View>
   </View>;

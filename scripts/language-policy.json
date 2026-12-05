@@ -223,7 +223,7 @@
     {
       "path": "scripts/release-version.mjs",
       "language": "javascript",
-      "justification": "Development-only release tool that sets the app version and What's new notes from feat and fix commits; it does not run in the app or on a server.",
+      "justification": "Development-only release tool that sets the app version and writes version history from feat and fix commits; it does not run in the app or on a server.",
       "approval": "Founder approved this exact development tooling path on 2026-11-30."
     }
   ],

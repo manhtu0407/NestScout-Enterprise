@@ -1,3 +1,4 @@
+import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 import { useFinanceCapability } from './use-finance-capability';
@@ -5,7 +6,7 @@ import { useFinanceCapability } from './use-finance-capability';
 import { formatNational, toNationalDigits, useAccess } from '@/features/access';
 import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, readDeletionRequest, readReviewReactions, toggleReviewReaction, recordConsent, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
 
-import type { UserProfile } from './content';
+import { navigationTitle, type UserProfile } from './content';
 import { HelpScreen } from './help-screen';
 import { useGuideCapabilities } from './use-guide-capabilities';
 import { jobChangesApiFor } from './job-changes-api';
@@ -31,15 +32,6 @@ export function isCustomerSection(id: string | undefined): id is CustomerSection
   return customerSectionIds.some(section => section === id);
 }
 
-const titles: Record<CustomerSectionId, string> = {
-  requests: 'Yêu cầu của tôi',
-  quotes: 'Báo giá',
-  saved: 'Thợ đã lưu',
-  notifications: 'Thông báo',
-  help: 'Trợ giúp',
-  settings: 'Cài đặt',
-};
-
 type Props = { id: CustomerSectionId; focusId?: string; onBack: () => void; onNavigate: (id: CustomerSectionId, focusId?: string) => void; onOpenTarget?: (target: string) => void; onAskKael?: (prompt: string) => void; onReplayTour?: () => void };
 
 function StateShell({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
@@ -47,6 +39,8 @@ function StateShell({ title, onBack, children }: { title: string; onBack: () => 
 }
 
 export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget, onAskKael, onReplayTour }: Props) {
+  const localize = useLocalizedCopy();
+  const { language } = usePreferences();
   const access = useAccess();
   const userId = access.identity === 'verified' ? access.userId : null;
   const finance = useFinanceCapability(id === 'requests' || id === 'settings' ? userId : null, 'customer');
@@ -68,7 +62,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   const jobChanges = useMemo(() => userId === null ? undefined : { userId, api: jobChangesApiFor(userId) }, [userId]);
   const [now] = useState(() => new Date());
   const { data } = customer;
-  const title = titles[id];
+  const title = navigationTitle(id, language);
 
   const profile: UserProfile = useMemo(() => ({
     name: data.profile?.display_name ?? '',
@@ -101,39 +95,39 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (userId === null) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="user" title="Cần đăng nhập" body="Đăng nhập bằng số điện thoại để xem mục này." />
+      <SupportEmpty icon="user" title={localize("Cần đăng nhập", "Sign-in required")} body={localize("Đăng nhập bằng số điện thoại để xem mục này.", "Sign in with your phone number to view this section.")} />
     </StateShell>;
   }
 
   if (customer.status === 'error' && !customer.loaded) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title="Không tải được dữ liệu" body="Kiểm tra kết nối rồi thử lại." />
-      <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={customer.refresh} style={supportStyles.primary}>
-        <Text style={supportStyles.primaryLabel}>Tải lại</Text>
+      <SupportEmpty icon="clock" title={localize("Không tải được dữ liệu", "Could not load data")} body={localize("Kiểm tra kết nối rồi thử lại.", "Check your connection and try again.")} />
+      <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={customer.refresh} style={supportStyles.primary}>
+        <Text style={supportStyles.primaryLabel}>{localize("Tải lại", "Reload")}</Text>
       </PressScale>
     </StateShell>;
   }
 
   if (!customer.loaded) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
+      <SupportEmpty icon="clock" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
   }
 
   if (id === 'requests' && (data.requestDetailsPending || data.requestDetailsUnavailable)) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title={data.requestDetailsPending ? 'Đang tải trạng thái yêu cầu' : 'Không tải được trạng thái yêu cầu'}
-        body={data.requestDetailsPending ? 'Danh sách đã tải; chi tiết và các thao tác sẽ hiện khi được xác minh.' : 'Danh sách đã tải, nhưng chưa xác minh được chi tiết. Vui lòng thử lại.'} />
-      {data.requests.length > 0 ? <SupportCard>{data.requests.map(request => <SupportRow key={request.id} icon="clock" title={request.description} detail="Chưa xác minh được trạng thái" />)}</SupportCard> : null}
-      {data.requestDetailsUnavailable ? <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={customer.refresh} style={supportStyles.primary}>
-        <Text style={supportStyles.primaryLabel}>Tải lại</Text>
+      <SupportEmpty icon="clock" title={data.requestDetailsPending ? localize('Đang tải trạng thái yêu cầu', "Loading request status") : localize('Không tải được trạng thái yêu cầu', "Could not load request status")}
+        body={data.requestDetailsPending ? localize('Danh sách đã tải; chi tiết và các thao tác sẽ hiện khi được xác minh.', "The list is ready. Details and actions will appear once verified.") : localize('Danh sách đã tải, nhưng chưa xác minh được chi tiết. Vui lòng thử lại.', "The list is ready, but we could not verify the details. Please try again.")} />
+      {data.requests.length > 0 ? <SupportCard>{data.requests.map(request => <SupportRow key={request.id} icon="clock" title={request.description} detail={localize("Chưa xác minh được trạng thái", "Status could not be verified")} />)}</SupportCard> : null}
+      {data.requestDetailsUnavailable ? <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={customer.refresh} style={supportStyles.primary}>
+        <Text style={supportStyles.primaryLabel}>{localize("Tải lại", "Reload")}</Text>
       </PressScale> : null}
     </StateShell>;
   }
 
   if (id === 'requests') {
     return <RequestsScreen
-      requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, bookings: data.bookings, settlements: data.settlements, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now)}
+      requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, bookings: data.bookings, settlements: data.settlements, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now, language)}
       focusId={focusId}
       bookingStatusUnavailable={data.bookingStatusUnavailable}
       settlementStatusUnavailable={data.settlementStatusUnavailable}
@@ -166,7 +160,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (id === 'quotes') {
     return <QuotesScreen
-      items={toQuoteItems(data.requests, data.quotes, now)}
+      items={toQuoteItems(data.requests, data.quotes, now, language)}
       onBack={onBack}
       onAskKael={onAskKael ? quote => onAskKael(quotePrompt(quote)) : undefined}
       onDecide={(quote, decision) => customer.decideQuote({ id: quote.id, version: quote.version }, decision)}
@@ -185,7 +179,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (id === 'notifications') {
     return <NotificationsScreen
-      items={toNotificationItems(data.notifications, now)}
+      items={toNotificationItems(data.notifications, now, language)}
       onBack={onBack}
       onMarkRead={customer.markRead}
       onOpenRequest={requestId => onNavigate('requests', requestId)}
@@ -209,7 +203,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   return <SettingsScreen
     onBack={onBack}
-    profile={{ ...profile, name: profile.name || 'Tài khoản của bạn' }}
+    profile={{ ...profile, name: profile.name || localize('Tài khoản của bạn', "Your account") }}
     onEditProfile={() => setEditing(true)}
     settings={currentSettings}
     onChangeSettings={changeSettings}

@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -42,6 +43,7 @@ const colors = horizonColors.chatComposer;
 const webScrollbarStyle = { outlineStyle: 'solid', outlineWidth: 0, scrollbarWidth: 'none' } as const;
 
 export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false, suggestion = null }: Props) {
+  const localize = useLocalizedCopy();
   const media = useComposerMedia(initialImages, onImagesChange, mediaExternallyManaged);
   const composerTarget = useOnboardingTarget('composer');
   const autonomyTarget = useOnboardingTarget('autonomy');
@@ -122,8 +124,8 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
   const expanded = holdOpen || focused || value !== '' || modeFeedback.holding || menuAnchor !== null;
   const photoUnavailable = locked || media.images.length >= composerImageLimit;
   const menuItems: readonly ComposerMenuItem[] = [
-    { id: 'photos', label: 'Thêm ảnh/tệp', icon: 'attach', disabled: photoUnavailable, onPress: () => { onMediaChange?.(); setTimeout(() => { void media.pick(); }, menu.pickerLaunchDelay); } },
-    { id: 'camera', label: 'Chụp ảnh', icon: 'camera', disabled: photoUnavailable, onPress: () => { onMediaChange?.(); setTimeout(() => { void media.capture(); }, menu.pickerLaunchDelay); } },
+    { id: 'photos', label: localize('Thêm ảnh/tệp', "Add photo or file"), icon: 'attach', disabled: photoUnavailable, onPress: () => { onMediaChange?.(); setTimeout(() => { void media.pick(); }, menu.pickerLaunchDelay); } },
+    { id: 'camera', label: localize('Chụp ảnh', "Take photo"), icon: 'camera', disabled: photoUnavailable, onPress: () => { onMediaChange?.(); setTimeout(() => { void media.capture(); }, menu.pickerLaunchDelay); } },
   ];
   return <View>
     <Presence visible={Boolean(errorText)} style={styles.errorSlot}>
@@ -133,19 +135,19 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     <GlassTouch testID="composer-glass">{glow => <GlassSurface testID="composer-frame" variant="control" radius={metrics.frameRadius} interactive style={styles.frame}>
     {glow}
     <Animated.View testID="composer-focus-ring" pointerEvents="none" style={[styles.focusRing, { opacity: ringOpacity }]}/>
-    <AttachmentStrip files={media.images.map((item, index) => ({ id: String(index), name: `Ảnh ${index + 1}`, kind: 'image', progress: undefined, uri: item.uri, removeLabel: `Xóa ảnh ${index + 1}` }))} onRemove={id => { media.remove(Number(id)); onMediaChange?.(); }}/>
+    <AttachmentStrip files={media.images.map((item, index) => ({ id: String(index), name: localize(`Ảnh ${index + 1}`, "Photo " + (index + 1)), kind: 'image', progress: undefined, uri: item.uri, removeLabel: localize(`Xóa ảnh ${index + 1}`, "Remove photo " + (index + 1)) }))} onRemove={id => { media.remove(Number(id)); onMediaChange?.(); }}/>
     <View style={styles.controls}>
     <View testID="composer-input" style={[styles.inputSlot, expanded ? styles.inputExpanded : styles.inputCollapsed]}>
       <TextInput
         ref={inputRef}
-        accessibilityLabel="Nhắn Kael"
+        accessibilityLabel={localize("Nhắn Kael", "Message Kael")}
         style={[styles.input, Platform.OS === 'web' && webScrollbarStyle, Platform.OS === 'web' && value !== '' && { height: inputHeight }, !value && styles.emptyInput]}
         value={value}
         editable={!locked}
         onChangeText={onChange}
         onFocus={enterField}
         onBlur={leaveField}
-        placeholder="Bạn cần hỗ trợ việc gì?"
+        placeholder={localize("Bạn cần hỗ trợ việc gì?", "What do you need help with?")}
         placeholderTextColor="transparent"
         selectionColor={colors.activeSendSurface}
         cursorColor={colors.activeSendSurface}
@@ -163,11 +165,11 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
         autoCorrect
         spellCheck={false}
       />
-      {!value && <Text testID="composer-placeholder" pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden numberOfLines={1} ellipsizeMode="tail" style={[styles.placeholder, expanded && styles.placeholderExpanded]}>{(!locked && suggestion) || 'Bạn cần hỗ trợ việc gì?'}</Text>}
+      {!value && <Text testID="composer-placeholder" pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden numberOfLines={1} ellipsizeMode="tail" style={[styles.placeholder, expanded && styles.placeholderExpanded]}>{(!locked && suggestion) || localize('Bạn cần hỗ trợ việc gì?', "What do you need help with?")}</Text>}
     </View>
     <View testID="composer-row" pointerEvents="box-none" onStartShouldSetResponderCapture={noteControlTouch} style={styles.row}>
     <View ref={trigger} collapsable={false}>
-      <PressScale accessibilityRole="button" accessibilityLabel="Đính kèm" accessibilityState={{ expanded: menuAnchor !== null }} onPress={openMenu} style={styles.media}>
+      <PressScale accessibilityRole="button" accessibilityLabel={localize("Đính kèm", "Attach")} accessibilityState={{ expanded: menuAnchor !== null }} onPress={openMenu} style={styles.media}>
         <Icon name="plus" size={metrics.mediaIconSize} strokeWidth={metrics.mediaIconStroke} color={colors.mediaIcon} />
       </PressScale>
     </View>
@@ -179,8 +181,8 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     <Animated.View style={{ transform: [{ scale: micFeedback.scale }] }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Nói với Kael"
-        accessibilityHint="Nhấn để bắt đầu nói với Kael"
+        accessibilityLabel={localize("Nói với Kael", "Talk to Kael")}
+        accessibilityHint={localize("Nhấn để bắt đầu nói với Kael", "Tap to start speaking to Kael")}
         disabled={locked}
         onPress={startVoice}
         onPressIn={micFeedback.pressIn}
@@ -191,7 +193,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
       </Pressable>
     </Animated.View>
     <View style={styles.sendSlot}>
-      <PressScale accessibilityRole="button" accessibilityLabel="Gửi" accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={submit} style={styles.send}>
+      <PressScale accessibilityRole="button" accessibilityLabel={localize("Gửi", "Send")} accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={submit} style={styles.send}>
         <Animated.View testID="composer-send-fill" pointerEvents="none" style={[styles.sendFill, { opacity: fillOpacity, transform: [{ scale: readyScale }] }]}/>
         <Animated.View style={{ opacity: idleOpacity }}>
           <Icon name="arrowUp" color={colors.idleSendIcon} size={metrics.sendIconSize} strokeWidth={metrics.sendIconStroke} />

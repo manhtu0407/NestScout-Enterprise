@@ -1,9 +1,11 @@
+import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import type { IntakeField } from './service-catalog';
+import { intakeText } from './service-intake-strings';
 
 const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
@@ -12,17 +14,21 @@ const webInputStyle = { outlineStyle: 'solid', outlineWidth: 0 } as const;
 type Props = { field: IntakeField; value: string; error?: string; onChange: (value: string) => void };
 
 export function IntakeFieldInput({ field, value, error, onChange }: Props) {
-  const optionalNote = field.required ? '' : ' (không bắt buộc)';
+  const localize = useLocalizedCopy();
+  const { language } = usePreferences();
+  const label = intakeText(field.label, language);
+  const optionalNote = field.required ? '' : localize(' (không bắt buộc)', " (optional)");
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{`${field.label}${optionalNote}`}</Text>
+      <Text style={styles.label}>{`${label}${optionalNote}`}</Text>
       {field.kind === 'choice' ? (
-        <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={styles.chips}>
+        <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.chips}>
           {(field.options ?? []).map(option => {
             const selected = option === value;
+            const optionLabel = intakeText(option, language);
             return (
-              <Pressable key={option} accessibilityRole="radio" accessibilityLabel={option} accessibilityState={{ checked: selected }} onPress={() => onChange(selected ? '' : option)} style={[styles.chip, selected && styles.chipSelected]}>
-                <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{option}</Text>
+              <Pressable key={option} accessibilityRole="radio" accessibilityLabel={optionLabel} accessibilityState={{ checked: selected }} onPress={() => onChange(selected ? '' : option)} style={[styles.chip, selected && styles.chipSelected]}>
+                <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{optionLabel}</Text>
               </Pressable>
             );
           })}
@@ -30,11 +36,11 @@ export function IntakeFieldInput({ field, value, error, onChange }: Props) {
       ) : (
         <View style={[styles.box, field.kind === 'multiline' && styles.boxMultiline]}>
           <TextInput
-            accessibilityLabel={field.label}
+            accessibilityLabel={label}
             style={[styles.input, field.kind === 'multiline' && styles.inputMultiline, webInputStyle]}
             value={value}
             onChangeText={onChange}
-            placeholder={field.placeholder}
+            placeholder={field.placeholder === undefined ? undefined : intakeText(field.placeholder, language)}
             placeholderTextColor={colors.searchPlaceholder}
             multiline={field.kind === 'multiline'}
             maxLength={field.maxLength}

@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useMemo, useState } from 'react';
 import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
@@ -60,6 +61,14 @@ const tabs: readonly { stage: RequestStage; label: string; emptyTitle: string; e
   { stage: 'done', label: 'Đã xong', emptyTitle: 'Chưa có việc hoàn tất', emptyBody: 'Các việc đã hoàn tất sẽ được lưu lại ở đây.' },
 ];
 
+const englishTabs: Readonly<Record<RequestStage, { label: string; emptyTitle: string; emptyBody: string }>> = {
+  waiting: { label: 'Pending', emptyTitle: 'No pending requests', emptyBody: 'Ask Kael to create a request. Quotes will appear here.' },
+  active: { label: 'In progress', emptyTitle: 'No jobs in progress', emptyBody: 'Jobs being worked on will appear here.' },
+  done: { label: 'Completed', emptyTitle: 'No completed jobs', emptyBody: 'Completed jobs will be saved here.' },
+};
+
+const englishWorkflowSteps = ['Submitted', 'Quoted', 'Accepted', 'Matched', 'In progress', 'Review'];
+
 type Props = {
   requests?: readonly ServiceRequest[];
   onBack: () => void;
@@ -84,8 +93,13 @@ type Props = {
 };
 
 function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, bookingStatusUnavailable, activity }: CardProps) {
+  const localize = useLocalizedCopy();
   const finished = request.step >= workflowSteps.length;
-  const caption = request.closed === 'cancelled' ? 'Đã hủy' : finished ? `Đủ ${workflowSteps.length}/${workflowSteps.length} bước` : `Bước ${request.step + 1}/${workflowSteps.length} · ${workflowSteps[request.step]}`;
+  const stepNumber = request.step + 1;
+  const stepCount = workflowSteps.length;
+  const caption = request.closed === 'cancelled' ? localize('Đã hủy', 'Cancelled')
+    : finished ? localize(`Đủ ${stepCount}/${stepCount} bước`, `${stepCount} of ${stepCount} steps complete`)
+      : localize(`Bước ${stepNumber}/${stepCount} · ${workflowSteps[request.step]}`, `Step ${stepNumber} of ${stepCount} · ${englishWorkflowSteps[request.step]}`);
   const needsYou = Boolean(request.quoteCount);
   return (
     <View style={styles.card}>
@@ -112,7 +126,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           <StatusDot tone={stageDots[request.stage]} />
           <Text style={styles.status}>{request.status}</Text>
         </View>
-        {request.quoteCount ? <Chip label={`${request.quoteCount} báo giá`} variant="bold" hue="lime" /> : null}
+        {request.quoteCount ? <Chip label={localize(`${request.quoteCount} báo giá`, "Quotes: " + (request.quoteCount))} variant="bold" hue="lime" /> : null}
       </View>
       <View style={styles.block}>
         <View accessibilityRole="progressbar" accessibilityLabel={caption} style={styles.segments}>
@@ -127,7 +141,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           <Icon name={needsYou ? 'receipt' : 'clock'} size={metrics.nextIconSize} color={needsYou ? colors.nextAccent : colors.stepCaption} />
         </View>
         <View style={styles.nextCopy}>
-          <Text style={styles.nextLabel}>{needsYou ? 'Việc của bạn' : 'Hiện tại'}</Text>
+          <Text style={styles.nextLabel}>{needsYou ? localize('Việc của bạn', "Your next step") : localize('Hiện tại', "Current status")}</Text>
           <Text style={styles.nextText}>{request.nextAction}</Text>
         </View>
       </View>
@@ -155,13 +169,13 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
       ) : null}
       {expanded ? (
         <View style={styles.detail}>
-          <Text style={styles.detailTitle}>Thông tin yêu cầu</Text>
-          <Info label="Mô tả" value={request.description} />
-          {request.location ? <Info label="Địa điểm" value={request.location} /> : null}
-          <Info label="Gửi lúc" value={request.createdLabel} />
+          <Text style={styles.detailTitle}>{localize("Thông tin yêu cầu", "Request details")}</Text>
+          <Info label={localize("Mô tả", "Description")} value={request.description} />
+          {request.location ? <Info label={localize("Địa điểm", "Location")} value={request.location} /> : null}
+          <Info label={localize("Gửi lúc", "Submitted at")} value={request.createdLabel} />
           {request.booking || request.settlement ? (
             <View style={styles.detail}>
-              <Text style={styles.detailTitle}>Đặt lịch và thanh toán</Text>
+              <Text style={styles.detailTitle}>{localize("Đặt lịch và thanh toán", "Booking and payment")}</Text>
               <BookingPanel
                 booking={request.booking ?? null}
                 settlement={request.settlement ?? null}
@@ -171,22 +185,22 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           ) : null}
           {!request.booking && request.bookingHold ? (
             <View style={styles.detail}>
-              <Text style={styles.detailTitle}>Thợ đã đồng ý giữ lịch</Text>
-              <Info label="Giá dịch vụ đã thỏa thuận" value={`${request.bookingHold.agreedAmountMinor.toLocaleString('vi-VN')} ₫`} />
-              <Info label="Giữ chỗ đến" value={formatVisit(request.bookingHold.expiresAt)} />
-              <Text style={styles.note}>{bookingStatusUnavailable ? 'Đây không phải số tiền cọc. Chưa tải được trạng thái thanh toán; không tự chuyển tiền.' : 'Đây không phải số tiền cọc. Chưa có QR doanh nghiệp hoặc khoản thanh toán được xác minh; không tự chuyển tiền.'}</Text>
+              <Text style={styles.detailTitle}>{localize("Thợ đã đồng ý giữ lịch", "The professional agreed to hold the appointment")}</Text>
+              <Info label={localize("Giá dịch vụ đã thỏa thuận", "Agreed service price")} value={`${request.bookingHold.agreedAmountMinor.toLocaleString('vi-VN')} ₫`} />
+              <Info label={localize("Giữ chỗ đến", "Booking held until")} value={formatVisit(request.bookingHold.expiresAt)} />
+              <Text style={styles.note}>{bookingStatusUnavailable ? localize('Đây không phải số tiền cọc. Chưa tải được trạng thái thanh toán; không tự chuyển tiền.', "This is not the deposit amount. The payment status is unavailable. Do not transfer money on your own.") : localize('Đây không phải số tiền cọc. Chưa có QR doanh nghiệp hoặc khoản thanh toán được xác minh; không tự chuyển tiền.', "This is not the deposit amount. There is no business QR code or verified payment. Do not transfer money on your own.")}</Text>
             </View>
           ) : !request.booking && !request.settlement && !bookingStatusUnavailable && request.worker && !request.closed && request.stage !== 'done' ? (
             <View style={styles.detail}>
-              <Text style={styles.detailTitle}>Đặt lịch và thanh toán</Text>
+              <Text style={styles.detailTitle}>{localize("Đặt lịch và thanh toán", "Booking and payment")}</Text>
               <DepositComingSoon audience="customer" />
             </View>
           ) : null}
-          {request.photoCount !== undefined ? <Info label="Ảnh đính kèm" value={request.photoCount > 0 ? `${request.photoCount} ảnh` : 'Không có'} /> : null}
+          {request.photoCount !== undefined ? <Info label={localize("Ảnh đính kèm", "Attached photos")} value={request.photoCount > 0 ? localize(`${request.photoCount} ảnh`, "Photos: " + (request.photoCount)) : localize('Không có', "None")} /> : null}
           {request.photos && request.photos.length > 0 ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>
               {request.photos.map((photo, index) => (
-                <Image key={photo.uri} source={{ uri: photo.uri, headers: { ...photo.headers } }} style={styles.photo} resizeMode="cover" accessibilityLabel={`Ảnh đính kèm ${index + 1}`} />
+                <Image key={photo.uri} source={{ uri: photo.uri, headers: { ...photo.headers } }} style={styles.photo} resizeMode="cover" accessibilityLabel={localize(`Ảnh đính kèm ${index + 1}`, "Attached photo " + (index + 1))} />
               ))}
             </ScrollView>
           ) : null}
@@ -194,7 +208,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           {activity?.data.jobs.filter(job => job.request_id === request.id).map(job => <View key={job.id} style={styles.detail}>
             {activity.financeEnabled && (job.stage === 'completed' ? <FinalCheckout key={activity.userId} userId={activity.userId} jobId={job.id} audience="customer" />
               : <ActiveCheckout key={activity.userId} userId={activity.userId} jobId={job.id} />)}
-            <Text style={styles.detailTitle}>Phạm vi và hỗ trợ công việc</Text>
+            <Text style={styles.detailTitle}>{localize("Phạm vi và hỗ trợ công việc", "Job scope and support")}</Text>
             <CustomerJobActivity userId={activity.userId} job={job} showSubmissionDecisions={false} language="vi" onFailure={workflowMessage}
               submissions={activity.data.submissions.filter(item => item.job_id === job.id)}
               cases={activity.data.cases.filter(item => item.job_id === job.id)}
@@ -208,8 +222,8 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           {request.worker && jobChanges && request.stage !== 'done' ? <JobChangePanel jobId={request.worker.jobId} userId={jobChanges.userId} api={jobChanges.api} /> : null}
           {!bookingStatusUnavailable && request.stage === 'waiting' && !request.worker && !request.bookingHold && !request.booking && onSetPreferredVisit
             ? <PreferredVisitPicker value={request.preferredVisitAt ?? null} onSave={at => onSetPreferredVisit(request, at)} />
-            : request.preferredVisitAt ? <Info label="Thời gian bạn mong muốn" value={`${formatVisit(request.preferredVisitAt)} · chưa phải lịch hẹn đã xác nhận`} /> : null}
-          {request.closed ? null : <Text style={styles.detailTitle}>Tiến trình</Text>}
+            : request.preferredVisitAt ? <Info label={localize("Thời gian bạn mong muốn", "Preferred time")} value={localize(`${formatVisit(request.preferredVisitAt)} · chưa phải lịch hẹn đã xác nhận`, (formatVisit(request.preferredVisitAt)) + " · appointment not yet confirmed")} /> : null}
+          {request.closed ? null : <Text style={styles.detailTitle}>{localize("Tiến trình", "Progress")}</Text>}
           {request.closed ? null : <View>
             {workflowSteps.map((label, index) => {
               const done = index < request.step;
@@ -223,27 +237,27 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
                     </View>
                     {last ? null : <View style={[styles.timelineLine, done && styles.timelineLineDone]} />}
                   </View>
-                  <Text style={[styles.timelineLabel, !done && !current && styles.timelineLabelPending, current && styles.timelineLabelCurrent]}>{label}</Text>
+                  <Text style={[styles.timelineLabel, !done && !current && styles.timelineLabelPending, current && styles.timelineLabelCurrent]}>{localize(label, englishWorkflowSteps[index] ?? label)}</Text>
                 </View>
               );
             })}
           </View>}
-          <Text style={styles.note}>Chấp nhận báo giá chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.</Text>
+          <Text style={styles.note}>{localize("Chấp nhận báo giá chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.", "Accepting the quote does not charge you. Only verified payments are recorded.")}</Text>
         </View>
       ) : null}
       <View style={styles.actions}>
         {request.quoteCount ? (
-          <PressScale accessibilityRole="button" accessibilityLabel={`Xem báo giá của ${request.title}`} onPress={() => onViewQuotes?.()} style={styles.action} wrapperStyle={styles.actionWrap}>
-            <Text style={styles.actionLabel}>Xem báo giá</Text>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem báo giá của ${request.title}`, "View quotes for " + (request.title))} onPress={() => onViewQuotes?.()} style={styles.action} wrapperStyle={styles.actionWrap}>
+            <Text style={styles.actionLabel}>{localize("Xem báo giá", "View quotes")}</Text>
           </PressScale>
         ) : null}
         {request.pendingSubmission && onDecideSubmission && !expanded ? (
-          <PressScale accessibilityRole="button" accessibilityLabel={`Xem kết quả và nghiệm thu ${request.title}`} onPress={onToggle} style={styles.action} wrapperStyle={styles.actionWrap}>
-            <Text style={styles.actionLabel}>Xem kết quả và nghiệm thu</Text>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem kết quả và nghiệm thu ${request.title}`, "Review and approve work for " + (request.title))} onPress={onToggle} style={styles.action} wrapperStyle={styles.actionWrap}>
+            <Text style={styles.actionLabel}>{localize("Xem kết quả và nghiệm thu", "Review completed work")}</Text>
           </PressScale>
         ) : null}
-        {onAskKael ? <PressScale accessibilityRole="button" accessibilityLabel={`Hỏi Kael về ${request.title}`} onPress={() => onAskKael(request)} style={[styles.action, styles.actionSecondary]} wrapperStyle={styles.actionWrap}>
-          <Text style={[styles.actionLabel, styles.actionSecondaryLabel]}>Hỏi Kael</Text>
+        {onAskKael ? <PressScale accessibilityRole="button" accessibilityLabel={localize(`Hỏi Kael về ${request.title}`, "Ask Kael about " + (request.title))} onPress={() => onAskKael(request)} style={[styles.action, styles.actionSecondary]} wrapperStyle={styles.actionWrap}>
+          <Text style={[styles.actionLabel, styles.actionSecondaryLabel]}>{localize("Hỏi Kael", "Ask Kael")}</Text>
         </PressScale> : null}
       </View>
     </View>
@@ -281,6 +295,7 @@ type CardProps = {
 };
 
 export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId, bookingStatusUnavailable, settlementStatusUnavailable, activity, financeFailed }: Props) {
+  const localize = useLocalizedCopy();
   const focused = requests.find(request => request.id === focusId);
   const [expandedIds, setExpandedIds] = useState<readonly string[]>(focused ? [focused.id] : []);
   const { reduceMotion } = useGlassAccessibility();
@@ -296,7 +311,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
 
   return (
     <View style={styles.root}>
-      <ScreenHeader title="Yêu cầu của tôi" onBack={onBack} />
+      <ScreenHeader title={localize("Yêu cầu của tôi", "My requests")} onBack={onBack} />
       <View style={styles.headerGap} />
       <View {...tabsTarget} {...fluid.panHandlers} accessibilityRole="tablist" onLayout={handleLayout} style={[styles.tabs, fluidTrackStyle]}>
         {fluid.placed && (
@@ -313,14 +328,14 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
             <View key={tab.stage} onStartShouldSetResponderCapture={() => fluid.touch(tabIndex)} style={styles.tabSlot}>
               <Pressable
                 accessibilityRole="tab"
-                accessibilityLabel={`${tab.label}, ${count}`}
+                accessibilityLabel={`${localize(tab.label, englishTabs[tab.stage].label)}, ${count}`}
                 accessibilityState={{ selected }}
                 onPress={() => setIndex(tabIndex)}
                 onPressIn={fluid.pressIn}
                 onPressOut={fluid.pressOut}
                 style={styles.tab}
               >
-                <Text style={[styles.tabLabel, lit && styles.tabLabelActive]}>{tab.label}</Text>
+                <Text style={[styles.tabLabel, lit && styles.tabLabelActive]}>{localize(tab.label, englishTabs[tab.stage].label)}</Text>
                 <Text style={[styles.tabLabel, lit && styles.tabLabelActive]}>{count}</Text>
               </Pressable>
             </View>
@@ -328,9 +343,9 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
         })}
       </View>
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-        {bookingStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>Không tải được trạng thái đặt lịch. Kiểm tra kết nối rồi mở lại để xem thông tin mới nhất.</Text> : null}
-        {settlementStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>Không tải được trạng thái quyết toán. Kiểm tra kết nối rồi mở lại để xem thông tin mới nhất.</Text> : null}
-        {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>Không xác minh được quyền tài chính. Mở lại mục này để thử lại.</Text> : null}
+        {bookingStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Không tải được trạng thái đặt lịch. Kiểm tra kết nối rồi mở lại để xem thông tin mới nhất.", "Could not load the booking status. Check your connection, then reopen this section.")}</Text> : null}
+        {settlementStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Không tải được trạng thái quyết toán. Kiểm tra kết nối rồi mở lại để xem thông tin mới nhất.", "Could not load the settlement status. Check your connection, then reopen this section.")}</Text> : null}
+        {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Không xác minh được quyền tài chính. Mở lại mục này để thử lại.", "Could not verify finance access. Reopen this section to try again.")}</Text> : null}
         {visible.length > 0 ? (
           visible.map((request, position) => (
             <GuideTarget key={request.id} id="requests-first" active={position === 0}>
@@ -359,8 +374,8 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
         ) : (
           <View accessibilityLiveRegion="polite" style={styles.empty}>
             <Icon name="requests" size={metrics.emptyIconSize} color={colors.emptyIcon} />
-            <Text style={styles.emptyTitle}>{current?.emptyTitle}</Text>
-            <Text style={styles.emptyBody}>{current?.emptyBody}</Text>
+            <Text style={styles.emptyTitle}>{current && localize(current.emptyTitle, englishTabs[current.stage].emptyTitle)}</Text>
+            <Text style={styles.emptyBody}>{current && localize(current.emptyBody, englishTabs[current.stage].emptyBody)}</Text>
           </View>
         )}
       </ScrollView>

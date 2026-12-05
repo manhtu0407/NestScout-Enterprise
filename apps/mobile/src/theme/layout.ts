@@ -501,12 +501,9 @@ export const horizonLayout = {
       introLineWidths: [132, 112], introLineHeight: 18, introLineRadius: 9, introLineGap: 8, introKaelRadius: 110,
       recentTitleHeight: 14, recentTitleRadius: 7, recentRows: ['78%', '56%', '68%'],
     },
-    pinnedShuffle: {
-      minHeight: 60, radius: 22, padding: 10, gap: 10, marginBottom: 6, badgeSize: 38, badgeRadius: 19, badgeIconSize: 17, iconStroke: 1.9, turnSize: 36, turnRadius: 18, turnHitSlop: 4, turnIconSize: 18,
-      swapSpring: { stiffness: 420, damping: 32, mass: 0.8 }, swapShift: 14, swapScale: 0.96,
-    },
     recentSession: {
-      rowMinHeight: 56, rowRadius: 14, rowPaddingHorizontal: 10, actionSize: 30, actionHitSlop: 7, actionIconSize: 17, actionStroke: 1.9, revealDuration: 150, hoverRelease: 160,
+      rowMinHeight: 52, pinnedRowMinHeight: 44, rowRadius: 12, rowPaddingHorizontal: 10, actionSize: 36, actionIconSize: 18,
+      pinnedGroupGap: 14, pinnedLabelGap: 6, pinnedRailWidth: 2, pinnedPaddingVertical: 4,
       titleSize: 15, titleWeight: '500', previewSize: 13, previewGap: 2, busyWeight: '500',
     },
     composerMenu: {
@@ -592,10 +589,7 @@ export const horizonLayout = {
     },
     releaseList: {
       splitGap: 10, noteGap: 12, bodyPaddingTop: 4, revealDuration: 220, hideDuration: 160, chevronClosedRotation: '90deg', chevronOpenRotation: '270deg',
-    },
-    whatsNew: {
-      inset: 20, maxWidth: 420, fullWidth: '100%', padding: 20, gap: 16, titleSize: 20, titleWeight: '700', listMaxHeight: 360,
-      rowGap: 12, rowInnerGap: 10, textSize: 15, textLineHeight: 21,
+      noteRowGap: 10, noteTextSize: 15, noteLineHeight: 21,
     },
     sessionMenu: {
       edgeGap: 12, anchorGap: 6, fallbackTop: 120, measureTimeout: 150,

@@ -1,4 +1,5 @@
 import { type IconName, type NotificationKind } from '@/features/shared';
+import type { Language } from '@/lib/preferences';
 
 import { serviceCategories, type ServiceCategoryId } from './service-catalog';
 
@@ -87,6 +88,26 @@ export const helpTopics: readonly { id: string; question: string; answer: string
   { id: 'privacy', question: 'Thông tin của tôi được bảo vệ ra sao?', answer: 'Chi tiết về cách NestScout thu thập và sử dụng thông tin của bạn có trong Chính sách quyền riêng tư, mục Cài đặt.' },
 ];
 
+const vietnameseHelp = { contacts: helpContacts, topics: helpTopics };
+const englishHelp: typeof vietnameseHelp = {
+  contacts: [
+    { id: 'kael', icon: 'chat', label: 'Ask Kael', detail: 'Chat' },
+    { id: 'call', icon: 'phone', label: 'Call us', detail: 'Coming soon' },
+    { id: 'email', icon: 'send', label: 'Email us', detail: 'Coming soon' },
+  ],
+  topics: [
+    { id: 'create', question: 'How do I request a repair?', answer: 'Open a conversation with Kael, describe the work, and attach a photo if you have one. Kael will help you complete the request and send it to a suitable professional.' },
+    { id: 'quote', question: 'What is included in a quote?', answer: 'The quote lists the scope, price, and expiration date. Review it under Quotes before accepting or declining. Accepting a quote does not charge you.' },
+    { id: 'role', question: 'Can I use both roles?', answer: 'Yes. You can switch between Customer and Professional from Switch role. Professional accounts must be verified before taking jobs.' },
+    { id: 'otp', question: 'I did not receive a verification code', answer: 'Check your phone number, wait for the countdown, then tap Resend code. If it still does not arrive, try another number or contact support.' },
+    { id: 'privacy', question: 'How is my information protected?', answer: 'Open the Privacy Policy in Settings to learn how NestScout collects and uses your information.' },
+  ],
+};
+
+export function helpContent(language: Language) {
+  return language === 'en' ? englishHelp : vietnameseHelp;
+}
+
 export const workerPreviewSummary = { area: 'Quận 7 · bán kính 5 km', acceptedToday: '1.250.000đ', nextJob: 'Sửa ống thoát nước · Quận 3' } as const;
 
 const groupTitles = Object.fromEntries([...sidebarGroups, ...workerSidebarGroups].flatMap(group => group.items.map(item => [item.id, item.title])));
@@ -102,6 +123,25 @@ export const screenTitles: Record<string, string> = {
   settings: 'Cài đặt',
   help: 'Trợ giúp',
 };
+
+const englishNavigation: Readonly<Record<string, string>> = {
+  requests: 'My requests', quotes: 'Quotes', saved: 'Saved professionals', notifications: 'Notifications',
+  help: 'Help', settings: 'Settings', search: 'Search',
+  electric: 'Electrical repairs', plumbing: 'Plumbing', aircon: 'Air conditioning',
+  'house-cleaning': 'Home cleaning', 'sofa-cleaning': 'Sofa cleaning',
+  'minor-repair': 'Installation and minor repairs', other: 'Other services',
+  'worker-offers': 'New jobs', 'worker-holding': 'Awaiting customer deposit',
+  'worker-assigned': 'Accepted jobs', 'worker-active': 'In progress', 'worker-review': 'Awaiting customer approval',
+  'worker-history': 'Job history', 'worker-earnings': 'Earnings', 'worker-payout': 'Withdraw funds',
+  'worker-profile': 'Profile and certificates', 'worker-areas': 'Areas and services',
+  'worker-reviews': 'Customer reviews', 'worker-notifications': 'Notifications', 'worker-kael': 'Kael assistant',
+};
+
+export function navigationTitle(id: string, language: Language) {
+  if (language === 'en' && Object.hasOwn(englishNavigation, id)) return englishNavigation[id] ?? '';
+  if (Object.hasOwn(screenTitles, id)) return screenTitles[id] ?? '';
+  return quickServices.find(service => service.id === id)?.title ?? '';
+}
 
 export type UserProfile = { name: string; phone: string; email: string; address: string; avatarUri?: string; avatarHeaders?: Readonly<Record<string, string>>; avatarMimeType?: string };
 

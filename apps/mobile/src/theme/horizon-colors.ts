@@ -151,10 +151,8 @@ export const horizonLight = {
     ],
   },
   recentSession: {
-    activeFill: 'rgba(14,158,142,0.10)', busyText: '#4A525C', actionIcon: '#1C2127',
-  },
-  pinnedShuffle: {
-    fill: '#F4F6F8', activeFill: '#E3F5F1', badgeFill: '#FFFFFF', badgeIcon: '#0A6F64', turnFill: '#FFFFFF', turnIcon: '#1C2127',
+    activeFill: 'rgba(14,158,142,0.12)', hoverFill: 'rgba(52,70,76,0.07)', busyText: '#4A525C', actionIcon: '#1C2127',
+    pinnedFill: '#F3F8F7', pinnedRail: '#86BFB7', pinnedLabel: '#0A6F64',
   },
   requestsScreen: {
     tabsFill: 'rgba(118,118,128,0.12)', indicator: '#FFFFFF', indicatorShadow: '0 1px 4px rgba(0,0,0,0.12)',
@@ -505,8 +503,10 @@ export const horizonDark: Variant<typeof horizonLight> = {
       { offset: 1, color: '#FFFFFF', opacity: 0 },
     ],
   },
-  recentSession: { activeFill: 'rgba(47,212,191,0.14)', busyText: secondaryLabel, actionIcon: label },
-  pinnedShuffle: { fill: elevated, activeFill: mintSoft, badgeFill: elevatedSecond, badgeIcon: mintText, turnFill: elevatedSecond, turnIcon: label },
+  recentSession: {
+    activeFill: 'rgba(47,212,191,0.14)', hoverFill: fill, busyText: secondaryLabel, actionIcon: label,
+    pinnedFill: elevated, pinnedRail: '#3F776F', pinnedLabel: mintText,
+  },
   requestsScreen: {
     tabsFill: fill, indicator: gray2, indicatorShadow: '0 1px 4px rgba(0,0,0,0.30)',
     tabText: secondaryLabel, tabTextActive: label, cardFill: elevated, tileFill: elevatedSecond,

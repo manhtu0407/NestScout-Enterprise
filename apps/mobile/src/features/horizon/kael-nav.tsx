@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
@@ -15,6 +16,7 @@ type ChatProps = {
 };
 
 export function KaelChatNav({ title, onMenu, onOptions }: ChatProps) {
+  const localize = useLocalizedCopy();
   const menuTarget = useOnboardingTarget('menu');
   const { reduceMotion } = useGlassAccessibility();
   const [opacity] = useState(() => new Animated.Value(1));
@@ -31,7 +33,7 @@ export function KaelChatNav({ title, onMenu, onOptions }: ChatProps) {
   }, [opacity, reduceMotion, title]);
   return <View style={styles.bar}>
     <View {...menuTarget}>
-      <GlassIconButton label="Mở menu" onPress={onMenu}><Icon name="menu" size={horizonLayout.glass.iconSize}/></GlassIconButton>
+      <GlassIconButton label={localize("Mở menu", "Open menu")} onPress={onMenu}><Icon name="menu" size={horizonLayout.glass.iconSize}/></GlassIconButton>
     </View>
     <View pointerEvents="box-none" style={styles.titleSlot}>
       <GlassTouch testID="kael-title-glass" style={styles.pill}>{glow => <GlassPill style={styles.pillSurface}>
@@ -41,7 +43,7 @@ export function KaelChatNav({ title, onMenu, onOptions }: ChatProps) {
         </Animated.View>
       </GlassPill>}</GlassTouch>
     </View>
-    <GlassIconButton label="Tùy chọn cuộc trò chuyện" onPress={onOptions}><Icon name="compose" size={horizonLayout.glass.iconSize}/></GlassIconButton>
+    <GlassIconButton label={localize("Tùy chọn cuộc trò chuyện", "Conversation options")} onPress={onOptions}><Icon name="compose" size={horizonLayout.glass.iconSize}/></GlassIconButton>
   </View>;
 }
 

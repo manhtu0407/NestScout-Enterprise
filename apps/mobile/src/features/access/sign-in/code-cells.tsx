@@ -1,3 +1,4 @@
+import { usePreferences } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, TextInput } from 'react-native';
 
@@ -5,7 +6,7 @@ import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { signInCopy } from '../auth/auth-messages';
+import { authCopy } from '../auth/auth-messages';
 import type { SignInRole } from './sign-in-types';
 
 const metrics = horizonLayout.signIn;
@@ -69,6 +70,7 @@ function Cell({ digit, active, role, invalid }: { digit: string; active: boolean
 }
 
 export function CodeCells({ code, length, onChange, role, invalid, disabled, shakeKey }: Props) {
+  const { signInCopy } = authCopy(usePreferences().language);
   const { reduceMotion } = useGlassAccessibility();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);

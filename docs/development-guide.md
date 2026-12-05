@@ -446,11 +446,13 @@ files it changed, after checking that only those files changed and that the form
 language checks pass. It is the only workflow allowed `contents: write`. On 2026-12-02 `main` had no branch
 protection rule or ruleset, so the push needed no bypass; if protection is enabled later, add GitHub Actions
 to its bypass list or the push step fails.
-Each `feat` or `fix` becomes one note in the app's What's new card, written from its title
-without the type prefix or PR number. A `Release-Note:` line in the commit body replaces the
-title and can be repeated; `Release-Note: none` leaves that commit out. Run it with `--dry-run`
-to preview the version and notes without writing either file. EAS still raises the iOS build
-number on its own.
+The app's version history uses explicit `Release-Note:` lines from `feat` and `fix` commit
+bodies. Summarize the main user-facing changes in short Vietnamese sentences with diacritics
+and up to 120 characters each. Keep the notes in the commit body when squashing.
+The release command stops before writing files if an eligible release has no explicit notes
+or a note fails validation. `Release-Note: none` excludes a commit from release eligibility
+and notes. Run with `--dry-run` to validate the planned release without writing either file.
+EAS still raises the iOS build number on its own.
 
 See [CONTRIBUTING](../CONTRIBUTING.md), [security reporting](../SECURITY.md),
 [operations and recovery](operations.md),

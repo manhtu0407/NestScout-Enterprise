@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { defaultPreferences } from '@/lib/preferences';
+import { PreferencesProvider } from '@/lib/preferences-provider';
+import { ChatComposer } from './chat-composer';
 import { SettingsScreen } from './settings-screen';
 
 const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
@@ -47,4 +50,26 @@ test('scrolling to the very top clears the remembered offset', async () => {
   await act(async () => { fireEvent.press(screen.getByLabelText(/^Ngôn ngữ/)); });
   await act(async () => { fireEvent.press(screen.getByLabelText('Quay về')); });
   expect(screen.getByTestId('support-scroll').props.contentOffset).toBeUndefined();
+});
+
+test('changing the language updates Settings and the existing Kael composer', async () => {
+  let saved = defaultPreferences;
+  await render(
+    <SafeAreaProvider initialMetrics={metrics}>
+      <PreferencesProvider store={{ load: async () => saved, save: async next => { saved = next; } }}>
+        <SettingsScreen onBack={jest.fn()} />
+        <ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} />
+      </PreferencesProvider>
+    </SafeAreaProvider>,
+  );
+  expect(screen.getByLabelText('Nhắn Kael')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText(/^Ngôn ngữ/));
+  await fireEvent.press(screen.getByRole('radio', { name: 'English' }));
+  expect(screen.getByRole('radio', { name: 'English', checked: true })).toBeTruthy();
+  expect(screen.getByLabelText('Message Kael')).toBeTruthy();
+  expect(saved.language).toBe('en');
+  await fireEvent.press(screen.getByRole('radio', { name: 'Tiếng Việt' }));
+  expect(screen.getByRole('radio', { name: 'Tiếng Việt', checked: true })).toBeTruthy();
+  expect(screen.getByLabelText('Nhắn Kael')).toBeTruthy();
+  expect(saved.language).toBe('vi');
 });

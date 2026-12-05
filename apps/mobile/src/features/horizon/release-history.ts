@@ -7,7 +7,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "feature",
-          "text": "Release Financial Ecosystem V1"
+          "text": "Bổ sung quy trình thử nghiệm thanh toán và rút tiền"
         }
       ]
     },
@@ -18,7 +18,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "fix",
-          "text": "Preserve Kael Canary acceptance fixes and isolation"
+          "text": "Sửa lỗi mất báo giá Kael khi gửi yêu cầu đặt lịch"
         }
       ]
     },
@@ -29,7 +29,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "fix",
-          "text": "Clear image composer when sending"
+          "text": "Xóa ảnh và nội dung khỏi ô soạn tin ngay khi bấm gửi"
         }
       ]
     },
@@ -40,31 +40,15 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "feature",
-          "text": "Giao diện mới được áp dụng, giá hiển thị bằng lời dễ hiểu"
+          "text": "Làm mới giao diện và trình bày giá dễ hiểu hơn"
         },
         {
           "kind": "feature",
-          "text": "Khách xác nhận hoàn tất công việc bằng chữ ký"
+          "text": "Khách có thể ký xác nhận công việc đã hoàn tất"
         },
         {
           "kind": "feature",
-          "text": "Kael chẩn đoán vấn đề, ước tính thị trường và gợi ý giá tham khảo không ràng buộc"
-        },
-        {
-          "kind": "feature",
-          "text": "Nút kính nhô lên theo ngón tay kèm ánh sáng, menu và bảng chỉnh sửa chuyển động mượt hơn"
-        },
-        {
-          "kind": "feature",
-          "text": "Ô soạn tin Kael và thanh tiêu đề dùng hiệu ứng kính"
-        },
-        {
-          "kind": "fix",
-          "text": "Tin nhắn ảnh được xoá khỏi ô soạn ngay khi máy chủ nhận, không chờ trả lời xong"
-        },
-        {
-          "kind": "fix",
-          "text": "Bảng kéo giữ đúng vị trí khi được kéo lại giữa chừng"
+          "text": "Kael giúp chẩn đoán sự cố và gợi ý giá tham khảo"
         }
       ]
     },
@@ -75,39 +59,15 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "feature",
-          "text": "Biểu tượng ứng dụng NestScout mới"
+          "text": "Đổi biểu tượng NestScout và thêm lịch sử phiên bản trong Cài đặt"
         },
         {
           "kind": "feature",
-          "text": "Kael trả lời kèm nguồn web dạng thẻ, chạm vào để mở trang nguồn"
+          "text": "Kael trả lời kèm nguồn để bạn kiểm tra thông tin"
         },
         {
           "kind": "feature",
-          "text": "Kael hỏi bằng thẻ chọn và trả lời bằng lời dễ hiểu, không dùng thuật ngữ kỹ thuật"
-        },
-        {
-          "kind": "feature",
-          "text": "Thẻ Có gì mới sau mỗi lần cập nhật và lịch sử phiên bản trong Cài đặt"
-        },
-        {
-          "kind": "feature",
-          "text": "Menu tùy chọn cuộc trò chuyện mở ngay cạnh nút ba chấm"
-        },
-        {
-          "kind": "feature",
-          "text": "Nút vuốt xác nhận bám tay hơn và không còn trơn"
-        },
-        {
-          "kind": "feature",
-          "text": "Công tắc Nhận việc mới chuyển động mượt, không còn giật"
-        },
-        {
-          "kind": "feature",
-          "text": "Biểu tượng mới cho Dịch vụ khác, tab Chờ khách cọc ghi rõ Sắp ra mắt"
-        },
-        {
-          "kind": "feature",
-          "text": "Yêu cầu xoá tài khoản được tự động xử lý sau 15 ngày"
+          "text": "Yêu cầu xóa tài khoản được xử lý sau 15 ngày"
         }
       ]
     },
