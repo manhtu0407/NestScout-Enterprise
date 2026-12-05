@@ -76,7 +76,10 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl RunContext {
-    pub fn emit(&self, body: Value) {
+    pub fn emit(&self, mut body: Value) {
+        if matches!(body["type"].as_str(), Some("question" | "task_updated" | "approval_required")) {
+            crate::order_reference::redact_payload(&mut body);
+        }
         if let Err(error) = self.log.append(body) {
             eprintln!("{}", json!({"event": "kael_event_log_failed", "run_id": self.run_id, "error": error.to_string()}));
         }

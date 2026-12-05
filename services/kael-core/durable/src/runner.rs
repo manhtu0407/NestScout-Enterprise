@@ -30,6 +30,7 @@ use crate::domain::{CLARIFY, INPUT_POLICY, OUTPUT_POLICY, Scope};
 use crate::events::{EventLog, event_path};
 use crate::journal;
 use crate::models::{RunModels, TEXT_CAP, judge_scope, primary_ref};
+use crate::order_reference;
 use crate::policy::{Actor, Class, Decision, Tool, evaluate_call, harness_schema, registry, select_tools};
 use crate::request::{Action, TurnRequest, user_text_for};
 use crate::runctx::{Execution, RunContext, lock};
@@ -128,36 +129,6 @@ fn tool_registrations(ctx: &Arc<RunContext>) -> Result<Vec<ToolRegistration>, St
             })
         })
         .collect()
-}
-
-fn verified_order_references(ctx: &RunContext) -> Vec<String> {
-    let executed = lock(&ctx.executed);
-    executed.values().filter(|entry| entry.outcome == "succeeded").flat_map(|entry| {
-        let rows = if ctx.actor.mode == "client" { &entry.content["requests"] } else { &entry.content["jobs"] };
-        rows.as_array().into_iter().flatten().filter_map(|row| {
-            let job = if ctx.actor.mode == "client" { &row["job"] } else { row };
-            job["order_reference"].as_str().map(str::to_owned)
-        })
-    }).collect()
-}
-
-fn remove_unverified_order_references(text: &str, verified: &[String]) -> String {
-    static FORMAT: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\bNS(?:[-\s]*[A-Z0-9]{4}){3}\b").expect("valid reference pattern"));
-    FORMAT.replace_all(text, |matched: &regex::Captures<'_>| {
-        let reference = &matched[0];
-        if verified.iter().any(|allowed| allowed == reference) { reference.to_owned() } else { "…".to_owned() }
-    }).into_owned()
-}
-
-#[test]
-fn chat_only_keeps_canonical_references_from_authorized_readbacks() {
-    let known = "NS-7K4M-9Q2D-3C5F";
-    let other = "NS-3456-789A-BCDE";
-    let lower = known.to_ascii_lowercase();
-    let text = format!("{known}; {other}; {lower}");
-    assert_eq!(remove_unverified_order_references(&text, &[known.to_owned()]), format!("{known}; …; …"));
-    assert_eq!(remove_unverified_order_references(&text, &[]), "…; …; …");
 }
 
 fn append_web_sources(ctx: &RunContext, text: &mut String) {
@@ -813,11 +784,6 @@ impl Runtime {
                 outcome.status = "completed".into();
                 outcome.complete = true;
                 outcome.suggestion = final_suggestion(&entries, self.config.sovereignty_enabled);
-                if self.config.sovereignty_enabled {
-                    let verified = verified_order_references(ctx);
-                    outcome.text = remove_unverified_order_references(&outcome.text, &verified);
-                    outcome.suggestion = outcome.suggestion.map(|text| remove_unverified_order_references(&text, &verified));
-                }
             }
             Some(code) => outcome.error = Some(code.to_owned()),
         }
@@ -903,7 +869,25 @@ impl Runtime {
         if !forced_status.is_empty() {
             outcome.status = forced_status.to_owned();
         }
-        let persisted = match ctx.store.finish_run(&ctx.run_id, &outcome) {
+        let mut stored = outcome.clone();
+        stored.text = order_reference::redact(&stored.text, &[]);
+        if outcome.status == "completed" {
+            let reads = lock(&ctx.executed).clone();
+            let observed = order_reference::verified(&ctx.actor.mode, reads.values()
+                .filter(|entry| entry.outcome == "succeeded").map(|entry| &entry.content));
+            let current = if observed.is_empty() {
+                Value::Null
+            } else if ctx.actor.mode == "worker" {
+                ctx.post("rpc/worker_jobs_with_references", &json!({})).ok().unwrap_or(Value::Null)
+            } else {
+                ctx.get(&format!("service_jobs?select=order_reference&order_reference=in.({})", observed.join(",")))
+                    .ok().unwrap_or(Value::Null)
+            };
+            let verified = order_reference::current(observed, &current);
+            outcome.text = order_reference::redact(&outcome.text, &verified);
+            outcome.suggestion = outcome.suggestion.map(|text| order_reference::redact(&text, &[]));
+        }
+        let persisted = match ctx.store.finish_run(&ctx.run_id, &stored) {
             Ok(()) => true,
             Err(error) => {
                 ctx.note_store_error(&error);

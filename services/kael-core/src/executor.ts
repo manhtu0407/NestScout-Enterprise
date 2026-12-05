@@ -21,6 +21,7 @@ export type ToolContext = {
   emit: KaelEmitter;
   fetcher: Fetcher;
   signal: AbortSignal;
+  orderReferences?: boolean;
 };
 
 export type ToolExecution = {
@@ -152,7 +153,8 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
   if (requests.length === 0) return ok({ requests: [], notice: dataNotice });
   const ids = requests.map(row => String(row.id)).join(',');
   const quotes = await getJson(ctx, `service_quotes?select=id,request_id,version,scope,amount_minor,currency,expires_at,basis,accepted_at,rejected_at&request_id=in.(${ids})&order=version.desc`) as Record<string, unknown>[];
-  const jobs = await getJson(ctx, `service_jobs?select=id,request_id,stage,version&request_id=in.(${ids})`) as Record<string, unknown>[];
+  const jobFields = ctx.orderReferences ? 'id,request_id,stage,version,order_reference' : 'id,request_id,stage,version';
+  const jobs = await getJson(ctx, `service_jobs?select=${jobFields}&request_id=in.(${ids})`) as Record<string, unknown>[];
   const jobIds = jobs.map(row => String(row.id)).join(',');
   const submissions = jobIds ? await getJson(ctx, `service_submissions?select=id,job_id,evidence,decision&job_id=in.(${jobIds})`) as Record<string, unknown>[] : [];
   const dispatch = await getJson(ctx, 'rpc/get_dispatch_summary', { method: 'POST', body: { p_request_ids: requests.map(row => String(row.id)) } }) as Record<string, unknown>[];
@@ -196,7 +198,8 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
           can_retry: summary.can_retry, can_cancel: summary.can_cancel, can_reclassify: summary.can_reclassify,
           next_retry_at: summary.next_retry_at ?? null, retries_left: summary.retries_left, last_outcome: summary.last_outcome ?? null,
         } : null,
-        job: job ? { job_id: job.id, stage: job.stage, version: job.version, work_accepted: jobSubmissions.some(row => row.decision === 'accepted') } : null,
+        job: job ? { job_id: job.id, stage: job.stage, version: job.version, work_accepted: jobSubmissions.some(row => row.decision === 'accepted'),
+          ...(ctx.orderReferences ? { order_reference: job.order_reference ?? null } : {}) } : null,
         pending_submission: submission ? { submission_id: submission.id, evidence: clip(submission.evidence, 300) } : null,
         ...(job && changes.some(row => row.job_id === job.id) ? { job_change: jobChangeView(changes.find(row => row.job_id === job.id) as Record<string, unknown>, ctx.actor.userId) } : {}),
         ...(job && scopes.some(row => row.job_id === job.id) ? { scope_proposal: scopeProposalView(scopes.find(row => row.job_id === job.id) as Record<string, unknown>) } : {}),
@@ -242,7 +245,7 @@ async function workerJobs(ctx: ToolContext): Promise<ToolExecution> {
   const [cards, offers, jobs, holds, settlements] = await Promise.all([
     getJson(ctx, 'rpc/worker_job_cards', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_offers', { method: 'POST', body: {} }),
-    getJson(ctx, 'rpc/worker_jobs', { method: 'POST', body: {} }),
+    getJson(ctx, ctx.orderReferences ? 'rpc/worker_jobs_with_references' : 'rpc/worker_jobs', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_booking_status', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_settlement_status', { method: 'POST', body: {} }),
   ]) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]];
@@ -265,6 +268,7 @@ async function workerJobs(ctx: ToolContext): Promise<ToolExecution> {
     jobs: jobs.slice(0, 20).map(row => ({
       job_change: changes.some(change => change.job_id === row.job_id) ? jobChangeView(changes.find(change => change.job_id === row.job_id) as Record<string, unknown>, ctx.actor.userId) : null,
       job_id: row.job_id, stage: row.stage, version: row.version, scope: clip(row.scope, 300),
+      ...(ctx.orderReferences ? { order_reference: row.order_reference ?? null } : {}),
       title: clip(card('job', row.job_id)?.title, 80), location: clip(card('job', row.job_id)?.location, 200),
       customer_label: clip(card('job', row.job_id)?.customer_label, 40), preferred_visit_at: card('job', row.job_id)?.preferred_visit_at ?? null,
     })),
