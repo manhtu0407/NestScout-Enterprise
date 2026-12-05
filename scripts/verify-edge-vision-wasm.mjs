@@ -3,6 +3,9 @@ import { copyFile, readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 import { serviceCases } from '../services/kael-core/src/knowledge-cases.ts';
 import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionRequestBuilder } from '../services/kael-core/src/gateway.ts';
+import { readKaelConfig } from '../services/kael-core/src/config.ts';
+import { runAgentTurn } from '../services/kael-core/src/runtime.ts';
+import { baseEnv, createDb, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
 
 const file = process.argv[2];
 if (!file || process.argv.length < 3 || process.argv.length > 4) throw new Error('Provide one compiled Edge Vision WASM module and an optional output path.');
@@ -61,6 +64,43 @@ assert.deepEqual(output.subarray(0, 8), pngHeader);
 assert.equal(output.includes(metadata), false);
 const readDomain = createEdgeVisionDomain(async () => new Uint8Array(await readFile(file)));
 const domain = await readDomain();
+const ownCode = 'NS-7K4M-9Q2D-3C5F';
+const revokedCode = 'NS-3456-789A-BCDE';
+const inventedCode = 'NS-5555-6666-7777';
+const assigned = [{ jobs: [{ job_id: 'current', order_reference: ownCode }, { job_id: 'replaced', order_reference: revokedCode }] }];
+const orderReply = (reads, current, chunks) => domain.agent.evaluate({ operation: 'order_reference_reply', mode: 'worker', reads, current, text: chunks.join('') });
+assert.equal(orderReply(assigned, [{ order_reference: ownCode }], [ownCode, ' ', revokedCode, ' ', 'NS-5555-', '6666-7777']), `${ownCode} … …`);
+assert.equal(orderReply([], [{ order_reference: ownCode }], [ownCode]), '…');
+assert.equal(orderReply(assigned, [], [ownCode]), '…');
+assert.deepEqual(domain.agent.evaluate({ operation: 'order_reference_event', event: { question: { prompt: inventedCode } } }), { question: { prompt: '…' } });
+const store = memoryStore(createDb(), users.worker.id);
+const started = await store.startRun(crypto.randomUUID(), null, 'worker', `Mã đơn của công việc là gì? Có phải ${inventedCode}?`);
+const activeJob = crypto.randomUUID();
+let workerReads = 0;
+const events = [];
+const outcome = await runAgentTurn({
+  actor: { mode: 'worker', userId: users.worker.id, capabilities: new Set(['worker']), autonomy: 'ask' },
+  config: readKaelConfig(baseEnv), store,
+  rest: async path => {
+    if (path === 'rpc/worker_jobs_with_references') {
+      workerReads += 1;
+      return Response.json(workerReads === 1
+        ? [{ job_id: activeJob, stage: 'assigned', order_reference: ownCode }, { job_id: crypto.randomUUID(), stage: 'assigned', order_reference: revokedCode }]
+        : [{ job_id: activeJob, stage: 'assigned', order_reference: ownCode }]);
+    }
+    assert.notEqual(path, 'rpc/worker_jobs');
+    return Response.json([]);
+  },
+  sovereign: { ...domain.agent, review: scriptedProvider('deepseek', [{ text: ['{"scope":"service"}'] }, { text: ['allow'] }]) },
+  providers: [scriptedProvider('deepseek', [{ tools: [{ id: 'worker-read', name: 'worker_jobs', input: {} }] },
+    { text: ['Mã đơn ', ownCode, ', ', revokedCode, ', NS-5555-', '6666-7777.'] }])],
+  runId: started.run_id, conversationId: started.conversation_id, emit: event => events.push(event), signal: new AbortController().signal,
+  fetcher: async () => assert.fail('No provider or network requests'), today: '2026-12-05',
+});
+assert.equal(workerReads, 2);
+assert.equal(outcome.text, `Mã đơn ${ownCode}, …, ….`);
+assert.equal(outcome.persistedText, 'Mã đơn …, …, ….');
+assert.deepEqual(events.filter(event => event.type === 'message_delta').map(event => event.text), [outcome.text]);
 assert.match(domain.instruction, /household work/);
 assert.equal(domain.allowsReply('allow'), true);
 assert.match(domain.outletHazardReply('Ổ cắm đang phát tia lửa và có mùi khét. Cần sửa ngay.'), /Đừng chạm vào ổ cắm, rút phích hoặc tự sửa/);

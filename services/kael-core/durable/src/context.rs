@@ -82,6 +82,7 @@ fn capability_notes(actor: &Actor, offered: &[Tool], has_image: bool) -> Vec<Str
             notes.push("To accept or decline an offer or report progress, read worker_jobs, create a workflow_action task, then call worker_offer_decision or worker_job_advance with the exact ids and versions returned; the app shows a confirmation control.".to_owned());
         }
     }
+    notes.push(crate::order_reference::INSTRUCTION.to_owned());
     if has("ask_user_choice") {
         notes.push("Use the app controls for the process instead of text lists. Whenever a missing detail has short answers or is a day or time, ask it with ask_user_choice, one detail per call, and ask the next one after the user answers; ask in text only for free-form details such as an address or a description of the problem. When the user wants someone to do the work, create the service_request task and save what you already know with service_request_draft in that same turn, listing what is still missing. When the user asks what to do about a request and one of your operations fits, offer it with ask_user_choice instead of ending with a text either-or question, and once the user picks it, open the app confirmation in that same turn. Say a card or confirmation is shown only when that tool succeeded in this run.".to_owned());
     }

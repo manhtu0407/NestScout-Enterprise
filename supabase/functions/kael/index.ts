@@ -191,11 +191,13 @@ const syncUntil = Date.parse(Deno.env.get('KAEL_SYNC_EXPIRES_AT') ?? '');
 const syncPilot = Deno.env.get('KAEL_SYNC_EDGE_PILOT_ID');
 const syncReviewPilot = Deno.env.get('KAEL_SYNC_VISION_REVIEW_PILOT_ID');
 const syncVisionActor = Deno.env.get('KAEL_SYNC_VISION_ACTOR');
-const syncPaid = Deno.env.get('KAEL_SYNC_PAID_EXECUTION') === 'enabled' && syncPilot !== syncReviewPilot
-  && [syncPilot, syncReviewPilot, syncVisionActor].every(value => value && uuid.test(value));
+const syncTextOnly = Deno.env.get('KAEL_SYNC_TEXT_ONLY') === 'enabled';
+const syncPaid = Deno.env.get('KAEL_SYNC_PAID_EXECUTION') === 'enabled' && syncPilot && uuid.test(syncPilot)
+  && (syncTextOnly || (syncPilot !== syncReviewPilot && [syncReviewPilot, syncVisionActor].every(value => value && uuid.test(value))));
 const syncHeaders = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
 const syncPath = /^\/(?:functions\/v1\/)?kael-sync-candidate\/?$/;
 const syncHandler = createKaelHandler({
+  textOnly: syncTextOnly,
   env: {
     ...env,
     KAEL_DURABLE_URL: undefined,
@@ -247,7 +249,7 @@ async function syncCandidate(request: Request): Promise<Response> {
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', wasm));
     const digest = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
     const domain = await officialVision.inference.domain();
-    return Response.json({ deployment, wasm_sha256: digest, rust_agent: Boolean(domain.agent), paid_execution: syncPaid },
+    return Response.json({ deployment, wasm_sha256: digest, rust_agent: Boolean(domain.agent), paid_execution: Boolean(syncPaid), text_only: syncTextOnly },
       { headers: syncHeaders });
   }
   if (request.method !== 'POST' || !syncPaid || request.headers.get('x-kael-operation') === 'durable-research') {

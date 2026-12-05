@@ -659,14 +659,14 @@ isOneToOne: false
                   ]
                 },"service_jobs": {
                   Row: {
-                    "created_at": string,"id": string,"invitation_id": string,"quote_id": string,"request_id": string,"stage": string,"version": number,"worker_id": string
+                    "created_at": string,"id": string,"invitation_id": string,"order_reference": string | null,"quote_id": string,"request_id": string,"stage": string,"version": number,"worker_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"invitation_id": string,"quote_id": string,"request_id": string,"stage"?: string,"version"?: number,"worker_id": string
+                    "created_at"?: string,"id"?: string,"invitation_id": string,"order_reference"?: string | null,"quote_id": string,"request_id": string,"stage"?: string,"version"?: number,"worker_id": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"invitation_id"?: string,"quote_id"?: string,"request_id"?: string,"stage"?: string,"version"?: number,"worker_id"?: string
+                    "created_at"?: string,"id"?: string,"invitation_id"?: string,"order_reference"?: string | null,"quote_id"?: string,"request_id"?: string,"stage"?: string,"version"?: number,"worker_id"?: string
                   }
                   Relationships: [
                     {
@@ -964,6 +964,9 @@ isOneToOne: false
                            },
 "admin_journeys":
 { Args: { "p_from"?: string,"p_offset": number,"p_request"?: string,"p_status": string,"p_to"?: string }; Returns: Json
+                           },
+"admin_journeys_with_references":
+{ Args: { "p_from"?: string,"p_offset": number,"p_reference"?: string,"p_request"?: string,"p_status": string,"p_to"?: string }; Returns: Json
                            },
 "admin_overview":
 { Args: Record<PropertyKey, never>; Returns: Json
@@ -1610,6 +1613,11 @@ isOneToOne: false
 "worker_jobs":
 { Args: Record<PropertyKey, never>; Returns: {
               "amount_minor": number,"currency": string,"job_id": string,"scope": string,"stage": string,"version": number
+            }[]
+                           },
+"worker_jobs_with_references":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "amount_minor": number,"currency": string,"job_id": string,"order_reference": string,"scope": string,"stage": string,"version": number
             }[]
                            },
 "worker_offers":

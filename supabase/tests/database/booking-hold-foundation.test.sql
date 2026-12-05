@@ -114,6 +114,7 @@ select set_config('test.hold_beta', public.create_booking_hold(
 reset role;
 select is((select count(*)::integer from public.service_booking_holds where state = 'held'), 1, 'A new Worker can hold the request after a release');
 select is((select count(*)::integer from public.service_jobs where request_id = '95100000-0000-4000-8000-000000000001'), 0, 'A held request is not an assigned job');
+select is((select count(*)::integer from nestscout_private.service_order_references where request_id = '95100000-0000-4000-8000-000000000001'), 0, 'A hold reserves no order reference');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
@@ -241,9 +242,25 @@ insert into public.service_invitations (id, request_id, quote_id, worker_id, exp
    '95300000-0000-4000-8000-000000000009', '95000000-0000-4000-8000-000000000002', now() + interval '30 minutes');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
-select ok(public.accept_service_invitation(
-  '95400000-0000-4000-8000-000000000009', '95300000-0000-4000-8000-000000000009', 1) is not null,
-  'Legacy assignment on a different request still works with V3 OFF');
+select set_config('test.order_job', public.accept_service_invitation(
+  '95400000-0000-4000-8000-000000000009', '95300000-0000-4000-8000-000000000009', 1)::text, true);
+select set_config('test.order_reference',
+  (select order_reference from public.worker_jobs_with_references() where job_id = current_setting('test.order_job')::uuid), true);
+select matches(current_setting('test.order_reference'), '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$', 'Successful booking creates a formatted reference');
+select is(public.accept_service_invitation(
+  '95400000-0000-4000-8000-000000000009', '95300000-0000-4000-8000-000000000009', 1)::text,
+  current_setting('test.order_job'), 'Confirmation replay returns the original job');
+select is((select order_reference from public.worker_jobs_with_references() where job_id = current_setting('test.order_job')::uuid),
+  current_setting('test.order_reference'), 'Confirmation replay keeps the original reference');
+
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+select is((select order_reference from public.service_jobs where id = current_setting('test.order_job')::uuid),
+  current_setting('test.order_reference'), 'The owning Customer reads the same reference');
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+select is_empty($$select order_reference from public.service_jobs where order_reference = current_setting('test.order_reference')$$,
+  'Another Worker cannot discover the order by its exact reference');
+select throws_ok($$select public.admin_journeys_with_references('all', 0, p_reference => current_setting('test.order_reference'))$$,
+  '42501', 'admin access required', 'Order lookup requires the existing Admin grant');
 
 reset role;
 select is((select count(*)::integer from public.service_jobs where request_id = '95100000-0000-4000-8000-000000000009'), 1,

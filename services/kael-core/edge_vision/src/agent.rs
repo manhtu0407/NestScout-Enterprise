@@ -4,10 +4,23 @@ use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
 use crate::market_evidence::{counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, verified_amounts, offer_denial};
 use crate::policy::{Class, find_tool, registry, validate_arguments};
+use crate::order_reference;
 use crate::util::fingerprint;
 
 pub(crate) fn evaluate(input: &Value) -> Option<Value> {
     match input["operation"].as_str()? {
+        "order_reference_instruction" => Some(json!(order_reference::INSTRUCTION)),
+        "order_reference_codes" => Some(json!(order_reference::verified(input["mode"].as_str()?, input["reads"].as_array()?))),
+        "order_reference_reply" => {
+            let evidence = order_reference::verified(input["mode"].as_str()?, input["reads"].as_array()?);
+            let current = order_reference::current(evidence, &input["current"]);
+            Some(json!(order_reference::redact(input["text"].as_str()?, &current)))
+        }
+        "order_reference_event" => {
+            let mut event = input["event"].clone();
+            order_reference::redact_payload(&mut event);
+            Some(event)
+        }
         "admit" => {
             let latest = input["latest"].as_str()?;
             if active_outlet_hazard(latest) {
