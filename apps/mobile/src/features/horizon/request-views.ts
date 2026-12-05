@@ -1,4 +1,5 @@
 import type { CustomerActivity, CustomerBookingHold, CustomerBookingStatus, CustomerSettlementStatus, CustomerJob, CustomerNotification, DispatchSummary, EscalationResolution, EscalationStatus, IconName, JobWorkerCard, NotificationKind, SavedWorkerRecord, ServiceQuote, ServiceRequest as RequestRecord } from '@/features/shared';
+import type { Language } from '@/lib/preferences';
 
 import { toBookingView, toSettlementView } from './booking-views';
 import type { NotificationItem, QuoteItem, QuoteStatus, SavedWorker } from './content';
@@ -43,10 +44,20 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-export function relativeTimeLabel(iso: string, now: Date): string {
+const englishRelativeTime = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const englishDate = new Intl.DateTimeFormat('en-GB');
+
+export function relativeTimeLabel(iso: string, now: Date, language: Language = 'vi'): string {
   const then = new Date(iso);
   const elapsed = now.getTime() - then.getTime();
   if (Number.isNaN(elapsed)) return '';
+  if (language === 'en') {
+    if (elapsed < minuteMs) return 'Just now';
+    if (elapsed < hourMs) return englishRelativeTime.format(-Math.floor(elapsed / minuteMs), 'minute');
+    if (elapsed < dayMs) return englishRelativeTime.format(-Math.floor(elapsed / hourMs), 'hour');
+    if (elapsed < 7 * dayMs) return englishRelativeTime.format(-Math.floor(elapsed / dayMs), 'day');
+    return englishDate.format(then);
+  }
   if (elapsed < minuteMs) return 'Vừa xong';
   if (elapsed < hourMs) return `${Math.floor(elapsed / minuteMs)} phút trước`;
   if (elapsed < dayMs) return `${Math.floor(elapsed / hourMs)} giờ trước`;
@@ -177,7 +188,7 @@ function pendingSubmissionFor(activity: Records['activity'], requestId: string):
   return job && submission ? { id: submission.id, evidence: submission.evidence, jobVersion: job.version } : undefined;
 }
 
-export function toRequestViews(records: Records, now: Date): ServiceRequest[] {
+export function toRequestViews(records: Records, now: Date, language: Language = 'vi'): ServiceRequest[] {
   const progress = progressByRequest(records, now);
   const workerByRequest = new Map((records.workers ?? []).map(card => [card.request_id, card]));
   const holdByRequest = new Map((records.holds ?? []).filter(hold => Date.parse(hold.expires_at) > now.getTime()).map(hold => [hold.request_id, hold]));
@@ -185,7 +196,7 @@ export function toRequestViews(records: Records, now: Date): ServiceRequest[] {
   const settlementByJob = new Map((records.settlements ?? []).map(settlement => [settlement.job_id, settlement]));
   return records.requests.map(request => {
     const current = progress.get(request.id) as RequestProgress;
-    const sent = relativeTimeLabel(request.created_at, now);
+    const sent = relativeTimeLabel(request.created_at, now, language);
     const card = workerByRequest.get(request.id);
     const hold = holdByRequest.get(request.id);
     const job = records.activity.jobs.find(item => item.request_id === request.id);
@@ -195,7 +206,7 @@ export function toRequestViews(records: Records, now: Date): ServiceRequest[] {
       id: request.id,
       title: requestTitle(request.description),
       icon: requestIcon(request.description),
-      meta: `Gửi ${sent.toLocaleLowerCase('vi-VN')}`,
+      meta: language === 'en' ? `Sent ${sent.toLocaleLowerCase('en')}` : `Gửi ${sent.toLocaleLowerCase('vi-VN')}`,
       status: current.status,
       stage: current.stage,
       quoteCount: current.quoteCount > 0 ? current.quoteCount : undefined,
@@ -218,21 +229,23 @@ export function toRequestViews(records: Records, now: Date): ServiceRequest[] {
   });
 }
 
-function expiryLabel(quote: ServiceQuote, status: QuoteStatus, superseded: ServiceQuote | undefined, expired: boolean, now: Date): string {
-  if (status === 'accepted') return 'Đã chấp nhận';
-  if (status === 'rejected') return 'Đã từ chối';
-  if (superseded) return `Đã được thay bằng phiên bản ${superseded.version}`;
-  if (expired) return 'Đã hết hạn';
+function expiryLabel(quote: ServiceQuote, status: QuoteStatus, superseded: ServiceQuote | undefined, expired: boolean, now: Date, language: Language): string {
+  const english = language === 'en';
+  if (status === 'accepted') return english ? 'Accepted' : 'Đã chấp nhận';
+  if (status === 'rejected') return english ? 'Declined' : 'Đã từ chối';
+  if (superseded) return english ? `Replaced by version ${superseded.version}` : `Đã được thay bằng phiên bản ${superseded.version}`;
+  if (expired) return english ? 'Expired' : 'Đã hết hạn';
   const expires = new Date(quote.expires_at);
   const clock = `${pad(expires.getHours())}:${pad(expires.getMinutes())}`;
   const sameDay = expires.toDateString() === now.toDateString();
   const nextDay = expires.toDateString() === new Date(now.getTime() + dayMs).toDateString();
+  if (english) return `Valid until ${clock} ${sameDay ? 'today' : nextDay ? 'tomorrow' : englishDate.format(expires)}`;
   if (sameDay) return `Hiệu lực đến ${clock} hôm nay`;
   if (nextDay) return `Hiệu lực đến ${clock} ngày mai`;
   return `Hiệu lực đến ${clock} ${pad(expires.getDate())}/${pad(expires.getMonth() + 1)}`;
 }
 
-export function toQuoteItems(requests: readonly RequestRecord[], quotes: readonly ServiceQuote[], now: Date): QuoteItem[] {
+export function toQuoteItems(requests: readonly RequestRecord[], quotes: readonly ServiceQuote[], now: Date, language: Language = 'vi'): QuoteItem[] {
   const requestById = new Map(requests.map(request => [request.id, request]));
   const quotesByRequest = groupBy(quotes, quote => quote.request_id);
   return quotes.flatMap(quote => {
@@ -250,12 +263,12 @@ export function toQuoteItems(requests: readonly RequestRecord[], quotes: readonl
       scope: quote.scope,
       amountMinor: quote.amount_minor,
       currency: quote.currency,
-      expiresLabel: expiryLabel(quote, status, superseded, expired, now),
+      expiresLabel: expiryLabel(quote, status, superseded, expired, now, language),
       expired,
       basis: quote.basis,
       productionPriceVerified: quote.productionPriceVerified === true,
       status,
-      time: relativeTimeLabel(request.created_at, now),
+      time: relativeTimeLabel(request.created_at, now, language),
     }];
   });
 }
@@ -303,13 +316,13 @@ const notificationIcons: Record<NotificationKind, IconName> = {
 
 const operatorEscalationsTarget = 'operator-escalations';
 
-export function toNotificationItems(notifications: readonly CustomerNotification[], now: Date): NotificationItem[] {
+export function toNotificationItems(notifications: readonly CustomerNotification[], now: Date, language: Language = 'vi'): NotificationItem[] {
   return notifications.map(item => ({
     id: item.id,
     icon: notificationIcons[item.kind],
     title: item.title,
     body: item.body,
-    time: relativeTimeLabel(item.created_at, now),
+    time: relativeTimeLabel(item.created_at, now, language),
     unread: item.read_at === null,
     today: new Date(item.created_at).toDateString() === now.toDateString(),
     kind: item.kind,

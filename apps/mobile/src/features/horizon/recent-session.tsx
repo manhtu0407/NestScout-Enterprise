@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef, RefObject } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -44,13 +45,14 @@ export function SessionCopy({ session }: { session: RecentSession }) {
 type MoreProps = { title: string; open: boolean; onPress: (trigger: SessionMenuTrigger) => void; onFocus?: () => void; onBlur?: () => void; triggerRef?: RefObject<ComponentRef<typeof View> | null> };
 
 export function SessionMoreButton({ title, open, onPress, onFocus, onBlur, triggerRef }: MoreProps) {
+  const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const feedback = usePressFeedback(reduceMotion);
   const ownRef = useRef<ComponentRef<typeof View>>(null);
   const trigger = triggerRef ?? ownRef;
   return <View ref={trigger} collapsable={false}>
     <Animated.View style={{ transform: [{ scale: feedback.scale }] }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Tùy chọn khác cho ${title}`} accessibilityState={{ expanded: open }} hitSlop={metrics.actionHitSlop} onFocus={onFocus} onBlur={onBlur} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} onPress={() => onPress(trigger.current)} style={styles.action}>
+      <Pressable accessibilityRole="button" accessibilityLabel={localize(`Tùy chọn khác cho ${title}`, "More options for " + (title))} accessibilityState={{ expanded: open }} hitSlop={metrics.actionHitSlop} onFocus={onFocus} onBlur={onBlur} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} onPress={() => onPress(trigger.current)} style={styles.action}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: open ? 1 : feedback.press }]}>
           <GlassSurface variant="control" radius={metrics.actionSize / 2} interactive style={styles.moreGlass}/>
         </Animated.View>
@@ -63,6 +65,7 @@ export function SessionMoreButton({ title, open, onPress, onFocus, onBlur, trigg
 type Props = { session: RecentSession; active?: boolean; menuOpen?: boolean; onPress: () => void; onMore: (trigger: SessionMenuTrigger) => void; onTogglePin: () => void };
 
 export function RecentSessionRow({ session, active = false, menuOpen = false, onPress, onMore, onTogglePin }: Props) {
+  const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const [hovered, setHovered] = useState(false);
   const release = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -94,7 +97,7 @@ export function RecentSessionRow({ session, active = false, menuOpen = false, on
       <SessionCopy session={session}/>
     </PressScale>
     <Animated.View pointerEvents={revealed ? 'auto' : 'none'} style={[styles.actions, { opacity: reveal }]}>
-      <PressScale accessibilityRole="button" accessibilityLabel={session.pinned ? `Bỏ ghim ${session.title}` : `Ghim ${session.title}`} accessibilityState={{ selected: session.pinned }} hitSlop={metrics.actionHitSlop} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={onTogglePin} style={styles.action}>
+      <PressScale accessibilityRole="button" accessibilityLabel={session.pinned ? localize(`Bỏ ghim ${session.title}`, "Unpin " + (session.title)) : localize(`Ghim ${session.title}`, "Pin " + (session.title))} accessibilityState={{ selected: session.pinned }} hitSlop={metrics.actionHitSlop} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={onTogglePin} style={styles.action}>
         <Icon name="pin" size={metrics.actionIconSize} color={colors.actionIcon} strokeWidth={metrics.actionStroke} fill={session.pinned ? colors.actionIcon : undefined}/>
       </PressScale>
       <SessionMoreButton triggerRef={moreTrigger} title={session.title} open={menuOpen} onPress={onMore} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}/>

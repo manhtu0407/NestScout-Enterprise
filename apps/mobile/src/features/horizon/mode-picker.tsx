@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
@@ -20,6 +21,7 @@ const colors = horizonColors.modePicker;
 const webControlStyle = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 
 export function ModePicker({ mode, pending, notice, onSelect, onClose }: Props) {
+  const localize = useLocalizedCopy();
   const [focused, setFocused] = useState<HorizonMode | null>(null);
   const { reduceMotion } = useGlassAccessibility();
   const [progress] = useState(() => new Animated.Value(0));
@@ -58,20 +60,20 @@ export function ModePicker({ mode, pending, notice, onSelect, onClose }: Props) 
     return () => { document.removeEventListener('keydown', trapFocus); if (previous?.isConnected) previous.focus(); };
   }, []);
   const error = notice === 'worker_unavailable'
-    ? 'Tài khoản này chưa có quyền sử dụng vai trò Thợ.'
-    : notice === 'worker_unverified' ? 'Chưa thể kiểm tra quyền sử dụng vai trò Thợ. Vui lòng thử lại.' : null;
+    ? localize('Tài khoản này chưa có quyền sử dụng vai trò Thợ.', "This account does not have access to the professional role.")
+    : notice === 'worker_unverified' ? localize('Chưa thể kiểm tra quyền sử dụng vai trò Thợ. Vui lòng thử lại.', "We could not verify access to the professional role. Please try again.") : null;
   const signedIn = mode !== 'guest';
   const options = [
-    { id: 'guest' as const, label: 'Khách', detail: signedIn ? 'Đăng xuất để dùng như khách' : 'Dùng thử, chưa cần đăng nhập', icon: 'eye' as const, selected: mode === 'guest', locked: signedIn },
-    { id: 'client' as const, label: 'Khách hàng', detail: signedIn ? 'Giao diện khách hàng' : 'Đăng nhập để dùng dịch vụ', icon: 'user' as const, selected: mode === 'client', locked: false },
-    { id: 'worker' as const, label: 'Thợ', detail: signedIn ? 'Giao diện dành cho thợ' : 'Đăng nhập để nhận việc', icon: 'briefcase' as const, selected: mode === 'worker', locked: false },
+    { id: 'guest' as const, label: localize('Khách', "Guest"), detail: signedIn ? localize('Đăng xuất để dùng như khách', "Sign out to continue as a guest") : localize('Dùng thử, chưa cần đăng nhập', "Try the app without signing in"), icon: 'eye' as const, selected: mode === 'guest', locked: signedIn },
+    { id: 'client' as const, label: localize('Khách hàng', "Customer"), detail: signedIn ? localize('Giao diện khách hàng', "Customer workspace") : localize('Đăng nhập để dùng dịch vụ', "Sign in to use services"), icon: 'user' as const, selected: mode === 'client', locked: false },
+    { id: 'worker' as const, label: localize('Thợ', "Professional"), detail: signedIn ? localize('Giao diện dành cho thợ', "Professional workspace") : localize('Đăng nhập để nhận việc', "Sign in to take jobs"), icon: 'briefcase' as const, selected: mode === 'worker', locked: false },
   ];
-  const status = pending ? 'Đang kiểm tra quyền sử dụng vai trò Thợ…' : error;
+  const status = pending ? localize('Đang kiểm tra quyền sử dụng vai trò Thợ…', "Checking access to the professional role…") : error;
   return <View style={styles.overlay}>
-    <Animated.View style={[styles.scrim, { opacity: progress }]}><Pressable style={styles.scrimTarget} onPress={onClose} accessibilityRole="button" accessibilityLabel="Đóng bảng chọn vai trò" /></Animated.View>
-    <Animated.View nativeID="horizon-mode-picker" style={[styles.popover, { opacity: progress, transform: [{ scale }] }]} role="dialog" accessibilityLabel="Chọn vai trò">
+    <Animated.View style={[styles.scrim, { opacity: progress }]}><Pressable style={styles.scrimTarget} onPress={onClose} accessibilityRole="button" accessibilityLabel={localize("Đóng bảng chọn vai trò", "Close role selection")} /></Animated.View>
+    <Animated.View nativeID="horizon-mode-picker" style={[styles.popover, { opacity: progress, transform: [{ scale }] }]} role="dialog" accessibilityLabel={localize("Chọn vai trò", "Choose a role")}>
       <View style={styles.surface}>
-        <View accessibilityRole="radiogroup" accessibilityLabel="Vai trò hoạt động">
+        <View accessibilityRole="radiogroup" accessibilityLabel={localize("Vai trò hoạt động", "Active role")}>
           {options.map(option => <Pressable key={option.id} onPress={() => onSelect(option.id)} onFocus={() => setFocused(option.id)} onBlur={() => setFocused(null)} disabled={pending || option.locked} accessibilityRole="radio" accessibilityState={{ checked: option.selected, disabled: pending || option.locked }} aria-checked={option.selected} accessibilityLabel={option.label} accessibilityHint={option.detail} style={({ pressed }) => [styles.option, webControlStyle, (pressed || focused === option.id) && styles.optionActive]}>
             <Icon name={option.icon} size={metrics.optionIconSize} color={colors.optionIcon} />
             <View style={styles.optionCopy}><Text style={styles.optionLabel}>{option.label}</Text><Text style={styles.optionDetail}>{option.detail}</Text></View>

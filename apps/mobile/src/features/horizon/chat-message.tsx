@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
@@ -26,6 +27,7 @@ type Props = {
 const textColors: Readonly<Record<'kael' | 'user', ColorValue>> = { kael: colors.text, user: colors.userText };
 
 const statusLabel: Readonly<Record<DeliveryStatus, string>> = { sending: 'Đang gửi', sent: 'Đã gửi', read: 'Đã xem', failed: 'Gửi lỗi' };
+const englishStatusLabel: Readonly<Record<DeliveryStatus, string>> = { sending: 'Sending', sent: 'Sent', read: 'Read', failed: 'Failed to send' };
 
 function StatusMark({ status }: { status: DeliveryStatus }) {
   const size = metrics.timeSize + 2;
@@ -36,22 +38,24 @@ function StatusMark({ status }: { status: DeliveryStatus }) {
 }
 
 export function ChatMessage({ role, time, sentAt, text, segments, status, footer }: Props) {
+  const localize = useLocalizedCopy();
   const isKael = role === 'kael';
   const content = segments ?? (text === undefined ? [] : [{ text }]);
   const [revealed, setRevealed] = useState(false);
+  const delivery = status === undefined ? undefined : localize(statusLabel[status], englishStatusLabel[status]);
   const shownTime = time ?? (revealed && sentAt !== undefined ? formatSentAt(sentAt) : undefined);
   const bubble = <View style={[styles.bubble, isKael ? styles.bubbleKael : styles.bubbleUser]}>
     <CitedText segments={content} color={textColors[role]}/>
   </View>;
   return <View style={[styles.row, !isKael && styles.rowUser]}>
     <View style={[styles.column, !isKael && styles.columnUser]}>
-      {sentAt === undefined ? bubble : <Pressable accessibilityRole="button" accessibilityLabel={revealed ? 'Ẩn giờ gửi' : 'Xem giờ gửi'} accessibilityState={{ expanded: revealed }} onPress={() => setRevealed(value => !value)}>{bubble}</Pressable>}
+      {sentAt === undefined ? bubble : <Pressable accessibilityRole="button" accessibilityLabel={revealed ? localize('Ẩn giờ gửi', "Hide send time") : localize('Xem giờ gửi', "Show send time")} accessibilityState={{ expanded: revealed }} onPress={() => setRevealed(value => !value)}>{bubble}</Pressable>}
       {footer}
       {(shownTime !== undefined || status !== undefined) && <View style={styles.meta}>
         {shownTime !== undefined && <Text style={styles.time}>{shownTime}</Text>}
-        {!isKael && status !== undefined && <View accessibilityLabel={statusLabel[status]} style={styles.status}>
+        {!isKael && status !== undefined && <View accessibilityLabel={delivery} style={styles.status}>
           <StatusMark status={status}/>
-          <Text style={[styles.time, status === 'failed' && styles.timeFailed]}>{statusLabel[status]}</Text>
+          <Text style={[styles.time, status === 'failed' && styles.timeFailed]}>{delivery}</Text>
         </View>}
       </View>}
     </View>

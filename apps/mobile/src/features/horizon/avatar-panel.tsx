@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -60,6 +61,7 @@ type Props = {
 };
 
 export function AvatarPanel({ profileName, closeRequest, onClose, onOpenAccount, readUsage = readClockUsage, readNow = readDeviceTime }: Props) {
+  const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const [pops] = useState(() => ({ shell: new Animated.Value(0), greeting: new Animated.Value(0), usage: new Animated.Value(0), account: new Animated.Value(0) }));
   const [moment, setMoment] = useState(() => ({ now: readNow(), usage: readUsage() }));
@@ -140,9 +142,9 @@ export function AvatarPanel({ profileName, closeRequest, onClose, onOpenAccount,
         <View style={styles.value}><Text style={styles.valueText}>{usage}</Text></View>
       </Animated.View>}
       <Animated.View style={[styles.divided, rowMotion(pops.account)]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Tài khoản" accessibilityHint="Mở thông tin tài khoản" onPress={() => dismiss(onOpenAccount)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={({ pressed }) => [styles.row, webControlStyle, (pressed || focused) && styles.rowActive]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={localize("Tài khoản", "Account")} accessibilityHint="Mở thông tin tài khoản" onPress={() => dismiss(onOpenAccount)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={({ pressed }) => [styles.row, webControlStyle, (pressed || focused) && styles.rowActive]}>
           <Icon name="user" size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.muted}/>
-          <Text style={styles.rowLabel}>Tài khoản</Text>
+          <Text style={styles.rowLabel}>{localize("Tài khoản", "Account")}</Text>
           <Icon name="chevron" size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.muted}/>
         </Pressable>
       </Animated.View>

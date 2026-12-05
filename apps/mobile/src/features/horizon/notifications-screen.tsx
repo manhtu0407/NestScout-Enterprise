@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -18,6 +19,7 @@ const colors = horizonColors.supportScreens;
 type Props = { items?: readonly NotificationItem[]; onBack: () => void; onMarkRead?: (ids: readonly string[]) => Promise<void>; onOpenRequest?: (requestId: string) => void; onOpenTarget?: (target: string) => void };
 
 export function NotificationsScreen({ items = [], onBack, onMarkRead, onOpenRequest, onOpenTarget }: Props) {
+  const localize = useLocalizedCopy();
   const [readIds, setReadIds] = useState<readonly string[]>([]);
   const [failed, setFailed] = useState(false);
   const markRead = (ids: readonly string[]) => {
@@ -49,29 +51,29 @@ export function NotificationsScreen({ items = [], onBack, onMarkRead, onOpenRequ
         if (item.target && onOpenTarget) onOpenTarget(item.target);
         else if (item.requestId && onOpenRequest) onOpenRequest(item.requestId);
       }}
-      trailing={isUnread(item) ? <View accessibilityLabel="Chưa đọc" style={styles.dot} /> : <View style={styles.dotSpace} />}
+      trailing={isUnread(item) ? <View accessibilityLabel={localize("Chưa đọc", "Unread")} style={styles.dot} /> : <View style={styles.dotSpace} />}
     />
     </GuideTarget>
   );
   return (
     <SupportShell
-      title="Thông báo"
+      title={localize("Thông báo", "Notifications")}
       onBack={onBack}
       headerAction={
         unreadCount > 0 ? (
-          <PressScale accessibilityRole="button" accessibilityLabel="Đánh dấu tất cả là đã đọc" onPress={() => markRead(items.filter(isUnread).map(item => item.id))} style={styles.action}>
-            <Text style={styles.actionLabel}>Đọc tất cả</Text>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize("Đánh dấu tất cả là đã đọc", "Mark all as read")} onPress={() => markRead(items.filter(isUnread).map(item => item.id))} style={styles.action}>
+            <Text style={styles.actionLabel}>{localize("Đọc tất cả", "Mark all as read")}</Text>
           </PressScale>
         ) : undefined
       }
     >
-      {failed ? <Text accessibilityLiveRegion="polite" style={styles.failure}>Chưa đánh dấu được là đã đọc. Vui lòng thử lại.</Text> : null}
+      {failed ? <Text accessibilityLiveRegion="polite" style={styles.failure}>{localize("Chưa đánh dấu được là đã đọc. Vui lòng thử lại.", "Could not mark notifications as read. Please try again.")}</Text> : null}
       {items.length === 0 ? (
-        <SupportEmpty icon="bell" title="Chưa có thông báo" body="Báo giá, lịch hẹn và cập nhật từ Kael sẽ hiện ở đây." />
+        <SupportEmpty icon="bell" title={localize("Chưa có thông báo", "No notifications yet")} body={localize("Báo giá, lịch hẹn và cập nhật từ Kael sẽ hiện ở đây.", "Quotes, appointments, and updates from Kael will appear here.")} />
       ) : (
         <>
-          {today.length > 0 ? <SupportSection title="Hôm nay"><SupportCard>{today.map(renderRow)}</SupportCard></SupportSection> : null}
-          {earlier.length > 0 ? <SupportSection title="Trước đó"><SupportCard>{earlier.map(renderRow)}</SupportCard></SupportSection> : null}
+          {today.length > 0 ? <SupportSection title={localize("Hôm nay", "Today")}><SupportCard>{today.map(renderRow)}</SupportCard></SupportSection> : null}
+          {earlier.length > 0 ? <SupportSection title={localize("Trước đó", "Earlier")}><SupportCard>{earlier.map(renderRow)}</SupportCard></SupportSection> : null}
         </>
       )}
     </SupportShell>

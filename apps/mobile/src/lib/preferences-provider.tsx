@@ -51,6 +51,12 @@ export function PreferencesProvider({ store = defaultStore, children }: Provider
     applyNativeAppearance(preferences.appearance);
   }, [preferences.appearance]);
 
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.documentElement.lang = preferences.language;
+    }
+  }, [preferences.language]);
+
   const update = useCallback((patch: Partial<Preferences>) => {
     touched.current = true;
     const next = { ...latest.current, ...patch };
@@ -75,4 +81,11 @@ const fallback: PreferencesContextValue = { ...defaultPreferences, resolvedAppea
 
 export function usePreferences(): PreferencesContextValue {
   return useContext(PreferencesContext) ?? fallback;
+}
+
+const vietnameseCopy = (vi: string, _en: string) => vi;
+const englishCopy = (_vi: string, en: string) => en;
+
+export function useLocalizedCopy() {
+  return usePreferences().language === 'en' ? englishCopy : vietnameseCopy;
 }

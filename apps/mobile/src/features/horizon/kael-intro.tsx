@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { Animated, StyleSheet, Text } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { horizonLayout } from '@/theme/layout';
@@ -13,12 +14,13 @@ type Props = {
 };
 
 export function KaelIntro({ progress, footerHeight, interactive }: Props) {
+  const localize = useLocalizedCopy();
   const exit = (distance: number) => progress.interpolate({ inputRange: [0, 1], outputRange: [0, distance] });
   const fade = progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
   return <Animated.View pointerEvents={interactive ? 'box-none' : 'none'} style={[styles.layer, { bottom: footerHeight }]}>
     <Animated.View pointerEvents="none" style={[styles.ambient, { opacity: fade, transform: [{ translateX: exit(metrics.introLabelExit) }] }]}/>
     <Animated.View style={[styles.tagline, { opacity: fade, transform: [{ translateX: exit(-metrics.introCopyExit) }] }]}>
-      <Text style={styles.taglineText}>{'Hôm nay bạn cần\nKael giúp gì?'}</Text>
+      <Text style={styles.taglineText}>{localize('Hôm nay bạn cần\nKael giúp gì?', "What can Kael help you with today?")}</Text>
       <Svg width={metrics.introUnderlineWidth} height={metrics.introUnderlineHeight} viewBox="0 0 84 10" style={styles.underline}>
         <Path d="M3 6 Q 22 1 42 5 T 81 4" fill="none" stroke={colors.introUnderline} strokeWidth={metrics.introUnderlineStroke} strokeLinecap="round"/>
       </Svg>

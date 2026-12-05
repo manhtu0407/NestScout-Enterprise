@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/features/shared';
@@ -14,9 +15,10 @@ export type SessionsStatus = 'idle' | 'loading' | 'ready' | 'error';
 const metrics = horizonLayout.sidebarList;
 
 export function SessionsError({ onRetry }: { onRetry?: () => void }) {
+  const localize = useLocalizedCopy();
   return <View accessibilityLiveRegion="polite">
-    <Text style={styles.emptyText}>Chưa tải được danh sách cuộc trò chuyện.</Text>
-    {onRetry && <Pressable accessibilityRole="button" accessibilityLabel="Thử tải lại danh sách cuộc trò chuyện" onPress={onRetry} style={styles.retry}><Text style={styles.retryLabel}>Thử lại</Text></Pressable>}
+    <Text style={styles.emptyText}>{localize("Chưa tải được danh sách cuộc trò chuyện.", "Could not load conversations.")}</Text>
+    {onRetry && <Pressable accessibilityRole="button" accessibilityLabel={localize("Thử tải lại danh sách cuộc trò chuyện", "Retry loading conversations")} onPress={onRetry} style={styles.retry}><Text style={styles.retryLabel}>{localize("Thử lại", "Try again")}</Text></Pressable>}
   </View>;
 }
 
@@ -39,25 +41,26 @@ type Props = {
   onRetry?: () => void;
 };
 
-function emptyCopy(archivedView: boolean, searching: boolean): string {
-  if (archivedView) return 'Chưa có cuộc trò chuyện nào được lưu trữ.';
-  return searching ? 'Không có cuộc trò chuyện nào khớp với tên bạn tìm.' : 'Chưa có cuộc trò chuyện nào. Gửi tin nhắn đầu tiên để bắt đầu.';
-}
-
 export function RecentSessions({ sessions, status, loading = false, archivedView, searching, activeId, menuOpenId, onOpen, onMore, renderSession, onToggleArchivedView, onRetry }: Props) {
+  const localize = useLocalizedCopy();
   const pinned = archivedView ? [] : sessions.filter(session => session.pinned);
   const listed = archivedView ? sessions : sessions.filter(session => !session.pinned);
+  const empty = archivedView
+    ? localize('Chưa có cuộc trò chuyện nào được lưu trữ.', 'No archived conversations yet.')
+    : searching
+      ? localize('Không có cuộc trò chuyện nào khớp với tên bạn tìm.', 'No conversations match your search.')
+      : localize('Chưa có cuộc trò chuyện nào. Gửi tin nhắn đầu tiên để bắt đầu.', 'No conversations yet. Send your first message to get started.');
   return <View style={styles.group}>
     <View style={styles.header}>
-      <Text accessibilityRole="header" style={styles.title}>{archivedView ? 'Lưu trữ' : 'Gần đây'}</Text>
-      {onToggleArchivedView && <Pressable accessibilityRole="button" accessibilityState={{ selected: archivedView }} accessibilityLabel={archivedView ? 'Quay lại cuộc trò chuyện gần đây' : 'Xem cuộc trò chuyện đã lưu trữ'} onPress={onToggleArchivedView} style={styles.archiveToggle}><Icon name={archivedView ? 'back' : 'archive'} size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/></Pressable>}
+      <Text accessibilityRole="header" style={styles.title}>{archivedView ? localize('Lưu trữ', "Archived") : localize('Gần đây', "Recent")}</Text>
+      {onToggleArchivedView && <Pressable accessibilityRole="button" accessibilityState={{ selected: archivedView }} accessibilityLabel={archivedView ? localize('Quay lại cuộc trò chuyện gần đây', "Back to recent conversations") : localize('Xem cuộc trò chuyện đã lưu trữ', "View archived conversations")} onPress={onToggleArchivedView} style={styles.archiveToggle}><Icon name={archivedView ? 'back' : 'archive'} size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/></Pressable>}
     </View>
     {pinned.length > 0 && <PinnedShuffle sessions={pinned} activeId={activeId} menuOpenId={menuOpenId} onOpen={onOpen} onMore={onMore}/>}
-    <SkeletonReveal loading={loading || (status === 'loading' && sessions.length === 0)} skeleton={<RecentSkeleton label="Đang tải cuộc trò chuyện gần đây"/>}>
+    <SkeletonReveal loading={loading || (status === 'loading' && sessions.length === 0)} skeleton={<RecentSkeleton label={localize("Đang tải cuộc trò chuyện gần đây", "Loading recent conversations")}/>}>
       {status === 'error'
         ? <SessionsError onRetry={onRetry}/>
         : listed.length === 0 && pinned.length === 0
-          ? <SessionsEmpty>{emptyCopy(archivedView, searching)}</SessionsEmpty>
+          ? <SessionsEmpty>{empty}</SessionsEmpty>
           : listed.map(renderSession)}
     </SkeletonReveal>
   </View>;

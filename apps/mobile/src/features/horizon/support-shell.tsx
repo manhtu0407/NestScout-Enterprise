@@ -4,6 +4,7 @@ import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
 import { useOnboardingTarget } from '@/features/onboarding';
 import { GlassIconButton, Icon, type IconName, PressScale } from '@/features/shared';
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -21,11 +22,12 @@ export type ScrollMemory = ReturnType<typeof createScrollMemory>;
 
 type ShellProps = { title: string; subtitle?: string; onBack: () => void; backLabel?: string; headerAction?: ReactNode; memory?: ScrollMemory; children: ReactNode };
 
-export function ScreenHeader({ title, onBack, action, backLabel = 'Quay về' }: { title: string; onBack: () => void; action?: ReactNode; backLabel?: string }) {
+export function ScreenHeader({ title, onBack, action, backLabel }: { title: string; onBack: () => void; action?: ReactNode; backLabel?: string }) {
+  const localize = useLocalizedCopy();
   const headerTarget = useOnboardingTarget('screen-header');
   return (
     <View {...headerTarget} style={styles.topBar}>
-      <GlassIconButton label={backLabel} onPress={onBack} style={styles.back}>
+      <GlassIconButton label={backLabel ?? localize('Quay về', 'Back')} onPress={onBack} style={styles.back}>
         <Icon name="back" size={horizonLayout.glass.iconSize} />
       </GlassIconButton>
       <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{title}</Text>

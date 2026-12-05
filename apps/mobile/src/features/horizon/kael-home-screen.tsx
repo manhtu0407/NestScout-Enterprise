@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
 import { Animated, AppState, Easing, Keyboard, Platform, Share, StyleSheet, Text, View } from 'react-native';
@@ -88,6 +89,7 @@ const noTasks: readonly KaelTask[] = [];
 const noApprovals: readonly KaelApproval[] = [];
 
 export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null }: Props) {
+  const localize = useLocalizedCopy();
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
   const reduceMotion = useReduceMotion();
@@ -251,7 +253,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
       await Share.share({ message: text });
       return false;
     } catch {
-      notify('Thiết bị này chưa sao chép được.');
+      notify(localize('Thiết bị này chưa sao chép được.', "This device cannot copy the conversation."));
       return false;
     }
   };
@@ -272,13 +274,13 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   const [history, setHistory] = useState(recent);
   if (!sameQuestions(history, recent)) setHistory(recent);
   const menuItems: readonly ConversationMenuItem[] = [
-    { id: 'new', label: 'Trò chuyện mới', icon: 'compose', onPress: startNew },
-    { id: 'share', label: 'Chia sẻ', icon: 'share', onPress: share },
-    ...(requestProgress === undefined ? [] : [{ id: 'timeline', label: 'Tiến độ', icon: 'clock' as const, onPress: () => setTimelineOpen(true) }]),
-    ...(onMemory ? [{ id: 'memory', label: 'Bộ nhớ Kael', icon: 'memory' as const, onPress: () => { setMenuOpen(false); onMemory(); } }] : []),
+    { id: 'new', label: localize('Trò chuyện mới', "New conversation"), icon: 'compose', onPress: startNew },
+    { id: 'share', label: localize('Chia sẻ', "Share"), icon: 'share', onPress: share },
+    ...(requestProgress === undefined ? [] : [{ id: 'timeline', label: localize('Tiến độ', "Progress"), icon: 'clock' as const, onPress: () => setTimelineOpen(true) }]),
+    ...(onMemory ? [{ id: 'memory', label: localize('Bộ nhớ Kael', "Kael memory"), icon: 'memory' as const, onPress: () => { setMenuOpen(false); onMemory(); } }] : []),
   ];
   const firstUserMessage = messages.find(m => m.role === 'user');
-  const title = sessionTitle?.trim() || firstUserMessage?.text.trim() || 'Cuộc trò chuyện mới';
+  const title = sessionTitle?.trim() || firstUserMessage?.text.trim() || localize('Cuộc trò chuyện mới', "New conversation");
   const chatOpacity = progress.interpolate({ inputRange: [0, metrics.chatFadeStart, 1], outputRange: [0, 0, 1] });
   const chatShift = progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.chatEnterOffset, 0] });
 
@@ -320,7 +322,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     </View>}
     <View ref={footerRef} testID="kael-footer-layout" style={[styles.footer, { paddingBottom: footerBottom }]} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
       <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} onMediaChange={mediaChanged} initialImages={draftImages} autonomy={autonomy} holdOpen={composerOpen} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked} suggestion={busy || question !== null || approvals.length > 0 ? null : suggestion}/>
-      <Text style={styles.disclaimer}>Kael có thể mắc sai sót. Hãy kiểm tra thông tin quan trọng.</Text>
+      <Text style={styles.disclaimer}>{localize("Kael có thể mắc sai sót. Hãy kiểm tra thông tin quan trọng.", "Kael can make mistakes. Check important information.")}</Text>
     </View>
     {chatActive && <SteadyNav title={title} onMenu={onMenu} onOptions={toggleMenu}/>}
     <KaelProgressSheet open={timelineOpen} progress={requestProgress ?? null} bottomOffset={footerHeight + metrics.progressBottomInset} onClose={() => setTimelineOpen(false)}/>

@@ -1,3 +1,4 @@
+import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import * as Haptics from 'expo-haptics';
 import { NestScoutLockup } from './nestscout-lockup';
 import { Fragment, useState, type ReactNode } from 'react';
@@ -8,7 +9,7 @@ import { horizonColors } from '@/theme/palette';
 
 import { AvailabilitySwitch } from './availability-switch';
 import { AvatarImage } from './avatar-image';
-import { workerPreviewSummary, workerSidebarGroups } from './content';
+import { navigationTitle, workerPreviewSummary, workerSidebarGroups } from './content';
 import { CollapsibleGroup } from './sidebar-group';
 import { PopBadge } from './motion-count';
 import type { SidebarItem } from './content';
@@ -39,12 +40,16 @@ const colors = horizonColors.workerSidebar;
 const listColors = horizonColors.sidebarList;
 const avatarColors = horizonColors.accountSheet;
 const supportGroupTitle = workerSidebarGroups[workerSidebarGroups.length - 1]?.title;
+const englishGroupTitles: Readonly<Record<string, string>> = {
+  'Công việc': 'Jobs', 'Thu nhập': 'Earnings', 'Hồ sơ nghề': 'Professional profile', 'Hỗ trợ': 'Support',
+};
 
 function WorkerRow({ item, badge = 0, onPress }: { item: SidebarItem; badge?: number; onPress: () => void }) {
+  const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const feedback = usePressFeedback(reduceMotion);
   return <Animated.View style={{ transform: [{ scale: feedback.scale }] }}>
-    <Pressable accessibilityRole="button" accessibilityLabel={badge > 0 ? `${item.title}, ${badge} mới` : item.title} onPress={onPress} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={badge > 0 ? localize(`${item.title}, ${badge} mới`, (item.title) + ", " + (badge) + " new") : item.title} onPress={onPress} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
       <Icon name={item.icon} size={list.rowIconSize} color={listColors.icon} strokeWidth={1.7}/>
       <Text style={styles.rowTitle}>{item.title}</Text>
       <PopBadge count={badge} style={styles.badge} textStyle={styles.badgeText}/>
@@ -53,6 +58,7 @@ function WorkerRow({ item, badge = 0, onPress }: { item: SidebarItem; badge?: nu
 }
 
 function Profile({ profileName, avatarUri, avatarHeaders, roleLine, online, unavailable, loading, goHint, missingCount, onToggle }: { profileName?: string; avatarUri?: string; avatarHeaders?: Readonly<Record<string, string>>; roleLine: string; online: boolean; unavailable: boolean; loading: boolean; goHint?: string; missingCount: number; onToggle: () => void }) {
+  const localize = useLocalizedCopy();
   const initial = profileName?.trim().charAt(0).toLocaleUpperCase();
   const initialOrIcon = initial ? <Text style={styles.avatarInitial}>{initial}</Text> : <Icon name="user" size={list.avatarIconSize + 2} color={avatarColors.avatarInitial}/>;
   return <View style={styles.profile}>
@@ -62,19 +68,19 @@ function Profile({ profileName, avatarUri, avatarHeaders, roleLine, online, unav
         {unavailable || loading ? null : <View style={[styles.presence, { backgroundColor: online ? colors.online : colors.offline }]}/>}
       </View>
       <View style={styles.identityCopy}>
-        <Text numberOfLines={1} style={styles.name}>{profileName ?? 'Thợ NestScout'}</Text>
+        <Text numberOfLines={1} style={styles.name}>{profileName ?? localize('Thợ NestScout', "NestScout professional")}</Text>
         <Text numberOfLines={1} style={styles.role}>{roleLine}</Text>
       </View>
     </View>
-    {loading ? <Text style={styles.role}>Đang tải trạng thái nhận việc.</Text> : unavailable ? <Text style={styles.role}>Chưa rõ trạng thái nhận việc. Mở hồ sơ để thử tải lại.</Text> : <AvailabilitySwitch online={online} hint={goHint} missingCount={missingCount} onToggle={onToggle}/>}
+    {loading ? <Text style={styles.role}>{localize("Đang tải trạng thái nhận việc.", "Loading availability.")}</Text> : unavailable ? <Text style={styles.role}>{localize("Chưa rõ trạng thái nhận việc. Mở hồ sơ để thử tải lại.", "Availability is unknown. Open your profile to try again.")}</Text> : <AvailabilitySwitch online={online} hint={goHint} missingCount={missingCount} onToggle={onToggle}/>}
   </View>;
 }
 
-function roleLineFor(profile: WorkerSidebarState | undefined): string {
-  if (profile === undefined) return workerPreviewSummary.area;
-  if (profile === 'loading') return 'Đang tải hồ sơ…';
-  if (profile === 'unavailable') return 'Không tải được hồ sơ nghề';
-  return profile === null ? 'Chưa có hồ sơ nghề' : `${profile.area} · bán kính ${profile.radiusKm} km`;
+function roleLineFor(profile: WorkerSidebarState | undefined, localize: ReturnType<typeof useLocalizedCopy>): string {
+  if (profile === undefined) return localize(workerPreviewSummary.area, 'District 7 · 5 km radius');
+  if (profile === 'loading') return localize('Đang tải hồ sơ…', 'Loading profile…');
+  if (profile === 'unavailable') return localize('Không tải được hồ sơ nghề', 'Could not load the professional profile');
+  return profile === null ? localize('Chưa có hồ sơ nghề', 'No professional profile yet') : localize(`${profile.area} · bán kính ${profile.radiusKm} km`, `${profile.area} · ${profile.radiusKm} km radius`);
 }
 
 function loadedWorkerProfile(profile: WorkerSidebarState | undefined): WorkerSidebarProfile | null {
@@ -88,6 +94,8 @@ function onlineOf(profile: WorkerSidebarState | undefined, sampleOnline: boolean
 }
 
 export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount, onChooseMode, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, onSetAccepting, recent }: Props) {
+  const localize = useLocalizedCopy();
+  const { language } = usePreferences();
   const [sampleOnline, setSampleOnline] = useState(true);
   const [pending, setPending] = useState<{ value: boolean; from: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -117,24 +125,24 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
   return <>
     <View style={styles.heading}>
       <View style={styles.brand}>
-        <NestScoutLockup label="NestScout Horizon cho Thợ" replayKey={lockupReplay}/>
+        <NestScoutLockup label={localize("NestScout Horizon cho Thợ", "NestScout Horizon for professionals")} replayKey={lockupReplay}/>
       </View>
     </View>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile)} online={online} unavailable={workerProfile === 'unavailable'} loading={workerProfile === 'loading'} goHint={workerProfile === null ? 'Chưa có hồ sơ nghề. Chạm để tạo hồ sơ' : undefined} missingCount={missingCount} onToggle={toggle}/>
+      <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile, localize)} online={online} unavailable={workerProfile === 'unavailable'} loading={workerProfile === 'loading'} goHint={workerProfile === null ? localize('Chưa có hồ sơ nghề. Chạm để tạo hồ sơ', "No professional profile yet. Tap to create one.") : undefined} missingCount={missingCount} onToggle={toggle}/>
       <View style={styles.groups}>{workerSidebarGroups.map((group, index) => <Fragment key={group.title}>
-        <CollapsibleGroup first={index === 0} title={group.title} expanded={openGroups.has(group.title)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
-          {group.items.map(item => <WorkerRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
+        <CollapsibleGroup first={index === 0} title={localize(group.title, englishGroupTitles[group.title] ?? group.title)} expanded={openGroups.has(group.title)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
+          {group.items.map(item => <WorkerRow key={item.id} item={{ ...item, title: navigationTitle(item.id, language) || item.title }} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
           {group.title === supportGroupTitle && <>
-            <WorkerRow item={{ id: 'mode', title: 'Đổi vai trò', icon: 'user' }} onPress={onChooseMode}/>
-            <WorkerRow item={{ id: 'account', title: 'Tài khoản và đăng nhập', icon: 'login' }} onPress={() => onNavigate('profile')}/>
+            <WorkerRow item={{ id: 'mode', title: localize('Đổi vai trò', "Switch role"), icon: 'user' }} onPress={onChooseMode}/>
+            <WorkerRow item={{ id: 'account', title: localize('Tài khoản và đăng nhập', "Account and sign-in"), icon: 'login' }} onPress={() => onNavigate('profile')}/>
           </>}
         </CollapsibleGroup>
         {index === 0 && recent}
       </Fragment>)}</View>
     </ScrollView>
     <View pointerEvents="box-none" style={styles.floating}>
-      <GlassIconButton label={accountLabel} hint="Mở bảng nhanh và tài khoản" onPress={onOpenAccount}>
+      <GlassIconButton label={accountLabel} hint={localize("Mở bảng nhanh và tài khoản", "Open quick actions and account")} onPress={onOpenAccount}>
         <View style={styles.floatingAvatar}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={floatingPlaceholder}/> : floatingPlaceholder}</View>
       </GlassIconButton>
       <GlassCapsuleButton label="Chat" tone="light" radius={list.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>

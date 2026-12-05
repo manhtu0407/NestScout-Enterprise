@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
@@ -27,6 +28,7 @@ const imageTint = colors.avatars[1] ?? colors.neutralBg;
 type TileProps = { file: UploadFile; onRemove: (id: string) => void };
 
 export function AttachmentTile({ file, onRemove }: TileProps) {
+  const localize = useLocalizedCopy();
   const landed = isLanded(file);
   const percent = Math.floor(displayProgress(file));
   const [entry] = useState(() => new Animated.Value(0));
@@ -41,8 +43,8 @@ export function AttachmentTile({ file, onRemove }: TileProps) {
   const scale = entry.interpolate({ inputRange: [0, metrics.hair], outputRange: [metrics.attachScaleFrom, metrics.hair] });
   const percentOpacity = settle.interpolate({ inputRange: [0, metrics.hair], outputRange: [metrics.hair, 0] });
   const isImage = file.kind === 'image';
-  return <Animated.View accessibilityLabel={landed ? file.name : `${file.name}, đang tải ${percent}%`} style={[styles.tile, isImage && styles.tileImage, { opacity: entry, transform: [{ scale }] }]}>
-    {file.uri === undefined ? <Glyph size={metrics.attachIcon} color={colors.muted} strokeWidth={1.6}/> : <Image source={{ uri: file.uri }} accessibilityLabel="Ảnh đã chọn" style={styles.thumb}/>}
+  return <Animated.View accessibilityLabel={landed ? file.name : localize(`${file.name}, đang tải ${percent}%`, (file.name) + ", uploading " + (percent) + "%")} style={[styles.tile, isImage && styles.tileImage, { opacity: entry, transform: [{ scale }] }]}>
+    {file.uri === undefined ? <Glyph size={metrics.attachIcon} color={colors.muted} strokeWidth={1.6}/> : <Image source={{ uri: file.uri }} accessibilityLabel={localize("Ảnh đã chọn", "Selected photo")} style={styles.thumb}/>}
     {!isImage && <Text numberOfLines={1} style={styles.name}>{file.name}</Text>}
     {!landed && <Svg style={styles.ring} width={metrics.attachTile} height={metrics.attachTile}>
       <Rect
@@ -63,7 +65,7 @@ export function AttachmentTile({ file, onRemove }: TileProps) {
       <Text style={styles.percentText}>{percent}%</Text>
     </Animated.View>
     <Animated.View style={[styles.dismissSlot, { opacity: settle }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={file.removeLabel ?? `Xóa ${file.name}`} disabled={!landed} hitSlop={metrics.rowGap} onPress={() => onRemove(file.id)} style={styles.dismiss}>
+      <Pressable accessibilityRole="button" accessibilityLabel={file.removeLabel ?? localize(`Xóa ${file.name}`, "Remove " + (file.name))} disabled={!landed} hitSlop={metrics.rowGap} onPress={() => onRemove(file.id)} style={styles.dismiss}>
         <X size={metrics.attachDismissIcon} color={colors.solidFg} strokeWidth={3}/>
       </Pressable>
     </Animated.View>

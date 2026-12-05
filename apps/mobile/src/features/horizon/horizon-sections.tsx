@@ -1,3 +1,4 @@
+import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { StatusBar } from 'expo-status-bar';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -9,7 +10,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { AccountSection } from './account-section';
-import { screenTitles } from './content';
+import { navigationTitle } from './content';
 import { CustomerSection, isCustomerSection, type CustomerSectionId } from './customer-sections';
 import { WorkerSection, isWorkerSection } from './worker-sections';
 import { handOffToKael } from './kael-handoff';
@@ -60,12 +61,14 @@ export function RequestsRoute() {
 }
 
 export function SectionRoute() {
+  const localize = useLocalizedCopy();
+  const { language } = usePreferences();
   const router = useRouter();
   const navigate = useCustomerNavigation();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const askKael = useAskKael();
   const replayTour = useReplayOnboarding();
-  const title = (id && screenTitles[id]) ?? '';
+  const title = id ? navigationTitle(id, language) : '';
   if (id === 'profile') {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -118,11 +121,11 @@ export function SectionRoute() {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <StatusBar style="auto" />
       <View style={styles.placeholder}>
-        <Pressable style={styles.back} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Quay về">
+        <Pressable style={styles.back} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={localize("Quay về", "Back")}>
           <Icon name="back" />
         </Pressable>
         <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-        <Text style={styles.body}>Tính năng này hiện chưa sẵn sàng. Bạn có thể quay lại sau.</Text>
+        <Text style={styles.body}>{localize("Tính năng này hiện chưa sẵn sàng. Bạn có thể quay lại sau.", "This feature is not available yet. Please check back later.")}</Text>
       </View>
     </SafeAreaView>
   );

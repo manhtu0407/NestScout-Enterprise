@@ -1,9 +1,10 @@
+import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonEasing, horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { GlassCapsuleButton, GlassIconButton, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { ScrollEdgeFade } from './scroll-edge-fade';
-import { quickServices, sidebarGroups } from './content';
+import { navigationTitle, quickServices, sidebarGroups } from './content';
 import type { SidebarItem } from './content';
 import { horizonColors, horizonColors as colors } from '@/theme/palette';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -74,10 +75,11 @@ function Group({ title, first, children }: { title?: string; first?: boolean; ch
 }
 
 function ItemRow({ item, onPress, badge = 0 }: { item: SidebarItem; onPress: () => void; badge?: number }) {
+  const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const feedback = usePressFeedback(reduceMotion);
   return <Animated.View style={{ transform: [{ scale: feedback.scale }] }}>
-    <Pressable accessibilityRole="button" accessibilityLabel={badge > 0 ? `${item.title}, ${badge} mới` : item.title} onPress={onPress} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} style={({ pressed }) => [styles.itemRow, pressed && styles.itemPressed]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={badge > 0 ? localize(`${item.title}, ${badge} mới`, (item.title) + ", " + (badge) + " new") : item.title} onPress={onPress} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} style={({ pressed }) => [styles.itemRow, pressed && styles.itemPressed]}>
       <Icon name={item.icon} size={horizonLayout.sidebarList.rowIconSize} color={listColors.icon} strokeWidth={1.7}/>
       <Text style={styles.itemTitle}>{item.title}</Text>
       <PopBadge count={badge} style={styles.badge} textStyle={styles.badgeText}/>
@@ -86,6 +88,8 @@ function ItemRow({ item, onPress, badge = 0 }: { item: SidebarItem; onPress: () 
 }
 
 export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onTogglePin, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
+  const localize = useLocalizedCopy();
+  const { language } = usePreferences();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const topInset = Platform.select({ web: 0, default: insets.top }) ?? 0;
@@ -127,8 +131,9 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
     return () => animation.stop();
   }, [visible, reduceMotion, progress]);
   const [requestedWorker, setRequestedWorker] = useState(false);
-  const modeLabel = mode === 'worker' ? 'Thợ' : mode === 'guest' ? 'Khách' : 'Khách hàng';
+  const modeLabel = mode === 'worker' ? localize('Thợ', "Professional") : mode === 'guest' ? localize('Khách', "Guest") : localize('Khách hàng', "Customer");
   const accountName = profileName ?? (mode === 'guest' ? 'Khách' : 'của bạn');
+  const accountLabel = localize(`Tài khoản ${accountName}, đang dùng: ${modeLabel}`, `${profileName ? `Account: ${profileName}` : 'Your account'}. Current role: ${modeLabel}`);
   const initial = profileName?.trim().charAt(0).toLocaleUpperCase();
   const avatarPlaceholder = initial ? <Text style={styles.avatarInitial}>{initial}</Text> : <Icon name="user" size={horizonLayout.sidebarList.accountAvatarIconSize} color={horizonColors.sidebarComponent.avatarForeground}/>;
   const openSessionMenu = (id: string, trigger: SessionMenuTrigger) => (sessionHandlers ? setSessionMenu({ id, trigger }) : onSessionMore?.(id));
@@ -165,12 +170,16 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   useEffect(() => {
     if (!visible && sessionQuery !== '') onSessionQuery?.('');
   }, [visible, sessionQuery, onSessionQuery]);
+  const localizedItem = (item: SidebarItem): SidebarItem => ({ ...item, title: navigationTitle(item.id, language) || item.title });
+  const activityItems = (sidebarGroups[0]?.items ?? []).map(localizedItem);
+  const serviceItems = quickServices.map(localizedItem);
+  const supportItems = (sidebarGroups[1]?.items ?? []).map(localizedItem);
   const menuItems: readonly SidebarItem[] = [
-    ...(sidebarGroups[0]?.items ?? []),
-    ...quickServices.map(service => ({ id: service.id, title: service.title, icon: service.icon })),
-    ...(sidebarGroups[1]?.items ?? []),
-    { id: 'mode', title: 'Đổi vai trò', icon: 'user' },
-    { id: 'account', title: 'Tài khoản và đăng nhập', icon: 'login' },
+    ...activityItems,
+    ...serviceItems,
+    ...supportItems,
+    { id: 'mode', title: localize('Đổi vai trò', "Switch role"), icon: 'user' },
+    { id: 'account', title: localize('Tài khoản và đăng nhập', "Account and sign-in"), icon: 'login' },
   ];
   const openItem = (item: SidebarItem) => {
     leaveSearch();
@@ -197,14 +206,14 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   return <Modal visible={mounted} transparent animationType="none" onRequestClose={dismissTop} statusBarTranslucent>
     <View pointerEvents={visible ? 'auto' : 'none'} style={styles.full}>
       <Animated.View pointerEvents={pickerVisible || overlaid ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || overlaid} importantForAccessibility={pickerVisible || overlaid ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || overlaid} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
-        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={openPanel} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
+        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={openPanel} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={accountLabel} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
         {searchOpen ? <View testID="sidebar-search" style={[styles.heading, { top: topInset }]}>
           <View style={styles.searchField}>
             <Icon name="search" size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
-            <TextInput accessibilityLabel="Tìm cuộc trò chuyện và mục trong menu" autoFocus value={sessionQuery} onChangeText={onSessionQuery} placeholder="Tìm cuộc trò chuyện, dịch vụ" placeholderTextColor={horizonColors.supportScreens.searchPlaceholder} selectionColor={horizonColors.chatComposer.activeSendSurface} autoCorrect={false} returnKeyType="search" maxLength={80} style={[styles.sessionSearchInput, webInputStyle]}/>
+            <TextInput accessibilityLabel={localize("Tìm cuộc trò chuyện và mục trong menu", "Search conversations and menu items")} autoFocus value={sessionQuery} onChangeText={onSessionQuery} placeholder={localize("Tìm cuộc trò chuyện, dịch vụ", "Search conversations and services")} placeholderTextColor={horizonColors.supportScreens.searchPlaceholder} selectionColor={horizonColors.chatComposer.activeSendSurface} autoCorrect={false} returnKeyType="search" maxLength={80} style={[styles.sessionSearchInput, webInputStyle]}/>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Hủy tìm kiếm" hitSlop={horizonLayout.sidebar.cancelHitSlop} onPress={leaveSearch} style={styles.cancel}>
-            <Text style={styles.cancelLabel}>Hủy</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={localize("Hủy tìm kiếm", "Cancel search")} hitSlop={horizonLayout.sidebar.cancelHitSlop} onPress={leaveSearch} style={styles.cancel}>
+            <Text style={styles.cancelLabel}>{localize("Hủy", "Cancel")}</Text>
           </Pressable>
         </View> : <View style={[styles.heading, { top: topInset }]}>
           <View style={styles.brand}>
@@ -214,12 +223,12 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
         <View style={styles.scrollFrame}>
         <ScrollView testID="sidebar-scroll" style={styles.scroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" refreshControl={searchOpen ? undefined : <RefreshControl testID="sidebar-refresh" refreshing={refreshing} onRefresh={refresh} tintColor="transparent" colors={refreshTint} progressBackgroundColor="transparent"/>}>
           {searchOpen ? <>
-            <Group first title="Cuộc trò chuyện">
-              <SkeletonReveal loading={sessionsStatus === 'loading' && recentSessions.length === 0} skeleton={<RecentSkeleton label="Đang tìm cuộc trò chuyện"/>}>
+            <Group first title={localize("Cuộc trò chuyện", "Conversations")}>
+              <SkeletonReveal loading={sessionsStatus === 'loading' && recentSessions.length === 0} skeleton={<RecentSkeleton label={localize("Đang tìm cuộc trò chuyện", "Searching conversations")}/>}>
                 {sessionsStatus === 'error'
                   ? <SessionsError onRetry={onRetrySessions}/>
                   : recentSessions.length === 0
-                    ? <SessionsEmpty>{searching ? 'Không có cuộc trò chuyện nào khớp với từ bạn tìm.' : 'Chưa có cuộc trò chuyện nào.'}</SessionsEmpty>
+                    ? <SessionsEmpty>{searching ? localize('Không có cuộc trò chuyện nào khớp với từ bạn tìm.', "No conversations match your search.") : localize('Chưa có cuộc trò chuyện nào.', "No conversations yet.")}</SessionsEmpty>
                     : recentSessions.map(renderSession)}
               </SkeletonReveal>
             </Group>
@@ -227,23 +236,23 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
               {foundItems.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => openItem(item)}/>)}
             </Group>}
           </> : <>
-          <CollapsibleGroup first title={sidebarGroups[0]?.title ?? ''} expanded={activityOpen} onToggle={() => setActivityOpen(open => !open)} badge={(sidebarGroups[0]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
-            {sidebarGroups[0]?.items.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
+          <CollapsibleGroup first title={localize(sidebarGroups[0]?.title ?? '', 'Activity')} expanded={activityOpen} onToggle={() => setActivityOpen(open => !open)} badge={(sidebarGroups[0]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
+            {activityItems.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
           </CollapsibleGroup>
           {recentSection}
-          <CollapsibleGroup title="Dịch vụ" expanded={servicesOpen} onToggle={() => setServicesOpen(open => !open)}>
-            {quickServices.map(service => <ItemRow key={service.id} item={{ id: service.id, title: service.title, icon: service.icon }} onPress={() => (onSelectService ?? onNavigate)(service.id)}/>)}
+          <CollapsibleGroup title={localize("Dịch vụ", "Services")} expanded={servicesOpen} onToggle={() => setServicesOpen(open => !open)}>
+            {serviceItems.map(service => <ItemRow key={service.id} item={service} onPress={() => (onSelectService ?? onNavigate)(service.id)}/>)}
           </CollapsibleGroup>
-          <CollapsibleGroup title={sidebarGroups[1]?.title ?? ''} expanded={supportOpen} onToggle={() => setSupportOpen(open => !open)} badge={(sidebarGroups[1]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
-            {sidebarGroups[1]?.items.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
-            <ItemRow item={{ id: 'mode', title: 'Đổi vai trò', icon: 'user' }} onPress={chooseMode}/>
-            <ItemRow item={{ id: 'account', title: 'Tài khoản và đăng nhập', icon: 'login' }} onPress={() => onNavigate('profile')}/>
+          <CollapsibleGroup title={localize(sidebarGroups[1]?.title ?? '', 'Support')} expanded={supportOpen} onToggle={() => setSupportOpen(open => !open)} badge={(sidebarGroups[1]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
+            {supportItems.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
+            <ItemRow item={{ id: 'mode', title: localize('Đổi vai trò', "Switch role"), icon: 'user' }} onPress={chooseMode}/>
+            <ItemRow item={{ id: 'account', title: localize('Tài khoản và đăng nhập', "Account and sign-in"), icon: 'login' }} onPress={() => onNavigate('profile')}/>
           </CollapsibleGroup>
           </>}
         </ScrollView>
         </View>
         {!searchOpen && <View pointerEvents="box-none" style={styles.floating}>
-          <GlassIconButton label={`Tài khoản ${accountName}, đang dùng: ${modeLabel}`} hint="Mở bảng nhanh và tài khoản" onPress={openPanel}><View style={styles.avatarDisc}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={avatarPlaceholder}/> : avatarPlaceholder}</View></GlassIconButton>
+          <GlassIconButton label={accountLabel} hint={localize("Mở bảng nhanh và tài khoản", "Open quick actions and account")} onPress={openPanel}><View style={styles.avatarDisc}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={avatarPlaceholder}/> : avatarPlaceholder}</View></GlassIconButton>
           <GlassCapsuleButton label="Chat" tone="light" radius={horizonLayout.sidebarList.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
             <Icon name="plus" size={22} color={listColors.onAccent} strokeWidth={2}/><Text style={styles.newChatLabel}>Chat</Text>
           </GlassCapsuleButton>
@@ -251,10 +260,10 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
         </>}
         <ScrollEdgeFade testID="sidebar-edge-top" edge="top" solid={topInset + sidebarHeadingSpan - horizonLayout.sidebar.edgeFadeLength} fade={horizonLayout.sidebar.edgeFadeLength}/>
         {!searchOpen && <View testID="sidebar-actions" pointerEvents="box-none" style={[styles.actions, { top: topInset + horizonLayout.sidebar.headingMarginTop }]}>
-          {canSearch && <GlassIconButton label="Tìm kiếm" hint="Tìm cuộc trò chuyện và mục trong menu" onPress={() => setSearchOpen(true)}>
+          {canSearch && <GlassIconButton label={localize("Tìm kiếm", "Search")} hint={localize("Tìm cuộc trò chuyện và mục trong menu", "Search conversations and menu items")} onPress={() => setSearchOpen(true)}>
             <Icon name="search" size={horizonLayout.sidebar.actionIconSize} color={colors.text} strokeWidth={horizonLayout.sidebar.actionIconStroke}/>
           </GlassIconButton>}
-          <GlassIconButton label="Đóng menu" onPress={closeSidebar}>
+          <GlassIconButton label={localize("Đóng menu", "Close menu")} onPress={closeSidebar}>
             <Icon name="close" size={horizonLayout.sidebar.actionIconSize} color={colors.text} strokeWidth={horizonLayout.sidebar.actionIconStroke}/>
           </GlassIconButton>
         </View>}

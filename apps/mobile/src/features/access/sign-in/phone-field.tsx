@@ -1,10 +1,11 @@
+import { usePreferences } from '@/lib/preferences-provider';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { FloatingField } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { signInCopy } from '../auth/auth-messages';
+import { authCopy } from '../auth/auth-messages';
 import { formatNational, toNationalDigits } from './phone-format';
 import type { SignInRole } from './sign-in-types';
 
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export function PhoneField({ digits, onChange, onSubmit, role, invalid, disabled }: Props) {
+  const { signInCopy } = authCopy(usePreferences().language);
   return (
     <FloatingField
       label={signInCopy.phoneLabel}

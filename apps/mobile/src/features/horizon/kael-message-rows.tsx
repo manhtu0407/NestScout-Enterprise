@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { memo, useEffect, useState } from 'react';
 import { Image, Platform, StyleSheet, Text, View } from 'react-native';
 import { storageSource, type StorageSource } from '@/lib/authenticated-rest';
@@ -44,6 +45,7 @@ export type ReplyRowProps = {
 };
 
 function ConversationImage({ userId, mediaId }: { userId: string; mediaId: string }) {
+  const localize = useLocalizedCopy();
   const [source, setSource] = useState<{ key: string; value: StorageSource } | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
   useEffect(() => {
@@ -63,19 +65,22 @@ function ConversationImage({ userId, mediaId }: { userId: string; mediaId: strin
     void load().then(value => { if (!controller.signal.aborted && value) setSource({ key: `${userId}/${mediaId}`, value }); }, () => { if (!controller.signal.aborted) setFailedKey(`${userId}/${mediaId}`); });
     return () => { controller.abort(); if (objectUrl !== null) URL.revokeObjectURL(objectUrl); };
   }, [mediaId, userId]);
-  if (failedKey === `${userId}/${mediaId}`) return <Text style={styles.imageNotice}>Không thể tải ảnh đính kèm.</Text>;
-  if (source?.key !== `${userId}/${mediaId}`) return <Text style={styles.imageNotice}>Đang tải ảnh…</Text>;
-  return <Image source={source.value} accessibilityLabel="Ảnh đính kèm" style={styles.image} onError={() => setFailedKey(`${userId}/${mediaId}`)}/>;
+  if (failedKey === `${userId}/${mediaId}`) return <Text style={styles.imageNotice}>{localize("Không thể tải ảnh đính kèm.", "Could not load the attached photo.")}</Text>;
+  if (source?.key !== `${userId}/${mediaId}`) return <Text style={styles.imageNotice}>{localize("Đang tải ảnh…", "Loading photo…")}</Text>;
+  return <Image source={source.value} accessibilityLabel={localize("Ảnh đính kèm", "Attached photo")} style={styles.image} onError={() => setFailedKey(`${userId}/${mediaId}`)}/>;
 }
 
 export const UserRow = memo(function UserRow({ message, userId }: { message: KaelChatMessage; userId?: string | null }) {
+  const localize = useLocalizedCopy();
   return <View style={styles.user}>
     {message.localImageUri
-      ? <Image source={{ uri: message.localImageUri }} accessibilityLabel="Ảnh đã chọn" style={styles.image}/>
+      ? <Image source={{ uri: message.localImageUri }} accessibilityLabel={localize('Ảnh đã chọn', 'Selected photo')} style={styles.image}/>
       : message.mediaId && userId ? <ConversationImage userId={userId} mediaId={message.mediaId}/> : null}
     {message.text !== '' && <ChatMessage role="user" text={message.text} sentAt={message.sentAt}/>}
     {message.imageDelivery && <Text style={styles.imageNotice} accessibilityLiveRegion="polite">{message.imageDelivery === 'uploading'
-      ? 'Đang tải ảnh lên…' : message.imageDelivery === 'admitting' ? 'Đang gửi…' : 'Chưa xác nhận đã gửi. Vui lòng thử lại.'}</Text>}
+      ? localize('Đang tải ảnh lên…', 'Uploading photo…')
+      : message.imageDelivery === 'admitting' ? localize('Đang gửi…', 'Sending…')
+        : localize('Chưa xác nhận đã gửi. Vui lòng thử lại.', 'Could not confirm delivery. Please try again.')}</Text>}
   </View>;
 });
 

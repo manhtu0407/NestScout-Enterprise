@@ -1,3 +1,4 @@
+import { usePreferences } from '@/lib/preferences-provider';
 import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
@@ -6,7 +7,7 @@ import { Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { signInCopy } from '../auth/auth-messages';
+import { authCopy } from '../auth/auth-messages';
 import { signInRoles, type SignInRole } from './sign-in-types';
 
 const metrics = horizonLayout.signIn;
@@ -16,6 +17,7 @@ const icons = { client: 'user', worker: 'briefcase' } as const;
 type Props = { role: SignInRole; onChange: (role: SignInRole) => void; disabled?: boolean };
 
 export function RoleSwitch({ role, onChange, disabled = false }: Props) {
+  const { signInCopy } = authCopy(usePreferences().language);
   const { reduceMotion } = useGlassAccessibility();
   const [trackWidth, setTrackWidth] = useState(0);
   const [position] = useState(() => new Animated.Value(signInRoles.indexOf(role)));

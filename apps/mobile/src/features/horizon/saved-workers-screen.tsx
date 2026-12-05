@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -23,6 +24,7 @@ type Props = { items?: readonly SavedWorker[]; onBack: () => void; onAskKael?: (
 const removeFailure = 'Chưa bỏ lưu được. Kiểm tra kết nối rồi thử lại.';
 
 export function SavedWorkersScreen({ items = [], onBack, onAskKael, onRemove, reactions }: Props) {
+  const localize = useLocalizedCopy();
   const [removedIds, setRemovedIds] = useState<readonly string[]>([]);
   const [leavingIds, setLeavingIds] = useState<readonly string[]>([]);
   const [failedId, setFailedId] = useState<string | null>(null);
@@ -43,9 +45,9 @@ export function SavedWorkersScreen({ items = [], onBack, onAskKael, onRemove, re
   };
   const toggle = (id: string) => setExpandedIds(current => (current.includes(id) ? current.filter(entry => entry !== id) : [...current, id]));
   return (
-    <SupportShell title="Thợ đã lưu" onBack={onBack}>
+    <SupportShell title={localize("Thợ đã lưu", "Saved professionals")} onBack={onBack}>
       {visible.length === 0 ? (
-        <SupportEmpty icon="heart" title="Chưa lưu thợ nào" body="Nhấn biểu tượng trái tim ở hồ sơ thợ để lưu lại." />
+        <SupportEmpty icon="heart" title={localize("Chưa lưu thợ nào", "No saved professionals yet")} body={localize("Nhấn biểu tượng trái tim ở hồ sơ thợ để lưu lại.", "Tap the heart on a professional’s profile to save it.")} />
       ) : (
         <View style={styles.list}>
           {visible.map((item, position) => (
@@ -64,9 +66,7 @@ export function SavedWorkersScreen({ items = [], onBack, onAskKael, onRemove, re
             </GuideTarget>
           ))}
           {showNote ? (
-            <Text style={styles.footnote}>
-              Dữ liệu trên là mẫu để xem giao diện. Khi có thật, điểm mạnh chỉ lấy từ đánh giá của khách đã dùng dịch vụ và mọi người đều xem được.
-            </Text>
+            <Text style={styles.footnote}>{localize("Dữ liệu trên là mẫu để xem giao diện. Khi có thật, điểm mạnh chỉ lấy từ đánh giá của khách đã dùng dịch vụ và mọi người đều xem được.", "This is sample data. In real profiles, strengths come from reviews by customers who used the service and are visible to everyone.")}</Text>
           ) : null}
         </View>
       )}
@@ -87,6 +87,7 @@ type CardProps = {
 };
 
 function WorkerCard({ worker, expanded, leaving, failed, onLeave, onToggle, onRemove, onAskKael, reactionState }: CardProps) {
+  const localize = useLocalizedCopy();
   const rated = worker.reviewCount >= minReviewsToShowRating;
   return (
     <Presence visible={!leaving} offset={0} onExited={onRemove}>
@@ -98,28 +99,28 @@ function WorkerCard({ worker, expanded, leaving, failed, onLeave, onToggle, onRe
           <Text numberOfLines={1} style={styles.meta}>{worker.trade} · {worker.area}</Text>
           <Text numberOfLines={1} style={styles.saved}>{worker.savedLabel}</Text>
         </View>
-        <HeartToggle saved={!leaving} accessibilityLabel={`Bỏ lưu ${worker.name}`} onPress={onLeave} iconSize={metrics.heartIconSize} style={styles.heart} />
+        <HeartToggle saved={!leaving} accessibilityLabel={localize(`Bỏ lưu ${worker.name}`, "Remove " + (worker.name) + " from saved")} onPress={onLeave} iconSize={metrics.heartIconSize} style={styles.heart} />
       </View>
 
       {failed ? <Text accessibilityLiveRegion="polite" style={styles.failure}>{removeFailure}</Text> : null}
 
       <View style={styles.stats}>
-        <Stat label="Tuổi nghề" value={`${worker.experienceYears} năm`} />
+        <Stat label={localize("Tuổi nghề", "Experience")} value={localize(`${worker.experienceYears} năm`, (worker.experienceYears) + " years")} />
         <View style={styles.statDivider} />
         <Stat
-          label={rated ? `${worker.reviewCount} đánh giá` : 'Đánh giá'}
-          value={rated ? formatRating(worker.ratingAverage) : 'Chưa đủ'}
+          label={rated ? localize(`${worker.reviewCount} đánh giá`, "Reviews: " + (worker.reviewCount)) : localize('Đánh giá', "Reviews")}
+          value={rated ? formatRating(worker.ratingAverage) : localize('Chưa đủ', "Not enough reviews")}
           icon={rated}
         />
         <View style={styles.statDivider} />
-        <Stat label="Việc đã xong" value={String(worker.completedJobs)} />
+        <Stat label={localize("Việc đã xong", "Completed jobs")} value={String(worker.completedJobs)} />
       </View>
-      {rated ? <Rating label={`Điểm trung bình của ${worker.name}`} value={worker.ratingAverage} readOnly allowHalf size="md" /> : null}
+      {rated ? <Rating label={localize(`Điểm trung bình của ${worker.name}`, "Average rating for " + (worker.name))} value={worker.ratingAverage} readOnly allowHalf size="md" /> : null}
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionLabel}>Kỹ năng</Text>
-          <Text style={styles.sectionHint}>Thợ tự khai</Text>
+          <Text style={styles.sectionLabel}>{localize("Kỹ năng", "Skills")}</Text>
+          <Text style={styles.sectionHint}>{localize("Thợ tự khai", "Provided by the professional")}</Text>
         </View>
         <View style={styles.chips}>
           {worker.skills.map(skill => (
@@ -132,8 +133,8 @@ function WorkerCard({ worker, expanded, leaving, failed, onLeave, onToggle, onRe
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionLabel}>Điểm mạnh</Text>
-          <Text style={styles.sectionHint}>Từ đánh giá của khách</Text>
+          <Text style={styles.sectionLabel}>{localize("Điểm mạnh", "Strengths")}</Text>
+          <Text style={styles.sectionHint}>{localize("Từ đánh giá của khách", "From customer reviews")}</Text>
         </View>
         <View style={styles.strengthPanel}>
           {rated ? (
@@ -158,13 +159,13 @@ function WorkerCard({ worker, expanded, leaving, failed, onLeave, onToggle, onRe
       <Presence visible={expanded}>
         <View style={styles.detail}>
           <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Khu vực nhận việc</Text>
+            <Text style={styles.sectionLabel}>{localize("Khu vực nhận việc", "Service areas")}</Text>
             <Text style={styles.reviewText}>{worker.serviceAreas.join(' · ')}</Text>
           </View>
           <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Nhận xét gần đây</Text>
+            <Text style={styles.sectionLabel}>{localize("Nhận xét gần đây", "Recent reviews")}</Text>
             {worker.reviews.length === 0 ? (
-              <Text style={styles.pending}>Chưa có nhận xét nào.</Text>
+              <Text style={styles.pending}>{localize("Chưa có nhận xét nào.", "No reviews yet.")}</Text>
             ) : (
               <View style={styles.reviewList}>
                 {worker.reviews.map(review => (
@@ -182,16 +183,16 @@ function WorkerCard({ worker, expanded, leaving, failed, onLeave, onToggle, onRe
 
       <PressScale
         accessibilityRole="button"
-        accessibilityLabel={expanded ? `Thu gọn hồ sơ ${worker.name}` : `Xem chi tiết hồ sơ ${worker.name}`}
+        accessibilityLabel={expanded ? localize(`Thu gọn hồ sơ ${worker.name}`, "Collapse " + (worker.name) + "’s profile") : localize(`Xem chi tiết hồ sơ ${worker.name}`, "View " + (worker.name) + "’s profile")}
         accessibilityState={{ expanded }}
         onPress={onToggle}
         style={styles.toggle}
       >
-        <Text style={styles.toggleLabel}>{expanded ? 'Thu gọn' : 'Xem chi tiết'}</Text>
+        <Text style={styles.toggleLabel}>{expanded ? localize('Thu gọn', "Collapse") : localize('Xem chi tiết', "View details")}</Text>
       </PressScale>
 
-      {onAskKael ? <PressScale accessibilityRole="button" accessibilityLabel={`Hỏi Kael về ${worker.name}`} onPress={() => onAskKael(worker)} style={supportStyles.secondary}>
-        <Text style={supportStyles.secondaryLabel}>Hỏi Kael về thợ này</Text>
+      {onAskKael ? <PressScale accessibilityRole="button" accessibilityLabel={localize(`Hỏi Kael về ${worker.name}`, "Ask Kael about " + (worker.name))} onPress={() => onAskKael(worker)} style={supportStyles.secondary}>
+        <Text style={supportStyles.secondaryLabel}>{localize("Hỏi Kael về thợ này", "Ask Kael about this professional")}</Text>
       </PressScale> : null}
     </View>
     </Presence>
