@@ -75,6 +75,28 @@ export function findUser(database, run, account) {
   return users[0]?.id;
 }
 
+export function deactivateRunAccounts(database, run) {
+  const owned = run.accounts.flatMap(account => {
+    const id = findUser(database, run, account);
+    return id ? [{ id, role: account.role }] : [];
+  });
+  if (!owned.length) return { sessions_revoked: 0, workers_paused: 0 };
+  const targets = owned.map(({ id, role }) => `(${sqlLiteral(id)}::uuid,${sqlLiteral(role)})`).join(',');
+  const result = database.query(`with targets(id, role) as (values ${targets}), matching as (
+    select t.id, t.role from targets t join auth.users u on u.id=t.id
+    where u.raw_app_meta_data->>'test_run'=${sqlLiteral(run.id)} and u.raw_app_meta_data->>'test_role'=t.role
+  ), revoke_sessions as (
+    delete from auth.sessions s using matching m where s.user_id=m.id and (select count(*) from matching)=${owned.length} returning s.id
+  ), pause_workers as (
+    update public.worker_public_profiles p set accepting_jobs=false from matching m
+    where p.worker_id=m.id and m.role='worker' and p.accepting_jobs and (select count(*) from matching)=${owned.length} returning p.worker_id
+  ) select json_build_object('matched',(select count(*) from matching),'sessions_revoked',(select count(*) from revoke_sessions),
+    'workers_paused',(select count(*) from pause_workers));`);
+  const { matched, sessions_revoked, workers_paused } = JSON.parse(result);
+  requireLocal(matched === owned.length, 'Synthetic identity ownership changed before deactivation.');
+  return { sessions_revoked, workers_paused };
+}
+
 export function deleteOperatorEvents(database, user, run) {
   requireLocal(uuid.test(user ?? '') && uuid.test(run ?? ''), 'Invalid owned audit identity.');
   database.query(`delete from nestscout_private.operator_grant_events where user_id=${sqlLiteral(user)} and reference=${sqlLiteral(`test-${run}`)};`);
@@ -174,6 +196,10 @@ export async function testAccounts(action, id, environment = 'local', onProgress
       }
       const run = readRun(id, identity, ['cleanup', 'list', 'expire'].includes(action), directory);
       if (action === 'expire') requireLocal(Date.parse(run.expires) <= Date.now(), 'Run has not expired.');
+      if (['cleanup', 'expire'].includes(action)) {
+        const deactivation = deactivateRunAccounts(database, run);
+        await onProgress({ action, run: id, environment, phase: 'deactivated', ...deactivation, timestamp: new Date().toISOString() });
+      }
       const accounts = [];
       for (const account of run.accounts) {
         await onProgress({ action, run: id, environment, role: account.role, phase: 'starting', timestamp: new Date().toISOString() });
@@ -198,7 +224,6 @@ export async function testAccounts(action, id, environment = 'local', onProgress
           await authenticate(runtime, identity, account, user);
         }
         if (['cleanup', 'expire'].includes(action) && user) {
-          database.query(`delete from auth.sessions where user_id=${sqlLiteral(user)};`);
           await cleanupMedia(runtime, identity, database, user);
           if (account.role === 'customer') {
             const requests = database.query(`select count(*) from public.service_requests where owner_id=${sqlLiteral(user)} and submission_key<>${sqlLiteral(run.id)};`).trim();
