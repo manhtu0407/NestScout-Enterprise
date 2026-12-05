@@ -1,6 +1,25 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.5",
+      "date": "2026-12-05",
+      "commit": "e269f452725b0153ed85d1a996521729f5d4337a",
+      "notes": [
+        {
+          "kind": "fix",
+          "text": "Cập nhật âm thầm và tóm tắt thay đổi phiên bản bằng tiếng Việt"
+        },
+        {
+          "kind": "fix",
+          "text": "Đổi ngôn ngữ giao diện ngay khi chọn trong Cài đặt"
+        },
+        {
+          "kind": "fix",
+          "text": "Xem các cuộc trò chuyện đã ghim trong một mục riêng"
+        }
+      ]
+    },
+    {
       "version": "0.2.4",
       "date": "2026-12-04",
       "commit": "c34a0850f5f8940ddf038f60445d763961aafd90",
