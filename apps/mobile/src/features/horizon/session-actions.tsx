@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
@@ -57,6 +58,7 @@ export function placeSessionMenu(frame: TriggerFrame | null, menuHeight: number,
 }
 
 export function SessionActions({ title, pinned, archived, trigger, onClose, onRename, onPin, onArchive, onDelete }: Props) {
+  const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const window = useWindowDimensions();
   const [step, setStep] = useState<Step>('menu');
@@ -113,10 +115,10 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
   };
 
   const items: readonly { id: string; label: string; icon: IconName; danger?: boolean; onPress: () => void }[] = [
-    { id: 'rename', label: 'Đổi tên', icon: 'compose', onPress: () => { setError(null); setStep('rename'); } },
-    { id: 'pin', label: pinned ? 'Bỏ ghim' : 'Ghim', icon: 'pin', onPress: () => void run(onPin) },
-    { id: 'archive', label: archived ? 'Bỏ lưu trữ' : 'Lưu trữ', icon: 'archive', onPress: () => void run(onArchive) },
-    { id: 'delete', label: 'Xóa', icon: 'trash', danger: true, onPress: () => { setError(null); setStep('delete'); } },
+    { id: 'rename', label: localize('Đổi tên', "Rename"), icon: 'compose', onPress: () => { setError(null); setStep('rename'); } },
+    { id: 'pin', label: pinned ? localize('Bỏ ghim', "Unpin") : localize('Ghim', "Pin"), icon: 'pin', onPress: () => void run(onPin) },
+    { id: 'archive', label: archived ? localize('Bỏ lưu trữ', "Unarchive") : localize('Lưu trữ', "Archived"), icon: 'archive', onPress: () => void run(onArchive) },
+    { id: 'delete', label: localize('Xóa', "Delete"), icon: 'trash', danger: true, onPress: () => { setError(null); setStep('delete'); } },
   ];
 
   const placement = placeSessionMenu(frame ?? null, menuHeight, window);
@@ -126,13 +128,13 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
 
   return <View style={styles.overlay}>
     <Animated.View style={[styles.scrim, { opacity: progress }]}>
-      <Pressable style={styles.scrimTarget} onPress={busy ? undefined : dismiss} accessibilityRole="button" accessibilityLabel="Đóng tùy chọn cuộc trò chuyện"/>
+      <Pressable style={styles.scrimTarget} onPress={busy ? undefined : dismiss} accessibilityRole="button" accessibilityLabel={localize("Đóng tùy chọn cuộc trò chuyện", "Close conversation options")}/>
     </Animated.View>
     <Animated.View
       testID="session-actions-menu"
       onLayout={event => setMenuHeight(event.nativeEvent.layout.height)}
       style={[styles.menu, { top: placement.top, right: placement.right, width: placement.width, opacity: placed ? menuOpacity : 0, transformOrigin: placement.opensUp ? 'bottom right' : 'top right', transform: [{ scale }] }]}>
-      <GlassSurface variant="sheet" radius={glass.sheetRadius} role="dialog" accessibilityLabel={`Tùy chọn cho ${title}`} style={styles.surface}>
+      <GlassSurface variant="sheet" radius={glass.sheetRadius} role="dialog" accessibilityLabel={localize(`Tùy chọn cho ${title}`, "Options for " + (title))} style={styles.surface}>
         <Animated.View style={{ opacity: contentOpacity }}>
           <Text numberOfLines={1} style={styles.heading}>{title}</Text>
           {step === 'menu' && items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label} disabled={busy} onPress={item.onPress} style={({ pressed }) => [styles.option, pressed && styles.optionActive]}>
@@ -140,17 +142,17 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
             <Text style={[styles.optionLabel, item.danger && styles.danger]}>{item.label}</Text>
           </Pressable>)}
           {step === 'rename' && <View style={styles.body}>
-            <TextInput accessibilityLabel="Tên cuộc trò chuyện" autoFocus value={name} onChangeText={setName} maxLength={maxSessionTitleLength} placeholder="Để trống để dùng tên mặc định" placeholderTextColor={fieldColors.searchPlaceholder} style={[styles.input, webInputStyle]}/>
+            <TextInput accessibilityLabel={localize("Tên cuộc trò chuyện", "Conversation name")} autoFocus value={name} onChangeText={setName} maxLength={maxSessionTitleLength} placeholder={localize("Để trống để dùng tên mặc định", "Leave blank to use the default name")} placeholderTextColor={fieldColors.searchPlaceholder} style={[styles.input, webInputStyle]}/>
             <View style={styles.actions}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Hủy đổi tên" disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>Hủy</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Lưu tên" disabled={busy} onPress={() => void run(() => onRename(name.trim() === '' ? null : name.trim()))} style={styles.primary}><Text style={styles.primaryLabel}>Lưu</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={localize("Hủy đổi tên", "Cancel renaming")} disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>{localize("Hủy", "Cancel")}</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={localize("Lưu tên", "Save name")} disabled={busy} onPress={() => void run(() => onRename(name.trim() === '' ? null : name.trim()))} style={styles.primary}><Text style={styles.primaryLabel}>{localize("Lưu", "Save")}</Text></Pressable>
             </View>
           </View>}
           {step === 'delete' && <View style={styles.body}>
-            <Text style={styles.copy}>Xóa vĩnh viễn cuộc trò chuyện này? Tin nhắn và công việc của Kael trong cuộc trò chuyện sẽ bị xóa và không khôi phục được. Yêu cầu dịch vụ, báo giá và công việc đã tạo không bị ảnh hưởng.</Text>
+            <Text style={styles.copy}>{localize("Xóa vĩnh viễn cuộc trò chuyện này? Tin nhắn và công việc của Kael trong cuộc trò chuyện sẽ bị xóa và không khôi phục được. Yêu cầu dịch vụ, báo giá và công việc đã tạo không bị ảnh hưởng.", "Permanently delete this conversation? Its messages and Kael tasks cannot be recovered. Created service requests, quotes, and jobs will remain available.")}</Text>
             <View style={styles.actions}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Giữ lại cuộc trò chuyện" disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>Giữ lại</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Xác nhận xóa cuộc trò chuyện" disabled={busy} onPress={() => void run(onDelete)} style={[styles.primary, styles.destructive]}><Text style={styles.primaryLabel}>Xóa</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={localize("Giữ lại cuộc trò chuyện", "Keep conversation")} disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>{localize("Giữ lại", "Keep")}</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={localize("Xác nhận xóa cuộc trò chuyện", "Confirm deletion of the conversation")} disabled={busy} onPress={() => void run(onDelete)} style={[styles.primary, styles.destructive]}><Text style={styles.primaryLabel}>{localize("Xóa", "Delete")}</Text></Pressable>
             </View>
           </View>}
           {busy && <ActivityIndicator size="small" color={colors.icon}/>}

@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
@@ -21,6 +22,7 @@ export type ComposerMenuItem = { id: string; label: string; icon: IconName; deta
 type Props = { anchor: ComposerMenuAnchor; items: readonly ComposerMenuItem[]; onClose: () => void };
 
 export function ComposerMenu({ anchor, items, onClose }: Props) {
+  const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const [pops] = useState(() => items.map(() => new Animated.Value(0)));
   const leaving = useRef(false);
@@ -52,8 +54,8 @@ export function ComposerMenu({ anchor, items, onClose }: Props) {
 
   return <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => dismiss()}>
     <View style={styles.overlay}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Đóng menu đính kèm" onPress={() => dismiss()} style={styles.scrim}/>
-      <View pointerEvents="box-none" accessibilityRole="menu" accessibilityLabel="Menu đính kèm" style={[styles.stack, origin, styles.inset]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng menu đính kèm", "Close attachment menu")} onPress={() => dismiss()} style={styles.scrim}/>
+      <View pointerEvents="box-none" accessibilityRole="menu" accessibilityLabel={localize("Menu đính kèm", "Attachment menu")} style={[styles.stack, origin, styles.inset]}>
         {pops.map((pop, index) => {
           const reach = (index + metrics.slotOffset) * step;
           const thin = ramp(pop, metrics.neckThinInput, metrics.neckThin);
@@ -78,7 +80,7 @@ export function ComposerMenu({ anchor, items, onClose }: Props) {
             </Pressable>
           </Animated.View>;
         })}
-        <Pressable accessibilityRole="button" accessibilityLabel="Đóng menu" onPress={() => dismiss()} style={styles.bubble}>
+        <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng menu", "Close menu")} onPress={() => dismiss()} style={styles.bubble}>
           <Animated.View style={{ transform: [{ rotate: spin }] }}>
             <Icon name="plus" size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.icon}/>
           </Animated.View>

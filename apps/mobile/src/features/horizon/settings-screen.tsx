@@ -56,7 +56,7 @@ function OptionList<T extends string>({ options, labels, value, onSelect, note, 
       <SupportSection>
         <SupportCard flush>
           {options.map(option => (
-            <PressScale key={option} accessibilityRole="radio" accessibilityLabel={labels[option]} accessibilityState={{ selected: option === value }} onPress={() => onSelect(option)} style={styles.option}>
+            <PressScale key={option} accessibilityRole="radio" accessibilityLabel={labels[option]} accessibilityState={{ checked: option === value }} onPress={() => onSelect(option)} style={styles.option}>
               <Text style={styles.optionLabel}>{labels[option]}</Text>
               {option === value ? <Icon name="check" size={metrics.chevronSize} /> : null}
             </PressScale>

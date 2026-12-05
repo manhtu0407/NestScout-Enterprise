@@ -1,7 +1,8 @@
+import { usePreferences } from '@/lib/preferences-provider';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 
-import { authMessages, signInCopy } from '../auth/auth-messages';
+import { authCopy } from '../auth/auth-messages';
 import { otpLength, usePhoneSignIn } from '../auth/use-phone-sign-in';
 import { maskPhone } from '../phone/vietnam-phone';
 import { SignInGate } from '../sign-in/sign-in-gate';
@@ -9,6 +10,7 @@ import { parseSignInRole } from '../sign-in/sign-in-types';
 import { useAccess } from '../state/access-provider';
 
 export function OtpVerificationScreen() {
+  const { authMessages, signInCopy } = authCopy(usePreferences().language);
   const router = useRouter();
   const access = useAccess();
   const signIn = usePhoneSignIn();

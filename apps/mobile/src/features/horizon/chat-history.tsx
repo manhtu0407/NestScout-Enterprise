@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { Dimensions, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { GlassIconButton, Icon } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -29,6 +30,7 @@ type Props = { entries: readonly ChatHistoryEntry[]; onPick: (text: string) => v
 type Anchor = { right: number; bottom: number };
 
 export function ChatHistory({ entries, onPick, disabled = false }: Props) {
+  const localize = useLocalizedCopy();
   const { trigger, anchor, open, close } = usePopoverAnchor<Anchor>(frame => {
     if (frame === null) return { right: metrics.edgeGap, bottom: metrics.fallbackBottom };
     const window = Dimensions.get('window');
@@ -38,14 +40,14 @@ export function ChatHistory({ entries, onPick, disabled = false }: Props) {
   if (entries.length === 0) return null;
   return <>
     <View ref={trigger} collapsable={false}>
-      <GlassIconButton label="Lịch sử câu hỏi" hint="Chọn lại một câu hỏi trước đó" expanded={anchor !== null} disabled={disabled} onPress={open}>
+      <GlassIconButton label={localize("Lịch sử câu hỏi", "Question history")} hint={localize("Chọn lại một câu hỏi trước đó", "Choose a previous question")} expanded={anchor !== null} disabled={disabled} onPress={open}>
         <Icon name="history" size={horizonLayout.glass.iconSize}/>
       </GlassIconButton>
     </View>
     {anchor && <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Đóng lịch sử câu hỏi" onPress={close} style={styles.scrim}/>
-      <View testID="chat-history-menu" accessibilityRole="menu" accessibilityLabel="Lịch sử câu hỏi" pointerEvents="box-none" style={[styles.menu, anchor]}>
-        <Text style={styles.header}>GẦN ĐÂY</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng lịch sử câu hỏi", "Close question history")} onPress={close} style={styles.scrim}/>
+      <View testID="chat-history-menu" accessibilityRole="menu" accessibilityLabel={localize("Lịch sử câu hỏi", "Question history")} pointerEvents="box-none" style={[styles.menu, anchor]}>
+        <Text style={styles.header}>{localize("GẦN ĐÂY", "RECENT")}</Text>
         <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
           {entries.map(entry => <Pressable
             key={entry.id}

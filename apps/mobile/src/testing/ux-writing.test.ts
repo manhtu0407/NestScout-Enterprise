@@ -74,7 +74,7 @@ function renderedCopy(file: string): string[] {
     if (ts.isJsxExpression(node) && node.expression && ts.isStringLiteral(node.expression)) values.push(node.expression.text);
     if (ts.isCallExpression(node)) {
       const name = ts.isIdentifier(node.expression) ? node.expression.text : ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : '';
-      if (messageCalls.has(name)) {
+      if (name === 'localize' || messageCalls.has(name)) {
         for (const argument of node.arguments) values.push(...expressionCopy(argument));
       }
     }

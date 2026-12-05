@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
@@ -13,6 +14,7 @@ export type ConversationMenuItem = { id: string; label: string; icon: IconName; 
 type Props = { title: string; items: readonly ConversationMenuItem[]; onClose: () => void };
 
 export function ConversationMenu({ title, items, onClose }: Props) {
+  const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const [progress] = useState(() => new Animated.Value(0));
   const leaving = useRef(false);
@@ -41,10 +43,10 @@ export function ConversationMenu({ title, items, onClose }: Props) {
   const contentOpacity = progress.interpolate({ inputRange: [...metrics.contentFadeInput], outputRange: [...metrics.contentFadeOutput] });
   return <View style={styles.overlay}>
     <Animated.View style={[styles.scrim, { opacity: progress }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Đóng menu cuộc trò chuyện" onPress={() => dismiss()} style={styles.scrimTarget}/>
+      <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng menu cuộc trò chuyện", "Close conversation menu")} onPress={() => dismiss()} style={styles.scrimTarget}/>
     </Animated.View>
     <Animated.View style={[styles.menu, { opacity: menuOpacity, transform: [{ scale }] }]}>
-      <GlassSurface variant="sheet" radius={glass.sheetRadius} accessibilityRole="menu" accessibilityLabel="Menu cuộc trò chuyện" style={styles.surface}>
+      <GlassSurface variant="sheet" radius={glass.sheetRadius} accessibilityRole="menu" accessibilityLabel={localize("Menu cuộc trò chuyện", "Conversation menu")} style={styles.surface}>
         <Animated.View style={{ opacity: contentOpacity }}>
           <Text numberOfLines={1} style={styles.title}>{title}</Text>
           {items.map(item => <Pressable key={item.id} accessibilityRole="menuitem" accessibilityLabel={item.label} onPress={() => dismiss(item.onPress)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>

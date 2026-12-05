@@ -1,3 +1,4 @@
+import { usePreferences } from '@/lib/preferences-provider';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,7 +7,7 @@ import { Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { signInCopy } from '../auth/auth-messages';
+import { authCopy } from '../auth/auth-messages';
 
 const metrics = horizonLayout.signIn;
 const colors = horizonColors.signIn;
@@ -61,6 +62,7 @@ function useFluidHeight(reduceMotion: boolean) {
 }
 
 export function AuthScreen({ stateKey, onBack, footer, children }: Props) {
+  const { signInCopy } = authCopy(usePreferences().language);
   const { reduceMotion } = useGlassAccessibility();
   const swap = useSwap(stateKey, reduceMotion);
   const panel = useFluidHeight(reduceMotion);

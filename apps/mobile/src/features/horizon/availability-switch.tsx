@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -17,12 +18,13 @@ const metrics = horizonLayout.workerSidebar;
 const colors = horizonColors.workerSidebar;
 
 export function AvailabilitySwitch({ online, onToggle, hint, missingCount = 0 }: Props) {
+  const localize = useLocalizedCopy();
   const blocked = !online && missingCount > 0;
   const [pressed, setPressed] = useState(false);
   return <Pressable
     accessibilityRole="switch"
-    accessibilityLabel="Nhận việc mới"
-    accessibilityHint={hint ?? (blocked ? `Hồ sơ còn thiếu ${missingCount} mục. Chạm để mở hồ sơ và bổ sung` : online ? 'Đang nhận việc. Chạm để tắt nhận việc' : 'Đang tắt. Chạm để bắt đầu nhận việc')}
+    accessibilityLabel={localize("Nhận việc mới", "Take new jobs")}
+    accessibilityHint={hint ?? (blocked ? localize(`Hồ sơ còn thiếu ${missingCount} mục. Chạm để mở hồ sơ và bổ sung`, "Your profile still needs " + (missingCount) + " items. Tap to open your profile and finish it.") : online ? localize('Đang nhận việc. Chạm để tắt nhận việc', "Accepting jobs. Tap to stop.") : localize('Đang tắt. Chạm để bắt đầu nhận việc', "Unavailable. Tap to start accepting jobs."))}
     accessibilityState={{ checked: online }}
     onPress={onToggle}
     onPressIn={() => setPressed(true)}
@@ -30,9 +32,9 @@ export function AvailabilitySwitch({ online, onToggle, hint, missingCount = 0 }:
     style={styles.row}
   >
     <View style={styles.copy}>
-      <Text style={styles.title}>Nhận việc mới</Text>
+      <Text style={styles.title}>{localize("Nhận việc mới", "Take new jobs")}</Text>
       <Text numberOfLines={1} style={[styles.status, online && styles.statusOn, blocked && styles.statusNeeds]}>
-        {blocked ? `Cần bổ sung ${missingCount} mục hồ sơ` : online ? 'Đang bật · sẵn sàng nhận việc' : 'Đang tắt · tạm dừng nhận việc'}
+        {blocked ? localize(`Cần bổ sung ${missingCount} mục hồ sơ`, (missingCount) + " profile items still needed") : online ? localize('Đang bật · sẵn sàng nhận việc', "On · ready to take jobs") : localize('Đang tắt · tạm dừng nhận việc', "Off · not taking jobs")}
       </Text>
     </View>
     <LiquidSwitchTrack value={online} pressed={pressed}/>

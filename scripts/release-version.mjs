@@ -18,11 +18,12 @@ export function historyModule(history) {
   return `${historyPrefix}${JSON.stringify(history, null, 2)};\n`;
 }
 
-const title = /^(feat|fix)(?:\([a-z0-9-]+\))?!?: (.+?)(?: \(#\d+\))?$/;
+const title = /^(feat|fix)(?:\([a-z0-9-]+\))?!?: .+$/;
 const trailer = /^Release-Note:[ \t]*(.*)$/gim;
 const bumpTrailer = /^Release-Bump:[ \t]*(minor|major)[ \t]*$/gim;
 const semver =/^(\d+)\.(\d+)\.(\d+)$/;
-const noteLimit = 160;
+const noteLimit = 120;
+const vietnameseDiacritic = /[àáâãèéêìíòóôõùúýăđĩũơư\u1ea0-\u1ef9]/iu;
 
 export function readCommits(repository, base) {
   const log = git(repository, ['log', '--no-merges', '--reverse', '--format=%H%x1f%B%x1e', `${base}..HEAD`]);
@@ -33,14 +34,16 @@ export function readCommits(repository, base) {
 }
 
 function sentence(text) {
-  const trimmed = text.replace(/\s+/g, ' ').trim();
-  const clipped = Array.from(trimmed).slice(0, noteLimit).join('').trim();
-  return clipped.charAt(0).toLocaleUpperCase('vi') + clipped.slice(1);
+  const normalized = text.normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (!vietnameseDiacritic.test(normalized)) throw new Error('Write each Release-Note in Vietnamese with diacritics.');
+  if (Array.from(normalized).length > noteLimit) throw new Error(`Keep each Release-Note to ${noteLimit} characters or fewer.`);
+  return normalized.charAt(0).toLocaleUpperCase('vi') + normalized.slice(1);
 }
 
-export function notesFrom(commits) {
+export function summarizeReleaseChanges(commits) {
   const notes = [];
   const seen = new Set();
+  let hasChanges = false;
   for (const { message } of commits) {
     const [subject = '', ...body] = message.split(/\r?\n/);
     const match = title.exec(subject.trim());
@@ -48,14 +51,15 @@ export function notesFrom(commits) {
     const kind = match[1] === 'feat' ? 'feature' : 'fix';
     const written = [...body.join('\n').matchAll(trailer)].map(found => found[1].trim()).filter(Boolean);
     if (written.some(text => text.toLowerCase() === 'none')) continue;
-    for (const text of written.length > 0 ? written : [match[2]]) {
+    hasChanges = true;
+    for (const text of written) {
       const note = sentence(text);
-      if (note === '' || seen.has(note)) continue;
+      if (seen.has(note)) continue;
       seen.add(note);
       notes.push({ kind, text: note });
     }
   }
-  return notes;
+  return { hasChanges, notes };
 }
 
 export function bumpFrom(commits) {
@@ -79,8 +83,9 @@ export function planRelease({ history, version, commits, head, date }) {
   const latest = history.releases[0];
   if (!latest) throw new Error('Release history needs a baseline entry.');
   if (latest.version !== version) throw new Error(`app.json version ${version} does not match the latest release ${latest.version}.`);
-  const notes = notesFrom(commits);
-  if (notes.length === 0) return null;
+  const { hasChanges, notes } = summarizeReleaseChanges(commits);
+  if (!hasChanges) return null;
+  if (notes.length === 0) throw new Error('Add a short Vietnamese Release-Note to a release commit. Use Release-Note: none for commits that should not trigger a release.');
   const release = { version: nextVersion(version, bumpFrom(commits)), date, commit: head, notes };
   return { release, history: { releases: [release, ...history.releases] } };
 }
@@ -102,7 +107,7 @@ export function releaseVersion({ repository = root, dryRun = false, date = new D
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const plan = releaseVersion({ dryRun: process.argv.includes('--dry-run') });
-    if (plan === null) console.log('No feat or fix commits since the last release; version unchanged.');
+    if (plan === null) console.log('No eligible feat or fix commits since the last release; version unchanged.');
     else console.log(JSON.stringify(plan.release, null, 2));
   } catch (error) {
     console.error(`BLOCKED: ${error.message}`);

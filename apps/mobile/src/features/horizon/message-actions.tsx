@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
@@ -19,6 +20,9 @@ export const feedbackReasons: readonly { id: FeedbackReason; label: string }[] =
   { id: 'ignored_request', label: 'Không làm theo yêu cầu' },
   { id: 'other', label: 'Khác' },
 ];
+const englishFeedbackReasons: Readonly<Record<FeedbackReason, string>> = {
+  inaccurate: 'Inaccurate', too_long: 'Too long', ignored_request: 'Did not follow the request', other: 'Other',
+};
 
 type Props = {
   text: string;
@@ -102,6 +106,7 @@ function Spinning({ spinning, children }: { spinning: boolean; children: ReactNo
 }
 
 export function MessageActions({ text, versions, version = 0, onVersionChange, onRegenerate, regenerating = false, onFeedback, onCopy, speaking = false, onSpeak, speechFailed = false, onSelect, selecting = false }: Props) {
+  const localize = useLocalizedCopy();
   const [copied, markCopied] = useTimedFlag(1400);
   const [feedback, setFeedback] = useState<FeedbackKind | null>(null);
   const [reasonOpen, setReasonOpen] = useState(false);
@@ -136,35 +141,35 @@ export function MessageActions({ text, versions, version = 0, onVersionChange, o
   };
   return <View style={styles.root}>
     <View style={styles.actions}>
-      <ActionButton label={copied ? 'Đã sao chép' : 'Sao chép'} onPress={copy}>
+      <ActionButton label={copied ? localize('Đã sao chép', "Copied") : localize('Sao chép', "Copy")} onPress={copy}>
         {copied ? <Check size={metrics.actionIcon} color={colors.success} strokeWidth={2.5}/> : <Copy size={metrics.actionIcon} color={colors.muted}/>}
       </ActionButton>
-      {onRegenerate && <ActionButton label="Tạo lại câu trả lời" locked={regenerating} onPress={onRegenerate}>
+      {onRegenerate && <ActionButton label={localize("Tạo lại câu trả lời", "Regenerate reply")} locked={regenerating} onPress={onRegenerate}>
         <Spinning spinning={regenerating}><RefreshCw size={metrics.actionIcon} color={colors.muted}/></Spinning>
       </ActionButton>}
       {count > 1 && <View style={styles.versions}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Phiên bản trước" disabled={version <= 0} onPress={() => onVersionChange?.(version - 1)}><ChevronLeft size={16} color={version <= 0 ? colors.faint : colors.muted}/></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={localize("Phiên bản trước", "Previous version")} disabled={version <= 0} onPress={() => onVersionChange?.(version - 1)}><ChevronLeft size={16} color={version <= 0 ? colors.faint : colors.muted}/></Pressable>
         <Text style={styles.versionText}>{version + 1}/{count}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Phiên bản sau" disabled={version >= count - 1} onPress={() => onVersionChange?.(version + 1)}><ChevronRight size={16} color={version >= count - 1 ? colors.faint : colors.muted}/></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={localize("Phiên bản sau", "Next version")} disabled={version >= count - 1} onPress={() => onVersionChange?.(version + 1)}><ChevronRight size={16} color={version >= count - 1 ? colors.faint : colors.muted}/></Pressable>
       </View>}
-      {onFeedback && <RatingButton kind="up" label="Câu trả lời tốt" rating={feedback} onRate={rate} locked={false}/>}
-      {onFeedback && <RatingButton kind="down" label="Câu trả lời chưa tốt" rating={feedback} onRate={rate} locked={false}/>}
-      {onSpeak && <ActionButton label={speaking ? 'Dừng đọc' : 'Đọc to'} pressed={speaking} onPress={() => onSpeak(!speaking)}>
+      {onFeedback && <RatingButton kind="up" label={localize("Câu trả lời tốt", "Good response")} rating={feedback} onRate={rate} locked={false}/>}
+      {onFeedback && <RatingButton kind="down" label={localize("Câu trả lời chưa tốt", "Poor response")} rating={feedback} onRate={rate} locked={false}/>}
+      {onSpeak && <ActionButton label={speaking ? localize('Dừng đọc', "Stop reading") : localize('Đọc to', "Read aloud")} pressed={speaking} onPress={() => onSpeak(!speaking)}>
         {speaking ? <Equalizer/> : <Volume2 size={metrics.actionIcon} color={colors.muted}/>}
       </ActionButton>}
-      {onSelect && <ActionButton label={selecting ? 'Đóng chọn đoạn' : 'Chọn đoạn để hỏi tiếp'} pressed={selecting} onPress={onSelect}>
+      {onSelect && <ActionButton label={selecting ? localize('Đóng chọn đoạn', "Close text selection") : localize('Chọn đoạn để hỏi tiếp', "Select text to ask a follow-up")} pressed={selecting} onPress={onSelect}>
         <TextSelect size={metrics.actionIcon} color={selecting ? colors.accent : colors.muted}/>
       </ActionButton>}
     </View>
     {reasonOpen && <View style={styles.reasons}>
-      <Text style={styles.reasonTitle}>Có vấn đề gì?</Text>
+      <Text style={styles.reasonTitle}>{localize("Có vấn đề gì?", "What went wrong?")}</Text>
       <View style={styles.reasonRow}>
-        {feedbackReasons.map(reason => <Pressable key={reason.id} accessibilityRole="button" onPress={() => pickReason(reason.id)} style={styles.reason}><Text style={styles.reasonText}>{reason.label}</Text></Pressable>)}
+        {feedbackReasons.map(reason => <Pressable key={reason.id} accessibilityRole="button" onPress={() => pickReason(reason.id)} style={styles.reason}><Text style={styles.reasonText}>{localize(reason.label, englishFeedbackReasons[reason.id])}</Text></Pressable>)}
       </View>
     </View>}
-    {thanks && <Text accessibilityLiveRegion="polite" style={styles.thanks}>Cảm ơn phản hồi của bạn</Text>}
-    {saveFailed && <Text accessibilityLiveRegion="polite" style={styles.failure}>Chưa lưu được phản hồi. Bạn có thể thử lại.</Text>}
-    {speechFailed && <Text accessibilityLiveRegion="polite" style={styles.failure}>Thiết bị chưa đọc được câu trả lời này.</Text>}
+    {thanks && <Text accessibilityLiveRegion="polite" style={styles.thanks}>{localize("Cảm ơn phản hồi của bạn", "Thanks for your feedback")}</Text>}
+    {saveFailed && <Text accessibilityLiveRegion="polite" style={styles.failure}>{localize("Chưa lưu được phản hồi. Bạn có thể thử lại.", "Could not save your feedback. You can try again.")}</Text>}
+    {speechFailed && <Text accessibilityLiveRegion="polite" style={styles.failure}>{localize("Thiết bị chưa đọc được câu trả lời này.", "This device could not read the reply aloud.")}</Text>}
   </View>;
 }
 

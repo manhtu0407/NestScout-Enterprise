@@ -1,3 +1,4 @@
+import { usePreferences } from '@/lib/preferences-provider';
 import { useRef, useState, type ComponentProps, type ComponentRef } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type ColorValue } from 'react-native';
 
@@ -6,7 +7,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import type { AuthFailure } from '../auth/auth-gateway';
-import { authMessages, emailCopy, emailMessages } from '../auth/auth-messages';
+import { authCopy } from '../auth/auth-messages';
 import { minPasswordLength } from '../auth/email-credentials';
 import { suggestPassword } from '../auth/password-strength';
 import { emailModes, type EmailFieldErrors, type EmailMode } from '../auth/use-email-auth';
@@ -37,7 +38,7 @@ export type EmailGateProps = {
   onBack: () => void;
 };
 
-function fieldMessages(errors: EmailFieldErrors) {
+function fieldMessages(errors: EmailFieldErrors, emailMessages: ReturnType<typeof authCopy>['emailMessages']) {
   return {
     email: errors.email ? emailMessages[errors.email] : null,
     password: errors.password === 'password_too_short' ? emailMessages.password_too_short(minPasswordLength) : errors.password ? emailMessages[errors.password] : null,
@@ -48,6 +49,7 @@ function fieldMessages(errors: EmailFieldErrors) {
 type SecretFieldProps = Omit<ComponentProps<typeof FloatingField>, 'trailing' | 'secureTextEntry'> & { disabled: boolean; tint: ColorValue };
 
 function SecretField({ disabled, tint, ...field }: SecretFieldProps) {
+  const { emailCopy } = authCopy(usePreferences().language);
   const [revealed, setRevealed] = useState(false);
   return (
     <FloatingField
@@ -72,12 +74,13 @@ function SecretField({ disabled, tint, ...field }: SecretFieldProps) {
 }
 
 export function EmailGate(props: EmailGateProps) {
+  const { authMessages, emailCopy, emailMessages } = authCopy(usePreferences().language);
   const { role, mode, busy, confirmationEmail } = props;
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
   const signUp = mode === emailModes.signUp;
   const otherMode: EmailMode = signUp ? emailModes.signIn : emailModes.signUp;
-  const messages = fieldMessages(props.errors);
+  const messages = fieldMessages(props.errors, emailMessages);
   const ready = props.email.length > 0 && props.password.length > 0 && (!signUp || props.confirm.length > 0);
   const ctaLabel = signUp ? emailCopy.signUp : emailCopy.signIn;
   const ctaDisabled = !ready || busy;

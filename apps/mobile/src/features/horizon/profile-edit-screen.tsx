@@ -1,3 +1,4 @@
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -19,29 +20,30 @@ const sheetColors = horizonColors.editSheet;
 type Props = { profile: UserProfile; onBack: () => void; onSave: (next: UserProfile) => void | Promise<void>; avatarEnabled?: boolean };
 
 export function ProfileEditScreen({ profile, onBack, onSave, avatarEnabled = true }: Props) {
+  const localize = useLocalizedCopy();
   const [editing, setEditing] = useState(false);
   const rows = [
-    ...(profile.phone ? [{ label: 'Số điện thoại', value: profile.phone }] : []),
+    ...(profile.phone ? [{ label: localize('Số điện thoại', "Phone number"), value: profile.phone }] : []),
     { label: 'Email', value: profile.email },
-    { label: 'Địa chỉ', value: profile.address },
+    { label: localize('Địa chỉ', "Address"), value: profile.address },
   ];
   return (
-    <SupportShell title="Thông tin cá nhân" onBack={onBack}>
+    <SupportShell title={localize("Thông tin cá nhân", "Personal information")} onBack={onBack}>
       <View style={styles.card}>
         <View style={styles.identity}>
           <ProfileAvatar name={profile.name} uri={profile.avatarUri} headers={profile.avatarHeaders} size={card.avatarSize} initialSize={card.avatarInitialSize} />
-          <Text style={styles.name}>{profile.name || 'Chưa thêm họ tên'}</Text>
+          <Text style={styles.name}>{profile.name || localize('Chưa thêm họ tên', "No name added")}</Text>
         </View>
         <View style={styles.rows}>
           {rows.map(row => (
-            <View key={row.label} accessible accessibilityLabel={`${row.label}: ${row.value || 'Chưa thêm'}`} style={styles.row}>
+            <View key={row.label} accessible accessibilityLabel={`${row.label}: ${row.value || localize('Chưa thêm', "Not added")}`} style={styles.row}>
               <Text style={styles.rowLabel}>{row.label}</Text>
-              <Text style={styles.rowValue}>{row.value || 'Chưa thêm'}</Text>
+              <Text style={styles.rowValue}>{row.value || localize('Chưa thêm', "Not added")}</Text>
             </View>
           ))}
         </View>
-        <PressScale accessibilityRole="button" accessibilityLabel="Chỉnh sửa hồ sơ" onPress={() => setEditing(true)} style={supportStyles.primary}>
-          <Text style={supportStyles.primaryLabel}>Chỉnh sửa hồ sơ</Text>
+        <PressScale accessibilityRole="button" accessibilityLabel={localize("Chỉnh sửa hồ sơ", "Edit profile")} onPress={() => setEditing(true)} style={supportStyles.primary}>
+          <Text style={supportStyles.primaryLabel}>{localize("Chỉnh sửa hồ sơ", "Edit profile")}</Text>
         </PressScale>
       </View>
       {editing ? <ProfileEditSheet profile={profile} onSave={onSave} onClose={() => setEditing(false)} avatarEnabled={avatarEnabled} /> : null}
@@ -54,6 +56,7 @@ type SheetProps = { profile: UserProfile; onSave: Props['onSave']; onClose: () =
 type EditableField = 'name' | 'email' | 'address';
 
 function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProps) {
+  const localize = useLocalizedCopy();
   const [initial] = useState(profile);
   const [draft, setDraft] = useState(profile);
   const [saving, setSaving] = useState(false);
@@ -69,7 +72,7 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
       const asset = result.canceled ? undefined : result.assets[0];
       if (uri) setDraft(current => ({ ...current, avatarUri: uri, avatarHeaders: undefined, avatarMimeType: asset?.mimeType }));
     } catch {
-      setPickError('Không thể mở thư viện ảnh. Vui lòng thử lại.');
+      setPickError(localize('Không thể mở thư viện ảnh. Vui lòng thử lại.', "Could not open the photo library. Please try again."));
     }
   };
   const removeAvatar = () => setDraft(current => ({ ...current, avatarUri: undefined, avatarHeaders: undefined, avatarMimeType: undefined }));
@@ -85,13 +88,13 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
       setSaved(true);
     } catch {
       setSaving(false);
-      setSaveError('Chưa lưu được. Hãy kiểm tra họ tên, email và địa chỉ rồi thử lại.');
+      setSaveError(localize('Chưa lưu được. Hãy kiểm tra họ tên, email và địa chỉ rồi thử lại.', "Could not save. Check your name, email, and address, then try again."));
     }
   };
   const avatar = <ProfileAvatar name={draft.name} uri={draft.avatarUri} headers={draft.avatarHeaders} size={metrics.editAvatarSize} initialSize={metrics.editAvatarInitialSize} />;
   return (
     <EditSheet
-      title="Chỉnh sửa hồ sơ"
+      title={localize("Chỉnh sửa hồ sơ", "Edit profile")}
       dirty={changed}
       busy={saving}
       done={saved}
@@ -101,20 +104,20 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
           {saveError ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{saveError}</Text> : null}
           <PressScale
             accessibilityRole="button"
-            accessibilityLabel="Lưu thay đổi"
+            accessibilityLabel={localize("Lưu thay đổi", "Save changes")}
             accessibilityState={{ disabled: !canSave }}
             disabled={!canSave}
             onPress={save}
             style={[supportStyles.primary, !canSave && styles.saveDisabled]}
           >
-            <Text style={supportStyles.primaryLabel}>Lưu thay đổi</Text>
+            <Text style={supportStyles.primaryLabel}>{localize("Lưu thay đổi", "Save changes")}</Text>
           </PressScale>
         </>
       }
     >
       <View style={styles.avatarBlock}>
         {avatarEnabled ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={draft.avatarUri ? 'Đổi ảnh đại diện' : 'Thêm ảnh đại diện'} onPress={pickAvatar}>
+          <Pressable accessibilityRole="button" accessibilityLabel={draft.avatarUri ? localize('Đổi ảnh đại diện', "Change profile photo") : localize('Thêm ảnh đại diện', "Add profile photo")} onPress={pickAvatar}>
             {avatar}
             <View style={styles.badge}>
               <Icon name="compose" size={card.badgeIconSize} color={sheetColors.badgeIcon} />
@@ -122,16 +125,16 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
           </Pressable>
         ) : avatar}
         {avatarEnabled && draft.avatarUri ? (
-          <PressScale accessibilityRole="button" accessibilityLabel="Xoá ảnh đại diện" onPress={removeAvatar} style={styles.avatarAction}>
-            <Text style={styles.avatarActionDanger}>Xoá ảnh</Text>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize('Xoá ảnh đại diện', 'Remove profile photo')} onPress={removeAvatar} style={styles.avatarAction}>
+            <Text style={styles.avatarActionDanger}>{localize('Xoá ảnh', 'Remove photo')}</Text>
           </PressScale>
         ) : null}
         {pickError ? <Text style={styles.hint}>{pickError}</Text> : null}
       </View>
-      <FloatingField label="Họ và tên" value={draft.name} onChangeText={update('name')} placeholder="Nhập họ và tên" autoComplete="name" autoCapitalize="words" spellCheck={false} />
-      {profile.phone ? <FloatingField label="Số điện thoại" value={profile.phone} editable={false} hint="Số điện thoại đã xác thực bằng mã OTP nên không đổi tại đây." /> : null}
-      <FloatingField label="Email" value={draft.email} onChangeText={update('email')} placeholder="Không bắt buộc" autoComplete="email" keyboardType="email-address" autoCapitalize="none" spellCheck={false} />
-      <FloatingField label="Địa chỉ" value={draft.address} onChangeText={update('address')} placeholder="Số nhà, đường, phường, quận" autoComplete="street-address" autoCapitalize="words" spellCheck={false} />
+      <FloatingField label={localize('Họ và tên', 'Full name')} value={draft.name} onChangeText={update('name')} placeholder={localize('Nhập họ và tên', 'Enter your full name')} autoComplete="name" autoCapitalize="words" spellCheck={false} />
+      {profile.phone ? <FloatingField label={localize('Số điện thoại', 'Phone number')} value={profile.phone} editable={false} hint={localize('Số điện thoại đã xác thực bằng mã OTP nên không đổi tại đây.', 'Your verified phone number cannot be changed here.')} /> : null}
+      <FloatingField label="Email" value={draft.email} onChangeText={update('email')} placeholder={localize('Không bắt buộc', 'Optional')} autoComplete="email" keyboardType="email-address" autoCapitalize="none" spellCheck={false} />
+      <FloatingField label={localize('Địa chỉ', 'Address')} value={draft.address} onChangeText={update('address')} placeholder={localize('Số nhà, đường, phường, quận', 'House number, street, ward, and district')} autoComplete="street-address" autoCapitalize="words" spellCheck={false} />
     </EditSheet>
   );
 }

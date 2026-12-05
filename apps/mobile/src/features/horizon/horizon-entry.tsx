@@ -1,4 +1,3 @@
-import Constants from 'expo-constants';
 import { horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -15,9 +14,7 @@ import { useKaelAutonomy } from './kael-autonomy';
 import { KaelHomeScreen } from './kael-home-screen';
 import type { ComposerAutonomy } from './chat-composer';
 import { KaelMemorySettings } from './kael-memory-settings';
-import { useWhatsNew } from './release-notes';
 import { openSignatureFrom } from './signature-notice';
-import { WhatsNewSheet } from './whats-new-sheet';
 import { kaelIntroSession } from './kael-intro-session';
 import type { ComposerImage } from './composer-media';
 import { createComposerDrafts, emptyComposerDraft, isEmptyDraft } from './composer-drafts';
@@ -46,7 +43,7 @@ import { toWorkerJobs, toWorkerProfileView } from './worker-views';
 import { useKaelConversation, type KaelChatMessage } from './use-kael-conversation';
 import { useAiConsent } from './use-ai-consent';
 import { settingsStrings } from './settings-strings';
-import { usePreferences } from '@/lib/preferences-provider';
+import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { consumeSidebarReturn, markSidebarReturn } from './sidebar-return';
 import { takeKaelHandoff } from './kael-handoff';
 import { guestSendNotice, planServiceEntry } from './service-entry';
@@ -54,6 +51,7 @@ import { guestSendNotice, planServiceEntry } from './service-entry';
 const renderPending = (label: string) => <KaelHomeLoading label={label}/>;
 
 export function HorizonEntry() {
+  const localize = useLocalizedCopy();
   const router = useRouter();
   const access = useAccess();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -100,8 +98,6 @@ export function HorizonEntry() {
   const { language } = usePreferences();
   const consentStrings = settingsStrings(language);
   const onboarding = useOnboarding(kaelUserId, welcomeGuides[kaelMode], undefined, 'manual');
-  const whatsNew = useWhatsNew(Constants.expoConfig?.version ?? '');
-  const tourActive = onboarding.status === 'eligible' || onboarding.status === 'running';
   const scope = kaelUserId === null ? null : `${kaelUserId}:${kaelMode}`;
   const draftOwnerRef = useRef({ scope, conversationKey });
   useLayoutEffect(() => { draftOwnerRef.current = { scope, conversationKey }; }, [scope, conversationKey]);
@@ -122,7 +118,7 @@ export function HorizonEntry() {
     return () => clearInterval(timer);
   }, [counting]);
   const activeSessionTitle = useActiveSessionTitle(kael.conversationId, sessions.sessions);
-  const recentSessions = useMemo(() => toSessionRows(sessions.sessions, now), [sessions.sessions, now]);
+  const recentSessions = useMemo(() => toSessionRows(sessions.sessions, now, language), [sessions.sessions, now, language]);
   const workerSnapshotReady = workerUserId !== null && worker.loaded
     && !worker.data.pending?.includes('snapshot') && !worker.data.unavailable?.includes('snapshot');
   const workerJobs = useMemo(() => workerSnapshotReady ? toWorkerJobs(worker.data.snapshot, worker.data.cards, new Date()) : [],
@@ -145,7 +141,7 @@ export function HorizonEntry() {
     return request === null ? null : progressForRequest(request);
   }, [access.phase, data, now, workerJobs]);
   const bannerSource = access.phase === 'worker' ? worker.data.notifications : data.notifications;
-  const bannerItems = useMemo(() => toNotificationItems(bannerSource, new Date()), [bannerSource]);
+  const bannerItems = useMemo(() => toNotificationItems(bannerSource, new Date(), language), [bannerSource, language]);
   const bannerReady = access.phase === 'worker' ? workerUserId !== null && worker.loaded && ![...(worker.data.unavailable ?? []), ...(worker.data.pending ?? [])].includes('notifications') : customerUserId !== null && customer.loaded;
   const { notice: bannerNotice, dismiss: dismissBanner, hold: holdBanner } = useNotificationBanner(bannerItems, bannerReady, scope);
   const bannerSection = access.phase === 'worker' ? 'worker-notifications' : 'notifications';
@@ -170,10 +166,10 @@ export function HorizonEntry() {
     try {
       await performWorkerProfile({ type: 'accepting', accepting });
     } catch {
-      setDataNotice('Chưa lưu được trạng thái nhận việc. Vui lòng thử lại.');
+      setDataNotice(localize('Chưa lưu được trạng thái nhận việc. Vui lòng thử lại.', "Could not save your availability. Please try again."));
       throw new Error('accepting not saved');
     }
-  }, [performWorkerProfile]);
+  }, [localize, performWorkerProfile]);
 
   const refreshCustomer = customer.refresh;
   const refreshWorker = worker.refresh;
@@ -292,7 +288,7 @@ export function HorizonEntry() {
     }
     newConversation();
   }, [activeConversationId, newConversation, parkedDrafts, scope]);
-  const { rename: renameSession, setPinned: pinSession, setSessionArchived: archiveSession, remove: removeSession, sessions: sessionList } = sessions;
+  const { rename: renameSession, setPinned: pinSession, setSessionArchived: archiveSession, remove: removeSession } = sessions;
   const sessionHandlers = useMemo<SessionHandlers>(() => ({
     rename: renameSession,
     setPinned: pinSession,
@@ -307,10 +303,6 @@ export function HorizonEntry() {
       return result;
     },
   }), [archiveSession, leaveIfActive, pinSession, removeSession, renameSession]);
-  const toggleSessionPin = useCallback((id: string) => {
-    const pinned = sessionList.find(session => session.id === id)?.pinned ?? false;
-    void pinSession(id, !pinned).then(result => { if (!result.ok) setDataNotice('Chưa ghim được cuộc trò chuyện. Vui lòng thử lại.'); });
-  }, [pinSession, sessionList]);
 
   const sendToKael = kael.send;
   const sendImageToKael = kael.sendImage;
@@ -350,22 +342,22 @@ export function HorizonEntry() {
     const index = kael.messages.findIndex(item => item.id === message.id);
     const prompt = kael.messages.slice(0, index).reverse().find(item => item.role === 'user');
     if (prompt?.mediaId) {
-      setComposerError('Chưa thể tạo lại câu trả lời có ảnh. Hãy gửi lại ảnh và câu hỏi.');
+      setComposerError(localize('Chưa thể tạo lại câu trả lời có ảnh. Hãy gửi lại ảnh và câu hỏi.', "Could not regenerate the reply with a photo. Please send the photo and question again."));
       return;
     }
     if (prompt && !/^(Xác nhận|Không thực hiện|Kiểm tra lại): /.test(prompt.text)) sendText(prompt.text);
-  }, [kael.messages, sendText]);
+  }, [kael.messages, localize, sendText]);
   const sendMessage = useCallback((images: readonly ComposerImage[]) => {
     if (!kaelAvailable) {
       setComposerError(guestSendNotice);
       return;
     }
     if (kaelOpening !== null) {
-      setComposerError(kaelOpening.failed ? 'Chưa mở được cuộc trò chuyện này. Hãy thử lại hoặc bắt đầu cuộc trò chuyện mới.' : 'Đang mở cuộc trò chuyện. Vui lòng đợi trong giây lát.');
+      setComposerError(kaelOpening.failed ? localize('Chưa mở được cuộc trò chuyện này. Hãy thử lại hoặc bắt đầu cuộc trò chuyện mới.', "Could not open this conversation. Try again or start a new one.") : localize('Đang mở cuộc trò chuyện. Vui lòng đợi trong giây lát.', "Opening the conversation. Please wait a moment."));
       return;
     }
     if (kaelRunning) {
-      setComposerError('Kael đang trả lời tin nhắn trước. Vui lòng đợi trong giây lát.');
+      setComposerError(localize('Kael đang trả lời tin nhắn trước. Vui lòng đợi trong giây lát.', "Kael is still answering your previous message. Please wait a moment."));
       return;
     }
     if (!aiConsentGranted) {
@@ -374,7 +366,7 @@ export function HorizonEntry() {
     }
     if (images.length > 0) {
       if (kaelMode !== 'client' || images.length !== 1) {
-        setComposerError('Hiện chỉ có thể gửi một ảnh trong chế độ Khách hàng.');
+        setComposerError(localize('Hiện chỉ có thể gửi một ảnh trong chế độ Khách hàng.', "Customers can currently send one photo at a time."));
         return;
       }
       const image = images[0]!;
@@ -399,7 +391,7 @@ export function HorizonEntry() {
       return;
     }
     deliver();
-  }, [accessUserId, aiConsentGranted, clearHorizonDraft, conversationKey, deliver, draftSync, kaelAvailable, kaelMode, kaelOpening, kaelRunning, refuseWithoutConsent, scope, sendImageToKael]);
+  }, [accessUserId, aiConsentGranted, clearHorizonDraft, conversationKey, deliver, draftSync, kaelAvailable, kaelMode, kaelOpening, kaelRunning, localize, refuseWithoutConsent, scope, sendImageToKael]);
 
   const openService = useCallback((categoryId: string) => {
     setDrawerOpen(false);
@@ -430,10 +422,10 @@ export function HorizonEntry() {
   }, [newConversation, router]);
 
   const accessMessage = access.notice === null ? null : access.notice === 'worker_unavailable'
-    ? 'Không thể chuyển sang vai trò Thợ vì tài khoản chưa có quyền.'
-    : 'Chưa thể xác minh quyền Thợ. Bạn có thể thử lại.';
+    ? localize('Không thể chuyển sang vai trò Thợ vì tài khoản chưa có quyền.', "This account does not have access to the professional role.")
+    : localize('Chưa thể xác minh quyền Thợ. Bạn có thể thử lại.', "Could not verify access to the professional role. You can try again.");
   const openFailed = kael.opening?.failed === true;
-  const openingMessage = openFailed ? 'Chưa mở được cuộc trò chuyện này. Bạn có thể thử lại hoặc bắt đầu cuộc trò chuyện mới.' : null;
+  const openingMessage = openFailed ? localize('Chưa mở được cuộc trò chuyện này. Bạn có thể thử lại hoặc bắt đầu cuộc trò chuyện mới.', "Could not open this conversation. You can try again or start a new one.") : null;
   const noticeMessage = useRetained(accessMessage ?? dataNotice ?? openingMessage);
   const dismissNotice = () => { access.dismissNotice(); setDataNotice(null); if (openFailed) newConversation(); };
   const accountNoticeVisible = access.notice !== null || dataNotice !== null || openFailed;
@@ -449,17 +441,16 @@ export function HorizonEntry() {
         <Presence visible={accountNoticeVisible} style={styles.noticeSlot} onExited={() => setNoticeHeight(0)}>
           <View testID="horizon-account-notice" accessibilityLiveRegion="polite" onLayout={event => setNoticeHeight(event.nativeEvent.layout.height)} style={styles.notice}>
             <Text style={styles.noticeText}>{noticeMessage}</Text>
-            {openFailed && access.notice === null && dataNotice === null && <Pressable accessibilityRole="button" accessibilityLabel="Thử mở lại cuộc trò chuyện" onPress={kael.retryOpen} style={styles.noticeAction}><Text style={styles.noticeText}>Thử lại</Text></Pressable>}
-            <Pressable accessibilityRole="button" accessibilityLabel="Đóng thông báo" onPress={dismissNotice} style={styles.noticeAction}><Icon name="close" size={18}/></Pressable>
+            {openFailed && access.notice === null && dataNotice === null && <Pressable accessibilityRole="button" accessibilityLabel={localize("Thử mở lại cuộc trò chuyện", "Try opening the conversation again")} onPress={kael.retryOpen} style={styles.noticeAction}><Text style={styles.noticeText}>{localize("Thử lại", "Try again")}</Text></Pressable>}
+            <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng thông báo", "Dismiss notice")} onPress={dismissNotice} style={styles.noticeAction}><Icon name="close" size={18}/></Pressable>
           </View>
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
-        <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={onboarding.status === 'eligible' || onboarding.status === 'running'} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} suggestion={kael.suggestion} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? 'Đang mở cuộc trò chuyện…' : kael.notice)} onClearComposerError={() => { setComposerError(null); kael.dismissNotice(); }} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages}/>
+        <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={onboarding.status === 'eligible' || onboarding.status === 'running'} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} suggestion={kael.suggestion} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : kael.notice)} onClearComposerError={() => { setComposerError(null); kael.dismissNotice(); }} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages}/>
       </KeyboardAvoidingView>
     </SafeAreaView>
-    {whatsNew.release !== null && !tourActive && <WhatsNewSheet release={whatsNew.release} language={language} onDismiss={whatsNew.dismiss}/>}
     {kaelUserId !== null && scope === memoryScope && <KaelMemorySettings key={scope} userId={kaelUserId} mode={kaelMode} onClose={() => setMemoryScope(null)}/>}
-    <Sidebar visible={drawerOpen} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={data.profile?.display_name || undefined} profileAvatarUri={data.avatar?.uri} profileAvatarHeaders={data.avatar?.headers} badges={badges} workerProfile={workerProfile} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} onTogglePin={toggleSessionPin} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
+    <Sidebar visible={drawerOpen} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={data.profile?.display_name || undefined} profileAvatarUri={data.avatar?.uri} profileAvatarHeaders={data.avatar?.headers} badges={badges} workerProfile={workerProfile} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
       if (access.phase === 'guest') {
         kaelIntroSession.markPlayed();
         draftSync.cancel();
@@ -476,12 +467,13 @@ export function HorizonEntry() {
 
 
 export function HorizonRoute() {
+  const localize = useLocalizedCopy();
   const access = useAccess();
   if (access.phase === 'bootstrapping' || access.phase === 'resolving') return <EntryRedirect pending={renderPending}/>;
   if (access.horizonDraftLocked) return <SafeAreaView style={styles.locked}>
-    <Text style={styles.lockedTitle}>Không thể mở bản nháp</Text>
-    <Text style={styles.lockedBody}>Cần xác minh tài khoản trước khi khôi phục bản nháp.</Text>
-    <Pressable accessibilityRole="button" accessibilityLabel="Thử xác minh lại" disabled={access.identityPending} onPress={access.recheck} style={styles.lockedAction}><Text style={styles.lockedActionText}>{access.identityPending ? 'Đang xác minh…' : 'Thử lại'}</Text></Pressable>
+    <Text style={styles.lockedTitle}>{localize("Không thể mở bản nháp", "Could not open your draft")}</Text>
+    <Text style={styles.lockedBody}>{localize("Cần xác minh tài khoản trước khi khôi phục bản nháp.", "Verify your account before restoring the draft.")}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={localize("Thử xác minh lại", "Try verifying again")} disabled={access.identityPending} onPress={access.recheck} style={styles.lockedAction}><Text style={styles.lockedActionText}>{access.identityPending ? localize('Đang xác minh…', "Verifying…") : localize('Thử lại', "Try again")}</Text></Pressable>
   </SafeAreaView>;
   return <HorizonEntry key={access.userId ?? 'guest'} />;
 }
