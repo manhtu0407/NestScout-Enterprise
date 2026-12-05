@@ -130,6 +130,36 @@ fn tool_registrations(ctx: &Arc<RunContext>) -> Result<Vec<ToolRegistration>, St
         .collect()
 }
 
+fn verified_order_references(ctx: &RunContext) -> Vec<String> {
+    let executed = lock(&ctx.executed);
+    executed.values().filter(|entry| entry.outcome == "succeeded").flat_map(|entry| {
+        let rows = if ctx.actor.mode == "client" { &entry.content["requests"] } else { &entry.content["jobs"] };
+        rows.as_array().into_iter().flatten().filter_map(|row| {
+            let job = if ctx.actor.mode == "client" { &row["job"] } else { row };
+            job["order_reference"].as_str().map(str::to_owned)
+        })
+    }).collect()
+}
+
+fn remove_unverified_order_references(text: &str, verified: &[String]) -> String {
+    static FORMAT: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\bNS(?:[-\s]*[A-Z0-9]{4}){3}\b").expect("valid reference pattern"));
+    FORMAT.replace_all(text, |matched: &regex::Captures<'_>| {
+        let reference = &matched[0];
+        if verified.iter().any(|allowed| allowed == reference) { reference.to_owned() } else { "…".to_owned() }
+    }).into_owned()
+}
+
+#[test]
+fn chat_only_keeps_canonical_references_from_authorized_readbacks() {
+    let known = "NS-7K4M-9Q2D-3C5F";
+    let other = "NS-3456-789A-BCDE";
+    let lower = known.to_ascii_lowercase();
+    let text = format!("{known}; {other}; {lower}");
+    assert_eq!(remove_unverified_order_references(&text, &[known.to_owned()]), format!("{known}; …; …"));
+    assert_eq!(remove_unverified_order_references(&text, &[]), "…; …; …");
+}
+
 fn append_web_sources(ctx: &RunContext, text: &mut String) {
     let block = web_source_block(&lock(&ctx.web_sources), text);
     if block.is_empty() || text.chars().count() + block.chars().count() > TEXT_CAP {
@@ -783,6 +813,11 @@ impl Runtime {
                 outcome.status = "completed".into();
                 outcome.complete = true;
                 outcome.suggestion = final_suggestion(&entries, self.config.sovereignty_enabled);
+                if self.config.sovereignty_enabled {
+                    let verified = verified_order_references(ctx);
+                    outcome.text = remove_unverified_order_references(&outcome.text, &verified);
+                    outcome.suggestion = outcome.suggestion.map(|text| remove_unverified_order_references(&text, &verified));
+                }
             }
             Some(code) => outcome.error = Some(code.to_owned()),
         }
