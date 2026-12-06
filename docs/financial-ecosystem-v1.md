@@ -105,6 +105,23 @@ and releases its effect on Worker availability.
 Provider-backed collections, repayments and refunds and genuine statement
 ingestion remain open.
 
+## Founder decisions and V1 limitations
+
+- NestScout has no enterprise bank account yet. Commercial banking stays disabled.
+  The QR provider is chosen after the account exists, for compatibility with the
+  selected bank. Genuine collection, repayment, refund, payout and statement
+  reconciliation are verified later.
+- V1 supports one verified refund amount per order. Additional instalments fail
+  closed. Independent review, authorized allocation and compensating postings stay.
+- Authorized Finance Admins handle insufficient, partial, late or conflicting
+  evidence manually. Unresolved evidence stays pending without posting. A signed
+  order posts once, only from independently reconciled, unambiguous evidence.
+- Native iOS acceptance is the Founder's, through TestFlight after merge.
+- Rust WebAssembly calculates checkout terms and proposes guarded commands.
+  PostgreSQL rechecks the supplied basis and bounds against locked state and owns
+  journal posting, one-time allocation and monthly accrual. Rust contract vectors
+  and pgTAP tests cover the policy values. The Founder manifest governs changes.
+
 ## Canary rollout and recovery
 
 1. Record the candidate commit and verify the repository identity before

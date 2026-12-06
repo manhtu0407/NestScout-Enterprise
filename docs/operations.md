@@ -244,6 +244,19 @@ its job rows to `service_job_releases`, which a code rollback does not undo, so 
 handovers stay archived and the customer's request keeps its new search. Revert the
 client by shipping the previous build.
 
+## Completion Signoff migration provenance
+
+The repository migration `20261211090000_add_job_completion_signoff.sql` is not
+what every Hosted project recorded. Hosted Production recorded
+`20261201152653_add_job_completion_signoff` (one statement, matching the
+repository SQL). Hosted Canary recorded `20261211090000_add_job_completion_signoff`
+(29 statements): the repository SQL plus an erasure-function correction that
+preserves Canary's finite Auth ban (`9999-12-31 23:59:59+00`). Replaying the
+repository file on Canary would overwrite that correction, and Production's
+version differs from the repository filename. For any authorized Hosted
+operation, use the target's own fetched migration history, verify the statement
+digest and check the exact pending sequence first.
+
 ## Account deletion sweep
 
 Migrations `20261209090000_schedule_account_deletion_sweeper.sql` and

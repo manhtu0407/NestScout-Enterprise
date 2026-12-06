@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync, realpathSync, truncateSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync, realpathSync, truncateSync } from 'node:fs';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -422,8 +422,18 @@ test('registered ZIPs, supported legacy empty Codex setting and useful comments 
 });
 test('Claude Code must run the shared commit and push hooks, and a weakened command is rejected', () => {
   const { PreToolUse } = claudeSettings.hooks;
-  const weakened = command => ({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: PreToolUse[0].hooks.map(hook => (hook.if === 'Bash(git push *)' ? { ...hook, command } : hook)) }] } });
-  for (const [overrides, expected] of [[{ hooks: {} }, /pre-commit/], [weakened('sh .githooks/pre-push || true'), /pre-push/], [weakened('true'), /pre-push/]]) {
+  const packageScripts = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).scripts;
+  for (const hook of PreToolUse[0].hooks) {
+    for (const [, name] of hook.command.matchAll(/npm run ([\w:-]+)/g)) assert.ok(packageScripts[name], `${name} is not a package script`);
+    for (const [, name] of hook.command.matchAll(/sh (\.githooks\/[\w-]+)/g)) assert.ok(existsSync(path.join(root, name)), `${name} is missing`);
+    assert.doesNotMatch(hook.command, /--pre-push/, 'the Git pre-push hook needs remote arguments and ref lines that Claude Code does not supply');
+  }
+  const weakened = (condition, change) => ({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: PreToolUse[0].hooks.map(hook => (hook.if === condition ? { ...hook, ...change } : hook)) }] } });
+  for (const [overrides, expected] of [[{ hooks: {} }, /shared gate before Bash\(git commit/],
+    [weakened('Bash(git push *)', { command: 'npm run check || true' }), /shared gate before Bash\(git push/],
+    [weakened('Bash(git push *)', { timeout: 30 }), /shared gate before Bash\(git push/],
+    [weakened('Bash(git commit *)', { command: 'true' }), /shared gate before Bash\(git commit/],
+    [{ disableAllHooks: false }, /disableAllHooks/], [{ disableAllHooks: true }, /disableAllHooks/]]) {
     const { repository, run, write } = fixture();
     write('.claude/settings.json', settingsText(overrides));
     run(['add', '.claude/settings.json']);

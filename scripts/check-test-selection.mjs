@@ -20,7 +20,7 @@ const applicationSource = /^apps\/.+\.(?:tsx?|mjs|cjs|js)$/;
 const adminManifestPath = 'apps/admin/package.json';
 const adminExecutedTest = /^apps\/admin\/src\/lib\/[^/]+\.test\.ts$/;
 const adminTestFile = /^apps\/admin\/.+\.test\.[cm]?[jt]sx?$/;
-const disabledTest = /\b(?:it|test|describe)\s*(?:\.\s*concurrent\s*)?\.\s*(?:skip|only|todo|failing)\b|\bx(?:it|test|describe)\b|\b(?:fit|fdescribe)\s*(?:\(|\.each\b)|\b(?:skip|only|todo)\s*:\s*true\b|\bt\.(?:skip|todo)\s*\(|\[\s*['"`](?:skip|only|todo)['"`]\s*\]|\{[^}]*\b(?:skip|only|todo)\b[^}]*\}\s*=\s*(?:it|test|describe)\b|\bjest\.retryTimes\s*\(|\bretryTimes\b/;
+const disabledTest = /\b(?:it|test|describe)\s*(?:\.\s*concurrent\s*)?\.\s*(?:skip|only|todo|failing)\b|\bx(?:it|test|describe)\b|\b(?:fit|fdescribe)\s*(?:\(|\.each\b)|\b(?:skip|todo)\s*:\s*(?!false\b)[^\s,}]|\bonly\s*:\s*true\b|\bt\.(?:skip|todo)\s*\(|\[\s*['"`](?:skip|only|todo)['"`]\s*\]|\{[^}]*\b(?:skip|only|todo)\b[^}]*\}\s*=\s*(?:it|test|describe)\b|\bjest\.retryTimes\s*\(|\bretryTimes\b/;
 const filteringConfiguration = ['testPathIgnorePatterns', 'modulePathIgnorePatterns', 'projects', 'retryTimes', 'bail', 'testNamePattern', 'onlyChanged', 'findRelatedTests', 'testFailureExitCode', 'testRunner', 'globalSetup', 'globalTeardown', 'rootDir', 'testSequencer', 'reporters'];
 
 function checkMobileTestDiscovery(current, state) {
@@ -140,34 +140,54 @@ export function checkTestSelection(repository = root) {
   }
 }
 
-const testStem = /^(.+)\.(?:test|spec)\.(?:mjs|tsx?)$/;
+const testStem = /^(.+)\.(?:test|spec)\.(?:mjs|tsx?|sql)$/;
+const unresolvedBase = /^0*$/;
 
-export function checkNewTestSuites(repository = root, base = process.env.BASE_SHA || 'HEAD') {
-  const added = git(repository, ['diff', '--cached', '--name-only', '--diff-filter=A', '-z', base, '--']).split('\0').filter(Boolean);
+export function targetBase(repository = root) {
+  const given = process.env.BASE_SHA;
+  if (given !== undefined && given !== '' && !unresolvedBase.test(given)) return given;
+  try {
+    return git(repository, ['merge-base', 'origin/main', 'HEAD']).trim();
+  } catch {
+    return null;
+  }
+}
+
+function skipUnresolvedBase() {
+  if (process.env.GITHUB_ACTIONS === 'true') throw new Error('No comparison base resolved for the pull request or push.');
+}
+
+export function checkNewTestSuites(repository = root, base = targetBase(repository)) {
+  if (base === null) return skipUnresolvedBase();
+  const added = git(repository, ['diff', '--cached', '--no-renames', '--name-only', '--diff-filter=A', '-z', base, '--']).split('\0').filter(Boolean);
   const present = git(repository, ['ls-files', '-z']).split('\0').filter(Boolean);
   for (const file of added) {
     const match = testStem.exec(path.posix.basename(file));
     if (!match) continue;
     const directory = path.posix.dirname(file);
-    const owner = present.find(other => other !== file && path.posix.dirname(other) === directory
-      && match[1].startsWith(`${path.posix.basename(other).split('.')[0]}-`));
+    const siblings = present.filter(other => other !== file && path.posix.dirname(other) === directory);
+    if (siblings.some(other => path.posix.basename(other).startsWith(`${match[1]}.`) && !testStem.test(path.posix.basename(other)))) continue;
+    const owner = siblings.find(other => testStem.test(path.posix.basename(other)) && match[1].startsWith(`${testStem.exec(path.posix.basename(other))[1]}-`));
     if (owner) throw new Error(`New test suite ${file} fragments ${owner}; extend the owning suite instead of adding a file.`);
   }
 }
 
 const riskDomains = Object.freeze([
   { name: 'database schema, policies and functions', changed: /^supabase\/(?:migrations\/.+\.sql|functions\/.+\.ts)$/, accompanied: /^supabase\/tests\/database\/.+\.test\.sql$|^scripts\/.+\.test\.mjs$|^supabase\/functions\/.+\.test\.ts$/ },
-  { name: 'validators, hooks, workflows and agent configuration', changed: /^(?:scripts\/(?!.+\.test\.mjs$).+\.mjs|\.githooks\/.+|\.github\/workflows\/.+|\.claude\/settings\.json|\.codex\/config\.toml)$/, accompanied: /^scripts\/.+\.test\.mjs$/ },
-  { name: 'mobile application source', changed: /^apps\/mobile\/src\/(?!app\/).+\.tsx?$(?<!\.test\.tsx?)/, accompanied: /^apps\/mobile\/src\/.+\.test\.tsx?$/ },
+  { name: 'validators, hooks, workflows and agent configuration', changed: /^(?:scripts\/(?!.+\.test\.mjs$).+\.(?:mjs|json)|package\.json|\.githooks\/.+|\.github\/workflows\/.+|\.claude\/settings\.json|\.codex\/config\.toml)$/, accompanied: /^scripts\/.+\.test\.mjs$/ },
+  { name: 'mobile application source', changed: /^apps\/mobile\/src\/.+\.tsx?$(?<!\.test\.tsx?)/, accompanied: /^apps\/mobile\/src\/.+\.test\.tsx?$/ },
   { name: 'admin application source', changed: /^apps\/admin\/src\/lib\/.+\.ts$(?<!\.test\.ts)/, accompanied: /^apps\/admin\/src\/lib\/.+\.test\.ts$/ },
 ]);
 
-export function checkChangeCoverage(repository = root, base = process.env.BASE_SHA || 'HEAD') {
-  const changed = git(repository, ['diff', '--cached', '--name-only', '--diff-filter=ACMRD', '-z', base, '--']).split('\0').filter(Boolean);
+export function checkChangeCoverage(repository = root, base = targetBase(repository)) {
+  if (base === null) return skipUnresolvedBase();
+  const diff = filter => git(repository, ['diff', '--cached', '--no-renames', '--name-only', `--diff-filter=${filter}`, '-z', base, '--']).split('\0').filter(Boolean);
+  const changed = diff('ACMRD');
+  const tests = diff('ACMR');
   for (const domain of riskDomains) {
     const touched = changed.filter(file => domain.changed.test(file));
-    if (touched.length > 0 && !changed.some(file => domain.accompanied.test(file))) {
-      throw new Error(`${domain.name} changed (${touched[0]}) without a change to an owning test; extend the owning suite.`);
+    if (touched.length > 0 && !tests.some(file => domain.accompanied.test(file))) {
+      throw new Error(`${domain.name} changed (${touched[0]}) without an added or modified test in that domain; extend the owning suite.`);
     }
   }
 }

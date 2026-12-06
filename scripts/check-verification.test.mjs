@@ -12,7 +12,7 @@ import { git } from './repository-files.mjs';
 import { checkHygiene } from './check-hygiene.mjs';
 import { checkYaml } from './check-yaml.mjs';
 import { checkWorkflows, checkWorkflowPolicy } from './check-tools.mjs';
-import { checkChangeCoverage, checkNewTestSuites, checkTestSelection } from './check-test-selection.mjs';
+import { checkChangeCoverage, checkNewTestSuites, checkTestSelection, targetBase } from './check-test-selection.mjs';
 import { checkMessage } from './check-metadata.mjs';
 import { scanStaged, secretScanOptions, secretScanEnvironment } from './scan-staged.mjs';
 
@@ -36,6 +36,10 @@ test('hosted repository checks fail fast on language ownership before the aggreg
   assert.equal(baseGate['continue-on-error'], undefined);
   assert.deepEqual(baseGate.env, { BASE_SHA: '${{ github.event.pull_request.base.sha }}' });
   assert.match(baseGate.run, /git worktree add --detach "\$RUNNER_TEMP\/base" "\$BASE_SHA"/);
+  assert.match(baseGate.run, /cd "\$RUNNER_TEMP\/base" && npm ci --ignore-scripts/);
+  assert.doesNotMatch(baseGate.run, /ln -s/);
+  const aggregate = job.steps.find(step => step.run === 'npm run check');
+  assert.deepEqual(aggregate.env, { BASE_SHA: '${{ github.event.pull_request.base.sha || github.event.before }}' });
   assert.match(baseGate.run, /checkHygiene\(process\.cwd\(\)\);\s+checkTestSelection\(process\.cwd\(\)\)/);
   assert.ok(job.steps.indexOf(baseGate) < job.steps.findIndex(step => step.run === 'npm run check:languages'), 'The base-revision gate must run before the candidate gates');
   const languageIndex = job.steps.findIndex(step => step.run === 'npm run check:languages');
@@ -199,37 +203,71 @@ test('a new test file that fragments an owning suite is rejected while an unrela
   write('apps/mobile/src/features/horizon/booking.test.ts', 'test("x", () => {});\n');
   run(['add', '.']);
   run(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '-m', 'chore: baseline']);
-  assert.doesNotThrow(() => checkNewTestSuites(repository));
+  assert.doesNotThrow(() => checkNewTestSuites(repository, 'HEAD'));
   write('apps/mobile/src/features/horizon/pricing.test.ts', 'test("y", () => {});\n');
   run(['add', '.']);
-  assert.doesNotThrow(() => checkNewTestSuites(repository));
+  assert.doesNotThrow(() => checkNewTestSuites(repository, 'HEAD'));
+  write('apps/mobile/src/features/horizon/sidebar.tsx', 'export const sidebar = 1;\n');
+  write('apps/mobile/src/features/horizon/sidebar-return.test.ts', 'test("first test of an untested module", () => {});\n');
+  run(['add', '.']);
+  assert.doesNotThrow(() => checkNewTestSuites(repository, 'HEAD'));
   for (const fragment of ['booking-extra.test.ts', 'booking-more-cases.test.ts']) {
     write(`apps/mobile/src/features/horizon/${fragment}`, 'test("z", () => {});\n');
     run(['add', '.']);
-    assert.throws(() => checkNewTestSuites(repository), /fragments apps\/mobile\/src\/features\/horizon\/booking(?:\.test)?\.ts/);
+    assert.throws(() => checkNewTestSuites(repository, 'HEAD'), /fragments apps\/mobile\/src\/features\/horizon\/booking\.test\.ts/);
     run(['rm', '-q', '-f', '--', `apps/mobile/src/features/horizon/${fragment}`]);
   }
+  run(['mv', 'apps/mobile/src/features/horizon/pricing.test.ts', 'apps/mobile/src/features/horizon/booking-renamed.test.ts']);
+  assert.throws(() => checkNewTestSuites(repository, 'HEAD'), /fragments/);
 }));
 
 test('changed governed source needs a changed owning test, and a test-only change passes', () => selectionFixture(({ repository, write, run }) => {
   write('supabase/migrations/20260101000000_base.sql', 'select 1;\n');
   write('apps/mobile/src/features/horizon/pricing.ts', 'export const price = 1;\n');
   write('scripts/check-example.mjs', 'export const check = 1;\n');
+  write('scripts/check-example.test.mjs', 'test("existing", () => {});\n');
+  write('apps/admin/src/lib/ledger.ts', 'export const ledger = 1;\n');
   run(['add', '.']);
   run(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '-m', 'chore: baseline']);
-  assert.doesNotThrow(() => checkChangeCoverage(repository));
+  assert.doesNotThrow(() => checkChangeCoverage(repository, 'HEAD'));
+  write('scripts/check-example.mjs', 'export const check = 2;\n');
+  run(['rm', '-q', '-f', '--', 'scripts/check-example.test.mjs']);
+  run(['add', '.']);
+  assert.throws(() => checkChangeCoverage(repository, 'HEAD'), /validators, hooks/, 'deleting a test must not count as covering the change');
+  run(['reset', '-q', '--hard', 'HEAD']);
   for (const [source, test, pattern] of [
     ['supabase/migrations/20260102000000_next.sql', 'supabase/tests/database/pricing.test.sql', /database schema/],
     ['apps/mobile/src/features/horizon/pricing.ts', 'apps/mobile/src/features/horizon/pricing.test.ts', /mobile application source/],
-    ['scripts/check-example.mjs', 'scripts/check-example.test.mjs', /validators, hooks/],
+    ['apps/admin/src/lib/ledger.ts', 'apps/admin/src/lib/ledger.test.ts', /admin application source/],
+    ['scripts/check-example.mjs', 'scripts/check-example-more.test.mjs', /validators, hooks/],
+    ['scripts/policy.json', 'scripts/check-example.test.mjs', /validators, hooks/],
   ]) {
     write(source, 'select 2;\n');
     run(['add', '--', source]);
-    assert.throws(() => checkChangeCoverage(repository), pattern);
+    assert.throws(() => checkChangeCoverage(repository, 'HEAD'), pattern);
     write(test, 'test("covered", () => {});\n');
     run(['add', '--', test]);
-    assert.doesNotThrow(() => checkChangeCoverage(repository));
+    assert.doesNotThrow(() => checkChangeCoverage(repository, 'HEAD'));
     run(['reset', '-q', '--hard', 'HEAD']);
+  }
+}));
+
+test('the comparison base comes from the event, then the merge base, and an unresolved base checks nothing explicitly', () => selectionFixture(({ repository, run }) => {
+  run(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '-m', 'chore: baseline']);
+  const head = run(['rev-parse', 'HEAD']).trim();
+  const previous = process.env.BASE_SHA;
+  try {
+    process.env.BASE_SHA = head;
+    assert.equal(targetBase(repository), head);
+    for (const unresolved of ['', '0000000000000000000000000000000000000000']) {
+      process.env.BASE_SHA = unresolved;
+      assert.equal(targetBase(repository), null);
+    }
+    delete process.env.BASE_SHA;
+    assert.equal(targetBase(repository), null);
+  } finally {
+    if (previous === undefined) delete process.env.BASE_SHA;
+    else process.env.BASE_SHA = previous;
   }
 }));
 
@@ -489,7 +527,7 @@ test('mobile Jest must discover tests independently of the checkout path and fai
   };
   for (const body of ["it.skip('a', () => {});", "describe.only('a', () => {});", "test.todo('a');", "xit('a', () => {});", "xtest.each([1])('a', () => {});", "fdescribe('a', () => {});", "fit.each([1])('a', () => {});",
     "test.concurrent.skip('a', async () => {});", "it.skip.each([1])('a', () => {});", "(ok ? test : xtest)('a', () => {});", "it['skip']('a', () => {});", "const { skip } = test;",
-    "test\n  .skip('a', () => {});", "test .only('a', () => {});", "test('a', { skip: true }, () => {});", "test('a', { todo: true }, () => {});", "test('a', t => { t.skip(); });", "jest.retryTimes(3);"]) {
+    "test\n  .skip('a', () => {});", "test .only('a', () => {});", "test('a', { skip: true }, () => {});", "test('a', { todo: true }, () => {});", "test('a', { skip: 'flaky' }, () => {});", "test('a', { todo: 'later' }, () => {});", "test('a', { skip: process.env.CI }, () => {});", "test('a', t => { t.skip(); });", "jest.retryTimes(3);"]) {
     disable('apps/mobile/src/lib/probe.test.ts', body + '\n', /skipped, focused, todo or retried application test/);
   }
   disable('apps/admin/src/lib/probe.test.ts', "test.skip('a', () => {});\n", /skipped, focused, todo or retried application test/);

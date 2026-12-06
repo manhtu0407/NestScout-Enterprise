@@ -37,7 +37,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
-          ln -s "$PWD/node_modules" "$RUNNER_TEMP/base/node_modules"
+          (cd "$RUNNER_TEMP/base" && npm ci --ignore-scripts)
           node --input-type=module <<'NODE'
           import { pathToFileURL } from 'node:url';
           const base = `${process.env.RUNNER_TEMP}/base/scripts`;
@@ -57,7 +57,7 @@ jobs:
         run: npm run check:format
       - name: Check hygiene, metadata, documentation, workflows, and secrets
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: npm run check
       - name: Confirm checks reject invalid fixtures
         run: npm run verify:negative
