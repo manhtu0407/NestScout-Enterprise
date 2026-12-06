@@ -10,6 +10,9 @@ declare
   fixture_run uuid := gen_random_uuid();
   conversation uuid := gen_random_uuid();
   market_run uuid := gen_random_uuid();
+  unit_run uuid := gen_random_uuid();
+  task_version integer;
+  probe_request uuid;
   active_run uuid := gen_random_uuid();
   task uuid := gen_random_uuid();
   approval uuid := gen_random_uuid();
@@ -94,6 +97,33 @@ begin
   result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
   assert result->>'status'='proposed' and result->>'version'='1', result::text;
   assert public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope)=result, 'Exact retry must not create a duplicate quote';
+  probe_request := request_id;
+  assert (select count(*) from public.service_quotes q where q.request_id=probe_request)=1, 'Exact retry must leave one quote';
+
+  insert into public.kael_runs(id,conversation_id,owner_id,request_id,status,finished_at)
+  values(unit_run,conversation,customer,gen_random_uuid(),'completed',clock_timestamp());
+  insert into nestscout_private.kael_pilot_search_attempts(run_id,pilot_id,actor_id,outcome,provider_request_id,market_evidence)
+  values(unit_run,pilot,customer,'ok','local-test',jsonb_build_object('kind','market_estimate','binding',false,'currency','VND',
+    'scope',scope,'units',3,'exclusions','No gas','min_vnd',450000,'max_vnd',750000,'perplexity_id','local-test','formula','hcm-labor-v2','knowledge_ref',source_ref,'case_id',source_id,
+    'selected',jsonb_build_array(jsonb_build_object('url',urls->>0,'min_vnd',150000,'max_vnd',250000),
+      jsonb_build_object('url',urls->>1,'min_vnd',150000,'max_vnd',250000))));
+  update public.kael_tasks k set artifact = k.artifact
+    || jsonb_build_object('price_offer', k.artifact->'price_offer' || jsonb_build_object('amount_minor',200000,'research_run_id',unit_run),
+      'diagnostic_readiness', k.artifact->'diagnostic_readiness' || jsonb_build_object('research_run_id',unit_run,'units',3,'min_vnd',450000,'max_vnd',750000))
+    where k.id=task;
+  select k.version into task_version from public.kael_tasks k where k.id=task;
+  result := public.kael_issue_evidence_quote(customer,active_run,task,task_version,request_id,unit_run,200000,scope);
+  assert result->>'status'='insufficient_comparables', 'A single-unit amount must not satisfy three units: ' || result::text;
+  update public.kael_tasks k set artifact = jsonb_set(k.artifact,'{price_offer,amount_minor}','600000') where k.id=task;
+  result := public.kael_issue_evidence_quote(customer,active_run,task,task_version,request_id,unit_run,600000,scope);
+  assert result->>'status'='proposed' and result->>'version'='2', 'Three units are priced against three times each comparable range: ' || result::text;
+  assert (select q.amount_minor from public.service_quotes q where q.request_id=probe_request and q.version=2)=600000, 'The persisted quote carries the proposed amount';
+  assert public.kael_issue_evidence_quote(customer,active_run,task,task_version,request_id,unit_run,600000,scope)=result, 'Exact retry of the unit quote returns the same quote';
+  assert (select count(*) from public.service_quotes q where q.request_id=probe_request)=2, 'Retries create no further quote';
+  update public.kael_tasks k set artifact = jsonb_set(k.artifact,'{price_offer,amount_minor}','650000') where k.id=task;
+  result := public.kael_issue_evidence_quote(customer,active_run,task,task_version,request_id,unit_run,650000,scope);
+  assert result->>'status'='stale_proposal', 'The same request with a different amount must not return the earlier quote as proposed: ' || result::text;
+  assert (select count(*) from public.service_quotes q where q.request_id=probe_request)=2, 'A stale replay creates no quote';
   perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
   assert jsonb_array_length(public.kael_open_conversation(conversation,'client')->'approvals')=0, 'Issued quote clears the recovery control';
 end

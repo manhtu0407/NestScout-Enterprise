@@ -71,6 +71,8 @@ test('awaiting payment never offers a QR code or a transfer and says only verifi
   expect(view.body).toMatch(/chưa kích hoạt mã QR/);
   expect(view.body).toMatch(/đừng chuyển tiền theo mã QR bên ngoài/);
   expect(view.collectedMinor).toBe(0);
+  expect(view.agreedAmountMinor).toBe(600000);
+  expect(view.depositMinor).toBe(180000);
 });
 
 test('only the confirmed phase says the appointment is confirmed', () => {
