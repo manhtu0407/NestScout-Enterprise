@@ -103,7 +103,7 @@ confirm cash or post money. An expired run retains its original audit records
 and releases its effect on Worker availability.
 
 Provider-backed collections, repayments and refunds and genuine statement
-ingestion remain open. The acceptance matrix records pending verification.
+ingestion remain open.
 
 ## Canary rollout and recovery
 
@@ -137,11 +137,10 @@ For the milestone scenario, `scripts/fixtures/finance-preview-settlements.mjs`
 takes the owned Canary run and inclusive fixture ordinals. It signs with the
 synthetic Customer and uses authenticated synthetic QR checkout. Check the
 actual Worker and Admin views at each boundary. Fixture-derived work stages
-and scripted payments support financial evidence. The genuine Kael journey has
-its own independent application evidence in the acceptance matrix.
+and scripted payments support financial evidence. The genuine Kael journey needs
+its own independent application evidence.
 
-See the [policy manifest](../scripts/financial-policy-v2.json),
-[A01–A25 acceptance matrix](financial-ecosystem-v2-acceptance.md) and
+See the [policy manifest](../scripts/financial-policy-v2.json) and
 [Canary release governance](release-governance.md). Provider implementation
 references include the [Supabase API security guide][supabase-api] and
 [Supabase TOTP guidance][supabase-mfa].

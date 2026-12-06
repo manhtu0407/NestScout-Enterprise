@@ -15,6 +15,11 @@ const reporterPath = 'scripts/test-integrity-reporter.mjs';
 const runnerPath = 'scripts/run-tests.mjs';
 const mobileManifestPath = 'apps/mobile/package.json';
 const mobileTestGlob = /^\*\*\/src\/\*\*\/\*\.test\.tsx?$/;
+const applicationTest = /^apps\/.+\.test\.tsx?$/;
+const applicationSource = /^apps\/.+\.(?:tsx?|mjs|cjs|js)$/;
+const adminManifestPath = 'apps/admin/package.json';
+const disabledTest = /\b(?:it|test|describe)(?:\.concurrent)?\.(?:skip|only|todo|failing)\b|\bx(?:it|test|describe)\b|\b(?:fit|fdescribe)\s*(?:\(|\.each\b)|\b(?:skip|only|todo)\s*:\s*true\b|\bt\.(?:skip|todo)\s*\(|\[\s*['"`](?:skip|only|todo)['"`]\s*\]|\{[^}]*\b(?:skip|only|todo)\b[^}]*\}\s*=\s*(?:it|test|describe)\b|\bjest\.retryTimes\s*\(|\bretryTimes\b/;
+const filteringConfiguration = ['testPathIgnorePatterns', 'modulePathIgnorePatterns', 'projects', 'retryTimes', 'bail', 'testNamePattern', 'onlyChanged', 'findRelatedTests', 'testFailureExitCode', 'testRunner', 'globalSetup', 'globalTeardown'];
 
 function checkMobileTestDiscovery(current, state) {
   const manifest = current.find(item => item.file === mobileManifestPath);
@@ -27,12 +32,27 @@ function checkMobileTestDiscovery(current, state) {
   }
   if (mobile?.scripts?.test !== 'jest --ci') throw new Error(state + ': mobile test command must be exactly jest --ci');
   const jest = mobile?.jest;
+  if (jest?.preset !== 'jest-expo') throw new Error(state + ': mobile Jest must use the jest-expo preset');
   if (jest?.passWithNoTests !== false) throw new Error(state + ': mobile Jest must fail when it finds no tests');
   if (jest.roots !== undefined) throw new Error(state + ': mobile Jest roots must stay unset so diff review can evaluate test selection');
+  const filtering = filteringConfiguration.filter(key => jest[key] !== undefined);
+  if (filtering.length) throw new Error(state + ': mobile Jest must not filter, retry or stop early: ' + filtering.join(', '));
   if (jest.testRegex !== undefined || !Array.isArray(jest.testMatch) || jest.testMatch.length === 0
     || jest.testMatch.some(pattern => typeof pattern !== 'string' || !mobileTestGlob.test(pattern))) {
     throw new Error(state + ': mobile Jest testMatch must use rootDir-independent **/src/**/*.test.ts(x) globs');
   }
+}
+
+function checkAdminTestCommand(current, state) {
+  const manifest = current.find(item => item.file === adminManifestPath);
+  if (!manifest) throw new Error(state + ': ' + adminManifestPath + ' missing');
+  let admin;
+  try {
+    admin = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifest.content));
+  } catch {
+    throw new Error(state + ': invalid ' + adminManifestPath);
+  }
+  if (admin?.scripts?.test !== 'node --test src/lib/*.test.ts') throw new Error(state + ': admin test command must be exactly node --test src/lib/*.test.ts');
 }
 
 function selectedTests(scripts, state) {
@@ -102,6 +122,16 @@ export function checkTestSelection(repository = root) {
       if (!current.some(item => item.file === file)) throw new Error(state + ': missing ' + label);
     }
     checkMobileTestDiscovery(current, state);
+    checkAdminTestCommand(current, state);
+    for (const item of current) {
+      const decoded = () => new TextDecoder('utf-8', { fatal: true }).decode(item.content);
+      if (applicationTest.test(item.file) && disabledTest.test(decoded())) {
+        throw new Error(state + ': skipped, focused, todo or retried application test: ' + item.file);
+      }
+      if (applicationSource.test(item.file) && !applicationTest.test(item.file) && /\bretryTimes\b/.test(decoded())) {
+        throw new Error(state + ': retried application test setup: ' + item.file);
+      }
+    }
   }
 }
 

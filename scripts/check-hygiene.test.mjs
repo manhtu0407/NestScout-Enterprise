@@ -115,7 +115,7 @@ test('existing naming categories and exact required/generated/legal filenames pa
   for (const file of ['AGENTS.md', 'README.md', 'ROOM.md', 'ARCHITECTURE.md', 'LICENSE', 'AUTHORS', 'CONTRIBUTORS.md',
     '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE/feature.yml', '.github/workflows/ci.yml',
     'scripts/check-tools.mjs', 'scripts/check-hygiene.test.mjs', 'scripts/supabase-mcp.integration.test.mjs',
-    'scripts/tools.json', 'docs/claude.architecture.md', 'docs/agents.design.md', 'docs/setup-evidence.md',
+    'scripts/tools.json', 'docs/architecture.md', 'docs/tool-library/index.md', 'docs/release-governance.md',
     'supabase/database.types.ts', 'supabase/config.toml', 'supabase/supabase.lock',
     'supabase/migrations/20261025090000_add_example.sql', 'supabase/tests/database/security.test.sql',
     'supabase/functions/send-sms-hook/index.ts', 'supabase/functions/send-sms-hook/webhook.ts',
@@ -166,13 +166,14 @@ test('unknown architecture, case variants, scratch names, archives and unsafe pa
   for (const file of ['room.md', 'architecture.md', 'Room.md', 'Architecture.md', 'Scripts/tool.mjs', 'scripts/CheckTools.mjs', 'scripts/check_tools.mjs', 'docs/New Guide.md',
     '.github/workflows/CI.yml', 'supabase/migrations/001_example.sql', 'scripts/example.js', 'src/App.tsx',
     'docs/REPORT.md', 'docs/plan-feature.md', 'docs/notes.md', 'report.zip', 'docs/design.PDF',
+    'docs/setup-evidence.md', 'docs/qa-run-results.md', 'docs/feature-acceptance.md', 'docs/tool-library/new-tool.md', 'docs/nested/README.md', 'docs/guide.txt', 'docs/audit-2026-12.html',
     'scripts/../example.mjs', '/scripts/example.mjs', 'scripts\\example.mjs', 'docs/bad\nname.md',
     'node_modules/example/index.js', 'dist/index.mjs', '.claude/settings.local.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.JSON', '.cursor/rules/competing.mdc', '.cursor/MCP.json']) {
     assert.throws(() => checkPath(file), undefined, file);
   }
   for (const root of ['.agents', '.claude']) {
     for (const resource of ['references/Guide.md', 'references/guide.txt', 'references/nested/guide.md',
-      'references/.env', 'references/AGENTS.md', 'references/CLAUDE.md', 'references/report.md',
+      'references/.env', 'references/AGENTS.md', 'references/CLAUDE.md', 'references/report.md', 'references/acceptance-results.md', 'references/verdict.md', 'references/pass-record.md',
       'references/../guide.md', 'scripts/run.mjs', 'scripts/run.test.mjs', 'assets/template.md', 'assets/tool.exe']) {
       assert.throws(() => checkPath(`${root}/skills/example/${resource}`), undefined, resource);
     }
@@ -320,8 +321,21 @@ test('untracked documents, comment blocks and post-code comments are checked', (
     assert.throws(() => checkHygiene(repository), /Unapproved AI attribution/);
   }
   rmSync(path.join(repository, 'scripts/probe.mjs'));
-  write('docs/probe.md', '# Probe\n\nGenerated with Claude Code\n');
+  write('docs/operations.md', '# Probe\n\nGenerated with Claude Code\n');
   assert.throws(() => checkHygiene(repository), /Unapproved AI attribution/);
+});
+test('ignored narrative files and archives are rejected while ignored data and tool caches pass', () => {
+  const { repository, write } = fixture();
+  write('.gitignore', '.cache/\nnotes-out/\nout/\ndist/\n*.log\n');
+  for (const file of ['.cache/data.json', '.cache/tools/example/README.md', '.cache/tools/example/LICENSE.txt', 'build.log', 'out/index.html', 'out/index.txt', 'out/404.html']) {
+    write(file, '{}\n');
+    assert.doesNotThrow(() => checkHygiene(repository), file);
+  }
+  for (const file of ['.cache/run-summary.md', '.cache/evidence/acceptance-result.txt', 'notes-out/pass-record.html', 'handoff.log.md', 'dist/acceptance.md', 'out/findings.md', 'out/audit-2026.html', '.cache/evidence/bundle.zip', 'out/summary.pdf']) {
+    write(file, 'PASS\n');
+    assert.throws(() => checkHygiene(repository), undefined, file);
+    rmSync(path.join(repository, file));
+  }
 });
 test('forced staging cannot add ignored paths or hide bad filenames by deleting their working copy', () => {
   const { repository, run, write } = fixture();
@@ -523,9 +537,9 @@ test('PDF/ZIP staged metadata and contents are validated independently of restor
 });
 test('PDF/ZIP signatures cannot be renamed into ordinary repository documentation', () => {
   const { repository, write } = fixture();
-  write('docs/contract.md', pdfFixture());
+  write('docs/operations.md', pdfFixture());
   assert.throws(() => checkHygiene(repository), /requires its registered artifact extension/);
-  write('docs/contract.md', zipFixture([]));
+  write('docs/operations.md', zipFixture([]));
   assert.throws(() => checkHygiene(repository), /requires its registered artifact extension/);
 });
 test('Git batch reads preserve duplicate/binary blobs and reject oversized staged and working files', () => {

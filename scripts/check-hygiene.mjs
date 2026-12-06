@@ -42,6 +42,19 @@ const kaelSourceWord = '[a-z0-9]+(?:_[a-z0-9]+)*';
 const kaelSourceSegments = `(?:${kaelSourceWord}/)*`;
 const kaelSourceName = `(?:${kaelSourceWord}|__init__|__main__)`;
 const disposable = /^(?:todo|notes|plan|report|handoff|session-summary|debug|scratch)(?:[-.]|$)/i;
+const narrativeName = /(?:^|[-_.])(?:reports?|audits?|acceptance|completion|postmortem|retrospective|handoff|verdict|findings|transcript|pass-record)(?:[-_.]|$)/i;
+const narrativeExtension = /\.(?:md|markdown|txt|rtf|html?|docx?|odt)$/i;
+const approvedDocuments = Object.freeze([
+  'docs/agent-evaluation.md', 'docs/architecture.md', 'docs/development-guide.md', 'docs/engineering-lessons.md',
+  'docs/financial-ecosystem-v1.md', 'docs/foundation-contracts.md', 'docs/kael-intelligence.md', 'docs/mobile-application.md',
+  'docs/operations.md', 'docs/release-governance.md', 'docs/service-workflow.md', 'docs/skills-foundation.md',
+  'docs/supabase-development.md',
+  'docs/tool-library/activation.md', 'docs/tool-library/checks.md', 'docs/tool-library/docker.md', 'docs/tool-library/git.md',
+  'docs/tool-library/github.md', 'docs/tool-library/index.md', 'docs/tool-library/k6.md', 'docs/tool-library/node.md',
+  'docs/tool-library/optional.md', 'docs/tool-library/playwright.md', 'docs/tool-library/postgresql.md',
+  'docs/tool-library/search.md', 'docs/tool-library/supabase.md', 'docs/tool-library/trivy.md', 'docs/tool-library/typescript.md',
+]);
+const approvedDocumentSet = new Set(approvedDocuments);
 const approvedLogo = Object.freeze({
   path: 'docs/assets/nestscout-horizon-logo-light.png',
   sha256: 'b4dbdd2eb0c742e36f61b41f87744f32f709cbdfc4441c93f17a494a87fde446',
@@ -71,6 +84,12 @@ export function checkPath(file, artifacts = []) {
   if (file.startsWith('docs/processes/')) throw new Error(`docs/processes must contain only an empty .gitkeep: ${JSON.stringify(file)}`);
   const name = path.posix.basename(file);
   if (disposable.test(name)) throw new Error(`Disposable document/source name: ${JSON.stringify(file)}`);
+  if (narrativeExtension.test(name) && narrativeName.test(name.replace(/\.[^.]+$/, ''))) {
+    throw new Error(`Narrative report, audit or acceptance document name: ${JSON.stringify(file)}`);
+  }
+  if (file.startsWith('docs/') && !approvedDocumentSet.has(file)) {
+    throw new Error(`No approved naming convention for path: ${JSON.stringify(file)}; a new document needs the user's instruction naming it and an entry in approvedDocuments`);
+  }
   const kaelRoot = kaelBackendPaths.find(backendPath => file.startsWith(backendPath));
   if (kaelRoot) {
     const relative = file.slice(kaelRoot.length);
@@ -79,7 +98,7 @@ export function checkPath(file, artifacts = []) {
   }
   if (new RegExp(`^scripts/${segments}${word}(?:(?:\\.integration)?\\.(?:test|spec))?\\.mjs$`).test(file)
     || new RegExp(`^scripts/${segments}${word}\\.json$`).test(file)
-    || new RegExp(`^docs/${segments}${word}(?:\\.${word})*\\.md$`).test(file)
+    || approvedDocumentSet.has(file)
     || new RegExp(`^\\.github/(?:workflows/|ISSUE_TEMPLATE/)${word}\\.yml$`).test(file)
     || new RegExp(`^supabase/migrations/[0-9]{14}_[a-z0-9]+(?:_[a-z0-9]+)*\\.sql$`).test(file)
     || new RegExp(`^supabase/tests/database/${segments}${word}\\.test\\.sql$`).test(file)

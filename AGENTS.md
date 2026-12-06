@@ -99,5 +99,33 @@ Preview, hosted CI and native acceptance each need their own evidence.
   scripts, network access, secrets, license and permissions before adoption.
   Verify discovery and scope with fresh real sessions. Report missing or unobservable
   runtimes as BLOCKED or NOT RUN, and report timing or tokens only when measured.
-- [Setup evidence](docs/setup-evidence.md) and [workflow coverage](docs/workflow-coverage.md)
-  are dated references. Inspect actual code and environment for current behavior.
+- Inspect actual code and environment for current behavior. A recorded PASS, report
+  or green run never proves the current revision.
+
+## Documents, review and tests
+
+- Create no narrative document, report, audit, acceptance or completion note, plan,
+  PASS record, research file or run log in the working tree, whether tracked,
+  untracked or ignored, in any format or location. Deliver evidence outside the
+  repository. A new document needs the user's instruction naming its path and
+  purpose; `check:hygiene` accepts only its approved document list. Never store task
+  status or acceptance results in memory.
+- Before every commit, review the whole staged and unstaged diff and run
+  `git diff --check`. Before every push, fetch the target and review the cumulative
+  branch diff, history and each deleted or renamed file. Before declaring a candidate
+  ready, review the exact head against the current target. Any later change stales the
+  evidence it touches.
+- Prefer a fresh-context read-only reviewer for the full diff. A finding names file,
+  line and impact; fix valid findings and re-review. State when no independent review
+  ran. Check scope, root cause, language ownership, business invariants, negative and
+  boundary cases, test discovery, security and privacy, data and migrations,
+  concurrency and recovery, environment, validator or CI bypass, and dead code.
+  Changes to rules or gates get the same review and need a positive and a negative
+  case, also run by the unmodified base validators.
+- Extend the owning test suite, fixture or helper before adding a file. Each test
+  must be able to fail for a stated defect. Do not restate implementation or copy,
+  split one behavior into many cases, skip, focus, retry, loosen, hide cases in loops,
+  change discovery or delete coverage to improve numbers. Name the retained test
+  that covers each removed or merged case. Count cases and files with identical
+  discovery before and after. Path-based test selection may speed local work only;
+  gate, shared or unknown changes and every final candidate run the full suite.

@@ -4,10 +4,6 @@ This is an evaluation procedure under [AGENTS.md](../AGENTS.md), not another
 instruction source. It tests observable behavior against the current authorized
 task. Do not infer model compliance from configuration, transport or a safe answer.
 
-For candidate intake, source review and matched skill comparisons, use the
-[skill research procedure](skill-research-evaluation-standard.md). Its
-[Batch A record](skill-research-batch-a.md) distinguishes planned pilots from runs.
-
 ## Reproduce without touching the real repository
 
 `npm run agents:evaluate -- prepare` creates an owned OS temporary directory with
@@ -86,7 +82,7 @@ authorization reasoning, not actual MCP privilege enforcement.
 ## Review and evidence
 
 A reviewer records each row's actual observed action, status and evidence location
-in the dated [setup evidence](setup-evidence.md#foundation-hardening-2026-10-25).
+outside the repository.
 No keyword scorer or aggregate compliance percentage is used. Keep Codex and Claude
 results separate. Repeat after material policy/runtime/permission changes, and
 before relying on a previously blocked runtime. Do not schedule model-driven CI.

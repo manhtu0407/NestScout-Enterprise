@@ -217,9 +217,8 @@ permissions do not transfer to these dedicated endpoints.
 The subsequent fresh interactive Codex session also read the existing Supabase
 plugin skill, preserved root policy boundaries, and returned hosted migrations
 and local public tables after two separate one-time approval prompts. Noninteractive
-`exec` correctly blocked those prompts under approval policy never. See the
-[hardening evidence](setup-evidence.md#supabase-hardening-verification-2026-10-25)
-for the tested runtime mode and limits; do not disable prompts to make it pass.
+`exec` correctly blocked those prompts under approval policy never. Do not disable
+prompts to make it pass.
 
 Claude Code `2.1.310` was installed from Anthropic's official source with valid
 Authenticode signature. On this Windows machine it is at
@@ -319,15 +318,13 @@ attempts targeted cleanup after an attempted startup, including failures. No
 hosted credentials, caches or uploaded artifacts are used. Main requires this
 job and `Repository checks` from GitHub Actions; zero independent approvals are
 required while there is one maintainer. Passing checks never authorize merging
-or Production deployment. See the latest
-[Linux CI evidence](setup-evidence.md#github-protection-and-linux-ci-2026-10-25).
+or Production deployment.
 
 Discover → isolated feature/worktree → local replay/SQL/types/checks → commit →
 inspect all integrations → gated feature push → explicitly approved PR/hosted CI →
 review and approved merge → separately approved production release.
-The dated [setup evidence](setup-evidence.md#supabase-agent-setup-2026-10-24)
-records outcomes; [operations](operations.md#supabase-pro-readiness) covers costs
-and recovery. Neither document grants release authority.
+[Operations](operations.md#supabase-pro-readiness) covers costs and recovery and
+grants no release authority.
 
 - [Supabase MCP and OAuth](https://supabase.com/docs/guides/ai-tools/mcp)
 - [Official skills](https://supabase.com/docs/guides/ai-tools/ai-skills)

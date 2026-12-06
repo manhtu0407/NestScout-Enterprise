@@ -119,6 +119,5 @@ rules, host policy or exclusions just to obtain PASS.
 | Hadolint | Dockerfile construction and best practices | Complements Trivy configuration checks |
 
 Run the scanner that answers the task. The library does not run every overlapping
-scanner for every change. Windows and native Linux evidence are recorded separately
-in [setup evidence](../setup-evidence.md#engineering-tool-library-v3-2026-10-25).
+scanner for every change. Windows and native Linux results are reported separately.
 Production artifact assurance remains NOT RUN.

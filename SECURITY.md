@@ -34,9 +34,8 @@ must be redacted. No credentials or recovery codes belong in Git backups or Issu
 - Public Free repo: classic `main` protection is enabled, with required checks and
   administrator enforcement. Repository-level secret scanning and push protection remain
   disabled; CodeQL default setup is not configured. Gitleaks is detection, not
-  native push protection. Recheck live state; the dated
-  [security evidence](docs/setup-evidence.md#foundation-hardening-2026-10-25)
-  distinguishes settings, execution and unverified areas.
+  native push protection. Recheck live state; a recorded
+  setting is not proof of current behavior.
 
 Public partner monitoring and personal-account push protection are separate from
 those repository settings; their operation was not verified by this inspection.

@@ -31,8 +31,7 @@ live setting before relying on it. If adding artifacts later, set
 allowlist only after reviewing and SHA-pinning them. GitHub also permits owner-owned
 Actions under its selected-Actions policy; retain code review of all workflow changes.
 The initial private bootstrap run was blocked by the account spending limit before
-a runner started. The owner-approved public transition and rerun evidence are recorded
-in setup evidence. Do not treat local checks as a successful hosted CI run.
+a runner started. Do not treat local checks as a successful hosted CI run.
 
 GitHub's included limits can change: consult
 [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
@@ -68,7 +67,7 @@ For a bad squash merge, start a fix branch from current `main`, run
 For a merge commit, inspect parents and use `git revert -m 1 <merge-sha>` only after
 confirming the parent to retain. Never reset/force-push published `main`.
 
-For a repo-setting change, consult the setup evidence and saved pre-change snapshot;
+For a repo-setting change, consult the saved pre-change snapshot and the live setting;
 restore only the affected setting through its settings page/API. A Git revert does
 not restore GitHub settings, Projects, Issues, secrets, or external systems.
 No TestFlight release or app rollback drill has been performed. EAS configuration
@@ -341,8 +340,7 @@ environment, deployment automation or architecture is selected here.
 ## Supabase Pro readiness
 
 Preparation only; no upgrade, billing, branch, addon or production change is
-authorized by this checklist. See [Supabase development](supabase-development.md)
-and the dated [setup evidence](setup-evidence.md#supabase-agent-setup-2026-10-24).
+authorized by this checklist. See [Supabase development](supabase-development.md).
 
 - Review organization-wide usage and billing cycle, including other projects.
   Pro starts at $25/month with $10 compute credits; extra projects, compute,
