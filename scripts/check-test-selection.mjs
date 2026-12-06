@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { repositoryFiles } from './repository-files.mjs';
+import { git, repositoryFiles } from './repository-files.mjs';
 import { checkPath } from './check-hygiene.mjs';
 import { root } from './tool-path.mjs';
 
@@ -140,8 +140,42 @@ export function checkTestSelection(repository = root) {
   }
 }
 
+const testStem = /^(.+)\.(?:test|spec)\.(?:mjs|tsx?)$/;
+
+export function checkNewTestSuites(repository = root, base = process.env.BASE_SHA || 'HEAD') {
+  const added = git(repository, ['diff', '--cached', '--name-only', '--diff-filter=A', '-z', base, '--']).split('\0').filter(Boolean);
+  const present = git(repository, ['ls-files', '-z']).split('\0').filter(Boolean);
+  for (const file of added) {
+    const match = testStem.exec(path.posix.basename(file));
+    if (!match) continue;
+    const directory = path.posix.dirname(file);
+    const owner = present.find(other => other !== file && path.posix.dirname(other) === directory
+      && match[1].startsWith(`${path.posix.basename(other).split('.')[0]}-`));
+    if (owner) throw new Error(`New test suite ${file} fragments ${owner}; extend the owning suite instead of adding a file.`);
+  }
+}
+
+const riskDomains = Object.freeze([
+  { name: 'database schema, policies and functions', changed: /^supabase\/(?:migrations\/.+\.sql|functions\/.+\.ts)$/, accompanied: /^supabase\/tests\/database\/.+\.test\.sql$|^scripts\/.+\.test\.mjs$|^supabase\/functions\/.+\.test\.ts$/ },
+  { name: 'validators, hooks, workflows and agent configuration', changed: /^(?:scripts\/(?!.+\.test\.mjs$).+\.mjs|\.githooks\/.+|\.github\/workflows\/.+|\.claude\/settings\.json|\.codex\/config\.toml)$/, accompanied: /^scripts\/.+\.test\.mjs$/ },
+  { name: 'mobile application source', changed: /^apps\/mobile\/src\/(?!app\/).+\.tsx?$(?<!\.test\.tsx?)/, accompanied: /^apps\/mobile\/src\/.+\.test\.tsx?$/ },
+  { name: 'admin application source', changed: /^apps\/admin\/src\/lib\/.+\.ts$(?<!\.test\.ts)/, accompanied: /^apps\/admin\/src\/lib\/.+\.test\.ts$/ },
+]);
+
+export function checkChangeCoverage(repository = root, base = process.env.BASE_SHA || 'HEAD') {
+  const changed = git(repository, ['diff', '--cached', '--name-only', '--diff-filter=ACMRD', '-z', base, '--']).split('\0').filter(Boolean);
+  for (const domain of riskDomains) {
+    const touched = changed.filter(file => domain.changed.test(file));
+    if (touched.length > 0 && !changed.some(file => domain.accompanied.test(file))) {
+      throw new Error(`${domain.name} changed (${touched[0]}) without a change to an owning test; extend the owning suite.`);
+    }
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.length !== 2) throw new Error('Use no arguments.');
+  checkChangeCoverage();
+  checkNewTestSuites();
   checkTestSelection();
   console.log('Persistent test selection and aggregate checks passed for index and working tree.');
 }

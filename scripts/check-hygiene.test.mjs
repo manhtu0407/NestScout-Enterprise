@@ -10,6 +10,8 @@ import { root } from './tool-path.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 import { verifySuiteGitIsolation } from './git-isolation-fixture.mjs';
 import { git, repositoryFiles, blobByteLimit } from './repository-files.mjs';
+const claudeSettings = JSON.parse(readFileSync(path.join(root, '.claude/settings.json'), 'utf8'));
+const settingsText = overrides => JSON.stringify({ ...claudeSettings, ...overrides }) + '\n';
 import { checkPath, checkAttribution, checkHygiene, sourceComments, hasCommentGrammar } from './check-hygiene.mjs';
 import { inspectArtifact, artifactLimits } from './inspect-artifact.mjs';
 import { scanStaged } from './scan-staged.mjs';
@@ -55,7 +57,7 @@ function fixture() {
   write('.gitignore', '.cache/\ncoverage/\nnode_modules/\n*.log\n');
   write('package.json', '{}\n');
   write('.codex/config.toml', '[mcp_servers.fixture]\ncommand = "node"\n');
-  write('.claude/settings.json', '{"attribution":{"commit":"","pr":"","sessionUrl":false}}\n');
+  write('.claude/settings.json', settingsText({}));
   write('scripts/example.mjs', 'export const valid = true;\n');
   run(['add', '.']);
   run(['commit', '--quiet', '-m', 'chore: establish fixture']);
@@ -119,7 +121,7 @@ test('existing naming categories and exact required/generated/legal filenames pa
     'supabase/database.types.ts', 'supabase/config.toml', 'supabase/supabase.lock',
     'supabase/migrations/20261025090000_add_example.sql', 'supabase/tests/database/security.test.sql',
     'supabase/functions/send-sms-hook/index.ts', 'supabase/functions/send-sms-hook/webhook.ts',
-    'module/README.md', '.cursor/mcp.json', '.claude-plugin/marketplace.json', '.agents/skills/example/SKILL.md', '.claude/skills/example/SKILL.md',
+    'services/kael-core/README.md', 'apps/admin/LICENSE', '.cursor/mcp.json', '.claude-plugin/marketplace.json', '.agents/skills/example/SKILL.md', '.claude/skills/example/SKILL.md',
     '.agents/skills/example/references/adoption-review.md', '.claude/skills/example/references/adoption-review.md']) {
     assert.doesNotThrow(() => checkPath(file), file);
   }
@@ -166,7 +168,7 @@ test('unknown architecture, case variants, scratch names, archives and unsafe pa
   for (const file of ['room.md', 'architecture.md', 'Room.md', 'Architecture.md', 'Scripts/tool.mjs', 'scripts/CheckTools.mjs', 'scripts/check_tools.mjs', 'docs/New Guide.md',
     '.github/workflows/CI.yml', 'supabase/migrations/001_example.sql', 'scripts/example.js', 'src/App.tsx',
     'docs/REPORT.md', 'docs/plan-feature.md', 'docs/notes.md', 'report.zip', 'docs/design.PDF',
-    'docs/setup-evidence.md', 'docs/qa-run-results.md', 'docs/feature-acceptance.md', 'docs/tool-library/new-tool.md', 'docs/nested/README.md', 'docs/guide.txt', 'docs/audit-2026-12.html',
+    'docs/setup-evidence.md', 'docs/qa-run-results.md', 'docs/feature-acceptance.md', 'docs/tool-library/new-tool.md', 'docs/nested/README.md', 'module/README.md', 'apps/mobile/README.md', 'supabase/NOTICE', 'services/finance/AUTHORS', 'apps/admin/CONTRIBUTORS.md', 'docs/guide.txt', 'docs/audit-2026-12.html',
     'scripts/../example.mjs', '/scripts/example.mjs', 'scripts\\example.mjs', 'docs/bad\nname.md',
     'node_modules/example/index.js', 'dist/index.mjs', '.claude/settings.local.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.JSON', '.cursor/rules/competing.mdc', '.cursor/MCP.json']) {
     assert.throws(() => checkPath(file), undefined, file);
@@ -366,8 +368,8 @@ test('case-only working rename, index symlinks and unresolved entries fail', () 
 });
 test('attribution configuration must exist and be disabled in both index and working tree', () => {
   for (const [file, invalid] of [['.codex/config.toml', 'commit_attribution = "Codex"\n'],
-    ['.claude/settings.json', '{"attribution":{"commit":"","pr":"promotional text","sessionUrl":false}}\n'],
-    ['.claude/settings.json', '{"attribution":{"commit":"","pr":"","sessionUrl":true}}\n']]) {
+    ['.claude/settings.json', settingsText({ attribution: { commit: '', pr: 'promotional text', sessionUrl: false } })],
+    ['.claude/settings.json', settingsText({ attribution: { commit: '', pr: '', sessionUrl: true } })]]) {
     const { repository, run, write } = fixture();
     const valid = readFileSync(path.join(repository, file));
     write(file, invalid);
@@ -414,9 +416,19 @@ test('registered ZIPs, supported legacy empty Codex setting and useful comments 
   write('scripts/example.mjs', '/** @returns {boolean} Whether the caller holds the lock. */\nexport const valid = true;\n// Preserve the lock across awaits to avoid a race.\n');
   run(['add', '.']);
   assert.doesNotThrow(() => checkHygiene(repository));
-  write('.claude/settings.json', '{"attribution":false}\n');
+  write('.claude/settings.json', settingsText({ attribution: false }));
   run(['add', '.claude/settings.json']);
   assert.doesNotThrow(() => checkHygiene(repository));
+});
+test('Claude Code must run the shared commit and push hooks, and a weakened command is rejected', () => {
+  const { PreToolUse } = claudeSettings.hooks;
+  const weakened = command => ({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: PreToolUse[0].hooks.map(hook => (hook.if === 'Bash(git push *)' ? { ...hook, command } : hook)) }] } });
+  for (const [overrides, expected] of [[{ hooks: {} }, /pre-commit/], [weakened('sh .githooks/pre-push || true'), /pre-push/], [weakened('true'), /pre-push/]]) {
+    const { repository, run, write } = fixture();
+    write('.claude/settings.json', settingsText(overrides));
+    run(['add', '.claude/settings.json']);
+    assert.throws(() => checkHygiene(repository), expected);
+  }
 });
 test('invalid UTF-8, NUL content and malformed JavaScript fail transparently', () => {
   const { repository, write } = fixture();

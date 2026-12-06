@@ -129,3 +129,10 @@ Preview, hosted CI and native acceptance each need their own evidence.
   that covers each removed or merged case. Count cases and files with identical
   discovery before and after. Path-based test selection may speed local work only;
   gate, shared or unknown changes and every final candidate run the full suite.
+- Claude Code runs `.githooks/pre-commit` before `git commit` and `.githooks/pre-push`
+  before `git push` through `.claude/settings.json`; Codex and everyone else use the
+  same Git hooks. `check:test-selection` also rejects a governed source change without
+  a changed owning test and a new test file that fragments an existing suite. These
+  checks run inside a candidate-controlled checkout, so only the base-revision CI step
+  and repository rules bind a pull request. Past reports, memory and green runs are
+  never evidence for the current revision.

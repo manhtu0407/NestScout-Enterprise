@@ -26,7 +26,7 @@ const fixedPaths = new Set([
   'apps/mobile/package.json', 'apps/mobile/app.json', 'apps/mobile/eas.json', 'apps/mobile/tsconfig.json', 'apps/mobile/eslint.config.mjs',
   'apps/mobile/.env.example', 'docs/processes/.gitkeep',
   'apps/admin/.gitignore', 'apps/admin/.postcssrc.json', 'apps/admin/package.json', 'apps/admin/tsconfig.json',
-  'apps/admin/next.config.ts',
+  'apps/admin/next.config.ts', 'apps/admin/LICENSE', 'services/kael-core/README.md',
 ]);
 const word = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const segments = `(?:${word}/)*`;
@@ -109,7 +109,6 @@ export function checkPath(file, artifacts = []) {
     || /^apps\/admin\/src\/app\/(?:layout\.tsx|page\.tsx|globals\.css)$/.test(file)
     || new RegExp(`^apps/admin/src/(?:components|lib)/${segments}${word}(?:\\.test)?\\.tsx?$`).test(file)
     || file === 'apps/admin/src/components/tallie/dashboard.css'
-    || new RegExp(`^(?:${word}/)+(?:README\\.md|LICENSE|NOTICE|AUTHORS|CONTRIBUTORS\\.md)$`).test(file)
     || new RegExp(`^\\.(?:agents|claude)/skills/${word}/(?:SKILL\\.md|references/${word}\\.md)$`).test(file)) return;
   throw new Error(`No approved naming convention for path: ${JSON.stringify(file)}`);
 }
@@ -671,8 +670,15 @@ export function checkHygiene(repository = root) {
         if (Object.hasOwn(config, 'commit_attribution') && config.commit_attribution !== '') throw new Error(`Configured Codex commit_attribution must be empty in ${state}.`);
       }
       if (file === '.claude/settings.json') {
-        const attribution = parseConfiguration(JSON.parse, text, `${state} ${file}`).attribution;
+        const settings = parseConfiguration(JSON.parse, text, `${state} ${file}`);
+        const attribution = settings.attribution;
         if (attribution !== false && (attribution?.commit !== '' || attribution?.pr !== '' || attribution?.sessionUrl !== false)) throw new Error(`Claude attribution must be disabled in ${state}.`);
+        const gates = (settings.hooks?.PreToolUse ?? []).filter(group => group?.matcher === 'Bash').flatMap(group => group.hooks ?? []);
+        for (const [condition, hook] of [['Bash(git commit *)', 'pre-commit'], ['Bash(git push *)', 'pre-push']]) {
+          if (!gates.some(gate => gate?.type === 'command' && gate.if === condition && gate.command === `sh .githooks/${hook} >&2 || exit 2`)) {
+            throw new Error(`Claude settings must run .githooks/${hook} before ${condition} in ${state}.`);
+          }
+        }
       }
       checkAttribution(sourceComments(file, text), `${state} ${file}`);
       inspected.set(file, content);

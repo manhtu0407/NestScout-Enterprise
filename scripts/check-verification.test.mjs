@@ -12,7 +12,7 @@ import { git } from './repository-files.mjs';
 import { checkHygiene } from './check-hygiene.mjs';
 import { checkYaml } from './check-yaml.mjs';
 import { checkWorkflows, checkWorkflowPolicy } from './check-tools.mjs';
-import { checkTestSelection } from './check-test-selection.mjs';
+import { checkChangeCoverage, checkNewTestSuites, checkTestSelection } from './check-test-selection.mjs';
 import { checkMessage } from './check-metadata.mjs';
 import { scanStaged, secretScanOptions, secretScanEnvironment } from './scan-staged.mjs';
 
@@ -78,7 +78,7 @@ function fixture(operation) {
     run(['init', '--quiet']);
     write('package.json', '{}\n');
     write('.codex/config.toml', '[mcp_servers.fixture]\ncommand = "node"\n');
-    write('.claude/settings.json', '{"attribution":false}\n');
+    write('.claude/settings.json', JSON.stringify({ ...JSON.parse(readFileSync(path.join(root, '.claude/settings.json'), 'utf8')), attribution: false }) + '\n');
     run(['add', '.']);
     operation({ repository, write, run });
   } finally {
@@ -193,6 +193,45 @@ function selectionFixture(operation) {
     operation({ repository, write, run, scripts });
   });
 }
+
+test('a new test file that fragments an owning suite is rejected while an unrelated suite passes', () => selectionFixture(({ repository, write, run }) => {
+  write('apps/mobile/src/features/horizon/booking.ts', 'export const booking = 1;\n');
+  write('apps/mobile/src/features/horizon/booking.test.ts', 'test("x", () => {});\n');
+  run(['add', '.']);
+  run(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '-m', 'chore: baseline']);
+  assert.doesNotThrow(() => checkNewTestSuites(repository));
+  write('apps/mobile/src/features/horizon/pricing.test.ts', 'test("y", () => {});\n');
+  run(['add', '.']);
+  assert.doesNotThrow(() => checkNewTestSuites(repository));
+  for (const fragment of ['booking-extra.test.ts', 'booking-more-cases.test.ts']) {
+    write(`apps/mobile/src/features/horizon/${fragment}`, 'test("z", () => {});\n');
+    run(['add', '.']);
+    assert.throws(() => checkNewTestSuites(repository), /fragments apps\/mobile\/src\/features\/horizon\/booking(?:\.test)?\.ts/);
+    run(['rm', '-q', '-f', '--', `apps/mobile/src/features/horizon/${fragment}`]);
+  }
+}));
+
+test('changed governed source needs a changed owning test, and a test-only change passes', () => selectionFixture(({ repository, write, run }) => {
+  write('supabase/migrations/20260101000000_base.sql', 'select 1;\n');
+  write('apps/mobile/src/features/horizon/pricing.ts', 'export const price = 1;\n');
+  write('scripts/check-example.mjs', 'export const check = 1;\n');
+  run(['add', '.']);
+  run(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '-m', 'chore: baseline']);
+  assert.doesNotThrow(() => checkChangeCoverage(repository));
+  for (const [source, test, pattern] of [
+    ['supabase/migrations/20260102000000_next.sql', 'supabase/tests/database/pricing.test.sql', /database schema/],
+    ['apps/mobile/src/features/horizon/pricing.ts', 'apps/mobile/src/features/horizon/pricing.test.ts', /mobile application source/],
+    ['scripts/check-example.mjs', 'scripts/check-example.test.mjs', /validators, hooks/],
+  ]) {
+    write(source, 'select 2;\n');
+    run(['add', '--', source]);
+    assert.throws(() => checkChangeCoverage(repository), pattern);
+    write(test, 'test("covered", () => {});\n');
+    run(['add', '--', test]);
+    assert.doesNotThrow(() => checkChangeCoverage(repository));
+    run(['reset', '-q', '--hard', 'HEAD']);
+  }
+}));
 
 test('persistent test selection covers every test exactly once in both Git states', () => selectionFixture(({ repository, write, run }) => {
   assert.doesNotThrow(() => checkTestSelection(repository));

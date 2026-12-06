@@ -56,6 +56,8 @@ jobs:
       - name: Check the formatting contract
         run: npm run check:format
       - name: Check hygiene, metadata, documentation, workflows, and secrets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: npm run check
       - name: Confirm checks reject invalid fixtures
         run: npm run verify:negative
