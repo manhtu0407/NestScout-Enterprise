@@ -426,7 +426,8 @@ test('mobile Jest must discover tests independently of the checkout path and fai
   mutate(value => { value.jest.testMatch = ['**/*.test.ts']; }, /rootDir-independent/);
   mutate(value => { value.jest.roots = ['<rootDir>/src']; }, /roots must stay unset/);
   for (const [key, setting] of [['testPathIgnorePatterns', ['/features/']], ['modulePathIgnorePatterns', ['/x/']], ['projects', ['<rootDir>']], ['retryTimes', 2], ['bail', 1],
-    ['testNamePattern', 'a'], ['onlyChanged', true], ['findRelatedTests', true], ['testFailureExitCode', 0], ['testRunner', 'x'], ['globalSetup', 'x.js'], ['globalTeardown', 'x.js']]) {
+    ['testNamePattern', 'a'], ['onlyChanged', true], ['findRelatedTests', true], ['testFailureExitCode', 0], ['testRunner', 'x'], ['globalSetup', 'x.js'], ['globalTeardown', 'x.js'],
+    ['rootDir', 'src/lib'], ['testSequencer', 'x'], ['reporters', []]]) {
     mutate(value => { value.jest[key] = setting; }, /must not filter, retry or stop early/);
   }
   mutate(value => { value.jest.preset = 'react-native'; }, /jest-expo preset/);
@@ -449,11 +450,15 @@ test('mobile Jest must discover tests independently of the checkout path and fai
   };
   for (const body of ["it.skip('a', () => {});", "describe.only('a', () => {});", "test.todo('a');", "xit('a', () => {});", "xtest.each([1])('a', () => {});", "fdescribe('a', () => {});", "fit.each([1])('a', () => {});",
     "test.concurrent.skip('a', async () => {});", "it.skip.each([1])('a', () => {});", "(ok ? test : xtest)('a', () => {});", "it['skip']('a', () => {});", "const { skip } = test;",
-    "test('a', { skip: true }, () => {});", "test('a', { todo: true }, () => {});", "test('a', t => { t.skip(); });", "jest.retryTimes(3);"]) {
+    "test\n  .skip('a', () => {});", "test .only('a', () => {});", "test('a', { skip: true }, () => {});", "test('a', { todo: true }, () => {});", "test('a', t => { t.skip(); });", "jest.retryTimes(3);"]) {
     disable('apps/mobile/src/lib/probe.test.ts', body + '\n', /skipped, focused, todo or retried application test/);
   }
   disable('apps/admin/src/lib/probe.test.ts', "test.skip('a', () => {});\n", /skipped, focused, todo or retried application test/);
   disable('apps/mobile/src/testing/retry-setup.ts', 'export const setup = () => jest.retryTimes(2);\n', /retried application test setup/);
+  disable('apps/admin/src/components/panel.test.tsx', "import { test } from 'node:test';\n", /admin test outside the executed src\/lib glob/);
+  disable('apps/admin/src/lib/nested/probe.test.ts', "import { test } from 'node:test';\n", /admin test outside the executed src\/lib glob/);
+  write('apps/mobile/src/lib/http.ts', 'export const retryTimes = 3;\n');
+  assert.doesNotThrow(() => checkTestSelection(repository));
   write('apps/mobile/src/lib/probe.test.ts', "it('keeps a skipped label in a string', () => {});\n");
   assert.doesNotThrow(() => checkTestSelection(repository));
 }));

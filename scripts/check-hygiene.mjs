@@ -42,7 +42,7 @@ const kaelSourceWord = '[a-z0-9]+(?:_[a-z0-9]+)*';
 const kaelSourceSegments = `(?:${kaelSourceWord}/)*`;
 const kaelSourceName = `(?:${kaelSourceWord}|__init__|__main__)`;
 const disposable = /^(?:todo|notes|plan|report|handoff|session-summary|debug|scratch)(?:[-.]|$)/i;
-const narrativeName = /(?:^|[-_.])(?:reports?|audits?|acceptance|completion|postmortem|retrospective|handoff|verdict|findings|transcript|pass-record)(?:[-_.]|$)/i;
+const narrativeName = /(?:^|[-_.])(?:reports?|audits?|acceptance|completion|postmortem|retrospective|handoff|verdict|findings|transcript|pass-record|results?|summary|run-log)(?:[-_.]|$)/i;
 const narrativeExtension = /\.(?:md|markdown|txt|rtf|html?|docx?|odt)$/i;
 const approvedDocuments = Object.freeze([
   'docs/agent-evaluation.md', 'docs/architecture.md', 'docs/development-guide.md', 'docs/engineering-lessons.md',

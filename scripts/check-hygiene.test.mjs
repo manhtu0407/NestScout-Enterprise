@@ -173,7 +173,7 @@ test('unknown architecture, case variants, scratch names, archives and unsafe pa
   }
   for (const root of ['.agents', '.claude']) {
     for (const resource of ['references/Guide.md', 'references/guide.txt', 'references/nested/guide.md',
-      'references/.env', 'references/AGENTS.md', 'references/CLAUDE.md', 'references/report.md', 'references/acceptance-results.md', 'references/verdict.md', 'references/pass-record.md',
+      'references/.env', 'references/AGENTS.md', 'references/CLAUDE.md', 'references/report.md', 'references/acceptance-results.md', 'references/run-log.md', 'references/results.md', 'references/summary.md', 'references/verdict.md', 'references/pass-record.md',
       'references/../guide.md', 'scripts/run.mjs', 'scripts/run.test.mjs', 'assets/template.md', 'assets/tool.exe']) {
       assert.throws(() => checkPath(`${root}/skills/example/${resource}`), undefined, resource);
     }
@@ -326,12 +326,13 @@ test('untracked documents, comment blocks and post-code comments are checked', (
 });
 test('ignored narrative files and archives are rejected while ignored data and tool caches pass', () => {
   const { repository, write } = fixture();
-  write('.gitignore', '.cache/\nnotes-out/\nout/\ndist/\n*.log\n');
-  for (const file of ['.cache/data.json', '.cache/tools/example/README.md', '.cache/tools/example/LICENSE.txt', 'build.log', 'out/index.html', 'out/index.txt', 'out/404.html']) {
+  write('.gitignore', '.cache/\nnotes-out/\nout/\ndist/\n.expo/\ngraphify-out/\napps/mobile/ios/\n.claude/worktrees/\n*.log\n');
+  for (const file of ['.cache/data.json', '.cache/tools/example/README.md', '.cache/tools/example/LICENSE.txt', 'build.log', 'out/index.html', 'out/index.txt', 'out/404.html',
+    'apps/mobile/.expo/README.md', 'graphify-out/GRAPH_REPORT.md', 'apps/mobile/ios/Pods/Example/README.md', '.claude/worktrees/other/docs/report.md']) {
     write(file, '{}\n');
     assert.doesNotThrow(() => checkHygiene(repository), file);
   }
-  for (const file of ['.cache/run-summary.md', '.cache/evidence/acceptance-result.txt', 'notes-out/pass-record.html', 'handoff.log.md', 'dist/acceptance.md', 'out/findings.md', 'out/audit-2026.html', '.cache/evidence/bundle.zip', 'out/summary.pdf']) {
+  for (const file of ['.cache/run-summary.md', '.cache/evidence/acceptance-result.txt', 'notes-out/pass-record.html', 'notes-out/handoff.txt', '.cache/results.html', '.cache/run-log.txt', '.cache/bundle.tgz', 'dist/acceptance.md', 'out/findings.md', 'out/audit-2026.html', '.cache/evidence/bundle.zip', 'out/summary.pdf']) {
     write(file, 'PASS\n');
     assert.throws(() => checkHygiene(repository), undefined, file);
     rmSync(path.join(repository, file));

@@ -18,8 +18,10 @@ const mobileTestGlob = /^\*\*\/src\/\*\*\/\*\.test\.tsx?$/;
 const applicationTest = /^apps\/.+\.test\.tsx?$/;
 const applicationSource = /^apps\/.+\.(?:tsx?|mjs|cjs|js)$/;
 const adminManifestPath = 'apps/admin/package.json';
-const disabledTest = /\b(?:it|test|describe)(?:\.concurrent)?\.(?:skip|only|todo|failing)\b|\bx(?:it|test|describe)\b|\b(?:fit|fdescribe)\s*(?:\(|\.each\b)|\b(?:skip|only|todo)\s*:\s*true\b|\bt\.(?:skip|todo)\s*\(|\[\s*['"`](?:skip|only|todo)['"`]\s*\]|\{[^}]*\b(?:skip|only|todo)\b[^}]*\}\s*=\s*(?:it|test|describe)\b|\bjest\.retryTimes\s*\(|\bretryTimes\b/;
-const filteringConfiguration = ['testPathIgnorePatterns', 'modulePathIgnorePatterns', 'projects', 'retryTimes', 'bail', 'testNamePattern', 'onlyChanged', 'findRelatedTests', 'testFailureExitCode', 'testRunner', 'globalSetup', 'globalTeardown'];
+const adminExecutedTest = /^apps\/admin\/src\/lib\/[^/]+\.test\.ts$/;
+const adminTestFile = /^apps\/admin\/.+\.test\.[cm]?[jt]sx?$/;
+const disabledTest = /\b(?:it|test|describe)\s*(?:\.\s*concurrent\s*)?\.\s*(?:skip|only|todo|failing)\b|\bx(?:it|test|describe)\b|\b(?:fit|fdescribe)\s*(?:\(|\.each\b)|\b(?:skip|only|todo)\s*:\s*true\b|\bt\.(?:skip|todo)\s*\(|\[\s*['"`](?:skip|only|todo)['"`]\s*\]|\{[^}]*\b(?:skip|only|todo)\b[^}]*\}\s*=\s*(?:it|test|describe)\b|\bjest\.retryTimes\s*\(|\bretryTimes\b/;
+const filteringConfiguration = ['testPathIgnorePatterns', 'modulePathIgnorePatterns', 'projects', 'retryTimes', 'bail', 'testNamePattern', 'onlyChanged', 'findRelatedTests', 'testFailureExitCode', 'testRunner', 'globalSetup', 'globalTeardown', 'rootDir', 'testSequencer', 'reporters'];
 
 function checkMobileTestDiscovery(current, state) {
   const manifest = current.find(item => item.file === mobileManifestPath);
@@ -124,11 +126,14 @@ export function checkTestSelection(repository = root) {
     checkMobileTestDiscovery(current, state);
     checkAdminTestCommand(current, state);
     for (const item of current) {
+      if (adminTestFile.test(item.file) && !adminExecutedTest.test(item.file)) {
+        throw new Error(state + ': admin test outside the executed src/lib glob: ' + item.file);
+      }
       const decoded = () => new TextDecoder('utf-8', { fatal: true }).decode(item.content);
       if (applicationTest.test(item.file) && disabledTest.test(decoded())) {
         throw new Error(state + ': skipped, focused, todo or retried application test: ' + item.file);
       }
-      if (applicationSource.test(item.file) && !applicationTest.test(item.file) && /\bretryTimes\b/.test(decoded())) {
+      if (applicationSource.test(item.file) && !applicationTest.test(item.file) && /\bretryTimes\s*\(/.test(decoded())) {
         throw new Error(state + ': retried application test setup: ' + item.file);
       }
     }
