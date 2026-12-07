@@ -255,7 +255,11 @@ preserves Canary's finite Auth ban (`9999-12-31 23:59:59+00`). Replaying the
 repository file on Canary would overwrite that correction, and Production's
 version differs from the repository filename. For any authorized Hosted
 operation, use the target's own fetched migration history, verify the statement
-digest and check the exact pending sequence first.
+digest and check the exact pending sequence first. The recorded history digest is
+the MD5 of the statements joined by one newline: Production
+`693279cc51d8cd4563a01a801acd8dec`, Canary `bf0d2275a0ba4688c7aee7a471a0a9f6`.
+Canary also recorded `20261211100000_recover_kael_evidence_quote_after_scheduled_submit`
+with digest `478e3d9642cbb33b2bdb8af108e6d8e0`.
 
 ## Account deletion sweep
 

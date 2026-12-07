@@ -174,7 +174,7 @@ export function checkNewTestSuites(repository = root, base = targetBase(reposito
 
 const riskDomains = Object.freeze([
   { name: 'database schema, policies and functions', changed: /^supabase\/(?:migrations\/.+\.sql|functions\/.+\.ts)$/, accompanied: /^supabase\/tests\/database\/.+\.test\.sql$|^scripts\/.+\.test\.mjs$|^supabase\/functions\/.+\.test\.ts$/ },
-  { name: 'validators, hooks, workflows and agent configuration', changed: /^(?:scripts\/(?!.+\.test\.mjs$).+\.(?:mjs|json)|package\.json|\.githooks\/.+|\.github\/workflows\/.+|\.claude\/settings\.json|\.codex\/config\.toml)$/, accompanied: /^scripts\/.+\.test\.mjs$/ },
+  { name: 'validators, hooks, workflows and agent configuration', deletions: true, changed: /^(?:scripts\/(?!.+\.test\.mjs$).+\.(?:mjs|json)|\.githooks\/.+|\.github\/workflows\/.+|\.claude\/settings\.json|\.codex\/config\.toml)$/, accompanied: /^scripts\/.+\.test\.mjs$/ },
   { name: 'mobile application source', changed: /^apps\/mobile\/src\/.+\.tsx?$(?<!\.test\.tsx?)/, accompanied: /^apps\/mobile\/src\/.+\.test\.tsx?$/ },
   { name: 'admin application source', changed: /^apps\/admin\/src\/lib\/.+\.ts$(?<!\.test\.ts)/, accompanied: /^apps\/admin\/src\/lib\/.+\.test\.ts$/ },
 ]);
@@ -183,9 +183,10 @@ export function checkChangeCoverage(repository = root, base = targetBase(reposit
   if (base === null) return skipUnresolvedBase();
   const diff = filter => git(repository, ['diff', '--cached', '--no-renames', '--name-only', `--diff-filter=${filter}`, '-z', base, '--']).split('\0').filter(Boolean);
   const changed = diff('ACMRD');
+  const kept = diff('ACMR');
   const tests = diff('ACMR');
   for (const domain of riskDomains) {
-    const touched = changed.filter(file => domain.changed.test(file));
+    const touched = (domain.deletions ? changed : kept).filter(file => domain.changed.test(file));
     if (touched.length > 0 && !tests.some(file => domain.accompanied.test(file))) {
       throw new Error(`${domain.name} changed (${touched[0]}) without an added or modified test in that domain; extend the owning suite.`);
     }

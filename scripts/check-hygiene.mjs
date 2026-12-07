@@ -65,7 +65,7 @@ const prohibitedAssetWords = new Set(['final', 'latest', 'new', 'updated', 'copy
 
 const claudeGates = Object.freeze([
   ['Bash(git commit *)', 600, 'cd "$CLAUDE_PROJECT_DIR" && sh .githooks/pre-commit >&2 || exit 2'],
-  ['Bash(git push *)', 1800, 'cd "$CLAUDE_PROJECT_DIR" && npm run identity >&2 && npm run check >&2 && npm run verify:negative >&2 || exit 2'],
+  ['Bash(git push *)', 1800, 'cd "$CLAUDE_PROJECT_DIR" && npm run identity >&2 && git diff --quiet HEAD -- >&2 && npm run check >&2 && npm run verify:negative >&2 || exit 2'],
 ]);
 export const generatedFiles =Object.freeze(['supabase/database.types.ts']);
 

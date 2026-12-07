@@ -117,6 +117,10 @@ ingestion remain open.
   evidence manually. Unresolved evidence stays pending without posting. A signed
   order posts once, only from independently reconciled, unambiguous evidence.
 - Native iOS acceptance is the Founder's, through TestFlight after merge.
+- Monthly rollover is verified deterministically and locally: the cap holds and
+  earned liabilities are preserved. A hosted month boundary is not observed.
+- Admin MFA on a shared synthetic identity invalidates sessions across clients; that
+  is orchestration of the shared identity, not a Mobile or Kael authentication defect.
 - Rust WebAssembly calculates checkout terms and proposes guarded commands.
   PostgreSQL rechecks the supplied basis and bounds against locked state and owns
   journal posting, one-time allocation and monthly accrual. Rust contract vectors

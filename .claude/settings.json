@@ -10,7 +10,7 @@
         "matcher": "Bash",
         "hooks": [
           { "type": "command", "if": "Bash(git commit *)", "timeout": 600, "command": "cd \"$CLAUDE_PROJECT_DIR\" && sh .githooks/pre-commit >&2 || exit 2" },
-          { "type": "command", "if": "Bash(git push *)", "timeout": 1800, "command": "cd \"$CLAUDE_PROJECT_DIR\" && npm run identity >&2 && npm run check >&2 && npm run verify:negative >&2 || exit 2" }
+          { "type": "command", "if": "Bash(git push *)", "timeout": 1800, "command": "cd \"$CLAUDE_PROJECT_DIR\" && npm run identity >&2 && git diff --quiet HEAD -- >&2 && npm run check >&2 && npm run verify:negative >&2 || exit 2" }
         ]
       }
     ]

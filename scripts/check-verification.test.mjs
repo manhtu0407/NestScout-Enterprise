@@ -217,6 +217,15 @@ test('a new test file that fragments an owning suite is rejected while an unrela
     assert.throws(() => checkNewTestSuites(repository, 'HEAD'), /fragments apps\/mobile\/src\/features\/horizon\/booking\.test\.ts/);
     run(['rm', '-q', '-f', '--', `apps/mobile/src/features/horizon/${fragment}`]);
   }
+  write('apps/mobile/src/features/horizon/worker-jobs.test.ts', 'test("a", () => {});\n');
+  write('apps/mobile/src/features/horizon/worker-jobs-screen.tsx', 'export const screen = 1;\n');
+  write('apps/mobile/src/features/horizon/worker-jobs-screen.test.tsx', 'test("own source", () => {});\n');
+  run(['add', '.']);
+  assert.doesNotThrow(() => checkNewTestSuites(repository, 'HEAD'));
+  write('apps/mobile/src/features/horizon/worker-jobs-board.test.tsx', 'test("no source", () => {});\n');
+  run(['add', '.']);
+  assert.throws(() => checkNewTestSuites(repository, 'HEAD'), /fragments apps.mobile.src.features.horizon.worker-jobs.test.ts/);
+  run(['rm', '-q', '-f', '--', 'apps/mobile/src/features/horizon/worker-jobs-board.test.tsx']);
   run(['mv', 'apps/mobile/src/features/horizon/pricing.test.ts', 'apps/mobile/src/features/horizon/booking-renamed.test.ts']);
   assert.throws(() => checkNewTestSuites(repository, 'HEAD'), /fragments/);
 }));
@@ -235,6 +244,23 @@ test('changed governed source needs a changed owning test, and a test-only chang
   run(['add', '.']);
   assert.throws(() => checkChangeCoverage(repository, 'HEAD'), /validators, hooks/, 'deleting a test must not count as covering the change');
   run(['reset', '-q', '--hard', 'HEAD']);
+  run(['rm', '-q', '-f', '--', 'apps/admin/src/lib/ledger.ts']);
+  assert.doesNotThrow(() => checkChangeCoverage(repository, 'HEAD'), 'removing a module alone needs no new test');
+  run(['reset', '-q', '--hard', 'HEAD']);
+  write('package.json', '{"scripts":{}}\n');
+  run(['add', '.']);
+  assert.doesNotThrow(() => checkChangeCoverage(repository, 'HEAD'), 'a root manifest change is not a validator change');
+  run(['reset', '-q', '--hard', 'HEAD']);
+  const actions = process.env.GITHUB_ACTIONS;
+  try {
+    process.env.GITHUB_ACTIONS = 'true';
+    assert.throws(() => checkChangeCoverage(repository, null), /No comparison base/);
+    assert.throws(() => checkNewTestSuites(repository, null), /No comparison base/);
+  } finally {
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+  }
+  assert.doesNotThrow(() => checkChangeCoverage(repository, null));
   for (const [source, test, pattern] of [
     ['supabase/migrations/20260102000000_next.sql', 'supabase/tests/database/pricing.test.sql', /database schema/],
     ['apps/mobile/src/features/horizon/pricing.ts', 'apps/mobile/src/features/horizon/pricing.test.ts', /mobile application source/],
