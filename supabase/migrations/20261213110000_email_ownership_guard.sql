@@ -28,6 +28,7 @@ as $$
 begin
   delete from auth.sessions where user_id = p_user;
   delete from auth.mfa_factors where user_id = p_user;
+  delete from auth.one_time_tokens where user_id = p_user;
   delete from auth.identities where user_id = p_user and provider <> 'email' and id is distinct from p_keep_identity;
   perform nestscout_private.invalidate_worker_qualification(p_user, 'Account ownership was re-established; submit again for review');
 end;
@@ -51,7 +52,9 @@ begin
     or exists (select 1 from nestscout_private.email_ownership_proofs p where p.user_id = new.user_id and p.email = v_email) then
     return new;
   end if;
-  if not exists (select 1 from auth.identities i where i.user_id = new.user_id and i.provider = 'email') then
+  if not exists (select 1 from auth.identities i where i.user_id = new.user_id)
+    and not exists (select 1 from auth.sessions s where s.user_id = new.user_id)
+    and not exists (select 1 from auth.users u where u.id = new.user_id and (u.encrypted_password is not null or u.phone is not null)) then
     if v_verified then
       insert into nestscout_private.email_ownership_proofs (user_id, email, method)
       values (new.user_id, v_email, 'provider') on conflict do nothing;
@@ -61,7 +64,9 @@ begin
   if not v_verified then
     raise exception using errcode = '42501', message = 'email ownership unproven';
   end if;
-  update auth.users set encrypted_password = null, phone = null, phone_confirmed_at = null where id = new.user_id;
+  update auth.users set encrypted_password = null, phone = null, phone_confirmed_at = null, confirmation_token = '', email_change = '',
+    email_change_token_new = '', email_change_token_current = '', phone_change = '', phone_change_token = '', reauthentication_token = ''
+  where id = new.user_id;
   perform nestscout_private.reset_unproven_account(new.user_id, new.id);
   insert into nestscout_private.email_ownership_proofs (user_id, email, method)
   values (new.user_id, v_email, 'provider') on conflict do nothing;
@@ -91,6 +96,13 @@ begin
     new.encrypted_password := null;
     new.phone := null;
     new.phone_confirmed_at := null;
+    new.confirmation_token := '';
+    new.email_change := '';
+    new.email_change_token_new := '';
+    new.email_change_token_current := '';
+    new.phone_change := '';
+    new.phone_change_token := '';
+    new.reauthentication_token := '';
     perform nestscout_private.reset_unproven_account(new.id, null);
     insert into nestscout_private.email_ownership_proofs (user_id, email, method)
     values (new.id, v_email, 'recovery') on conflict do nothing;

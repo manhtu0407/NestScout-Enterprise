@@ -101,7 +101,7 @@ select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000
   'approve', null) ->> 'status'), 'approved', 'Approval records the status');
 reset role;
 select is((select status from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002'), 'active',
-  'Approval activates the existing commercial grant');
+  'Approval creates the commercial grant when none exists');
 select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
 select is(jsonb_array_length(public.admin_worker_qualification_detail('b0500000-0000-4000-8000-000000000002') -> 'history'), 4,
   'The history keeps every decision');

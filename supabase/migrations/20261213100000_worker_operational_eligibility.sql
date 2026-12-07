@@ -43,6 +43,7 @@ begin
   if v_worker is null or coalesce(auth.jwt() ->> 'is_anonymous', 'false') <> 'false' then
     raise exception using errcode = '42501', message = 'worker unavailable';
   end if;
+  perform 1 from public.worker_public_profiles p where p.worker_id = v_worker for update;
   perform 1 from nestscout_private.worker_qualifications q where q.user_id = v_worker for share;
   perform 1 from public.worker_access_grants g where g.user_id = v_worker and g.status = 'active' for share;
   if not found then

@@ -20,6 +20,10 @@ insert into auth.sessions (id, user_id, created_at) values
 insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at) values
   ('b0600000-0000-4000-8000-000000000201', 'b0600000-0000-4000-8000-000000000001', 'totp', 'verified', now(), now()),
   ('b0600000-0000-4000-8000-000000000203', 'b0600000-0000-4000-8000-000000000003', 'totp', 'verified', now(), now());
+insert into auth.one_time_tokens (id, user_id, token_type, token_hash, relates_to) values
+  ('b0600000-0000-4000-8000-000000000301', 'b0600000-0000-4000-8000-000000000001', 'phone_change_token', 'attacker-otp-1', '+84900000009'),
+  ('b0600000-0000-4000-8000-000000000303', 'b0600000-0000-4000-8000-000000000003', 'phone_change_token', 'attacker-otp-3', '+84900000009');
+update auth.users set email_change = 'attacker@evil.invalid', email_change_token_new = 'attacker-change-' || right(id::text, 1) where id in ('b0600000-0000-4000-8000-000000000001', 'b0600000-0000-4000-8000-000000000003');
 insert into nestscout_private.worker_qualifications (user_id, status, reviewed, decided_at, decided_by) values
   ('b0600000-0000-4000-8000-000000000001', 'approved', true, now(), 'b0600000-0000-4000-8000-000000000004');
 
@@ -48,6 +52,8 @@ select is((select count(*)::integer from auth.sessions where user_id = 'b0600000
 select is((select count(*)::integer from auth.mfa_factors where user_id = 'b0600000-0000-4000-8000-000000000001'), 0, 'The claim removes earlier second factors');
 select is((select string_agg(provider_id, ',' order by provider_id) from auth.identities where user_id = 'b0600000-0000-4000-8000-000000000001'),
   'b0600000-0000-4000-8000-000000000001,google-sub-1', 'The claim removes earlier provider identities and keeps the claiming one');
+select is((select count(*)::integer from auth.one_time_tokens where user_id = 'b0600000-0000-4000-8000-000000000001'), 0, 'The claim voids pending one-time tokens');
+select is((select email_change || email_change_token_new from auth.users where id = 'b0600000-0000-4000-8000-000000000001'), '', 'The claim voids a pending email change');
 select is((select method from nestscout_private.email_ownership_proofs where user_id = 'b0600000-0000-4000-8000-000000000001'), 'provider',
   'The verified provider is recorded as the proof');
 select is((select status from nestscout_private.worker_qualifications where user_id = 'b0600000-0000-4000-8000-000000000001'), 'incomplete',
@@ -72,6 +78,8 @@ select is((select count(*)::integer from auth.sessions where user_id = 'b0600000
 select is((select count(*)::integer from auth.identities where user_id = 'b0600000-0000-4000-8000-000000000003' and provider <> 'email'), 0,
   'Recovery removes earlier provider identities');
 select is((select count(*)::integer from auth.mfa_factors where user_id = 'b0600000-0000-4000-8000-000000000003'), 0, 'Recovery removes earlier second factors');
+select is((select count(*)::integer from auth.one_time_tokens where user_id = 'b0600000-0000-4000-8000-000000000003'), 0, 'Recovery voids pending one-time tokens');
+select is((select email_change || email_change_token_new from auth.users where id = 'b0600000-0000-4000-8000-000000000003'), '', 'Recovery voids a pending email change');
 select lives_ok($$insert into auth.identities (provider_id, user_id, identity_data, provider) values
   ('google-sub-4', 'b0600000-0000-4000-8000-000000000003', '{"sub":"google-sub-4","email":"recover@example.invalid"}', 'google')$$,
   'A provider can link after ownership is proven');

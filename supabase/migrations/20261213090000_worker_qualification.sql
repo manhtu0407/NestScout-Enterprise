@@ -143,6 +143,7 @@ as $$
 declare
   v_row nestscout_private.worker_qualifications%rowtype;
 begin
+  perform 1 from public.worker_public_profiles p where p.worker_id = p_worker for update;
   select * into v_row from nestscout_private.worker_qualifications q where q.user_id = p_worker for update;
   if not found or not (v_row.status = 'pending_review' or (v_row.status = 'approved' and v_row.reviewed)) then
     return;
@@ -605,6 +606,7 @@ begin
   select p_worker, nestscout_private.worker_qualification_status(p_worker)
   where not exists (select 1 from nestscout_private.worker_qualifications e where e.user_id = p_worker)
   on conflict (user_id) do nothing;
+  perform 1 from public.worker_public_profiles p where p.worker_id = p_worker for update;
   select * into v_row from nestscout_private.worker_qualifications q where q.user_id = p_worker for update;
   v_status := v_row.status;
   if not ((v_status = 'approved' and p_decision = 'suspend')
