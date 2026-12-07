@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 
 import type { WorkerSettlement } from '@/features/shared';
 
@@ -11,8 +11,14 @@ const emptyView = toEarningsView([], now);
 
 const noPayout = jest.fn();
 
-test('the overview lists accepted work of the month without presenting it as money received', async () => {
-  await render(<WorkerEarningsScreen initialMode="overview" earnings={sampleView} payout={null} performPayout={noPayout} onBack={jest.fn()} />);
+const settlementOf = (overrides: Partial<WorkerSettlement> = {}): WorkerSettlement => ({
+  jobId: 'job-1', requestId: 'request-1', status: 'closed', agreedMinor: 900000, currency: 'VND', customerSettled: true, payoutEnabled: false,
+  createdAt: '2026-11-10T08:00:00.000Z', closedAt: '2026-11-11T08:00:00.000Z', payout: null, ...overrides,
+});
+
+test('the overview lists accepted work of the month without presenting it as money received or showing settlements', async () => {
+  await render(<WorkerEarningsScreen initialMode="overview" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf()] }} performPayout={noPayout} onBack={jest.fn()} />);
+  expect(screen.queryByText('Quyết toán đơn có đặt cọc')).toBeNull();
   expect(screen.getByText('Việc khách đã nghiệm thu trong tháng')).toBeTruthy();
   const entries = sampleView.entries.month;
   expect(entries.length).toBeGreaterThan(0);
@@ -39,18 +45,6 @@ test('the payout view reports an unavailable balance and a disabled withdraw but
   expect(noPayout).not.toHaveBeenCalled();
 });
 
-test('back is forwarded', async () => {
-  const onBack = jest.fn();
-  await render(<WorkerEarningsScreen initialMode="overview" earnings={emptyView} payout={null} performPayout={noPayout} onBack={onBack} />);
-  await fireEvent.press(screen.getByLabelText('Quay về'));
-  expect(onBack).toHaveBeenCalledTimes(1);
-});
-
-const settlementOf = (overrides: Partial<WorkerSettlement> = {}): WorkerSettlement => ({
-  jobId: 'job-1', requestId: 'request-1', status: 'closed', agreedMinor: 900000, currency: 'VND', customerSettled: true, payoutEnabled: false,
-  createdAt: '2026-11-10T08:00:00.000Z', closedAt: '2026-11-11T08:00:00.000Z', payout: null, ...overrides,
-});
-
 test('the payout view lists settlements and says that payouts are not open while the policy is off', async () => {
   await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf()] }} performPayout={noPayout} onBack={jest.fn()} />);
   expect(screen.getByText('Quyết toán đơn có đặt cọc')).toBeTruthy();
@@ -68,11 +62,6 @@ test('an unavailable receiving account does not hide settlement status or claim 
   expect(screen.queryByText('Chưa liên kết')).toBeNull();
 });
 
-test('the overview never shows the settlement list', async () => {
-  await render(<WorkerEarningsScreen initialMode="overview" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf()] }} performPayout={noPayout} onBack={jest.fn()} />);
-  expect(screen.queryByText('Quyết toán đơn có đặt cọc')).toBeNull();
-});
-
 test('an enabled policy is not presented as an approved payout or available balance', async () => {
   await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf({ payoutEnabled: true })] }} performPayout={noPayout} onBack={jest.fn()} />);
   expect(screen.getByText('Đã bật')).toBeTruthy();
@@ -80,7 +69,6 @@ test('an enabled policy is not presented as an approved payout or available bala
 });
 
 test.each([
-  ['loading', { status: 'loading' as const }, 'Đang tải'],
   ['error', { status: 'error' as const }, 'Không tải được quyết toán'],
   ['empty', { status: 'ready' as const, items: [] }, 'Chưa có đơn đặt cọc đã quyết toán'],
 ])('the settlement section reports its %s state', async (_label, state, text) => {

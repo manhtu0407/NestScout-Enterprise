@@ -26,7 +26,7 @@ function fixture(operation) {
   const manifest = (value = scripts) => write('package.json', JSON.stringify({ scripts: value }) + '\n');
   try {
     run(['init', '--quiet']);
-    for (const file of ['.gitignore', '.codex/config.toml', '.claude/settings.json', 'apps/mobile/package.json']) {
+    for (const file of ['.gitignore', '.codex/config.toml', '.claude/settings.json', 'apps/mobile/package.json', 'apps/admin/package.json']) {
       write(file, readFileSync(path.join(root, file)));
     }
     manifest();
@@ -243,11 +243,11 @@ test('real pre-commit rejects unregistered tests and a disabled npm guard withou
   write('scripts/tool.mjs', '#!/usr/bin/env node\nexport const tool = 1;\n');
   run(['add', '--', 'scripts/tool.mjs']);
   write('scripts/accepted.mjs', 'export const accepted = true; \n');
-  write('docs/unrelated.md', 'untracked and unstaged \r\n');
+  write('docs/operations.md', 'untracked and unstaged \r\n');
   assert.doesNotThrow(commitWithHook);
-  assert.equal(run(['status', '--porcelain=v1', '--untracked-files=all', '--', 'scripts/accepted.mjs', 'docs/unrelated.md']), ' M scripts/accepted.mjs\n?? docs/unrelated.md\n');
+  assert.equal(run(['status', '--porcelain=v1', '--untracked-files=all', '--', 'scripts/accepted.mjs', 'docs/operations.md']), ' M scripts/accepted.mjs\n?? docs/operations.md\n');
   assert.equal(readFileSync(path.join(repository, 'scripts/accepted.mjs'), 'utf8'), 'export const accepted = true; \n');
-  assert.equal(readFileSync(path.join(repository, 'docs/unrelated.md'), 'utf8'), 'untracked and unstaged \r\n');
+  assert.equal(readFileSync(path.join(repository, 'docs/operations.md'), 'utf8'), 'untracked and unstaged \r\n');
   run(['add', '--', 'scripts/accepted.mjs']);
   reject(/index scripts\/accepted\.mjs:1: trailing whitespace/);
 }));

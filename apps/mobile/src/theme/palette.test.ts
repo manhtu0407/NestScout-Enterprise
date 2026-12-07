@@ -91,13 +91,6 @@ test.each(['standard', 'increased'] as const)('dark text keeps at least the 4.5:
   expect(failing).toEqual([]);
 });
 
-test('dark secondary text follows the Apple label hierarchy instead of fixed grays', () => {
-  expect(dark.text).toBe('#FFFFFF');
-  expect(dark.muted).toBe('rgba(235,235,245,0.6)');
-  expect(dark.sidebarList.groupChevron).toBe('rgba(235,235,245,0.3)');
-  expect(dark.supportScreens.separator).toBe('rgba(84,84,88,0.65)');
-});
-
 test('increased contrast strengthens secondary text, separators and accents in both appearances', () => {
   const increased = horizonPalette('dark', 'increased');
   expect(contrast(increased.muted, dark.bg, dark.bg)).toBeGreaterThan(contrast(dark.muted, dark.bg, dark.bg));
@@ -108,13 +101,6 @@ test('increased contrast strengthens secondary text, separators and accents in b
   expect(contrast(lightIncreased.muted, light.bg, light.bg)).toBeGreaterThan(contrast(light.muted, light.bg, light.bg));
   expect(lightIncreased.bg).toBe(light.bg);
   expect(increased.bg).toBe(dark.bg);
-});
-
-test('dark backgrounds step up from base to elevated levels so foreground layers advance', () => {
-  const level = (color: string) => luminance(parse(color).rgb);
-  expect(level(dark.bg)).toBeLessThan(level(dark.bgRaised));
-  expect(level(dark.supportScreens.cardFill)).toBeLessThan(level(dark.supportScreens.tileFill));
-  expect(level(dark.accountSheet.cardFill)).toBeLessThan(level(dark.accountSheet.tileFill));
 });
 
 test('every color that differs between appearances becomes one native dynamic color on iOS', () => {

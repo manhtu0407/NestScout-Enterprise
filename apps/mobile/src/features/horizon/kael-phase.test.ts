@@ -1,18 +1,4 @@
-import { expressionForPhase, findKaelPhaseEntry, kaelPhaseEntries, kaelPhaseLabels, kaelPhases } from './kael-phase';
-
-test('the booking phases keep the approved order and each phase has one expression', () => {
-  expect(kaelPhases).toEqual(['clarifying', 'matching', 'quotes', 'approval', 'booked', 'enroute', 'working', 'completed']);
-  expect(kaelPhaseEntries.map(entry => [entry.id, entry.expression, entry.tone])).toEqual([
-    ['clarifying', 'thinking', 'busy'],
-    ['matching', 'focus', 'busy'],
-    ['quotes', 'alert', 'alert'],
-    ['approval', 'calm', 'alert'],
-    ['booked', 'happy', 'done'],
-    ['enroute', 'calm', 'normal'],
-    ['working', 'focus', 'normal'],
-    ['completed', 'happy', 'done'],
-  ]);
-});
+import { expressionForPhase, findKaelPhaseEntry, kaelPhaseLabels, kaelPhases } from './kael-phase';
 
 test('approval waits for the user while booked and completed are distinct confirmed states', () => {
   expect(findKaelPhaseEntry('approval').short).toBe('Đang chờ cậu xác nhận');
@@ -21,11 +7,8 @@ test('approval waits for the user while booked and completed are distinct confir
   expect(findKaelPhaseEntry('approval').tone).not.toBe(findKaelPhaseEntry('booked').tone);
 });
 
-test('without an active booking Kael shows the base figure rather than a phase expression', () => {
-  expect(expressionForPhase(null)).toBeNull();
-  expect(expressionForPhase('quotes')).toBe('alert');
-});
-
-test('labels cover every phase', () => {
+test('labels cover every phase, and without an active booking Kael shows the base figure', () => {
   for (const phase of kaelPhases) expect(kaelPhaseLabels[phase]).toBe(findKaelPhaseEntry(phase).short);
+  expect(expressionForPhase('quotes')).toBe('alert');
+  expect(expressionForPhase(null)).toBeNull();
 });

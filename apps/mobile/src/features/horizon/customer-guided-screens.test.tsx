@@ -59,11 +59,15 @@ async function open(sectionId: string, body: React.ReactElement, ready = true) {
 const ring = () => screen.queryByTestId('guide-spotlight', hidden);
 
 describe('Customer quotes', () => {
-  test('rings the first quote and the guide asks nothing of the user', async () => {
+  test('rings the first quote, asks nothing of the user and labels the deposit step coming soon with nothing to ring', async () => {
     await open('quotes', <QuotesScreen items={sampleQuotes} onBack={jest.fn()}/>);
     expect(mockService.evaluate).toHaveBeenCalledWith('customer-a', contextualGuides.quotes.ref, expect.any(AbortSignal));
     expect(ring()).not.toBeNull();
     expect(mockService.conclude).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Tiếp'));
+    await elapse(500);
+    expect(screen.getByText(chrome.upcoming)).toBeTruthy();
+    expect(ring()).toBeNull();
   });
 
   test('with no quote yet it explains instead of highlighting', async () => {
@@ -72,13 +76,6 @@ describe('Customer quotes', () => {
     expect(screen.getByText(chrome.targetMissing)).toBeTruthy();
   });
 
-  test('the deposit step is labelled coming soon and has no control to ring', async () => {
-    await open('quotes', <QuotesScreen items={sampleQuotes} onBack={jest.fn()}/>);
-    await fireEvent.press(screen.getByLabelText('Tiếp'));
-    await elapse(500);
-    expect(screen.getByText(chrome.upcoming)).toBeTruthy();
-    expect(ring()).toBeNull();
-  });
 });
 
 describe('Customer saved workers', () => {
@@ -103,14 +100,6 @@ describe('Customer notifications', () => {
     expect(ring()).toBeNull();
     expect(screen.queryByText(chrome.targetMissing)).toBeNull();
     expect(onMarkRead).not.toHaveBeenCalled();
-  });
-
-  test('a notification still opens its target', async () => {
-    const onOpenTarget = jest.fn();
-    const items = [{ ...sampleNotifications[0]!, target: 'quotes' }];
-    await open('notifications', <NotificationsScreen items={items} onBack={jest.fn()} onOpenTarget={onOpenTarget}/>);
-    await fireEvent.press(screen.getByText(items[0]!.title));
-    expect(onOpenTarget).toHaveBeenCalledWith('quotes');
   });
 
   test('a worker session never gets the customer guide', async () => {

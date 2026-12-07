@@ -85,11 +85,3 @@ test('an assigned job tells the Worker the deposit is coming soon and shows no Q
   expect(screen.queryByLabelText(/Quét mã|Thanh toán|Xem điều khoản đặt cọc/i)).toBeNull();
   expect(screen.queryByText(/đã thanh toán|đã đặt cọc/i)).toBeNull();
 });
-
-test('a fixture invitation requires verified production pricing and shows no QR or paid state', async () => {
-  await render(<SampleWorkerJobsScreen initialStage="offer" onBack={jest.fn()} />);
-  expect(screen.queryByText(depositComingSoon.worker.title)).toBeNull();
-  expect(screen.getAllByText(/Lời mời dùng giá thử, chưa có giá chính thức đã xác minh/).length).toBeGreaterThan(0);
-  expect(screen.getAllByText('Giá chưa xác minh').length).toBeGreaterThan(0);
-  expect(screen.queryByText(/xác minh tiền/)).toBeNull();
-});

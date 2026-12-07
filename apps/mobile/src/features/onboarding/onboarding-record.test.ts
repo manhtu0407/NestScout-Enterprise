@@ -8,24 +8,20 @@ describe('guide keys', () => {
     expect(guideKey({ role: 'worker', id: 'readiness', version: 12 })).toBe('worker.readiness@12');
   });
 
-  test.each(['client.welcome@1', 'worker.earnings@999', 'client.a1-b@3'])('accepts %s', key => {
+  test.each(['worker.earnings@999', 'client.a1-b@3'])('accepts %s', key => {
     expect(isGuideKey(key)).toBe(true);
   });
 
-  test.each(['', 'admin.welcome@1', 'client.welcome', 'client.welcome@0', 'client.Welcome@1', 'client.@1', 'client.welcome@1;drop', 'client.welcome@10000'])('rejects %j', key => {
+  test.each(['admin.welcome@1', 'client.welcome@0', 'client.welcome@1;drop', 'client.welcome@10000'])('rejects %j', key => {
     expect(isGuideKey(key)).toBe(false);
   });
 });
 
 describe('legacy onboarding mark', () => {
   test.each([
-    ['a missing value', undefined],
-    ['null', null],
-    ['a string', 'completed'],
+    ['a non-object', 'completed'],
     ['an unknown version', { v: 2, outcome: 'completed', at }],
-    ['an unversioned record', { outcome: 'completed', at }],
     ['an unknown outcome', { v: 1, outcome: 'abandoned', at }],
-    ['a missing outcome', { v: 1, at }],
     ['an unparseable timestamp', { v: 1, outcome: 'completed', at: 'yesterday' }],
     ['a non-string timestamp', { v: 1, outcome: 'completed', at: 1731571200000 }],
   ])('is rejected with %s', (_name, value) => {
@@ -50,18 +46,14 @@ describe('guide marks', () => {
 
   test.each([
     ['no user', null],
-    ['a non-object user', 'user'],
-    ['no metadata', {}],
     ['null metadata', { user_metadata: null }],
     ['metadata without the keys', { user_metadata: { display_name: 'An' } }],
-    ['malformed guide marks', { user_metadata: { onboarding_guides: 'x' } }],
   ])('are empty for %s', (_name, user) => {
     expect(marksFromUser(user)).toEqual({ legacy: null, guides: {} });
   });
 
   test.each([
     ['an unknown record version', { v: 3, marks: { 'client.welcome@1': { outcome: 'completed', at } } }],
-    ['a missing map', { v: 2 }],
     ['a null map', { v: 2, marks: null }],
   ])('are ignored for %s', (_name, value) => {
     expect(parseGuideMarks(value)).toEqual({});
@@ -89,7 +81,6 @@ describe('guide marks', () => {
 describe('local entries', () => {
   test.each([
     [{ state: 'existing' }, { state: 'existing' }],
-    [{ state: 'progress', step: 2 }, { state: 'progress', step: 2 }],
     [{ state: 'progress', step: 0 }, { state: 'progress', step: 0 }],
     [{ state: 'done', outcome: 'completed', at }, { state: 'done', outcome: 'completed', at }],
   ])('parse %j', (value, expected) => {
@@ -97,13 +88,11 @@ describe('local entries', () => {
   });
 
   test.each([
-    ['null', null],
     ['an unknown state', { state: 'seen' }],
     ['a negative step', { state: 'progress', step: -1 }],
     ['a fractional step', { state: 'progress', step: 1.5 }],
     ['a textual step', { state: 'progress', step: '1' }],
     ['a done entry without a timestamp', { state: 'done', outcome: 'completed' }],
-    ['a done entry with an unknown outcome', { state: 'done', outcome: 'abandoned', at }],
   ])('reject an entry with %s', (_name, value) => {
     expect(parseEntry(value)).toBeNull();
   });

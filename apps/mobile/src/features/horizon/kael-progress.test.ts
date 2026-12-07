@@ -5,11 +5,8 @@ import type { WorkerJob } from './worker-jobs';
 const request = (id: string, step: number, stage: ServiceRequest['stage'], status = 'Đang chờ báo giá'): ServiceRequest => ({ id, title: `Yêu cầu ${id}`, icon: 'requests', meta: '', status, stage, step, nextAction: '', description: '', createdLabel: '' });
 const job = (id: string, stage: WorkerJob['stage'], stageLabel?: string): WorkerJob => ({ id, stage, title: `Việc ${id}`, icon: 'wrench', area: '', description: '', clientName: '', photoCount: 0, address: '', amountMinor: 0, stageLabel });
 
-test('there is no progress without a phase', () => {
+test('without a phase there is no progress, a phase maps onto the step list and the completed phase notes payment is unconfirmed', () => {
   expect(progressForPhase(null)).toBeNull();
-});
-
-test('a phase maps onto the step list and the completed phase notes payment is unconfirmed', () => {
   const quotes = progressForPhase('quotes');
   expect(quotes).toMatchObject({ hint: 'Bước 3 / 8', current: 2, finished: false, spinnerLabel: 'Đang tiến hành' });
   expect(quotes?.steps).toHaveLength(8);

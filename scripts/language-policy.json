@@ -263,8 +263,6 @@
     "scripts/local-test-accounts.mjs",
     "scripts/postgresql-clients.mjs",
     "scripts/preview-web.mjs",
-    "scripts/qa-impact-review-benchmark.mjs",
-    "scripts/qa-impact-review-evidence.mjs",
     "scripts/repository-files.mjs",
     "scripts/review-attestation.mjs",
     "scripts/review-diff.mjs",

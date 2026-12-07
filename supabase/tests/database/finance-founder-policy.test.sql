@@ -67,6 +67,9 @@ select is(public.finance_direct_commitment('99500000-0000-4000-8000-000000000006
 select is(public.finance_direct_commitment('99500000-0000-4000-8000-000000000006', true)->>'state',
   'reserved', 'The active reservation is idempotent');
 reset role;
+select is((select commission_minor from nestscout_private.finance_direct_commitments
+  where job_id = '99500000-0000-4000-8000-000000000006'), 150000::bigint,
+  'A reserved direct commitment holds exactly 15 percent of the approved 1000000 gross');
 
 set local role service_role;
 select ok(public.finance_checkout_basis('99500000-0000-4000-8000-000000000001', '99100000-0000-4000-8000-000000000001') is null,

@@ -48,8 +48,12 @@ beforeEach(() => {
   clearIntakeDraft('user-a', category.id);
 });
 
-test('manual intake: fill, review, confirm submits once through the existing submission function', async () => {
+test('manual intake: fill, review, confirm saves the key before submitting once through the existing submission function, then starts another', async () => {
+  const order: string[] = [];
   const deps = depsWith();
+  const save = deps.save.getMockImplementation();
+  deps.save.mockImplementation(async (...args) => { order.push('save'); await save?.(...args); });
+  deps.submit.mockImplementation(async () => { order.push('submit'); return requestId; });
   const { result } = await mount(deps);
   expect(result.current.storage).toBe('ready');
   await fill(result);
@@ -62,22 +66,14 @@ test('manual intake: fill, review, confirm submits once through the existing sub
   expect(result.current.phase).toBe('submitted');
   expect(result.current.requestId).toBe(requestId);
   expect(deps.clear).toHaveBeenCalledWith('user-a');
-});
-
-test('the key is saved before the request leaves the device', async () => {
-  const order: string[] = [];
-  const deps = depsWith({
-    save: jest.fn(async () => { order.push('save'); }),
-    submit: jest.fn(async () => { order.push('submit'); return requestId; }),
-  });
-  const { result } = await mount(deps);
-  await fill(result);
-  await act(async () => { result.current.review(); });
-  await act(async () => { await result.current.submit(); });
   expect(order).toEqual(['save', 'submit']);
+  await act(async () => { result.current.startAnother(); });
+  expect(result.current.phase).toBe('form');
+  expect(result.current.answers).toEqual({});
+  expect(result.current.requestId).toBeNull();
 });
 
-test('missing essentials block review and name what to fix; nothing is sent', async () => {
+test('missing essentials block review and name what to fix, nothing is sent, and editing a field clears only its own error', async () => {
   const deps = depsWith();
   const { result } = await mount(deps);
   await act(async () => { result.current.setAnswer('description', 'ab'); result.current.review(); });
@@ -86,12 +82,6 @@ test('missing essentials block review and name what to fix; nothing is sent', as
   expect(result.current.message).toBe(intakeMessages.missing);
   await act(async () => { await result.current.submit(); });
   expect(deps.submit).not.toHaveBeenCalled();
-});
-
-test('editing a field clears only its own error', async () => {
-  const { result } = await mount(depsWith());
-  await act(async () => { result.current.review(); });
-  expect(Object.keys(result.current.errors).sort()).toEqual(['description', 'location']);
   await act(async () => { result.current.setAnswer('location', 'Quận 3'); });
   expect(Object.keys(result.current.errors)).toEqual(['description']);
 });
@@ -140,8 +130,8 @@ test('after a restart the unconfirmed request is reconciled with its stored key 
   expect(result.current.phase).toBe('submitted');
 });
 
-test('a definitive server refusal says the request was not created and frees the form', async () => {
-  const deps = depsWith({ submit: jest.fn().mockRejectedValue(new WorkflowError('invalid')) });
+test('a definitive server refusal says the request was not created and frees the form, and a forbidden account is told so', async () => {
+  const deps = depsWith({ submit: jest.fn().mockRejectedValueOnce(new WorkflowError('invalid')).mockRejectedValueOnce(new WorkflowError('forbidden')) });
   const { result } = await mount(deps);
   await fill(result);
   await act(async () => { result.current.review(); });
@@ -150,15 +140,9 @@ test('a definitive server refusal says the request was not created and frees the
   expect(result.current.message).toBe(intakeMessages.rejected);
   expect(deps.clear).toHaveBeenCalled();
   expect(result.current.pending).toBeNull();
-});
-
-test('a forbidden account is told so', async () => {
-  const deps = depsWith({ submit: jest.fn().mockRejectedValue(new WorkflowError('forbidden')) });
-  const { result } = await mount(deps);
-  await fill(result);
-  await act(async () => { result.current.review(); });
   await act(async () => { await result.current.submit(); });
   expect(result.current.message).toBe(intakeMessages.forbidden);
+  expect(deps.submit).toHaveBeenCalledTimes(2);
 });
 
 test('a changed session is reported as not sent and keeps the draft for a later reconcile', async () => {
@@ -191,28 +175,6 @@ test('an unreadable saved draft blocks a new request until it is retried or disc
   await act(async () => { result.current.retryStorage(); await Promise.resolve(); });
   await act(async () => { await Promise.resolve(); });
   expect(result.current.storage).toBe('ready');
-});
-
-test('start another request resets the form after a confirmed submission', async () => {
-  const { result } = await mount(depsWith());
-  await fill(result);
-  await act(async () => { result.current.review(); });
-  await act(async () => { await result.current.submit(); });
-  await act(async () => { result.current.startAnother(); });
-  expect(result.current.phase).toBe('form');
-  expect(result.current.answers).toEqual({});
-  expect(result.current.requestId).toBeNull();
-});
-
-test('reconciling a pending request of another category keeps this category draft', async () => {
-  const foreign = { key: keyOne, description: 'Sửa điện — Mất điện cục bộ', location: '5 Lê Lợi, Quận 1' };
-  const { result } = await mount(depsWith({}, foreign));
-  expect(result.current.phase).toBe('uncertain');
-  await act(async () => { await result.current.submit(); });
-  expect(result.current.phase).toBe('submitted');
-  expect(readIntakeDraft('user-a', category.id)).toEqual({});
-  await act(async () => { result.current.startAnother(); });
-  expect(result.current.phase).toBe('form');
 });
 
 test('a draft typed before a foreign pending request resolves survives it and returns to the form', async () => {

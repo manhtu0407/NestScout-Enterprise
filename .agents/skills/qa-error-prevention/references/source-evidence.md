@@ -41,7 +41,7 @@ versions and current official behavior rather than applying latest-doc examples.
 | Dimension | Reviewed evidence / acceptance boundary |
 | --- | --- |
 | Credibility/provenance | Named maintainers, immutable paths and inspected MIT notices above; downstream port is not misrepresented as original. |
-| Correctness and depth | Scope follows the new 15-skill specification: nontrivial diagnosis plus demonstrated recurrence prevention, broader than Batch A's recurrence-only proposal. Trivial edits stay excluded; no second engineering policy is added. |
+| Correctness and depth | Scope follows the new 15-skill specification: nontrivial diagnosis plus demonstrated recurrence prevention. Trivial edits stay excluded; no second engineering policy is added. |
 | Practical validation | The original symptom and a valid neighbor must be tested. A shallow regression or a mutation that never landed cannot establish prevention. |
 | Security/permissions | No hidden execution, feedback upload, telemetry, credentials, permission grants or implicit external write. Root policy and actual task remain authoritative. |
 | Compatibility/maintenance | Portable string metadata and linked Markdown only. Runtime loading and measured task benefit require fresh evidence; static acceptance alone cannot prove them. |

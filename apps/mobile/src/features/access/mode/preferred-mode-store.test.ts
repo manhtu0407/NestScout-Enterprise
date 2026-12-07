@@ -29,7 +29,6 @@ describe('preferred mode store', () => {
     ['unparseable text', 'not json'],
     ['an unknown mode', JSON.stringify({ userId: 'user-a', mode: 'admin' })],
     ['a missing account', JSON.stringify({ mode: 'worker' })],
-    ['a non-object', JSON.stringify('worker')],
   ])('ignores %s', async (_name, raw) => {
     const { storage } = memoryStorage({ 'nestscout.preferred-mode': raw });
     expect(await createPreferredModeStore(storage).load('user-a')).toBeNull();

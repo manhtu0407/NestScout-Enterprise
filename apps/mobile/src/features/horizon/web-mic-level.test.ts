@@ -98,18 +98,14 @@ test('a refused microphone closes the audio context and reports nothing', async 
   expect(audio.close).toHaveBeenCalledTimes(1);
 });
 
-test.each([
-  'Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile',
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)',
-])('leaves the microphone to speech recognition on a phone browser: %s', userAgent => {
+test('leaves the microphone to speech recognition on phone browsers, including an iPad that presents itself as a Mac', () => {
   const audio = fakeAudio();
-  expect(startWebMicLevel(jest.fn(), { ...audio.host, navigator: { ...audio.host.navigator, userAgent } })).toBeNull();
-  expect(audio.getUserMedia).not.toHaveBeenCalled();
-});
-
-test('treats an iPad that presents itself as a Mac as a phone browser', () => {
-  const audio = fakeAudio();
-  expect(startWebMicLevel(jest.fn(), { ...audio.host, navigator: { ...audio.host.navigator, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 } })).toBeNull();
+  const phones = [
+    { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile' },
+    { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)' },
+    { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 },
+  ];
+  expect(phones.map(phone => startWebMicLevel(jest.fn(), { ...audio.host, navigator: { ...audio.host.navigator, ...phone } }))).toEqual([null, null, null]);
   expect(audio.getUserMedia).not.toHaveBeenCalled();
 });
 

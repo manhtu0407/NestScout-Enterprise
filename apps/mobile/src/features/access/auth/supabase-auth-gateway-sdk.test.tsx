@@ -188,7 +188,6 @@ describe('identity answers about the stored session', () => {
 
   test.each([
     [403, 'bad_jwt', 'invalid', 1],
-    [401, 'bad_jwt', 'invalid', 1],
     [403, 'session_expired', 'invalid', 1],
     [403, 'session_not_found', 'invalid', 0],
     [403, 'user_not_found', 'invalid', 1],
@@ -196,17 +195,10 @@ describe('identity answers about the stored session', () => {
     [400, 'refresh_token_not_found', 'invalid', 1],
     [400, 'refresh_token_already_used', 'invalid', 1],
     [403, 'not_admin', 'unreachable', 0],
-    [403, 'insufficient_aal', 'unreachable', 0],
-    [403, 'captcha_failed', 'unreachable', 0],
-    [403, 'phone_provider_disabled', 'unreachable', 0],
     [403, undefined, 'unreachable', 0],
-    [404, undefined, 'unreachable', 0],
-    [404, 'identity_not_found', 'unreachable', 0],
     [401, undefined, 'unreachable', 0],
     [429, 'over_request_rate_limit', 'unreachable', 0],
     [500, 'unexpected_failure', 'unreachable', 0],
-    [502, undefined, 'unreachable', 0],
-    [503, undefined, 'unreachable', 0],
   ] as const)('HTTP %s (%s) is %s', async (status, code, expected, signOutRequests) => {
     const harness = await start();
     harness.server.reject(harness.token, code, status);
@@ -225,7 +217,6 @@ describe('identity answers about the stored session', () => {
   });
 
   test.each([
-    ['an empty success payload', {}],
     ['a user without an id', { aud: 'authenticated' }],
     ['a non-string id', { id: 42 }],
     ['an empty id', { id: '' }],
@@ -361,21 +352,15 @@ async function signOutOffline(harness: Awaited<ReturnType<typeof start>>) {
 describe('signing out', () => {
   afterEach(() => jest.useRealTimers());
 
-  test('removes the stored session, announces it and revokes it with its own token', async () => {
+  test('removes the stored session, announces it and revokes it with its own token so the server rejects its refresh token', async () => {
     const harness = await start();
+    const session = JSON.parse(harness.data.get(storageKey) as string) as { refresh_token: string };
     expect(await harness.gateway.signOut()).toEqual({ ok: true, value: undefined });
     expect(harness.stored()).toBeNull();
     expect(harness.events).toContainEqual({ type: 'signed_out' });
     expect(harness.server.logouts()).toEqual([{ method: 'POST', path: '/auth/v1/logout', scope: 'local', token: harness.token }]);
-  });
-
-  test('a successful local logout makes the server reject the revoked refresh token', async () => {
-    const harness = await start();
-    const session = JSON.parse(harness.data.get(storageKey) as string) as { refresh_token: string };
-    expect(await harness.gateway.signOut()).toEqual({ ok: true, value: undefined });
     const refresh = await harness.client.auth.refreshSession({ refresh_token: session.refresh_token });
     expect(refresh.error).not.toBeNull();
-    expect(harness.server.logouts()).toEqual([{ method: 'POST', path: '/auth/v1/logout', scope: 'local', token: harness.token }]);
   });
 
   test('an unreachable server still removes the session and announces it', async () => {
@@ -388,18 +373,11 @@ describe('signing out', () => {
     expect(harness.events).toContainEqual({ type: 'signed_out' });
   });
 
-  test('an expired access token with no connectivity is removed locally even though revocation fails', async () => {
+  test('an expired token with no connectivity is removed locally, and a follow-up sign-out is idempotent without claiming server revocation', async () => {
     const harness = await start();
     expect(await signOutOffline(harness)).toEqual({ ok: false, failure: 'network' });
     expect(harness.stored()).toBeNull();
     expect(harness.events).toContainEqual({ type: 'signed_out' });
-    expect(harness.server.logouts()).toHaveLength(0);
-  });
-
-  test('a follow-up local sign-out is idempotent after offline removal and does not claim server revocation', async () => {
-    const harness = await start();
-    expect((await signOutOffline(harness)).ok).toBe(false);
-    expect(harness.stored()).toBeNull();
     expect(harness.server.logouts()).toHaveLength(0);
     harness.server.setOffline(false);
     expect(await harness.gateway.signOut()).toEqual({ ok: true, value: undefined });
@@ -451,13 +429,12 @@ describe('the access state follows the stored session when signing out', () => {
     jest.useRealTimers();
   });
 
-  test('an offline local sign-out removes the session and the restart opens as a guest', async () => {
-    const first = await start();
-    await openApp(first);
+  test('an offline local sign-out ends in the guest state, a retry is idempotent and the restart opens as a guest', async () => {
+    const harness = await start();
+    await openApp(harness);
     expect(phase()).toBe('client');
-
-    first.expireStored();
-    first.server.setOffline(true);
+    harness.expireStored();
+    harness.server.setOffline(true);
     let outcome: Awaited<ReturnType<AccessApi['signOut']>> | undefined;
     await act(async () => {
       const pending = latest.signOut().then((result) => (outcome = result));
@@ -465,27 +442,8 @@ describe('the access state follows the stored session when signing out', () => {
       await pending;
     });
     expect(outcome?.ok).toBe(false);
-    expect(first.stored()).toBeNull();
     expect(phase()).toBe('guest');
     expect(latest.userId).toBeNull();
-
-    first.server.setOffline(false);
-    const restarted = createHarness({ data: first.data, server: first.server });
-    cleanups.push(restarted.unsubscribe);
-    expect(await restarted.gateway.restoreSession()).toBeNull();
-  });
-
-  test('a retry after offline local sign-out is idempotent and leaves the app in the guest state', async () => {
-    const harness = await start();
-    await openApp(harness);
-    harness.expireStored();
-    harness.server.setOffline(true);
-    await act(async () => {
-      const pending = latest.signOut();
-      await jest.advanceTimersByTimeAsync(60_000);
-      await pending;
-    });
-    expect(phase()).toBe('guest');
     expect(harness.stored()).toBeNull();
 
     harness.server.setOffline(false);

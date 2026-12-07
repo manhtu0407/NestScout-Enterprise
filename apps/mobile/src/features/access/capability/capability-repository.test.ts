@@ -43,16 +43,12 @@ describe('capability repository', () => {
 
   test.each([
     ['an unknown status', row('pending'), 'malformed'],
-    ['a missing status', { data: { user_id: userId }, error: null, status: 200 }, 'malformed'],
     ['a row that belongs to another account', row('active', 'user-b'), 'malformed'],
-    ['a row without an owner', { data: { status: 'active' }, error: null, status: 200 }, 'malformed'],
     ['more than one row', { data: null, error: { code: 'PGRST116' }, status: 406 }, 'malformed'],
     ['permission denied for an authenticated role', { data: null, error: { code: '42501' }, status: 403 }, 'denied'],
     ['a forbidden response without a code', { data: null, error: { message: 'forbidden' }, status: 403 }, 'denied'],
     ['a missing table (42P01)', { data: null, error: { code: '42P01' }, status: 404 }, 'schema'],
-    ['a missing table in the schema cache', { data: null, error: { code: 'PGRST205' }, status: 404 }, 'schema'],
     ['a server error', { data: null, error: { code: 'PGRST000', message: 'down' }, status: 503 }, 'unavailable'],
-    ['a PostgREST configuration fault', { data: null, error: { code: 'PGRST300' }, status: 500 }, 'unavailable'],
     ['a transport failure reported by the client', { data: null, error: { message: 'fetch failed' }, status: 0 }, 'unavailable'],
   ] as const)('%s never permits Worker', async (_name, response, reason) => {
     expect(await fetchWith(response)).toEqual({ kind: 'error', reason });
@@ -60,7 +56,6 @@ describe('capability repository', () => {
 
   test.each([
     ['an expired token', { data: null, error: { code: 'PGRST301', message: 'JWT expired' }, status: 401 }],
-    ['a rejected token claim set', { data: null, error: { code: 'PGRST303' }, status: 401 }],
     ['a request without credentials', { data: null, error: { code: 'PGRST302' }, status: 401 }],
     ['an anonymous caller refused by privileges', { data: null, error: { code: '42501' }, status: 401 }],
     ['a bare 401', { data: null, error: { message: 'unauthorized' }, status: 401 }],

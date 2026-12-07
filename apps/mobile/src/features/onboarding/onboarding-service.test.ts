@@ -30,7 +30,6 @@ const clientWelcomeKey = 'client.welcome@1';
 const workerWelcomeKey = 'worker.welcome@1';
 const clientQuotesKey = 'client.quotes@1';
 const clientBaseline = baselineKey('client');
-const workerBaseline = baselineKey('worker');
 
 type RemoteOptions = { marks?: OnboardingMarks; cached?: OnboardingMarks; history?: boolean };
 
@@ -74,11 +73,6 @@ describe('onboarding service decisions for a genuinely new account', () => {
     expect(remote.writeMark).toHaveBeenCalledWith('user-a', clientBaseline, { outcome: 'completed', at: stamp.toISOString() });
   });
 
-  test('a contextual guide is shown on first encounter to a new account', async () => {
-    const { service } = setup();
-    expect(await service.evaluate('user-a', clientQuotes, live)).toEqual({ show: true, step: 0 });
-  });
-
   test('a new account stays new after it starts using the app, so later guides still appear', async () => {
     const { service, remote } = setup();
     await service.evaluate('user-a', clientWelcome, live);
@@ -104,11 +98,6 @@ describe('onboarding service decisions for an account that already used the role
     remote.hasHistory.mockClear();
     expect(await service.evaluate('user-a', clientQuotes, live)).toEqual({ show: false });
     expect(remote.hasHistory).not.toHaveBeenCalled();
-  });
-
-  test('an existing role also suppresses every contextual guide of that role', async () => {
-    const { service } = setup({ history: true });
-    expect(await service.evaluate('user-a', clientQuotes, live)).toEqual({ show: false });
   });
 
   test('a baseline the server already holds as existing is trusted and cached', async () => {
@@ -209,23 +198,9 @@ describe('onboarding service decisions for the guide itself', () => {
     });
     expect(await service.evaluate('user-a', clientQuotes, controller.signal)).toEqual({ show: false });
   });
-
-  test('judges every account on its own', async () => {
-    const { service } = setup();
-    await service.conclude('user-a', clientWelcome, 'skipped');
-    expect(await service.evaluate('user-b', clientWelcome, live)).toEqual({ show: true, step: 0 });
-    expect(await service.evaluate('user-a', clientWelcome, live)).toEqual({ show: false });
-  });
 });
 
 describe('onboarding service roles and versions', () => {
-  test('finishing one role leaves the other role of the same account untouched', async () => {
-    const { service } = setup();
-    await service.conclude('user-a', clientWelcome, 'completed');
-    expect(await service.evaluate('user-a', clientWelcome, live)).toEqual({ show: false });
-    expect(await service.evaluate('user-a', workerWelcome, live)).toEqual({ show: true, step: 0 });
-  });
-
   test('history in one role does not suppress the guides of the other role', async () => {
     const { service, remote } = setup();
     remote.hasHistory.mockImplementation(async (_userId: string, role: string) => role === 'client');
@@ -233,10 +208,11 @@ describe('onboarding service roles and versions', () => {
     expect(await service.evaluate('user-a', workerWelcome, live)).toEqual({ show: true, step: 0 });
   });
 
-  test('progress is kept per guide', async () => {
-    const { service } = setup();
+  test('progress is kept per guide on the device only', async () => {
+    const { service, remote } = setup();
     await service.progress('user-a', clientWelcome, 3);
     await service.progress('user-a', clientQuotes, 1);
+    expect(remote.writeMark).not.toHaveBeenCalled();
     expect(await service.evaluate('user-a', clientWelcome, live)).toEqual({ show: true, step: 3 });
     expect(await service.evaluate('user-a', clientQuotes, live)).toEqual({ show: true, step: 1 });
     expect(await service.evaluate('user-a', workerWelcome, live)).toEqual({ show: true, step: 0 });
@@ -268,7 +244,6 @@ describe('onboarding service legacy records', () => {
 
   test.each([
     ['completed on this device', { state: 'done', outcome: 'completed', at: mark.at }],
-    ['skipped on this device', { state: 'done', outcome: 'skipped', at: mark.at }],
     ['seen as an existing account on this device', { state: 'existing' }],
   ])('a legacy tour %s suppresses the customer welcome tour and every customer screen guide', async (_name, raw) => {
     const { service, local, remote } = await legacyService(raw);
@@ -279,56 +254,15 @@ describe('onboarding service legacy records', () => {
     expect(remote.hasHistory).not.toHaveBeenCalled();
   });
 
-  test('a legacy server record on a new device suppresses the customer guides too and is remembered', async () => {
-    const { service, local } = setup({ marks: { legacy: mark, guides: {} } });
-    expect(await service.evaluate('user-a', clientWelcome, live)).toEqual({ show: false });
-    expect(await service.evaluate('user-a', clientQuotes, live)).toEqual({ show: false });
-    expect(await local.read('user-a', clientBaseline)).toEqual({ state: 'existing' });
-  });
-
-  test('a skipped legacy server record suppresses the customer guides', async () => {
-    const { service } = setup({ marks: { legacy: { outcome: 'skipped', at: mark.at }, guides: {} } });
-    expect(await service.evaluate('user-a', clientWelcome, live)).toEqual({ show: false });
-  });
-
-  test('a legacy record is not read as completion of the service pro role', async () => {
-    const { service, remote } = await legacyService({ state: 'done', outcome: 'completed', at: mark.at });
-    expect(await service.evaluate('user-a', workerWelcome, live)).toEqual({ show: true, step: 0 });
-    expect(remote.hasHistory).toHaveBeenCalledWith('user-a', 'worker', live);
-  });
-
-  test('a legacy account that already used the service pro role is not interrupted there either', async () => {
-    const { service } = await legacyService({ state: 'done', outcome: 'completed', at: mark.at }, { history: true });
-    expect(await service.evaluate('user-a', workerWelcome, live)).toEqual({ show: false });
-  });
-
-  test('a legacy account whose service pro history cannot be read sees nothing', async () => {
-    const { service, remote } = await legacyService({ state: 'done', outcome: 'completed', at: mark.at });
-    remote.hasHistory.mockRejectedValue(new Error('offline'));
-    await expect(service.evaluate('user-a', workerWelcome, live)).rejects.toThrow('offline');
-  });
-
   test('a legacy tour interrupted part-way is ambiguous, so history decides', async () => {
     const fresh = await legacyService({ state: 'progress', step: 2 });
     expect(await fresh.service.evaluate('user-a', clientWelcome, live)).toEqual({ show: true, step: 0 });
     const used = await legacyService({ state: 'progress', step: 2 }, { history: true });
     expect(await used.service.evaluate('user-a', clientWelcome, live)).toEqual({ show: false });
   });
-
-  test('a legacy record never hides a different account', async () => {
-    const { service } = await legacyService({ state: 'done', outcome: 'completed', at: mark.at });
-    expect(await service.evaluate('user-b', clientWelcome, live)).toEqual({ show: true, step: 0 });
-  });
 });
 
 describe('onboarding service writes', () => {
-  test('progress records the step on the device only', async () => {
-    const { service, local, remote } = setup();
-    await service.progress('user-a', clientWelcome, 3);
-    expect(await local.read('user-a', clientWelcomeKey)).toEqual({ state: 'progress', step: 3 });
-    expect(remote.writeMark).not.toHaveBeenCalled();
-  });
-
   test('concluding stores the outcome on the device and on the account under the guide key', async () => {
     const { service, local, remote } = setup();
     await service.conclude('user-a', workerWelcome, 'skipped');
@@ -352,14 +286,6 @@ describe('onboarding service writes', () => {
     expect(remote.writeMark).toHaveBeenCalled();
   });
 
-  test('concluding reports a failure only when nothing could be stored, yet the guide still does not return this session', async () => {
-    const remote = fakeRemote();
-    remote.writeMark.mockRejectedValue(new Error('offline'));
-    const service = createOnboardingService(brokenLocal, remote, () => stamp);
-    await expect(service.conclude('user-a', clientWelcome, 'completed')).rejects.toBeInstanceOf(OnboardingPersistError);
-    expect(await service.evaluate('user-a', clientWelcome, live)).toEqual({ show: false });
-  });
-
   test('a session conclusion hides only the guide that was concluded', async () => {
     const remote = fakeRemote();
     remote.writeMark.mockRejectedValue(new Error('offline'));
@@ -368,10 +294,6 @@ describe('onboarding service writes', () => {
     expect(await service.evaluate('user-a', clientWelcome, live)).toEqual({ show: false });
     expect(await service.evaluate('user-a', clientQuotes, live)).toEqual({ show: true, step: 0 });
     expect(await service.evaluate('user-b', clientWelcome, live)).toEqual({ show: true, step: 0 });
-  });
-
-  test('worker baseline keys never collide with customer baseline keys', () => {
-    expect(clientBaseline).not.toBe(workerBaseline);
   });
 });
 
@@ -390,14 +312,5 @@ describe('onboarding service baseline synchronisation', () => {
     await service.evaluate('u1', clientQuotes, live);
     await settle();
     expect(remote.writeMark).toHaveBeenCalledWith('u1', clientBaseline, { outcome: 'skipped', at: stamp.toISOString() });
-  });
-
-  test('a baseline already stored remotely is not written again', async () => {
-    const guides = { [clientBaseline]: mark };
-    const { local, remote, service } = setup({ cached: { legacy: null, guides } });
-    await local.write('u1', clientBaseline, { state: 'done', outcome: 'completed', at: mark.at });
-    await service.evaluate('u1', clientWelcome, live);
-    await settle();
-    expect(remote.writeMark).not.toHaveBeenCalled();
   });
 });

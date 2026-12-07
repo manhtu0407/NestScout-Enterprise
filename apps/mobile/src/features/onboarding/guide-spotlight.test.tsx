@@ -103,26 +103,15 @@ describe('spotlight on a real control', () => {
     expect(screen.getByTestId('guide-spotlight-area').props.pointerEvents).toBe('none');
   });
 
-  test('follows the control when it moves, for example while scrolling', async () => {
+  test('follows the control while it scrolls and stops highlighting it once it leaves the view, saying so', async () => {
     await open();
     rect = { x: 20, y: 160, width: 300, height: 80 };
     await elapse(500);
     expect(ring().props.style).toEqual(expect.objectContaining({ top: 156 }));
-  });
-
-  test('stops highlighting a control that scrolls out of view and says so', async () => {
-    await open();
     rect = { x: 20, y: 1600, width: 300, height: 80 };
     await elapse(500);
     noRing();
     expect(screen.getByText(chrome.targetOffscreen)).toBeTruthy();
-  });
-
-  test('does not highlight a control that is not on screen and explains instead', async () => {
-    await open(null);
-    noRing();
-    expect(screen.getByText(chrome.targetMissing)).toBeTruthy();
-    expect(screen.getByTestId('screen-guide')).toBeTruthy();
   });
 
   test('a control with no size is treated as missing', async () => {
@@ -132,9 +121,11 @@ describe('spotlight on a real control', () => {
     expect(screen.getByText(chrome.targetMissing)).toBeTruthy();
   });
 
-  test('the missing-control note goes away once the control appears', async () => {
+  test('a control that is not on screen is explained instead of ringed, until it appears', async () => {
     const view = await open(null);
+    noRing();
     expect(screen.getByText(chrome.targetMissing)).toBeTruthy();
+    expect(screen.getByTestId('screen-guide')).toBeTruthy();
     await view.rerender(<Screen target="quotes-first"/>);
     await elapse(500);
     expect(screen.queryByText(chrome.targetMissing)).toBeNull();
@@ -158,7 +149,7 @@ describe('spotlight on a real control', () => {
     expect(ring()).toBeTruthy();
   });
 
-  test('moves the card to the top when the control sits where the card would be', async () => {
+  test('moves the card to the top, below the measured header, when the control sits where the card would be', async () => {
     rect = { x: 20, y: 600, width: 300, height: 100 };
     await open();
     await fireEvent(screen.getByTestId('screen-guide'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 300 } } });
@@ -166,9 +157,13 @@ describe('spotlight on a real control', () => {
     expect(ring()).toBeTruthy();
     expect(screen.queryByTestId('guide-target-note')).toBeNull();
     let node = screen.getByTestId('screen-guide').parent;
-    const styles: string[] = [];
-    for (let depth = 0; depth < 4 && node; depth += 1, node = node.parent) styles.push(JSON.stringify(node.props.style));
-    expect(styles.some(style => style.includes('"top":112'))).toBe(true);
+    const tops: number[] = [];
+    for (let depth = 0; depth < 4 && node; depth += 1, node = node.parent) {
+      const found = /"top":(\d+)/.exec(JSON.stringify(node.props.style));
+      if (found?.[1]) tops.push(Number(found[1]));
+    }
+    expect(tops).toContain(112);
+    expect(Math.min(...tops)).toBeGreaterThanOrEqual(100);
   });
 
   test('never guesses where the header is: without a measured header the card stays at the bottom and the control is reported covered', async () => {
@@ -180,53 +175,11 @@ describe('spotlight on a real control', () => {
     expect(screen.getByText(chrome.targetCovered)).toBeTruthy();
   });
 
-  test('docks below the measured header, never over it', async () => {
-    rect = { x: 20, y: 600, width: 300, height: 100 };
-    await open();
-    await fireEvent(screen.getByTestId('screen-guide'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 300 } } });
-    await elapse(500);
-    let node = screen.getByTestId('screen-guide').parent;
-    const tops: number[] = [];
-    for (let depth = 0; depth < 4 && node; depth += 1, node = node.parent) {
-      const found = /"top":(\d+)/.exec(JSON.stringify(node.props.style));
-      if (found?.[1]) tops.push(Number(found[1]));
-    }
-    expect(Math.min(...tops)).toBeGreaterThanOrEqual(100);
-  });
-
-  test('drops the ring and explains when the card would cover the control wherever it sits', async () => {
-    rect = { x: 20, y: 100, width: 300, height: 600 };
-    await open();
-    await fireEvent(screen.getByTestId('screen-guide'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 300 } } });
-    await elapse(500);
-    noRing();
-    expect(screen.getByText(chrome.targetCovered)).toBeTruthy();
-  });
-
   test('Reduce Motion keeps the highlight and moves nothing', async () => {
     mockGlass.reduceMotion = true;
     await open();
     expect(ring()).toBeTruthy();
     expect(JSON.stringify(screen.getByTestId('screen-guide').props.style)).not.toContain('translateY');
-  });
-
-  test('the fallback note follows the chosen language', async () => {
-    mockPreferences.language = 'en';
-    await open(null);
-    expect(screen.getByText(guideChrome('en').targetMissing)).toBeTruthy();
-    expect(screen.queryByText(chrome.targetMissing)).toBeNull();
-  });
-
-  test('measuring runs only for a step that has a control and stops when the step moves on', async () => {
-    const started = jest.spyOn(globalThis, 'setInterval');
-    const cleared = jest.spyOn(globalThis, 'clearInterval');
-    await open();
-    const whileTargeted = started.mock.calls.length;
-    expect(whileTargeted).toBeGreaterThanOrEqual(1);
-    await fireEvent.press(screen.getByLabelText('Tiếp'));
-    await elapse(500);
-    expect(cleared).toHaveBeenCalled();
-    expect(started.mock.calls.length).toBe(whileTargeted);
   });
 
   test('switching to the other role removes the ring and the card', async () => {

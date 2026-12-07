@@ -133,6 +133,7 @@ describe('onboarding tour', () => {
   test('walks every step in order and remembers each one', async () => {
     const service = fakeService();
     await open({ service });
+    expect(screen.queryByLabelText('Quay lại')).toBeNull();
     await fireEvent.press(screen.getByLabelText('Bắt đầu'));
     await elapse(400);
     expect(screen.getByText('Kể cho Kael việc cần làm')).toBeTruthy();
@@ -179,7 +180,7 @@ describe('onboarding tour', () => {
     expect(service.conclude).toHaveBeenCalledTimes(1);
   });
 
-  test('back returns to the previous step and keeps the saved step in sync', async () => {
+  test('an interrupted tour resumes on its saved step, and back returns to the previous step keeping the saved step in sync', async () => {
     const service = fakeService({ show: true, step: 2 });
     await open({ service });
     expect(screen.getByText('Chọn cách Kael làm việc')).toBeTruthy();
@@ -187,11 +188,6 @@ describe('onboarding tour', () => {
     await elapse(400);
     expect(screen.getByText('Kể cho Kael việc cần làm')).toBeTruthy();
     expect(service.progress).toHaveBeenLastCalledWith('user-a', welcomeGuides.client, 1);
-  });
-
-  test('the first step has no back button', async () => {
-    await open({ service: fakeService() });
-    expect(screen.queryByLabelText('Quay lại')).toBeNull();
   });
 
   test('a step dot jumps straight to that step', async () => {
@@ -203,19 +199,18 @@ describe('onboarding tour', () => {
     expect(service.progress).toHaveBeenLastCalledWith('user-a', welcomeGuides.client, 2);
   });
 
-  test('an interrupted tour resumes on the step the account stopped at', async () => {
-    await open({ service: fakeService({ show: true, step: 2 }) });
-    expect(screen.getByText('Chọn cách Kael làm việc')).toBeTruthy();
-  });
-
-  test('a step is skipped when its control is not on the screen', async () => {
-    await open({ service: fakeService(), targets: { autonomy: false } });
+  test('a step is skipped when its control is not on the screen and never blocks ending the tour', async () => {
+    const service = fakeService();
+    await open({ service, targets: { autonomy: false } });
     await fireEvent.press(screen.getByLabelText('Bắt đầu'));
     await elapse(400);
     await fireEvent.press(screen.getByLabelText('Tiếp'));
     await elapse(400);
     expect(screen.getByText('Mọi thứ trong menu')).toBeTruthy();
     expect(screen.queryByText('Chọn cách Kael làm việc')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Bỏ qua'));
+    await elapse(400);
+    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'skipped');
   });
 
   test('the sidebar step can open the sidebar and ends the tour as completed', async () => {
@@ -243,21 +238,13 @@ describe('onboarding tour', () => {
     expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'completed');
   });
 
-  test('a worker with an incomplete profile is offered the profile', async () => {
-    const onOpenProfile = jest.fn();
-    await open({ service: fakeService({ show: true, step: 3 }), role: 'worker', profileIncomplete: true, onOpenProfile });
-    await fireEvent.press(screen.getByLabelText('Hoàn thiện hồ sơ'));
-    await elapse(400);
-    expect(onOpenProfile).toHaveBeenCalledTimes(1);
-  });
-
   test('English copy follows the language preference', async () => {
     await open({ service: fakeService(), language: 'en' });
     expect(screen.getByText('Welcome to NestScout')).toBeTruthy();
     expect(screen.getByLabelText('Skip')).toBeTruthy();
   });
 
-  test('a replay runs the whole tour without touching what the account has stored', async () => {
+  test('a replay runs the tour without touching what the account has stored and can be run again', async () => {
     const service = fakeService({ show: false });
     let controller: OnboardingController | undefined;
     await open({ service, onController: value => { controller = value; } });
@@ -271,23 +258,15 @@ describe('onboarding tour', () => {
     await fireEvent.press(screen.getByLabelText('Bỏ qua'));
     await elapse(400);
     expect(screen.queryByText('Kể cho Kael việc cần làm')).toBeNull();
+    await act(async () => { controller?.requestReplay(); });
+    await elapse(600);
+    await settle();
+    expect(screen.getByText('Chào mừng đến NestScout')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Bỏ qua'));
+    await elapse(400);
+    expect(screen.queryByText('Chào mừng đến NestScout')).toBeNull();
     expect(service.progress).not.toHaveBeenCalled();
     expect(service.conclude).not.toHaveBeenCalled();
-  });
-
-  test('a replay finishes cleanly and can be run again', async () => {
-    const service = fakeService({ show: false });
-    let controller: OnboardingController | undefined;
-    await open({ service, onController: value => { controller = value; } });
-    for (let run = 0; run < 2; run += 1) {
-      await act(async () => { controller?.requestReplay(); });
-      await elapse(600);
-      await settle();
-      expect(screen.getByText('Chào mừng đến NestScout')).toBeTruthy();
-      await fireEvent.press(screen.getByLabelText('Bỏ qua'));
-      await elapse(400);
-      expect(screen.queryByText('Chào mừng đến NestScout')).toBeNull();
-    }
   });
 
   test('switching accounts judges the new account afresh', async () => {
@@ -313,13 +292,15 @@ describe('onboarding tour', () => {
     expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'completed');
   });
 
-  test('the service pro tour is judged and stored under its own guide, apart from the customer tour', async () => {
+  test('the service pro tour is judged and stored under its own guide, and offers an incomplete profile', async () => {
     const service = fakeService({ show: true, step: 3 });
-    await open({ service, role: 'worker' });
+    const onOpenProfile = jest.fn();
+    await open({ service, role: 'worker', profileIncomplete: true, onOpenProfile });
     expect(service.evaluate).toHaveBeenCalledWith('user-a', welcomeGuides.worker, expect.any(AbortSignal));
-    await fireEvent.press(screen.getByLabelText('Bỏ qua'));
+    await fireEvent.press(screen.getByLabelText('Hoàn thiện hồ sơ'));
     await elapse(400);
-    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.worker, 'skipped');
+    expect(onOpenProfile).toHaveBeenCalledTimes(1);
+    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.worker, 'completed');
     expect(service.conclude).not.toHaveBeenCalledWith('user-a', welcomeGuides.client, expect.anything());
   });
 
@@ -334,13 +315,5 @@ describe('onboarding tour', () => {
     await settle();
     expect(service.evaluate).toHaveBeenLastCalledWith('user-a', welcomeGuides.worker, expect.any(AbortSignal));
     expect(screen.getByLabelText('Hướng dẫn làm quen NestScout')).toBeTruthy();
-  });
-
-  test('a step whose control is missing never blocks finishing the tour', async () => {
-    const service = fakeService({ show: true, step: 0 });
-    await open({ service, targets: { autonomy: false, menu: true } });
-    await fireEvent.press(screen.getByLabelText('Bỏ qua'));
-    await elapse(400);
-    expect(service.conclude).toHaveBeenCalledWith('user-a', welcomeGuides.client, 'skipped');
   });
 });

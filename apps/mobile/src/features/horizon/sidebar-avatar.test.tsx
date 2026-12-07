@@ -16,10 +16,13 @@ function renderSidebar(avatar: { uri?: string; headers?: Record<string, string> 
   );
 }
 
-test('the sidebar account row shows the stored avatar with its request headers', async () => {
-  await renderSidebar({ uri, headers });
-  const image = screen.getByLabelText('Ảnh đại diện');
-  expect(image.props.source).toEqual({ uri, headers });
+test('the sidebar account row shows the stored avatar with its request headers and falls back to the initial without one', async () => {
+  const view = await renderSidebar({ uri, headers });
+  expect(screen.getByLabelText('Ảnh đại diện').props.source).toEqual({ uri, headers });
+  await view.unmount();
+  await renderSidebar({});
+  expect(screen.queryByLabelText('Ảnh đại diện')).toBeNull();
+  expect(screen.getByText('N')).toBeTruthy();
 });
 
 test('the account sheet shows the stored avatar with its request headers', async () => {
@@ -31,20 +34,12 @@ test('the account sheet shows the stored avatar with its request headers', async
   expect(screen.getByLabelText('Ảnh đại diện').props.source).toEqual({ uri, headers });
 });
 
-test('without an avatar the sidebar shows the initial of the profile name', async () => {
-  await renderSidebar({});
-  expect(screen.queryByLabelText('Ảnh đại diện')).toBeNull();
-  expect(screen.getByText('N')).toBeTruthy();
-});
-
-test('the worker sidebar shows the stored avatar in its profile header and account button', async () => {
-  await renderSidebar({ uri, headers }, 'worker');
+test('the worker sidebar shows the stored avatar in its profile header and account button and falls back to the initial without one', async () => {
+  const view = await renderSidebar({ uri, headers }, 'worker');
   const images = screen.getAllByLabelText('Ảnh đại diện');
   expect(images).toHaveLength(2);
-  for (const image of images) expect(image.props.source).toEqual({ uri, headers });
-});
-
-test('the worker sidebar falls back to the initial without a stored avatar', async () => {
+  expect(images.map(image => image.props.source)).toEqual([{ uri, headers }, { uri, headers }]);
+  await view.unmount();
   await renderSidebar({}, 'worker');
   expect(screen.queryByLabelText('Ảnh đại diện')).toBeNull();
   expect(screen.getAllByText('N').length).toBeGreaterThan(0);

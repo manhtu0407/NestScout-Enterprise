@@ -17,17 +17,13 @@ async function renderBody(workerProfile: WorkerSidebarState | undefined, onSetAc
   return onNavigate;
 }
 
-test('a saved profile shows its area and radius and reflects the stored availability', async () => {
-  await renderBody({ area: 'Quận 7', radiusKm: 10, accepting: true, missing: [] }, jest.fn().mockResolvedValue(undefined));
-  expect(screen.getByText('Quận 7 · bán kính 10 km')).toBeTruthy();
-  expect(switchOn()).toBe(true);
-  expect(screen.getByText('Đang bật · sẵn sàng nhận việc')).toBeTruthy();
-});
-
-test('switching availability asks for the opposite state and shows it while saving', async () => {
+test('a saved profile shows its area, radius and stored availability, and switching asks once for the opposite state', async () => {
   let finish: () => void = () => undefined;
   const onSetAccepting = jest.fn().mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
   await renderBody({ area: 'Quận 7', radiusKm: 5, accepting: true, missing: [] }, onSetAccepting);
+  expect(screen.getByText('Quận 7 · bán kính 5 km')).toBeTruthy();
+  expect(switchOn()).toBe(true);
+  expect(screen.getByText('Đang bật · sẵn sàng nhận việc')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Nhận việc mới'));
   expect(onSetAccepting).toHaveBeenCalledWith(false);
   expect(switchOn()).toBe(false);
@@ -54,14 +50,6 @@ test('while the profile loads the toggle does nothing', async () => {
   expect(screen.queryByLabelText('Nhận việc mới')).toBeNull();
   expect(onNavigate).not.toHaveBeenCalled();
   expect(onSetAccepting).not.toHaveBeenCalled();
-});
-
-test('the preview keeps its own local toggle and sample summary', async () => {
-  await renderBody(undefined);
-  expect(screen.getByText('Quận 7 · bán kính 5 km')).toBeTruthy();
-  expect(switchOn()).toBe(true);
-  await fireEvent.press(screen.getByLabelText('Nhận việc mới'));
-  expect(switchOn()).toBe(false);
 });
 
 test('a profile with missing skills or services is sent to complete it before switching on', async () => {

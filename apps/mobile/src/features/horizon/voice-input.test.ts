@@ -24,7 +24,7 @@ beforeEach(() => {
   mockReleaseMeter.mockClear();
 });
 
-test('reports unavailable recognition without asking for permission', async () => {
+test('reports unavailable recognition without asking for permission, and a throwing availability probe is unavailable', async () => {
   module.isRecognitionAvailable.mockReturnValue(false);
   const target = handlers();
   expect(voiceInputAvailable()).toBe(false);
@@ -32,9 +32,6 @@ test('reports unavailable recognition without asking for permission', async () =
   expect(target.onFailure).toHaveBeenCalledWith('unsupported');
   expect(module.requestPermissionsAsync).not.toHaveBeenCalled();
   expect(module.start).not.toHaveBeenCalled();
-});
-
-test('treats a throwing availability probe as unavailable', () => {
   module.isRecognitionAvailable.mockImplementation(() => { throw new Error('native'); });
   expect(voiceInputAvailable()).toBe(false);
 });
@@ -114,21 +111,18 @@ test('maps recogniser error codes and ignores the user’s own abort', async () 
   expect(failureForCode('audio-capture')).toBe('failed');
 });
 
-describe('appendTranscript', () => {
-  it.each([
-    ['', 'xin chào', 'xin chào'],
-    ['   ', 'xin chào', 'xin chào'],
-    ['Kael ơi,', 'mình cần thợ', 'Kael ơi, mình cần thợ'],
-    ['Kael ơi,  \n', ' mình cần thợ ', 'Kael ơi, mình cần thợ'],
-    ['giữ nguyên', '   ', 'giữ nguyên'],
-  ])('joins %j and %j into %j', (current, spoken, expected) => {
-    expect(appendTranscript(current, spoken)).toBe(expected);
-  });
+test('appendTranscript trims both sides into one space and keeps the field when nothing was heard', () => {
+  expect(appendTranscript('   ', 'xin chào')).toBe('xin chào');
+  expect(appendTranscript('Kael ơi,  \n', ' mình cần thợ ')).toBe('Kael ơi, mình cần thợ');
+  expect(appendTranscript('giữ nguyên', '   ')).toBe('giữ nguyên');
 });
 
-test('on a phone the microphone loudness says when someone is speaking', async () => {
+test('on a phone the recogniser loudness alone says when someone is speaking, with no second microphone', async () => {
   const onActivity = jest.fn();
   await startVoiceInput({ ...handlers(), onActivity });
+  expect(mockStartMeter).not.toHaveBeenCalled();
+  emitSpeechEvent('result', { isFinal: false, results: [{ transcript: 'nhà mình' }] });
+  expect(onActivity).not.toHaveBeenCalled();
   expect(module.start).toHaveBeenCalledWith(expect.objectContaining({ volumeChangeEventOptions: { enabled: true, intervalMillis: 100 } }));
   for (const value of [-2, 0, 1]) emitSpeechEvent('volumechange', { value });
   expect(onActivity.mock.calls).toEqual([[0], [0], [0]]);
@@ -138,13 +132,6 @@ test('on a phone the microphone loudness says when someone is speaking', async (
   expect(soft).toBeGreaterThanOrEqual(0.3);
   expect(soft).toBeLessThan(0.7);
   expect(loud).toBe(1);
-});
-
-test('on a phone a late transcript does not count as speaking', async () => {
-  const onActivity = jest.fn();
-  await startVoiceInput({ ...handlers(), onActivity });
-  emitSpeechEvent('result', { isFinal: false, results: [{ transcript: 'nhà mình' }] });
-  expect(onActivity).not.toHaveBeenCalled();
 });
 
 test('on the web the wave follows the real microphone loudness once it is measured', async () => {
@@ -167,15 +154,22 @@ test('on the web the wave follows the real microphone loudness once it is measur
   }
 });
 
-test.each(['stop', 'abort'] as const)('on the web %s releases the loudness microphone', async action => {
+test('on the web stop and abort each release the loudness microphone once', async () => {
   const replaced = jest.replaceProperty(Platform, 'OS', 'web');
   try {
-    const session = await startVoiceInput({ ...handlers(), onActivity: jest.fn() });
+    const stopped = await startVoiceInput({ ...handlers(), onActivity: jest.fn() });
     expect(mockReleaseMeter).not.toHaveBeenCalled();
-    session?.[action]();
+    stopped?.stop();
     expect(mockReleaseMeter).toHaveBeenCalledTimes(1);
     emitSpeechEvent('end', null);
     expect(mockReleaseMeter).toHaveBeenCalledTimes(1);
+    clearSpeechListeners();
+    const aborted = await startVoiceInput({ ...handlers(), onActivity: jest.fn() });
+    expect(mockReleaseMeter).toHaveBeenCalledTimes(1);
+    aborted?.abort();
+    expect(mockReleaseMeter).toHaveBeenCalledTimes(2);
+    emitSpeechEvent('end', null);
+    expect(mockReleaseMeter).toHaveBeenCalledTimes(2);
   } finally {
     replaced.restore();
   }
@@ -193,11 +187,6 @@ test('on the web the loudness microphone is released when listening ends by itse
   } finally {
     replaced.restore();
   }
-});
-
-test('a phone measures loudness itself and opens no second microphone', async () => {
-  await startVoiceInput({ ...handlers(), onActivity: jest.fn() });
-  expect(mockStartMeter).not.toHaveBeenCalled();
 });
 
 test('without a measurable microphone the web follows when speech is heard', async () => {

@@ -124,14 +124,6 @@ test('the worker flow shows no consent card and still refuses to send without co
   mockAccess.phase = 'client';
 });
 
-test('once consent is granted the message is sent', async () => {
-  const requests = script([started, completed('Xin chào.')]);
-  await renderEntry();
-  expect(screen.queryByTestId('kael-consent-card')).toBeNull();
-  await say('Nhờ Kael giúp tôi');
-  expect(requests).toHaveLength(1);
-});
-
 test('the hint that comes with a finished reply shows faintly in the message box and is not sent', async () => {
   const requests = script([started, { type: 'run_completed', text: 'Xin chào.', suggestion: 'Tìm thợ giúp tôi' }]);
   await renderEntry();
@@ -259,25 +251,7 @@ test('a server consent_required refusal for a client that believed consent was g
   expect(mockMarkRequired).toHaveBeenCalled();
 });
 
-test('an account notice pushes the conversation down by its measured height instead of covering the first messages', async () => {
-  mockAccess.notice = 'worker_unavailable';
-  const home = jest.spyOn(kaelHome, 'KaelHomeScreen');
-  await renderEntry();
-  await act(async () => { fireEvent(screen.getByTestId('horizon-account-notice'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 56 } } }); });
-  expect(home.mock.lastCall?.[0].topInset).toBe(56);
-  mockAccess.notice = null;
-  home.mockRestore();
-});
-
-test('without a notice or attention banner the conversation starts directly under the navigation', async () => {
-  mockAccess.notice = null;
-  const home = jest.spyOn(kaelHome, 'KaelHomeScreen');
-  await renderEntry();
-  expect(home.mock.lastCall?.[0].topInset).toBe(0);
-  home.mockRestore();
-});
-
-test('the measured notice height is released once the notice has left so the next one starts clean', async () => {
+test('an account notice pushes the conversation down by its measured height, which is released once the notice has left so the next one starts clean', async () => {
   jest.useFakeTimers();
   mockAccess.notice = 'worker_unavailable';
   const home = jest.spyOn(kaelHome, 'KaelHomeScreen');

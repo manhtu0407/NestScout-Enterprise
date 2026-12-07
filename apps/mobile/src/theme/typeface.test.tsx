@@ -5,18 +5,19 @@ import { StyleSheet, View, type StyleProp, type TextStyle, type ViewProps } from
 import { applyInterTo, interFamilyFor, interStyleFor, typefaceAssets } from './typeface';
 
 describe('Inter weight mapping', () => {
-  it.each([
-    [undefined, 'Inter_400Regular'],
-    ['normal', 'Inter_400Regular'],
-    ['400', 'Inter_400Regular'],
-    ['500', 'Inter_500Medium'],
-    ['600', 'Inter_600SemiBold'],
-    ['700', 'Inter_700Bold'],
-    ['bold', 'Inter_700Bold'],
-    ['800', 'Inter_700Bold'],
-    ['300', 'Inter_400Regular'],
-  ] as const)('maps weight %s to %s', (weight, family) => {
-    expect(interFamilyFor(weight)).toBe(family);
+  it('maps every weight to its face', () => {
+    const weights = [undefined, 'normal', '400', '500', '600', '700', 'bold', '800', '300'] as const;
+    expect(Object.fromEntries(weights.map(weight => [String(weight), interFamilyFor(weight)]))).toEqual({
+      undefined: 'Inter_400Regular',
+      normal: 'Inter_400Regular',
+      400: 'Inter_400Regular',
+      500: 'Inter_500Medium',
+      600: 'Inter_600SemiBold',
+      700: 'Inter_700Bold',
+      bold: 'Inter_700Bold',
+      800: 'Inter_700Bold',
+      300: 'Inter_400Regular',
+    });
   });
 
   it('registers a font file for every mapped family', () => {
@@ -25,11 +26,8 @@ describe('Inter weight mapping', () => {
     }
   });
 
-  it('leaves text with an explicit family untouched', () => {
+  it('leaves text with an explicit family untouched and resets the weight so the weight-specific face is not synthesised twice', () => {
     expect(interStyleFor({ fontFamily: 'Menlo', fontSize: 12 })).toBeNull();
-  });
-
-  it('resets the weight so the weight-specific face is not synthesised twice', () => {
     expect(interStyleFor({ fontWeight: '600' })).toMatchObject({ fontFamily: 'Inter_600SemiBold', fontWeight: 'normal' });
   });
 });
@@ -43,19 +41,11 @@ const Probe = forwardRef<ComponentRef<typeof View>, ProbeProps>(function Probe(p
 describe('applied typeface', () => {
   beforeAll(() => { expect(applyInterTo(Probe)).toBe(true); });
 
-  it('styles by weight and keeps other style props', async () => {
-    await render(<Probe testID="t" style={{ fontSize: 20, fontWeight: '700' }} />);
-    expect(StyleSheet.flatten(screen.getByTestId('t').props.style)).toMatchObject({ fontSize: 20, fontFamily: 'Inter_700Bold', fontWeight: 'normal' });
-  });
-
-  it('defaults unweighted text to the regular face', async () => {
-    await render(<Probe testID="t" />);
-    expect(StyleSheet.flatten(screen.getByTestId('t').props.style)).toMatchObject({ fontFamily: 'Inter_400Regular' });
-  });
-
-  it('keeps the monospace family used for timers', async () => {
-    await render(<Probe testID="t" style={{ fontFamily: 'Menlo' }} />);
-    expect(StyleSheet.flatten(screen.getByTestId('t').props.style)).toMatchObject({ fontFamily: 'Menlo' });
+  it('styles by weight keeping other style props, defaults unweighted text to the regular face and keeps the monospace timer family', async () => {
+    await render(<><Probe testID="weighted" style={{ fontSize: 20, fontWeight: '700' }} /><Probe testID="plain" /><Probe testID="timer" style={{ fontFamily: 'Menlo' }} /></>);
+    expect(StyleSheet.flatten(screen.getByTestId('weighted').props.style)).toMatchObject({ fontSize: 20, fontFamily: 'Inter_700Bold', fontWeight: 'normal' });
+    expect(StyleSheet.flatten(screen.getByTestId('plain').props.style)).toMatchObject({ fontFamily: 'Inter_400Regular' });
+    expect(StyleSheet.flatten(screen.getByTestId('timer').props.style)).toMatchObject({ fontFamily: 'Menlo' });
   });
 
   it('reports components that cannot be patched', () => {

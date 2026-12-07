@@ -18,16 +18,14 @@ describe('guideCapabilitiesFrom', () => {
     expect(guideCapabilitiesFrom(state).payout).toBeNull();
   });
 
-  test('turns payout on when the account has a payout-enabled settlement', () => {
-    expect(guideCapabilitiesFrom({ status: 'ready', items: [settlement(false), settlement(true)] }).payout).toBe(true);
+  test('turns payout on when the account has a payout-enabled settlement and never changes the always-upcoming gates', () => {
+    const result = guideCapabilitiesFrom({ status: 'ready', items: [settlement(false), settlement(true)] });
+    expect(result.payout).toBe(true);
+    expect(result.deposit).toBe(false);
   });
 
   test('marks payout as upcoming only when the account is judged and none is enabled', () => {
     expect(guideCapabilitiesFrom({ status: 'ready', items: [settlement(false)] }).payout).toBe(false);
   });
 
-  test('never changes the always-upcoming gates', () => {
-    const result = guideCapabilitiesFrom({ status: 'ready', items: [settlement(true)] });
-    expect(result.deposit).toBe(false);
-  });
 });

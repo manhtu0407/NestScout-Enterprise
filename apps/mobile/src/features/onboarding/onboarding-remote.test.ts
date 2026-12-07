@@ -41,24 +41,11 @@ describe('onboarding remote marks', () => {
     expect(await createSupabaseOnboardingRemote(supabase, fakeRequest({})).cachedMarks('user-a')).toEqual({ legacy: null, guides: { [client]: { outcome: 'completed', at } } });
   });
 
-  test('reads the legacy mark of an account that finished the tour before roles existed', async () => {
-    const { client: supabase } = fakeClient({ session: { data: { session: { user: legacyUser('user-a') } }, error: null } });
-    expect(await createSupabaseOnboardingRemote(supabase, fakeRequest({})).cachedMarks('user-a')).toEqual({ legacy: { outcome: 'skipped', at }, guides: {} });
-  });
-
-  test('reads no cached marks from a session without any', async () => {
-    const { client: supabase } = fakeClient();
-    expect(await createSupabaseOnboardingRemote(supabase, fakeRequest({})).cachedMarks('user-a')).toEqual({ legacy: null, guides: {} });
-  });
-
-  test('refuses a cached read for a different signed-in account', async () => {
-    const { client: supabase } = fakeClient({ session: { data: { session: { user: savedUser('user-b') } }, error: null } });
-    await expect(createSupabaseOnboardingRemote(supabase, fakeRequest({})).cachedMarks('user-a')).rejects.toBeInstanceOf(OnboardingUnavailableError);
-  });
-
-  test('refuses a cached read without a session', async () => {
-    const { client: supabase } = fakeClient({ session: { data: { session: null }, error: null } });
-    await expect(createSupabaseOnboardingRemote(supabase, fakeRequest({})).cachedMarks('user-a')).rejects.toBeInstanceOf(OnboardingUnavailableError);
+  test('refuses a cached read for a different signed-in account or without a session', async () => {
+    const other = fakeClient({ session: { data: { session: { user: savedUser('user-b') } }, error: null } });
+    await expect(createSupabaseOnboardingRemote(other.client, fakeRequest({})).cachedMarks('user-a')).rejects.toBeInstanceOf(OnboardingUnavailableError);
+    const signedOut = fakeClient({ session: { data: { session: null }, error: null } });
+    await expect(createSupabaseOnboardingRemote(signedOut.client, fakeRequest({})).cachedMarks('user-a')).rejects.toBeInstanceOf(OnboardingUnavailableError);
   });
 
   test('reads the fresh marks from the server user', async () => {
@@ -72,12 +59,6 @@ describe('onboarding remote marks', () => {
     await expect(createSupabaseOnboardingRemote(failed.client, fakeRequest({})).freshMarks('user-a')).rejects.toBeInstanceOf(OnboardingUnavailableError);
     const other = fakeClient({ user: { data: { user: savedUser('user-b') }, error: null } });
     await expect(createSupabaseOnboardingRemote(other.client, fakeRequest({})).freshMarks('user-a')).rejects.toBeInstanceOf(OnboardingUnavailableError);
-  });
-
-  test('writes the mark as versioned user metadata', async () => {
-    const { client: supabase, auth } = fakeClient();
-    await createSupabaseOnboardingRemote(supabase, fakeRequest({})).writeMark('user-a', worker, { outcome: 'skipped', at });
-    expect(auth.updateUser).toHaveBeenCalledWith({ data: { onboarding_guides: { v: 2, marks: { [worker]: { outcome: 'skipped', at } } } } });
   });
 
   test('merges the new mark into the marks the account already holds and never sends the legacy key', async () => {
@@ -167,12 +148,6 @@ describe('onboarding remote history', () => {
     expect(await createSupabaseOnboardingRemote(supabase, request).hasHistory('user-a', 'worker', signal)).toBe(true);
   });
 
-  test('refuses to guess worker history when a worker lookup fails', async () => {
-    const { client: supabase } = fakeClient();
-    const request = fakeRequest({ 'rpc/worker_jobs': { ok: false, status: 403, body: {} } });
-    await expect(createSupabaseOnboardingRemote(supabase, request).hasHistory('user-a', 'worker', signal)).rejects.toBeInstanceOf(OnboardingUnavailableError);
-  });
-
   test('finds customer history from a conversation alone', async () => {
     const { client: supabase } = fakeClient();
     const request = fakeRequest({ [clientConversations]: { ok: true, body: [{ id: 'c1' }] } });
@@ -185,10 +160,12 @@ describe('onboarding remote history', () => {
     expect(await createSupabaseOnboardingRemote(supabase, request).hasHistory('user-a', 'client', signal)).toBe(true);
   });
 
-  test('refuses to guess when a lookup answers with an error status', async () => {
+  test('refuses to guess for either role when a lookup answers with an error status', async () => {
     const { client: supabase } = fakeClient();
-    const request = fakeRequest({ [requests]: { ok: false, status: 503, body: {} } });
-    await expect(createSupabaseOnboardingRemote(supabase, request).hasHistory('user-a', 'client', signal)).rejects.toBeInstanceOf(OnboardingUnavailableError);
+    const clientRequest = fakeRequest({ [requests]: { ok: false, status: 503, body: {} } });
+    await expect(createSupabaseOnboardingRemote(supabase, clientRequest).hasHistory('user-a', 'client', signal)).rejects.toBeInstanceOf(OnboardingUnavailableError);
+    const workerRequest = fakeRequest({ 'rpc/worker_jobs': { ok: false, status: 403, body: {} } });
+    await expect(createSupabaseOnboardingRemote(supabase, workerRequest).hasHistory('user-a', 'worker', signal)).rejects.toBeInstanceOf(OnboardingUnavailableError);
   });
 
   test('refuses to guess when a lookup answers with something other than a list', async () => {

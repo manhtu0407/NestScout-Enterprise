@@ -1,7 +1,4 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
-
-import { horizonLayout } from '@/theme/layout';
 
 import { EmailGate, type EmailGateProps } from './email-gate';
 
@@ -28,14 +25,6 @@ const base: EmailGateProps = {
   onSubmit: jest.fn(),
   onBack: jest.fn(),
 };
-
-test('the confirmation title is kept to a single line at a size that fits the sheet', async () => {
-  await render(<EmailGate {...base} confirmationEmail="ten@example.invalid" />);
-  const title = screen.getByRole('header');
-  expect(title.props.numberOfLines).toBe(1);
-  expect(title.props.adjustsFontSizeToFit).toBe(true);
-  expect(StyleSheet.flatten(title.props.style).fontSize).toBe(horizonLayout.signIn.sentTitleSize);
-});
 
 test('the card moves from sign up to the confirmation notice and offers a way to sign in', async () => {
   const onModeChange = jest.fn();

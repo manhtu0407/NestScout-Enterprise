@@ -8,19 +8,16 @@ type Overrides = Partial<{ worker: RequestWorker; finished: boolean; onToggleSav
 
 async function setup(overrides: Overrides = {}) {
   const props = { worker, finished: true, onToggleSave: jest.fn().mockResolvedValue(undefined), onReview: jest.fn().mockResolvedValue(undefined), ...overrides };
-  await render(<WorkerReviewPanel {...props} />);
-  return props;
+  const view = await render(<WorkerReviewPanel {...props} />);
+  return { ...props, view };
 }
 
-test('the worker name and a save action are offered', async () => {
+test('the worker name and a save action are offered, and a saved worker offers to unsave', async () => {
   const props = await setup();
   expect(screen.getByText('Thợ Minh')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu Thợ Minh' }));
   expect(props.onToggleSave).toHaveBeenCalledWith(worker);
-});
-
-test('a saved worker offers to unsave', async () => {
-  await setup({ worker: { ...worker, saved: true } });
+  await props.view.rerender(<WorkerReviewPanel {...props} worker={{ ...worker, saved: true }} />);
   expect(screen.getByRole('button', { name: 'Bỏ lưu Thợ Minh' })).toBeTruthy();
   expect(screen.getByText('Đã lưu')).toBeTruthy();
 });
@@ -34,8 +31,11 @@ test('a failed save says so and can be retried', async () => {
   await waitFor(() => expect(screen.queryByText('Chưa lưu được thợ. Kiểm tra kết nối rồi thử lại.')).toBeNull());
 });
 
-test('a job that is not finished cannot be reviewed', async () => {
-  await setup({ finished: false });
+test('a job that is not finished or already reviewed offers no review form, and a reviewed job shows its rating', async () => {
+  const props = await setup({ finished: false });
+  expect(screen.queryByRole('button', { name: 'Đánh giá Thợ Minh' })).toBeNull();
+  await props.view.rerender(<WorkerReviewPanel {...props} finished worker={{ ...worker, rating: 4 }} />);
+  expect(screen.getByLabelText('Bạn đã đánh giá: 4.0 trên 5 sao')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Đánh giá Thợ Minh' })).toBeNull();
 });
 
@@ -61,12 +61,6 @@ test('a failed review keeps the form and reports the failure', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Gửi đánh giá' }));
   expect(await screen.findByText('Chưa gửi được đánh giá. Kiểm tra kết nối rồi thử lại.')).toBeTruthy();
   expect(screen.getByLabelText('Nhận xét về thợ')).toBeTruthy();
-});
-
-test('a reviewed job shows the rating and no review form', async () => {
-  await setup({ worker: { ...worker, rating: 4 } });
-  expect(screen.getByLabelText('Bạn đã đánh giá: 4.0 trên 5 sao')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Đánh giá Thợ Minh' })).toBeNull();
 });
 
 test('an unlisted worker cannot be saved and the screen says why', async () => {

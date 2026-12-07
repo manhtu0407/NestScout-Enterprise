@@ -23,18 +23,15 @@ beforeEach(() => {
 
 afterEach(() => stop());
 
-test('a signature notice asks for the signature sheet of its job', () => {
-  openSignatureFrom({ kind: 'signature_requested', requestId: 'request-a' });
-  expect(heard).toHaveBeenCalledWith({ type: 'open-requested', requestId: 'request-a' });
-});
-
-test.each([
-  ['another kind of notice', { kind: 'quote_received' as const, requestId: 'request-a' }],
-  ['a notice without a kind', { requestId: 'request-a' }],
-  ['a signature notice without a job', { kind: 'signature_requested' as const }],
-])('%s opens no signature sheet', (_label, notice) => {
-  openSignatureFrom(notice);
+test('only a signature notice with a job asks for the signature sheet of that job', () => {
+  openSignatureFrom({ kind: 'quote_received', requestId: 'request-a' });
   expect(heard).not.toHaveBeenCalled();
+  openSignatureFrom({ requestId: 'request-a' });
+  expect(heard).not.toHaveBeenCalled();
+  openSignatureFrom({ kind: 'signature_requested' });
+  expect(heard).not.toHaveBeenCalled();
+  openSignatureFrom({ kind: 'signature_requested', requestId: 'request-a' });
+  expect(heard.mock.calls).toEqual([[{ type: 'open-requested', requestId: 'request-a' }]]);
 });
 
 test('tapping the notice in the list asks for the sheet and still opens the request', async () => {

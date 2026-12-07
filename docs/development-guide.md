@@ -141,6 +141,13 @@ Optional local hooks (affect only this checkout):
 git config --local core.hooksPath .githooks
 ```
 
+New documents under `docs/` need the user's instruction naming the path and an entry in
+`approvedDocuments` in `scripts/check-hygiene.mjs`. Pull request CI also judges the
+candidate with the base revision's hygiene and test-selection gates, so a new document
+must be approved in a change that merges before the one that adds the file.
+That step is a ratchet against weakening those gates; the workflow itself is changed by the
+pull request it judges, so only repository rules can make it required.
+
 Hooks can be bypassed and are not server-side protection. Pre-commit checks reserved
 files, hygiene, test selection, source comments (every staged source blob), YAML syntax and basic text
 formatting (changed staged blobs only, not unrelated working-tree edits) on the staged
@@ -457,8 +464,7 @@ EAS still raises the iOS build number on its own.
 See [CONTRIBUTING](../CONTRIBUTING.md), [security reporting](../SECURITY.md),
 [operations and recovery](operations.md),
 [root engineering policy](../AGENTS.md),
-[workflow coverage](workflow-coverage.md), and
-[setup evidence](setup-evidence.md), [agent evaluation](agent-evaluation.md), and
+[agent evaluation](agent-evaluation.md), and
 [architecture direction and decisions](architecture.md).
 
 ## GitHub Free limits
@@ -466,7 +472,6 @@ See [CONTRIBUTING](../CONTRIBUTING.md), [security reporting](../SECURITY.md),
 Public repositories can use standard GitHub-hosted runners without consuming private
 repository minutes. `main` now has a classic protection rule and required checks;
 see the [current configuration](operations.md#github-protection-and-local-database-ci).
-Earlier visibility-transition statements in setup evidence are historical.
 Auto-merge remains off. A previous successful run does not validate a new revision.
 
 Public visibility changes eligibility for native security features and attestations;

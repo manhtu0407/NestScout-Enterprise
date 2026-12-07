@@ -5,10 +5,6 @@ It supplies procedures, not permissions or another agent policy. The existing
 [tool library](tool-library/index.md) remains the capability catalog; skills describe
 recurring workflows that need more than a native tool command.
 
-For candidate research before package creation, use the subordinate
-[research and evaluation procedure](skill-research-evaluation-standard.md).
-The [Batch A record](skill-research-batch-a.md) is dated research, not adoption.
-
 ## Library and adoption decision
 
 The **NestScout Engineering Skills Library** (NESL) has machine ID
@@ -91,12 +87,8 @@ fit the installed stack. The CSS, DOM and browser inspection examples in
 with native APIs for Expo screens. `break-ui` supplies stress cases and
 `qa-impact-review` traces downstream contracts and callers.
 
-The owner's 2026-10-26 implementation request supersedes Batch A's proposed
-candidate-by-candidate pilot order: all 15 specialists are installed before
-behavioral treatment runs, compared with a lifecycle-only baseline. The prior
-research remains dated evidence, not a contradictory permission source.
-`qa-error-prevention` now includes nontrivial diagnosis as requested in the
-implementation spec; trivial edits still do not need that workflow.
+All 15 specialists are installed before behavioral treatment runs, compared with a lifecycle-only baseline.
+`qa-error-prevention` includes nontrivial diagnosis; trivial edits do not need that workflow.
 
 Source review rejected unpinned Expo feedback execution, mandatory companion
 skills, automatic policy/CI edits and unsafe blanket performance claims.
