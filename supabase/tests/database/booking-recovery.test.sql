@@ -172,8 +172,9 @@ reset role;
 select is((select count(*)::integer from public.service_jobs where request_id = '98100000-0000-4000-8000-000000000003'), 1, 'Exactly one job exists after replacement');
 select is((select order_reference from public.service_jobs where request_id = '98100000-0000-4000-8000-000000000003'), current_setting('test.ref3'),
   'The replacement Worker job keeps the original order reference');
-select isnt((select order_reference from public.service_jobs where request_id = '98100000-0000-4000-8000-000000000002'), current_setting('test.ref3'),
-  'An independently confirmed booking has a distinct order reference');
+select ok((select order_reference ~ '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$' and order_reference <> current_setting('test.ref3')
+  from public.service_jobs where request_id = '98100000-0000-4000-8000-000000000002'),
+  'An independently confirmed booking has its own distinct order reference');
 select is((select count(*)::integer from public.service_booking_holds where request_id = '98100000-0000-4000-8000-000000000003' and state = 'confirmed'), 1,
   'Exactly one confirmed hold exists after replacement');
 
