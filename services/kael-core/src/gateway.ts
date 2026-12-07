@@ -905,6 +905,8 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         if (edgeImage && !imageProvider) throw new Error('Vision provider is unavailable.');
         const wasmCore = edgeAgent ? (await edgeAgent()).agent : undefined;
         let wasmSyncMs = 0;
+        const referenceGuard = !wasmCore && dependencies.edgeVision?.inference?.domain
+          ? (await dependencies.edgeVision.inference.domain()).agent : undefined;
         const core = wasmCore ? { ...wasmCore, evaluate<T>(fields: Record<string, unknown>): T | null {
           const start = performance.now();
           try { return wasmCore.evaluate<T>(fields); } finally { wasmSyncMs += performance.now() - start; }
@@ -951,6 +953,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           ? await runAgentTurn({
             actor, config: sovereign ? { ...runConfig, limits: { ...runConfig.limits, maxModelCalls: 8 } } : runConfig, store, rest,
             sovereign,
+            referenceGuard,
             imageEvidence: edgeImage,
             scopeProtectedImage: edgeImage && scopeRequired,
             providers: sovereign && meter && runConfig.deepseek ? [campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'generation')]

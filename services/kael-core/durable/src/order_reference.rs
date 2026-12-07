@@ -66,6 +66,33 @@ pub(crate) fn redact(text: &str, allowed: &[&str]) -> String {
     }).into_owned()
 }
 
+const STREAM_HOLD_CHARS: usize = 48;
+
+#[derive(Default)]
+pub(crate) struct Stream {
+    pending: String,
+}
+
+impl Stream {
+    pub(crate) fn push(&mut self, delta: &str, allowed: &[&str]) -> String {
+        self.pending.push_str(delta);
+        let total = self.pending.chars().count();
+        let mut cut = self.pending.char_indices().nth(total.saturating_sub(STREAM_HOLD_CHARS)).map_or(0, |(index, _)| index);
+        for found in CANDIDATE.find_iter(&self.pending) {
+            let guard = self.pending[found.end()..].char_indices().nth(2).map_or(self.pending.len(), |(index, _)| found.end() + index);
+            if found.start() < cut && cut <= guard {
+                cut = found.start();
+            }
+        }
+        let ready: String = self.pending.drain(..cut).collect();
+        redact(&ready, allowed)
+    }
+
+    pub(crate) fn finish(&mut self, allowed: &[&str]) -> String {
+        redact(&std::mem::take(&mut self.pending), allowed)
+    }
+}
+
 pub(crate) fn current<'a>(observed: Vec<&'a str>, rows: &Value) -> Vec<&'a str> {
     observed.into_iter().filter(|reference| rows.as_array().into_iter().flatten()
         .any(|row| row["order_reference"].as_str() == Some(*reference))).collect()
@@ -116,6 +143,16 @@ mod tests {
             Giá khoảng 150k, 200k, 250k hoặc 300k 350k 400k, lúc 8h00, 9h30, 2h00 hay 2h45 3h45 4h45";
         assert_eq!(redact(unrelated, &[]), unrelated);
         assert_eq!(redact("Mã\u{a0}NS-5555-6666-7777\u{a0}xong", &[]), "Mã\u{a0}…\u{a0}xong");
+        let mut stream = Stream::default();
+        let pieces = ["Mã đơn của bạn là N", "S-5555-66", "66-7777 và ", first, " cùng NS-77", "77-8888", "-9999 xong ", &"đ".repeat(60), " NS-"];
+        let mut shown = String::new();
+        for piece in pieces {
+            let visible = stream.push(piece, &[first]);
+            assert!(!visible.contains("5555") && !visible.contains("7777") && !visible.contains("8888"), "{visible}");
+            shown.push_str(&visible);
+        }
+        shown.push_str(&stream.finish(&[first]));
+        assert_eq!(shown, format!("Mã đơn của bạn là … và {first} cùng … xong {} NS-", "đ".repeat(60)));
         assert_eq!(current(evidence, &json!([{"order_reference":second}])), [second]);
         assert!(verified("worker", [&json!({"jobs":[]})]).is_empty());
     }

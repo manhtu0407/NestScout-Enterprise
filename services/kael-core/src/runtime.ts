@@ -54,6 +54,7 @@ export type RunInput = {
       record(evidence: Record<string, unknown>): Promise<boolean>;
     };
   };
+  referenceGuard?: { evaluate<T>(fields: Record<string, unknown>): T | null };
   fetcher: Fetcher;
   runId: string;
   conversationId: string;
@@ -119,13 +120,14 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
   const { actor, config, store, sovereign } = input;
   const referencePolicy = sovereign?.evaluate<string>({ operation: 'order_reference_instruction' });
   const referenceInstruction = typeof referencePolicy === 'string' ? referencePolicy : null;
+  const referenceGuard = sovereign ? undefined : input.referenceGuard;
   const bookingReads: Record<string, unknown>[] = [];
   const emit: KaelEmitter = event => {
-    if (!referenceInstruction || ['message_delta', 'tool_started', 'tool_completed'].includes(event.type)) {
+    if ((!referenceInstruction && !referenceGuard) || ['message_delta', 'tool_started', 'tool_completed'].includes(event.type)) {
       input.emit(event);
       return;
     }
-    const guarded = sovereign?.evaluate<typeof event>({ operation: 'order_reference_event', event });
+    const guarded = (sovereign ?? referenceGuard)?.evaluate<typeof event>({ operation: 'order_reference_event', event });
     if (guarded) input.emit(guarded);
   };
   const deadline = AbortSignal.timeout(config.limits.runDeadlineMs);
@@ -138,7 +140,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     const text = delta.length > remaining ? delta.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, '') : delta;
     overflow = text !== delta;
     outcome.text += text;
-    if (text && !input.sovereign) emit({ type: 'message_delta', text });
+    if (text && !input.sovereign && !referenceGuard) emit({ type: 'message_delta', text });
   };
   const fail = (code: KaelFailureCode): RunOutcome => {
     outcome.status = code === 'cancelled' ? 'cancelled' : 'failed';
@@ -182,9 +184,14 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         outcome.persistedText = redact([]);
         outcome.text = redact(current);
       }
+      if (referenceGuard) {
+        const safe = referenceGuard.evaluate<string>({ operation: 'order_reference_reply', mode: actor.mode, reads: [], current: [], text: outcome.text });
+        if (safe === null) return fail('internal');
+        outcome.text = safe;
+      }
       outcome.status = 'completed';
       outcome.complete = true;
-      if (sovereign && outcome.text) emit({ type: 'message_delta', text: outcome.text });
+      if ((sovereign || referenceGuard) && outcome.text) emit({ type: 'message_delta', text: outcome.text });
       return outcome;
     };
     let offered = input.scopeProtectedImage ? [] : selectTools(actor, config);

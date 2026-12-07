@@ -133,6 +133,21 @@ assert.equal(workerReads, 2);
 assert.equal(outcome.text, `Mã đơn ${ownCode}, …, ….`);
 assert.equal(outcome.persistedText, 'Mã đơn …, …, ….');
 assert.deepEqual(events.filter(event => event.type === 'message_delta').map(event => event.text), [outcome.text]);
+const legacyStore = memoryStore(createDb(), users.worker.id);
+const legacyStarted = await legacyStore.startRun(crypto.randomUUID(), null, 'worker', `Mã đơn của công việc là gì? Có phải ${inventedCode}?`);
+const legacyEvents = [];
+const legacy = await runAgentTurn({
+  actor: { mode: 'worker', userId: users.worker.id, capabilities: new Set(['worker']), autonomy: 'ask' },
+  config: readKaelConfig(baseEnv), store: legacyStore, rest: async () => Response.json([]),
+  referenceGuard: domain.agent,
+  providers: [scriptedProvider('deepseek', [{ text: ['Mã đơn là NS-5555-', '6666-7777 hoặc ', ownCode, '.'] }])],
+  runId: legacyStarted.run_id, conversationId: legacyStarted.conversation_id, emit: event => legacyEvents.push(event), signal: new AbortController().signal,
+  fetcher: async () => assert.fail('No provider or network requests'), today: '2026-12-05',
+});
+assert.equal(legacy.status, 'completed');
+assert.equal(legacy.text, 'Mã đơn là … hoặc ….');
+assert.ok(legacyEvents.every(event => event.type !== 'message_delta' || !/5555|6666|7777|7K4M/.test(event.text)));
+assert.deepEqual(legacyEvents.filter(event => event.type === 'message_delta').map(event => event.text), [legacy.text]);
 assert.match(domain.instruction, /household work/);
 assert.equal(domain.allowsReply('allow'), true);
 assert.match(domain.outletHazardReply('Ổ cắm đang phát tia lửa và có mùi khét. Cần sửa ngay.'), /Đừng chạm vào ổ cắm, rút phích hoặc tự sửa/);
