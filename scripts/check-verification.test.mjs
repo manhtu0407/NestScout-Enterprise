@@ -321,6 +321,9 @@ test('mutated aggregate and weakened test commands are rejected', () => selectio
     assert.doesNotThrow(() => checkTestSelection(repository));
   };
   mutate(value => { value.check = value.check.replace('npm run check:test-selection', 'echo optional'); }, /aggregate check/);
+  for (const omitted of ['check:mobile', 'check:admin', 'check:lessons', 'check:skills', 'typecheck:kael']) {
+    mutate(value => { value.check = value.check.split(' && ').filter(command => command !== `npm run ${omitted}`).join(' && '); }, new RegExp(`mandatory check omitted: ${omitted}`));
+  }
   mutate(value => { value['verify:negative'] = 'node scripts/verify-negative.mjs && node scripts/run-tests.mjs scripts/check-hygiene.test.mjs'; }, /unselected persistent test/);
   mutate(value => { value['verify:negative'] += ' || true'; }, /invalid or unsafe test target/);
   mutate(value => { value['db:mcp:test'] = 'echo pass'; }, /test runner must execute/);

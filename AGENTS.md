@@ -131,7 +131,8 @@ Preview, hosted CI and native acceptance each need their own evidence.
   gate, shared or unknown changes and every final candidate run the full suite.
 - Claude Code runs `.githooks/pre-commit` before `git commit`, and a clean-tree
   `npm run check` plus `npm run verify:negative` before `git push`, through
-  `.claude/settings.json`; Codex and everyone else use the same Git hooks.
+  `.claude/settings.json` for commands issued through its Bash tool only; the Git
+  hooks are the backstop for every other path, and Codex uses them directly.
   `check:test-selection` also rejects a governed-source change in a risk domain with
   no added or modified test anywhere in that domain, and a new test file named after
   an existing test file in its directory. It proves presence, not that the changed

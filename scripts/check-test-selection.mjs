@@ -8,7 +8,8 @@ const runners = ['verify:foundation', 'verify:supabase', 'verify:negative', 'db:
 const requiredChecks = [
   'check:reserved', 'check:hygiene', 'check:comments', 'check:format', 'check:languages', 'check:metadata', 'lint:markdown',
   'lint:yaml', 'lint:workflows', 'scan:secrets', 'verify:supabase',
-  'typecheck:db', 'verify:foundation', 'check:test-selection', 'check:capabilities',
+  'typecheck:db', 'typecheck:kael', 'verify:foundation', 'check:test-selection', 'check:capabilities', 'check:lessons', 'check:skills',
+  'check:mobile', 'check:admin',
 ];
 const testName = /\.(?:test|spec)\.mjs$/i;
 const reporterPath = 'scripts/test-integrity-reporter.mjs';
@@ -184,10 +185,9 @@ export function checkChangeCoverage(repository = root, base = targetBase(reposit
   const diff = filter => git(repository, ['diff', '--cached', '--no-renames', '--name-only', `--diff-filter=${filter}`, '-z', base, '--']).split('\0').filter(Boolean);
   const changed = diff('ACMRD');
   const kept = diff('ACMR');
-  const tests = diff('ACMR');
   for (const domain of riskDomains) {
     const touched = (domain.deletions ? changed : kept).filter(file => domain.changed.test(file));
-    if (touched.length > 0 && !tests.some(file => domain.accompanied.test(file))) {
+    if (touched.length > 0 && !kept.some(file => domain.accompanied.test(file))) {
       throw new Error(`${domain.name} changed (${touched[0]}) without an added or modified test in that domain; extend the owning suite.`);
     }
   }
