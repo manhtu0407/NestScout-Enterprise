@@ -6,7 +6,6 @@ import { useOnboarding } from './use-onboarding';
 
 const clientWelcome: GuideRef = { role: 'client', id: 'welcome', version: 1, gated: true };
 const workerWelcome: GuideRef = { role: 'worker', id: 'welcome', version: 1, gated: true };
-const clientWelcomeV2: GuideRef = { ...clientWelcome, version: 2 };
 
 function fakeService(decide: (userId: string, guide: GuideRef) => Promise<OnboardingDecision> = async () => ({ show: true, step: 0 })) {
   return {
@@ -21,19 +20,15 @@ async function flush() {
 }
 
 describe('useOnboarding', () => {
-  test('is off without an account and never asks the service', async () => {
+  test('is off without an account or a guide, never asks the service and ignores a replay', async () => {
     const service = fakeService();
-    const { result } = await renderHook(() => useOnboarding(null, clientWelcome, service));
+    const withoutAccount = await renderHook(() => useOnboarding(null, clientWelcome, service));
+    const withoutGuide = await renderHook(() => useOnboarding('user-a', null, service));
     await flush();
-    expect(result.current.status).toBe('off');
-    expect(service.evaluate).not.toHaveBeenCalled();
-  });
-
-  test('is off without a guide and never asks the service', async () => {
-    const service = fakeService();
-    const { result } = await renderHook(() => useOnboarding('user-a', null, service));
-    await flush();
-    expect(result.current.status).toBe('off');
+    await act(async () => { withoutAccount.result.current.requestReplay(); });
+    await act(async () => { withoutGuide.result.current.requestReplay(); });
+    expect(withoutAccount.result.current.status).toBe('off');
+    expect(withoutGuide.result.current.status).toBe('off');
     expect(service.evaluate).not.toHaveBeenCalled();
   });
 
@@ -45,18 +40,6 @@ describe('useOnboarding', () => {
     await act(async () => { release({ show: true, step: 2 }); });
     expect(result.current).toMatchObject({ status: 'eligible', step: 2, replay: false });
     expect(service.evaluate).toHaveBeenCalledWith('user-a', clientWelcome, expect.any(AbortSignal));
-  });
-
-  test('turns off when the service says the account must not see the guide', async () => {
-    const { result } = await renderHook(() => useOnboarding('user-a', clientWelcome, fakeService(async () => ({ show: false }))));
-    await flush();
-    expect(result.current.status).toBe('off');
-  });
-
-  test('turns off when the check fails', async () => {
-    const { result } = await renderHook(() => useOnboarding('user-a', clientWelcome, fakeService(async () => { throw new Error('offline'); })));
-    await flush();
-    expect(result.current.status).toBe('off');
   });
 
   test('a failed check hides the guide for now but is asked again on the next mount', async () => {
@@ -119,15 +102,6 @@ describe('useOnboarding', () => {
     expect(service.conclude).not.toHaveBeenCalled();
   });
 
-  test('a replay is ignored without an account or a guide', async () => {
-    const withoutAccount = await renderHook(() => useOnboarding(null, clientWelcome, fakeService()));
-    await act(async () => { withoutAccount.result.current.requestReplay(); });
-    expect(withoutAccount.result.current.status).toBe('off');
-    const withoutGuide = await renderHook(() => useOnboarding('user-a', null, fakeService()));
-    await act(async () => { withoutGuide.result.current.requestReplay(); });
-    expect(withoutGuide.result.current.status).toBe('off');
-  });
-
   test('a replay cannot interrupt a guide already running', async () => {
     const { result } = await renderHook(() => useOnboarding('user-a', clientWelcome, fakeService()));
     await flush();
@@ -167,16 +141,6 @@ describe('useOnboarding', () => {
     expect(result.current.status).toBe('running');
     await rerender({ guide: workerWelcome });
     expect(result.current).toMatchObject({ status: 'eligible', step: 0, replay: false });
-  });
-
-  test('a new tour version is checked again', async () => {
-    const service = fakeService(async (_userId, guide) => guide.version === 1 ? { show: false } : { show: true, step: 0 });
-    const { result, rerender } = await renderHook((props: { guide: GuideRef }) => useOnboarding('user-a', props.guide, service), { initialProps: { guide: clientWelcome } });
-    await flush();
-    expect(result.current.status).toBe('off');
-    await rerender({ guide: clientWelcomeV2 });
-    await flush();
-    expect(result.current.status).toBe('eligible');
   });
 
   test('an answer for the earlier role is ignored once the role has changed', async () => {

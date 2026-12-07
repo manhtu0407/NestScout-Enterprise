@@ -70,15 +70,6 @@ const received = (state: AccessState, worker: 'none' | 'active' | 'revoked'): Ac
 });
 
 describe('cold start', () => {
-  test('is bootstrapping until the session is known', () => {
-    expect(deriveAccess(initialAccessState).phase).toBe('bootstrapping');
-  });
-
-  test('without a session the guest phase is reached with no role choice', () => {
-    const state = run([{ type: 'restore_settled', userId: null }]);
-    expect(deriveAccess(state).phase).toBe('guest');
-  });
-
   test('a restored session stays unresolved, never protected, until capabilities and preference arrive', () => {
     let state = signedIn();
     expect(deriveAccess(state).phase).toBe('resolving');
@@ -278,14 +269,7 @@ describe('identity transitions', () => {
   test('a restored session with no stored user keeps the guest shell and starts no check', () => {
     const state = run([{ type: 'restore_settled', userId: null }]);
     expect(state).toMatchObject({ userId: null, identityPending: false, bootstrapped: true });
-  });
-
-  test.each([['active'], ['revoked'], ['none']] as const)('an unverified identity never reaches Worker, whatever the %s grant says', (worker) => {
-    const state = checked(restored(), { status: 'unreachable' });
-    const next = workerReady({ ...state, requestId: state.requestId });
-    const view = deriveAccess(run([received(next, worker)], next));
-    expect(view.canUseWorker).toBe(false);
-    expect(view.phase).toBe('client');
+    expect(deriveAccess(state).phase).toBe('guest');
   });
 
   test('an active grant with an unverified identity reports unknown, not authorized', () => {

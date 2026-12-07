@@ -64,12 +64,14 @@ test('nothing can be sent until a line has been drawn, and a tap alone is not on
   expect(done()).toBeEnabled();
 });
 
-test('checkout signature explains that payment follows and an expired window can be reopened', async () => {
+test('checkout signature explains that payment follows and an expired window can be reopened, while a window the server calls expired otherwise closes the job even with time on this clock', async () => {
   const view = await render(sheet('awaiting', true));
   expect(screen.getByText('Bạn có thể chọn cách thanh toán sau khi ký xác nhận.')).toBeTruthy();
   expect(screen.queryByText('Công việc đã được thanh toán đủ.')).toBeNull();
   await view.rerender(sheet('expired', true));
   expect(screen.getByText('Đã hết thời gian ký. Bạn có thể mở lại để ký xác nhận.')).toBeTruthy();
+  await view.rerender(sheet('expired'));
+  expect(screen.getByText('Đã hết thời gian ký. Công việc đã đóng.')).toBeTruthy();
 });
 
 test('the pad keeps the finger even when the sheet asks for it back', async () => {
@@ -153,11 +155,6 @@ test('when the time runs out the right to sign is gone and only closing is left'
   await userEvent.press(screen.getByRole('button', { name: 'Đóng' }));
   await pass(1_000);
   expect(onClose).toHaveBeenCalledTimes(1);
-});
-
-test('a window the server calls expired is shown as expired even with time on this clock', async () => {
-  await render(sheet('expired'));
-  expect(screen.getByText('Đã hết thời gian ký. Công việc đã đóng.')).toBeTruthy();
 });
 
 test('a signature already on its way when the time runs out waits for the server answer', async () => {

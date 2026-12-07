@@ -42,9 +42,10 @@ jobs:
           import { pathToFileURL } from 'node:url';
           const base = `${process.env.RUNNER_TEMP}/base/scripts`;
           const { checkHygiene } = await import(pathToFileURL(`${base}/check-hygiene.mjs`));
-          const { checkTestSelection } = await import(pathToFileURL(`${base}/check-test-selection.mjs`));
+          const selection = await import(pathToFileURL(`${base}/check-test-selection.mjs`));
           checkHygiene(process.cwd());
-          checkTestSelection(process.cwd());
+          selection.checkTestSelection(process.cwd());
+          if (typeof selection.checkNewTestSuites === 'function') selection.checkNewTestSuites(process.cwd());
           console.log('Base revision hygiene and test-selection gates accept the candidate.');
           NODE
       - name: Enforce language ownership

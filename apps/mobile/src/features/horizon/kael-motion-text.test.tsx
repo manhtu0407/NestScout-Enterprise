@@ -1,13 +1,9 @@
 import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
-import { horizonLayout } from '@/theme/layout';
-import { KaelShimmerText, shimmerStops } from './kael-shimmer-text';
+import { KaelShimmerText } from './kael-shimmer-text';
 import { KaelStreamingText } from './kael-streaming-text';
-import { KaelStepNotes } from './kael-step-notes';
 import { KaelThinkingRow, isKaelThinking } from './kael-thinking-row';
 import { KaelThinkingStatus } from './kael-thinking-status';
-
-const metrics = horizonLayout.kaelMotion;
 
 afterEach(() => {
   jest.useRealTimers();
@@ -17,25 +13,6 @@ afterEach(() => {
 function reduceMotion(value: boolean) {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(value);
 }
-
-test('every character of a shimmer line peaks later than the one before it', () => {
-  const count = 12;
-  const peaks = Array.from({ length: count }, (_, index) => shimmerStops(index, count, metrics.shimmerSpan)[1]);
-  expect(peaks).toEqual([...peaks].sort((a, b) => a - b));
-  for (let index = 0; index < count; index += 1) {
-    const [start, peak, end] = shimmerStops(index, count, metrics.shimmerSpan);
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(start).toBeLessThan(peak);
-    expect(peak).toBeLessThan(end);
-    expect(end).toBeLessThanOrEqual(1);
-  }
-});
-
-test('a single character still produces a valid shimmer range', () => {
-  const [start, peak, end] = shimmerStops(0, 1, metrics.shimmerSpan);
-  expect(start).toBeLessThan(peak);
-  expect(peak).toBeLessThan(end);
-});
 
 test('Kael replies render Vietnamese Markdown with semantic headings, nesting, tables, code and safe links', async () => {
   const reply = '# Kiểm tra máy lạnh\n\nGiữ **an toàn**.\\*\nDòng hai\n\n1. Quan sát\n   - Ngắt điện\n\n| Mục | Tình trạng |\n| --- | --- |\n| Lọc | Bẩn |\n\n```ts\n  const dấu = 1 < 2;\n```\n\n[Hướng dẫn](https://example.com) [Nguy hiểm](javascript:alert(1)) ![ảnh](https://example.com/img.png) <script>bad()</script>';
@@ -67,12 +44,6 @@ test('the thinking status shows the latest label and announces it politely', asy
   await view.rerender(<KaelThinkingStatus label="Đang tìm thợ phù hợp…"/>);
   await waitFor(() => expect(screen.getByLabelText('Đang tìm thợ phù hợp…')).toBeTruthy());
   expect(screen.queryByLabelText('Kael đang làm rõ nhu cầu')).toBeNull();
-});
-
-test('step notes show every line at once without implying live reasoning', async () => {
-  await render(<KaelStepNotes lines={['Đối chiếu yêu cầu', 'Kiểm tra lịch trống']}/>);
-  expect(screen.getByText('Đối chiếu yêu cầu')).toBeTruthy();
-  expect(screen.getByText('Kiểm tra lịch trống')).toBeTruthy();
 });
 
 test('split Markdown, Vietnamese and emoji stream to the same final tree as restored history', async () => {

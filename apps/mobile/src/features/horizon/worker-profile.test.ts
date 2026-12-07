@@ -7,11 +7,12 @@ test('skills split on commas and new lines, trimmed and without repeats', () => 
   expect(parseSkills('')).toEqual([]);
 });
 
-test('valid fields become a trimmed draft', () => {
+test('valid fields, including zero years of experience, become a trimmed draft', () => {
   expect(validateWorkerProfileFields(valid)).toEqual({
     error: null,
     draft: { name: 'Minh Anh', trade: 'Thợ điện', area: 'Quận 7', experienceYears: 6, about: 'Giới thiệu', skills: ['Thay vòi', 'Lắp đèn'] },
   });
+  expect(validateWorkerProfileFields({ ...valid, experience: '0' }).draft?.experienceYears).toBe(0);
 });
 
 test.each([
@@ -28,10 +29,6 @@ test.each([
   [{ skills: 'a'.repeat(41) }, 'Tối đa 12 kỹ năng, mỗi kỹ năng không quá 40 ký tự.'],
 ])('invalid fields %j are refused with a reason', (change, error) => {
   expect(validateWorkerProfileFields({ ...valid, ...change })).toEqual({ draft: null, error });
-});
-
-test('zero years of experience is allowed', () => {
-  expect(validateWorkerProfileFields({ ...valid, experience: '0' }).draft?.experienceYears).toBe(0);
 });
 
 test('the form starts from the saved profile or from the fallback name', () => {

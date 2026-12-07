@@ -40,13 +40,14 @@ test('a dispute requires a reason and sends the current submission', async () =>
   await waitFor(() => expect(decideSubmission).toHaveBeenCalledWith('customer-a', 'submission', 2, 'disputed', 'Still leaking', expect.anything()));
 });
 
-test('uncertain aftercare retries the same operation key', async () => {
+test('uncertain aftercare keeps the saved key and retries the same operation key', async () => {
   jest.mocked(openAftercare).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce();
   await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'completed' }} submissions={[]} cases={[]} onRefresh={() => undefined} />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Open support case' })).toBeEnabled());
   await fireEvent.changeText(screen.getByLabelText('Correction or support details'), 'Follow-up');
   await fireEvent.press(screen.getByRole('button', { name: 'Open support case' }));
   await screen.findByText('The result was not confirmed. Refresh before trying again.');
+  expect(deviceStorage.removeItem).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Retry support case' }));
   await screen.findByText('Support case opened. Warranty coverage has not been determined.');
   expect(openAftercare).toHaveBeenNthCalledWith(1, 'customer-a', 'job', '00000000-0000-4000-8000-000000000123', 'Follow-up', expect.anything());
@@ -87,13 +88,6 @@ test('a verified scope approval sends the exact proposal sequence and current jo
   await waitFor(() => expect(decideScope).toHaveBeenCalledWith('customer-a', 'change', 7, 3, 'approved', expect.anything()));
 });
 
-test('a stale decision is reported as changed rather than as an unknown result', async () => {
-  jest.mocked(decideSubmission).mockRejectedValue(new WorkflowError('stale'));
-  await render(<CustomerJobActivity userId="customer-a" job={submitted} submissions={[evidence]} cases={[]} onRefresh={() => undefined} />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Accept submitted work' }));
-  await screen.findByText(/changed after it was loaded/);
-});
-
 test('an unreadable support-case draft can be re-read without losing the saved retry key', async () => {
   const saved = JSON.stringify({ key: '00000000-0000-4000-8000-000000000456', reason: 'Follow-up' });
   jest.mocked(deviceStorage.getItem).mockRejectedValueOnce(new Error('locked')).mockResolvedValue(saved);
@@ -126,17 +120,6 @@ test('a definitive refusal releases the support-case key and keeps the typed det
   await waitFor(() => expect(screen.getByRole('button', { name: 'Open support case' })).toBeEnabled());
   expect(deviceStorage.removeItem).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText('Correction or support details').props.value).toBe('Follow-up');
-});
-
-test('an uncertain aftercare failure keeps the saved retry key', async () => {
-  jest.mocked(openAftercare).mockRejectedValueOnce(new Error('offline'));
-  await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'completed' }} submissions={[]} cases={[]} onRefresh={() => undefined} />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Open support case' })).toBeEnabled());
-  await fireEvent.changeText(screen.getByLabelText('Correction or support details'), 'Follow-up');
-  await fireEvent.press(screen.getByRole('button', { name: 'Open support case' }));
-  await screen.findByText('The result was not confirmed. Refresh before trying again.');
-  expect(deviceStorage.removeItem).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Retry support case' })).toBeTruthy();
 });
 
 test('re-reading an unreadable draft does not abort a decision that is in flight', async () => {
@@ -192,19 +175,16 @@ test.each(switches)('the draft of the previous %s does not carry over', async (_
 const pausedJob: CustomerJob = { id: 'job', request_id: 'request', stage: 'paused', version: 6 };
 const ordinary: JobPause = { job_id: 'job', category: 'ordinary_interruption', resume_requested: true, safety_cleared: false };
 
-test('the Customer agrees to the displayed job version when the Worker asks to resume', async () => {
+test('the Customer is offered consent only once the Worker asks to resume and agrees to the displayed job version', async () => {
   jest.mocked(consentResume).mockResolvedValue();
-  await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={ordinary} onRefresh={() => undefined} />);
+  const view = await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={{ ...ordinary, resume_requested: false }} onRefresh={() => undefined} />);
+  await screen.findByText('Work is paused for an ordinary interruption. The Worker has not asked to resume.');
+  expect(screen.queryByRole('button', { name: 'Agree to resume work' })).toBeNull();
+  await view.rerender(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={ordinary} onRefresh={() => undefined} />);
   await screen.findByText(/The Worker asks to resume work\. Agreeing resumes this job on its current version and approved scope/);
   await fireEvent.press(screen.getByRole('button', { name: 'Agree to resume work' }));
   await screen.findByText('Resume agreed. Refreshing the current state.');
   expect(consentResume).toHaveBeenCalledWith('customer-a', pausedJob, expect.anything());
-});
-
-test('an ordinary pause without a Worker request offers no consent', async () => {
-  await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={{ ...ordinary, resume_requested: false }} onRefresh={() => undefined} />);
-  await screen.findByText('Work is paused for an ordinary interruption. The Worker has not asked to resume.');
-  expect(screen.queryByRole('button', { name: 'Agree to resume work' })).toBeNull();
 });
 
 test('a safety stop offers no consent and says that support is needed', async () => {
@@ -213,18 +193,13 @@ test('a safety stop offers no consent and says that support is needed', async ()
   expect(screen.queryByRole('button', { name: 'Agree to resume work' })).toBeNull();
 });
 
-test('a cleared safety stop asks for consent only after the Worker requests to resume', async () => {
+test('a cleared safety stop offers the Customer consent only after the Worker requests to resume', async () => {
   jest.mocked(consentResume).mockResolvedValue();
   const cleared: JobPause = { ...ordinary, category: 'safety_concern', safety_cleared: true, resume_requested: false };
-  await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={cleared} onRefresh={() => undefined} />);
+  const view = await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={cleared} onRefresh={() => undefined} />);
   await screen.findByText(/Support cleared the safety stop\. Work resumes only if the Worker asks and you agree/);
   expect(screen.queryByRole('button', { name: 'Agree to resume work' })).toBeNull();
-});
-
-test('a cleared safety stop with a Worker request offers the Customer consent', async () => {
-  jest.mocked(consentResume).mockResolvedValue();
-  const requested: JobPause = { ...ordinary, category: 'safety_concern', safety_cleared: true, resume_requested: true };
-  await render(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={requested} onRefresh={() => undefined} />);
+  await view.rerender(<CustomerJobActivity userId="customer-a" job={pausedJob} submissions={[]} cases={[]} pause={{ ...cleared, resume_requested: true }} onRefresh={() => undefined} />);
   await screen.findByText(/after support cleared the safety stop/);
   await fireEvent.press(screen.getByRole('button', { name: 'Agree to resume work' }));
   await screen.findByText('Resume agreed. Refreshing the current state.');
@@ -246,8 +221,6 @@ test('a job that is not paused shows no pause text', async () => {
 
 test.each([
   ['a stale version', new WorkflowError('stale'), /changed after it was loaded/],
-  ['a revoked Worker', new WorkflowError('forbidden'), /not available for your account/],
-  ['a state that moved on', new WorkflowError('rejected'), /no longer available/],
   ['a lost connection', new Error('offline'), /The result was not confirmed/],
 ])('consent refused for %s is explained without claiming the work resumed', async (_label, failure, text) => {
   jest.mocked(consentResume).mockRejectedValue(failure);

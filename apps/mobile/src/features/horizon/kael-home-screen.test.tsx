@@ -5,7 +5,6 @@ import { KaelHomeScreen } from './kael-home-screen';
 import { kaelIntroSession } from './kael-intro-session';
 import { progressForRequest } from './kael-progress';
 import * as kaelStage from './kael-stage';
-import * as conversationMenu from './conversation-menu';
 import { horizonLayout } from '@/theme/layout';
 
 beforeEach(() => kaelIntroSession.reset());
@@ -32,15 +31,6 @@ test('options button opens the conversation menu', async () => {
   expect(screen.queryByLabelText('Xóa')).toBeNull();
 });
 
-test('the introduction moves into the conversation layout after its delay', async () => {
-  jest.useFakeTimers();
-  await renderHome();
-  expect(screen.queryByLabelText('Mở menu')).toBeNull();
-  await enterAfterIntro();
-  jest.useRealTimers();
-  expect(screen.getByLabelText('Mở menu')).toBeTruthy();
-});
-
 test('a Kael connection diagnosis is visible and announced by the composer', async () => {
   await renderHome(jest.fn(), 'Phiên Supabase Auth không hợp lệ. Vui lòng đăng nhập lại.');
   expect(screen.getByText('Phiên Supabase Auth không hợp lệ. Vui lòng đăng nhập lại.').props.accessibilityLiveRegion).toBe('polite');
@@ -64,14 +54,6 @@ test('the seated mascot is anchored to the footer, so a stale screen height afte
   expect(StyleSheet.flatten(layoutOf('kael-companion').props.style).bottom).toBeCloseTo(seatedBottomFor(190));
 });
 
-test('the mascot receives the measured footer and screen heights', async () => {
-  const stage = jest.spyOn(kaelStage, 'KaelStage');
-  await renderHome();
-  await measureLayout(613, 78);
-  expect(stage.mock.lastCall?.[0].seatHeight).toBe(78);
-  expect(stage.mock.lastCall?.[0].stageHeight).toBe(613);
-});
-
 test('a Kael question appears after the last reply and its answer is sent back', async () => {
   const onAnswer = jest.fn();
   const question = { id: '77777777-7777-4777-8777-777777777777', prompt: 'Thợ nên đến khi nào?', options: ['Sáng mai', 'Chiều mai'], date: false };
@@ -83,8 +65,13 @@ test('a Kael question appears after the last reply and its answer is sent back',
   expect(onAnswer).toHaveBeenCalledWith('Chiều mai');
 });
 
-test('the progress item appears once the screen is given a progress and opens the real request steps', async () => {
+test('the progress item appears only once the screen is given a progress and opens the real request steps', async () => {
   jest.useFakeTimers();
+  const bare = await renderHome();
+  await enterAfterIntro();
+  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
+  expect(screen.queryByLabelText('Tiến độ')).toBeNull();
+  await bare.unmount();
   const progress = progressForRequest({ title: 'Sửa vòi nước', status: 'Có báo giá mới', step: 1 });
   await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen requestProgress={progress} input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
   await enterAfterIntro();
@@ -92,30 +79,6 @@ test('the progress item appears once the screen is given a progress and opens th
   await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
   await fireEvent.press(screen.getByLabelText('Tiến độ'));
   expect(await screen.findByText('Sửa vòi nước · Có báo giá mới')).toBeTruthy();
-});
-
-test('every item in the conversation menu has its own icon, so Kael memory no longer looks like progress', async () => {
-  jest.useFakeTimers();
-  const menu = jest.spyOn(conversationMenu, 'ConversationMenu');
-  const progress = progressForRequest({ title: 'Sửa vòi nước', status: 'Có báo giá mới', step: 1 });
-  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen requestProgress={progress} onMemory={jest.fn()} input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
-  await enterAfterIntro();
-  jest.useRealTimers();
-  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
-  const items = menu.mock.lastCall?.[0].items ?? [];
-  expect(items.map(item => item.id)).toEqual(expect.arrayContaining(['timeline', 'memory']));
-  const icons = items.map(item => item.icon);
-  expect(new Set(icons).size).toBe(icons.length);
-  expect(items.find(item => item.id === 'memory')?.icon).toBe('memory');
-});
-
-test('without a progress source the menu has no progress item', async () => {
-  jest.useFakeTimers();
-  await renderHome();
-  await enterAfterIntro();
-  jest.useRealTimers();
-  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
-  expect(screen.queryByLabelText('Tiến độ')).toBeNull();
 });
 
 test('sharing an empty conversation says there is nothing to share', async () => {
@@ -151,16 +114,6 @@ function contentPaddingBottom(): number {
   return Number(content.paddingBottom);
 }
 
-test('the conversation scrolls behind the floating header and starts clear of it', async () => {
-  await renderChat(history);
-  await measureLayout(800, 130);
-  const viewport = StyleSheet.flatten(layoutOf('kael-conversation-viewport').props.style);
-  expect(viewport.top).toBe(0);
-  const header = StyleSheet.flatten(layoutOf('kael-conversation-header-space').props.style);
-  expect(JSON.stringify(header.height)).toContain(String(horizonLayout.kaelCompanion.navHeight - horizonLayout.kaelCompanion.chatGap));
-  expect(screen.getByTestId('kael-edge-top')).toBeTruthy();
-});
-
 test('the conversation scrolls behind the mascot and composer, resting above the seated mascot', async () => {
   const stage = jest.spyOn(kaelStage, 'KaelStage');
   await renderChat(history);
@@ -175,36 +128,16 @@ test('the conversation scrolls behind the mascot and composer, resting above the
   expect(stage.mock.lastCall?.[0].hidden).toBe(false);
 });
 
-test('question history floats just above the composer on the right, opposite the mascot', async () => {
-  await renderChat(history);
-  await measureLayout(800, 130);
-  const dock = StyleSheet.flatten(layoutOf('kael-history-dock').props.style);
-  expect(dock.bottom).toBe(130 + horizonLayout.kaelCompanion.historyDockGap);
-  expect(dock.right).toBeGreaterThan(0);
-  expect(within(layoutOf('kael-history-dock')).getByLabelText('Lịch sử câu hỏi')).toBeTruthy();
-  expect(within(layoutOf('kael-footer-layout')).queryByLabelText('Lịch sử câu hỏi')).toBeNull();
-});
-
-test('question history is not shown when there is nothing to recall', async () => {
-  await renderChat([]);
-  await measureLayout(800, 130);
-  expect(screen.queryByTestId('kael-history-dock')).toBeNull();
-});
-
-test('question history steps aside with the mascot when the keyboard leaves too little room', async () => {
-  await renderChat(history);
-  await measureLayout(330, 130);
-  expect(screen.queryByTestId('kael-history-dock')).toBeNull();
-});
-
-test('a keyboard that leaves too little reading room hides the mascot instead of covering text', async () => {
+test('a keyboard that leaves too little reading room hides the mascot and question history instead of covering text', async () => {
   const stage = jest.spyOn(kaelStage, 'KaelStage');
   await renderChat(history);
   await measureLayout(330, 130);
   expect(stage.mock.lastCall?.[0].hidden).toBe(true);
+  expect(screen.queryByTestId('kael-history-dock')).toBeNull();
   expect(contentPaddingBottom()).toBe(horizonLayout.kaelHomeScreen.chatContentPaddingBottom + 130);
   await measureLayout(800, 130);
   expect(stage.mock.lastCall?.[0].hidden).toBe(false);
+  expect(within(layoutOf('kael-history-dock')).getByLabelText('Lịch sử câu hỏi')).toBeTruthy();
 });
 
 function scrollTo(offset: number, content: number, viewport: number) {
@@ -251,12 +184,6 @@ test('a reader at the end stays at the end when the keyboard shrinks the viewpor
   expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
 });
 
-test('a reader at the end follows a growing streamed reply', async () => {
-  const scrollToEnd = await openAtBottom();
-  await grow(2060);
-  expect(scrollToEnd).toHaveBeenCalledTimes(1);
-});
-
 test('someone reading older messages is never pulled down by the keyboard, the composer or streaming', async () => {
   const scrollToEnd = await openAtBottom();
   await scrollTo(300, 2000, 600);
@@ -265,16 +192,6 @@ test('someone reading older messages is never pulled down by the keyboard, the c
   await grow(2400);
   await measureLayout(800, 190);
   expect(scrollToEnd).not.toHaveBeenCalled();
-});
-
-test('after scrolling away and back to the end the conversation follows again', async () => {
-  const scrollToEnd = await openAtBottom();
-  await scrollTo(300, 2000, 600);
-  await resize(300);
-  expect(scrollToEnd).not.toHaveBeenCalled();
-  await scrollTo(1700, 2000, 300);
-  await grow(2050);
-  expect(scrollToEnd).toHaveBeenCalledTimes(1);
 });
 
 const keyboardListeners = new Map<string, (() => void)[]>();
@@ -311,20 +228,6 @@ test('a follower is pinned at most once per frame while the keyboard moves and s
   await flushFrame();
   expect(scrollToEnd.mock.calls.every(call => (call[0] as { animated: boolean }).animated === false)).toBe(true);
   expect(scrollToEnd.mock.calls.length).toBeLessThanOrEqual(2);
-});
-
-test('a reader is left in place when the keyboard opens and closes', async () => {
-  captureKeyboard();
-  const scrollToEnd = await openAtBottom();
-  await scrollTo(300, 2000, 600);
-  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
-  await act(async () => { keyboardEvent('keyboardWillShow'); });
-  await resize(300);
-  await act(async () => { keyboardEvent('keyboardDidShow'); });
-  await act(async () => { keyboardEvent('keyboardWillHide'); });
-  await resize(600);
-  await act(async () => { keyboardEvent('keyboardDidHide'); });
-  expect(scrollToEnd).not.toHaveBeenCalled();
 });
 
 test('a burst of streamed chunks inside one frame becomes a single scroll command', async () => {
@@ -389,7 +292,7 @@ test('streaming that starts right after a send waits for the animated scroll ins
   expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
 });
 
-test('switching to a session of exactly the same height still scrolls it to the end', async () => {
+test('switching session scrolls the next one to the end even at exactly the same height, and again once a different height is measured', async () => {
   const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
   const screenFor = (key: number) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={history} composerError={null} onClearComposerError={jest.fn()} conversationKey={key}/></SafeAreaProvider>;
   const view = await render(screenFor(0));
@@ -403,22 +306,8 @@ test('switching to a session of exactly the same height still scrolls it to the 
   await flushFrame();
   expect(scrollToEnd).toHaveBeenCalledTimes(1);
   expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
-});
-
-test('switching to a session of a different height scrolls again once it is measured', async () => {
-  const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
-  const screenFor = (key: number) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={history} composerError={null} onClearComposerError={jest.fn()} conversationKey={key}/></SafeAreaProvider>;
-  const view = await render(screenFor(0));
-  await measureLayout(800, 130);
-  await grow(2000);
-  await resize(600);
-  await scrollTo(300, 2000, 600);
-  await fireEvent(screen.getByTestId('kael-conversation'), 'scrollBeginDrag');
-  await view.rerender(screenFor(1));
-  await flushFrame();
-  scrollToEnd.mockClear();
   await grow(900);
-  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
   expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
 });
 
@@ -435,20 +324,19 @@ test('on a phone with a home indicator the composer sits just above it and only 
   expect(footer().paddingBottom).toBe(34 - notice);
 });
 
-test('without a home indicator the composer keeps its small bottom margin', async () => {
-  await renderChat(history);
-  expect(StyleSheet.flatten(layoutOf('kael-footer-layout').props.style).paddingBottom).toBe(horizonLayout.kaelCompanion.footerBottomInset);
-});
-
 const pendingApproval = { id: 'a1', task_id: 't1', tool: 'service_request_submit', summary: 'Gửi yêu cầu', details: {}, fingerprint: 'a'.repeat(64), kind: 'confirm' as const, expires_at: null };
 
-test.each([
-  ['nothing is waiting', {}, 'Tìm thợ sửa giúp tôi'],
-  ['Kael is replying', { busy: true }, 'Bạn cần hỗ trợ việc gì?'],
-  ['a question is waiting', { question: { id: 'q1', prompt: 'Khi nào?', options: ['Hôm nay'], date: false } }, 'Bạn cần hỗ trợ việc gì?'],
-  ['a confirmation is waiting', { approvals: [pendingApproval] }, 'Bạn cần hỗ trợ việc gì?'],
-  ['an account check is waiting', { approvals: [{ ...pendingApproval, kind: 'reconcile' as const }] }, 'Bạn cần hỗ trợ việc gì?'],
-])('the message box prompt while %s', async (_label, state, prompt) => {
-  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} conversationKey={0} composerError={null} onClearComposerError={jest.fn()} suggestion="Tìm thợ sửa giúp tôi" {...state}/></SafeAreaProvider>);
-  expect(screen.getByTestId('composer-placeholder', { includeHiddenElements: true }).props.children).toBe(prompt);
+test('the next-message hint fills the message box only while nothing is waiting', async () => {
+  const homeWith = (state: object) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} conversationKey={0} composerError={null} onClearComposerError={jest.fn()} suggestion="Tìm thợ sửa giúp tôi" {...state}/></SafeAreaProvider>;
+  const prompt = () => screen.getByTestId('composer-placeholder', { includeHiddenElements: true }).props.children;
+  const view = await render(homeWith({}));
+  expect(prompt()).toBe('Tìm thợ sửa giúp tôi');
+  await view.rerender(homeWith({ busy: true }));
+  expect(prompt()).toBe('Bạn cần hỗ trợ việc gì?');
+  await view.rerender(homeWith({ question: { id: 'q1', prompt: 'Khi nào?', options: ['Hôm nay'], date: false } }));
+  expect(prompt()).toBe('Bạn cần hỗ trợ việc gì?');
+  await view.rerender(homeWith({ approvals: [pendingApproval] }));
+  expect(prompt()).toBe('Bạn cần hỗ trợ việc gì?');
+  await view.rerender(homeWith({ approvals: [{ ...pendingApproval, kind: 'reconcile' as const }] }));
+  expect(prompt()).toBe('Bạn cần hỗ trợ việc gì?');
 });

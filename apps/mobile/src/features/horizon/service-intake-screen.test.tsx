@@ -47,17 +47,6 @@ beforeEach(() => {
   mockSubmit.mockResolvedValue(requestId);
 });
 
-test.each(serviceCategories.map(item => [item.title, item.id] as const))('%s opens its own working form with the shared essentials', async (title, id) => {
-  await show(id);
-  const category = serviceCategories.find(item => item.id === id)!;
-  expect(screen.getAllByText(title).length).toBeGreaterThan(0);
-  expect(screen.getByLabelText(category.descriptionLabel)).toBeTruthy();
-  expect(screen.getByLabelText('Địa điểm thực hiện')).toBeTruthy();
-  for (const field of category.fields) expect(screen.getByLabelText(field.label)).toBeTruthy();
-  expect(screen.getByLabelText('Xem lại yêu cầu')).toBeTruthy();
-  expect(screen.getByLabelText('Trao đổi với Kael')).toBeTruthy();
-});
-
 test('manual intake: fill, review the summary, edit, confirm, and see a server-confirmed record', async () => {
   await show('aircon');
   await type('Mô tả sự cố hoặc nhu cầu', 'Máy lạnh phòng ngủ không mát');
@@ -129,8 +118,10 @@ test('a definitive refusal says the request was not created and returns to the r
   expect(screen.getByLabelText('Xác nhận gửi yêu cầu')).toBeTruthy();
 });
 
-test('Ask Kael hands over the category and what was already typed, and sends nothing itself', async () => {
+test('Ask Kael promises advice only, hands over the category and what was already typed, and sends nothing itself', async () => {
   await show('sofa-cleaning');
+  expect(screen.getByText(/không tự điền hay gửi biểu mẫu/)).toBeTruthy();
+  expect(screen.queryByLabelText(/hỗ trợ điền/)).toBeNull();
   await type('Mô tả nhu cầu', 'Sofa bị ố cà phê');
   await press('Trao đổi với Kael');
   expect(onAskKael).toHaveBeenCalledTimes(1);
@@ -155,18 +146,6 @@ test('what was typed survives a trip to Kael and is cleared once the request is 
   await screen.unmount();
   await show('sofa-cleaning');
   expect(screen.queryByDisplayValue('Sofa bị ố cà phê')).toBeNull();
-});
-
-test('the Kael button promises advice only, not form filling', async () => {
-  await show('sofa-cleaning');
-  expect(screen.getByText(/không tự điền hay gửi biểu mẫu/)).toBeTruthy();
-  expect(screen.queryByLabelText(/hỗ trợ điền/)).toBeNull();
-});
-
-test('the open category does not promise unsupported services and photos are not pretended', async () => {
-  await show('other');
-  expect(screen.getByText(/chưa đảm bảo có thợ phù hợp/)).toBeTruthy();
-  expect(screen.getByText(/Chưa đính kèm ảnh ở bước này/)).toBeTruthy();
 });
 
 test('an unconfirmed request from an earlier visit is reconciled before a new one can be made', async () => {

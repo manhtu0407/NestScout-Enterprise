@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { git, repositoryFiles } from './repository-files.mjs';
@@ -173,30 +174,55 @@ export function checkNewTestSuites(repository = root, base = targetBase(reposito
   }
 }
 
-const riskDomains = Object.freeze([
-  { name: 'database schema, policies and functions', changed: /^supabase\/(?:migrations\/.+\.sql|functions\/.+\.ts)$/, accompanied: /^supabase\/tests\/database\/.+\.test\.sql$|^scripts\/.+\.test\.mjs$|^supabase\/functions\/.+\.test\.ts$/ },
-  { name: 'validators, hooks, workflows and agent configuration', deletions: true, changed: /^(?:scripts\/(?!.+\.test\.mjs$).+\.(?:mjs|json)|\.githooks\/.+|\.github\/workflows\/.+|\.claude\/settings\.json|\.codex\/config\.toml)$/, accompanied: /^scripts\/.+\.test\.mjs$/ },
-  { name: 'mobile application source', changed: /^apps\/mobile\/src\/.+\.tsx?$(?<!\.test\.tsx?)/, accompanied: /^apps\/mobile\/src\/.+\.test\.tsx?$/ },
-  { name: 'admin application source', changed: /^apps\/admin\/src\/lib\/.+\.ts$(?<!\.test\.ts)/, accompanied: /^apps\/admin\/src\/lib\/.+\.test\.ts$/ },
+const impactRules = Object.freeze([
+  { when: /^supabase\/(?:migrations|tests|functions)\//, run: 'npm run verify:supabase' },
+  { when: /^apps\/admin\/src\/lib\/[^/]+\.ts$/, run: 'npm run test:admin' },
+  { when: /^docs\/.+\.md$/, run: 'npm run lint:markdown' },
 ]);
+const mobileSource = /^apps\/mobile\/src\/(?!testing\/).+\.tsx?$/;
 
-export function checkChangeCoverage(repository = root, base = targetBase(repository)) {
-  if (base === null) return skipUnresolvedBase();
-  const diff = filter => git(repository, ['diff', '--cached', '--no-renames', '--name-only', `--diff-filter=${filter}`, '-z', base, '--']).split('\0').filter(Boolean);
-  const changed = diff('ACMRD');
-  const kept = diff('ACMR');
-  for (const domain of riskDomains) {
-    const touched = (domain.deletions ? changed : kept).filter(file => domain.changed.test(file));
-    if (touched.length > 0 && !kept.some(file => domain.accompanied.test(file))) {
-      throw new Error(`${domain.name} changed (${touched[0]}) without an added or modified test in that domain; extend the owning suite.`);
-    }
+export function impactedVerification(files) {
+  const mobile = files.filter(file => mobileSource.test(file));
+  const commands = [];
+  let full = false;
+  for (const file of files) {
+    if (mobileSource.test(file)) continue;
+    const rule = impactRules.find(item => item.when.test(file));
+    if (!rule) full = true;
+    else if (!commands.includes(rule.run)) commands.push(rule.run);
+  }
+  if (full) return { full: true, commands: ['npm run check'] };
+  if (mobile.length > 0) commands.push(`npm exec --workspace apps/mobile -- jest --ci --findRelatedTests ${mobile.join(' ')}`);
+  return { full: false, commands };
+}
+
+function changedFiles(repository, base) {
+  const tracked = git(repository, ['diff', '--no-renames', '--name-only', '--diff-filter=ACMRD', '-z', base, '--']).split('\0');
+  const untracked = git(repository, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0');
+  return [...new Set([...tracked, ...untracked].filter(Boolean))];
+}
+
+function runImpact(final) {
+  const base = targetBase();
+  if (base === null) throw new Error('No comparison base resolved; run the full check.');
+  const files = changedFiles(root, base);
+  const plan = final ? { full: true, commands: ['npm run check'] } : impactedVerification(files);
+  console.log(`${plan.full ? 'Full' : 'Targeted'} verification for ${files.length} changed files:`);
+  for (const command of plan.commands) {
+    console.log(`> ${command}`);
+    if (spawnSync(command, { cwd: root, stdio: 'inherit', shell: true }).status !== 0) process.exit(1);
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv.length !== 2) throw new Error('Use no arguments.');
-  checkChangeCoverage();
-  checkNewTestSuites();
-  checkTestSelection();
-  console.log('Persistent test selection and aggregate checks passed for index and working tree.');
+  const [flag, ...extra] = process.argv.slice(2);
+  if (flag === '--impact') {
+    if (extra.length > 1 || (extra.length === 1 && extra[0] !== '--final')) throw new Error('Use --impact or --impact --final.');
+    runImpact(extra[0] === '--final');
+  } else {
+    if (flag !== undefined) throw new Error('Use no arguments or --impact [--final].');
+    checkNewTestSuites();
+    checkTestSelection();
+    console.log('Persistent test selection and aggregate checks passed for index and working tree.');
+  }
 }

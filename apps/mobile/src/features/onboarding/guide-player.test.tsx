@@ -21,16 +21,12 @@ async function advance(times: number) {
 }
 
 describe('guide player', () => {
-  test('renders nothing while no guide is selected', async () => {
-    await setup({ guide: null });
-    expect(screen.queryByTestId('guide-card')).toBeNull();
-  });
-
-  test('plays a guide from its first step to the end and closes on the last button', async () => {
-    const { onClose } = await setup();
+  test('plays a guide from its first step to the end without opening anything and closes on the last button', async () => {
+    const { onClose, onOpenSection } = await setup();
     expect(screen.getByText(journeyGuides.client.steps[0]!.copy.vi.title)).toBeTruthy();
     await advance(journeyGuides.client.steps.length - 1);
     expect(screen.getByText(journeyGuides.client.steps.at(-1)!.copy.vi.title)).toBeTruthy();
+    expect(onOpenSection).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByLabelText('Đã hiểu'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -58,29 +54,21 @@ describe('guide player', () => {
     expect(onOpenSection).not.toHaveBeenCalled();
   });
 
-  test('starts again from the first step when another guide is chosen', async () => {
-    const { view, onClose, onOpenSection } = await setup();
-    await advance(3);
-    await view.rerender(<GuidePlayer guide={journeyGuides.kael} language="vi" actionsEnabled onClose={onClose} onOpenSection={onOpenSection}/>);
-    expect(screen.getByText(journeyGuides.kael.steps[0]!.copy.vi.title)).toBeTruthy();
-  });
-
   test('follows the language preference', async () => {
     await setup({ language: 'en' });
     expect(screen.getByText(journeyGuides.client.steps[0]!.copy.en.title)).toBeTruthy();
     expect(screen.getByLabelText('Next')).toBeTruthy();
   });
 
-  test('reading the guide stores nothing and never reaches the service', async () => {
-    const { onOpenSection } = await setup();
-    await advance(journeyGuides.client.steps.length - 1);
-    expect(onOpenSection).not.toHaveBeenCalled();
-  });
-
-  test('replaying a finished guide starts again from its first step', async () => {
+  test('starts again from the first step when another guide is chosen or a finished guide is replayed', async () => {
     const { view, onClose, onOpenSection } = await setup();
+    await advance(3);
+    await view.rerender(<GuidePlayer guide={journeyGuides.kael} language="vi" actionsEnabled onClose={onClose} onOpenSection={onOpenSection}/>);
+    expect(screen.getByText(journeyGuides.kael.steps[0]!.copy.vi.title)).toBeTruthy();
+    await view.rerender(<GuidePlayer guide={journeyGuides.client} language="vi" actionsEnabled onClose={onClose} onOpenSection={onOpenSection}/>);
     await advance(journeyGuides.client.steps.length - 1);
     await view.rerender(<GuidePlayer guide={null} language="vi" actionsEnabled onClose={onClose} onOpenSection={onOpenSection}/>);
+    expect(screen.queryByTestId('guide-card')).toBeNull();
     await view.rerender(<GuidePlayer guide={journeyGuides.client} language="vi" actionsEnabled onClose={onClose} onOpenSection={onOpenSection}/>);
     expect(screen.getByText(journeyGuides.client.steps[0]!.copy.vi.title)).toBeTruthy();
   });

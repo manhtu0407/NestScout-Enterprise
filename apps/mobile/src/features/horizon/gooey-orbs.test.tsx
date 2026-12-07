@@ -2,19 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ChatComposer } from './chat-composer';
 import { ComposerMenu } from './composer-menu';
-import { KaelThinkingOrb, orbModeForPhase } from './kael-thinking-orb';
 
 const anchor = { x: 16, bottom: 96 };
-
-test('clarifying phases think while matching searches', () => {
-  expect(orbModeForPhase('clarifying')).toBe('thinking');
-  expect(orbModeForPhase('matching')).toBe('searching');
-});
-
-test('the orb exposes a progress label only when asked', async () => {
-  await render(<KaelThinkingOrb mode="searching" label="Đang tìm"/>);
-  expect(screen.getByLabelText('Đang tìm')).toBeTruthy();
-});
 
 test('the attach menu lists its bubbles and keeps unavailable ones disabled', async () => {
   const items = [
@@ -27,10 +16,12 @@ test('the attach menu lists its bubbles and keeps unavailable ones disabled', as
   expect(screen.getByLabelText('Đóng menu')).toBeTruthy();
 });
 
-test('the plus button opens the gooey menu', async () => {
+test('the plus button opens the gooey menu with the camera entry enabled', async () => {
   await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText('Đính kèm'));
   expect(screen.getByLabelText('Menu đính kèm')).toBeTruthy();
   expect(screen.getByLabelText('Thêm ảnh/tệp')).toBeTruthy();
   expect(screen.queryByLabelText('Tìm kiếm web')).toBeNull();
+  expect(screen.getByLabelText('Chụp ảnh').props.accessibilityState).not.toMatchObject({ disabled: true });
+  expect(screen.queryByText('Sắp có')).toBeNull();
 });

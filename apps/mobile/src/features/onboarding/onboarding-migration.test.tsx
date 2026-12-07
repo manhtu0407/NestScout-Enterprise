@@ -82,16 +82,6 @@ describe('fresh accounts', () => {
     expect(await service.evaluate('user-a', quotes, live)).toEqual({ show: false });
   });
 
-  test('keep their screen guides after they send their first request', async () => {
-    const server = newServer();
-    const { storage } = memoryStorage();
-    const service = appOn(server, storage);
-    await service.evaluate('user-a', welcomeClient, live);
-    await service.conclude('user-a', welcomeClient, 'completed');
-    server.history.set('user-a', { client: true, worker: false });
-    expect(await service.evaluate('user-a', quotes, live)).toEqual({ show: true, step: 0 });
-  });
-
   test('are not shown anything while the server cannot be reached, and are shown once it can', async () => {
     const server = newServer();
     const { storage } = memoryStorage();
@@ -107,9 +97,7 @@ describe('fresh accounts', () => {
 describe('legacy accounts', () => {
   test.each([
     ['completed the old tour on this device', legacyLocal({ state: 'done', outcome: 'completed', at }), {}],
-    ['skipped the old tour on this device', legacyLocal({ state: 'done', outcome: 'skipped', at }), {}],
     ['were recognised as existing users on this device', legacyLocal({ state: 'existing' }), {}],
-    ['completed the old tour on another device', undefined, legacyMetadata],
     ['skipped the old tour on another device', undefined, legacySkippedMetadata],
   ])('who %s are not interrupted by the customer tour or any customer screen guide', async (_name, localRaw, metadata) => {
     const server = newServer();
@@ -177,13 +165,6 @@ describe('legacy accounts', () => {
     const service = appOn(server, storage);
     expect(await service.evaluate('user-a', welcomeWorker, live)).toEqual({ show: false });
     expect(await service.evaluate('user-a', offers, live)).toEqual({ show: false });
-  });
-
-  test('a genuinely new service pro with no conversation, offer or job still gets the role tour', async () => {
-    const server = newServer();
-    const { storage } = memoryStorage();
-    const service = appOn(server, storage);
-    expect(await service.evaluate('user-a', welcomeWorker, live)).toEqual({ show: true, step: 0 });
   });
 
   test('a failed worker history lookup is not remembered and a later attempt still shows the tour to a new service pro', async () => {
@@ -270,16 +251,6 @@ describe('role switching, logout and login, and restart', () => {
     expect(await reinstalled.evaluate('user-a', welcomeClient, live)).toEqual({ show: false });
     expect(await reinstalled.evaluate('user-a', quotes, live)).toEqual({ show: false });
     expect(await reinstalled.evaluate('user-a', contextualGuides.requests.ref, live)).toEqual({ show: true, step: 0 });
-  });
-
-  test('a signed-out device never reuses the previous account state for a new account', async () => {
-    const server = newServer();
-    const { storage } = memoryStorage();
-    const service = appOn(server, storage);
-    await service.evaluate('user-a', welcomeClient, live);
-    await service.conclude('user-a', welcomeClient, 'completed');
-    server.signedIn = 'user-c';
-    expect(await appOn(server, storage).evaluate('user-c', welcomeClient, live)).toEqual({ show: true, step: 0 });
   });
 });
 

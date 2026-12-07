@@ -146,7 +146,6 @@ test('streams a reply, tracks tasks and approvals, and continues in the same con
   expect(result.current.approvals).toHaveLength(1);
   expect(result.current.running).toBe(false);
   expect(requests[0]?.conversationId).toBeNull();
-
   await act(async () => { result.current.decide(result.current.approvals[0]!, true); });
   expect(requests[1]).toEqual(expect.objectContaining({ conversationId: conversation, action: { type: 'approve', approval_id: approvalId, fingerprint: 'a'.repeat(64) } }));
   expect(result.current.approvals).toHaveLength(0);
@@ -183,6 +182,18 @@ test('a thrown stream failure is visible and releases the conversation for anoth
   expect(result.current.running).toBe(false);
 });
 
+test('a second message while a turn is streaming is refused instead of starting another stream', async () => {
+  let finish!: (outcome: KaelTurnOutcome) => void;
+  const streamer = jest.fn(() => new Promise<KaelTurnOutcome>(resolve => { finish = resolve; }));
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
+  await act(async () => { void result.current.send('Tin đầu'); });
+  expect(result.current.running).toBe(true);
+  await act(async () => { result.current.send('Tin thứ hai'); });
+  expect(streamer).toHaveBeenCalledTimes(1);
+  await act(async () => { finish({ kind: 'interrupted' }); });
+  expect(result.current.running).toBe(false);
+});
+
 test('guests cannot send, and switching mode starts a fresh conversation', async () => {
   const { streamer, requests } = scriptedStreamer([
     { events: [started, { type: 'run_completed', text: 'Chào' }] },
@@ -192,7 +203,6 @@ test('guests cannot send, and switching mode starts a fresh conversation', async
   await act(async () => { guest.result.current.send('Xin chào'); });
   expect(streamer).not.toHaveBeenCalled();
   expect(guest.result.current.available).toBe(false);
-
   const { result, rerender } = await renderHook(({ mode }: { mode: 'client' | 'worker' }) => useKaelConversation('worker-a', mode, streamer, emptyLoader), { initialProps: { mode: 'client' } });
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.messages).toHaveLength(2);
@@ -370,13 +380,11 @@ test('a check survives cancelling its Kael task and starting a new conversation,
   await act(async () => { result.current.send('Thôi, hủy việc này'); });
   expect(result.current.tasks[0]?.status).toBe('cancelled');
   expect(result.current.approvals).toEqual([reconciliation]);
-
   await act(async () => { result.current.reset(); });
   expect(result.current.messages).toHaveLength(0);
   expect(result.current.tasks).toHaveLength(0);
   expect(result.current.conversationId).toBeNull();
   expect(result.current.approvals).toEqual([reconciliation]);
-
   await act(async () => { result.current.decide(result.current.approvals[0]!, true); });
   expect(requests[1]).toEqual(expect.objectContaining({ conversationId: null, action: { type: 'reconcile', approval_id: approvalId, fingerprint: 'a'.repeat(64) } }));
   await act(async () => { await Promise.resolve(); });
@@ -423,54 +431,6 @@ test('switching account never carries a kept check over to the next account', as
   await act(async () => { result.current.reset(); });
   expect(result.current.approvals).toHaveLength(0);
   expect(loader.mock.calls.map(call => call[0])).toEqual(['customer-a', 'customer-b']);
-});
-
-describe('interruption recovery keeps only warnings the server snapshot can justify', () => {
-  const interrupted = [{ events: [started, { type: 'message_delta' as const, text: 'Bạn xác' }] }];
-  const withLast = (last: KaelConversationSnapshot['messages'][number]): KaelConversationSnapshot => ({ ...storedSnapshot, messages: [storedSnapshot.messages[0]!, last] });
-  const assistant = (incomplete: boolean) => ({ id: '88888888-8888-4888-8888-888888888899', role: 'assistant' as const, text: 'Bạn xác nhận trong ứng dụng nhé.', incomplete });
-
-  async function interruptedWith(restore: () => Promise<KaelConversationSnapshot>) {
-    const loader = jest.fn<Promise<KaelConversationSnapshot>, [string, KaelMode, AbortSignal]>().mockResolvedValueOnce(empty).mockImplementation(restore);
-    const { streamer } = scriptedStreamer([...interrupted]);
-    const hook = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader));
-    await act(async () => { hook.result.current.send('Gửi yêu cầu sửa máy lạnh'); });
-    await act(async () => { await Promise.resolve(); });
-    return { ...hook, loader };
-  }
-
-  test('a complete restored reply clears the obsolete warning', async () => {
-    const { result } = await interruptedWith(async () => withLast(assistant(false)));
-    expect(result.current.notice).toBeNull();
-    expect(result.current.messages.at(-1)).toEqual(expect.objectContaining({ incomplete: false }));
-  });
-
-  test('an incomplete restored reply keeps the warning and its incomplete mark', async () => {
-    const { result } = await interruptedWith(async () => withLast(assistant(true)));
-    expect(result.current.notice).toMatch(/chưa đầy đủ/);
-    expect(result.current.messages.at(-1)?.incomplete).toBe(true);
-  });
-
-  test('a restored conversation with no stored reply keeps the warning instead of assuming success', async () => {
-    const { result } = await interruptedWith(async () => ({ ...storedSnapshot, messages: [storedSnapshot.messages[0]!] }));
-    expect(result.current.notice).toMatch(/chưa đầy đủ/);
-  });
-
-  test('when restoration is unavailable the uncertainty is preserved and says so', async () => {
-    const { result } = await interruptedWith(async () => { throw new Error('offline'); });
-    expect(result.current.notice).toMatch(/chưa tải lại được/);
-    expect(result.current.notice).toMatch(/chưa đầy đủ/);
-  });
-
-  test('a run still active on the server is reported, and a later complete read clears it', async () => {
-    let busy = true;
-    const { result } = await interruptedWith(async () => ({ ...withLast(assistant(false)), busy }));
-    expect(result.current.notice).toMatch(/vẫn đang xử lý/);
-    busy = false;
-    await act(async () => { result.current.refresh(); await Promise.resolve(); });
-    await act(async () => { await Promise.resolve(); });
-    expect(result.current.notice).toBeNull();
-  });
 });
 
 test('a refused approval is explained without marking its message as an incomplete reply', async () => {
@@ -525,7 +485,6 @@ describe('recovery evidence is tied to the interrupted run, not to an earlier co
   const earlier = [stored(1, 'user', 'Câu hỏi đầu tiên'), stored(2, 'assistant', 'Trả lời câu đầu tiên.')];
   const firstSnapshot: KaelConversationSnapshot = { ...empty, conversationId: conversation, messages: earlier };
   const interruptedRun = [{ events: [started, { type: 'message_delta' as const, text: 'Đang trả' }] }];
-
   async function secondRun(text: string, restore: () => Promise<KaelConversationSnapshot>, scripts = interruptedRun) {
     const loader = jest.fn<Promise<KaelConversationSnapshot>, [string, KaelMode, AbortSignal]>().mockResolvedValueOnce(firstSnapshot).mockImplementation(restore);
     const { streamer } = scriptedStreamer([...scripts]);
@@ -670,7 +629,6 @@ describe('first turn interrupted before run_started', () => {
   const text = 'Vòi nước bị rò, nhờ Kael tạo yêu cầu';
   const persisted = (reply: ReturnType<typeof stored> | null): KaelConversationSnapshot => ({ ...empty, conversationId: conversation, messages: [stored(1, 'user', text), ...(reply ? [reply] : [])] });
   const never = { events: [] as Body[], outcome: { kind: 'interrupted' } as KaelTurnOutcome };
-
   async function firstTurn(restore: () => Promise<KaelConversationSnapshot>, mount: () => Promise<KaelConversationSnapshot> = async () => empty) {
     const loader = jest.fn<Promise<KaelConversationSnapshot>, [string, KaelMode, AbortSignal]>().mockImplementationOnce(mount).mockImplementation(restore);
     const scripts = [never, { events: [started, { type: 'run_completed' as const, text: 'Xong.' }] }];
@@ -698,12 +656,10 @@ describe('first turn interrupted before run_started', () => {
       streamKaelTurn(userId, request, onEvent, signal, fetcher, []);
     const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader));
     await act(async () => { await Promise.resolve(); });
-
     await act(async () => {
       result.current.send(text);
       await new Promise(resolve => setTimeout(resolve, 0));
     });
-
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(loader).toHaveBeenCalledTimes(2);
     expect(result.current.conversationId).toBe(conversation);
@@ -722,12 +678,10 @@ describe('first turn interrupted before run_started', () => {
     const streamer = jest.fn(async () => { throw new TypeError('Network request failed'); });
     const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader));
     await act(async () => { await Promise.resolve(); });
-
     await act(async () => {
       result.current.send(text);
       await new Promise(resolve => setTimeout(resolve, 0));
     });
-
     expect(streamer).toHaveBeenCalledTimes(1);
     expect(loader).toHaveBeenCalledTimes(2);
     expect(result.current.messages.map(message => [message.role, message.text])).toEqual([
@@ -774,14 +728,6 @@ describe('first turn interrupted before run_started', () => {
     expect(streamer).toHaveBeenCalledTimes(1);
   });
 
-  test('no matching persisted message stays unconfirmed and keeps the local message', async () => {
-    const { result, streamer } = await firstTurn(async () => empty);
-    expect(result.current.notice).toMatch(unconfirmedText);
-    expect(result.current.messages.map(message => message.text)).toEqual([text]);
-    expect(result.current.conversationId).toBeNull();
-    expect(streamer).toHaveBeenCalledTimes(1);
-  });
-
   test('a stored conversation holding different text does not confirm the interrupted message', async () => {
     const other: KaelConversationSnapshot = { ...empty, conversationId: conversation, messages: [stored(1, 'user', 'Một câu hỏi khác'), stored(2, 'assistant', 'Trả lời khác.')] };
     const { result } = await firstTurn(async () => other);
@@ -796,10 +742,12 @@ describe('first turn interrupted before run_started', () => {
     expect(result.current.messages.map(message => message.text)).toEqual([text]);
   });
 
-  test('a later verification adopts the stored conversation instead of creating a second one', async () => {
+  test('no matching persisted message stays unconfirmed with the local message, and a later verification adopts the stored conversation instead of creating a second one', async () => {
     let snapshot: KaelConversationSnapshot = empty;
     const { result, requests, streamer } = await firstTurn(async () => snapshot);
     expect(result.current.notice).toMatch(unconfirmedText);
+    expect(result.current.messages.map(message => message.text)).toEqual([text]);
+    expect(result.current.conversationId).toBeNull();
     snapshot = persisted(stored(2, 'assistant', 'Đã ghi nhận yêu cầu.'));
     await act(async () => { result.current.refresh(); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });

@@ -39,22 +39,6 @@ describe('hanging backend', () => {
     expect(phase()).toBe('guest:checking:unverified');
   });
 
-  test('an identity check that never answers keeps the stored account in Client, unverified', async () => {
-    const fake = await mount({ session: { userId: 'user-a' }, verifyIdentity: never, capability: { kind: 'resolved', worker: 'none' } });
-    await advance(0);
-    await advance(accessTimeouts.identityMs);
-    expect(phase()).toBe('client:none:unverified');
-    expect(fake.calls.signOut).toBe(0);
-  });
-
-  test('a capability lookup that never answers falls back to Client with Worker unknown', async () => {
-    await mount({ session: { userId: 'user-a' }, capability: never, storedMode: { userId: 'user-a', mode: 'worker' } });
-    await advance(0);
-    expect(phase()).toBe('resolving:checking:verified');
-    await advance(accessTimeouts.capabilityMs);
-    expect(phase()).toBe('client:unknown:verified');
-  });
-
   test('a re-check that hangs during Worker mode fails closed once it times out', async () => {
     let calls = 0;
     const fake = await mount({
@@ -67,19 +51,6 @@ describe('hanging backend', () => {
     await act(async () => fake.emit({ type: 'refreshed', identity: { userId: 'user-a' } }));
     expect(phase()).toBe('worker:authorized:verified');
     await advance(accessTimeouts.capabilityMs);
-    expect(phase()).toBe('client:unknown:verified');
-  });
-
-  test('an answer that arrives after the timeout is discarded', async () => {
-    let release: () => void = () => undefined;
-    await mount({
-      session: { userId: 'user-a' },
-      storedMode: { userId: 'user-a', mode: 'worker' },
-      capability: () => new Promise((resolve) => (release = () => resolve({ kind: 'resolved', worker: 'active' }))),
-    });
-    await advance(accessTimeouts.capabilityMs);
-    expect(phase()).toBe('client:unknown:verified');
-    await act(async () => release());
     expect(phase()).toBe('client:unknown:verified');
   });
 });

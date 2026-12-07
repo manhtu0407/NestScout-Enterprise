@@ -84,30 +84,18 @@ test('an unavailable jobs snapshot does not hide independent worker data and ref
   await waitFor(() => expect(view.result.current.data.unavailable).not.toContain('snapshot'));
 });
 
-test('unavailable earnings does not hide worker jobs or mark them empty', async () => {
+test('unavailable earnings and payout account do not hide worker jobs or mark them empty', async () => {
   jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot());
   jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
   jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
   jest.mocked(shared.readWorkerEarnings).mockRejectedValue(new Error('offline'));
-  jest.mocked(shared.readWorkerPayout).mockResolvedValue(null);
-  jest.mocked(shared.readNotifications).mockResolvedValue([]);
-  const view = await renderHook(() => useWorkerData('worker-1'));
-  await waitFor(() => expect(view.result.current.loaded).toBe(true));
-  expect(view.result.current.data.unavailable).toContain('earnings');
-  expect(view.result.current.data.snapshot.jobs).toHaveLength(1);
-});
-
-test('an unavailable payout account does not hide the worker jobs', async () => {
-  jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot());
-  jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
-  jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
-  jest.mocked(shared.readWorkerEarnings).mockResolvedValue([]);
   jest.mocked(shared.readWorkerPayout).mockRejectedValue(new Error('unavailable'));
   jest.mocked(shared.readNotifications).mockResolvedValue([]);
   const view = await renderHook(() => useWorkerData('worker-1'));
   await waitFor(() => expect(view.result.current.status).toBe('ready'));
-  expect(view.result.current.data.snapshot.jobs).toHaveLength(1);
+  expect(view.result.current.data.unavailable).toContain('earnings');
   expect(view.result.current.data.payoutUnavailable).toBe(true);
+  expect(view.result.current.data.snapshot.jobs).toHaveLength(1);
 });
 
 test('a stalled profile does not delay jobs and remains explicitly pending', async () => {
@@ -320,12 +308,6 @@ test('a refused command still reloads so the screen shows the current state', as
   await waitFor(() => expect(shared.readWorkerSnapshot).toHaveBeenCalledTimes(2));
 });
 
-test('the profile is loaded with the jobs and a worker without one reads null', async () => {
-  const view = await mount();
-  expect(view.result.current.data.profile).toBeNull();
-  expect(shared.readWorkerProfile).toHaveBeenCalledWith('worker-1', expect.any(AbortSignal));
-});
-
 test('profile commands call the matching repository function and reload', async () => {
   jest.mocked(shared.saveWorkerProfile).mockResolvedValue('p1');
   jest.mocked(shared.saveWorkerCoverage).mockResolvedValue();
@@ -358,11 +340,13 @@ test('a refused profile command still reloads and without a worker nothing is se
   await expect(idle.result.current.performProfile({ type: 'accepting', accepting: true })).rejects.toMatchObject({ failure: 'forbidden' });
 });
 
-test('earnings are loaded with the jobs', async () => {
+test('earnings and the profile are loaded with the jobs for the signed-in worker', async () => {
   const row = { job_id: 'j1', title: 'Sửa vòi', amount_minor: 450000, currency: 'VND', accepted_at: '2026-11-03T01:00:00Z', completed_on: '2026-11-03' };
   const view = await mount('working', 'worker-1', [row]);
   expect(view.result.current.data.earnings).toEqual([row]);
   expect(shared.readWorkerEarnings).toHaveBeenCalledWith('worker-1', expect.any(AbortSignal));
+  expect(view.result.current.data.profile).toBeNull();
+  expect(shared.readWorkerProfile).toHaveBeenCalledWith('worker-1', expect.any(AbortSignal));
 });
 
 test('worker notifications load for the worker audience and reading one is optimistic', async () => {

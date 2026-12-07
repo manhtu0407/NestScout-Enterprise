@@ -63,9 +63,10 @@ const approvedLogo = Object.freeze({
 const mobileAssetPath = /^apps\/mobile\/assets\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\.(?:png|jpg|jpeg|webp|json|mp4)$/;
 const prohibitedAssetWords = new Set(['final', 'latest', 'new', 'updated', 'copy', 'backup', 'version']);
 
+const claudeTools = Object.freeze(['Bash', 'PowerShell']);
 const claudeGates = Object.freeze([
-  ['Bash(git commit *)', 600, 'cd "$CLAUDE_PROJECT_DIR" && sh .githooks/pre-commit >&2 || exit 2'],
-  ['Bash(git push *)', 1800, 'cd "$CLAUDE_PROJECT_DIR" && npm run identity >&2 && git diff --quiet HEAD -- >&2 && npm run check >&2 && npm run verify:negative >&2 || exit 2'],
+  ['git commit *', 600, 'cd "$CLAUDE_PROJECT_DIR" && sh .githooks/pre-commit >&2 || exit 2'],
+  ['git push *', 1800, 'cd "$CLAUDE_PROJECT_DIR" && npm run identity >&2 && test -z "$(git status --porcelain)" && npm run check >&2 && npm run verify:negative >&2 || exit 2'],
 ]);
 export const generatedFiles = Object.freeze(['supabase/database.types.ts']);
 
@@ -677,11 +678,14 @@ export function checkHygiene(repository = root) {
         const settings = parseConfiguration(JSON.parse, text, `${state} ${file}`);
         const attribution = settings.attribution;
         if (attribution !== false && (attribution?.commit !== '' || attribution?.pr !== '' || attribution?.sessionUrl !== false)) throw new Error(`Claude attribution must be disabled in ${state}.`);
-        const gates = (settings.hooks?.PreToolUse ?? []).filter(group => group?.matcher === 'Bash').flatMap(group => group.hooks ?? []);
         if (settings.disableAllHooks !== undefined) throw new Error(`Claude settings must not set disableAllHooks in ${state}.`);
-        for (const [condition, timeout, command] of claudeGates) {
-          if (!gates.some(gate => gate?.type === 'command' && gate.if === condition && gate.timeout >= timeout && gate.command === command)) {
-            throw new Error(`Claude settings must run the shared gate before ${condition} in ${state}.`);
+        for (const tool of claudeTools) {
+          const gates = (settings.hooks?.PreToolUse ?? []).filter(group => group?.matcher === tool).flatMap(group => group.hooks ?? []);
+          for (const [pattern, timeout, command] of claudeGates) {
+            const condition = `${tool}(${pattern})`;
+            if (!gates.some(gate => gate?.type === 'command' && gate.if === condition && gate.timeout >= timeout && gate.command === command)) {
+              throw new Error(`Claude settings must run the shared gate before ${condition} in ${state}.`);
+            }
           }
         }
       }

@@ -2,11 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { progressForPhase, progressForRequest } from './kael-progress';
 import { KaelProgressSheet } from './kael-progress-sheet';
 
-test('the sheet is hidden while closed', async () => {
-  await render(<KaelProgressSheet open={false} progress={null} bottomOffset={0} onClose={jest.fn()}/>);
-  expect(screen.queryByText('Tiến độ')).toBeNull();
-});
-
 test('the sheet marks finished steps, the current step and upcoming steps', async () => {
   await render(<KaelProgressSheet open progress={progressForPhase('quotes')} bottomOffset={0} onClose={jest.fn()}/>);
   expect(screen.getByText('Bước 3 / 8')).toBeTruthy();
@@ -15,9 +10,11 @@ test('the sheet marks finished steps, the current step and upcoming steps', asyn
   expect(screen.getByLabelText('Chờ xác nhận. Chưa đến bước')).toBeTruthy();
 });
 
-test('without an active request the sheet says nothing is in progress and closes on demand', async () => {
+test('a closed sheet is hidden; without an active request the open sheet says nothing is in progress and closes on demand', async () => {
   const onClose = jest.fn();
-  await render(<KaelProgressSheet open progress={null} bottomOffset={0} onClose={onClose}/>);
+  const view = await render(<KaelProgressSheet open={false} progress={null} bottomOffset={0} onClose={onClose}/>);
+  expect(screen.queryByText('Tiến độ')).toBeNull();
+  await view.rerender(<KaelProgressSheet open progress={null} bottomOffset={0} onClose={onClose}/>);
   expect(screen.getByText('Chưa có yêu cầu đặt dịch vụ nào đang diễn ra')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Đóng tiến độ'));
   expect(onClose).toHaveBeenCalledTimes(1);

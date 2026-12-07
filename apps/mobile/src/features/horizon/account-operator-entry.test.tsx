@@ -23,22 +23,18 @@ beforeEach(() => {
   mockIdentity = { identity: 'verified', userId: 'operator-1', phase: 'client' };
 });
 
-test('an operator sees a persistent entry with the number of waiting cases', async () => {
+test('an operator sees a persistent entry with the number of waiting cases, even when empty, and other accounts see none', async () => {
   const onOpenOperator = jest.fn();
-  await render(<AccountScreen mode="client" operatorCases={3} onOpenOperator={onOpenOperator} {...handlers} />);
+  const view = await render(<AccountScreen mode="client" operatorCases={3} onOpenOperator={onOpenOperator} {...handlers} />);
   expect(screen.getByText('Xử lý sự cố')).toBeTruthy();
   expect(screen.getByText('3 sự cố đang chờ')).toBeTruthy();
   await fireEvent.press(screen.getByText('Xử lý sự cố'));
   expect(onOpenOperator).toHaveBeenCalledTimes(1);
-});
-
-test('an operator with an empty queue still sees the entry', async () => {
-  await render(<AccountScreen mode="worker" operatorCases={0} onOpenOperator={jest.fn()} {...handlers} />);
+  await view.rerender(<AccountScreen mode="worker" operatorCases={0} onOpenOperator={onOpenOperator} {...handlers} />);
   expect(screen.getByText('Không có sự cố nào đang chờ')).toBeTruthy();
-});
-
-test.each([[null], [undefined]])('an account without operator access shows no entry (%s)', async operatorCases => {
-  await render(<AccountScreen mode="client" operatorCases={operatorCases} onOpenOperator={jest.fn()} {...handlers} />);
+  await view.rerender(<AccountScreen mode="client" operatorCases={null} onOpenOperator={onOpenOperator} {...handlers} />);
+  expect(screen.queryByText('Xử lý sự cố')).toBeNull();
+  await view.rerender(<AccountScreen mode="client" operatorCases={undefined} onOpenOperator={onOpenOperator} {...handlers} />);
   expect(screen.queryByText('Xử lý sự cố')).toBeNull();
 });
 

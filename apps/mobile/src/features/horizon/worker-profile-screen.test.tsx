@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { ScrollView } from 'react-native';
 
 import { WorkflowError } from '@/features/shared';
 
@@ -46,18 +45,15 @@ test('a saved profile shows the name, its visibility and certificate statuses', 
   expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
 });
 
-test('a worker without a profile opens a creation form prefilled with the account name', async () => {
+test('creating a profile starts from the account name, defers photos, validates the fields and sends the trimmed draft', async () => {
   const { perform } = await setup({ profile: null });
   await openCreation();
   expect(screen.getByDisplayValue('Tên mặc định')).toBeTruthy();
+  expect(screen.getByText('Lưu thông tin nghề trước, sau đó bạn tải được giấy tờ và ảnh công việc.')).toBeTruthy();
+  expect(screen.queryByLabelText(/^Tải ảnh công việc\./)).toBeNull();
   await fireEvent.press(screen.getByLabelText('Lưu hồ sơ nghề'));
   expect(screen.getByText('Nhập tên hiển thị, nghề và khu vực chính.')).toBeTruthy();
   expect(perform).not.toHaveBeenCalled();
-});
-
-test('creating a profile validates the fields and sends the trimmed draft', async () => {
-  const { perform } = await setup({ profile: null });
-  await openCreation();
   await fireEvent.changeText(screen.getByLabelText('Nghề chính'), ' Thợ điện ');
   await fireEvent.changeText(screen.getByLabelText('Khu vực chính'), 'Quận 3');
   await fireEvent.changeText(screen.getByLabelText('Số năm kinh nghiệm'), 'abc');
@@ -72,8 +68,17 @@ test('creating a profile validates the fields and sends the trimmed draft', asyn
   }));
 });
 
-test('editing an existing profile can be cancelled without saving', async () => {
+test('an unchanged form closes without asking and a changed one is discarded only after confirmation without saving', async () => {
   const { perform } = await setup();
+  await openEditing();
+  await fireEvent.press(screen.getByLabelText('Đóng bảng chỉnh sửa'));
+  await waitFor(() => expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull());
+  await openEditing();
+  await fireEvent.changeText(screen.getByLabelText('Thêm kỹ năng'), 'Sơn tường');
+  await fireEvent.press(screen.getByLabelText('Đóng bảng chỉnh sửa'));
+  expect(screen.getByText('Bỏ thay đổi chưa lưu?')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Bỏ thay đổi'));
+  await waitFor(() => expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull());
   await openEditing();
   await fireEvent.changeText(screen.getByLabelText('Nghề chính'), 'Thợ khác');
   await fireEvent.press(screen.getByLabelText('Đóng bảng chỉnh sửa'));
@@ -95,7 +100,7 @@ test('a refused save keeps the form open and explains why', async () => {
   expect(screen.getByLabelText('Lưu hồ sơ nghề')).toBeTruthy();
 });
 
-test('skills are added with Enter, removed by their tag and saved in the stored format', async () => {
+test('skills are added with Enter, removed by their tag and saved in the stored format, then the form closes with the result', async () => {
   const { perform } = await setup({ profile: { ...profile, skills: ['Thay vòi'] } });
   await openEditing();
   await fireEvent.changeText(screen.getByLabelText('Thêm kỹ năng'), 'Lắp đèn');
@@ -107,43 +112,8 @@ test('skills are added with Enter, removed by their tag and saved in the stored 
   await fireEvent.changeText(screen.getByLabelText('Thêm kỹ năng'), 'Vệ sinh máy lạnh');
   await fireEvent.press(screen.getByLabelText('Lưu hồ sơ nghề'));
   await waitFor(() => expect(perform).toHaveBeenCalledWith(expect.objectContaining({ draft: expect.objectContaining({ skills: ['Lắp đèn', 'Vệ sinh máy lạnh'] }) })));
-});
-
-test('saving closes the form and keeps the result message on the profile tab', async () => {
-  await setup();
-  await openEditing();
-  await fireEvent.press(screen.getByLabelText('Lưu hồ sơ nghề'));
   await waitFor(() => expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull());
   expect(screen.getByText('Đã lưu.')).toBeTruthy();
-});
-
-test('an unchanged form closes without asking and a half typed skill counts as a change', async () => {
-  await setup();
-  await openEditing();
-  await fireEvent.press(screen.getByLabelText('Đóng bảng chỉnh sửa'));
-  await waitFor(() => expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull());
-  await openEditing();
-  await fireEvent.changeText(screen.getByLabelText('Thêm kỹ năng'), 'Sơn tường');
-  await fireEvent.press(screen.getByLabelText('Đóng bảng chỉnh sửa'));
-  expect(screen.getByText('Bỏ thay đổi chưa lưu?')).toBeTruthy();
-});
-
-test('the identity step opens the form and scrolls to the documents', async () => {
-  const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: (options: unknown) => void }, 'scrollTo');
-  await setup({ profile: { ...profile, missing: ['identity'] } });
-  await fireEvent.press(screen.getByLabelText(/^Giấy tờ tùy thân\. /));
-  await fireEvent(screen.getByTestId('worker-form-portfolio'), 'layout', { nativeEvent: { layout: { y: 900 } } });
-  await fireEvent(screen.getByTestId('worker-form-documents'), 'layout', { nativeEvent: { layout: { y: 420 } } });
-  expect(scrollTo).toHaveBeenCalledTimes(1);
-  expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 420 }));
-  scrollTo.mockRestore();
-});
-
-test('a worker without a profile is told that photos come after the first save', async () => {
-  await setup({ profile: null });
-  await openCreation();
-  expect(screen.getByText('Lưu thông tin nghề trước, sau đó bạn tải được giấy tờ và ảnh công việc.')).toBeTruthy();
-  expect(screen.queryByLabelText(/^Tải ảnh công việc\./)).toBeNull();
 });
 
 test('a listed certificate is removed by id', async () => {
@@ -220,22 +190,11 @@ test('the reviews tab shows the rating only with enough reviews and lists them',
   expect(screen.getByText('Làm nhanh, dọn sạch sau khi xong.')).toBeTruthy();
 });
 
-test('too few reviews hide the rating and the strengths', async () => {
-  await setup({ tab: 'reviews', profile: { ...profile, reviewCount: 1, reviews: profile.reviews.slice(0, 1) } });
+test('too few reviews hide the rating and the strengths, and no reviews say so', async () => {
+  const { view, perform, onBack } = await setup({ tab: 'reviews', profile: { ...profile, reviewCount: 1, reviews: profile.reviews.slice(0, 1) } });
   expect(screen.getByText('Chưa đủ')).toBeTruthy();
   expect(screen.getByText(/ít nhất 3 đánh giá/)).toBeTruthy();
   expect(screen.getByText(/Chị Ngọc/)).toBeTruthy();
-});
-
-test('a profile with no reviews says so', async () => {
-  await setup({ tab: 'reviews', profile: { ...profile, reviewCount: 0, strengths: [], reviews: [] } });
+  await view.rerender(<WorkerProfileScreen initialTab="reviews" profile={{ ...profile, reviewCount: 0, strengths: [], reviews: [] }} fallbackName="Tên mặc định" perform={perform} onBack={onBack} />);
   expect(screen.getByText('Chưa có nhận xét nào.')).toBeTruthy();
-});
-
-test('tabs switch and back is forwarded', async () => {
-  const { onBack } = await setup();
-  await fireEvent.press(screen.getByLabelText('Đánh giá'));
-  expect(screen.getByText('Nhận xét gần đây')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Quay về'));
-  expect(onBack).toHaveBeenCalledTimes(1);
 });

@@ -32,23 +32,21 @@ const base: SignInGateProps = {
 
 async function renderGate(overrides: Partial<SignInGateProps> = {}) {
   const props = { ...base, onSubmitPhone: jest.fn(), onSubmitCode: jest.fn(), onRoleChange: jest.fn(), onResend: jest.fn(), onChangeNumber: jest.fn(), ...overrides };
-  await render(<SignInGate {...props} />);
-  return props;
+  const view = await render(<SignInGate {...props} />);
+  return { ...props, view };
 }
 
 describe('sign-in gate phone step', () => {
-  test('keeps the send action disabled until the number is complete', async () => {
-    const props = await renderGate({ digits: '91234' });
+  test('keeps the send action disabled until the number is complete, then sends', async () => {
+    const incomplete = await renderGate({ digits: '91234' });
     const button = screen.getByRole('button', { name: 'Gửi mã xác thực' });
     expect(button.props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.press(button);
-    expect(props.onSubmitPhone).not.toHaveBeenCalled();
-  });
-
-  test('sends once the number is complete', async () => {
-    const props = await renderGate({ digits: '912345678' });
+    expect(incomplete.onSubmitPhone).not.toHaveBeenCalled();
+    await incomplete.view.unmount();
+    const complete = await renderGate({ digits: '912345678' });
     await fireEvent.press(screen.getByRole('button', { name: 'Gửi mã xác thực' }));
-    expect(props.onSubmitPhone).toHaveBeenCalledTimes(1);
+    expect(complete.onSubmitPhone).toHaveBeenCalledTimes(1);
   });
 
   test('switches role from the segmented control', async () => {
@@ -69,12 +67,6 @@ describe('sign-in gate phone step', () => {
     expect(onSocialSignIn.mock.calls).toEqual([['google'], ['apple']]);
     expect(onEmailSignUp).toHaveBeenCalledTimes(1);
   });
-
-  test('shows the worker copy and reports rejected numbers', async () => {
-    await renderGate({ role: 'worker', phoneError: 'Số không hợp lệ' });
-    expect(screen.getByText('Sẵn sàng nhận việc')).toBeTruthy();
-    expect(screen.getByText('Số không hợp lệ')).toBeTruthy();
-  });
 });
 
 describe('sign-in gate code step', () => {
@@ -91,13 +83,11 @@ describe('sign-in gate code step', () => {
     expect(screen.queryByRole('button', { name: 'Tạo tài khoản bằng Email' })).toBeNull();
   });
 
-  test('verifies only when all digits are present', async () => {
+  test('confirms only with the complete code and surfaces failures', async () => {
     const incomplete = await renderGate({ step: 'code', code: '123' });
     await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
     expect(incomplete.onSubmitCode).not.toHaveBeenCalled();
-  });
-
-  test('confirms with the complete code and surfaces failures', async () => {
+    await incomplete.view.unmount();
     const props = await renderGate({ step: 'code', code: '123456', failure: 'Mã chưa đúng.' });
     await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
     expect(props.onSubmitCode).toHaveBeenCalledTimes(1);

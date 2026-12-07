@@ -420,19 +420,25 @@ test('registered ZIPs, supported legacy empty Codex setting and useful comments 
   run(['add', '.claude/settings.json']);
   assert.doesNotThrow(() => checkHygiene(repository));
 });
-test('Claude Code must run the shared commit and push hooks, and a weakened command is rejected', () => {
+test('Claude Code must run the shared commit and push hooks for every shell tool, and a weakened command is rejected', () => {
   const { PreToolUse } = claudeSettings.hooks;
   const packageScripts = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).scripts;
-  for (const hook of PreToolUse[0].hooks) {
+  assert.deepEqual(PreToolUse.map(group => group.matcher), ['Bash', 'PowerShell']);
+  for (const hook of PreToolUse.flatMap(group => group.hooks)) {
     for (const [, name] of hook.command.matchAll(/npm run ([\w:-]+)/g)) assert.ok(packageScripts[name], `${name} is not a package script`);
     for (const [, name] of hook.command.matchAll(/sh (\.githooks\/[\w-]+)/g)) assert.ok(existsSync(path.join(root, name)), `${name} is missing`);
     assert.doesNotMatch(hook.command, /--pre-push/, 'the Git pre-push hook needs remote arguments and ref lines that Claude Code does not supply');
+    if (hook.if.endsWith('(git push *)')) assert.match(hook.command, /test -z "\$\(git status --porcelain\)"/, 'the push gate must treat untracked files as a dirty tree');
   }
-  const weakened = (condition, change) => ({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: PreToolUse[0].hooks.map(hook => (hook.if === condition ? { ...hook, ...change } : hook)) }] } });
+  const weakened = (tool, condition, change) => ({ hooks: { PreToolUse: PreToolUse.map(group => (group.matcher !== tool ? group
+    : { ...group, hooks: group.hooks.map(hook => (hook.if === condition ? { ...hook, ...change } : hook)) })) } });
   for (const [overrides, expected] of [[{ hooks: {} }, /shared gate before Bash\(git commit/],
-    [weakened('Bash(git push *)', { command: 'npm run check || true' }), /shared gate before Bash\(git push/],
-    [weakened('Bash(git push *)', { timeout: 30 }), /shared gate before Bash\(git push/],
-    [weakened('Bash(git commit *)', { command: 'true' }), /shared gate before Bash\(git commit/],
+    [weakened('Bash', 'Bash(git push *)', { command: 'npm run check || true' }), /shared gate before Bash\(git push/],
+    [weakened('Bash', 'Bash(git push *)', { timeout: 30 }), /shared gate before Bash\(git push/],
+    [weakened('Bash', 'Bash(git commit *)', { command: 'true' }), /shared gate before Bash\(git commit/],
+    [weakened('PowerShell', 'PowerShell(git push *)', { command: 'true' }), /shared gate before PowerShell\(git push/],
+    [weakened('PowerShell', 'PowerShell(git commit *)', { timeout: 1 }), /shared gate before PowerShell\(git commit/],
+    [{ hooks: { PreToolUse: PreToolUse.filter(group => group.matcher === 'Bash') } }, /shared gate before PowerShell\(git commit/],
     [{ disableAllHooks: false }, /disableAllHooks/], [{ disableAllHooks: true }, /disableAllHooks/]]) {
     const { repository, run, write } = fixture();
     write('.claude/settings.json', settingsText(overrides));

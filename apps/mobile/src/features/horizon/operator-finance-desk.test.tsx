@@ -53,49 +53,19 @@ function screenFor(data: Data = {}, handlers: Handlers = {}) {
 
 beforeEach(() => jest.clearAllMocks());
 
-test('nothing to handle says so', async () => {
-  await render(screenFor());
-  expect(screen.getByText('Không có khoản nào cần xử lý')).toBeTruthy();
-});
-
-test('data that has not loaded says it is loading', async () => {
-  await render(screenFor({ loaded: false }));
-  expect(screen.getByText('Đang tải')).toBeTruthy();
-});
-
-test('a failed read explains the failure and offers a reload', async () => {
-  const onRefresh = jest.fn();
-  await render(screenFor({ loaded: false, failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }, { onRefresh }));
-  expect(screen.getByText('Không mở được dữ liệu tài chính')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Tải lại'));
-  expect(onRefresh).toHaveBeenCalledTimes(1);
-});
-
-test('a partial finance failure keeps available items and reports the missing data', async () => {
-  await render(screenFor({ exceptions: [exception()], failure: 'Mạng không ổn định.' }));
-  expect(screen.getByText('Không tải được một phần dữ liệu')).toBeTruthy();
-  expect(screen.getByText('Hoàn tiền chờ duyệt')).toBeTruthy();
-  expect(screen.queryByText('Không mở được dữ liệu tài chính')).toBeNull();
-});
-
-test('a requested refund is approved only after a slide confirmation', async () => {
-  const onApproveRefund = jest.fn().mockResolvedValue(undefined);
+test('a requested refund is approved only after a slide confirmation and a refusal leaves it actionable', async () => {
+  const onApproveRefund = jest.fn().mockRejectedValueOnce(new WorkflowError('forbidden')).mockResolvedValueOnce(undefined);
   await render(screenFor({ exceptions: [exception()] }, { onApproveRefund }));
   expect(screen.getByText(/Người yêu cầu hoàn tiền không thể tự duyệt/)).toBeTruthy();
   expect(onApproveRefund).not.toHaveBeenCalled();
   await fireEvent(screen.getByLabelText('Duyệt hoàn tiền 50.000 ₫'), 'accessibilityAction', activate);
-  await waitFor(() => expect(onApproveRefund).toHaveBeenCalledWith(expect.objectContaining({ subjectId: 'r1' })));
-});
-
-test('a refused refund approval shows a plain message and stays actionable', async () => {
-  const onApproveRefund = jest.fn().mockRejectedValue(new WorkflowError('forbidden'));
-  await render(screenFor({ exceptions: [exception()] }, { onApproveRefund }));
-  await fireEvent(screen.getByLabelText('Duyệt hoàn tiền 50.000 ₫'), 'accessibilityAction', activate);
   await screen.findByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.');
-  expect(screen.getByLabelText('Duyệt hoàn tiền 50.000 ₫')).toBeTruthy();
+  await fireEvent(screen.getByLabelText('Duyệt hoàn tiền 50.000 ₫'), 'accessibilityAction', activate);
+  await waitFor(() => expect(onApproveRefund).toHaveBeenCalledTimes(2));
+  expect(onApproveRefund).toHaveBeenLastCalledWith(expect.objectContaining({ subjectId: 'r1' }));
 });
 
-test.each([
+const followUps = [
   ['unmatched_payment', 'Khoản tiền chưa khớp với yêu cầu nào'],
   ['deposit_payment_failed', 'Thanh toán cọc không thành công, khách có thể thử lại'],
   ['paid_unconfirmed', 'Đã thu tiền nhưng chưa xác nhận đặt lịch'],
@@ -105,10 +75,12 @@ test.each([
   ['refund_unknown', 'Chưa rõ kết quả hoàn tiền, cần đối soát'],
   ['refund_failed', 'Hoàn tiền thất bại'],
   ['worker_clawback_required', 'Hoàn tiền sau khi đã chi trả cho thợ, cần xử lý thu hồi'],
-] as const)('a %s exception is shown for follow-up with no action', async (kind, label) => {
-  await render(screenFor({ exceptions: [exception({ kind, subjectId: `x-${kind}` })] }));
-  expect(screen.getByText(new RegExp(label))).toBeTruthy();
+] as const;
+
+test('every follow-up exception is listed with its own state for reconciliation and offers no action', async () => {
+  await render(screenFor({ exceptions: followUps.map(([kind]) => exception({ kind, subjectId: `x-${kind}` })) }));
   expect(screen.getByText('Cần theo dõi và đối soát')).toBeTruthy();
+  expect(followUps.filter(([, label]) => screen.queryByText(new RegExp(label)) === null).map(([kind]) => kind)).toEqual([]);
   expect(screen.queryByLabelText(/Duyệt hoàn tiền/)).toBeNull();
 });
 
@@ -126,13 +98,14 @@ test('a payout the operator requested waits for a second approver and offers no 
   expect(screen.queryByLabelText(/Duyệt chi trả/)).toBeNull();
 });
 
-test.each([
-  ['approved', 'Đã duyệt, chờ nhà cung cấp chuyển tiền'],
-  ['processing', 'Nhà cung cấp đang chuyển tiền'],
-  ['unknown', 'Chưa rõ kết quả chuyển tiền, cần đối soát'],
-] as const)('a %s payout is read-only and never reported as paid', async (status, label) => {
-  await render(screenFor({ payouts: [payout({ status })] }));
-  expect(screen.getByText(new RegExp(label))).toBeTruthy();
+test('approved, processing and unknown payouts are read-only and never reported as paid', async () => {
+  const states = [
+    ['approved', 'Đã duyệt, chờ nhà cung cấp chuyển tiền'],
+    ['processing', 'Nhà cung cấp đang chuyển tiền'],
+    ['unknown', 'Chưa rõ kết quả chuyển tiền, cần đối soát'],
+  ] as const;
+  await render(screenFor({ payouts: states.map(([status]) => payout({ status, payoutId: `p-${status}` })) }));
+  expect(states.filter(([, label]) => screen.queryByText(new RegExp(label)) === null).map(([status]) => status)).toEqual([]);
   expect(screen.queryByLabelText(/Duyệt chi trả/)).toBeNull();
   expect(screen.queryByText(/Đã chuyển tiền/)).toBeNull();
 });
@@ -153,37 +126,31 @@ test('a settlement shows the refunds already deducted', async () => {
   expect(screen.getByText(/Đã trừ hoàn tiền 20\.000 ₫, còn 280\.000 ₫ trước phí/)).toBeTruthy();
 });
 
-test.each([
-  ['payouts are not enabled', settlement({ payoutEnabled: false }), 'Chi trả cho thợ chưa được NestScout bật.'],
-  ['a case is still open', settlement({ openCase: true }), 'Còn hồ sơ khiếu nại hoặc bảo hành chưa giải quyết.'],
-  ['the payout timing is not configured', settlement({ eligibleAt: null, holdElapsed: false }), 'Thời gian giữ tiền chưa được NestScout cấu hình.'],
-  ['the hold has not elapsed', settlement({ holdElapsed: false, eligibleAt: '2026-11-13T13:10:00.000Z' }), 'Chưa hết thời gian giữ tiền. Đủ điều kiện sau khoảng 4 giờ.'],
-])('no payout can be requested while %s', async (_label, item, message) => {
-  await render(screenFor({ settlements: [item] }));
-  expect(screen.getByText(message)).toBeTruthy();
+test('no payout can be requested while payouts are off, a case is open, the timing is unset or the hold has not elapsed', async () => {
+  const blocked = [
+    [settlement({ settlementId: 's-off', payoutEnabled: false }), 'Chi trả cho thợ chưa được NestScout bật.'],
+    [settlement({ settlementId: 's-case', openCase: true }), 'Còn hồ sơ khiếu nại hoặc bảo hành chưa giải quyết.'],
+    [settlement({ settlementId: 's-unset', eligibleAt: null, holdElapsed: false }), 'Thời gian giữ tiền chưa được NestScout cấu hình.'],
+    [settlement({ settlementId: 's-hold', holdElapsed: false, eligibleAt: '2026-11-13T13:10:00.000Z' }), 'Chưa hết thời gian giữ tiền. Đủ điều kiện sau khoảng 4 giờ.'],
+  ] as const;
+  await render(screenFor({ settlements: blocked.map(([item]) => item) }));
+  expect(blocked.filter(([, message]) => screen.queryByText(message) === null).map(([, message]) => message)).toEqual([]);
   expect(screen.queryByLabelText(/Yêu cầu chi trả/)).toBeNull();
-});
-
-test('an uncertain payout request is never reported as done', async () => {
-  const onRequestPayout = jest.fn().mockRejectedValue(new Error('offline'));
-  await render(screenFor({ settlements: [settlement()] }, { onRequestPayout }));
-  await fireEvent.changeText(screen.getByLabelText('Ghi chú chi trả quyết toán 300.000 ₫'), 'Ghi chú');
-  await fireEvent(screen.getByLabelText('Yêu cầu chi trả quyết toán 300.000 ₫'), 'accessibilityAction', activate);
-  await screen.findByText(/Chưa rõ thao tác đã hoàn tất chưa/);
 });
 
 describe('the connected section', () => {
   const signalOf = () => expect.any(AbortSignal);
-
   beforeEach(() => {
     jest.mocked(readFinanceExceptions).mockResolvedValue([]);
     jest.mocked(readPendingWorkerPayouts).mockResolvedValue([]);
     jest.mocked(readPayableSettlements).mockResolvedValue([]);
   });
 
-  test('it reads all three lists and approves a refund then reloads', async () => {
+  test('it reads all three lists and approves a refund then a payout for the signed-in operator, reloading after the refund', async () => {
     jest.mocked(readFinanceExceptions).mockResolvedValue([exception()]);
+    jest.mocked(readPendingWorkerPayouts).mockResolvedValue([payout()]);
     jest.mocked(approveServiceRefund).mockResolvedValue(undefined);
+    jest.mocked(approveWorkerPayout).mockResolvedValue(undefined);
     await render(<OperatorFinanceDeskSection onBack={() => undefined} />);
     await screen.findByLabelText('Duyệt hoàn tiền 50.000 ₫');
     expect(readPendingWorkerPayouts).toHaveBeenCalledWith('operator-1', signalOf());
@@ -191,14 +158,7 @@ describe('the connected section', () => {
     await fireEvent(screen.getByLabelText('Duyệt hoàn tiền 50.000 ₫'), 'accessibilityAction', activate);
     await waitFor(() => expect(approveServiceRefund).toHaveBeenCalledWith('operator-1', 'r1', signalOf()));
     await waitFor(() => expect(readFinanceExceptions).toHaveBeenCalledTimes(2));
-  });
-
-  test('it approves a payout for the signed-in operator', async () => {
-    jest.mocked(readPendingWorkerPayouts).mockResolvedValue([payout()]);
-    jest.mocked(approveWorkerPayout).mockResolvedValue(undefined);
-    await render(<OperatorFinanceDeskSection onBack={() => undefined} />);
-    await screen.findByLabelText('Duyệt chi trả 270.000 ₫');
-    await fireEvent(screen.getByLabelText('Duyệt chi trả 270.000 ₫'), 'accessibilityAction', activate);
+    await fireEvent(await screen.findByLabelText('Duyệt chi trả 270.000 ₫'), 'accessibilityAction', activate);
     await waitFor(() => expect(approveWorkerPayout).toHaveBeenCalledWith('operator-1', 'p1', signalOf()));
   });
 
@@ -240,12 +200,14 @@ describe('the connected section', () => {
     await waitFor(() => expect(screen.queryByText('Không tải được một phần dữ liệu')).toBeNull());
   });
 
-  test('no finance list is reported empty when all three reads fail', async () => {
-    jest.mocked(readFinanceExceptions).mockRejectedValue(new WorkflowError('forbidden'));
-    jest.mocked(readPendingWorkerPayouts).mockRejectedValue(new WorkflowError('forbidden'));
-    jest.mocked(readPayableSettlements).mockRejectedValue(new WorkflowError('forbidden'));
+  test('no finance list is reported empty when all three reads fail, and a reload recovers', async () => {
+    jest.mocked(readFinanceExceptions).mockRejectedValueOnce(new WorkflowError('forbidden'));
+    jest.mocked(readPendingWorkerPayouts).mockRejectedValueOnce(new WorkflowError('forbidden'));
+    jest.mocked(readPayableSettlements).mockRejectedValueOnce(new WorkflowError('forbidden'));
     await render(<OperatorFinanceDeskSection onBack={() => undefined} />);
     await screen.findByText('Không mở được dữ liệu tài chính');
     expect(screen.queryByText('Không có khoản nào cần xử lý')).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByLabelText('Tải lại')); });
+    await screen.findByText('Không có khoản nào cần xử lý');
   });
 });

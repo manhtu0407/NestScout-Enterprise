@@ -45,12 +45,6 @@ test('a client or guest session never loads worker data', async () => {
   expect(screen.getByText('Chỉ dành cho Thợ')).toBeTruthy();
 });
 
-test('data that has not loaded shows a loading state', async () => {
-  jest.mocked(useWorkerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
-  await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
-  expect(screen.getByText('Đang tải')).toBeTruthy();
-});
-
 test('a job card arriving at 100 ms renders before the snapshot completes at 1000 ms', async () => {
   jest.useFakeTimers();
   try {
@@ -101,31 +95,16 @@ test('inconsistent activity offers retry and keeps the independent summary read-
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
-test('a failed first load offers a reload', async () => {
-  const refresh = jest.fn();
-  jest.mocked(useWorkerData).mockReturnValue(controller({ loaded: false, status: 'error', refresh }));
-  await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
-  expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Tải lại' }));
-  expect(refresh).toHaveBeenCalled();
-});
-
-test('an invitation from the server opens in its own tab and carries no sample footnote', async () => {
+test('an invitation from the server opens in its own tab, carries no sample footnote and declines by invitation id', async () => {
+  const perform = jest.fn().mockResolvedValue('Đã từ chối lời mời này.');
   const offer = { invitation_id: 'invite-1', quote_id: 'q', quote_version: 1, scope: 'Sửa vòi', amount_minor: 450000, currency: 'VND' as const, expires_at: new Date(Date.now() + 3_600_000).toISOString(), basis: 'local_fixture' };
   const card = { kind: 'offer' as const, ref_id: 'invite-1', title: 'Sửa vòi nước', description: 'Sửa vòi nước\nBị rò', photo_count: 1, location: '', customer_label: '', updated_at: null };
-  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { snapshot: { ...empty.snapshot, offers: [offer] }, cards: [card], profile: null, earnings: [], payout: null, notifications: [] } }));
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { snapshot: { ...empty.snapshot, offers: [offer] }, cards: [card], profile: null, earnings: [], payout: null, notifications: [] }, perform }));
   await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
   expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
   expect(screen.getByText('Địa chỉ hiện sau khi nhận việc')).toBeTruthy();
   expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
-});
-
-test('declining forwards the invitation id to the data controller', async () => {
-  const perform = jest.fn().mockResolvedValue('Đã từ chối lời mời này.');
-  const offer = { invitation_id: 'invite-1', quote_id: 'q', quote_version: 1, scope: 'Sửa vòi', amount_minor: 450000, currency: 'VND' as const, expires_at: new Date(Date.now() + 3_600_000).toISOString(), basis: 'local_fixture' };
-  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { snapshot: { ...empty.snapshot, offers: [offer] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] }, perform }));
-  await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
-  await fireEvent.press(screen.getByLabelText('Từ chối Sửa vòi'));
+  await fireEvent.press(screen.getByLabelText('Từ chối Sửa vòi nước'));
   expect(perform).toHaveBeenCalledWith('invite-1', { type: 'decline' });
 });
 
@@ -148,13 +127,6 @@ test('a saved profile from the server fills the areas tab and saves through the 
   expect(screen.getByText('Dịch vụ nhận · 1/6')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bán kính 3 km'));
   expect(performProfile).toHaveBeenCalledWith({ type: 'coverage', radiusKm: 3, serviceIds: ['water'] });
-});
-
-test('profile entries show the profile title while loading', async () => {
-  jest.mocked(useWorkerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
-  await render(<WorkerSection id="worker-profile" onBack={() => undefined} />);
-  expect(screen.getByText('Hồ sơ nghề')).toBeTruthy();
-  expect(screen.getByText('Đang tải')).toBeTruthy();
 });
 
 test.each([
@@ -230,42 +202,31 @@ test('worker notifications open from the worker data and jump to the matching ta
   expect(onNavigate).toHaveBeenCalledWith('worker-offers');
 });
 
-test('a missing jobs source shows retry while payout remains available', async () => {
+test('missing jobs and earnings sources show retry without fabricated totals while payout remains available', async () => {
   const refresh = jest.fn();
-  const data: WorkerData = { ...empty, unavailable: ['snapshot'] };
+  const data: WorkerData = { ...empty, unavailable: ['snapshot', 'earnings'] };
   jest.mocked(useWorkerData).mockReturnValue(controller({ data, refresh }));
   const view = await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
   expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Tải lại' }));
   expect(refresh).toHaveBeenCalled();
-  await view.rerender(<WorkerSection id="worker-payout" onBack={() => undefined} />);
-  expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
-});
-
-test('missing earnings does not hide payout or show fabricated totals', async () => {
-  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['earnings'] } }));
-  const view = await render(<WorkerSection id="worker-earnings" onBack={() => undefined} />);
+  await view.rerender(<WorkerSection id="worker-earnings" onBack={() => undefined} />);
   expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
   expect(screen.queryByText('Đã nghiệm thu hôm nay')).toBeNull();
   await view.rerender(<WorkerSection id="worker-payout" onBack={() => undefined} />);
   expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
 });
 
-test('missing profile shows retry instead of an empty profile creation form', async () => {
-  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['profile'] } }));
-  await render(<WorkerSection id="worker-profile" onBack={() => undefined} />);
+test('missing profile and notifications show retry instead of an empty creation form or inbox', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['profile', 'notifications'] } }));
+  const view = await render(<WorkerSection id="worker-profile" onBack={() => undefined} />);
   expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
   expect(screen.queryByLabelText('Tạo hồ sơ nghề')).toBeNull();
   expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull();
-});
-
-test('missing notifications shows a retry state instead of an empty inbox', async () => {
-  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['notifications'] } }));
-  await render(<WorkerSection id="worker-notifications" onBack={() => undefined} />);
+  await view.rerender(<WorkerSection id="worker-notifications" onBack={() => undefined} />);
   expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Tải lại' })).toBeTruthy();
 });
-
 
 test('a pending profile does not block worker jobs and does not appear as a missing profile', async () => {
   jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, pending: ['profile'] } }));

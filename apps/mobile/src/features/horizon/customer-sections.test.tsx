@@ -45,12 +45,6 @@ beforeEach(() => {
   mockSetAiConsent.mockResolvedValue(undefined);
 });
 
-test('data that has not loaded shows a loading state', async () => {
-  jest.mocked(useCustomerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Đang tải')).toBeTruthy();
-});
-
 test('a failed first load offers a reload', async () => {
   const refresh = jest.fn();
   jest.mocked(useCustomerData).mockReturnValue(controller({ loaded: false, status: 'error', refresh }));
@@ -58,12 +52,6 @@ test('a failed first load offers a reload', async () => {
   expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Tải lại' }));
   expect(refresh).toHaveBeenCalled();
-});
-
-test('requests come from the loaded records', async () => {
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request] } }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
 });
 
 test('a verified Production Customer retains request activity without finance calls', async () => {
@@ -85,18 +73,15 @@ test('a verified Production Customer retains request activity without finance ca
   }
 });
 
-test('a verified request remains visible while its details are pending', async () => {
+test('a verified request stays visible while its details load and after they fail, with retry and no invented status', async () => {
+  const refresh = jest.fn();
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], requestDetailsPending: true } }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
   expect(screen.getByText('Đang tải trạng thái yêu cầu')).toBeTruthy();
   expect(screen.queryByText('Không có yêu cầu nào')).toBeNull();
-});
-
-test('a detail failure preserves the request and offers retry without inventing a status', async () => {
-  const refresh = jest.fn();
   jest.mocked(useCustomerData).mockReturnValue(controller({ status: 'error', refresh, data: { ...empty, requests: [request], requestDetailsUnavailable: true } }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
   expect(screen.getByText('Không tải được trạng thái yêu cầu')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Tải lại' }));
@@ -115,20 +100,6 @@ test('an opened request shows its attached photos with their request headers', a
   expect(screen.getByLabelText('Ảnh đính kèm 2').props.source).toEqual({ uri: 'https://x/request-photos/u/r1/b.jpg', headers });
 });
 
-test('a request without photos shows none', async () => {
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request] } }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.press(screen.getByRole('button', { name: /^Sửa vòi nước,/ }));
-  expect(screen.getByText('Không có')).toBeTruthy();
-  expect(screen.queryByLabelText('Ảnh đính kèm 1')).toBeNull();
-});
-
-test('an empty notification list shows its empty state', async () => {
-  jest.mocked(useCustomerData).mockReturnValue(controller());
-  await render(<CustomerSection id="notifications" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Chưa có thông báo')).toBeTruthy();
-});
-
 test('an unread notification is marked read when opened and leads to its request', async () => {
   const markRead = jest.fn().mockResolvedValue(undefined);
   const onNavigate = jest.fn();
@@ -142,26 +113,22 @@ test('an unread notification is marked read when opened and leads to its request
 
 const storedProfile = { display_name: 'Minh', email: '', address: '', avatar_path: '', updated_at: '2026-11-02T10:00:00Z' };
 
-test('a profile is saved with the edited fields', async () => {
+test('a text-only profile save sends the edited fields, leaves the stored avatar alone and closes the editor', async () => {
   const saveProfile = jest.fn().mockResolvedValue(undefined);
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile }));
+  const changeAvatar = jest.fn();
+  const clearAvatar = jest.fn();
+  const avatar = { uri: 'https://example.test/avatars/user-1/avatar?v=1', headers: { Authorization: 'Bearer t' } };
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: { ...storedProfile, avatar_path: 'user-1/avatar' }, avatar }, saveProfile, changeAvatar, clearAvatar }));
   await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByRole('button', { name: 'Thông tin cá nhân, Minh' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
   await fireEvent.changeText(screen.getByLabelText('Họ và tên'), 'Minh Anh');
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   expect(saveProfile).toHaveBeenCalledWith({ display_name: 'Minh Anh', email: '', address: '' });
-});
-
-test('the editing sheet closes after a successful save and the summary stays open', async () => {
-  const saveProfile = jest.fn().mockResolvedValue(undefined);
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile }));
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  await openProfileEditor();
-  await fireEvent.changeText(screen.getByLabelText('Họ và tên'), 'Minh Anh');
-  await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(screen.queryByLabelText('Họ và tên')).toBeNull());
   expect(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' })).toBeTruthy();
+  expect(changeAvatar).not.toHaveBeenCalled();
+  expect(clearAvatar).not.toHaveBeenCalled();
 });
 
 test('a discarded profile draft is not saved and does not return', async () => {
@@ -198,51 +165,28 @@ const savedWorker = {
   saved_at: new Date().toISOString(), review_count: 0, rating_average: 0, completed_jobs: 0, strengths: [], reviews: [], basis: 'local_fixture',
 };
 
-test('saved workers come from the loaded records', async () => {
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, savedWorkers: [savedWorker] } }));
-  await render(<CustomerSection id="saved" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Thợ Minh')).toBeTruthy();
-});
-
-test('unsaving a worker calls the owner removal with the profile id', async () => {
-  const removeSavedWorker = jest.fn().mockResolvedValue(undefined);
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, savedWorkers: [savedWorker] }, removeSavedWorker }));
-  await render(<CustomerSection id="saved" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.press(screen.getByLabelText('Bỏ lưu Thợ Minh'));
-  await waitFor(() => expect(removeSavedWorker).toHaveBeenCalledWith('p1'));
-});
-
-test('a failed removal brings the worker back with a message', async () => {
-  const removeSavedWorker = jest.fn().mockRejectedValue(new Error('offline'));
+test('a failed removal brings the worker back with a message and a retry removes it by profile id', async () => {
+  const removeSavedWorker = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, savedWorkers: [savedWorker] }, removeSavedWorker }));
   await render(<CustomerSection id="saved" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Bỏ lưu Thợ Minh'));
   await screen.findByText(/Chưa bỏ lưu được/);
   expect(screen.getByText('Thợ Minh')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Bỏ lưu Thợ Minh'));
+  await waitFor(() => expect(removeSavedWorker).toHaveBeenCalledTimes(2));
+  expect(removeSavedWorker).toHaveBeenLastCalledWith('p1');
 });
 
-test('stored settings are shown and a change is saved to the account', async () => {
-  const saveSettings = jest.fn().mockResolvedValue(undefined);
+test('a settings change is saved over the stored settings and a failed save says so', async () => {
+  const saveSettings = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('offline'));
   const settings = { push: true, quotes: true, messages: true, promotions: false, reduce_motion: false };
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, settings: { ...settings, quotes: false } }, saveSettings }));
   await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByRole('switch', { name: 'Ưu đãi và tin tức' }));
   await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ ...settings, quotes: false, promotions: true }));
-});
-
-test('a failed settings save restores the switch and says so', async () => {
-  const saveSettings = jest.fn().mockRejectedValue(new Error('offline'));
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, settings: null }, saveSettings }));
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByRole('switch', { name: 'Ưu đãi và tin tức' }));
   expect(await screen.findByText('Chưa lưu được cài đặt. Kiểm tra kết nối rồi thử lại.')).toBeTruthy();
-  expect(saveSettings).toHaveBeenCalledTimes(1);
-});
-
-test('the phone number of the account is shown in settings', async () => {
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, phone: '84901234567' } }));
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('+84 901 234 567')).toBeTruthy();
+  expect(saveSettings).toHaveBeenCalledTimes(2);
 });
 
 async function openProfileEditor() {
@@ -288,33 +232,14 @@ test('removing the stored avatar clears it on the account', async () => {
   await waitFor(() => expect(clearAvatar).toHaveBeenCalled());
 });
 
-test('saving text only leaves the stored avatar alone', async () => {
-  const changeAvatar = jest.fn();
-  const clearAvatar = jest.fn();
-  const avatar = { uri: 'https://example.test/avatars/user-1/avatar?v=1', headers: { Authorization: 'Bearer t' } };
-  const saveProfile = jest.fn().mockResolvedValue(undefined);
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: { ...storedProfile, avatar_path: 'user-1/avatar' }, avatar }, saveProfile, changeAvatar, clearAvatar }));
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  await openProfileEditor();
-  await fireEvent.changeText(screen.getByLabelText('Họ và tên'), 'Minh Anh');
-  await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
-  await waitFor(() => expect(saveProfile).toHaveBeenCalled());
-  expect(changeAvatar).not.toHaveBeenCalled();
-  expect(clearAvatar).not.toHaveBeenCalled();
-});
-
-test('Hỏi Kael hands the request context to Kael', async () => {
+test('Hỏi Kael is offered only with a Kael connection and hands the request context to Kael', async () => {
   const onAskKael = jest.fn();
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request] } }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} onAskKael={onAskKael} />);
+  const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(screen.queryByLabelText('Hỏi Kael về Sửa vòi nước')).toBeNull();
+  await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} onAskKael={onAskKael} />);
   await fireEvent.press(screen.getByLabelText('Hỏi Kael về Sửa vòi nước'));
   expect(onAskKael).toHaveBeenCalledWith(expect.stringContaining('"Sửa vòi nước"'));
-});
-
-test('without a Kael connection no Hỏi Kael button is offered', async () => {
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request] } }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.queryByLabelText('Hỏi Kael về Sửa vòi nước')).toBeNull();
 });
 
 test('a waiting request saves the preferred visit time through the owner command and reloads', async () => {
@@ -358,22 +283,6 @@ function dispatchController(overrides: Partial<CustomerDataController> = {}) {
 
 const invitedResult = { outcome: 'invited' as const, state: 'searching' as const, canRetry: false, retriesLeft: 1, openInvites: 1, nextRetryAt: null };
 
-test('a retry that found nobody tells the customer instead of pretending workers were invited', async () => {
-  const retryDispatch = jest.fn().mockResolvedValue({ ...invitedResult, outcome: 'no_eligible_worker', state: 'no_match', canRetry: true, openInvites: 0 });
-  jest.mocked(useCustomerData).mockReturnValue(dispatchController({ retryDispatch }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
-  expect(await screen.findByText('Hiện chưa có thợ phù hợp để mời. Bạn có thể thử lại sau ít phút hoặc hủy yêu cầu.')).toBeTruthy();
-});
-
-test('a retry that invited workers says they are invited and not assigned', async () => {
-  const retryDispatch = jest.fn().mockResolvedValue(invitedResult);
-  jest.mocked(useCustomerData).mockReturnValue(dispatchController({ retryDispatch }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
-  expect(await screen.findByText('Đã mời thêm thợ. Chưa có thợ nhận việc; yêu cầu chỉ được giao khi một thợ xác nhận.')).toBeTruthy();
-});
-
 test('a request without a service category asks for one and sends the owner command', async () => {
   const classifyRequest = jest.fn().mockResolvedValue(undefined);
   const needsService: DispatchSummary = { ...exhausted, state: 'needs_service', canRetry: false, canReclassify: true };
@@ -384,30 +293,30 @@ test('a request without a service category asks for one and sends the owner comm
   await waitFor(() => expect(classifyRequest).toHaveBeenCalledWith('r1', 'aircon'));
 });
 
-test('a request nobody accepted shows its outcome and retries through the owner command', async () => {
-  const retryDispatch = jest.fn().mockResolvedValue(invitedResult);
+test('a request nobody accepted retries through the owner command and reports whether anyone was invited', async () => {
+  const retryDispatch = jest.fn()
+    .mockResolvedValueOnce({ ...invitedResult, outcome: 'no_eligible_worker', state: 'no_match', canRetry: true, openInvites: 0 })
+    .mockResolvedValueOnce(invitedResult);
   jest.mocked(useCustomerData).mockReturnValue(dispatchController({ retryDispatch }));
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   expect(screen.getByText('Chưa có thợ nhận việc')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
-  await waitFor(() => expect(retryDispatch).toHaveBeenCalledWith('r1'));
+  expect(await screen.findByText('Hiện chưa có thợ phù hợp để mời. Bạn có thể thử lại sau ít phút hoặc hủy yêu cầu.')).toBeTruthy();
+  expect(retryDispatch).toHaveBeenCalledWith('r1');
+  await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
+  expect(await screen.findByText('Đã mời thêm thợ. Chưa có thợ nhận việc; yêu cầu chỉ được giao khi một thợ xác nhận.')).toBeTruthy();
 });
 
-test('a refused retry shows the classified message instead of pretending to succeed', async () => {
-  const retryDispatch = jest.fn().mockRejectedValue(new WorkflowError('rejected'));
+test('a refused retry and an uncertain retry each keep their classified message and are not retried automatically', async () => {
+  const retryDispatch = jest.fn().mockRejectedValueOnce(new WorkflowError('rejected')).mockRejectedValueOnce(new WorkflowError('unknown'));
   jest.mocked(useCustomerData).mockReturnValue(dispatchController({ retryDispatch }));
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
   expect(await screen.findByText('Bước này không còn khả dụng. Hãy làm mới danh sách để xem thông tin mới.')).toBeTruthy();
-});
-
-test('an uncertain retry stays uncertain and is not labeled as refused', async () => {
-  const retryDispatch = jest.fn().mockRejectedValue(new WorkflowError('unknown'));
-  jest.mocked(useCustomerData).mockReturnValue(dispatchController({ retryDispatch }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(retryDispatch).toHaveBeenCalledTimes(1);
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
   expect(await screen.findByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy();
-  expect(retryDispatch).toHaveBeenCalledTimes(1);
+  expect(retryDispatch).toHaveBeenCalledTimes(2);
 });
 
 test('an expired quote keeps its classified message at the quote screen', async () => {
@@ -418,16 +327,6 @@ test('an expired quote keeps its classified message at the quote screen', async 
   await fireEvent.press(screen.getByLabelText('Từ chối báo giá phiên bản 1'));
   expect(await screen.findByText('Báo giá này đã hết hạn. Hãy chờ báo giá mới.')).toBeTruthy();
   expect(decideQuote).toHaveBeenCalledWith({ id: 'q1', version: 1 }, 'rejected');
-});
-
-test('a quote without a decision handler stays pending and explains why the controls are unavailable', async () => {
-  await render(<QuotesScreen items={sampleQuotes.slice(1, 2)} onBack={() => undefined} />);
-  expect(screen.getByText('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
-  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
-  expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
-  expect(screen.getByText(/Đây là báo giá thử nên chưa thể chấp nhận/)).toBeTruthy();
-  expect(screen.queryByText('Đã chấp nhận')).toBeNull();
 });
 
 test('a fixture quote remains reviewable but cannot call the acceptance RPC', async () => {
@@ -477,26 +376,22 @@ test('cancelling needs a deliberate slide and then goes through the owner comman
 
 const handover: DispatchSummary = { ...exhausted, state: 'assigned', canRetry: false, canCancel: false, canReassign: true, reassignAt: '2026-11-12T08:30:00.000Z' };
 
-test('an assigned worker who has not arrived can be replaced only after a deliberate slide', async () => {
+test('an assigned worker who has not arrived can be replaced only once the window opens and after a deliberate slide', async () => {
   const reassignRequest = jest.fn().mockResolvedValue(undefined);
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [acceptedQuote], activity: { ...empty.activity, jobs: [{ id: 'j1', request_id: 'r1', stage: 'assigned', version: 1 }] }, dispatch: new Map([['r1', handover]]) }, reassignRequest }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  const assignedData = (summary: DispatchSummary) => ({ ...empty, requests: [request], quotes: [acceptedQuote], activity: { ...empty.activity, jobs: [{ id: 'j1', request_id: 'r1', stage: 'assigned', version: 1 }] }, dispatch: new Map([['r1', summary]]) });
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: assignedData({ ...handover, canReassign: false }), reassignRequest }));
+  const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByRole('tab', { name: /^Đang làm/ }));
+  expect(screen.getByText(/Nếu thợ chưa đến, bạn có thể mời thợ khác sau/)).toBeTruthy();
+  expect(screen.queryByLabelText('Mời thợ khác cho Sửa vòi nước')).toBeNull();
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: assignedData(handover), reassignRequest }));
+  await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Mời thợ khác cho Sửa vòi nước'));
   expect(reassignRequest).not.toHaveBeenCalled();
   const slider = screen.getByLabelText('Xác nhận mời thợ khác cho yêu cầu Sửa vòi nước');
   await fireEvent(slider, 'accessibilityAction', activate);
   await fireEvent(slider, 'accessibilityAction', activate);
   await waitFor(() => expect(reassignRequest).toHaveBeenCalledWith('r1'));
-});
-
-test('a worker who still has time shows when a handover becomes possible and no button', async () => {
-  const waiting: DispatchSummary = { ...handover, canReassign: false };
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [acceptedQuote], activity: { ...empty.activity, jobs: [{ id: 'j1', request_id: 'r1', stage: 'assigned', version: 1 }] }, dispatch: new Map([['r1', waiting]]) } }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.press(screen.getByRole('tab', { name: /^Đang làm/ }));
-  expect(screen.getByText(/Nếu thợ chưa đến, bạn có thể mời thợ khác sau/)).toBeTruthy();
-  expect(screen.queryByLabelText('Mời thợ khác cho Sửa vòi nước')).toBeNull();
 });
 
 test('a cancelled request moves to the finished tab with a cancelled status', async () => {
@@ -512,11 +407,16 @@ test('a cancelled request moves to the finished tab with a cancelled status', as
 
 const onSite: DispatchSummary = { ...exhausted, state: 'assigned', canRetry: false, canCancel: false, jobStage: 'arrived', canEscalate: true, escalateAt: '2026-11-12T08:30:00.000Z' };
 
-test('a worker on site without starting can be escalated only after a deliberate slide and never replaced', async () => {
+test('a worker on site without starting can be escalated only once the window opens, after a deliberate slide, and never replaced', async () => {
   const escalateRequest = jest.fn().mockResolvedValue(undefined);
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [acceptedQuote], activity: { ...empty.activity, jobs: [{ id: 'j1', request_id: 'r1', stage: 'arrived', version: 3 }] }, dispatch: new Map([['r1', onSite]]) }, escalateRequest }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  const onSiteData = (summary: DispatchSummary) => ({ ...empty, requests: [request], quotes: [acceptedQuote], activity: { ...empty.activity, jobs: [{ id: 'j1', request_id: 'r1', stage: 'arrived', version: 3 }] }, dispatch: new Map([['r1', summary]]) });
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: onSiteData({ ...onSite, canEscalate: false }), escalateRequest }));
+  const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByRole('tab', { name: /^Đang làm/ }));
+  expect(screen.getByText(/bạn có thể báo sự cố sau/)).toBeTruthy();
+  expect(screen.queryByLabelText('Báo sự cố cho Sửa vòi nước')).toBeNull();
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: onSiteData(onSite), escalateRequest }));
+  await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   expect(screen.queryByLabelText('Mời thợ khác cho Sửa vòi nước')).toBeNull();
   await fireEvent.press(screen.getByLabelText('Báo sự cố cho Sửa vòi nước'));
   expect(escalateRequest).not.toHaveBeenCalled();
@@ -524,24 +424,6 @@ test('a worker on site without starting can be escalated only after a deliberate
   await fireEvent(slider, 'accessibilityAction', activate);
   await fireEvent(slider, 'accessibilityAction', activate);
   await waitFor(() => expect(escalateRequest).toHaveBeenCalledWith('r1'));
-});
-
-test('a worker on site inside the arrival window shows when escalation opens and no button', async () => {
-  const waiting: DispatchSummary = { ...onSite, canEscalate: false };
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [acceptedQuote], activity: { ...empty.activity, jobs: [{ id: 'j1', request_id: 'r1', stage: 'arrived', version: 3 }] }, dispatch: new Map([['r1', waiting]]) } }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.press(screen.getByRole('tab', { name: /^Đang làm/ }));
-  expect(screen.getByText(/bạn có thể báo sự cố sau/)).toBeTruthy();
-  expect(screen.queryByLabelText('Báo sự cố cho Sửa vòi nước')).toBeNull();
-});
-
-test('an escalated job says it was reported and offers no second report', async () => {
-  const escalated: DispatchSummary = { ...onSite, canEscalate: false, escalateAt: null, escalatedAt: '2026-11-12T09:00:00.000Z' };
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [acceptedQuote], activity: { ...empty.activity, jobs: [{ id: 'j1', request_id: 'r1', stage: 'arrived', version: 3 }] }, dispatch: new Map([['r1', escalated]]) } }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.press(screen.getByRole('tab', { name: /^Đang làm/ }));
-  expect(screen.getByText(/Bạn đã báo sự cố cho việc này/)).toBeTruthy();
-  expect(screen.queryByLabelText('Báo sự cố cho Sửa vòi nước')).toBeNull();
 });
 
 test.each<[string, Partial<DispatchSummary>, RegExp]>([

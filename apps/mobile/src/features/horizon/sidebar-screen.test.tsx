@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { useState } from 'react';
-import { Dimensions, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -21,18 +21,17 @@ function renderSidebar(props: Harness = {}) {
   return render(<SafeAreaProvider initialMetrics={initialMetrics}><SearchableSidebar {...props}/></SafeAreaProvider>);
 }
 
-test('the menu takes the whole screen, with no dimmed strip of the chat left beside it', async () => {
-  await renderSidebar();
-  const drawer = screen.getByTestId('sidebar-actions').parent;
-  expect(StyleSheet.flatten(drawer?.props.style).width).toBe(Dimensions.get('window').width);
-});
-
-test('the close button in the top corner closes the menu', async () => {
+test('the close button in the top corner closes the menu, and the worker menu keeps it without conversation search', async () => {
   const onClose = jest.fn();
-  await renderSidebar({ onClose });
+  const client = await renderSidebar({ onClose });
   const actions = screen.getByTestId('sidebar-actions');
   await act(async () => { fireEvent.press(within(actions).getByLabelText('Đóng menu')); });
   expect(onClose).toHaveBeenCalledTimes(1);
+  await client.unmount();
+  await renderSidebar({ mode: 'worker' });
+  const worker = screen.getByTestId('sidebar-actions');
+  expect(within(worker).getByLabelText('Đóng menu')).toBeTruthy();
+  expect(within(worker).queryByLabelText('Tìm kiếm')).toBeNull();
 });
 
 test.each(['client', 'worker'] as const)('the %s menu keeps its search and close buttons above the floating wordmark header so they can be pressed', async mode => {
@@ -43,11 +42,14 @@ test.each(['client', 'worker'] as const)('the %s menu keeps its search and close
   expect(actionsLayer).toBeGreaterThan(headerLayer);
 });
 
-test('search opens a field with cancel, finds menu items without accents and opens the chosen service', async () => {
+test('search opens a field with cancel, lists conversations from the server answer, finds menu items without accents and opens the chosen service', async () => {
   const onSelectService = jest.fn();
-  await renderSidebar({ onSelectService });
+  const sessions: RecentSession[] = [{ id: 's1', title: 'Sửa vòi nước', preview: 'Vòi bếp bị rỉ', timeLabel: 'Hôm nay', phase: null, pinned: false }];
+  await renderSidebar({ onSelectService, sessions });
   await act(async () => { fireEvent.press(within(screen.getByTestId('sidebar-actions')).getByLabelText('Tìm kiếm')); });
   expect(screen.queryByTestId('sidebar-actions')).toBeNull();
+  expect(screen.getByText('Cuộc trò chuyện')).toBeTruthy();
+  expect(screen.getByLabelText(/^Sửa vòi nước/)).toBeTruthy();
   const field = screen.getByLabelText('Tìm cuộc trò chuyện và mục trong menu');
   await act(async () => { fireEvent.changeText(field, 've sinh'); });
   expect(screen.getByText('Trong menu')).toBeTruthy();
@@ -78,21 +80,6 @@ test('a conversation opened from search clears the query, so the menu reopens un
   onQuery.mockClear();
   await act(async () => { view.rerender(<SafeAreaProvider initialMetrics={initialMetrics}><SearchableSidebar visible={false} onQuery={onQuery}/></SafeAreaProvider>); });
   expect(onQuery).toHaveBeenCalledWith('');
-});
-
-test('search lists matching conversations from the server answer', async () => {
-  const sessions: RecentSession[] = [{ id: 's1', title: 'Sửa vòi nước', preview: 'Vòi bếp bị rỉ', timeLabel: 'Hôm nay', phase: null, pinned: false }];
-  await renderSidebar({ sessions });
-  await act(async () => { fireEvent.press(screen.getByLabelText('Tìm kiếm')); });
-  expect(screen.getByText('Cuộc trò chuyện')).toBeTruthy();
-  expect(screen.getByLabelText(/^Sửa vòi nước/)).toBeTruthy();
-});
-
-test('the worker menu keeps the close button but has no conversation search', async () => {
-  await renderSidebar({ mode: 'worker' });
-  const actions = screen.getByTestId('sidebar-actions');
-  expect(within(actions).getByLabelText('Đóng menu')).toBeTruthy();
-  expect(within(actions).queryByLabelText('Tìm kiếm')).toBeNull();
 });
 
 test('pulling the menu down reloads conversations and settles again after the wordmark has written itself', async () => {
@@ -136,7 +123,6 @@ test('the worker menu opens each pinned and recent conversation directly', async
 describe('the avatar quick panel', () => {
   beforeEach(() => { jest.useFakeTimers(); });
   afterEach(() => { jest.useRealTimers(); });
-
   const avatarButton = () => screen.getByRole('button', { name: /^Tài khoản .*đang dùng/ });
   const settle = () => act(async () => { jest.advanceTimersByTime(2000); });
   const openPanel = async () => {

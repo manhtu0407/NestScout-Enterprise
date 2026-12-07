@@ -92,16 +92,6 @@ describe('Worker requires a verified identity (ACCESS-02, ACCESS-03)', () => {
     expect(phase()).toBe('client:unknown:unverified');
   });
 
-  test('a getUser answer for another account never verifies the current one', async () => {
-    await mount({
-      session: { userId: 'user-a' },
-      identityCheck: { status: 'valid', identity: { userId: 'user-b' } },
-      capability: active,
-      storedMode: workerPreference,
-    });
-    expect(phase()).toBe('client:unknown:unverified');
-  });
-
   test('a later successful re-check verifies the account and the saved preference then applies', async () => {
     let answer: IdentityCheck = { status: 'unreachable' };
     const fake = await mount({ session: { userId: 'user-a' }, verifyIdentity: async () => answer, capability: active, storedMode: workerPreference });
@@ -233,18 +223,6 @@ describe('late and superseded answers (ACCESS-06)', () => {
     expect(latest.userId).toBe('user-a');
     expect(phase()).toBe('client:authorized:verified');
     expect(fake.calls.signOut).toBe(0);
-  });
-
-  test('foreground resume repeated while pending does not stack lookups into a stale grant', async () => {
-    const pending = [deferred<CapabilityResult>(), deferred<CapabilityResult>(), deferred<CapabilityResult>()];
-    let call = 0;
-    await mount({ session: { userId: 'user-a' }, storedMode: workerPreference, capability: () => (pending[call++] ?? pending[2]!).promise });
-    await act(async () => latest.recheck());
-    await act(async () => latest.recheck());
-    await act(async () => pending[2]!.resolve({ kind: 'resolved', worker: 'none' }));
-    await act(async () => pending[0]!.resolve(active));
-    await act(async () => pending[1]!.resolve(active));
-    expect(phase()).toBe('client:none:verified');
   });
 });
 

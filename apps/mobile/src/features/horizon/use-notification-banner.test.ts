@@ -10,14 +10,10 @@ afterEach(() => jest.useRealTimers());
 
 type Input = { items: readonly NotificationItem[]; ready: boolean; scope: string | null };
 
-test('existing unread notifications do not raise a banner when data first loads', async () => {
+test('existing unread notifications stay quiet when data first loads, and one that arrives after load raises a banner that dismisses itself', async () => {
   const view = await renderHook((props: Input) => useNotificationBanner(props.items, props.ready, props.scope), { initialProps: { items: [] as readonly NotificationItem[], ready: false, scope: 'u1:client' } });
   await view.rerender({ items: [item('a')], ready: true, scope: 'u1:client' });
   expect(view.result.current.notice).toBeNull();
-});
-
-test('a notification that arrives after load raises a banner that dismisses itself', async () => {
-  const view = await renderHook((props: Input) => useNotificationBanner(props.items, props.ready, props.scope), { initialProps: { items: [item('a')] as readonly NotificationItem[], ready: true, scope: 'u1:client' } });
   await view.rerender({ items: [item('b'), item('a')], ready: true, scope: 'u1:client' });
   expect(view.result.current.notice?.id).toBe('b');
   await act(async () => { jest.advanceTimersByTime(5000); });

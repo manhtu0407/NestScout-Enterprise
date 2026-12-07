@@ -127,18 +127,22 @@ Preview, hosted CI and native acceptance each need their own evidence.
   split one behavior into many cases, skip, focus, retry, loosen, hide cases in loops,
   change discovery or delete coverage to improve numbers. Name the retained test
   that covers each removed or merged case. Count cases and files with identical
-  discovery before and after. Path-based test selection may speed local work only;
-  gate, shared or unknown changes and every final candidate run the full suite.
+  discovery before and after. A change needs a new or modified test only when no
+  existing test protects the changed behavior; name the protecting test in review
+  instead of adding one to satisfy a validator. `npm run test:impact` runs the
+  tests related to the changed application source (Jest `--findRelatedTests`), the
+  database or admin suites for those domains, and the full `npm run check` for any
+  shared, governance, configuration or unknown path; every final candidate runs the
+  full suite.
 - Claude Code runs `.githooks/pre-commit` before `git commit`, and a clean-tree
-  `npm run check` plus `npm run verify:negative` before `git push`, through
-  `.claude/settings.json` for commands issued through its Bash tool only; the Git
-  hooks are the backstop for every other path, and Codex uses them directly.
-  `check:test-selection` also rejects a governed-source change in a risk domain with
-  no added or modified test anywhere in that domain, and a new test file named after
-  an existing test file in its directory. It proves presence, not that the changed
-  test is the owning one: that stays a reviewer judgment. It compares the whole
-  branch with its base (the event base in CI, else the merge base with origin/main).
-  All of these run
-  in a candidate-controlled checkout and the pull request can edit its own workflow, so
-  they are not tamper-proof; only repository rules could bind them. Past reports,
-  memory and green runs are never evidence for the current revision.
+  (untracked files included) `npm run check` plus `npm run verify:negative` before
+  `git push`, through `.claude/settings.json` for direct commands issued through
+  its Bash or PowerShell tool; the Git hooks are the backstop for every other path
+  (for example `git -C`), and Codex uses them directly. `check:test-selection`
+  rejects a new test file named after an existing test file in its directory unless
+  it tests its own source. The check compares the whole branch with its base (the
+  event base in CI, else the merge base with origin/main); CI also runs the base
+  revision's selection and new-suite gates when that revision has them. All of
+  these run in a candidate-controlled checkout and the pull request can edit its own
+  workflow, so they are not tamper-proof; only repository rules could bind them. Past
+  reports, memory and green runs are never evidence for the current revision.

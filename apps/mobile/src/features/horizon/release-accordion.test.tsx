@@ -31,25 +31,16 @@ test('only the newest release starts open and each header summarizes its changes
   expect(screen.queryByText('Vuốt mượt hơn')).toBeNull();
 });
 
-test('opening another release closes the open one, and pressing it again closes everything', async () => {
+test('opening another release closes the open one and names each note kind, a release without notes says so, and pressing the open one again closes everything', async () => {
   await renderList();
   await press(/^Phiên bản 0\.2\.0/);
   expect(screen.getByText('Vuốt mượt hơn')).toBeTruthy();
   expect(screen.queryByText('Danh sách gọn')).toBeNull();
-  await press(/^Phiên bản 0\.2\.0/);
-  expect(screen.queryByTestId('release-body')).toBeNull();
-});
-
-test('a release without notes says so when opened', async () => {
-  await renderList();
-  await press(/^Phiên bản 0\.1\.0/);
-  expect(screen.getByText('Phiên bản này chưa có ghi chú thay đổi.')).toBeTruthy();
-});
-
-test('every note line starts with the same plain bullet, for features and fixes alike', async () => {
-  await renderList();
-  await press(/^Phiên bản 0\.2\.0/);
-  expect(screen.getAllByText('•')).toHaveLength(2);
   expect(screen.getByLabelText('Sửa lỗi: Vuốt mượt hơn')).toBeTruthy();
   expect(screen.getByLabelText('Tính năng mới: Nguồn web')).toBeTruthy();
+  await press(/^Phiên bản 0\.1\.0/);
+  expect(screen.getByText('Phiên bản này chưa có ghi chú thay đổi.')).toBeTruthy();
+  expect(screen.queryByText('Vuốt mượt hơn')).toBeNull();
+  await press(/^Phiên bản 0\.1\.0/);
+  expect(screen.queryByTestId('release-body')).toBeNull();
 });

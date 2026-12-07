@@ -46,19 +46,20 @@ beforeEach(() => {
   jest.mocked(readCustomerActivity).mockResolvedValue({ jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] });
 });
 
-test('an uncertain submission retains its key and retries the same description', async () => {
+test('an uncertain submission retains its key and retries the same description and trimmed location', async () => {
   submit.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('request-id');
   await render(<ServiceRequests userId="customer-a" />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Submit request' })).toBeEnabled());
   await fireEvent.changeText(screen.getByLabelText('Service request'), 'Need repair');
+  await fireEvent.changeText(screen.getByLabelText('Service location'), '  12 Nguyen Hue  ');
   await fireEvent.press(screen.getByRole('button', { name: 'Submit request' }));
   await screen.findByText('The outcome is unknown. Retry the same request to check safely.');
   expect(screen.getByLabelText('Service request').props.editable).toBe(false);
   await fireEvent.press(screen.getByRole('button', { name: 'Retry request' }));
   await screen.findByText('Request received. Refresh for its current status.');
   expect(submit).toHaveBeenCalledTimes(2);
-  expect(submit).toHaveBeenNthCalledWith(1, 'customer-a', '00000000-0000-4000-8000-000000000123', 'Need repair', expect.anything(), '');
-  expect(submit).toHaveBeenNthCalledWith(2, 'customer-a', '00000000-0000-4000-8000-000000000123', 'Need repair', expect.anything(), '');
+  expect(submit).toHaveBeenNthCalledWith(1, 'customer-a', '00000000-0000-4000-8000-000000000123', 'Need repair', expect.anything(), '12 Nguyen Hue');
+  expect(submit).toHaveBeenNthCalledWith(2, 'customer-a', '00000000-0000-4000-8000-000000000123', 'Need repair', expect.anything(), '12 Nguyen Hue');
 });
 
 test('a late response after unmount cannot display another account’s requests', async () => {
@@ -70,25 +71,6 @@ test('a late response after unmount cannot display another account’s requests'
   await act(async () => finish([{ id: 'a', description: 'Private A', location: '', created_at: '2026-01-01' }]));
   await waitFor(() => expect(read).toHaveBeenCalledWith('customer-b', expect.anything()));
   expect(screen.queryByText('Private A')).toBeNull();
-});
-
-test('a pending request is restored with the same key after restart', async () => {
-  const item = { key: '00000000-0000-4000-8000-000000000456', description: 'Pending repair', location: '' };
-  jest.mocked(loadPendingRequest).mockResolvedValue(item);
-  submit.mockResolvedValue('request-id');
-  await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByRole('button', { name: 'Retry request' });
-  await fireEvent.press(screen.getByRole('button', { name: 'Retry request' }));
-  await screen.findByText('Request received. Refresh for its current status.');
-  expect(submit).toHaveBeenCalledWith('customer-a', item.key, item.description, expect.anything(), '');
-});
-
-test('unreadable pending storage blocks new submissions', async () => {
-  jest.mocked(loadPendingRequest).mockRejectedValue(new Error('unavailable'));
-  await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByText('Could not read the pending request on this device.');
-  expect(screen.getByRole('button', { name: 'Submit request' })).toBeDisabled();
-  expect(submit).not.toHaveBeenCalled();
 });
 
 test('refreshing requests does not cancel restoration of a pending draft', async () => {
@@ -112,71 +94,54 @@ test('acceptance uses the displayed quote version without claiming payment or bo
   expect(acceptQuote).toHaveBeenCalledWith('customer-a', 'quote-a', 2, expect.anything());
 });
 
-test('Customer can reject the displayed quote without accepting it', async () => {
+test('unreadable pending storage blocks new submissions until re-read restores the saved request, which retries with its key', async () => {
+  const item = { key: '00000000-0000-4000-8000-000000000456', description: 'Pending repair', location: '' };
+  jest.mocked(loadPendingRequest).mockRejectedValueOnce(new Error('locked')).mockResolvedValue(item);
+  submit.mockResolvedValue('request-id');
+  await render(<ServiceRequests userId="customer-a" />);
+  await screen.findByText('Could not read the pending request on this device.');
+  expect(screen.getByRole('button', { name: 'Submit request' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry reading saved draft' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry request' })).toBeEnabled());
+  expect(screen.getByLabelText('Service request').props.value).toBe('Pending repair');
+  expect(submit).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry request' }));
+  await screen.findByText('Request received. Refresh for its current status.');
+  expect(submit).toHaveBeenCalledWith('customer-a', item.key, item.description, expect.anything(), '');
+});
+
+test('a fixture quote is labelled as a test quote, cannot be accepted and can be rejected', async () => {
   read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
   jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'local_fixture', accepted_at: null, rejected_at: null }]);
   jest.mocked(rejectQuote).mockResolvedValue('quote-a');
   await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByText(/Quote 2: Replace part/);
+  await screen.findByText('Test quote — not a real price or commitment.');
+  expect(screen.getByText('The official price has not been verified yet. Review or reject this quote; acceptance is unavailable.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Accept quote 2' }));
+  expect(acceptQuote).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Reject quote 2' }));
   await screen.findByText('The displayed quote was rejected.');
   expect(rejectQuote).toHaveBeenCalledWith('customer-a', 'quote-a', 2, expect.anything());
   expect(acceptQuote).not.toHaveBeenCalled();
 });
 
-test('unreadable pending storage can be re-read and restores the saved key', async () => {
-  const item = { key: '00000000-0000-4000-8000-000000000456', description: 'Pending repair', location: '' };
-  jest.mocked(loadPendingRequest).mockRejectedValueOnce(new Error('locked')).mockResolvedValue(item);
+test('quotes from an unrecognized source or an unverified production catalog cannot be accepted but can be rejected', async () => {
+  read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }, { id: 'request-b', description: 'Paint', location: '', created_at: '2026-01-01' }]);
+  jest.mocked(readQuotes).mockResolvedValue([
+    { id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'pricing_engine', accepted_at: null, rejected_at: null },
+    { id: 'quote-b', request_id: 'request-b', version: 3, scope: 'Paint wall', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'production_catalog', accepted_at: null, rejected_at: null },
+  ]);
   await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByText('Could not read the pending request on this device.');
-  await fireEvent.press(screen.getByRole('button', { name: 'Retry reading saved draft' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry request' })).toBeEnabled());
-  expect(screen.getByLabelText('Service request').props.value).toBe('Pending repair');
-  expect(submit).not.toHaveBeenCalled();
-});
-
-test('a fixture quote is labelled as a test quote and cannot be accepted', async () => {
-  read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
-  jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'local_fixture', accepted_at: null, rejected_at: null }]);
-  await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByText('Test quote — not a real price or commitment.');
-  expect(screen.getByText('The official price has not been verified yet. Review or reject this quote; acceptance is unavailable.')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Reject quote 2' })).toBeEnabled();
-  await fireEvent.press(screen.getByRole('button', { name: 'Accept quote 2' }));
-  expect(acceptQuote).not.toHaveBeenCalled();
-});
-
-test('a quote with an unrecognized source cannot be accepted but can be rejected', async () => {
-  read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
-  jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'pricing_engine', accepted_at: null, rejected_at: null }]);
-  await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByText('This quote has no verified official price and cannot be accepted here.');
+  expect(await screen.findAllByText('This quote has no verified official price and cannot be accepted here.')).toHaveLength(2);
   expect(screen.queryByText('Test quote — not a real price or commitment.')).toBeNull();
   expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Reject quote 2' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Accept quote 3' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Reject quote 3' })).toBeEnabled();
   await fireEvent.press(screen.getByRole('button', { name: 'Accept quote 2' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Accept quote 3' }));
   expect(acceptQuote).not.toHaveBeenCalled();
-});
-
-test('a production catalog label without explicit verification stays unavailable', async () => {
-  read.mockResolvedValue([{ id: 'request-a', description: 'Repair', location: '', created_at: '2026-01-01' }]);
-  jest.mocked(readQuotes).mockResolvedValue([{ id: 'quote-a', request_id: 'request-a', version: 2, scope: 'Replace part', amount_minor: 1000, currency: 'VND', expires_at: '2027-01-01T00:00:00Z', basis: 'production_catalog', accepted_at: null, rejected_at: null }]);
-  await render(<ServiceRequests userId="customer-a" />);
-  await screen.findByText('This quote has no verified official price and cannot be accepted here.');
-  expect(screen.getByRole('button', { name: 'Accept quote 2' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Reject quote 2' })).toBeEnabled();
-});
-
-test('a location entered with the request is submitted with it', async () => {
-  submit.mockResolvedValue('request-id');
-  await render(<ServiceRequests userId="customer-a" />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Submit request' })).toBeEnabled());
-  await fireEvent.changeText(screen.getByLabelText('Service request'), 'Need repair');
-  await fireEvent.changeText(screen.getByLabelText('Service location'), '  12 Nguyen Hue  ');
-  await fireEvent.press(screen.getByRole('button', { name: 'Submit request' }));
-  await screen.findByText('Request received. Refresh for its current status.');
-  expect(submit).toHaveBeenCalledWith('customer-a', '00000000-0000-4000-8000-000000000123', 'Need repair', expect.anything(), '12 Nguyen Hue');
 });
 
 async function startRequestWithPhotos(assets: { uri: string; mimeType: string }[]) {

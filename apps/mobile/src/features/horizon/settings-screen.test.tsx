@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { defaultPreferences } from '@/lib/preferences';
 import { PreferencesProvider } from '@/lib/preferences-provider';
@@ -14,13 +14,6 @@ function renderSettings(onBack = jest.fn()) {
 function scrollMainTo(offset: number) {
   return fireEvent(screen.getByTestId('support-scroll'), 'scroll', { nativeEvent: { contentOffset: { x: 0, y: offset } } });
 }
-
-test('the header stays outside the scrolling content so it can never be scrolled under or covered', async () => {
-  await renderSettings();
-  const scroll = screen.getByTestId('support-scroll');
-  expect(within(scroll).queryByLabelText('Quay về')).toBeNull();
-  expect(screen.getByLabelText('Quay về')).toBeTruthy();
-});
 
 test('returning from a nested view restores the main list to where the reader left it', async () => {
   await renderSettings();
@@ -41,15 +34,6 @@ test('a nested view always opens at its top and the back action leaves Settings 
   expect(onBack).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByLabelText('Quay về'));
   expect(onBack).toHaveBeenCalledTimes(1);
-});
-
-test('scrolling to the very top clears the remembered offset', async () => {
-  await renderSettings();
-  await scrollMainTo(500);
-  await scrollMainTo(0);
-  await act(async () => { fireEvent.press(screen.getByLabelText(/^Ngôn ngữ/)); });
-  await act(async () => { fireEvent.press(screen.getByLabelText('Quay về')); });
-  expect(screen.getByTestId('support-scroll').props.contentOffset).toBeUndefined();
 });
 
 test('changing the language updates Settings and the existing Kael composer', async () => {

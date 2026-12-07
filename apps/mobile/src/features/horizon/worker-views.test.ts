@@ -13,14 +13,11 @@ const card = (kind: WorkerJobCard['kind'], ref: string, extra: Partial<WorkerJob
 const empty: WorkerSnapshot = { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] };
 const pause = (jobId: string, category: Pause['category'], resume = false): Pause => ({ job_id: jobId, category, prior_stage: 'working', paused_from_version: 1, resume_requested: resume, safety_cleared: false });
 
-test('an offer shows its terms and the time left without the address or the customer name', () => {
+test('an offer shows its terms and the time left without the address or the customer name, and its scope without a card', () => {
   const [view] = toWorkerJobs({ ...empty, offers: [offer] }, [card('offer', 'invite-1', { location: '', customer_label: '' })], now);
   expect(view).toMatchObject({ id: 'invite-1', stage: 'offer', title: 'Tiêu đề invite-1', amountMinor: 450000, photoCount: 2, address: '', clientName: '', expiresLabel: 'Hết hạn sau 25 phút' });
-});
-
-test('an offer without a projected card still shows the quoted scope', () => {
-  const [view] = toWorkerJobs({ ...empty, offers: [offer] }, [], now);
-  expect(view).toMatchObject({ title: 'Sửa vòi', photoCount: 0, description: 'Sửa vòi' });
+  const [bare] = toWorkerJobs({ ...empty, offers: [offer] }, [], now);
+  expect(bare).toMatchObject({ title: 'Sửa vòi', photoCount: 0, description: 'Sửa vòi' });
 });
 
 test.each([
@@ -38,17 +35,13 @@ test('a delay report is remembered for travelling jobs and a no-answer report fo
   expect(views.map(view => view.delayReported)).toEqual([true, false]);
 });
 
-test('working jobs are active unless the customer asked for a correction', () => {
+test('working jobs are active unless the customer asked for a correction, and a pending scope proposal blocks another', () => {
   const corrections = [{ job_id: 'b', note: 'Chụp thêm ảnh' }];
-  const [active, correcting] = toWorkerJobs({ ...empty, jobs: [job('a', 'working'), job('b', 'working')], corrections }, [], now);
+  const changes = [{ id: 'c', job_id: 'c', sequence: 1, old_scope: 'x', old_amount_minor: 1, new_scope: 'y', new_amount_minor: 2, currency: 'VND' as const, rationale: 'z', basis: 'local_fixture' as const, decision: 'pending' as const }];
+  const [active, correcting, proposed] = toWorkerJobs({ ...empty, jobs: [job('a', 'working'), job('b', 'working'), job('c', 'working')], corrections, changes }, [], now);
   expect(active).toMatchObject({ stage: 'active', canPropose: true });
   expect(correcting).toMatchObject({ stage: 'review', correctionNote: 'Chụp thêm ảnh', stageLabel: 'Khách yêu cầu chỉnh sửa' });
-});
-
-test('a pending scope proposal blocks another proposal', () => {
-  const changes = [{ id: 'c', job_id: 'a', sequence: 1, old_scope: 'x', old_amount_minor: 1, new_scope: 'y', new_amount_minor: 2, currency: 'VND' as const, rationale: 'z', basis: 'local_fixture' as const, decision: 'pending' as const }];
-  const [view] = toWorkerJobs({ ...empty, jobs: [job('a', 'working')], changes }, [], now);
-  expect(view?.canPropose).toBe(false);
+  expect(proposed).toMatchObject({ stage: 'active', canPropose: false });
 });
 
 test('a worker paused before arriving can step back, but not after arriving or on a safety concern', () => {
@@ -84,11 +77,6 @@ test('the amount follows the job, so an approved scope change is already reflect
   expect(view?.amountMinor).toBe(777000);
 });
 
-test('the title falls back to the scope and the icon follows the description', () => {
-  const [view] = toWorkerJobs({ ...empty, jobs: [job('a', 'working')] }, [card('job', 'a', { title: '', description: 'Sửa vòi nước bị rò' })], now);
-  expect(view).toMatchObject({ title: 'Việc a', icon: 'drop' });
-});
-
 test('expiry labels count down in minutes, hours and days and never go negative', () => {
   expect(expiryLabel('2026-11-02T10:01:00Z', now)).toBe('Hết hạn sau 1 phút');
   expect(expiryLabel('2026-11-02T12:30:00Z', now)).toBe('Hết hạn sau 3 giờ');
@@ -112,11 +100,8 @@ const record: WorkerProfileRecord = {
   documents: [], missing_items: [],
 };
 
-test('a worker without a profile has no profile view', () => {
+test('a stored profile maps to the view with certificate labels and relative review times, and no profile maps to none', () => {
   expect(toWorkerProfileView(null, now)).toBeNull();
-});
-
-test('a stored profile maps to the view with certificate labels and relative review times', () => {
   const view = toWorkerProfileView(record, now);
   expect(view).toMatchObject({ name: 'Minh Anh', trade: 'Thợ điện nước', area: 'Quận 7', experienceYears: 6, radiusKm: 10, accepting: false, listed: true, reviewCount: 3, ratingAverage: 4.7 });
   expect(view?.serviceIds).toEqual(['water', 'electric']);
@@ -140,10 +125,12 @@ test('worker notifications point at the tab where the news can be acted on', () 
     { ...base, id: 'a', kind: 'job_offered' }, { ...base, id: 'b', kind: 'work_approved' }, { ...base, id: 'c', kind: 'revision_requested' },
     { ...base, id: 'd', kind: 'work_disputed' }, { ...base, id: 'e', kind: 'scope_approved' }, { ...base, id: 'f', kind: 'scope_rejected' },
     { ...base, id: 'g', kind: 'resume_agreed' }, { ...base, id: 'h', kind: 'review_received' }, { ...base, id: 'i', kind: 'job_auto_accepted' },
+    { ...base, id: 'j', kind: 'job_escalated' }, { ...base, id: 'k', kind: 'escalation_resolved' }, { ...base, id: 'l', kind: 'job_withdrawn' },
   ], now);
-  expect(items.map(item => item.target)).toEqual(['worker-offers', 'worker-history', 'worker-review', 'worker-review', 'worker-active', 'worker-active', 'worker-active', 'worker-reviews', 'worker-assigned']);
+  expect(items.map(item => item.target)).toEqual(['worker-offers', 'worker-history', 'worker-review', 'worker-review', 'worker-active', 'worker-active', 'worker-active', 'worker-reviews', 'worker-assigned', 'worker-assigned', 'worker-assigned', 'worker-offers']);
   expect(items.every(item => item.requestId === undefined && item.unread)).toBe(true);
-  expect(items.map(item => item.kind)).toEqual(['job_offered', 'work_approved', 'revision_requested', 'work_disputed', 'scope_approved', 'scope_rejected', 'resume_agreed', 'review_received', 'job_auto_accepted']);
+  expect(items.map(item => item.kind)).toEqual(['job_offered', 'work_approved', 'revision_requested', 'work_disputed', 'scope_approved', 'scope_rejected', 'resume_agreed', 'review_received', 'job_auto_accepted', 'job_escalated', 'escalation_resolved', 'job_withdrawn']);
+  expect(items.slice(9).map(item => item.icon)).toEqual(['help', 'check', 'briefcase']);
 });
 
 test('an offer shows the customer preferred visit time without presenting it as an appointment', () => {
@@ -151,15 +138,6 @@ test('an offer shows the customer preferred visit time without presenting it as 
   expect(view?.preferredVisitLabel).toMatch(/15:00/);
   const [plain] = toWorkerJobs({ ...empty, offers: [offer] }, [card('offer', 'invite-1')], now);
   expect(plain?.preferredVisitLabel).toBeUndefined();
-});
-
-test('worker incident and withdrawal notices open the list where the worker can act', () => {
-  const base = { request_id: 'r1', title: 't', body: 'b', created_at: '2026-11-02T09:00:00Z', read_at: null };
-  const items = toWorkerNotificationItems([
-    { ...base, id: 'a', kind: 'job_escalated' }, { ...base, id: 'b', kind: 'escalation_resolved' }, { ...base, id: 'c', kind: 'job_withdrawn' },
-  ], now);
-  expect(items.map(item => item.target)).toEqual(['worker-assigned', 'worker-assigned', 'worker-offers']);
-  expect(items.map(item => item.icon)).toEqual(['help', 'check', 'briefcase']);
 });
 
 test('a held Worker invitation is not a booked job and waits for Customer deposit', () => {

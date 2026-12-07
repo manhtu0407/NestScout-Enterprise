@@ -12,7 +12,7 @@ import { git } from './repository-files.mjs';
 import { checkHygiene } from './check-hygiene.mjs';
 import { checkYaml } from './check-yaml.mjs';
 import { checkWorkflows, checkWorkflowPolicy } from './check-tools.mjs';
-import { checkChangeCoverage, checkNewTestSuites, checkTestSelection, targetBase } from './check-test-selection.mjs';
+import { checkNewTestSuites, checkTestSelection, impactedVerification, targetBase } from './check-test-selection.mjs';
 import { checkMessage } from './check-metadata.mjs';
 import { scanStaged, secretScanOptions, secretScanEnvironment } from './scan-staged.mjs';
 
@@ -40,7 +40,8 @@ test('hosted repository checks fail fast on language ownership before the aggreg
   assert.doesNotMatch(baseGate.run, /ln -s/);
   const aggregate = job.steps.find(step => step.run === 'npm run check');
   assert.deepEqual(aggregate.env, { BASE_SHA: '${{ github.event.pull_request.base.sha || github.event.before }}' });
-  assert.match(baseGate.run, /checkHygiene\(process\.cwd\(\)\);\s+checkTestSelection\(process\.cwd\(\)\)/);
+  assert.match(baseGate.run, /checkHygiene\(process\.cwd\(\)\);\s+selection\.checkTestSelection\(process\.cwd\(\)\)/);
+  assert.match(baseGate.run, /typeof selection\.checkNewTestSuites === 'function'\) selection\.checkNewTestSuites\(process\.cwd\(\)\)/);
   assert.ok(job.steps.indexOf(baseGate) < job.steps.findIndex(step => step.run === 'npm run check:languages'), 'The base-revision gate must run before the candidate gates');
   const languageIndex = job.steps.findIndex(step => step.run === 'npm run check:languages');
   const toolingIndex = job.steps.findIndex(step => step.run === 'npm run tools:install');
@@ -230,54 +231,18 @@ test('a new test file that fragments an owning suite is rejected while an unrela
   assert.throws(() => checkNewTestSuites(repository, 'HEAD'), /fragments/);
 }));
 
-test('changed governed source needs a changed owning test, and a test-only change passes', () => selectionFixture(({ repository, write, run }) => {
-  write('supabase/migrations/20260101000000_base.sql', 'select 1;\n');
-  write('apps/mobile/src/features/horizon/pricing.ts', 'export const price = 1;\n');
-  write('scripts/check-example.mjs', 'export const check = 1;\n');
-  write('scripts/check-example.test.mjs', 'test("existing", () => {});\n');
-  write('apps/admin/src/lib/ledger.ts', 'export const ledger = 1;\n');
-  run(['add', '.']);
-  run(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '-m', 'chore: baseline']);
-  assert.doesNotThrow(() => checkChangeCoverage(repository, 'HEAD'));
-  write('scripts/check-example.mjs', 'export const check = 2;\n');
-  run(['rm', '-q', '-f', '--', 'scripts/check-example.test.mjs']);
-  run(['add', '.']);
-  assert.throws(() => checkChangeCoverage(repository, 'HEAD'), /validators, hooks/, 'deleting a test must not count as covering the change');
-  run(['reset', '-q', '--hard', 'HEAD']);
-  run(['rm', '-q', '-f', '--', 'apps/admin/src/lib/ledger.ts']);
-  assert.doesNotThrow(() => checkChangeCoverage(repository, 'HEAD'), 'removing a module alone needs no new test');
-  run(['reset', '-q', '--hard', 'HEAD']);
-  write('package.json', '{"scripts":{}}\n');
-  run(['add', '.']);
-  assert.doesNotThrow(() => checkChangeCoverage(repository, 'HEAD'), 'a root manifest change is not a validator change');
-  run(['reset', '-q', '--hard', 'HEAD']);
-  const actions = process.env.GITHUB_ACTIONS;
-  try {
-    process.env.GITHUB_ACTIONS = 'true';
-    assert.throws(() => checkChangeCoverage(repository, null), /No comparison base/);
-    assert.throws(() => checkNewTestSuites(repository, null), /No comparison base/);
-    delete process.env.GITHUB_ACTIONS;
-    assert.doesNotThrow(() => checkChangeCoverage(repository, null));
-  } finally {
-    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
-    else process.env.GITHUB_ACTIONS = actions;
+test('test impact targets related tests for application source and runs the full check for shared, governance or unknown paths', () => {
+  const related = impactedVerification(['apps/mobile/src/features/horizon/pricing.ts', 'apps/mobile/src/features/horizon/pricing.test.ts']);
+  assert.equal(related.full, false);
+  assert.deepEqual(related.commands, ['npm exec --workspace apps/mobile -- jest --ci --findRelatedTests apps/mobile/src/features/horizon/pricing.ts apps/mobile/src/features/horizon/pricing.test.ts']);
+  assert.deepEqual(impactedVerification(['supabase/migrations/20260101000000_base.sql', 'supabase/tests/database/pricing.test.sql']).commands, ['npm run verify:supabase']);
+  assert.deepEqual(impactedVerification(['apps/admin/src/lib/ledger.ts']).commands, ['npm run test:admin']);
+  assert.deepEqual(impactedVerification(['docs/operations.md']).commands, ['npm run lint:markdown']);
+  for (const shared of ['scripts/check-example.mjs', '.githooks/pre-commit', '.github/workflows/ci.yml', '.claude/settings.json', 'package.json', 'AGENTS.md', 'apps/mobile/package.json', 'apps/mobile/src/testing/design-governance.test.ts', 'services/kael-core/src/lib.rs']) {
+    assert.deepEqual(impactedVerification(['apps/mobile/src/features/horizon/pricing.ts', shared]), { full: true, commands: ['npm run check'] }, shared);
   }
-  for (const [source, test, pattern] of [
-    ['supabase/migrations/20260102000000_next.sql', 'supabase/tests/database/pricing.test.sql', /database schema/],
-    ['apps/mobile/src/features/horizon/pricing.ts', 'apps/mobile/src/features/horizon/pricing.test.ts', /mobile application source/],
-    ['apps/admin/src/lib/ledger.ts', 'apps/admin/src/lib/ledger.test.ts', /admin application source/],
-    ['scripts/check-example.mjs', 'scripts/check-example-more.test.mjs', /validators, hooks/],
-    ['scripts/policy.json', 'scripts/check-example.test.mjs', /validators, hooks/],
-  ]) {
-    write(source, 'select 2;\n');
-    run(['add', '--', source]);
-    assert.throws(() => checkChangeCoverage(repository, 'HEAD'), pattern);
-    write(test, 'test("covered", () => {});\n');
-    run(['add', '--', test]);
-    assert.doesNotThrow(() => checkChangeCoverage(repository, 'HEAD'));
-    run(['reset', '-q', '--hard', 'HEAD']);
-  }
-}));
+  assert.deepEqual(impactedVerification([]), { full: false, commands: [] });
+});
 
 test('the comparison base comes from the event, then the merge base, and an unresolved base checks nothing explicitly', () => selectionFixture(({ repository, run }) => {
   run(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '-m', 'chore: baseline']);
@@ -292,6 +257,16 @@ test('the comparison base comes from the event, then the merge base, and an unre
     }
     delete process.env.BASE_SHA;
     assert.equal(targetBase(repository), null);
+    const actions = process.env.GITHUB_ACTIONS;
+    try {
+      process.env.GITHUB_ACTIONS = 'true';
+      assert.throws(() => checkNewTestSuites(repository, null), /No comparison base/);
+      delete process.env.GITHUB_ACTIONS;
+      assert.doesNotThrow(() => checkNewTestSuites(repository, null));
+    } finally {
+      if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+      else process.env.GITHUB_ACTIONS = actions;
+    }
   } finally {
     if (previous === undefined) delete process.env.BASE_SHA;
     else process.env.BASE_SHA = previous;

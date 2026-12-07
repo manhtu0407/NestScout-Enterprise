@@ -13,27 +13,20 @@ function reading(): AnchorState {
   return dragBegan(scrolled(atEnd(), { offset: 300, content: 2000, viewport: 600 }, threshold));
 }
 
-test('opening a session scrolls to the end once and without animation', () => {
+test('opening a session scrolls to the end once and without animation, and the same measured size never issues a second command', () => {
   const first = contentChanged(sessionRestored(initialAnchor()).state, 2000, threshold, false);
   expect(first.command).toEqual({ animated: false });
   expect(first.state.mode).toBe('bottom_follow');
-});
-
-test('the same measured size never issues a second scroll command', () => {
-  const first = contentChanged(sessionRestored(initialAnchor()).state, 2000, threshold, false);
   expect(contentChanged(first.state, 2000, threshold, false).command).toBeNull();
 });
 
-test('a sent message animates only its first growth and later streamed growth is immediate', () => {
+test('a sent message animates only its first growth, later streamed growth is immediate, and reduce motion removes the animation', () => {
   const sent = messageSent(atEnd());
   const first = contentChanged(sent, 2100, threshold, false);
   expect(first.command).toEqual({ animated: true });
   const streamed = contentChanged(first.state, 2160, threshold, false);
   expect(streamed.command).toEqual({ animated: false });
   expect(contentChanged(streamed.state, 2220, threshold, false).command).toEqual({ animated: false });
-});
-
-test('reduce motion removes the animated send scroll', () => {
   expect(contentChanged(messageSent(atEnd()), 2100, threshold, true).command).toEqual({ animated: false });
 });
 
@@ -56,7 +49,9 @@ test('scrolling back to the end resumes following', () => {
   expect(contentChanged(back, 2050, threshold, false).command).toEqual({ animated: false });
 });
 
-test('a follower stays pinned to the end while the keyboard moves, never animated', () => {
+test('a follower stays pinned to the end while the keyboard moves, never animated, and settling a keyboard that never started changes nothing', () => {
+  const resting = atEnd();
+  expect(keyboardSettled(resting)).toEqual({ state: resting, command: null });
   let state = keyboardStarted(atEnd(), threshold);
   const first = viewportChanged(state, 520, threshold);
   expect(first.command).toEqual({ animated: false });
@@ -86,25 +81,6 @@ test('sending while the keyboard is moving still follows the reply afterwards', 
   expect(contentChanged(settled.state, 2300, threshold, false).command).not.toBeNull();
 });
 
-test('settling a keyboard that never started changes nothing', () => {
-  const state = atEnd();
-  expect(keyboardSettled(state)).toEqual({ state, command: null });
-});
-
-test('switching session while reading old messages opens the new session at its end', () => {
-  const restored = sessionRestored(reading()).state;
-  expect(contentChanged(restored, 900, threshold, false).command).toEqual({ animated: false });
-});
-
-test('a sticky sending state survives a keyboard transition without a reader being invented', () => {
-  const started = keyboardStarted(messageSent(atEnd()), threshold);
-  expect(started.resume).toBe('sending');
-});
-
-test('a reader away from the end resumes as a reader after the keyboard', () => {
-  expect(keyboardStarted(reading(), threshold).resume).toBe('user_reading');
-});
-
 test('opening a session with the same height as the previous one still scrolls to its end', () => {
   const restored = sessionRestored(reading());
   expect(restored.command).toEqual({ animated: false });
@@ -130,7 +106,7 @@ test('a real shrink followed by a native scroll event at the new size keeps the 
   expect(after.offset).toBe(900);
 });
 
-test('staged growth after a session switch keeps following the end', () => {
+test('switching session while reading opens the new session at its end and staged growth keeps following it', () => {
   const restored = sessionRestored(reading()).state;
   const first = contentChanged(restored, 900, threshold, false);
   expect(first.command).toEqual({ animated: false });

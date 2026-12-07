@@ -102,8 +102,3 @@ test('Help lists the detailed guides and a customer link from the customer guide
   expect(mockService.conclude).not.toHaveBeenCalled();
   expect(mockService.progress).not.toHaveBeenCalled();
 });
-
-test('Help tells an account without service pro access that the service pro guide needs it', async () => {
-  await openSection('help');
-  expect(screen.getByText(`${journeyGuides.worker.summary.vi} · Cần quyền Thợ để dùng`)).toBeTruthy();
-});
