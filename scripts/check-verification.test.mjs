@@ -231,17 +231,29 @@ test('a new test file that fragments an owning suite is rejected while an unrela
   assert.throws(() => checkNewTestSuites(repository, 'HEAD'), /fragments/);
 }));
 
-test('test impact targets related tests for application source and runs the full check for shared, governance or unknown paths', () => {
-  const related = impactedVerification(['apps/mobile/src/features/horizon/pricing.ts', 'apps/mobile/src/features/horizon/pricing.test.ts']);
+test('test impact selects related tests with paths that resolve from the mobile workspace and widens for everything else', () => {
+  const present = () => true;
+  const source = 'apps/mobile/src/features/horizon/pricing.ts';
+  const test = 'apps/mobile/src/features/horizon/pricing.test.ts';
+  const related = impactedVerification([source, test], present);
   assert.equal(related.full, false);
-  assert.deepEqual(related.commands, ['npm exec --workspace apps/mobile -- jest --ci --findRelatedTests apps/mobile/src/features/horizon/pricing.ts apps/mobile/src/features/horizon/pricing.test.ts']);
-  assert.deepEqual(impactedVerification(['supabase/migrations/20260101000000_base.sql', 'supabase/tests/database/pricing.test.sql']).commands, ['npm run verify:supabase']);
-  assert.deepEqual(impactedVerification(['apps/admin/src/lib/ledger.ts']).commands, ['npm run test:admin']);
-  assert.deepEqual(impactedVerification(['docs/operations.md']).commands, ['npm run lint:markdown']);
-  for (const shared of ['scripts/check-example.mjs', '.githooks/pre-commit', '.github/workflows/ci.yml', '.claude/settings.json', 'package.json', 'AGENTS.md', 'apps/mobile/package.json', 'apps/mobile/src/testing/design-governance.test.ts', 'services/kael-core/src/lib.rs']) {
-    assert.deepEqual(impactedVerification(['apps/mobile/src/features/horizon/pricing.ts', shared]), { full: true, commands: ['npm run check'] }, shared);
+  assert.deepEqual(related.commands, [
+    'npm exec --workspace apps/mobile -- jest --ci --findRelatedTests src/features/horizon/pricing.ts src/features/horizon/pricing.test.ts',
+    'npm exec --workspace apps/mobile -- jest --ci src/testing',
+  ]);
+  const real = 'apps/mobile/src/features/horizon/kael-phase.ts';
+  const [selection] = impactedVerification([real]).commands;
+  const relative = selection.slice(selection.indexOf('--findRelatedTests ') + '--findRelatedTests '.length);
+  const listed = spawnSync('npx', ['jest', '--listTests', '--findRelatedTests', relative], { cwd: path.join(root, 'apps/mobile'), encoding: 'utf8', shell: process.platform === 'win32' });
+  assert.ok(listed.stdout.split(/\r?\n/).some(line => /kael-phase\.test\.ts$/.test(line)), 'Jest must resolve the emitted path to the owning test');
+  assert.deepEqual(impactedVerification(['supabase/migrations/20260101000000_base.sql'], present).commands, ['npm run verify:supabase', 'npm run typecheck:db']);
+  assert.deepEqual(impactedVerification(['apps/admin/src/lib/ledger.ts'], present).commands, ['npm run test:admin']);
+  const full = { full: true, commands: ['npm run check'] };
+  for (const shared of ['scripts/check-example.mjs', '.githooks/pre-commit', '.github/workflows/ci.yml', '.claude/settings.json', 'package.json', 'AGENTS.md', 'docs/operations.md', 'apps/mobile/package.json', 'apps/mobile/src/testing/design-governance.test.ts', 'services/kael-core/src/lib.rs', 'apps/mobile/src/features/horizon/with space.ts']) {
+    assert.deepEqual(impactedVerification([source, shared], present), full, shared);
   }
-  assert.deepEqual(impactedVerification([]), { full: false, commands: [] });
+  assert.deepEqual(impactedVerification([source], file => file !== source), full, 'a deleted file widens to the full check');
+  assert.deepEqual(impactedVerification([], present), { full: false, commands: [] });
 });
 
 test('the comparison base comes from the event, then the merge base, and an unresolved base checks nothing explicitly', () => selectionFixture(({ repository, run }) => {

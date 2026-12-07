@@ -38,6 +38,8 @@ describe('normalizeVietnamPhone', () => {
     ['0014155552671', 'unsupported_country'],
     ['912345678', 'invalid_number'],
     ['09123456', 'invalid_number'],
+    ['091234567890', 'invalid_number'],
+    ['0112345678', 'invalid_number'],
     ['+840912345678', 'invalid_number'],
     ['02838223456', 'invalid_number'],
   ])('%s is rejected', (input, reason) => {

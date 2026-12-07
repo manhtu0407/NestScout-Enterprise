@@ -190,6 +190,7 @@ test('a second message while a turn is streaming is refused instead of starting 
   expect(result.current.running).toBe(true);
   await act(async () => { result.current.send('Tin thứ hai'); });
   expect(streamer).toHaveBeenCalledTimes(1);
+  expect(result.current.messages.filter(message => message.role === 'user').map(message => message.text)).toEqual(['Tin đầu']);
   await act(async () => { finish({ kind: 'interrupted' }); });
   expect(result.current.running).toBe(false);
 });

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { git, repositoryFiles } from './repository-files.mjs';
@@ -175,24 +176,29 @@ export function checkNewTestSuites(repository = root, base = targetBase(reposito
 }
 
 const impactRules = Object.freeze([
-  { when: /^supabase\/(?:migrations|tests|functions)\//, run: 'npm run verify:supabase' },
-  { when: /^apps\/admin\/src\/lib\/[^/]+\.ts$/, run: 'npm run test:admin' },
-  { when: /^docs\/.+\.md$/, run: 'npm run lint:markdown' },
+  { when: /^supabase\/(?:migrations|tests|functions)\//, run: ['npm run verify:supabase', 'npm run typecheck:db'] },
+  { when: /^apps\/admin\/src\/lib\/[^/]+\.ts$/, run: ['npm run test:admin'] },
 ]);
-const mobileSource = /^apps\/mobile\/src\/(?!testing\/).+\.tsx?$/;
+const mobileSource = /^apps\/mobile\/src\/(?!testing\/)[A-Za-z0-9._/-]+\.tsx?$/;
+const mobilePrefix = 'apps/mobile/';
 
-export function impactedVerification(files) {
-  const mobile = files.filter(file => mobileSource.test(file));
+export function impactedVerification(files, exists = file => existsSync(path.join(root, file))) {
+  const mobile = [];
   const commands = [];
-  let full = false;
   for (const file of files) {
-    if (mobileSource.test(file)) continue;
+    if (mobileSource.test(file)) {
+      if (!exists(file)) return { full: true, commands: ['npm run check'] };
+      mobile.push(file.slice(mobilePrefix.length));
+      continue;
+    }
     const rule = impactRules.find(item => item.when.test(file));
-    if (!rule) full = true;
-    else if (!commands.includes(rule.run)) commands.push(rule.run);
+    if (!rule || !exists(file)) return { full: true, commands: ['npm run check'] };
+    for (const command of rule.run) if (!commands.includes(command)) commands.push(command);
   }
-  if (full) return { full: true, commands: ['npm run check'] };
-  if (mobile.length > 0) commands.push(`npm exec --workspace apps/mobile -- jest --ci --findRelatedTests ${mobile.join(' ')}`);
+  if (mobile.length > 0) {
+    commands.push(`npm exec --workspace apps/mobile -- jest --ci --findRelatedTests ${mobile.join(' ')}`);
+    commands.push('npm exec --workspace apps/mobile -- jest --ci src/testing');
+  }
   return { full: false, commands };
 }
 

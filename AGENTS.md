@@ -130,10 +130,11 @@ Preview, hosted CI and native acceptance each need their own evidence.
   discovery before and after. A change needs a new or modified test only when no
   existing test protects the changed behavior; name the protecting test in review
   instead of adding one to satisfy a validator. `npm run test:impact` runs the
-  tests related to the changed application source (Jest `--findRelatedTests`), the
-  database or admin suites for those domains, and the full `npm run check` for any
-  shared, governance, configuration or unknown path; every final candidate runs the
-  full suite.
+  tests related to the changed mobile source (Jest `--findRelatedTests` plus the
+  `src/testing` gates), the Supabase local verification and database typecheck for
+  `supabase/` changes, the admin tests for admin library changes, and the full
+  `npm run check` for any other, deleted, governance, configuration or unknown path;
+  every final candidate runs the full suite.
 - Claude Code runs `.githooks/pre-commit` before `git commit`, and a clean-tree
   (untracked files included) `npm run check` plus `npm run verify:negative` before
   `git push`, through `.claude/settings.json` for direct commands issued through
