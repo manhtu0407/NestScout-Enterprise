@@ -37,6 +37,7 @@ declare
   source_artifact jsonb;
   recovery_artifact jsonb;
   recovered_quote uuid;
+  priced_artifact jsonb;
   invitation uuid;
   job jsonb;
 begin
@@ -108,6 +109,7 @@ begin
   result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
   assert result->>'status'='proposed' and result->>'version'='1', result::text;
   assert public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope)=result, 'Exact retry must not create a duplicate quote';
+  select k.artifact into priced_artifact from public.kael_tasks k where k.id=task;
   probe_request := request_id;
   assert (select count(*) from public.service_quotes q where q.request_id=probe_request)=1, 'Exact retry must leave one quote';
 
@@ -204,8 +206,8 @@ begin
     and result #>> '{task,id}'<>recovery_task::text, 'New turn increments the version after cancellation';
   recovery_task := (result #>> '{task,id}')::uuid;
   recovery_artifact := result #> '{task,artifact}';
-  update public.kael_tasks t set artifact=recovery_artifact || jsonb_build_object('price_offer', orig.artifact->'price_offer',
-    'diagnostic_readiness', orig.artifact->'diagnostic_readiness') from public.kael_tasks orig where t.id=recovery_task and orig.id=task;
+  update public.kael_tasks t set artifact=recovery_artifact || jsonb_build_object('price_offer', priced_artifact->'price_offer',
+    'diagnostic_readiness', priced_artifact->'diagnostic_readiness') where t.id=recovery_task;
   assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)->>'status'='fresh_evidence_required',
     'Previous evidence is ineligible even when it was comparable';
   assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'evidence',1)->>'status'='fresh_evidence_required',
