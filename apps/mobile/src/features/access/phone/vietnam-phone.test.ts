@@ -1,25 +1,28 @@
 import { maskPhone, normalizeVietnamPhone } from './vietnam-phone';
 
 describe('normalizeVietnamPhone', () => {
-  test.each([
-    ['0912345678'],
-    ['84912345678'],
-    ['+84912345678'],
-    ['0084912345678'],
-    ['091 234 5678'],
-    ['(+84) 912-345-678'],
-    ['  +84.912.345.678 '],
-  ])('%s normalizes to the single +84 form', (input) => {
-    expect(normalizeVietnamPhone(input)).toEqual({ ok: true, e164: '+84912345678' });
-  });
-
-  test.each([
-    ['0372345678', '+84372345678'],
-    ['0562345678', '+84562345678'],
-    ['0792345678', '+84792345678'],
-    ['0862345678', '+84862345678'],
-  ])('%s keeps its digits', (input, expected) => {
-    expect(normalizeVietnamPhone(input)).toEqual({ ok: true, e164: expected });
+  test('every accepted notation of a generated mobile number normalizes to the single +84 form', () => {
+    let seed = 20261207;
+    const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
+    const notations: ((national: string) => string)[] = [
+      national => `0${national}`, national => `84${national}`, national => `+84${national}`, national => `0084${national}`,
+      national => `0${national.slice(0, 2)} ${national.slice(2, 5)} ${national.slice(5)}`,
+      national => `(+84) ${national.slice(0, 3)}-${national.slice(3, 6)}-${national.slice(6)}`,
+      national => `  +84.${national.slice(0, 3)}.${national.slice(3, 6)}.${national.slice(6)} `,
+    ];
+    const failures: string[] = [];
+    for (const prefix of ['91', '37', '56', '79', '86']) {
+      for (let sample = 0; sample < 40; sample += 1) {
+        const national = `${prefix}${String(next() % 10000000).padStart(7, '0')}`;
+        for (const notation of notations) {
+          const input = notation(national);
+          const result = normalizeVietnamPhone(input);
+          if (!result.ok || result.e164 !== `+84${national}`) failures.push(`${JSON.stringify(input)} -> ${JSON.stringify(result)}`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(normalizeVietnamPhone('0912345678')).toEqual({ ok: true, e164: '+84912345678' });
   });
 
   test.each([

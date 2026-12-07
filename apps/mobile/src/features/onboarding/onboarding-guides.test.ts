@@ -49,18 +49,27 @@ describe('guide catalog identity', () => {
 });
 
 describe('guide catalog copy', () => {
-  test.each(everyGuide.map(guide => [guideKey(guide.ref), guide] as const))('%s is complete in both languages', (_key, guide) => {
-    expect(guide.steps.length).toBeGreaterThan(0);
-    expect(new Set(guide.steps.map(step => step.id)).size).toBe(guide.steps.length);
-    for (const language of languages) {
-      expect(guide.title[language].trim()).not.toBe('');
-      expect(guide.summary[language].trim()).not.toBe('');
-      for (const step of guide.steps) {
-        expect(step.copy[language].title.trim()).not.toBe('');
-        expect(step.copy[language].body.trim()).not.toBe('');
-        if (step.action !== undefined) expect(step.action.label[language].trim()).not.toBe('');
+  test('every guide is complete in both languages', () => {
+    const incomplete: string[] = [];
+    for (const guide of everyGuide) {
+      const key = guideKey(guide.ref);
+      try {
+        expect(guide.steps.length).toBeGreaterThan(0);
+        expect(new Set(guide.steps.map(step => step.id)).size).toBe(guide.steps.length);
+        for (const language of languages) {
+          expect(guide.title[language].trim()).not.toBe('');
+          expect(guide.summary[language].trim()).not.toBe('');
+          for (const step of guide.steps) {
+            expect(step.copy[language].title.trim()).not.toBe('');
+            expect(step.copy[language].body.trim()).not.toBe('');
+            if (step.action !== undefined) expect(step.action.label[language].trim()).not.toBe('');
+          }
+        }
+      } catch (error) {
+        incomplete.push(`${key}: ${(error as Error).message.split('\n')[0]}`);
       }
     }
+    expect(incomplete).toEqual([]);
   });
 
   test('no step promises payment, automatic acceptance or a guaranteed outcome', () => {
@@ -215,34 +224,36 @@ describe('guide actions', () => {
 });
 
 describe('section to guide mapping', () => {
-  test.each([
-    ['client', 'requests', contextualGuides.requests],
-    ['client', 'quotes', contextualGuides.quotes],
-    ['client', 'saved', contextualGuides.saved],
-    ['worker', 'worker-profile', contextualGuides.readiness],
-    ['worker', 'worker-areas', contextualGuides.readiness],
-    ['worker', 'worker-offers', contextualGuides.offers],
-    ['worker', 'worker-holding', contextualGuides.offers],
-    ['worker', 'worker-assigned', contextualGuides.jobs],
-    ['worker', 'worker-active', contextualGuides.jobs],
-    ['worker', 'worker-review', contextualGuides.jobs],
-    ['worker', 'worker-earnings', contextualGuides.earnings],
-    ['worker', 'worker-payout', contextualGuides.earnings],
-  ] as const)('%s section %s shows its guide', (role, sectionId, expected) => {
-    expect(sectionGuide(role, sectionId)).toBe(expected);
-  });
-
-  test.each([
-    ['client', 'help'],
-    ['client', 'settings'],
-    ['client', 'notifications'],
-    ['client', 'worker-profile'],
-    ['worker', 'requests'],
-    ['worker', 'quotes'],
-    ['worker', 'help'],
-    ['client', ''],
-  ] as const)('%s section %j has no guide', (role, sectionId) => {
-    expect(sectionGuide(role, sectionId)).toBeNull();
+  test('every section resolves to its own guide and sections without guides resolve to none', () => {
+    const guided = [
+      ['client', 'requests', contextualGuides.requests],
+      ['client', 'quotes', contextualGuides.quotes],
+      ['client', 'saved', contextualGuides.saved],
+      ['worker', 'worker-profile', contextualGuides.readiness],
+      ['worker', 'worker-areas', contextualGuides.readiness],
+      ['worker', 'worker-offers', contextualGuides.offers],
+      ['worker', 'worker-holding', contextualGuides.offers],
+      ['worker', 'worker-assigned', contextualGuides.jobs],
+      ['worker', 'worker-active', contextualGuides.jobs],
+      ['worker', 'worker-review', contextualGuides.jobs],
+      ['worker', 'worker-earnings', contextualGuides.earnings],
+      ['worker', 'worker-payout', contextualGuides.earnings],
+    ] as const;
+    const unguided = [
+      ['client', 'help'],
+      ['client', 'settings'],
+      ['client', 'notifications'],
+      ['client', 'worker-profile'],
+      ['worker', 'requests'],
+      ['worker', 'quotes'],
+      ['worker', 'help'],
+      ['client', ''],
+    ] as const;
+    const wrong = [
+      ...guided.filter(([role, sectionId, expected]) => sectionGuide(role, sectionId) !== expected).map(([role, sectionId]) => `${role} ${sectionId} lost its guide`),
+      ...unguided.filter(([role, sectionId]) => sectionGuide(role, sectionId) !== null).map(([role, sectionId]) => `${role} ${JSON.stringify(sectionId)} gained a guide`),
+    ];
+    expect(wrong).toEqual([]);
   });
 
   test('a section never resolves to a guide of the other role', () => {

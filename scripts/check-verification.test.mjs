@@ -256,11 +256,12 @@ test('changed governed source needs a changed owning test, and a test-only chang
     process.env.GITHUB_ACTIONS = 'true';
     assert.throws(() => checkChangeCoverage(repository, null), /No comparison base/);
     assert.throws(() => checkNewTestSuites(repository, null), /No comparison base/);
+    delete process.env.GITHUB_ACTIONS;
+    assert.doesNotThrow(() => checkChangeCoverage(repository, null));
   } finally {
     if (actions === undefined) delete process.env.GITHUB_ACTIONS;
     else process.env.GITHUB_ACTIONS = actions;
   }
-  assert.doesNotThrow(() => checkChangeCoverage(repository, null));
   for (const [source, test, pattern] of [
     ['supabase/migrations/20260102000000_next.sql', 'supabase/tests/database/pricing.test.sql', /database schema/],
     ['apps/mobile/src/features/horizon/pricing.ts', 'apps/mobile/src/features/horizon/pricing.test.ts', /mobile application source/],
