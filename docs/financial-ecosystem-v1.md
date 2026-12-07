@@ -103,7 +103,28 @@ confirm cash or post money. An expired run retains its original audit records
 and releases its effect on Worker availability.
 
 Provider-backed collections, repayments and refunds and genuine statement
-ingestion remain open. The acceptance matrix records pending verification.
+ingestion remain open.
+
+## Founder decisions and V1 limitations
+
+- NestScout has no enterprise bank account yet. Commercial banking stays disabled.
+  The QR provider is chosen after the account exists, for compatibility with the
+  selected bank. Genuine collection, repayment, refund, payout and statement
+  reconciliation are verified later.
+- V1 supports one verified refund amount per order. Additional instalments fail
+  closed. Independent review, authorized allocation and compensating postings stay.
+- Authorized Finance Admins handle insufficient, partial, late or conflicting
+  evidence manually. Unresolved evidence stays pending without posting. A signed
+  order posts once, only from independently reconciled, unambiguous evidence.
+- Native iOS acceptance is the Founder's, through TestFlight after merge.
+- Monthly rollover is verified deterministically and locally: the cap holds and
+  earned liabilities are preserved. A hosted month boundary is not observed.
+- Admin MFA on a shared synthetic identity invalidates sessions across clients; that
+  is orchestration of the shared identity, not a Mobile or Kael authentication defect.
+- Rust WebAssembly calculates checkout terms and proposes guarded commands.
+  PostgreSQL rechecks the supplied basis and bounds against locked state and owns
+  journal posting, one-time allocation and monthly accrual. Rust contract vectors
+  and pgTAP tests cover the policy values. The Founder manifest governs changes.
 
 ## Canary rollout and recovery
 
@@ -137,11 +158,10 @@ For the milestone scenario, `scripts/fixtures/finance-preview-settlements.mjs`
 takes the owned Canary run and inclusive fixture ordinals. It signs with the
 synthetic Customer and uses authenticated synthetic QR checkout. Check the
 actual Worker and Admin views at each boundary. Fixture-derived work stages
-and scripted payments support financial evidence. The genuine Kael journey has
-its own independent application evidence in the acceptance matrix.
+and scripted payments support financial evidence. The genuine Kael journey needs
+its own independent application evidence.
 
-See the [policy manifest](../scripts/financial-policy-v2.json),
-[A01–A25 acceptance matrix](financial-ecosystem-v2-acceptance.md) and
+See the [policy manifest](../scripts/financial-policy-v2.json) and
 [Canary release governance](release-governance.md). Provider implementation
 references include the [Supabase API security guide][supabase-api] and
 [Supabase TOTP guidance][supabase-mfa].

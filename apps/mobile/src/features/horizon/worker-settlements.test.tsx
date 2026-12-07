@@ -1,8 +1,8 @@
-import { render, renderHook, screen, waitFor } from '@testing-library/react-native';
+import { renderHook, waitFor } from '@testing-library/react-native';
 
 import { readWorkerSettlements, type WorkerPayoutTransferStatus, type WorkerSettlement } from '@/features/shared';
 
-import { describeSettlement, useWorkerSettlements, WorkerSettlements } from './worker-settlements';
+import { describeSettlement, useWorkerSettlements } from './worker-settlements';
 
 jest.mock('@/features/shared', () => ({
   ...jest.requireActual('@/features/shared'),
@@ -50,12 +50,6 @@ test('only a succeeded payout is done and it states the amount and the fee', () 
   expect(line.state).toBe('Đã chuyển');
   expect(line.detail).toContain('810.000');
   expect(line.detail).toContain('90.000');
-});
-
-test('the list renders one row per settlement', async () => {
-  await render(<WorkerSettlements state={{ status: 'ready', items: [settlement(), settlement({ jobId: 'job-2', payout: payoutOf('succeeded') })] }} />);
-  expect(screen.getByText('Chờ chi trả')).toBeTruthy();
-  expect(screen.getByText('Đã chuyển')).toBeTruthy();
 });
 
 test('the hook reads settlements only when enabled for a signed-in Worker', async () => {

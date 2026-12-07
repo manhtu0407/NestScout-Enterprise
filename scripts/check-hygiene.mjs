@@ -26,7 +26,7 @@ const fixedPaths = new Set([
   'apps/mobile/package.json', 'apps/mobile/app.json', 'apps/mobile/eas.json', 'apps/mobile/tsconfig.json', 'apps/mobile/eslint.config.mjs',
   'apps/mobile/.env.example', 'docs/processes/.gitkeep',
   'apps/admin/.gitignore', 'apps/admin/.postcssrc.json', 'apps/admin/package.json', 'apps/admin/tsconfig.json',
-  'apps/admin/next.config.ts',
+  'apps/admin/next.config.ts', 'apps/admin/LICENSE', 'services/kael-core/README.md',
 ]);
 const word = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const segments = `(?:${word}/)*`;
@@ -42,6 +42,19 @@ const kaelSourceWord = '[a-z0-9]+(?:_[a-z0-9]+)*';
 const kaelSourceSegments = `(?:${kaelSourceWord}/)*`;
 const kaelSourceName = `(?:${kaelSourceWord}|__init__|__main__)`;
 const disposable = /^(?:todo|notes|plan|report|handoff|session-summary|debug|scratch)(?:[-.]|$)/i;
+const narrativeName = /(?:^|[-_.])(?:reports?|audits?|acceptance|completion|postmortem|retrospective|handoff|verdict|findings|transcript|pass-record|results?|summary|run-log)(?:[-_.]|$)/i;
+const narrativeExtension = /\.(?:md|markdown|txt|rtf|html?|docx?|odt)$/i;
+const approvedDocuments = Object.freeze([
+  'docs/agent-evaluation.md', 'docs/architecture.md', 'docs/development-guide.md', 'docs/engineering-lessons.md',
+  'docs/financial-ecosystem-v1.md', 'docs/foundation-contracts.md', 'docs/kael-intelligence.md', 'docs/mobile-application.md',
+  'docs/operations.md', 'docs/release-governance.md', 'docs/service-workflow.md', 'docs/skills-foundation.md',
+  'docs/supabase-development.md',
+  'docs/tool-library/activation.md', 'docs/tool-library/checks.md', 'docs/tool-library/docker.md', 'docs/tool-library/git.md',
+  'docs/tool-library/github.md', 'docs/tool-library/index.md', 'docs/tool-library/k6.md', 'docs/tool-library/node.md',
+  'docs/tool-library/optional.md', 'docs/tool-library/playwright.md', 'docs/tool-library/postgresql.md',
+  'docs/tool-library/search.md', 'docs/tool-library/supabase.md', 'docs/tool-library/trivy.md', 'docs/tool-library/typescript.md',
+]);
+const approvedDocumentSet = new Set(approvedDocuments);
 const approvedLogo = Object.freeze({
   path: 'docs/assets/nestscout-horizon-logo-light.png',
   sha256: 'b4dbdd2eb0c742e36f61b41f87744f32f709cbdfc4441c93f17a494a87fde446',
@@ -50,6 +63,11 @@ const approvedLogo = Object.freeze({
 const mobileAssetPath = /^apps\/mobile\/assets\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\.(?:png|jpg|jpeg|webp|json|mp4)$/;
 const prohibitedAssetWords = new Set(['final', 'latest', 'new', 'updated', 'copy', 'backup', 'version']);
 
+const claudeTools = Object.freeze(['Bash', 'PowerShell']);
+const claudeGates = Object.freeze([
+  ['git commit *', 600, 'cd "$CLAUDE_PROJECT_DIR" && sh .githooks/pre-commit >&2 || exit 2'],
+  ['git push *', 1800, 'cd "$CLAUDE_PROJECT_DIR" && npm run identity >&2 && test -z "$(git status --porcelain)" && npm run check >&2 && npm run verify:negative >&2 || exit 2'],
+]);
 export const generatedFiles = Object.freeze(['supabase/database.types.ts']);
 
 export function checkPath(file, artifacts = []) {
@@ -71,6 +89,12 @@ export function checkPath(file, artifacts = []) {
   if (file.startsWith('docs/processes/')) throw new Error(`docs/processes must contain only an empty .gitkeep: ${JSON.stringify(file)}`);
   const name = path.posix.basename(file);
   if (disposable.test(name)) throw new Error(`Disposable document/source name: ${JSON.stringify(file)}`);
+  if (narrativeExtension.test(name) && narrativeName.test(name.replace(/\.[^.]+$/, ''))) {
+    throw new Error(`Narrative report, audit or acceptance document name: ${JSON.stringify(file)}`);
+  }
+  if (file.startsWith('docs/') && !approvedDocumentSet.has(file)) {
+    throw new Error(`No approved naming convention for path: ${JSON.stringify(file)}; a new document needs the user's instruction naming it and an entry in approvedDocuments`);
+  }
   const kaelRoot = kaelBackendPaths.find(backendPath => file.startsWith(backendPath));
   if (kaelRoot) {
     const relative = file.slice(kaelRoot.length);
@@ -79,7 +103,7 @@ export function checkPath(file, artifacts = []) {
   }
   if (new RegExp(`^scripts/${segments}${word}(?:(?:\\.integration)?\\.(?:test|spec))?\\.mjs$`).test(file)
     || new RegExp(`^scripts/${segments}${word}\\.json$`).test(file)
-    || new RegExp(`^docs/${segments}${word}(?:\\.${word})*\\.md$`).test(file)
+    || approvedDocumentSet.has(file)
     || new RegExp(`^\\.github/(?:workflows/|ISSUE_TEMPLATE/)${word}\\.yml$`).test(file)
     || new RegExp(`^supabase/migrations/[0-9]{14}_[a-z0-9]+(?:_[a-z0-9]+)*\\.sql$`).test(file)
     || new RegExp(`^supabase/tests/database/${segments}${word}\\.test\\.sql$`).test(file)
@@ -90,7 +114,6 @@ export function checkPath(file, artifacts = []) {
     || /^apps\/admin\/src\/app\/(?:layout\.tsx|page\.tsx|globals\.css)$/.test(file)
     || new RegExp(`^apps/admin/src/(?:components|lib)/${segments}${word}(?:\\.test)?\\.tsx?$`).test(file)
     || file === 'apps/admin/src/components/tallie/dashboard.css'
-    || new RegExp(`^(?:${word}/)+(?:README\\.md|LICENSE|NOTICE|AUTHORS|CONTRIBUTORS\\.md)$`).test(file)
     || new RegExp(`^\\.(?:agents|claude)/skills/${word}/(?:SKILL\\.md|references/${word}\\.md)$`).test(file)) return;
   throw new Error(`No approved naming convention for path: ${JSON.stringify(file)}`);
 }
@@ -652,8 +675,19 @@ export function checkHygiene(repository = root) {
         if (Object.hasOwn(config, 'commit_attribution') && config.commit_attribution !== '') throw new Error(`Configured Codex commit_attribution must be empty in ${state}.`);
       }
       if (file === '.claude/settings.json') {
-        const attribution = parseConfiguration(JSON.parse, text, `${state} ${file}`).attribution;
+        const settings = parseConfiguration(JSON.parse, text, `${state} ${file}`);
+        const attribution = settings.attribution;
         if (attribution !== false && (attribution?.commit !== '' || attribution?.pr !== '' || attribution?.sessionUrl !== false)) throw new Error(`Claude attribution must be disabled in ${state}.`);
+        if (settings.disableAllHooks !== undefined) throw new Error(`Claude settings must not set disableAllHooks in ${state}.`);
+        for (const tool of claudeTools) {
+          const gates = (settings.hooks?.PreToolUse ?? []).filter(group => group?.matcher === tool).flatMap(group => group.hooks ?? []);
+          for (const [pattern, timeout, command] of claudeGates) {
+            const condition = `${tool}(${pattern})`;
+            if (!gates.some(gate => gate?.type === 'command' && gate.if === condition && gate.timeout >= timeout && gate.command === command)) {
+              throw new Error(`Claude settings must run the shared gate before ${condition} in ${state}.`);
+            }
+          }
+        }
       }
       checkAttribution(sourceComments(file, text), `${state} ${file}`);
       inspected.set(file, content);

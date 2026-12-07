@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync, realpathSync, truncateSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync, realpathSync, truncateSync } from 'node:fs';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,8 @@ import { root } from './tool-path.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 import { verifySuiteGitIsolation } from './git-isolation-fixture.mjs';
 import { git, repositoryFiles, blobByteLimit } from './repository-files.mjs';
+const claudeSettings = JSON.parse(readFileSync(path.join(root, '.claude/settings.json'), 'utf8'));
+const settingsText = overrides => JSON.stringify({ ...claudeSettings, ...overrides }) + '\n';
 import { checkPath, checkAttribution, checkHygiene, sourceComments, hasCommentGrammar } from './check-hygiene.mjs';
 import { inspectArtifact, artifactLimits } from './inspect-artifact.mjs';
 import { scanStaged } from './scan-staged.mjs';
@@ -55,7 +57,7 @@ function fixture() {
   write('.gitignore', '.cache/\ncoverage/\nnode_modules/\n*.log\n');
   write('package.json', '{}\n');
   write('.codex/config.toml', '[mcp_servers.fixture]\ncommand = "node"\n');
-  write('.claude/settings.json', '{"attribution":{"commit":"","pr":"","sessionUrl":false}}\n');
+  write('.claude/settings.json', settingsText({}));
   write('scripts/example.mjs', 'export const valid = true;\n');
   run(['add', '.']);
   run(['commit', '--quiet', '-m', 'chore: establish fixture']);
@@ -115,11 +117,11 @@ test('existing naming categories and exact required/generated/legal filenames pa
   for (const file of ['AGENTS.md', 'README.md', 'ROOM.md', 'ARCHITECTURE.md', 'LICENSE', 'AUTHORS', 'CONTRIBUTORS.md',
     '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE/feature.yml', '.github/workflows/ci.yml',
     'scripts/check-tools.mjs', 'scripts/check-hygiene.test.mjs', 'scripts/supabase-mcp.integration.test.mjs',
-    'scripts/tools.json', 'docs/claude.architecture.md', 'docs/agents.design.md', 'docs/setup-evidence.md',
+    'scripts/tools.json', 'docs/architecture.md', 'docs/tool-library/index.md', 'docs/release-governance.md',
     'supabase/database.types.ts', 'supabase/config.toml', 'supabase/supabase.lock',
     'supabase/migrations/20261025090000_add_example.sql', 'supabase/tests/database/security.test.sql',
     'supabase/functions/send-sms-hook/index.ts', 'supabase/functions/send-sms-hook/webhook.ts',
-    'module/README.md', '.cursor/mcp.json', '.claude-plugin/marketplace.json', '.agents/skills/example/SKILL.md', '.claude/skills/example/SKILL.md',
+    'services/kael-core/README.md', 'apps/admin/LICENSE', '.cursor/mcp.json', '.claude-plugin/marketplace.json', '.agents/skills/example/SKILL.md', '.claude/skills/example/SKILL.md',
     '.agents/skills/example/references/adoption-review.md', '.claude/skills/example/references/adoption-review.md']) {
     assert.doesNotThrow(() => checkPath(file), file);
   }
@@ -166,13 +168,14 @@ test('unknown architecture, case variants, scratch names, archives and unsafe pa
   for (const file of ['room.md', 'architecture.md', 'Room.md', 'Architecture.md', 'Scripts/tool.mjs', 'scripts/CheckTools.mjs', 'scripts/check_tools.mjs', 'docs/New Guide.md',
     '.github/workflows/CI.yml', 'supabase/migrations/001_example.sql', 'scripts/example.js', 'src/App.tsx',
     'docs/REPORT.md', 'docs/plan-feature.md', 'docs/notes.md', 'report.zip', 'docs/design.PDF',
+    'docs/setup-evidence.md', 'docs/qa-run-results.md', 'docs/feature-acceptance.md', 'docs/tool-library/new-tool.md', 'docs/nested/README.md', 'module/README.md', 'apps/mobile/README.md', 'supabase/NOTICE', 'services/finance/AUTHORS', 'apps/admin/CONTRIBUTORS.md', 'docs/guide.txt', 'docs/audit-2026-12.html',
     'scripts/../example.mjs', '/scripts/example.mjs', 'scripts\\example.mjs', 'docs/bad\nname.md',
     'node_modules/example/index.js', 'dist/index.mjs', '.claude/settings.local.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.JSON', '.cursor/rules/competing.mdc', '.cursor/MCP.json']) {
     assert.throws(() => checkPath(file), undefined, file);
   }
   for (const root of ['.agents', '.claude']) {
     for (const resource of ['references/Guide.md', 'references/guide.txt', 'references/nested/guide.md',
-      'references/.env', 'references/AGENTS.md', 'references/CLAUDE.md', 'references/report.md',
+      'references/.env', 'references/AGENTS.md', 'references/CLAUDE.md', 'references/report.md', 'references/acceptance-results.md', 'references/run-log.md', 'references/results.md', 'references/summary.md', 'references/verdict.md', 'references/pass-record.md',
       'references/../guide.md', 'scripts/run.mjs', 'scripts/run.test.mjs', 'assets/template.md', 'assets/tool.exe']) {
       assert.throws(() => checkPath(`${root}/skills/example/${resource}`), undefined, resource);
     }
@@ -320,8 +323,22 @@ test('untracked documents, comment blocks and post-code comments are checked', (
     assert.throws(() => checkHygiene(repository), /Unapproved AI attribution/);
   }
   rmSync(path.join(repository, 'scripts/probe.mjs'));
-  write('docs/probe.md', '# Probe\n\nGenerated with Claude Code\n');
+  write('docs/operations.md', '# Probe\n\nGenerated with Claude Code\n');
   assert.throws(() => checkHygiene(repository), /Unapproved AI attribution/);
+});
+test('ignored narrative files and archives are rejected while ignored data and tool caches pass', () => {
+  const { repository, write } = fixture();
+  write('.gitignore', '.cache/\nnotes-out/\nout/\ndist/\n.expo/\ngraphify-out/\napps/mobile/ios/\n.claude/worktrees/\n*.log\n');
+  for (const file of ['.cache/data.json', '.cache/tools/example/README.md', '.cache/tools/example/LICENSE.txt', 'build.log', 'out/index.html', 'out/index.txt', 'out/404.html',
+    'apps/mobile/.expo/README.md', 'graphify-out/GRAPH_REPORT.md', 'apps/mobile/ios/Pods/Example/README.md', '.claude/worktrees/other/docs/report.md']) {
+    write(file, '{}\n');
+    assert.doesNotThrow(() => checkHygiene(repository), file);
+  }
+  for (const file of ['.cache/run-summary.md', '.cache/evidence/acceptance-result.txt', 'notes-out/pass-record.html', 'notes-out/handoff.txt', '.cache/results.html', '.cache/run-log.txt', '.cache/bundle.tgz', 'dist/acceptance.md', 'out/findings.md', 'out/audit-2026.html', '.cache/evidence/bundle.zip', 'out/summary.pdf']) {
+    write(file, 'PASS\n');
+    assert.throws(() => checkHygiene(repository), undefined, file);
+    rmSync(path.join(repository, file));
+  }
 });
 test('forced staging cannot add ignored paths or hide bad filenames by deleting their working copy', () => {
   const { repository, run, write } = fixture();
@@ -351,8 +368,8 @@ test('case-only working rename, index symlinks and unresolved entries fail', () 
 });
 test('attribution configuration must exist and be disabled in both index and working tree', () => {
   for (const [file, invalid] of [['.codex/config.toml', 'commit_attribution = "Codex"\n'],
-    ['.claude/settings.json', '{"attribution":{"commit":"","pr":"promotional text","sessionUrl":false}}\n'],
-    ['.claude/settings.json', '{"attribution":{"commit":"","pr":"","sessionUrl":true}}\n']]) {
+    ['.claude/settings.json', settingsText({ attribution: { commit: '', pr: 'promotional text', sessionUrl: false } })],
+    ['.claude/settings.json', settingsText({ attribution: { commit: '', pr: '', sessionUrl: true } })]]) {
     const { repository, run, write } = fixture();
     const valid = readFileSync(path.join(repository, file));
     write(file, invalid);
@@ -399,9 +416,35 @@ test('registered ZIPs, supported legacy empty Codex setting and useful comments 
   write('scripts/example.mjs', '/** @returns {boolean} Whether the caller holds the lock. */\nexport const valid = true;\n// Preserve the lock across awaits to avoid a race.\n');
   run(['add', '.']);
   assert.doesNotThrow(() => checkHygiene(repository));
-  write('.claude/settings.json', '{"attribution":false}\n');
+  write('.claude/settings.json', settingsText({ attribution: false }));
   run(['add', '.claude/settings.json']);
   assert.doesNotThrow(() => checkHygiene(repository));
+});
+test('Claude Code must run the shared commit and push hooks for every shell tool, and a weakened command is rejected', () => {
+  const { PreToolUse } = claudeSettings.hooks;
+  const packageScripts = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).scripts;
+  assert.deepEqual(PreToolUse.map(group => group.matcher), ['Bash', 'PowerShell']);
+  for (const hook of PreToolUse.flatMap(group => group.hooks)) {
+    for (const [, name] of hook.command.matchAll(/npm run ([\w:-]+)/g)) assert.ok(packageScripts[name], `${name} is not a package script`);
+    for (const [, name] of hook.command.matchAll(/sh (\.githooks\/[\w-]+)/g)) assert.ok(existsSync(path.join(root, name)), `${name} is missing`);
+    assert.doesNotMatch(hook.command, /--pre-push/, 'the Git pre-push hook needs remote arguments and ref lines that Claude Code does not supply');
+    if (hook.if.endsWith('(git push *)')) assert.match(hook.command, /test -z "\$\(git status --porcelain\)"/, 'the push gate must treat untracked files as a dirty tree');
+  }
+  const weakened = (tool, condition, change) => ({ hooks: { PreToolUse: PreToolUse.map(group => (group.matcher !== tool ? group
+    : { ...group, hooks: group.hooks.map(hook => (hook.if === condition ? { ...hook, ...change } : hook)) })) } });
+  for (const [overrides, expected] of [[{ hooks: {} }, /shared gate before Bash\(git commit/],
+    [weakened('Bash', 'Bash(git push *)', { command: 'npm run check || true' }), /shared gate before Bash\(git push/],
+    [weakened('Bash', 'Bash(git push *)', { timeout: 30 }), /shared gate before Bash\(git push/],
+    [weakened('Bash', 'Bash(git commit *)', { command: 'true' }), /shared gate before Bash\(git commit/],
+    [weakened('PowerShell', 'PowerShell(git push *)', { command: 'true' }), /shared gate before PowerShell\(git push/],
+    [weakened('PowerShell', 'PowerShell(git commit *)', { timeout: 1 }), /shared gate before PowerShell\(git commit/],
+    [{ hooks: { PreToolUse: PreToolUse.filter(group => group.matcher === 'Bash') } }, /shared gate before PowerShell\(git commit/],
+    [{ disableAllHooks: false }, /disableAllHooks/], [{ disableAllHooks: true }, /disableAllHooks/]]) {
+    const { repository, run, write } = fixture();
+    write('.claude/settings.json', settingsText(overrides));
+    run(['add', '.claude/settings.json']);
+    assert.throws(() => checkHygiene(repository), expected);
+  }
 });
 test('invalid UTF-8, NUL content and malformed JavaScript fail transparently', () => {
   const { repository, write } = fixture();
@@ -523,9 +566,9 @@ test('PDF/ZIP staged metadata and contents are validated independently of restor
 });
 test('PDF/ZIP signatures cannot be renamed into ordinary repository documentation', () => {
   const { repository, write } = fixture();
-  write('docs/contract.md', pdfFixture());
+  write('docs/operations.md', pdfFixture());
   assert.throws(() => checkHygiene(repository), /requires its registered artifact extension/);
-  write('docs/contract.md', zipFixture([]));
+  write('docs/operations.md', zipFixture([]));
   assert.throws(() => checkHygiene(repository), /requires its registered artifact extension/);
 });
 test('Git batch reads preserve duplicate/binary blobs and reject oversized staged and working files', () => {

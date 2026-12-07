@@ -99,5 +99,51 @@ Preview, hosted CI and native acceptance each need their own evidence.
   scripts, network access, secrets, license and permissions before adoption.
   Verify discovery and scope with fresh real sessions. Report missing or unobservable
   runtimes as BLOCKED or NOT RUN, and report timing or tokens only when measured.
-- [Setup evidence](docs/setup-evidence.md) and [workflow coverage](docs/workflow-coverage.md)
-  are dated references. Inspect actual code and environment for current behavior.
+- Inspect actual code and environment for current behavior. A recorded PASS, report
+  or green run never proves the current revision.
+
+## Documents, review and tests
+
+- Create no narrative document, report, audit, acceptance or completion note, plan,
+  PASS record, research file or run log in the working tree, whether tracked,
+  untracked or ignored, in any format or location. Deliver evidence outside the
+  repository. A new document needs the user's instruction naming its path and
+  purpose; `check:hygiene` accepts only its approved document list. Never store task
+  status or acceptance results in memory.
+- Before every commit, review the whole staged and unstaged diff and run
+  `git diff --check`. Before every push, fetch the target and review the cumulative
+  branch diff, history and each deleted or renamed file. Before declaring a candidate
+  ready, review the exact head against the current target. Any later change stales the
+  evidence it touches.
+- Prefer a fresh-context read-only reviewer for the full diff. A finding names file,
+  line and impact; fix valid findings and re-review. State when no independent review
+  ran. Check scope, root cause, language ownership, business invariants, negative and
+  boundary cases, test discovery, security and privacy, data and migrations,
+  concurrency and recovery, environment, validator or CI bypass, and dead code.
+  Changes to rules or gates get the same review and need a positive and a negative
+  case, also run by the unmodified base validators.
+- Extend the owning test suite, fixture or helper before adding a file. Each test
+  must be able to fail for a stated defect. Do not restate implementation or copy,
+  split one behavior into many cases, skip, focus, retry, loosen, hide cases in loops,
+  change discovery or delete coverage to improve numbers. Name the retained test
+  that covers each removed or merged case. Count cases and files with identical
+  discovery before and after. A change needs a new or modified test only when no
+  existing test protects the changed behavior; name the protecting test in review
+  instead of adding one to satisfy a validator. `npm run test:impact` runs the
+  tests related to the changed mobile source (Jest `--findRelatedTests` plus the
+  `src/testing` gates), the Supabase local verification and database typecheck for
+  `supabase/` changes, the admin tests for admin library changes, and the full
+  `npm run check` for any other, deleted, governance, configuration or unknown path;
+  every final candidate runs the full suite.
+- Claude Code runs `.githooks/pre-commit` before `git commit`, and a clean-tree
+  (untracked files included) `npm run check` plus `npm run verify:negative` before
+  `git push`, through `.claude/settings.json` for direct commands issued through
+  its Bash or PowerShell tool; the Git hooks are the backstop for every other path
+  (for example `git -C`), and Codex uses them directly. `check:test-selection`
+  rejects a new test file named after an existing test file in its directory unless
+  it tests its own source. The check compares the whole branch with its base (the
+  event base in CI, else the merge base with origin/main); CI also runs the base
+  revision's selection and new-suite gates when that revision has them. All of
+  these run in a candidate-controlled checkout and the pull request can edit its own
+  workflow, so they are not tamper-proof; only repository rules could bind them. Past
+  reports, memory and green runs are never evidence for the current revision.

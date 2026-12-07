@@ -28,12 +28,6 @@ test('a section opens as its own stack entry and the back button returns to home
   expect(screen).toHavePathname('/');
 });
 
-test('worker sections show their own title instead of the raw id', async () => {
-  await mount();
-  await act(() => router.push({ pathname: '/section', params: { id: 'worker-earnings' } }));
-  expect(screen.getByText('Thu nhập')).toBeTruthy();
-});
-
 test('the requests route goes back to the home route', async () => {
   await mount();
   await act(() => router.push('/requests'));

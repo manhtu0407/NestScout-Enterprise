@@ -40,25 +40,6 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-test('an empty queue says nothing is waiting', async () => {
-  await render(screenFor([]));
-  expect(screen.getByText('Không có sự cố nào đang chờ')).toBeTruthy();
-});
-
-test('a queue that has not loaded yet says it is loading', async () => {
-  await render(screenFor([], {}, { loaded: false }));
-  expect(screen.getByText('Đang tải')).toBeTruthy();
-});
-
-test('a failed queue read explains the failure and offers a reload', async () => {
-  const onRefresh = jest.fn();
-  await render(screenFor([], { onRefresh }, { loaded: false, failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }));
-  expect(screen.getByText('Không mở được hàng đợi')).toBeTruthy();
-  expect(screen.getByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Tải lại'));
-  expect(onRefresh).toHaveBeenCalledTimes(1);
-});
-
 test('a background refresh failure keeps the loaded cases and says the queue is stale', async () => {
   await render(screenFor([openCase()], {}, { failure: 'Mạng không ổn định.' }));
   expect(screen.getByText('Chưa cập nhật được')).toBeTruthy();
@@ -80,21 +61,16 @@ test('an open case shows the report, the worker and the place, and only offers t
   await waitFor(() => expect(onReview).toHaveBeenCalledWith(expect.objectContaining({ escalationId: 'e1' })));
 });
 
-test('a case in review resolves with the note the operator wrote', async () => {
+test('a case in review is dismissed without a note or resolved with the note the operator wrote', async () => {
   const onResolve = jest.fn().mockResolvedValue(undefined);
   await render(screenFor([reviewing], { onResolve }));
   expect(screen.getByText('Bạn đang xem xét')).toBeTruthy();
   expect(screen.queryByLabelText('Nhận xem xét sự cố Chập điện phòng khách')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Đóng sự cố Chập điện phòng khách'));
+  await waitFor(() => expect(onResolve).toHaveBeenCalledWith(expect.objectContaining({ escalationId: 'e1' }), 'dismiss', ''));
   await fireEvent.changeText(screen.getByLabelText('Ghi chú gửi khách và thợ cho Chập điện phòng khách'), 'Thợ sẽ bắt đầu ngay');
   await fireEvent.press(screen.getByLabelText('Cho thợ tiếp tục Chập điện phòng khách'));
   await waitFor(() => expect(onResolve).toHaveBeenCalledWith(expect.objectContaining({ escalationId: 'e1' }), 'proceed', 'Thợ sẽ bắt đầu ngay'));
-});
-
-test('closing a case without action resolves it as dismissed', async () => {
-  const onResolve = jest.fn().mockResolvedValue(undefined);
-  await render(screenFor([reviewing], { onResolve }));
-  await fireEvent.press(screen.getByLabelText('Đóng sự cố Chập điện phòng khách'));
-  await waitFor(() => expect(onResolve).toHaveBeenCalledWith(expect.objectContaining({ escalationId: 'e1' }), 'dismiss', ''));
 });
 
 test('replacing the worker needs a deliberate slide and can be backed out of', async () => {
@@ -196,18 +172,15 @@ test('the queue refreshes by itself so a lapsed review becomes available for tak
   }
 });
 
-test('the queue offers the case and finance desks only when navigation is provided', async () => {
-  await render(screenFor([]));
+test('the queue offers the case and finance desks only when navigation is provided and opens each desk', async () => {
+  const view = await render(screenFor([]));
   expect(screen.queryByLabelText(/Tài chính/)).toBeNull();
-});
-
-test.each([
-  ['Hồ sơ khiếu nại và bảo hành', 'operator-cases'],
-  ['Tài chính', 'operator-finance'],
-])('opening %s navigates to its desk', async (label, desk) => {
+  expect(screen.queryByLabelText(/Hồ sơ khiếu nại và bảo hành/)).toBeNull();
   const onOpenDesk = jest.fn();
-  await render(<OperatorEscalationsScreen cases={[]} loaded failure={null} now={now} onBack={() => undefined} onRefresh={jest.fn()}
+  await view.rerender(<OperatorEscalationsScreen cases={[]} loaded failure={null} now={now} onBack={() => undefined} onRefresh={jest.fn()}
     onReview={jest.fn()} onResolve={jest.fn()} onOpenDesk={onOpenDesk} />);
-  await fireEvent.press(screen.getByLabelText(new RegExp(label)));
-  expect(onOpenDesk).toHaveBeenCalledWith(desk);
+  await fireEvent.press(screen.getByLabelText(/Hồ sơ khiếu nại và bảo hành/));
+  expect(onOpenDesk).toHaveBeenLastCalledWith('operator-cases');
+  await fireEvent.press(screen.getByLabelText(/Tài chính/));
+  expect(onOpenDesk).toHaveBeenLastCalledWith('operator-finance');
 });

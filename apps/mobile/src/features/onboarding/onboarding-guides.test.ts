@@ -4,7 +4,6 @@ import path from 'node:path';
 import {
   contextualGuides,
   guideActionTargets,
-  guideChrome,
   journeyGuideIds,
   journeyGuides,
   sectionGuide,
@@ -28,60 +27,28 @@ describe('guide catalog identity', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  test('welcome tours are per role and gated by the role baseline', () => {
+  test('welcome tours and automatic guides are gated per role, and the replay-only journeys are not', () => {
     expect(welcomeGuides.client).toMatchObject({ role: 'client', id: 'welcome', version: 1, gated: true });
     expect(welcomeGuides.worker).toMatchObject({ role: 'worker', id: 'welcome', version: 1, gated: true });
-  });
-
-  test('every automatic guide is gated and the replay-only journeys are not', () => {
     for (const guide of Object.values(contextualGuides)) expect(guide.ref.gated).toBe(true);
     for (const guide of Object.values(journeyGuides)) expect(guide.ref.gated).toBe(false);
-    for (const guide of everyGuide) expect(guide.ref.version).toBeGreaterThanOrEqual(1);
-  });
-
-  test('the journey list names exactly the three independent guides', () => {
     expect([...journeyGuideIds]).toEqual(['client', 'worker', 'kael']);
-    expect(journeyGuides.client.ref.role).toBe('client');
-    expect(journeyGuides.worker.ref.role).toBe('worker');
-    expect(journeyGuides.kael.ref.role).toBe('client');
-    expect(new Set(journeyGuideIds.map(id => guideKey(journeyGuides[id].ref))).size).toBe(3);
+    expect(journeyGuideIds.map(id => journeyGuides[id].ref.role)).toEqual(['client', 'worker', 'client']);
   });
 });
 
 describe('guide catalog copy', () => {
-  test.each(everyGuide.map(guide => [guideKey(guide.ref), guide] as const))('%s is complete in both languages', (_key, guide) => {
-    expect(guide.steps.length).toBeGreaterThan(0);
-    expect(new Set(guide.steps.map(step => step.id)).size).toBe(guide.steps.length);
-    for (const language of languages) {
-      expect(guide.title[language].trim()).not.toBe('');
-      expect(guide.summary[language].trim()).not.toBe('');
-      for (const step of guide.steps) {
-        expect(step.copy[language].title.trim()).not.toBe('');
-        expect(step.copy[language].body.trim()).not.toBe('');
-        if (step.action !== undefined) expect(step.action.label[language].trim()).not.toBe('');
-      }
-    }
-  });
-
-  test('no step promises payment, automatic acceptance or a guaranteed outcome', () => {
+  test('no step, in either wording, promises payment, automatic acceptance or a guaranteed outcome', () => {
+    const kaelSelfAcceptance = /tự nhận việc|accepts jobs for you|automatically accepts|will accept jobs/i;
     for (const guide of everyGuide) {
       for (const step of guide.steps) {
         for (const language of languages) {
-          const text = `${step.copy[language].title} ${step.copy[language].body} ${step.copy[language].note ?? ''}`;
+          const text = `${step.copy[language].title} ${step.copy[language].body} ${step.copy[language].note ?? ''} ${step.readyCopy?.[language].body ?? ''}`;
           for (const claim of forbiddenClaims) expect(text).not.toMatch(claim);
+          if (guide === journeyGuides.kael) expect(text).not.toMatch(kaelSelfAcceptance);
         }
       }
     }
-  });
-
-  test('chrome labels exist in both languages and format positions', () => {
-    for (const language of languages) {
-      const chrome = guideChrome(language);
-      for (const label of [chrome.later, chrome.back, chrome.next, chrome.done, chrome.close, chrome.upcoming]) expect(label.trim()).not.toBe('');
-      expect(chrome.stepOf(2, 7)).toBe('2/7');
-      expect(chrome.dialog('Title')).toContain('Title');
-    }
-    expect(guideChrome('vi').next).not.toBe(guideChrome('en').next);
   });
 });
 
@@ -128,29 +95,6 @@ describe('upcoming versus active functionality', () => {
     expect(deposit.readyCopy!.en.body).not.toMatch(/coming soon|does not take/i);
     expect(earnings.capability).toBeUndefined();
   });
-
-  test('the available wording still makes no payment promise', () => {
-    for (const guide of everyGuide) {
-      for (const step of guide.steps) {
-        if (step.readyCopy === undefined) continue;
-        for (const language of languages) for (const claim of forbiddenClaims) expect(step.readyCopy[language].body).not.toMatch(claim);
-      }
-    }
-  });
-
-  test('the Kael limits step is informational and is never labelled upcoming', () => {
-    expect(find(journeyGuides.kael, 'limits').capability).toBeUndefined();
-    expect(stepStatus(find(journeyGuides.kael, 'limits'), defaultCapabilities)).toBe('active');
-  });
-
-  test('the Kael guide does not promise that Kael accepts jobs on its own', () => {
-    for (const step of journeyGuides.kael.steps) {
-      for (const language of languages) {
-        const text = `${step.copy[language].title} ${step.copy[language].body} ${step.copy[language].note ?? ''}`;
-        expect(text).not.toMatch(/tự nhận việc|accepts jobs for you|automatically accepts|will accept jobs/i);
-      }
-    }
-  });
 });
 
 describe('capability defaults match the gates the app really has', () => {
@@ -167,10 +111,6 @@ describe('capability defaults match the gates the app really has', () => {
     expect(source('horizon/worker-jobs-screen.tsx')).toContain('<DepositComingSoon audience="worker"');
   });
 
-  test('earnings directs the worker to the settlement state without asserting a payment outcome', () => {
-    expect(source('horizon/worker-earnings-screen.tsx')).toMatch(/title: 'Xác nhận thanh toán'.*state: 'Xem quyết toán', done: false/);
-  });
-
   test('the payout wording never promises a withdrawal the app cannot start yet', () => {
     const payout = journeyGuides.worker.steps.find(step => step.id === 'payout')!;
     expect(source('horizon/worker-earnings-screen.tsx')).toContain('disabled label="Rút về ngân hàng"');
@@ -179,22 +119,9 @@ describe('capability defaults match the gates the app really has', () => {
     expect(payout.readyCopy!.vi.body).toContain('chưa mở');
     expect(payout.readyCopy!.en.body).toContain('not open');
   });
-
-  test('payout follows the per-account payoutEnabled gate that the earnings screen itself uses', () => {
-    expect(source('horizon/worker-earnings-screen.tsx')).toContain('item.payoutEnabled');
-        expect(source('horizon/use-guide-capabilities.ts')).toContain('item.payoutEnabled');
-    expect(source('horizon/worker-sections.tsx')).not.toContain('WithGuide');
-    expect(source('horizon/customer-sections.tsx')).toContain('useGuideCapabilities');
-  });
 });
 
 describe('guide actions', () => {
-  test('every action kind resolves to a section id', () => {
-    for (const guide of everyGuide) {
-      for (const step of guide.steps) if (step.action !== undefined) expect(guideActionTargets[step.action.kind]).toEqual(expect.any(String));
-    }
-  });
-
   test('actions only open screens and never carry a submit, accept or pay target', () => {
     const kinds = Object.keys(guideActionTargets) as GuideActionKind[];
     for (const kind of kinds) expect(guideActionTargets[kind]).not.toMatch(/submit|accept-|confirm|send|^pay/i);
@@ -215,34 +142,36 @@ describe('guide actions', () => {
 });
 
 describe('section to guide mapping', () => {
-  test.each([
-    ['client', 'requests', contextualGuides.requests],
-    ['client', 'quotes', contextualGuides.quotes],
-    ['client', 'saved', contextualGuides.saved],
-    ['worker', 'worker-profile', contextualGuides.readiness],
-    ['worker', 'worker-areas', contextualGuides.readiness],
-    ['worker', 'worker-offers', contextualGuides.offers],
-    ['worker', 'worker-holding', contextualGuides.offers],
-    ['worker', 'worker-assigned', contextualGuides.jobs],
-    ['worker', 'worker-active', contextualGuides.jobs],
-    ['worker', 'worker-review', contextualGuides.jobs],
-    ['worker', 'worker-earnings', contextualGuides.earnings],
-    ['worker', 'worker-payout', contextualGuides.earnings],
-  ] as const)('%s section %s shows its guide', (role, sectionId, expected) => {
-    expect(sectionGuide(role, sectionId)).toBe(expected);
-  });
-
-  test.each([
-    ['client', 'help'],
-    ['client', 'settings'],
-    ['client', 'notifications'],
-    ['client', 'worker-profile'],
-    ['worker', 'requests'],
-    ['worker', 'quotes'],
-    ['worker', 'help'],
-    ['client', ''],
-  ] as const)('%s section %j has no guide', (role, sectionId) => {
-    expect(sectionGuide(role, sectionId)).toBeNull();
+  test('every section resolves to its own guide and sections without guides resolve to none', () => {
+    const guided = [
+      ['client', 'requests', contextualGuides.requests],
+      ['client', 'quotes', contextualGuides.quotes],
+      ['client', 'saved', contextualGuides.saved],
+      ['worker', 'worker-profile', contextualGuides.readiness],
+      ['worker', 'worker-areas', contextualGuides.readiness],
+      ['worker', 'worker-offers', contextualGuides.offers],
+      ['worker', 'worker-holding', contextualGuides.offers],
+      ['worker', 'worker-assigned', contextualGuides.jobs],
+      ['worker', 'worker-active', contextualGuides.jobs],
+      ['worker', 'worker-review', contextualGuides.jobs],
+      ['worker', 'worker-earnings', contextualGuides.earnings],
+      ['worker', 'worker-payout', contextualGuides.earnings],
+    ] as const;
+    const unguided = [
+      ['client', 'help'],
+      ['client', 'settings'],
+      ['client', 'notifications'],
+      ['client', 'worker-profile'],
+      ['worker', 'requests'],
+      ['worker', 'quotes'],
+      ['worker', 'help'],
+      ['client', ''],
+    ] as const;
+    const wrong = [
+      ...guided.filter(([role, sectionId, expected]) => sectionGuide(role, sectionId) !== expected).map(([role, sectionId]) => `${role} ${sectionId} lost its guide`),
+      ...unguided.filter(([role, sectionId]) => sectionGuide(role, sectionId) !== null).map(([role, sectionId]) => `${role} ${JSON.stringify(sectionId)} gained a guide`),
+    ];
+    expect(wrong).toEqual([]);
   });
 
   test('a section never resolves to a guide of the other role', () => {

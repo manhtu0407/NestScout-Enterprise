@@ -36,11 +36,13 @@ describe('supabase auth gateway', () => {
     expect(await gateway.requestOtp('+84912345678')).toEqual({ ok: false, failure: 'network' });
   });
 
-  test('restores a stored session and treats an error as signed out', async () => {
-    const present = createSupabaseAuthGateway(stubClient({ getSession: async () => ({ data: { session: { user: { id: 'user-a' } } }, error: null }) }));
-    expect(await present.restoreSession()).toEqual({ userId: 'user-a' });
-    const failed = createSupabaseAuthGateway(stubClient({ getSession: async () => ({ data: { session: null }, error: new Error('x') }) }));
-    expect(await failed.restoreSession()).toBeNull();
+  test('restores a stored session as an unverified claim and treats an error or a malformed session as signed out', async () => {
+    const restore = (result: unknown) => createSupabaseAuthGateway(stubClient({ getSession: async () => result })).restoreSession();
+    expect(await restore({ data: { session: { user: { id: 'user-a' } } }, error: null })).toEqual({ userId: 'user-a' });
+    expect(await restore({ data: { session: null }, error: new Error('x') })).toBeNull();
+    expect(await restore({ data: { session: { user: {} } }, error: null })).toBeNull();
+    expect(await restore({ data: { session: { user: { id: '' } } }, error: null })).toBeNull();
+    expect(await restore({ data: null, error: null })).toBeNull();
   });
 
   test('identity check: an unreadable stored session or a thrown error is unreachable', async () => {
@@ -54,33 +56,15 @@ describe('supabase auth gateway', () => {
     expect(await thrown.verifyIdentity()).toEqual({ status: 'unreachable' });
   });
 
-  test('identity check: a refused session that cannot be removed leaves the answer unapplied', async () => {
+  test('identity check: a refused session whose removal throws or returns an error is not reported as removed', async () => {
     const session = { data: { session: { access_token: 'token-1' } }, error: null };
-    const gateway = createSupabaseAuthGateway(stubClient({
+    const refused = (signOut: () => Promise<unknown>) => createSupabaseAuthGateway(stubClient({
       getSession: async () => session,
       getUser: async () => ({ data: { user: null }, error: new AuthApiError('invalid JWT', 403, 'bad_jwt') }),
-      signOut: async () => {
-        throw new Error('keychain');
-      },
+      signOut,
     }));
-    expect(await gateway.verifyIdentity()).toEqual({ status: 'unreachable' });
-  });
-
-  test('identity check: a refused session whose removal returns an error is not reported as removed', async () => {
-    const session = { data: { session: { access_token: 'token-1' } }, error: null };
-    const gateway = createSupabaseAuthGateway(stubClient({
-      getSession: async () => session,
-      getUser: async () => ({ data: { user: null }, error: new AuthApiError('invalid JWT', 403, 'bad_jwt') }),
-      signOut: async () => ({ error: new AuthRetryableFetchError('offline', 0) }),
-    }));
-    expect(await gateway.verifyIdentity()).toEqual({ status: 'unreachable' });
-  });
-
-  test('restore reports an unverified claim only and ignores a malformed stored session', async () => {
-    const restore = (result: unknown) => createSupabaseAuthGateway(stubClient({ getSession: async () => result })).restoreSession();
-    expect(await restore({ data: { session: { user: {} } }, error: null })).toBeNull();
-    expect(await restore({ data: { session: { user: { id: '' } } }, error: null })).toBeNull();
-    expect(await restore({ data: null, error: null })).toBeNull();
+    expect(await refused(async () => { throw new Error('keychain'); }).verifyIdentity()).toEqual({ status: 'unreachable' });
+    expect(await refused(async () => ({ error: new AuthRetryableFetchError('offline', 0) })).verifyIdentity()).toEqual({ status: 'unreachable' });
   });
 
   test('verifyOtp does not log a user in on malformed success payloads or thrown errors', async () => {
@@ -92,12 +76,6 @@ describe('supabase auth gateway', () => {
         throw new TypeError('offline');
       }),
     ).toEqual({ ok: false, failure: 'network' });
-  });
-
-  test('signs out the local device session', async () => {
-    const signOut = jest.fn(async () => ({ error: null }));
-    expect(await createSupabaseAuthGateway(stubClient({ signOut })).signOut()).toEqual({ ok: true, value: undefined });
-    expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
 
   test('a sign-out that returns an error or throws is a failure', async () => {

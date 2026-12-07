@@ -25,8 +25,9 @@ test('category fields follow the product questions and never force unknown detai
   expect(category('aircon').fields.find(field => field.id === 'type')?.options).toContain(unknownChoice);
 });
 
-test.each(serviceCategories.map(item => [item.title, item] as const))('%s submits with only a description and a location', (_title, item) => {
-  expect(validateIntake(item, { description: 'Cần hỗ trợ việc này', location: '12 Nguyễn Huệ, Quận 1' })).toEqual({});
+test('every service category submits with only a description and a location', () => {
+  const errors = Object.fromEntries(serviceCategories.map(item => [item.title, validateIntake(item, { description: 'Cần hỗ trợ việc này', location: '12 Nguyễn Huệ, Quận 1' })]));
+  expect(errors).toEqual(Object.fromEntries(serviceCategories.map(item => [item.title, {}])));
 });
 
 test('missing essentials are reported per field with a clear correction', () => {

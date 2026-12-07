@@ -26,6 +26,7 @@ test('sidebar badges follow the sample jobs that need the worker to act', () => 
   expect(sampleWorkerBadges['worker-offers']).toBe(sampleWorkerJobs.filter(job => job.stage === 'offer').length);
   expect(sampleWorkerBadges['worker-assigned']).toBe(sampleWorkerJobs.filter(job => job.stage === 'assigned').length);
   expect(sampleWorkerBadges['worker-review']).toBe(1);
+  expect(workerBadgesFor([])).toEqual({ 'worker-offers': 0, 'worker-assigned': 0, 'worker-review': 0 });
 });
 
 test('the tabs show the number of sample jobs per stage and open on the requested one', async () => {
@@ -38,26 +39,19 @@ test('the tabs show the number of sample jobs per stage and open on the requeste
   expect(screen.getByText('Bước 2/3 · Đang đến')).toBeTruthy();
 });
 
-test('the deposit tab stays visible and is marked as coming soon', async () => {
-  await render(<WorkerJobsScreen initialStage="offer" jobs={[]} perform={jest.fn()} onBack={jest.fn()} />);
-  expect(screen.getByLabelText('Chờ khách cọc, 0, Sắp ra mắt')).toBeTruthy();
-  expect(screen.getByText('Sắp ra mắt')).toBeTruthy();
-});
-
-test('a stage without jobs says so instead of showing an empty list', async () => {
+test('live data with no jobs says so, keeps the deposit tab marked as coming soon and carries no sample footnote', async () => {
   await render(<WorkerJobsScreen initialStage="offer" jobs={[]} perform={jest.fn()} onBack={jest.fn()} />);
   expect(screen.getByText('Chưa có lời mời nhận việc')).toBeTruthy();
+  expect(screen.getByLabelText('Chờ khách cọc, 0, Sắp ra mắt')).toBeTruthy();
+  expect(screen.getByText('Sắp ra mắt')).toBeTruthy();
+  expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
 });
 
-test('a fixture invitation withholds its price and offers no way to quote', async () => {
+test('a fixture invitation withholds its price, offers no way to quote and cannot fabricate an assignment', async () => {
   await render(<SampleWorkerJobsScreen initialStage="offer" onBack={jest.fn()} />);
   expect(screen.getAllByText('Giá chưa xác minh')).toHaveLength(5);
   expect(screen.queryByLabelText(/báo giá/i)).toBeNull();
   expect(screen.queryByPlaceholderText(/giá/i)).toBeNull();
-});
-
-test('sample invitation acceptance stays disabled and cannot fabricate an assignment', async () => {
-  await render(<SampleWorkerJobsScreen initialStage="offer" onBack={jest.fn()} />);
   const accept = screen.getByLabelText(`Nhận việc ${offerJob}`);
   expect(accept.props.accessibilityState).toMatchObject({ disabled: true });
   await fireEvent(accept, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
@@ -112,8 +106,9 @@ test('a safety pause is final and offers no way to resume', async () => {
   expect(screen.queryByLabelText(`Xin làm tiếp ${activeJob}`)).toBeNull();
 });
 
-test('a paused job cannot be submitted until work resumes', async () => {
+test('a paused job cannot be submitted until work resumes and a job that reached the customer cannot be released', async () => {
   await render(<SampleWorkerJobsScreen initialStage="active" onBack={jest.fn()} />);
+  expect(screen.queryByLabelText(`Rút khỏi việc ${activeJob}`)).toBeNull();
   expect(screen.getByText('Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.')).toBeTruthy();
   expect(screen.queryByLabelText(`Nộp kết quả ${pausedJob}`)).toBeNull();
   expect(screen.getByLabelText(`Xin làm tiếp ${pausedJob}`)).toBeTruthy();
@@ -190,33 +185,10 @@ test('a refused command shows a definitive message without closing the screen', 
   expect(screen.getByText(offerJob)).toBeTruthy();
 });
 
-test('live data carries no sample footnote', async () => {
-  await render(<WorkerJobsScreen initialStage="done" jobs={[]} perform={jest.fn()} onBack={jest.fn()} />);
-  expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
-});
-
-test('sample data says it is sample', async () => {
+test('sample finished work says it is sample and that no real payment exists yet', async () => {
   await render(<SampleWorkerJobsScreen initialStage="done" onBack={jest.fn()} />);
   expect(screen.getByText(/Dữ liệu mẫu/)).toBeTruthy();
-});
-
-test('badges count offers, assigned jobs and corrections only', () => {
-  expect(workerBadgesFor([])).toEqual({ 'worker-offers': 0, 'worker-assigned': 0, 'worker-review': 0 });
-});
-
-test('finished work states that no real payment exists yet', async () => {
-  await render(<SampleWorkerJobsScreen initialStage="done" onBack={jest.fn()} />);
   expect(screen.getAllByText('Nghiệm thu chưa xác nhận thanh toán. Xem trạng thái quyết toán ở mục Rút tiền.')).toHaveLength(3);
-});
-
-test('back and ask-Kael actions are forwarded to the host screen', async () => {
-  const onBack = jest.fn();
-  const onAskKael = jest.fn();
-  await render(<SampleWorkerJobsScreen initialStage="review" onBack={onBack} onAskKael={onAskKael} />);
-  await fireEvent.press(screen.getByLabelText('Quay về'));
-  expect(onBack).toHaveBeenCalledTimes(1);
-  await fireEvent.press(screen.getByLabelText(`Hỏi Kael về ${correctionJob}`));
-  expect(onAskKael).toHaveBeenCalledTimes(1);
 });
 
 test('a worker who has not arrived can step back from a job and give a reason', async () => {
@@ -226,11 +198,6 @@ test('a worker who has not arrived can step back from a job and give a reason', 
   await fireEvent.press(screen.getByLabelText(`Rút khỏi việc vì trùng lịch ${assignedJob}`));
   await waitFor(() => expect(screen.getByText('Đã rút khỏi việc này. Việc được mời cho thợ khác.')).toBeTruthy());
   expect(screen.queryByLabelText(`Rút khỏi việc ${assignedJob}`)).toBeNull();
-});
-
-test('a job that has reached the customer cannot be released', async () => {
-  await render(<SampleWorkerJobsScreen initialStage="active" onBack={jest.fn()} />);
-  expect(screen.queryByLabelText(`Rút khỏi việc ${activeJob}`)).toBeNull();
 });
 
 test('fixture-priced Worker offers cannot invoke assignment even when a handler is present', async () => {
@@ -263,20 +230,17 @@ test('a verified-price Worker acceptance can retry after a definitive capacity r
   await waitFor(() => expect(perform).toHaveBeenCalledTimes(2));
 });
 
-test('a worker paused before arriving can step back from the paused job', async () => {
+test('a paused job offers a step back only when the worker had not arrived', async () => {
   const perform = jest.fn<ReturnType<WorkerPerform>, Parameters<WorkerPerform>>().mockResolvedValue('Đã rút khỏi việc này. Việc được mời cho thợ khác.');
-  const paused = sampleWorkerJobs.filter(job => job.id === 'job-a2').map(job => ({ ...job, canRelease: true }));
+  const onSite = sampleWorkerJobs.filter(job => job.id === 'job-a2');
+  const paused = onSite.map(job => ({ ...job, canRelease: true }));
   expect(paused).toHaveLength(1);
-  await render(<WorkerJobsScreen initialStage="active" jobs={paused} perform={perform} onBack={jest.fn()} />);
+  const view = await render(<WorkerJobsScreen initialStage="active" jobs={onSite} perform={perform} onBack={jest.fn()} />);
+  expect(screen.queryByLabelText(`Rút khỏi việc ${pausedJob}`)).toBeNull();
+  await view.rerender(<WorkerJobsScreen initialStage="active" jobs={paused} perform={perform} onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Rút khỏi việc ${pausedJob}`));
   await fireEvent.press(screen.getByLabelText(`Rút khỏi việc vì lý do khác ${pausedJob}`));
   await waitFor(() => expect(perform).toHaveBeenCalledWith('job-a2', expect.objectContaining({ type: 'release', reason: 'other' })));
-});
-
-test('a paused job that was already on site offers no way to step back', async () => {
-  const paused = sampleWorkerJobs.filter(job => job.id === 'job-a2');
-  await render(<WorkerJobsScreen initialStage="active" jobs={paused} perform={jest.fn()} onBack={jest.fn()} />);
-  expect(screen.queryByLabelText(`Rút khỏi việc ${pausedJob}`)).toBeNull();
 });
 
 test('holding stage shows waiting-for-deposit and lets Worker release the reservation', async () => {

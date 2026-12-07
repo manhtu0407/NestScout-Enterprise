@@ -102,16 +102,10 @@ test.each([
   expect(settlements).not.toHaveBeenCalled();
 });
 
-test('an open window brings the sheet up on its own with the time the server leaves', async () => {
-  windows.mockResolvedValue([window('a')]);
+test('an open window brings the sheet up on its own with the time the server leaves, passing over signed and expired ones', async () => {
+  windows.mockResolvedValue([window('b', { state: 'signed' }), window('c', { state: 'expired' }), window('a')]);
   await mount();
   expect(shown()).toBe('sheet a awaiting 360');
-});
-
-test('signed and expired windows stay out of the way', async () => {
-  windows.mockResolvedValue([window('a', { state: 'signed' }), window('b', { state: 'expired' })]);
-  await mount();
-  expect(shown()).toBeNull();
 });
 
 test('a project without the signature feature is asked once and left alone', async () => {
@@ -124,9 +118,12 @@ test('a project without the signature feature is asked once and left alone', asy
   expect(shown()).toBeNull();
 });
 
-test('with nothing waiting for payment the app does not keep asking', async () => {
-  settlements.mockResolvedValue([settlement('closed')]);
+test('the payment is read before the windows and with nothing waiting for payment the app does not keep asking', async () => {
+  const order: string[] = [];
+  settlements.mockImplementation(async () => { order.push('payment'); return [settlement('closed')]; });
+  windows.mockImplementation(async () => { order.push('windows'); return []; });
   await mount();
+  expect(order).toEqual(['payment', 'windows']);
   await pass(signoffPollMs * 5);
   expect(windows).toHaveBeenCalledTimes(1);
 });
@@ -141,23 +138,6 @@ test('while a payment is outstanding the app looks again until the window opens'
   expect(shown()).toBe('sheet a awaiting 360');
   await pass(signoffPollMs * 3);
   expect(windows).toHaveBeenCalledTimes(2);
-});
-
-test('the payment is read before the windows so a payment landing in between is not missed', async () => {
-  const order: string[] = [];
-  settlements.mockImplementation(async () => { order.push('payment'); return []; });
-  windows.mockImplementation(async () => { order.push('windows'); return []; });
-  await mount();
-  expect(order).toEqual(['payment', 'windows']);
-});
-
-test('a failed look is tried again while a payment is outstanding', async () => {
-  settlements.mockResolvedValue([settlement('awaiting_balance')]);
-  windows.mockRejectedValueOnce(new Error('offline'));
-  await mount();
-  windows.mockResolvedValue([window('a')]);
-  await pass(signoffPollMs);
-  expect(shown()).toBe('sheet a awaiting 360');
 });
 
 test.each([

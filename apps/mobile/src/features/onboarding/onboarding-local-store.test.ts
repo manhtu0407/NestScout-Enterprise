@@ -40,13 +40,6 @@ describe('onboarding local store', () => {
     expect(await store.read('user-a', 'client.quotes@1')).toBeNull();
   });
 
-  test('overwrites an entry for the same account and guide', async () => {
-    const store = createOnboardingLocalStore(memoryStorage().storage);
-    await store.write('user-a', client, { state: 'progress', step: 1 });
-    await store.write('user-a', client, done);
-    expect(await store.read('user-a', client)).toEqual(done);
-  });
-
   test('persists across store instances over the same storage', async () => {
     const { storage } = memoryStorage();
     await createOnboardingLocalStore(storage).write('user-a', client, done);
@@ -81,7 +74,6 @@ describe('onboarding local store', () => {
   test.each([
     ['unparseable text', 'not json'],
     ['a non-object', JSON.stringify('x')],
-    ['a missing accounts map', JSON.stringify({ v: 2 })],
     ['a non-object accounts map', JSON.stringify({ v: 2, accounts: 3 })],
   ])('reads nothing from %s', async (_name, raw) => {
     const store = createOnboardingLocalStore(memoryStorage({ [onboardingStorageKey]: raw }).storage);

@@ -64,8 +64,9 @@ async function openRequests(requests: readonly ServiceRequest[]) {
 const hidden = { includeHiddenElements: true };
 
 describe('guides on the real Customer requests screen', () => {
-  test('the first step rings the status tabs the user needs to learn', async () => {
+  test('the first step rings the status tabs the user needs to learn and leaves the screen usable underneath', async () => {
     await openRequests([request]);
+    expect(screen.getByTestId('guide-spotlight-area').props.pointerEvents).toBe('none');
     expect(screen.getByTestId('guide-spotlight', hidden).props.style).toEqual(expect.objectContaining({ left: tabs.x - 4, top: tabs.y - 4 }));
     expect(screen.queryByTestId('guide-target-note')).toBeNull();
   });
@@ -88,14 +89,6 @@ describe('guides on the real Customer requests screen', () => {
     expect(mockService.conclude).not.toHaveBeenCalled();
   });
 
-  test('the highlighted screen stays usable underneath the guide', async () => {
-    const onBack = jest.fn();
-    await render(<WithGuide guide={contextualGuides.requests} ready onOpenSection={jest.fn()}>
-      <RequestsScreen onBack={onBack} requests={[request]}/>
-    </WithGuide>);
-    await elapse(1000);
-    expect(screen.getByTestId('guide-spotlight-area').props.pointerEvents).toBe('none');
-  });
 });
 
 describe('every guide target is attached to a real screen control', () => {

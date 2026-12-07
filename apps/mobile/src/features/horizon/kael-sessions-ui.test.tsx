@@ -95,8 +95,8 @@ test('an image and its text leave the composer while upload is pending and retur
   await act(async () => { await Promise.resolve(); });
   expect(screen.getByDisplayValue('Đây là ảnh gì?')).toBeTruthy();
   expect(screen.getByLabelText('Xóa ảnh 1')).toBeTruthy();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
-  expect(screen.queryByDisplayValue('Đây là ảnh gì?')).toBeNull();
+  fireEvent.press(screen.getByLabelText('Gửi'));
+  await waitFor(() => expect(screen.queryByDisplayValue('Đây là ảnh gì?')).toBeNull());
   expect(screen.queryByLabelText('Xóa ảnh 1')).toBeNull();
   expect(screen.getByText('Đây là ảnh gì?')).toBeTruthy();
   await act(async () => { rejectUpload(new Error('upload failed')); });
@@ -111,12 +111,13 @@ test('an admitted image does not clear a new draft typed during upload', async (
   scripted([], sessionA);
   await renderEntry();
   await act(async () => { await Promise.resolve(); });
-  await fireEvent.press(screen.getByLabelText('Gửi'));
-  expect(uploadKaelImage).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getByLabelText('Gửi'));
+  await waitFor(() => expect(uploadKaelImage).toHaveBeenCalledTimes(1));
   await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Tin tiếp theo');
   await act(async () => { finishUpload('66666666-6666-4666-8666-666666666666'); });
   expect(screen.getByDisplayValue('Tin tiếp theo')).toBeTruthy();
   expect(screen.queryByLabelText('Xóa ảnh 1')).toBeNull();
+  expect(mockAccess.clearHorizonDraft).not.toHaveBeenCalled();
 });
 
 test('the sidebar history is the list of real conversations, never service requests', async () => {

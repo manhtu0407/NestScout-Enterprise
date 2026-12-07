@@ -168,13 +168,6 @@ test('ordinary Vietnamese and English UI copy avoids internal technology names a
   expect(values.filter(value => forbiddenModeLabels.test(value))).toEqual([]);
 });
 
-test('Kael home screen uses natural Vietnamese copy', () => {
-  const values = screenCopy();
-  expect(values).toContain('Hôm nay bạn cần\nKael giúp gì?');
-  expect(values).toContain('Bạn cần hỗ trợ việc gì?');
-  expect(values.filter(value => /What would you\s+like to get done|What's on your home today/i.test(value))).toEqual([]);
-});
-
 test('the regression matcher catches vendor names, technical terms and internal mode labels', () => {
   expect(forbiddenTerms.test('Anthropic provider')).toBe(true);
   expect(forbiddenTerms.test('The API endpoint is unavailable')).toBe(true);

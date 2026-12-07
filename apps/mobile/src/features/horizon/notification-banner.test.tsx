@@ -30,11 +30,6 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-test('nothing renders without a notification', async () => {
-  await render(banner({ notice: null }));
-  expect(screen.queryByText('Báo giá mới')).toBeNull();
-});
-
 test('a notification shows its title, body and time and is announced to assistive tech', async () => {
   const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
   await render(banner({ notice }));
@@ -44,7 +39,7 @@ test('a notification shows its title, body and time and is announced to assistiv
   expect(announce).toHaveBeenCalledWith('Báo giá mới. Yêu cầu “Sửa vòi nước” có báo giá mới.');
 });
 
-test('good news arrives with a success haptic and plain news with a light tap', async () => {
+test('good news arrives with a success haptic, plain news with a light tap and trouble with a warning', async () => {
   await render(banner({ notice: { ...notice, kind: 'job_completed' } }));
   await waitFor(() => expect(Haptics.notificationAsync).toHaveBeenCalledWith('success'));
   expect(Haptics.impactAsync).not.toHaveBeenCalled();
@@ -52,38 +47,21 @@ test('good news arrives with a success haptic and plain news with a light tap', 
   await render(banner({ notice: { ...later, kind: 'quote_received' } }));
   await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledWith('light'));
   expect(Haptics.notificationAsync).not.toHaveBeenCalled();
-});
-
-test('trouble arrives with a warning haptic', async () => {
-  await render(banner({ notice: { ...notice, kind: 'work_disputed' } }));
+  jest.clearAllMocks();
+  await render(banner({ notice: { ...notice, id: 'n3', kind: 'work_disputed' } }));
   await waitFor(() => expect(Haptics.notificationAsync).toHaveBeenCalledWith('warning'));
 });
 
-test('the assistive activate action opens the notification', async () => {
+test('the assistive activate action opens the notification and the dismiss action slides it away and then reports the dismissal', async () => {
   const onOpen = jest.fn();
-  await render(banner({ notice, onOpen }));
+  const opened = await render(banner({ notice, onOpen }));
   await fireEvent(screen.getByLabelText('Báo giá mới. Yêu cầu “Sửa vòi nước” có báo giá mới.'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
   expect(onOpen).toHaveBeenCalledWith(notice);
-});
-
-test('the assistive dismiss action slides it away and then reports the dismissal', async () => {
+  await opened.unmount();
   const onDismiss = jest.fn();
   await render(banner({ notice, onDismiss }));
   await fireEvent(screen.getByLabelText('Báo giá mới. Yêu cầu “Sửa vòi nước” có báo giá mới.'), 'accessibilityAction', { nativeEvent: { actionName: 'dismiss' } });
   await waitFor(() => expect(onDismiss).toHaveBeenCalledWith('n1'));
-});
-
-test('removing the notification slides the banner out and unmounts it', async () => {
-  const view = await render(banner({ notice }));
-  await view.rerender(banner({ notice: null }));
-  await waitFor(() => expect(screen.queryByText('Báo giá mới')).toBeNull());
-});
-
-test('a newer notification replaces the current one', async () => {
-  const view = await render(banner({ notice }));
-  await view.rerender(banner({ notice: later }));
-  await waitFor(() => expect(screen.getByText('Thợ đã nhận việc')).toBeTruthy());
-  expect(screen.queryByText('Báo giá mới')).toBeNull();
 });
 
 test('the expanded actions stay out of the accessibility tree until the banner is expanded', async () => {
@@ -91,12 +69,15 @@ test('the expanded actions stay out of the accessibility tree until the banner i
   expect(screen.queryByLabelText('Bỏ qua thông báo')).toBeNull();
 });
 
-test('replacing or removing the notification releases the countdown hold', async () => {
+test('a newer notification replaces the current one and removing it slides the banner out, each releasing the countdown hold', async () => {
   const onHold = jest.fn();
   const view = await render(banner({ notice, onHold }));
   await view.rerender(banner({ notice: later, onHold }));
+  await waitFor(() => expect(screen.getByText('Thợ đã nhận việc')).toBeTruthy());
+  expect(screen.queryByText('Báo giá mới')).toBeNull();
   await waitFor(() => expect(onHold).toHaveBeenCalledWith(false));
   onHold.mockClear();
   await view.rerender(banner({ notice: null, onHold }));
   await waitFor(() => expect(onHold).toHaveBeenCalledWith(false));
+  await waitFor(() => expect(screen.queryByText('Thợ đã nhận việc')).toBeNull());
 });

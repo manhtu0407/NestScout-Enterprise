@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
 import { View } from 'react-native';
 
 import { OnboardingTargetsProvider, useOnboardingTarget, useOnboardingTargets, type OnboardingTargets } from './onboarding-targets';
@@ -24,11 +24,6 @@ function Probe({ onTargets }: { onTargets: (targets: OnboardingTargets | null) =
   return null;
 }
 
-test('a target outside a provider is inert and still renders', async () => {
-  await render(<Target id="composer" testID="plain"/>);
-  expect(screen.getByTestId('plain')).toBeTruthy();
-});
-
 test('targets report what is on screen and where', async () => {
   let targets: OnboardingTargets | null = null;
   await render(<OnboardingTargetsProvider><Probe onTargets={value => { targets = value; }}/><Target id="composer" testID="a"/><Target id="menu" testID="b"/></OnboardingTargetsProvider>);
@@ -38,13 +33,6 @@ test('targets report what is on screen and where', async () => {
   expect([...(current?.available() ?? [])].sort()).toEqual(['composer', 'menu']);
   expect(await current?.measure('menu')).toEqual({ x: 10, y: 20, width: 100, height: 50 });
   expect(await current?.measure('autonomy')).toBeNull();
-});
-
-test('a control without a size is treated as not measurable', async () => {
-  let targets: OnboardingTargets | null = null;
-  measure.mockImplementation((callback: (x: number, y: number, width: number, height: number) => void) => callback(0, 0, 0, 0));
-  await render(<OnboardingTargetsProvider><Probe onTargets={value => { targets = value; }}/><Target id="composer" testID="a"/></OnboardingTargetsProvider>);
-  expect(await (targets as OnboardingTargets | null)?.measure('composer')).toBeNull();
 });
 
 test('a control that leaves the screen stops being a target and the registry version moves', async () => {

@@ -20,18 +20,15 @@ afterEach(() => {
   Reflect.set(globalThis, 'document', originalDocument);
 });
 
-test('adds one rule on web that hides scrollbars without disabling scrolling', () => {
+test('adds one rule on web that hides scrollbars without disabling scrolling, and leaves native platforms alone', () => {
+  Platform.OS = 'ios';
+  const native = fakeDocument();
+  hideWebScrollbars();
+  expect(native).toEqual([]);
   Platform.OS = 'web';
   const styles = fakeDocument();
   hideWebScrollbars();
   hideWebScrollbars();
   expect(styles.map(style => style.textContent)).toEqual([hiddenScrollbarRules]);
   expect(hiddenScrollbarRules).not.toMatch(/overflow/);
-});
-
-test('leaves native platforms alone', () => {
-  Platform.OS = 'ios';
-  const styles = fakeDocument();
-  hideWebScrollbars();
-  expect(styles).toEqual([]);
 });

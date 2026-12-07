@@ -17,20 +17,16 @@ test('a pricing proposal waiting on the Worker is visible without asking the Cus
   expect(screen.queryByText('Việc của bạn')).toBeNull();
 });
 
-test('a request awaiting acceptance offers a direct way to its result and the decision panel', async () => {
+test('only a request awaiting acceptance offers a direct way to its result and the decision panel', async () => {
   const onDecideSubmission = jest.fn().mockResolvedValue(undefined);
-  await render(<RequestsScreen onBack={jest.fn()} requests={[awaiting]} onDecideSubmission={onDecideSubmission} onAskKael={jest.fn()} />);
+  const plain: ServiceRequest = { ...awaiting, id: 'request-3', title: 'Sửa quạt trần', pendingSubmission: undefined };
+  await render(<RequestsScreen onBack={jest.fn()} requests={[awaiting, plain]} onDecideSubmission={onDecideSubmission} onAskKael={jest.fn()} />);
+  expect(screen.queryByLabelText('Xem kết quả và nghiệm thu Sửa quạt trần')).toBeNull();
   expect(screen.queryByLabelText('Nghiệm thu công việc')).toBeNull();
   await fireEvent.press(screen.getByLabelText('Xem kết quả và nghiệm thu Kiểm tra bình nóng lạnh'));
   expect(screen.getByText('Đã thay gioăng và dây tiếp địa')).toBeTruthy();
   expect(screen.getByLabelText('Nghiệm thu công việc')).toBeTruthy();
   expect(screen.queryByLabelText('Xem kết quả và nghiệm thu Kiểm tra bình nóng lạnh')).toBeNull();
-});
-
-test('a request without submitted work has no acceptance shortcut', async () => {
-  const plain: ServiceRequest = { ...awaiting, pendingSubmission: undefined };
-  await render(<RequestsScreen onBack={jest.fn()} requests={[plain]} onDecideSubmission={jest.fn()} onAskKael={jest.fn()} />);
-  expect(screen.queryByLabelText(/Xem kết quả và nghiệm thu/)).toBeNull();
 });
 
 const stuck: ServiceRequest = {
@@ -39,25 +35,22 @@ const stuck: ServiceRequest = {
 };
 const activate = { nativeEvent: { actionName: 'activate' } };
 
-test('a stuck request offers to invite workers again and to cancel', async () => {
-  await render(<RequestsScreen onBack={jest.fn()} requests={[stuck]} onRetryDispatch={jest.fn()} onCancelRequest={jest.fn()} />);
-  expect(screen.getByLabelText('Mời thợ lại cho Thay ổ cắm')).toBeTruthy();
-  expect(screen.getByLabelText('Hủy yêu cầu Thay ổ cắm')).toBeTruthy();
-});
-
-test('a retry result is shown to the customer and a cooldown names the time', async () => {
+test('a stuck request offers to invite workers again and to cancel, and shows the retry result', async () => {
   const onRetryDispatch = jest.fn().mockResolvedValue('Hiện chưa có thợ phù hợp để mời.');
   await render(<RequestsScreen onBack={jest.fn()} requests={[stuck]} onRetryDispatch={onRetryDispatch} onCancelRequest={jest.fn()} />);
+  expect(screen.getByLabelText('Hủy yêu cầu Thay ổ cắm')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Thay ổ cắm'));
   expect(await screen.findByText('Hiện chưa có thợ phù hợp để mời.')).toBeTruthy();
 });
 
-test('the remaining retry budget and the next allowed time are visible', async () => {
+test('the remaining retry budget is visible and a cooldown names the next allowed time and offers only to cancel', async () => {
   await render(<RequestsScreen onBack={jest.fn()} requests={[{ ...stuck, dispatch: { canRetry: true, canCancel: true, retriesLeft: 2 } }]} onRetryDispatch={jest.fn()} onCancelRequest={jest.fn()} />);
   expect(screen.getByText('Còn 2 lượt mời lại.')).toBeTruthy();
   await screen.unmount();
   await render(<RequestsScreen onBack={jest.fn()} requests={[{ ...stuck, dispatch: { canRetry: false, canCancel: true, nextRetryAt: '2026-11-12T10:30:00.000Z' } }]} onRetryDispatch={jest.fn()} onCancelRequest={jest.fn()} />);
   expect(screen.getByText(/Bạn có thể mời thợ lại sau \d{2}:\d{2}\./)).toBeTruthy();
+  expect(screen.queryByLabelText('Mời thợ lại cho Thay ổ cắm')).toBeNull();
+  expect(screen.getByLabelText('Hủy yêu cầu Thay ổ cắm')).toBeTruthy();
 });
 
 test('a request that needs a service category offers the categories and not a retry', async () => {
@@ -66,12 +59,6 @@ test('a request that needs a service category offers the categories and not a re
   expect(screen.queryByLabelText('Mời thợ lại cho Thay ổ cắm')).toBeNull();
   await fireEvent.press(screen.getByLabelText('Chọn loại dịch vụ Điện cho Thay ổ cắm'));
   expect(onSetRequestService).toHaveBeenCalledWith(expect.objectContaining({ id: 'request-2' }), 'electric');
-});
-
-test('a request in its cooldown offers only to cancel', async () => {
-  await render(<RequestsScreen onBack={jest.fn()} requests={[{ ...stuck, dispatch: { canRetry: false, canCancel: true } }]} onRetryDispatch={jest.fn()} onCancelRequest={jest.fn()} />);
-  expect(screen.queryByLabelText('Mời thợ lại cho Thay ổ cắm')).toBeNull();
-  expect(screen.getByLabelText('Hủy yêu cầu Thay ổ cắm')).toBeTruthy();
 });
 
 test('a request with no open action and a request without handlers show no dispatch controls', async () => {

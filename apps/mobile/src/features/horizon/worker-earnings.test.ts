@@ -41,24 +41,18 @@ test('the chart ends today, labels weekdays and puts amounts on their own day', 
   expect(view.days[6]?.today).toBe(true);
 });
 
-test('entries describe when the job was accepted', () => {
+test('entries describe when the job was accepted and older ones fall back to a date', () => {
   const view = toEarningsView([row('a', '2026-11-03', 1), row('b', '2026-11-02', 1), row('c', '2026-11-01', 1)], now);
   expect(view.entries.month.map(entry => entry.dayLabel)).toEqual(['Hôm nay', 'Hôm qua', 'Chủ nhật']);
-});
-
-test('older entries fall back to a date', () => {
   const later = new Date('2026-11-20T03:00:00Z');
   expect(toEarningsView([row('d', '2026-11-05', 1)], later).entries.month[0]?.dayLabel).toBe('05/11');
 });
 
-test('an empty history gives zero totals and an empty chart', () => {
+test('an empty history gives zero totals and an empty chart, and the sidebar total is today only', () => {
   const view = toEarningsView([], now);
   expect(view.periods.every(item => item.totalMinor === 0 && item.jobCount === 0)).toBe(true);
   expect(view.days.every(day => day.amountMinor === 0)).toBe(true);
   expect(earningsTodayMinor([], now)).toBe(0);
-});
-
-test('the sidebar total is today only', () => {
   expect(earningsTodayMinor([row('a', '2026-11-03', 100), row('b', '2026-11-02', 900)], now)).toBe(100);
 });
 

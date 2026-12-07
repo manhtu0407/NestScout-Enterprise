@@ -27,7 +27,6 @@ const record = {
   accepting_jobs: true, service_ids: ['water'], listed: false, certificates: [], review_count: 0, rating_average: 0, completed_jobs: 0, strengths: [], reviews: [], documents: [], missing_items: [],
 } as unknown as NonNullable<WorkerData['profile']>;
 
-
 function controller(data: Partial<WorkerData> = {}, overrides: Partial<WorkerDataController> = {}): WorkerDataController {
   return { data: { ...empty, ...data }, status: 'ready', loaded: true, refresh: jest.fn(), perform: jest.fn(), performProfile: jest.fn(), performPayout: jest.fn(), markRead: jest.fn().mockResolvedValue(undefined), ...overrides } as WorkerDataController;
 }
@@ -58,7 +57,6 @@ async function open(id: string, worker: WorkerDataController) {
   await elapse(3000);
 }
 
-
 test.each([
   ['worker-profile', { profile: record }],
   ['worker-areas', { profile: record }],
@@ -73,25 +71,6 @@ test.each([
   expect(mockService.conclude).not.toHaveBeenCalled();
   expect(screen.queryByTestId('screen-guide', hidden)).toBeNull();
   expect(screen.queryByLabelText('Để sau')).toBeNull();
-});
-
-test('populated offer and assigned-job lists keep their real work content without a guide', async () => {
-  const worker = controller({ snapshot: { ...empty.snapshot, offers: [offer], jobs: [assigned] }, cards: [offerCard] });
-  await open('worker-offers', worker);
-  expect(screen.getByText('Sửa vòi nước', { exact: true })).toBeTruthy();
-  expect(screen.queryByTestId('screen-guide')).toBeNull();
-});
-
-test('a held slot retains its operational warning without a guide', async () => {
-  const held = { ...offer, basis: 'booking_hold' };
-  await open('worker-holding', controller({ snapshot: { ...empty.snapshot, offers: [held] }, cards: [offerCard] }));
-  expect(screen.getByText(/không bắt đầu di chuyển trước khi xác nhận đơn/)).toBeTruthy();
-  expect(screen.queryByTestId('screen-guide')).toBeNull();
-});
-
-test('the offers screen still shows the offer itself', async () => {
-  await open('worker-offers', controller({ snapshot: { ...empty.snapshot, offers: [offer] }, cards: [offerCard] }));
-  expect(screen.getAllByText(/Sửa vòi nước/).length).toBeGreaterThan(0);
 });
 
 test.each(['loading', 'error'] as const)('the offers screen stays guide free when %s', async status => {

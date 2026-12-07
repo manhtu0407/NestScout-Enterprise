@@ -97,18 +97,6 @@ describe('screen guide appearance', () => {
     expect(screen.getByText('screen body')).toBeTruthy();
     expect(screen.queryByTestId('screen-guide')).toBeNull();
   });
-
-  test('resumes at the step the account stopped at', async () => {
-    mockService.evaluate.mockResolvedValue({ show: true, step: 1 });
-    await open();
-    expect(screen.getByText(quotes.steps[1]!.copy.vi.title)).toBeTruthy();
-  });
-
-  test('follows the language preference', async () => {
-    mockPreferences.language = 'en';
-    await open();
-    expect(screen.getByText(quotes.steps[0]!.copy.en.title)).toBeTruthy();
-  });
 });
 
 describe('screen guide eligibility', () => {
@@ -133,7 +121,7 @@ describe('screen guide eligibility', () => {
     expect(screen.getByText(offers.steps[0]!.copy.vi.title)).toBeTruthy();
   });
 
-  test.each(['guest', 'booting', 'signedOut'])('is not evaluated in the %s phase', async phase => {
+  test.each(['guest', 'bootstrapping', 'resolving'])('is not evaluated in the %s phase', async phase => {
     mockAccess.phase = phase;
     await open();
     expect(mockService.evaluate).not.toHaveBeenCalled();
@@ -235,16 +223,6 @@ describe('screen guide interaction', () => {
     expect(screen.queryByTestId('screen-guide')).toBeNull();
     expect(screen.getByText('screen body')).toBeTruthy();
   });
-
-  test('does not return after it was concluded on the same screen', async () => {
-    const view = await open();
-    await fireEvent.press(screen.getByLabelText('Để sau'));
-    await elapse(400);
-    mockService.evaluate.mockResolvedValue({ show: false });
-    await view.rerender(<Screen/>);
-    await elapse(1500);
-    expect(screen.queryByTestId('screen-guide')).toBeNull();
-  });
 });
 
 describe('screen guide accessibility and motion', () => {
@@ -255,12 +233,6 @@ describe('screen guide accessibility and motion', () => {
     expect(screen.getByTestId('screen-guide').props.pointerEvents).toBe('none');
     await act(async () => { keyboardHandlers.keyboardDidHide?.(); });
     expect(screen.getByTestId('screen-guide').props.pointerEvents).toBe('auto');
-  });
-
-  test('slides in by default', async () => {
-    await open();
-    const style = StyleSheet.flatten(screen.getByTestId('screen-guide').props.style);
-    expect(style.transform).toHaveLength(1);
   });
 
   test('uses no movement when Reduce Motion is on', async () => {

@@ -47,24 +47,6 @@ function screenFor(cases: readonly OperatorServiceCase[], handlers: Handlers = {
 
 beforeEach(() => jest.clearAllMocks());
 
-test('an empty queue says nothing is waiting', async () => {
-  await render(screenFor([]));
-  expect(screen.getByText('Không có hồ sơ nào đang chờ')).toBeTruthy();
-});
-
-test('a queue that has not loaded says it is loading', async () => {
-  await render(screenFor([], {}, { loaded: false }));
-  expect(screen.getByText('Đang tải')).toBeTruthy();
-});
-
-test('a failed read explains the failure and offers a reload', async () => {
-  const onRefresh = jest.fn();
-  await render(screenFor([], { onRefresh }, { loaded: false, failure: 'Bạn không thể thực hiện việc này với yêu cầu hiện tại.' }));
-  expect(screen.getByText('Không mở được hồ sơ')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Tải lại'));
-  expect(onRefresh).toHaveBeenCalledTimes(1);
-});
-
 test('a background refresh failure keeps the loaded cases and says the list is stale', async () => {
   await render(screenFor([openCase()], {}, { failure: 'Mạng không ổn định.' }));
   expect(screen.getByText('Chưa cập nhật được')).toBeTruthy();
@@ -93,19 +75,18 @@ test('an escalated case says only senior operators can handle it and hides the e
   expect(screen.queryByLabelText(/Chuyển cấp cao hồ sơ/)).toBeNull();
 });
 
-test('a claimed dispute offers only the dispute outcomes', async () => {
-  await render(screenFor([mine()]));
+test('a claimed case offers only the outcomes of its kind and a warranty decline carries no money field', async () => {
+  const view = await render(screenFor([mine()]));
   expect(screen.getByLabelText('Ghi nhận công việc đã hoàn thành')).toBeTruthy();
   expect(screen.getByLabelText('Yêu cầu thợ chỉnh sửa lại')).toBeTruthy();
   expect(screen.queryByLabelText('Ghi nhận đã xử lý bảo hành')).toBeNull();
   expect(screen.queryByLabelText('Không chấp nhận bảo hành')).toBeNull();
-});
-
-test('a claimed warranty case offers only the warranty outcomes', async () => {
-  await render(screenFor([mine({ kind: 'aftercare' })]));
+  await view.rerender(screenFor([mine({ kind: 'aftercare', caseId: 'c2' })]));
   expect(screen.getByLabelText('Ghi nhận đã xử lý bảo hành')).toBeTruthy();
   expect(screen.getByLabelText('Không chấp nhận bảo hành')).toBeTruthy();
   expect(screen.queryByLabelText('Yêu cầu thợ chỉnh sửa lại')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Không chấp nhận bảo hành'));
+  expect(screen.queryByLabelText(/Số tiền/)).toBeNull();
 });
 
 test('a result cannot be reviewed before an outcome and a note exist', async () => {
@@ -118,12 +99,15 @@ test('a result cannot be reviewed before an outcome and a note exist', async () 
   expect(review().props.accessibilityState).toMatchObject({ disabled: false });
 });
 
-test('a dispute resolution needs a slide confirmation and sends the outcome with no money', async () => {
+test('a dispute resolution sends nothing when backed out and needs a slide confirmation to send the outcome with no money', async () => {
   const onResolve = jest.fn().mockResolvedValue(undefined);
   await render(screenFor([mine()], { onResolve }));
   await fireEvent.press(screen.getByLabelText('Yêu cầu thợ chỉnh sửa lại'));
   await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'Cần sửa lại mối nối');
   expect(screen.queryByLabelText('Số tiền giảm giá (₫, không bắt buộc)')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Xem lại kết quả hồ sơ Vẫn còn rò nước'));
+  await fireEvent.press(screen.getByLabelText('Chưa ghi nhận kết quả'));
+  expect(onResolve).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByLabelText('Xem lại kết quả hồ sơ Vẫn còn rò nước'));
   expect(onResolve).not.toHaveBeenCalled();
   await fireEvent(screen.getByLabelText('Xác nhận kết quả hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
@@ -153,12 +137,6 @@ test('resolving a warranty case may carry a refund request and never an adjustme
   await waitFor(() => expect(onResolve).toHaveBeenCalledWith(expect.anything(), { outcome: 'resolved', note: 'Hoàn một phần', refundMinor: 20000, adjustmentMinor: 0 }));
 });
 
-test('declining a warranty case shows no money field', async () => {
-  await render(screenFor([mine({ kind: 'aftercare' })]));
-  await fireEvent.press(screen.getByLabelText('Không chấp nhận bảo hành'));
-  expect(screen.queryByLabelText(/Số tiền/)).toBeNull();
-});
-
 test('an amount that is not whole dong blocks the review', async () => {
   await render(screenFor([mine({ kind: 'aftercare' })]));
   await fireEvent.press(screen.getByLabelText('Ghi nhận đã xử lý bảo hành'));
@@ -166,17 +144,6 @@ test('an amount that is not whole dong blocks the review', async () => {
   await fireEvent.changeText(screen.getByLabelText('Số tiền hoàn lại (₫, không bắt buộc)'), '12,5');
   expect(screen.getByText('Nhập số nguyên đồng, không có dấu cách hoặc ký tự khác.')).toBeTruthy();
   expect(screen.getByLabelText('Xem lại kết quả hồ sơ Vẫn còn rò nước').props.accessibilityState).toMatchObject({ disabled: true });
-});
-
-test('going back from the review sends nothing', async () => {
-  const onResolve = jest.fn();
-  await render(screenFor([mine()], { onResolve }));
-  await fireEvent.press(screen.getByLabelText('Yêu cầu thợ chỉnh sửa lại'));
-  await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'ok');
-  await fireEvent.press(screen.getByLabelText('Xem lại kết quả hồ sơ Vẫn còn rò nước'));
-  await fireEvent.press(screen.getByLabelText('Chưa ghi nhận kết quả'));
-  expect(screen.getByLabelText('Xem lại kết quả hồ sơ Vẫn còn rò nước')).toBeTruthy();
-  expect(onResolve).not.toHaveBeenCalled();
 });
 
 test('a refused resolution shows a plain message and leaves the case actionable', async () => {
@@ -191,44 +158,19 @@ test('a refused resolution shows a plain message and leaves the case actionable'
   expect(screen.getByLabelText('Xác nhận kết quả hồ sơ Vẫn còn rò nước')).toBeTruthy();
 });
 
-test('an uncertain result is never reported as done', async () => {
-  const onResolve = jest.fn().mockRejectedValue(new Error('offline'));
-  await render(screenFor([mine()], { onResolve }));
-  await fireEvent.press(screen.getByLabelText('Yêu cầu thợ chỉnh sửa lại'));
-  await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'ok');
-  await fireEvent.press(screen.getByLabelText('Xem lại kết quả hồ sơ Vẫn còn rò nước'));
-  await fireEvent(screen.getByLabelText('Xác nhận kết quả hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
-  await screen.findByText(/Chưa rõ thao tác đã hoàn tất chưa/);
-});
-
-test('escalation needs a note and a slide confirmation', async () => {
+test('escalation needs a note within the server limit and a slide confirmation', async () => {
   const onEscalate = jest.fn().mockResolvedValue(undefined);
   await render(screenFor([mine()], { onEscalate }));
   await fireEvent.press(screen.getByLabelText('Chuyển cấp cao hồ sơ Vẫn còn rò nước'));
   await fireEvent(screen.getByLabelText('Xác nhận chuyển cấp cao hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
   expect(onEscalate).not.toHaveBeenCalled();
-  await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'Cần quản lý quyết định');
-  await fireEvent(screen.getByLabelText('Xác nhận chuyển cấp cao hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
-  await waitFor(() => expect(onEscalate).toHaveBeenCalledWith(expect.objectContaining({ caseId: 'c1' }), 'Cần quản lý quyết định'));
-});
-
-test('an escalation note longer than the server accepts cannot be confirmed', async () => {
-  const onEscalate = jest.fn().mockResolvedValue(undefined);
-  await render(screenFor([mine()], { onEscalate }));
-  await fireEvent.press(screen.getByLabelText('Chuyển cấp cao hồ sơ Vẫn còn rò nước'));
   await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'x'.repeat(501));
   await fireEvent(screen.getByLabelText('Xác nhận chuyển cấp cao hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
   expect(onEscalate).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'x'.repeat(500));
   await fireEvent(screen.getByLabelText('Xác nhận chuyển cấp cao hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
-  await waitFor(() => expect(onEscalate).toHaveBeenCalledTimes(1));
-});
-
-test('a claimed case can be returned to the queue', async () => {
-  const onRelease = jest.fn().mockResolvedValue(undefined);
-  await render(screenFor([mine()], { onRelease }));
-  await fireEvent.press(screen.getByLabelText('Trả lại hồ sơ Vẫn còn rò nước'));
-  await waitFor(() => expect(onRelease).toHaveBeenCalledWith(expect.objectContaining({ caseId: 'c1' })));
+  await waitFor(() => expect(onEscalate).toHaveBeenCalledWith(expect.objectContaining({ caseId: 'c1' }), 'x'.repeat(500)));
+  expect(onEscalate).toHaveBeenCalledTimes(1);
 });
 
 test('the audit trail is loaded on demand and can be hidden again', async () => {

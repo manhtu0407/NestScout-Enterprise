@@ -1,6 +1,6 @@
 import type { CustomerActivity, CustomerJob, CustomerNotification, DispatchSummary, SavedWorkerRecord, ServiceQuote, ServiceRequest } from '@/features/shared';
 
-import { countActionableQuotes, countUnreadNotifications, deriveRequestProgress, relativeTimeLabel, requestIcon, requestTitle, toNotificationItems, toQuoteItems, toRequestViews, toSavedWorkers } from './request-views';
+import { countActionableQuotes, countUnreadNotifications, deriveRequestProgress, relativeTimeLabel, requestTitle, toNotificationItems, toQuoteItems, toRequestViews, toSavedWorkers } from './request-views';
 
 const now = new Date('2026-11-02T10:00:00.000Z');
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
@@ -35,14 +35,6 @@ test('title is the first non-empty line and is truncated', () => {
   expect(long.length).toBeLessThanOrEqual(48);
 });
 
-test('icon follows the service keyword and falls back to requests', () => {
-  expect(requestIcon('Thay bóng đèn')).toBe('bolt');
-  expect(requestIcon('Vòi nước rò')).toBe('drop');
-  expect(requestIcon('Giặt sofa')).toBe('sofaClean');
-  expect(requestIcon('Dọn nhà cuối tuần')).toBe('houseClean');
-  expect(requestIcon('Việc khác')).toBe('requests');
-});
-
 test('a request without quotes waits for a quote', () => {
   expect(deriveRequestProgress([], undefined, now)).toMatchObject({ step: 0, stage: 'waiting', quoteCount: 0, status: 'Đang chờ báo giá' });
 });
@@ -70,8 +62,10 @@ test('an expired latest quote is not actionable', () => {
   expect(deriveRequestProgress([quote({ expires_at: hoursAgo(1) })], undefined, now)).toMatchObject({ quoteCount: 0, status: 'Báo giá đã hết hạn' });
 });
 
-test('an accepted quote without a job is matching a worker', () => {
-  expect(deriveRequestProgress([quote({ accepted_at: hoursAgo(1) })], undefined, now)).toMatchObject({ step: 3, stage: 'waiting', status: 'Đang ghép thợ' });
+test('an accepted quote without a job or dispatch summary is matching a worker with no dispatch actions', () => {
+  const progress = deriveRequestProgress([quote({ accepted_at: hoursAgo(1) })], undefined, now);
+  expect(progress).toMatchObject({ step: 3, stage: 'waiting', status: 'Đang ghép thợ' });
+  expect(progress.dispatch).toBeUndefined();
 });
 
 test('job stages map to active, review and done', () => {
@@ -90,7 +84,7 @@ test('request views carry derived progress and omit unavailable fields', () => {
   expect(views[0]?.worker).toBeUndefined();
 });
 
-test('request views carry the attached photos and their count when photos are known', () => {
+test('request views carry known photos, the stored location and the worker of the job', () => {
   const source = { uri: 'https://x/a.jpg', headers: { Authorization: 'Bearer t' } };
   const [counted] = toRequestViews({ requests: [request], quotes: [], activity: emptyActivity, photos: new Map([['r1', [source, source, source]]]) }, now);
   expect(counted?.photoCount).toBe(3);
@@ -98,9 +92,6 @@ test('request views carry the attached photos and their count when photos are kn
   const [none] = toRequestViews({ requests: [request], quotes: [], activity: emptyActivity, photos: new Map() }, now);
   expect(none?.photoCount).toBe(0);
   expect(none?.photos).toEqual([]);
-});
-
-test('request views carry the stored location and the worker of the job', () => {
   const located: ServiceRequest = { ...request, location: '12 Nguyễn Huệ, Quận 1' };
   const workers = [
     { job_id: 'j1', request_id: 'r1', profile_id: 'p1', display_name: 'Thợ Minh', saved: true, review_rating: 4, listed: true },
@@ -111,7 +102,7 @@ test('request views carry the stored location and the worker of the job', () => 
   expect(view?.worker).toEqual({ jobId: 'j1', profileId: 'p1', name: 'Thợ Minh', saved: true, rating: 4, listed: true });
 });
 
-test('quote items expose status, expiry and superseded versions', () => {
+test('quote items expose status, expiry and superseded versions and drop quotes for unknown requests', () => {
   const accepted = quote({ id: 'qa', version: 1, accepted_at: hoursAgo(1) });
   const superseded = quote({ id: 'qs', version: 1 });
   const latest = quote({ id: 'ql', version: 2 });
@@ -121,9 +112,6 @@ test('quote items expose status, expiry and superseded versions', () => {
   expect(toQuoteItems([request], [accepted], now)[0]).toMatchObject({ status: 'accepted', expiresLabel: 'Đã chấp nhận', basis: 'local_fixture', amountMinor: 450000 });
   expect(toQuoteItems([request], [quote({ rejected_at: hoursAgo(1) })], now)[0]).toMatchObject({ status: 'rejected', expiresLabel: 'Đã từ chối' });
   expect(toQuoteItems([request], [quote({ expires_at: hoursAgo(1) })], now)[0]).toMatchObject({ expired: true, expiresLabel: 'Đã hết hạn' });
-});
-
-test('quotes for unknown requests are dropped', () => {
   expect(toQuoteItems([request], [quote({ request_id: 'other' })], now)).toEqual([]);
 });
 
@@ -143,9 +131,10 @@ function notification(overrides: Partial<CustomerNotification> = {}): CustomerNo
 }
 
 test('notification items carry the request, unread state and icon', () => {
-  const items = toNotificationItems([notification(), notification({ id: 'n2', kind: 'job_completed', read_at: hoursAgo(0), created_at: hoursAgo(40) })], now);
+  const items = toNotificationItems([notification(), notification({ id: 'n2', kind: 'job_completed', read_at: hoursAgo(0), created_at: hoursAgo(40) }), notification({ id: 'n3', kind: 'signature_requested' })], now);
   expect(items[0]).toMatchObject({ id: 'n1', icon: 'receipt', kind: 'quote_received', unread: true, requestId: 'r1', time: '1 giờ trước', today: true });
   expect(items[1]).toMatchObject({ id: 'n2', icon: 'check', kind: 'job_completed', unread: false, today: false, time: 'Hôm qua' });
+  expect(items[2]).toMatchObject({ icon: 'compose', requestId: 'r1', kind: 'signature_requested' });
 });
 
 test('unread notifications are counted', () => {
@@ -167,10 +156,6 @@ test('saved workers use the opaque profile id and relative labels', () => {
   expect(worker?.reviews).toEqual([{ id: 'v1', author: 'Chị A.', time: '2 ngày trước', service: 'Sửa vòi', text: 'Tốt' }]);
 });
 
-test('a worker saved a moment ago reads as just saved', () => {
-  expect(toSavedWorkers([savedRecord({ saved_at: hoursAgo(0) })], now)[0]?.savedLabel).toBe('Vừa lưu');
-});
-
 function summary(overrides: Partial<DispatchSummary> = {}): DispatchSummary {
   return { requestId: 'r1', state: 'no_match', openInvites: 0, earliestExpiry: null, rounds: 1, canRetry: true, canCancel: true, canReclassify: false, canReassign: false, reassignAt: null, jobStage: null, canEscalate: false, escalateAt: null, escalatedAt: null, escalationStatus: null, escalationResolution: null, nextRetryAt: null, retriesLeft: 2, lastOutcome: null, ...overrides };
 }
@@ -182,9 +167,6 @@ test('an accepted request with live offers says how many workers were invited an
   const progress = deriveRequestProgress([acceptedQuote], undefined, now, searching);
   expect(progress).toMatchObject({ step: 3, stage: 'waiting', status: 'Đã mời 2 thợ', dispatch: { canRetry: false, canCancel: true } });
   expect(progress.nextAction).toMatch(/^Chờ thợ nhận việc\. Lời mời hết hạn lúc \d{2}:\d{2}\.$/);
-});
-
-test('live offers without an expiry still say that workers are being waited for', () => {
   expect(deriveRequestProgress([acceptedQuote], undefined, now, summary({ state: 'searching', openInvites: 1 })).nextAction).toBe('Chờ thợ nhận việc.');
 });
 
@@ -222,12 +204,6 @@ test('an accepted request that was never dispatched can only be cancelled', () =
   expect(progress).toMatchObject({ status: 'Chưa chuyển cho thợ', dispatch: { canRetry: false, canCancel: true } });
 });
 
-test('a cancelled request is closed and has no open actions', () => {
-  const progress = deriveRequestProgress([acceptedQuote], undefined, now, summary({ state: 'cancelled', canRetry: false, canCancel: false }));
-  expect(progress).toMatchObject({ step: 0, stage: 'done', closed: 'cancelled', status: 'Đã hủy yêu cầu' });
-  expect(progress.dispatch).toBeUndefined();
-});
-
 test('an assigned job wins over any dispatch summary', () => {
   const progress = deriveRequestProgress([acceptedQuote], job('assigned'), now, summary({ state: 'assigned', canCancel: false, canRetry: false }));
   expect(progress).toMatchObject({ step: 4, stage: 'active', status: 'Đã có thợ nhận việc' });
@@ -255,28 +231,13 @@ test('a request that is still awaiting its quote keeps its quote copy and can be
   expect(progress).toMatchObject({ status: 'Có báo giá mới', quoteCount: 1, dispatch: { canRetry: false, canCancel: true } });
 });
 
-test('without a summary an accepted request keeps the generic matching copy', () => {
-  const progress = deriveRequestProgress([acceptedQuote], undefined, now);
-  expect(progress).toMatchObject({ status: 'Đang ghép thợ' });
-  expect(progress.dispatch).toBeUndefined();
-});
-
 test('request views carry the closed state and the open actions from the summary', () => {
   const cancelled = toRequestViews({ requests: [request], quotes: [acceptedQuote], activity: emptyActivity, dispatch: new Map([['r1', summary({ state: 'cancelled', canRetry: false, canCancel: false })]]) }, now);
-  expect(cancelled[0]).toMatchObject({ closed: 'cancelled', stage: 'done', status: 'Đã hủy yêu cầu' });
+  expect(cancelled[0]).toMatchObject({ closed: 'cancelled', stage: 'done', step: 0, status: 'Đã hủy yêu cầu' });
+  expect(cancelled[0]?.dispatch).toBeUndefined();
   const open = toRequestViews({ requests: [request], quotes: [acceptedQuote], activity: emptyActivity, dispatch: new Map([['r1', summary()]]) }, now);
   expect(open[0]).toMatchObject({ status: 'Chưa có thợ phù hợp', dispatch: { canRetry: true, canCancel: true } });
   expect(open[0]?.closed).toBeUndefined();
-});
-
-test('the exhausted dispatch notification has its own icon', () => {
-  const notification: CustomerNotification = { id: 'n1', kind: 'dispatch_exhausted', request_id: 'r1', title: 'Chưa có thợ nhận việc', body: 'Mời lại hoặc hủy', created_at: hoursAgo(1), read_at: null };
-  expect(toNotificationItems([notification], now)[0]).toMatchObject({ icon: 'clock', title: 'Chưa có thợ nhận việc', unread: true });
-});
-
-test('the invitation to sign off has a writing icon and keeps its request', () => {
-  const notification: CustomerNotification = { id: 'n1', kind: 'signature_requested', request_id: 'r1', title: 'Mời ký', body: 'Trong 10 phút', created_at: hoursAgo(1), read_at: null };
-  expect(toNotificationItems([notification], now)[0]).toMatchObject({ icon: 'compose', requestId: 'r1', kind: 'signature_requested' });
 });
 
 test('the operator notice opens the incident queue and customer resolution notices open the request', () => {

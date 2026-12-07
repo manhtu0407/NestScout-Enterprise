@@ -31,8 +31,7 @@ live setting before relying on it. If adding artifacts later, set
 allowlist only after reviewing and SHA-pinning them. GitHub also permits owner-owned
 Actions under its selected-Actions policy; retain code review of all workflow changes.
 The initial private bootstrap run was blocked by the account spending limit before
-a runner started. The owner-approved public transition and rerun evidence are recorded
-in setup evidence. Do not treat local checks as a successful hosted CI run.
+a runner started. Do not treat local checks as a successful hosted CI run.
 
 GitHub's included limits can change: consult
 [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
@@ -68,7 +67,7 @@ For a bad squash merge, start a fix branch from current `main`, run
 For a merge commit, inspect parents and use `git revert -m 1 <merge-sha>` only after
 confirming the parent to retain. Never reset/force-push published `main`.
 
-For a repo-setting change, consult the setup evidence and saved pre-change snapshot;
+For a repo-setting change, consult the saved pre-change snapshot and the live setting;
 restore only the affected setting through its settings page/API. A Git revert does
 not restore GitHub settings, Projects, Issues, secrets, or external systems.
 No TestFlight release or app rollback drill has been performed. EAS configuration
@@ -245,6 +244,23 @@ its job rows to `service_job_releases`, which a code rollback does not undo, so 
 handovers stay archived and the customer's request keeps its new search. Revert the
 client by shipping the previous build.
 
+## Completion Signoff migration provenance
+
+The repository migration `20261211090000_add_job_completion_signoff.sql` is not
+what every Hosted project recorded. Hosted Production recorded
+`20261201152653_add_job_completion_signoff` (one statement, matching the
+repository SQL). Hosted Canary recorded `20261211090000_add_job_completion_signoff`
+(29 statements): the repository SQL plus an erasure-function correction that
+preserves Canary's finite Auth ban (`9999-12-31 23:59:59+00`). Replaying the
+repository file on Canary would overwrite that correction, and Production's
+version differs from the repository filename. For any authorized Hosted
+operation, use the target's own fetched migration history, verify the statement
+digest and check the exact pending sequence first. The recorded history digest is
+the MD5 of the statements joined by one newline: Production
+`693279cc51d8cd4563a01a801acd8dec`, Canary `bf0d2275a0ba4688c7aee7a471a0a9f6`.
+Canary also recorded `20261211100000_recover_kael_evidence_quote_after_scheduled_submit`
+with digest `478e3d9642cbb33b2bdb8af108e6d8e0`.
+
 ## Account deletion sweep
 
 Migrations `20261209090000_schedule_account_deletion_sweeper.sql` and
@@ -341,8 +357,7 @@ environment, deployment automation or architecture is selected here.
 ## Supabase Pro readiness
 
 Preparation only; no upgrade, billing, branch, addon or production change is
-authorized by this checklist. See [Supabase development](supabase-development.md)
-and the dated [setup evidence](setup-evidence.md#supabase-agent-setup-2026-10-24).
+authorized by this checklist. See [Supabase development](supabase-development.md).
 
 - Review organization-wide usage and billing cycle, including other projects.
   Pro starts at $25/month with $10 compute credits; extra projects, compute,
