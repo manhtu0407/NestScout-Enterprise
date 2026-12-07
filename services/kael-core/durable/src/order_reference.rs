@@ -10,11 +10,15 @@ static CANONICAL: LazyLock<Regex> = LazyLock::new(|| {
 });
 static CANDIDATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)\bNS(?:[\s\p{Pd}_.,/·]{0,3}[A-Z0-9]{4}){2}[\s\p{Pd}_.,/·]{0,3}[A-Z0-9]{4,}",
-        r"|\bNS\s*[\p{Pd}_]\s*[A-Z0-9]+(?:\s*[\p{Pd}_.,/·\s]\s*[A-Z0-9]+){0,2}",
-        r"|\b(?P<bare>[A-Z0-9]{4}(?:[\s\p{Pd}_.,/·]{1,3}[A-Z0-9]{4}){2})\b",
+        r"(?i)\bNS(?:[\s\p{Pd}−_.,/·:|#]{0,3}[A-Z0-9]{4}){2}[\s\p{Pd}−_.,/·:|#]{0,3}[A-Z0-9]{4,}",
+        r"|\bNS\s*[\p{Pd}−_]\s*[A-Z0-9]+(?:\s*[\p{Pd}−_.,/·]\s*[A-Z0-9]+){0,2}",
+        r"|\b(?P<bare>[A-Z0-9]{4}(?:[\s\p{Pd}−_.,/·]{1,3}[A-Z0-9]{4}){2})\b",
     )).expect("order reference candidate")
 });
+static URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\b(?:[a-z][a-z0-9+.\-]*://|www\.)[^\s<>()\[\]"'`]+"#).expect("url span")
+});
+const ALPHABET: &str = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 pub(crate) fn verified<'a>(mode: &str, projections: impl IntoIterator<Item = &'a Value>) -> Vec<&'a str> {
     let (field, nested) = match mode {
@@ -31,24 +35,23 @@ pub(crate) fn verified<'a>(mode: &str, projections: impl IntoIterator<Item = &'a
 }
 
 fn exempt(text: &str, start: usize, end: usize, bare: bool) -> bool {
-    let token_start = text[..start].char_indices().rev().find(|(_, value)| value.is_whitespace())
-        .map_or(0, |(index, value)| index + value.len_utf8());
-    let token_end = text[end..].find(char::is_whitespace).map_or(text.len(), |index| end + index);
-    let token = text[token_start..token_end].to_ascii_lowercase();
-    if token.contains("://") || token.trim_start_matches(|value: char| !value.is_alphanumeric()).starts_with("www.") {
+    if URL.find_iter(text).any(|url| url.start() <= start && start < url.end()) {
         return true;
     }
     if !bare {
         return false;
     }
-    let candidate = &text[start..end];
-    let mixed = candidate.chars().any(|value| value.is_ascii_digit()) && candidate.chars().any(|value| value.is_ascii_alphabetic());
+    let groups: Vec<&str> = text[start..end].split(|value: char| !value.is_ascii_alphanumeric())
+        .filter(|group| !group.is_empty()).collect();
+    let coded = groups.iter().all(|group| group.chars().all(|value| ALPHABET.contains(value.to_ascii_uppercase())))
+        && groups.iter().any(|group| group.chars().any(|value| value.is_ascii_digit()))
+        && groups.iter().any(|group| group.chars().filter(char::is_ascii_alphabetic).count() > 1);
     let attached = |joint: Option<char>, neighbour: Option<char>| {
         matches!(joint, Some('-' | '_')) && neighbour.is_some_and(char::is_alphanumeric)
     };
     let mut before = text[..start].chars().rev();
     let mut after = text[end..].chars();
-    !mixed || attached(before.next(), before.next()) || attached(after.next(), after.next())
+    !coded || attached(before.next(), before.next()) || attached(after.next(), after.next())
 }
 
 pub(crate) fn redact(text: &str, allowed: &[&str]) -> String {
@@ -104,9 +107,13 @@ mod tests {
         assert_eq!(redact("NS ABCD EFGH JKLM; NSABCDEFGHJKLM; NS 7K4M,9Q2D,3C5F", &evidence), "…; …; …");
         assert_eq!(redact("Mã đơn—NS-5555-6666-7777, ref=NS-5555-6666-7777, NS-7K4M-9Q2D.", &evidence), "Mã đơn—…, ref=…, ….");
         assert_eq!(redact("Mã đơn 7K4M 9Q2D 3C5F hoặc 7K4M/9Q2D/3C5F.", &evidence), "Mã đơn … hoặc ….");
+        assert_eq!(redact("Mã đơn [NS-5555-6666-7777](https://nestscout.vn/don), NS-5555-6666-7777,https://x.vn", &evidence),
+            "Mã đơn […](https://nestscout.vn/don), …,https://x.vn");
+        assert_eq!(redact("NS:5555:6666:7777 NS−5555−6666−7777 NS-5555 là", &evidence), "… … … là");
         assert_eq!(redact(&format!("Mã đơn {first} đã xác nhận"), &evidence), format!("Mã đơn {first} đã xác nhận"));
         let unrelated = "Máy lạnh Daikin NSX 2021, NSX: Daikin, NS: 1990, ns1.example.com, NS nhanh chóng, NS là, NSFW, \
-            a1b2c3d4-7K4M-9Q2D-3C5F-0123456789ab, https://x.vn/ns-1234/gia, 1234-5678-9012, long-term-care";
+            a1b2c3d4-7K4M-9Q2D-3C5F-0123456789ab, https://x.vn/ns-1234/gia, 1234-5678-9012, long-term-care, \
+            Giá khoảng 150k, 200k, 250k hoặc 300k 350k 400k, lúc 8h00, 9h30, 2h00 hay 2h45 3h45 4h45";
         assert_eq!(redact(unrelated, &[]), unrelated);
         assert_eq!(redact("Mã\u{a0}NS-5555-6666-7777\u{a0}xong", &[]), "Mã\u{a0}…\u{a0}xong");
         assert_eq!(current(evidence, &json!([{"order_reference":second}])), [second]);
