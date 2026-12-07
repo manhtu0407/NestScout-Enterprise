@@ -78,9 +78,12 @@ that conflict instead of editing the file.
 
 Hosted Canary is a dedicated development and testing environment. This repository
 authorizes its engineering agents to create, provision, sign in as and clean up
-synthetic Canary accounts, and to operate Customer, Worker, replacement Worker and
-designated Canary Admin sessions, through the existing synthetic account lifecycle
-and the guarded wrapper. Being hosted does not make Canary sign-in unauthorized.
+synthetic Canary accounts, and to operate their customer, worker and operator
+sessions, through the synthetic account lifecycle in
+[release governance](../release-governance.md), which owns Canary and test accounts,
+and the guarded wrapper. A replacement journey uses the worker of an additional
+synthetic run. Being hosted does not make Canary sign-in
+unauthorized.
 Production sign-in, Production accounts and Production administration are outside
 this authority and need separate authorization. Credentials stay in the secret
 store and the ignored run record, never in prompts, source, logs or committed

@@ -99,7 +99,7 @@ fn a_killed_process_resumes_the_run_without_repeating_effects() {
     let stack = Stack::from_env();
     let model = MockModel::start(vec![
         Step::Tool { name: "task_create", arguments: json!({"title": "Dọn nhà cuối tuần", "kind": "general", "status": "running", "note": ""}) },
-        Step::TextThenHang("Đang xử lý"),
+        Step::TextThenHang("Đang xử lý đđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđ"),
         Step::Text("Mình đã ghi nhận việc cần làm."),
     ]);
     let data = scratch("kill");
@@ -110,7 +110,7 @@ fn a_killed_process_resumes_the_run_without_repeating_effects() {
     let mut reply = first.turn(&user, &turn_body(&request_id, "Tạo việc dọn nhà cuối tuần giúp mình"));
     assert_eq!(reply.status, 200);
     let run_id = run_id_of(&reply);
-    let before = reply.until(Duration::from_secs(60), |event| event["type"] == "message_delta" && event["text"] == "Đang xử lý");
+    let before = reply.until(Duration::from_secs(60), |event| event["type"] == "message_delta" && event["text"] == "Đang xử lý ");
     assert!(types(&before).iter().any(|kind| kind == "tool_completed"), "the effect completed before the crash: {before:?}");
     first.kill();
     drop(reply);
@@ -136,7 +136,7 @@ fn a_killed_process_resumes_the_run_without_repeating_effects() {
     assert_eq!(events.iter().filter(|event| event["type"] == "run_completed").count(), 1);
     assert_eq!(events.iter().filter(|event| event["type"] == "tool_completed").count(), 1);
     let streamed: String = events.iter().filter(|event| event["type"] == "message_delta").filter_map(|event| event["text"].as_str()).collect();
-    assert_eq!(streamed, "Đang xử lý", "text streamed after the takeover must not be appended to the interrupted partial reply: {events:?}");
+    assert_eq!(streamed, "Đang xử lý ", "text streamed after the takeover must not be appended to the interrupted partial reply: {events:?}");
 
     let tasks = stack.rows(&user, "kael_tasks?select=id,title");
     assert_eq!(tasks.len(), 1, "the resumed run must not create the task again");
@@ -400,7 +400,7 @@ fn an_approval_survives_a_restart_and_applies_exactly_once() {
 #[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
 fn a_stalled_instance_is_fenced_out_after_another_takes_the_run() {
     let stack = Stack::from_env();
-    let model = MockModel::start(vec![Step::TextThenHang("Bản nháp của máy A"), Step::Text("Câu trả lời cuối từ máy B")]);
+    let model = MockModel::start(vec![Step::TextThenHang("Bản nháp của máy A đđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđ"), Step::Text("Câu trả lời cuối từ máy B")]);
     let data = scratch("fencing");
     let first = Service::spawn(&stack, &data, "holder-stalled", model.port, 120);
     let user = stack.signup();
@@ -574,7 +574,7 @@ fn an_events_reader_on_another_instance_keeps_following_the_live_log() {
 #[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
 fn deleting_a_session_waits_for_the_run_then_purges_its_files_and_refuses_new_turns() {
     let stack = Stack::from_env();
-    let model = MockModel::start(vec![Step::Paced("một hai ba bốn năm sáu bảy tám chín mười")]);
+    let model = MockModel::start(vec![Step::Paced("một hai ba bốn năm sáu bảy tám chín mười mười-một mười-hai")]);
     let data = scratch("session-delete");
     let service = Service::spawn(&stack, &data, "holder-delete", model.port, 1);
     let user = stack.signup();

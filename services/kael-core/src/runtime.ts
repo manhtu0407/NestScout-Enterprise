@@ -145,7 +145,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
   const fail = (code: KaelFailureCode): RunOutcome => {
     outcome.status = code === 'cancelled' ? 'cancelled' : 'failed';
     outcome.error = code;
-    if (input.sovereign) outcome.text = '';
+    if (input.sovereign || referenceGuard) outcome.text = '';
     return outcome;
   };
 

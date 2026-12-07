@@ -11,7 +11,7 @@ static CANONICAL: LazyLock<Regex> = LazyLock::new(|| {
 static CANDIDATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)\bNS(?:[\s\p{Pd}−_.,/·:|#]{0,3}[A-Z0-9]{4}){2}[\s\p{Pd}−_.,/·:|#]{0,3}[A-Z0-9]{4,}",
-        r"|\bNS\s*[\p{Pd}−_]\s*[A-Z0-9]+(?:\s*[\p{Pd}−_.,/·]\s*[A-Z0-9]+){0,2}",
+        r"|\bNS\s{0,3}[\p{Pd}−_]\s{0,3}[A-Z0-9]+(?:\s{0,3}[\p{Pd}−_.,/·]\s{0,3}[A-Z0-9]+){0,2}",
         r"|\b(?P<bare>[A-Z0-9]{4}(?:[\s\p{Pd}−_.,/·]{1,3}[A-Z0-9]{4}){2})\b",
     )).expect("order reference candidate")
 });
@@ -78,10 +78,19 @@ impl Stream {
         self.pending.push_str(delta);
         let total = self.pending.chars().count();
         let mut cut = self.pending.char_indices().nth(total.saturating_sub(STREAM_HOLD_CHARS)).map_or(0, |(index, _)| index);
-        for found in CANDIDATE.find_iter(&self.pending) {
-            let guard = self.pending[found.end()..].char_indices().nth(2).map_or(self.pending.len(), |(index, _)| found.end() + index);
-            if found.start() < cut && cut <= guard {
-                cut = found.start();
+        loop {
+            let settled = cut;
+            while let Some(previous) = self.pending[..cut].chars().next_back().filter(|value| value.is_alphanumeric() || matches!(value, '-' | '_')) {
+                cut -= previous.len_utf8();
+            }
+            for found in CANDIDATE.find_iter(&self.pending) {
+                let guard = self.pending[found.end()..].char_indices().nth(2).map_or(self.pending.len(), |(index, _)| found.end() + index);
+                if found.start() < cut && cut <= guard {
+                    cut = found.start();
+                }
+            }
+            if cut == settled {
+                break;
             }
         }
         let ready: String = self.pending.drain(..cut).collect();
@@ -153,6 +162,20 @@ mod tests {
         }
         shown.push_str(&stream.finish(&[first]));
         assert_eq!(shown, format!("Mã đơn của bạn là … và {first} cùng … xong {} NS-", "đ".repeat(60)));
+        let filler = "lorem ipsum dolor sit amet consectetur ".repeat(3);
+        for sample in ["Reference 7K4M-9Q2D-3C5F xong", "SKU-ABCD-2345-EFGH xong", "mã 7K4M 9Q2D 3C5F hoặc NS-5555-6666-7777.", "NS   -5555  -6666 -7777 xong"] {
+            let text = format!("{filler}{sample} {filler}");
+            let characters: Vec<char> = text.chars().collect();
+            for size in 1..9 {
+                let mut stream = Stream::default();
+                let mut streamed = String::new();
+                for part in characters.chunks(size) {
+                    streamed.push_str(&stream.push(&part.iter().collect::<String>(), &[]));
+                }
+                streamed.push_str(&stream.finish(&[]));
+                assert_eq!(streamed, redact(&text, &[]), "{sample} in chunks of {size}");
+            }
+        }
         assert_eq!(current(evidence, &json!([{"order_reference":second}])), [second]);
         assert!(verified("worker", [&json!({"jobs":[]})]).is_empty());
     }
