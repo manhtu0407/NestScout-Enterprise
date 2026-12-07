@@ -70,6 +70,20 @@ insert into public.service_job_releases (job_id, request_id, quote_id, invitatio
     'paused', 4, 'b0300000-0000-4000-8000-000000000001', 'operator', 'safety_termination', null, '[]',
     'b0300000-0000-4000-8000-000000000347');
 
+insert into public.service_requests (id, owner_id, submission_key, description) values
+  ('b0300000-0000-4000-8000-000000000351', 'b0300000-0000-4000-8000-000000000002',
+    'b0300000-0000-4000-8000-000000000352', 'Booked fixture');
+insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by) values
+  ('b0300000-0000-4000-8000-000000000353', 'b0300000-0000-4000-8000-000000000351', 1, 'Fixture work', 1000, 'VND',
+    now() + interval '1 hour', now(), 'b0300000-0000-4000-8000-000000000002');
+insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at) values
+  ('b0300000-0000-4000-8000-000000000354', 'b0300000-0000-4000-8000-000000000351',
+    'b0300000-0000-4000-8000-000000000353', 'b0300000-0000-4000-8000-000000000003', now() + interval '1 hour');
+insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id) values
+  ('b0300000-0000-4000-8000-000000000355', 'b0300000-0000-4000-8000-000000000351',
+    'b0300000-0000-4000-8000-000000000353', 'b0300000-0000-4000-8000-000000000354', 'b0300000-0000-4000-8000-000000000003');
+select set_config('test.admin_reference', (select order_reference from public.service_jobs where id = 'b0300000-0000-4000-8000-000000000355'), true);
+
 select set_config('test.admin_worker_total', (select count(*)::text from public.worker_access_grants where status = 'active' and revoked_at is null), true);
 select set_config('test.admin_support_total', (
   select ((select count(*) from public.support_requests) + (select count(*) from public.service_cases) + (select count(*) from public.service_job_escalations))::text
@@ -144,6 +158,12 @@ select is(public.admin_journeys_with_references('all', 0, 'b0300000-0000-4000-80
   null::text, 'Admin details show no order reference for an incomplete request');
 select is(public.admin_journeys_with_references('all', 0, p_reference => 'NS-2345'), '[]'::jsonb,
   'An authorized Admin cannot search for a partial reference');
+select is(public.admin_journeys_with_references('all', 0, p_reference => lower(replace(current_setting('test.admin_reference'), '-', ' '))) -> 0 ->> 'id',
+  'b0300000-0000-4000-8000-000000000351', 'An authorized Admin finds the booking by its reference in any case or spacing');
+select is(public.admin_journeys_with_references('all', 0, 'b0300000-0000-4000-8000-000000000351') -> 0 ->> 'order_reference',
+  current_setting('test.admin_reference'), 'Admin details show the stored order reference');
+select is(public.admin_journeys_with_references('all', 0, 'b0300000-0000-4000-8000-000000000301', p_reference => current_setting('test.admin_reference')),
+  '[]'::jsonb, 'A reference does not match a different request filter');
 select is(public.admin_journey_events('b0300000-0000-4000-8000-000000000301', 0) -> 0 ->> 'state', 'requested', 'Timeline reflects the persisted request');
 select ok(exists (
   select 1 from jsonb_array_elements(public.admin_journey_events('b0300000-0000-4000-8000-000000000311', 0)) e

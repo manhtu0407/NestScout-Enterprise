@@ -9,8 +9,11 @@ static CANONICAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\ANS(?:-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}\z").expect("order reference format")
 });
 static CANDIDATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bNS[\s]*[\p{Pd}]+[A-Z0-9]*(?:[\p{Pd}]+[A-Z0-9]+)*|\bNS(?:[\s\p{Pd}]*[A-Z0-9]{4}){2,3}\b").expect("order reference candidate")
+    Regex::new(r"(?i)\bNS(?:[\s\p{Pd}_.:#]{0,3}[\p{L}\p{N}]+){1,3}|\b[A-Z0-9]{4}(?:\s{0,2}[\p{Pd}_.]\s{0,2}[A-Z0-9]{4}){2}\b")
+        .expect("order reference candidate")
 });
+static GROUP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}]+").expect("order reference group"));
+static JOINED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\p{L}\p{N}\p{Pd}_./\\=?&]\z").expect("joined identifier"));
 
 pub(crate) fn verified<'a>(mode: &str, projections: impl IntoIterator<Item = &'a Value>) -> Vec<&'a str> {
     let (field, nested) = match mode {
@@ -26,10 +29,34 @@ pub(crate) fn verified<'a>(mode: &str, projections: impl IntoIterator<Item = &'a
         }).collect()
 }
 
+fn joined(character: Option<char>) -> bool {
+    character.is_some_and(|value| JOINED.is_match(value.encode_utf8(&mut [0; 4])))
+}
+
+fn reference_like(text: &str, start: usize, end: usize) -> bool {
+    if joined(text[..start].chars().next_back()) {
+        return false;
+    }
+    let candidate = &text[start..end];
+    if !candidate.get(..2).is_some_and(|prefix| prefix.eq_ignore_ascii_case("NS")) {
+        return !text[end..].chars().next().is_some_and(|value| value != '.' && joined(Some(value)));
+    }
+    let body = &candidate[2..];
+    let groups: Vec<&str> = GROUP.find_iter(body).map(|group| group.as_str()).collect();
+    body.chars().any(|value| !value.is_alphanumeric() && !value.is_whitespace())
+        || body.chars().any(|value| value.is_ascii_digit())
+        || (groups.len() > 1 && groups.iter().all(|group| group.len() == 4 && group.is_ascii()))
+}
+
 pub(crate) fn redact(text: &str, allowed: &[&str]) -> String {
     CANDIDATE.replace_all(text, |found: &regex::Captures<'_>| {
-        let reference = &found[0];
-        if allowed.contains(&reference) { reference.to_owned() } else { "…".to_owned() }
+        let (start, end) = found.get(0).map_or((0, 0), |whole| (whole.start(), whole.end()));
+        let reference = &text[start..end];
+        if allowed.contains(&reference) || !reference_like(text, start, end) {
+            reference.to_owned()
+        } else {
+            "…".to_owned()
+        }
     }).into_owned()
 }
 
@@ -68,6 +95,15 @@ mod tests {
         assert_eq!(redact(fabricated, &[]), "…");
         assert_eq!(redact(&first.to_ascii_lowercase(), &evidence), "…");
         assert_eq!(redact(&format!("{first}X"), &evidence), "…");
+        for disguised in ["NS - 5555 - 6666 - 7777", "NS-5555 6666 7777", "NS- 5555-6666-7777", "NS_5555_6666_7777",
+            "NS.5555.6666.7777", "ns 5555 6666 7777", "NS ABCD EFGH JKLM", "NS-7K4M-9Q2D là"] {
+            assert_eq!(redact(&format!("Mã đơn {disguised}."), &evidence), "Mã đơn ….", "{disguised}");
+        }
+        assert_eq!(redact("Mã đơn 5555-6666-7777.", &evidence), "Mã đơn ….");
+        assert_eq!(redact(&format!("Mã đơn {first} đã xác nhận"), &evidence), format!("Mã đơn {first} đã xác nhận"));
+        for unrelated in ["a1b2c3d4-7K4M-9Q2D-3C5F-0123456789ab", "https://x.vn/ns-1234/gia", "NS nhanh chóng", "NS là", "NSFW"] {
+            assert_eq!(redact(unrelated, &[]), unrelated);
+        }
         assert_eq!(current(evidence, &json!([{"order_reference":second}])), [second]);
         assert!(verified("worker", [&json!({"jobs":[]})]).is_empty());
     }

@@ -143,6 +143,12 @@ select set_config('test.hold3', public.tst_hold(3, 2, current_setting('test.inv3
 select public.tst_pay(current_setting('test.hold3')::uuid, 'rec-3');
 reset role;
 select set_config('test.job3', (select id::text from public.service_jobs where request_id = '98100000-0000-4000-8000-000000000003'), true);
+select set_config('test.ref3', (select order_reference from public.service_jobs where id = current_setting('test.job3')::uuid), true);
+select matches(current_setting('test.ref3'), '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$', 'Payment-confirmed booking receives an order reference');
+select throws_ok(format('update public.service_jobs set order_reference = null where id = %L', current_setting('test.job3')),
+  '23514', 'order reference cannot change', 'A confirmed order reference cannot be cleared');
+select throws_ok(format('update public.service_jobs set request_id = %L where id = %L', '98100000-0000-4000-8000-000000000002', current_setting('test.job3')),
+  '23514', 'job request cannot change', 'A confirmed job cannot move to another request');
 set local role authenticated;
 select public.tst_as('98000000-0000-4000-8000-000000000002');
 select is(public.release_service_job(current_setting('test.job3')::uuid, (select version from public.service_jobs where id = current_setting('test.job3')::uuid),
@@ -164,6 +170,10 @@ select set_config('test.hold3b', public.tst_hold(3, 3, current_setting('test.inv
 select is(public.tst_pay(current_setting('test.hold3b')::uuid, 'rec-3b') ->> 'disposition', 'applied', 'The replacement Worker is booked from a new verified deposit');
 reset role;
 select is((select count(*)::integer from public.service_jobs where request_id = '98100000-0000-4000-8000-000000000003'), 1, 'Exactly one job exists after replacement');
+select is((select order_reference from public.service_jobs where request_id = '98100000-0000-4000-8000-000000000003'), current_setting('test.ref3'),
+  'The replacement Worker job keeps the original order reference');
+select isnt((select order_reference from public.service_jobs where request_id = '98100000-0000-4000-8000-000000000002'), current_setting('test.ref3'),
+  'An independently confirmed booking has a distinct order reference');
 select is((select count(*)::integer from public.service_booking_holds where request_id = '98100000-0000-4000-8000-000000000003' and state = 'confirmed'), 1,
   'Exactly one confirmed hold exists after replacement');
 
