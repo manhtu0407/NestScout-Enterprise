@@ -574,7 +574,7 @@ fn an_events_reader_on_another_instance_keeps_following_the_live_log() {
 #[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
 fn deleting_a_session_waits_for_the_run_then_purges_its_files_and_refuses_new_turns() {
     let stack = Stack::from_env();
-    let model = MockModel::start(vec![Step::Paced("một hai ba bốn năm sáu bảy tám chín mười mười-một mười-hai")]);
+    let model = MockModel::start(vec![Step::Paced("một hai ba bốn năm sáu bảy tám chín mười mười-một mười-hai mười-ba mười-bốn mười-lăm mười-sáu mười-bảy mười-tám")]);
     let data = scratch("session-delete");
     let service = Service::spawn(&stack, &data, "holder-delete", model.port, 1);
     let user = stack.signup();
