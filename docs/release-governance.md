@@ -106,6 +106,7 @@ Check the actual gateway and Rust routes before accepting the candidate.
 Exercise both signed-in roles in Canary. Verify persisted provider evidence,
 source attribution, application behavior and guard rejections against the
 same deployed source. Preserve the current pricing and booking authorities.
+
 ## Kael commercial component acceptance
 
 Hosted Canary uses the synthetic campaign adapter for Kael evidence quotes
@@ -123,4 +124,5 @@ the recorded environment and runtime identities, and the timestamps.
 The evidence directory contains `local.json`, `hosted_ci.json`,
 `direct_preview.json` and `cleanup.json`.
 The reviewer still verifies actual evidence and provenance, including
-whether screenshots came from direct Codex Preview.
+whether screenshots came from direct interactive Preview and which agent
+and browser captured them.

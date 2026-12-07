@@ -27,7 +27,7 @@ artifact digest where applicable. Refresh evidence after relevant changes.
 | Hosted CI on the tested head | |
 | Hosted runtime verification | |
 | Guarded browser automation | |
-| Direct interactive Codex Preview | |
+| Direct interactive Preview | |
 | Founder acceptance | |
 | Native TestFlight | |
 | Synthetic resource cleanup | |
