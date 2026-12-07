@@ -6,18 +6,21 @@ create table nestscout_private.worker_qualifications (
   submitted_version integer check (submitted_version is null or submitted_version between 1 and profile_version),
   submitted_at timestamptz,
   decided_at timestamptz,
-  decided_by uuid references auth.users (id) on delete set null,
+  decided_by uuid,
+  reviewed boolean not null default false,
+  grant_revoked boolean not null default false,
   reason text check (reason is null or char_length(reason) between 1 and 500),
   updated_at timestamptz not null default now(),
+  check (not reviewed or status in ('approved', 'suspended')),
   check (status <> 'pending_review' or (submitted_version is not null and submitted_at is not null))
 );
 
 create table nestscout_private.worker_qualification_decisions (
   id uuid primary key default gen_random_uuid(),
   worker_id uuid not null references auth.users (id) on delete cascade,
-  actor_id uuid references auth.users (id) on delete set null,
+  actor_id uuid,
   decision text not null
-    check (decision in ('submitted', 'approved', 'rejected', 'correction_requested', 'suspended', 'invalidated')),
+    check (decision in ('submitted', 'approved', 'rejected', 'correction_requested', 'suspended', 'reinstated', 'invalidated')),
   profile_version integer not null check (profile_version > 0),
   reason text check (reason is null or char_length(reason) between 1 and 500),
   created_at timestamptz not null default now()
@@ -100,6 +103,63 @@ as $$
 $$;
 revoke all on function nestscout_private.worker_qualification_status(uuid) from public, anon, authenticated;
 
+create function nestscout_private.revoke_worker_grant_for_qualification(p_worker uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.worker_access_grants set status = 'revoked', revoked_at = now() where user_id = p_worker and status = 'active';
+  if found then
+    update nestscout_private.worker_qualifications set grant_revoked = true where user_id = p_worker;
+  end if;
+end;
+$$;
+revoke all on function nestscout_private.revoke_worker_grant_for_qualification(uuid) from public, anon, authenticated, service_role;
+
+create function nestscout_private.restore_worker_grant_for_qualification(p_worker uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from nestscout_private.worker_qualifications q where q.user_id = p_worker and q.grant_revoked) then
+    update public.worker_access_grants set status = 'active', granted_at = now(), revoked_at = null where user_id = p_worker and status = 'revoked';
+    update nestscout_private.worker_qualifications set grant_revoked = false where user_id = p_worker;
+  end if;
+  insert into public.worker_access_grants (user_id, status) values (p_worker, 'active') on conflict (user_id) do nothing;
+end;
+$$;
+revoke all on function nestscout_private.restore_worker_grant_for_qualification(uuid) from public, anon, authenticated, service_role;
+
+create function nestscout_private.invalidate_worker_qualification(p_worker uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row nestscout_private.worker_qualifications%rowtype;
+begin
+  select * into v_row from nestscout_private.worker_qualifications q where q.user_id = p_worker for update;
+  if not found or not (v_row.status = 'pending_review' or (v_row.status = 'approved' and v_row.reviewed)) then
+    return;
+  end if;
+  update nestscout_private.worker_qualifications
+  set status = 'incomplete', submitted_version = null, submitted_at = null, reviewed = false, reason = p_reason, updated_at = now()
+  where user_id = p_worker;
+  insert into nestscout_private.worker_qualification_decisions (worker_id, decision, profile_version, reason)
+  values (p_worker, 'invalidated', v_row.profile_version, p_reason);
+  if v_row.status = 'approved' then
+    perform nestscout_private.revoke_worker_grant_for_qualification(p_worker);
+    update public.worker_public_profiles set accepting_jobs = false where worker_id = p_worker;
+  end if;
+end;
+$$;
+revoke all on function nestscout_private.invalidate_worker_qualification(uuid, text) from public, anon, authenticated, service_role;
+
 create function nestscout_private.touch_worker_qualification()
 returns trigger
 language plpgsql
@@ -108,8 +168,6 @@ set search_path = ''
 as $$
 declare
   v_worker uuid := case when tg_op = 'DELETE' then old.worker_id else new.worker_id end;
-  v_row nestscout_private.worker_qualifications%rowtype;
-  v_status text;
 begin
   if not exists (select 1 from auth.users u where u.id = v_worker) then
     return null;
@@ -118,24 +176,10 @@ begin
   select v_worker, nestscout_private.worker_qualification_status(v_worker)
   where not exists (select 1 from nestscout_private.worker_qualifications e where e.user_id = v_worker)
   on conflict (user_id) do nothing;
-  select * into v_row from nestscout_private.worker_qualifications q where q.user_id = v_worker for update;
-  v_status := v_row.status;
   update nestscout_private.worker_qualifications
   set profile_version = profile_version + 1, updated_at = now()
   where user_id = v_worker;
-  if v_status = 'pending_review' or (v_status = 'approved' and v_row.decided_by is not null) then
-    update nestscout_private.worker_qualifications
-    set status = 'incomplete', submitted_version = null, submitted_at = null, reason = 'Profile changed; submit again for review',
-      updated_at = now()
-    where user_id = v_worker;
-    insert into nestscout_private.worker_qualification_decisions (worker_id, decision, profile_version, reason)
-    values (v_worker, 'invalidated', v_row.profile_version + 1, 'Profile changed after ' || v_status);
-    if v_status = 'approved' then
-      update public.worker_access_grants set status = 'revoked', revoked_at = now()
-      where user_id = v_worker and status = 'active';
-      update public.worker_public_profiles set accepting_jobs = false where worker_id = v_worker;
-    end if;
-  end if;
+  perform nestscout_private.invalidate_worker_qualification(v_worker, 'Profile changed; submit again for review');
   return null;
 end;
 $$;
@@ -377,7 +421,8 @@ create policy worker_documents_insert_owner on storage.objects
 create policy worker_documents_delete_owner on storage.objects
   for delete to authenticated
   using (bucket_id = 'worker-documents' and (storage.foldername(name))[1] = (select auth.uid())::text
-    and (select nestscout_private.current_workspace_worker()));
+    and (select nestscout_private.current_workspace_worker())
+    and not exists (select 1 from public.worker_documents d where d.path = storage.objects.name));
 
 create function nestscout_private.admin_can_review_qualifications()
 returns boolean
@@ -473,18 +518,24 @@ stable
 security definer
 set search_path = ''
 as $$
+declare
+  v_total integer;
 begin
   perform nestscout_private.require_admin_qualification();
   if p_status is null or p_status not in ('pending_review', 'approved', 'rejected', 'suspended', 'incomplete') or p_offset is null or p_offset < 0 then
     raise exception using errcode = '22023', message = 'invalid request';
   end if;
-  return coalesce((select jsonb_agg(jsonb_build_object(
-      'worker_id', q.user_id, 'display_name', p.display_name, 'trade', p.trade, 'area', p.area, 'status', q.status,
-      'profile_version', q.profile_version, 'submitted_version', q.submitted_version, 'submitted_at', q.submitted_at,
-      'reason', q.reason) order by q.submitted_at nulls last, q.user_id)
-    from (select * from nestscout_private.worker_qualifications w where w.status = p_status
-      order by w.submitted_at nulls last, w.user_id limit 50 offset p_offset) q
-    left join public.worker_public_profiles p on p.worker_id = q.user_id), '[]'::jsonb);
+  select count(*)::integer into v_total from nestscout_private.worker_qualifications w where w.status = p_status;
+  return jsonb_build_object(
+    'total', v_total,
+    'next_offset', case when p_offset + 50 < v_total then p_offset + 50 end,
+    'items', coalesce((select jsonb_agg(jsonb_build_object(
+        'worker_id', q.user_id, 'display_name', p.display_name, 'trade', p.trade, 'area', p.area, 'status', q.status,
+        'profile_version', q.profile_version, 'submitted_version', q.submitted_version, 'submitted_at', q.submitted_at,
+        'reason', q.reason) order by q.submitted_at nulls last, q.user_id)
+      from (select * from nestscout_private.worker_qualifications w where w.status = p_status
+        order by w.submitted_at nulls last, w.user_id limit 50 offset p_offset) q
+      left join public.worker_public_profiles p on p.worker_id = q.user_id), '[]'::jsonb));
 end;
 $$;
 
@@ -534,12 +585,14 @@ declare
   v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
   v_row nestscout_private.worker_qualifications%rowtype;
   v_status text;
+  v_next text;
+  v_logged text;
 begin
   v_actor := nestscout_private.require_admin_qualification();
   if p_worker is null or p_version is null or p_decision is null
-    or p_decision not in ('approve', 'reject', 'request_correction', 'suspend')
+    or p_decision not in ('approve', 'reject', 'request_correction', 'suspend', 'reinstate')
     or (v_reason is not null and char_length(v_reason) > 500)
-    or (p_decision <> 'approve' and v_reason is null) then
+    or (p_decision not in ('approve') and v_reason is null) then
     raise exception using errcode = '22023', message = 'invalid request';
   end if;
   if p_worker = v_actor then
@@ -554,46 +607,36 @@ begin
   on conflict (user_id) do nothing;
   select * into v_row from nestscout_private.worker_qualifications q where q.user_id = p_worker for update;
   v_status := v_row.status;
-  if p_decision = 'suspend' then
-    if v_status <> 'approved' then
-      raise exception using errcode = '22023', message = 'decision not allowed';
-    end if;
-    update nestscout_private.worker_qualifications
-    set status = 'suspended', decided_at = now(), decided_by = v_actor, reason = v_reason, updated_at = now()
-    where user_id = p_worker;
-    update public.worker_access_grants set status = 'revoked', revoked_at = now() where user_id = p_worker and status = 'active';
-    update public.worker_public_profiles set accepting_jobs = false where worker_id = p_worker;
-    insert into nestscout_private.worker_qualification_decisions (worker_id, actor_id, decision, profile_version, reason)
-    values (p_worker, v_actor, 'suspended', v_row.profile_version, v_reason);
-    return jsonb_build_object('status', 'suspended');
-  end if;
-  if v_status <> 'pending_review' then
+  if not ((v_status = 'approved' and p_decision = 'suspend')
+    or (v_status = 'suspended' and p_decision in ('reinstate', 'request_correction'))
+    or (v_status = 'pending_review' and p_decision in ('approve', 'reject', 'request_correction'))) then
     raise exception using errcode = '22023', message = 'decision not allowed';
   end if;
-  if p_version <> v_row.submitted_version or p_version <> v_row.profile_version then
-    raise exception using errcode = '22023', message = 'stale submission';
-  end if;
-  if p_decision = 'approve' then
-    if cardinality(nestscout_private.worker_missing_items(p_worker)) > 0 then
-      raise exception using errcode = '22023', message = 'profile incomplete';
+  if p_decision in ('approve', 'reject', 'request_correction', 'reinstate') and v_status <> 'approved' then
+    if p_version <> v_row.profile_version or (v_status = 'pending_review' and p_version <> v_row.submitted_version) then
+      raise exception using errcode = '22023', message = 'stale submission';
     end if;
-    update nestscout_private.worker_qualifications
-    set status = 'approved', decided_at = now(), decided_by = v_actor, reason = v_reason, updated_at = now()
-    where user_id = p_worker;
-    insert into public.worker_access_grants (user_id, status, granted_at, revoked_at)
-    values (p_worker, 'active', now(), null)
-    on conflict (user_id) do update set status = 'active', granted_at = now(), revoked_at = null;
-    insert into nestscout_private.worker_qualification_decisions (worker_id, actor_id, decision, profile_version, reason)
-    values (p_worker, v_actor, 'approved', v_row.profile_version, v_reason);
-    return jsonb_build_object('status', 'approved');
   end if;
+  if p_decision in ('approve', 'reinstate') and cardinality(nestscout_private.worker_missing_items(p_worker)) > 0 then
+    raise exception using errcode = '22023', message = 'profile incomplete';
+  end if;
+  v_next := case p_decision when 'approve' then 'approved' when 'reinstate' then 'approved' when 'reject' then 'rejected'
+    when 'suspend' then 'suspended' else 'incomplete' end;
+  v_logged := case p_decision when 'approve' then 'approved' when 'reinstate' then 'reinstated' when 'reject' then 'rejected'
+    when 'suspend' then 'suspended' else 'correction_requested' end;
   update nestscout_private.worker_qualifications
-  set status = case p_decision when 'reject' then 'rejected' else 'incomplete' end,
-    decided_at = now(), decided_by = v_actor, reason = v_reason, updated_at = now()
+  set status = v_next, decided_at = now(), decided_by = v_actor, reason = v_reason, updated_at = now(),
+    reviewed = (v_next in ('approved', 'suspended') and (v_next = 'approved' or reviewed))
   where user_id = p_worker;
+  if v_next = 'approved' then
+    perform nestscout_private.restore_worker_grant_for_qualification(p_worker);
+  elsif v_next = 'suspended' then
+    perform nestscout_private.revoke_worker_grant_for_qualification(p_worker);
+    update public.worker_public_profiles set accepting_jobs = false where worker_id = p_worker;
+  end if;
   insert into nestscout_private.worker_qualification_decisions (worker_id, actor_id, decision, profile_version, reason)
-  values (p_worker, v_actor, case p_decision when 'reject' then 'rejected' else 'correction_requested' end, v_row.profile_version, v_reason);
-  return jsonb_build_object('status', case p_decision when 'reject' then 'rejected' else 'incomplete' end);
+  values (p_worker, v_actor, v_logged, v_row.profile_version, v_reason);
+  return jsonb_build_object('status', v_next);
 end;
 $$;
 

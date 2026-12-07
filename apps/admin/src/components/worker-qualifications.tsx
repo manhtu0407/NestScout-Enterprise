@@ -6,8 +6,8 @@ import type { AdminClient } from '@/lib/client';
 import { ReadError } from '@/lib/data';
 import { formatDate } from '@/lib/labels';
 import {
-  decisionVersion, decisionsFor, isQualificationDetail, isQualificationRows, needsReason, qualificationStatuses,
-  type QualificationDecision, type QualificationDetail, type QualificationStatus,
+  decisionVersion, decisionsFor, isQualificationDetail, isQualificationPage, needsReason, qualificationStatuses,
+  type QualificationDecision, type QualificationDetail, type QualificationPage, type QualificationRow, type QualificationStatus,
 } from '@/lib/qualification';
 import { LoadState, useRead } from './read-state';
 
@@ -15,10 +15,10 @@ const statusLabel: Record<QualificationStatus, string> = {
   pending_review: 'Chờ xét duyệt', approved: 'Đã duyệt', rejected: 'Đã từ chối', suspended: 'Đã tạm ngưng', incomplete: 'Chưa hoàn thiện',
 };
 const decisionLabel: Record<QualificationDecision, string> = {
-  approve: 'Duyệt', reject: 'Từ chối', request_correction: 'Yêu cầu bổ sung', suspend: 'Tạm ngưng',
+  approve: 'Duyệt', reject: 'Từ chối', request_correction: 'Yêu cầu bổ sung', suspend: 'Tạm ngưng', reinstate: 'Khôi phục',
 };
 const historyLabel: Record<string, string> = {
-  submitted: 'Đã gửi xét duyệt', approved: 'Đã duyệt', rejected: 'Đã từ chối', correction_requested: 'Yêu cầu bổ sung', suspended: 'Đã tạm ngưng',
+  submitted: 'Đã gửi xét duyệt', approved: 'Đã duyệt', rejected: 'Đã từ chối', correction_requested: 'Yêu cầu bổ sung', suspended: 'Đã tạm ngưng', reinstated: 'Đã khôi phục',
   invalidated: 'Hồ sơ thay đổi, cần duyệt lại',
 };
 
@@ -38,7 +38,7 @@ function QualificationList({ client, revision, reload, deny }: { client: AdminCl
   const loader = useCallback(async (signal: AbortSignal) => {
     const { data, error } = await client.rpc('admin_worker_qualifications', { p_status: status, p_offset: 0 }).abortSignal(signal);
     if (denied(error)) return null;
-    if (error || !isQualificationRows(data)) throw new ReadError(false);
+    if (error || !isQualificationPage(data)) throw new ReadError(false);
     return data;
   }, [client, status]);
   const load = useRead(`${status}/${revision}`, loader, deny);
@@ -50,12 +50,38 @@ function QualificationList({ client, revision, reload, deny }: { client: AdminCl
       </select>
     </label>
     {!load?.value ? <LoadState failed={load?.failed} retry={reload} />
-      : load.value.length === 0 ? <p className="rounded-xl border bg-card p-4" role="status">Không có hồ sơ ở trạng thái này.</p>
-        : load.value.map(row => <a key={row.worker_id} href={'#duyet-ho-so/' + row.worker_id} className="admin-feedback rounded-xl border bg-card p-4 hover:bg-muted">
-          <span className="font-medium">{row.display_name ?? 'Chưa có tên'} · {row.trade ?? 'Chưa có nghề'}</span>
-          <span className="block text-sm text-muted-foreground">{row.area ?? 'Chưa có khu vực'} · {statusLabel[row.status]} · Gửi {formatDate(row.submitted_at)}</span>
-        </a>)}
+      : <QualificationPageList key={`${status}/${revision}`} client={client} first={load.value} status={status} deny={deny} />}
   </section>;
+}
+
+function QualificationPageList({ client, first, status, deny }: { client: AdminClient; first: QualificationPage; status: QualificationStatus; deny: () => void }) {
+  const [rows, setRows] = useState<QualificationRow[]>(first.items);
+  const [next, setNext] = useState<number | null>(first.next_offset);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function more() {
+    if (next === null || busy) return;
+    setBusy(true);
+    setFailed(false);
+    const { data, error } = await client.rpc('admin_worker_qualifications', { p_status: status, p_offset: next });
+    setBusy(false);
+    if (denied(error)) { deny(); return; }
+    if (error || !isQualificationPage(data)) { setFailed(true); return; }
+    setRows(current => [...current, ...data.items]);
+    setNext(data.next_offset);
+  }
+
+  if (rows.length === 0) return <p className="rounded-xl border bg-card p-4" role="status">Không có hồ sơ ở trạng thái này.</p>;
+  return <>
+    <p className="text-sm text-muted-foreground" role="status">Hiển thị {rows.length} / {first.total} hồ sơ</p>
+    {rows.map(row => <a key={row.worker_id} href={'#duyet-ho-so/' + row.worker_id} className="admin-feedback rounded-xl border bg-card p-4 hover:bg-muted">
+      <span className="font-medium">{row.display_name ?? 'Chưa có tên'} · {row.trade ?? 'Chưa có nghề'}</span>
+      <span className="block text-sm text-muted-foreground">{row.area ?? 'Chưa có khu vực'} · {statusLabel[row.status]} · Gửi {formatDate(row.submitted_at)}</span>
+    </a>)}
+    {failed ? <p role="alert" className="text-destructive">Chưa tải được trang tiếp theo.</p> : null}
+    {next === null ? null : <Button variant="outline" disabled={busy} onClick={() => { void more(); }}>Tải thêm</Button>}
+  </>;
 }
 
 function QualificationDetailView({ client, worker, revision, reload, deny }: { client: AdminClient; worker: string; revision: number; reload: () => void; deny: () => void }) {

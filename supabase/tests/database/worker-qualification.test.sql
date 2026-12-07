@@ -26,6 +26,12 @@ end;
 $$;
 grant execute on function pg_temp.act_as(uuid, uuid, boolean) to public;
 
+insert into auth.users (id, aud, role, email, email_confirmed_at, is_anonymous)
+select ('b0510000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'authenticated', 'authenticated', 'bulk' || g || '@example.invalid', now(), false
+from generate_series(1, 51) g;
+insert into nestscout_private.worker_qualifications (user_id, status)
+select u.id, 'suspended' from auth.users u where u.email like 'bulk%@example.invalid';
+
 select pg_temp.act_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000102');
 
 select is((public.my_worker_qualification() ->> 'status'), 'incomplete', 'A signed-in user without a grant enters the workspace as incomplete');
@@ -62,8 +68,13 @@ select throws_ok($$select public.admin_worker_qualifications('pending_review', 0
 
 reset role;
 select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
-select is((public.admin_worker_qualifications('pending_review', 0) -> 0 ->> 'worker_id'), 'b0500000-0000-4000-8000-000000000002',
+select is((public.admin_worker_qualifications('pending_review', 0) -> 'items' -> 0 ->> 'worker_id'), 'b0500000-0000-4000-8000-000000000002',
   'The designated Admin lists pending applications');
+select is((public.admin_worker_qualifications('suspended', 0) ->> 'total')::integer, 51, 'The list reports the full count');
+select is(jsonb_array_length(public.admin_worker_qualifications('suspended', 0) -> 'items'), 50, 'A page holds fifty applications');
+select is((public.admin_worker_qualifications('suspended', 0) ->> 'next_offset')::integer, 50, 'The first page points at the next page');
+select is(jsonb_array_length(public.admin_worker_qualifications('suspended', 50) -> 'items'), 1, 'The next page returns the remainder');
+select is((public.admin_worker_qualifications('suspended', 50) -> 'next_offset'), 'null'::jsonb, 'The last page has no next offset');
 select is((public.admin_worker_qualification_detail('b0500000-0000-4000-8000-000000000002') ->> 'submitted_version')::integer,
   (public.admin_worker_qualification_detail('b0500000-0000-4000-8000-000000000002') ->> 'profile_version')::integer,
   'The review shows the exact submitted version');
@@ -144,6 +155,47 @@ reset role;
 select is((select count(*)::integer from public.worker_documents where worker_id = 'b0500000-0000-4000-8000-000000000002'), 1,
   'Suspension keeps the worker documents');
 
+
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
+select throws_ok($$select public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', 1, 'approve', null)$$,
+  '22023', 'decision not allowed', 'A suspended worker cannot be approved without a reinstatement');
+select throws_ok($$select public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', 1, 'reinstate', null)$$,
+  '22023', 'invalid request', 'A reinstatement needs a reason');
+select throws_ok($$select public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', 99, 'reinstate', 'Cleared')$$,
+  '22023', 'stale submission', 'A stale profile cannot be reinstated');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', (public.admin_worker_qualification_detail('b0500000-0000-4000-8000-000000000002') ->> 'profile_version')::integer,
+  'request_correction', 'Upload a current licence') ->> 'status'), 'incomplete', 'A suspended worker can be sent back for correction');
+reset role;
+select is((select status from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002'), 'revoked', 'A correction request keeps the commercial grant revoked');
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000102');
+select is((public.my_worker_qualification() ->> 'can_submit')::boolean, true, 'The corrected worker can submit again');
+select is((public.submit_worker_qualification() ->> 'status'), 'pending_review', 'The corrected worker is re-reviewed');
+reset role;
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', (public.admin_worker_qualification_detail('b0500000-0000-4000-8000-000000000002') ->> 'submitted_version')::integer,
+  'approve', null) ->> 'status'), 'approved', 'The re-review approves the worker');
+reset role;
+select is((select status from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002'), 'active', 'A grant revoked by qualification is restored by re-approval');
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', 1, 'suspend', 'Second complaint') ->> 'status'), 'suspended', 'An approved worker can be suspended again');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', (public.admin_worker_qualification_detail('b0500000-0000-4000-8000-000000000002') ->> 'profile_version')::integer,
+  'reinstate', 'Complaint cleared') ->> 'status'), 'approved', 'A suspended worker can be reinstated');
+reset role;
+select is((select status from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002'), 'active', 'Reinstatement restores the grant that suspension revoked');
+select ok(nestscout_private.worker_operationally_eligible('b0500000-0000-4000-8000-000000000002'), 'A reinstated worker is operationally eligible');
+update public.worker_access_grants set status = 'revoked', revoked_at = now() where user_id = 'b0500000-0000-4000-8000-000000000002';
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', 1, 'suspend', 'Third complaint') ->> 'status'), 'suspended', 'A worker with an unrelated revocation can be suspended');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', (public.admin_worker_qualification_detail('b0500000-0000-4000-8000-000000000002') ->> 'profile_version')::integer,
+  'reinstate', 'Complaint cleared') ->> 'status'), 'approved', 'The same worker can be reinstated');
+reset role;
+select is((select status from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002'), 'revoked', 'Approval never overrides an unrelated revocation');
+select ok(not nestscout_private.worker_operationally_eligible('b0500000-0000-4000-8000-000000000002'), 'A qualified worker without an active grant is not operationally eligible');
+select ok(nestscout_private.worker_qualified('b0500000-0000-4000-8000-000000000002'), 'The qualification itself stays approved');
+delete from auth.users where id = 'b0500000-0000-4000-8000-000000000001';
+select ok(nestscout_private.worker_qualified('b0500000-0000-4000-8000-000000000002'), 'Approval survives deletion of the approving Admin account');
+select ok((select count(*) from nestscout_private.worker_qualification_decisions where worker_id = 'b0500000-0000-4000-8000-000000000002' and actor_id = 'b0500000-0000-4000-8000-000000000001') > 0,
+  'The decision history keeps the deleted approver identifier');
 
 reset role;
 select * from finish();
