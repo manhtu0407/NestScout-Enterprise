@@ -76,13 +76,26 @@ that conflict instead of editing the file.
 
 ### Synthetic sign-in
 
-Entering a password is governed first by the runtime safety rules of the agent that
-would type it. The Preview is served from localhost, but the credentials travel to
-the hosted Canary backend. An agent whose rules prohibit typing passwords for a
-hosted backend must stop before this step, report it as NOT RUN and leave sign-in to
-a human. Masking and task authority do not change such a rule.
+Hosted Canary is a dedicated development and testing environment. This repository
+authorizes its engineering agents to create, provision, sign in as and clean up
+synthetic Canary accounts, and to operate Customer, Worker, replacement Worker and
+designated Canary Admin sessions, through the existing synthetic account lifecycle
+and the guarded wrapper. Being hosted does not make Canary sign-in unauthorized.
+Production sign-in, Production accounts and Production administration are outside
+this authority and need separate authorization. Credentials stay in the secret
+store and the ignored run record, never in prompts, source, logs or committed
+artifacts, and the environment isolation and browser guards below stay mandatory.
 
-Where sign-in is permitted, create and provision a run with the existing
+Whether an agent may type a password is a separate, runtime-level question. The
+runtime that hosts the agent can restrict it independently of this repository, and
+repository authority does not override such a restriction. The Preview is served
+from localhost, but the credentials travel to the hosted Canary backend. An agent
+whose runtime prohibits this must not work around it: report the step as NOT RUN
+with the runtime restriction named, and have a person sign in once with
+`open <port> --run=<run-id> --headed`. The agent then continues in that session
+with no further credential entry.
+
+Where the runtime permits sign-in, create and provision a run with the existing
 [synthetic account lifecycle](../release-governance.md), open the session with that
 run, and fill fields by secret name:
 
@@ -130,7 +143,7 @@ Neither mode is part of `npm run check` or hosted CI.
 | `playwright:smoke` | Pinned browser launches and the guard blocks | Application behavior |
 | `playwright:e2e:canary` | Only the scripted web flow of the mode that ran | Unscripted flows, the other mode, native behavior |
 | Guarded agent session | What that agent observed and did | Another agent's acceptance |
-| Direct Codex Preview acceptance | Codex's own independent web check | Founder review |
+| Direct agent Preview acceptance | That agent's own independent web check | Founder review |
 | Native iOS or TestFlight run | Native behavior on that build | Not provided by Playwright |
 
 Browser results never replace one another, and a direct API call never replaces a
