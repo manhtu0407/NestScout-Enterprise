@@ -1,7 +1,7 @@
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 
 import {
-  addWorkerCertificate, readWorkerProfile, removeWorkerCertificate, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting,
+  addWorkerCertificate, readWorkerProfile, readWorkerQualification, removeWorkerCertificate, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, submitWorkerQualification,
 } from './worker-profile-repository';
 import { WorkflowError } from './workflow-error';
 
@@ -83,4 +83,24 @@ test('certificates are added by title and removed by id', async () => {
   await expect(removeWorkerCertificate('u1', 'c2', signal)).rejects.toThrow('Invalid certificate response');
   respond(1);
   await expect(addWorkerCertificate('u1', 'x', signal)).rejects.toThrow('Invalid certificate response');
+});
+
+const qualification = { status: 'pending_review', reason: null, profile_version: 3, submitted_at: '2026-12-07T10:00:00Z', decided_at: null, missing_items: [], can_submit: false, work_available: false };
+
+test('the qualification state is read and submitted through the owner functions', async () => {
+  respond(qualification);
+  await expect(readWorkerQualification('u1', signal)).resolves.toEqual(qualification);
+  expect(authenticatedRequest).toHaveBeenCalledWith('u1', 'rpc/my_worker_qualification', { method: 'POST', signal, body: '{}' });
+  await expect(submitWorkerQualification('u1', signal)).resolves.toEqual(qualification);
+  expect(authenticatedRequest).toHaveBeenCalledWith('u1', 'rpc/submit_worker_qualification', { method: 'POST', signal, body: '{}' });
+});
+
+test.each([
+  [{ ...qualification, status: 'active' }],
+  [{ ...qualification, can_submit: 'yes' }],
+  [{ ...qualification, missing_items: ['licence'] }],
+  [{}],
+])('a malformed qualification response is rejected', async body => {
+  respond(body);
+  await expect(readWorkerQualification('u1', signal)).rejects.toThrow('Invalid worker qualification response');
 });

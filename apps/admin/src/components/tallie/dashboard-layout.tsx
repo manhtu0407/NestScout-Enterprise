@@ -4,11 +4,12 @@ import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { useTheme } from './theme-provider';
-import { ChevronLeft, ChevronRight, CircleQuestionMark, ClipboardList, House, LogOut, Moon, Receipt, RefreshCcw, Search, Sun, TextAlignStart, Users, Wallet } from 'lucide-react';
+import { BadgeCheck, ChevronLeft, ChevronRight, CircleQuestionMark, ClipboardList, House, LogOut, Moon, Receipt, RefreshCcw, Search, Sun, TextAlignStart, Users, Wallet } from 'lucide-react';
 
 export const sections = {
   'tong-quan': { title: 'Tổng quan', icon: House },
   'tho': { title: 'Thợ', icon: Users },
+  'duyet-ho-so': { title: 'Duyệt hồ sơ thợ', icon: BadgeCheck },
   'rut-tien': { title: 'Rút tiền', icon: Wallet },
   'ho-tro': { title: 'Hỗ trợ', icon: CircleQuestionMark },
   'quy-trinh': { title: 'Quy trình dịch vụ', icon: ClipboardList },
@@ -17,7 +18,7 @@ export const sections = {
 
 export type Section = keyof typeof sections;
 const groups = [
-  { label: 'Vận hành', routes: ['tong-quan', 'tho', 'ho-tro', 'quy-trinh'] },
+  { label: 'Vận hành', routes: ['tong-quan', 'tho', 'duyet-ho-so', 'ho-tro', 'quy-trinh'] },
   { label: 'Tài chính', routes: ['rut-tien', 'hoa-hong'] },
 ] satisfies { label: string; routes: Section[] }[];
 

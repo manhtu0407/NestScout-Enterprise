@@ -421,8 +421,7 @@ export function HorizonEntry() {
     else router.push({ pathname: '/section', params: { id } });
   }, [newConversation, router]);
 
-  const accessMessage = access.notice === null ? null : access.notice === 'worker_unavailable'
-    ? localize('Không thể chuyển sang vai trò Thợ vì tài khoản chưa có quyền.', "This account does not have access to the professional role.")
+  const accessMessage = access.notice === null ? null
     : localize('Chưa thể xác minh quyền Thợ. Bạn có thể thử lại.', "Could not verify access to the professional role. You can try again.");
   const openFailed = kael.opening?.failed === true;
   const openingMessage = openFailed ? localize('Chưa mở được cuộc trò chuyện này. Bạn có thể thử lại hoặc bắt đầu cuộc trò chuyện mới.', "Could not open this conversation. You can try again or start a new one.") : null;

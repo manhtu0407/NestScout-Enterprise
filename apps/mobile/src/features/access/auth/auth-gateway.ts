@@ -22,7 +22,7 @@ export type SocialSignIn = { status: 'signed_in'; identity: SessionIdentity } | 
 
 export type EmailCredentials = { email: string; password: string };
 
-export type EmailSignUp = { status: 'signed_in'; identity: SessionIdentity } | { status: 'confirmation_required' };
+export type EmailSignUp = { status: 'signed_in'; identity: SessionIdentity };
 
 export type IdentityCheck =
   | { status: 'valid'; identity: SessionIdentity }

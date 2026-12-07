@@ -144,3 +144,36 @@ export async function removeWorkerCertificate(userId: string, id: string, signal
   const result = await callRpc(userId, 'remove_worker_certificate', { p_id: id }, signal);
   if (result !== id) throw new Error('Invalid certificate response');
 }
+
+export type WorkerQualificationStatus = 'incomplete' | 'pending_review' | 'approved' | 'rejected' | 'suspended';
+export type WorkerQualificationRecord = {
+  status: WorkerQualificationStatus;
+  reason: string | null;
+  profile_version: number;
+  submitted_at: string | null;
+  decided_at: string | null;
+  missing_items: WorkerMissingItem[];
+  can_submit: boolean;
+  work_available: boolean;
+};
+
+const qualificationStatuses: readonly string[] = ['incomplete', 'pending_review', 'approved', 'rejected', 'suspended'];
+
+function isQualification(value: unknown): value is WorkerQualificationRecord {
+  return isRecord(value) && qualificationStatuses.includes(String(value.status)) && (value.reason === null || typeof value.reason === 'string')
+    && Number.isSafeInteger(value.profile_version) && (value.submitted_at === null || typeof value.submitted_at === 'string')
+    && (value.decided_at === null || typeof value.decided_at === 'string') && isMissingList(value.missing_items)
+    && typeof value.can_submit === 'boolean' && typeof value.work_available === 'boolean';
+}
+
+export async function readWorkerQualification(userId: string, signal: AbortSignal): Promise<WorkerQualificationRecord> {
+  const result = await callRpc(userId, 'my_worker_qualification', {}, signal);
+  if (!isQualification(result)) throw new Error('Invalid worker qualification response');
+  return result;
+}
+
+export async function submitWorkerQualification(userId: string, signal: AbortSignal): Promise<WorkerQualificationRecord> {
+  const result = await callRpc(userId, 'submit_worker_qualification', {}, signal);
+  if (!isQualification(result)) throw new Error('Invalid worker qualification response');
+  return result;
+}

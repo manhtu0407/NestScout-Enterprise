@@ -88,7 +88,7 @@ describe('access provider lifecycle', () => {
     expect(removeAppState).toHaveBeenCalledTimes(1);
   });
 
-  test('returning to the foreground re-checks authorization and drops a revoked Worker', async () => {
+  test('returning to the foreground re-checks authorization and keeps the Worker workspace but reports a revoked grant', async () => {
     let grant: 'active' | 'revoked' = 'active';
     const { fake } = await mount({
       session: { userId: 'user-a' },
@@ -99,7 +99,7 @@ describe('access provider lifecycle', () => {
     const before = fake.calls.capability;
     grant = 'revoked';
     await act(async () => appStateHandler('active'));
-    await waitFor(() => expect(phase()).toBe('client:revoked'));
+    await waitFor(() => expect(phase()).toBe('worker:revoked'));
     expect(fake.calls.capability).toBe(before + 1);
   });
 

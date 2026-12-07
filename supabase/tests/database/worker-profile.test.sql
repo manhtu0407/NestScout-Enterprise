@@ -65,14 +65,15 @@ select ok(exists (select 1 from pg_trigger where tgrelid = 'storage.objects'::re
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000d4","role":"authenticated"}', true);
-select throws_ok($$select * from public.my_worker_profile()$$, '42501', 'worker unavailable', 'A worker without dispatch eligibility cannot read a profile');
-select throws_ok($$select public.save_worker_profile('Thợ', 'Thợ nước', 'Quận 1', 3, '', array[]::text[])$$, '42501', 'worker unavailable', 'A worker without dispatch eligibility cannot save a profile');
-select throws_ok($$select public.add_worker_certificate('Chứng chỉ')$$, '42501', 'worker unavailable', 'A worker without dispatch eligibility cannot add a certificate');
+select is_empty($$select * from public.my_worker_profile()$$, 'A signed-in user without dispatch eligibility reads an empty profile workspace');
+select lives_ok($$select public.save_worker_profile('Thợ', 'Thợ nước', 'Quận 1', 3, '', array[]::text[])$$, 'A worker without dispatch eligibility can prepare a profile');
+select lives_ok($$select public.add_worker_certificate('Chứng chỉ')$$, 'A worker without dispatch eligibility can add a certificate');
+select throws_ok($$select public.set_worker_accepting(true)$$, '42501', 'worker unavailable', 'A worker without dispatch eligibility cannot accept work');
 
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
-select throws_ok($$select * from public.my_worker_profile()$$, '42501', 'worker unavailable', 'A customer without a worker grant cannot read a worker profile');
+select is_empty($$select * from public.my_worker_profile()$$, 'A customer without a worker grant has an empty profile workspace');
 select throws_ok($$select public.set_worker_accepting(true)$$, '42501', 'worker unavailable', 'A customer cannot change worker availability');
 
 reset role;
