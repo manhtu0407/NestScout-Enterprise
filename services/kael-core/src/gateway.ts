@@ -919,6 +919,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         }
         const commercial = core && holder && intelligence === 'canary' && edgePilot ? { evaluate: core.evaluate, rpc } : undefined;
         const perplexity = runConfig.perplexity;
+        let searches = 0;
         const research = meter && perplexity ? (() => {
           const charge = async (action: string, fields: Record<string, unknown> = {}) => {
             const searched = { p_actor: userId, p_run_id: runId, p_action: action, ...fields };
@@ -937,10 +938,16 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
               return Array.isArray(rows) ? rows as Record<string, unknown>[] : null;
             },
             async search(query: string, searchSignal: AbortSignal) {
-              if (searchSignal.aborted || !await charge('reserve')) return null;
+              const action = searches === 0 ? 'reserve' : 'follow';
+              if (searchSignal.aborted || !await charge(action)) {
+                log({ event: 'kael_research_search', run_id: runId, action, outcome: 'refused', attempt: searches + 1 });
+                return null;
+              }
+              searches += 1;
               const result = await searchWeb(perplexity, query, searchSignal, fetcher, true);
               const id = result.status === 'ok' ? result.requestId : undefined;
               const outcome = result.status === 'failed' ? result.reason : id ? 'ok' : 'invalid_response';
+              log({ event: 'kael_research_search', run_id: runId, action, outcome, attempt: searches });
               if (!await charge('complete', { p_outcome: outcome, p_provider_request_id: id ?? null }) || result.status !== 'ok' || !id) return null;
               return { search_id: id, results: result.results };
             },

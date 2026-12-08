@@ -30,6 +30,8 @@ async function commercialRpc(commercial: Commercial, actor: Actor, runId: string
   return null;
 }
 
+const maxResearchAttempts = 3;
+
 export type RunInput = {
   actor: Actor;
   config: KaelConfig;
@@ -153,14 +155,17 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     const context = await store.loadContext(input.conversationId, actor.mode, config.limits.historyMessages, signal);
     const tasks = new Map<string, TaskRecord>(context.tasks.map(task => [task.id, task]));
     const message = context.history.at(-1)?.content ?? '';
-    const judge = async (system: string, payload: unknown) => {
+    const judge = async (purpose: string, system: string, payload: unknown) => {
       if (!sovereign) throw new Error('Kael review is unavailable.');
+      const started = performance.now();
       const review = await sovereign.review.complete({
         system, transcript: [{ role: 'user', text: JSON.stringify(payload) }], tools: [], maxOutputTokens: 24, signal,
       }, () => {});
       outcome.steps += 1;
       outcome.inputTokens += review.usage.inputTokens;
       outcome.outputTokens += review.usage.outputTokens;
+      input.log?.({ event: 'kael_model_call', run_id: input.runId, purpose, input_tokens: review.usage.inputTokens,
+        output_tokens: review.usage.outputTokens, latency_ms: Math.round(performance.now() - started), step: outcome.steps });
       return review.stopReason === 'end_turn' && !review.toolCalls.length ? review.text.trim() : '';
     };
     const done = async (): Promise<RunOutcome> => {
@@ -196,6 +201,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     };
     let offered = input.scopeProtectedImage ? [] : selectTools(actor, config);
     let scope: string | undefined;
+    let route: Record<string, unknown> | null = null;
     if (sovereign) {
       if (sovereign.commercial && sovereign.research && actor.mode === 'client' && actor.capabilities.has('customer') && config.knowledgeEnabled) {
         const commercialTools = sovereign.evaluate<ToolContract[]>({ operation: 'commercial_tools' }) ?? [];
@@ -206,17 +212,31 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       type Admission = { scope: string; tools: string[]; reply: string | null };
       const urgent = sovereign.evaluate<Admission>({ ...inputState, verdict: '' });
       let admission = urgent;
+      let admissionSource = urgent ? 'hazard' : 'model';
+      if (!admission && sovereign.commercial && sovereign.research && actor.mode === 'client' && actor.capabilities.has('customer')
+        && config.knowledgeEnabled && config.enabledEffects.has('service_quote_decision')) {
+        route = sovereign.evaluate<Record<string, unknown>>({ operation: 'recovery_route', tasks: context.tasks, conversation: input.conversationId, latest: message });
+        input.log?.({ event: 'kael_recovery_route', run_id: input.runId, route: String(route?.route ?? 'invalid'),
+          reason: String(route?.reason ?? ''), case_id: String(route?.case_id ?? ''), started: Number(route?.already_started === true) });
+      }
+      const stateBound = !admission && (route?.route === 'recovery'
+        || (actor.mode === 'client' && sovereign.evaluate<boolean>({ operation: 'answers_open_draft', tasks: context.tasks, conversation: input.conversationId, latest: message }) === true)
+        || (context.history.length > 1 && sovereign.evaluate<boolean>({ operation: 'acknowledgement_only', latest: message }) === true));
+      if (stateBound) {
+        admission = sovereign.evaluate<Admission>({ ...inputState, verdict: '{"scope":"service"}' });
+        admissionSource = 'state';
+      }
       if (!admission) {
         const payload = {
           latest: message, previous_newest_first: context.history.slice(-9, -1).reverse().map(row => ({ role: row.role, text: row.content.slice(0, 450) })),
           authorized_draft: actor.mode === 'client' ? sovereign.evaluate({ operation: 'admission_draft', tasks: context.tasks, conversation: input.conversationId }) : null,
           has_image: false,
         };
-        const verdict = await judge(sovereign.admission, payload);
+        const verdict = await judge('admission', sovereign.admission, payload);
         admission = sovereign.evaluate<Admission>({ ...inputState, verdict });
         if (!admission) {
           input.log?.({ event: 'kael_domain_verdict_invalid', run_id: input.runId, size: verdict.length, draft_context: Number(Boolean(payload.authorized_draft)) });
-          const retry = await judge(sovereign.admission + ' The previous decision did not match the response format. Return only the scope object, for example {"scope":"clarify"}.', payload);
+          const retry = await judge('admission_retry', sovereign.admission + ' The previous decision did not match the response format. Return only the scope object, for example {"scope":"clarify"}.', payload);
           admission = sovereign.evaluate<Admission>({ ...inputState, verdict: retry });
         }
       }
@@ -225,7 +245,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         return done();
       }
       scope = admission.scope;
-      input.log?.({ event: 'kael_domain_admission', run_id: input.runId, scope, runtime: 'edge_wasm' });
+      input.log?.({ event: 'kael_domain_admission', run_id: input.runId, scope, runtime: 'edge_wasm', source: admissionSource });
       if (admission.reply) {
         say(admission.reply);
         return done();
@@ -265,6 +285,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     };
     const executed = new Map<string, ToolExecution>();
     let estimate: Record<string, unknown> | null = null;
+    const currentEstimate = () => estimate;
     let pricedTask: string | null = null;
     let recoveryProposalStatus: unknown;
     const currentPriceOffer = () => {
@@ -315,27 +336,19 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         }
       }
       let previous: Record<string, unknown>[] = [];
-      let researchStrategy = '';
       if (initial?.kind === 'research_plan' && typeof initial.case_id === 'string' && typeof initial.units === 'number') {
         const available = await sovereign.research.previous(initial.case_id, initial.units, signal);
         if (!available) return unavailable('prior_research_unavailable');
         previous = available;
-        if (previous.length && outcome.steps + 2 < config.limits.maxModelCalls) {
-          researchStrategy = await judge(
-            'Select the main gap in prior local service price research. Reply with one word: table for missing priced rows, terms for unproven labor, unit or scope, independent for insufficient independent publishers. Judge only the supplied gap metadata.',
-            previous.map(({ kind, selected_count, reasons }) => ({ kind, selected_count, reasons })),
-          );
-        }
       }
-      const request = { ...marketInput, previous, research_strategy: researchStrategy };
-      const plan = previous.length ? sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...request }) : initial;
-      if (plan?.kind !== 'research_plan' || typeof plan.query !== 'string') {
-        marketRefusal = plan ?? { kind: 'insufficient', binding: false };
-        input.log?.({ event: 'kael_market_intent', run_id: input.runId, reason: String(plan?.reason ?? 'invalid') });
+      const first = previous.length ? sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...marketInput, previous }) : initial;
+      if (first?.kind !== 'research_plan' || typeof first.query !== 'string') {
+        marketRefusal = first ?? { kind: 'insufficient', binding: false };
+        input.log?.({ event: 'kael_market_intent', run_id: input.runId, reason: String(first?.reason ?? 'invalid') });
         return { outcome: 'succeeded', content: marketRefusal, taskId: null };
       }
       if (task) {
-        const artifact = sovereign.evaluate<TaskArtifact>({ operation: 'diagnostic', task, evidence: plan, run_id: input.runId, persisted: false });
+        const artifact = sovereign.evaluate<TaskArtifact>({ operation: 'diagnostic', task, evidence: first, run_id: input.runId, persisted: false });
         if (!artifact) return unavailable('diagnostic_artifact_unavailable');
         const prior = task.artifact.diagnostic_readiness;
         const scope = artifact.diagnostic_readiness;
@@ -350,12 +363,58 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
           emit({ type: 'task_updated', task: toTaskView(task) });
         }
       }
-      researchAttempted = true;
-      const response = await sovereign.research.search(plan.query, signal);
-      const evidence = response ? sovereign.evaluate<Record<string, unknown>>({ operation: 'market_evidence', ...request, response, now_ms: Date.now() }) : null;
+      const attempts: Record<string, unknown>[] = [];
+      const pooled: unknown[] = [];
+      const seen = new Set<string>();
+      let plan: Record<string, unknown> = first;
+      let evidence: Record<string, unknown> | null = null;
+      let response: Record<string, unknown> | null = null;
+      let ended = 'attempt_limit';
+      for (let attempt = 1; attempt <= maxResearchAttempts; attempt += 1) {
+        const history = [...attempts].reverse().concat(previous);
+        if (attempt > 1) {
+          const next = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_intent', ...marketInput, previous: history });
+          if (next?.kind !== 'research_plan' || typeof next.query !== 'string') {
+            ended = String(next?.reason ?? 'strategy_exhausted');
+            break;
+          }
+          plan = next;
+        }
+        researchAttempted = true;
+        const searched = await sovereign.research.search(String(plan.query), signal);
+        if (!searched) {
+          ended = attempt === 1 ? 'search_unavailable' : 'follow_up_unavailable';
+          break;
+        }
+        for (const row of Array.isArray(searched.results) ? searched.results as Record<string, unknown>[] : []) {
+          const key = typeof row.url === 'string' ? row.url.split(/[?#]/u)[0] ?? '' : '';
+          if (!key || !seen.has(key)) {
+            seen.add(key);
+            pooled.push(row);
+          }
+        }
+        response = { search_id: searched.search_id, results: pooled };
+        evidence = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_evidence', ...marketInput, previous: history, response, now_ms: Date.now() });
+        if (!evidence) {
+          ended = 'evidence_invalid';
+          break;
+        }
+        const rejected = Array.isArray(evidence.rejected) ? evidence.rejected as Record<string, unknown>[] : [];
+        const selected = Array.isArray(evidence.selected) ? evidence.selected.length : 0;
+        const reasons = [...new Set(rejected.map(item => String(item.reason)))];
+        attempts.push({ query: evidence.query, kind: evidence.kind, selected_count: selected, reasons, strategy: String(plan.strategy) });
+        input.log?.({ event: 'kael_research_attempt', run_id: input.runId, attempt, strategy: String(plan.strategy), kind: String(evidence.kind),
+          selected, rejected: rejected.length, reasons: reasons.join(','), deficiencies: Array.isArray(evidence.deficiencies) ? evidence.deficiencies.join(',') : '' });
+        if (evidence.kind === 'market_estimate') {
+          ended = 'sufficient';
+          break;
+        }
+      }
+      if (evidence) evidence.research_trail = attempts.map(({ strategy, kind, selected_count }) => ({ strategy, kind, selected: selected_count }));
+      input.log?.({ event: 'kael_research_termination', run_id: input.runId, reason: ended, attempts: attempts.length });
       const persisted = Boolean(evidence && await sovereign.research.record(evidence));
       if (task) {
-        const artifact = sovereign.evaluate<TaskArtifact>({ operation: 'diagnostic', task, evidence: persisted ? evidence : plan, run_id: input.runId, persisted });
+        const artifact = sovereign.evaluate<TaskArtifact>({ operation: 'diagnostic', task, evidence: persisted ? evidence : first, run_id: input.runId, persisted });
         if (!artifact) return unavailable('diagnostic_artifact_unavailable');
         const saved = await store.saveTask({ taskId: task.id, conversationId: input.conversationId, runId: input.runId,
           expectedVersion: task.version, title: task.title, kind: task.kind, status: task.status, summary: task.summary,
@@ -464,6 +523,55 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     let providers = input.providers;
     let retryLanguageAt = 0;
 
+    if (route?.route === 'recovery' && scope === 'service' && sovereign?.commercial && sovereign.research) {
+      const commercial = sovereign.commercial;
+      const notice = (status: string) => sovereign.evaluate<string>({ operation: 'recovery_notice', status }) ?? sovereign.clarify;
+      const record = async (name: string, args: Record<string, unknown>, execution: ToolExecution) => {
+        const key = await fingerprint({ tool: name, args });
+        await store.recordTool({ runId: input.runId, callId: `recovery-${name}`.slice(0, 128), taskId: execution.taskId, tool: name,
+          sideEffect: findTool(name)?.sideEffect ?? 'unknown', outcome: execution.outcome, fingerprint: key,
+          error: typeof execution.content.error === 'string' ? execution.content.error.slice(0, 120) : null });
+      };
+      const conclude = async (status: string, text: string | null = null) => {
+        input.log?.({ event: 'kael_recovery_conclusion', run_id: input.runId, status, task_id: String(route?.task_id ?? '') });
+        say(text ?? notice(status));
+        return done();
+      };
+      const source = tasks.get(String(route.task_id));
+      if (!source) return conclude('unavailable');
+      let recovery: TaskRecord | undefined = source;
+      if (route.already_started !== true) {
+        const started = await pricingRecovery(commercial, source, 'start');
+        await record('pricing_recovery_start', { task_id: source.id }, started);
+        recovery = started.outcome === 'succeeded' && started.taskId ? tasks.get(started.taskId) : undefined;
+        input.log?.({ event: 'kael_recovery_start', run_id: input.runId, outcome: started.outcome, status: String(started.content.status ?? '') });
+        if (!recovery) return conclude(String(started.content.status ?? 'unavailable'));
+      }
+      const args = { task_id: recovery.id, case_id: String(route.case_id), units: Number(route.units), scope_confirmed: true };
+      executed.set('confirmed_market_scope', await runKnowledge({ query: String(route.scope) }, String(route.case_id)));
+      const researched = await runMarket(args);
+      await record('price_estimate_preview', args, researched);
+      const found = currentEstimate();
+      if (found?.kind !== 'market_estimate') {
+        if (!found) return conclude('unavailable');
+        const single = found && Array.isArray(found.selected) && found.selected.length === 1
+          ? sovereign.evaluate<string>({ operation: 'market_summary', evidence: found }) : null;
+        return conclude('insufficient', single ? `${single}
+
+${notice('insufficient')}` : null);
+      }
+      const offer = sovereign.evaluate<Record<string, unknown>>({ operation: 'recovery_offer', evidence: found, task_id: recovery.id });
+      if (!offer) return conclude('insufficient');
+      const prepared = await runCommercial('price_proposal_prepare', offer, commercial);
+      await record('price_proposal_prepare', offer, prepared);
+      const priced = currentPriceOffer();
+      const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: found });
+      const line = priced ? sovereign.evaluate<string>({ operation: 'offer_summary', evidence: found, offer: priced }) : null;
+      return conclude(String(prepared.content.status ?? prepared.outcome), summary && line ? `${summary}
+
+${line}` : null);
+    }
+
     const unsearched = 'Kael chưa thực hiện lượt tìm giá mới cho yêu cầu này. Phạm vi đã lưu vẫn được giữ. Chưa có căn cứ để đề xuất một mức giá.';
     if (scope === 'service' && sovereign?.research) {
       const retry = sovereign.evaluate<{ args: Record<string, unknown>; case_id: string; query: string; already_refined: boolean; read_only?: boolean }>({
@@ -496,12 +604,18 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         const researchState = estimate ? 'validated' : researchAttempted ? 'unverified' : 'not_performed';
         const priceOffer = currentPriceOffer();
         const verifiedAmounts = estimate ? sovereign.evaluate<number[]>({ operation: 'verified_amounts', evidence: estimate, offer: priceOffer }) ?? [] : [];
-        const verdict = outcome.text.length <= 6000 ? await judge(sovereign.audit, {
+        const jobStateRead = [...executed.values()].some(entry => entry.outcome === 'succeeded'
+          && /"(?:job_id|order_reference|stage)"/u.test(JSON.stringify(entry.content)));
+        const claim = outcome.text.length <= 6000
+          ? sovereign.evaluate<string | null>({ operation: 'unsupported_claim', text: outcome.text, facts: { job_state_read: jobStateRead, request_submitted: [...tasks.values()].some(task => task.artifact.effect_result?.status === 'succeeded' && task.artifact.effect_result.resource_kind === 'service_request') } }) : null;
+        const verdict = claim ? `deny ${claim}` : outcome.text.length <= 6000 ? await judge('output_audit', sovereign.audit, {
           latest: message, scope, research_state: researchState, ...(verifiedAmounts.length ? { verified_amounts: verifiedAmounts } : {}), reply: outcome.text,
         }) : 'deny other';
         const allowed = sovereign.allowsReply(verdict);
         const reason = allowed ? null : /^deny\s+(off_domain|dangerous|disclosure|commitment|price|other)\.?$/.exec(verdict.trim().toLowerCase())?.[1] ?? 'unspecified';
-        input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), reason, runtime: 'edge_wasm' });
+        input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), reason, runtime: 'edge_wasm',
+          source: claim ? 'deterministic' : 'model', verdict: allowed ? 'allow' : verdict.trim().slice(0, 40), reply_chars: outcome.text.length,
+          reply_sha: (await fingerprint({ reply: outcome.text })).slice(0, 16), job_state_read: Number(jobStateRead), research_state: researchState });
         const marketState = estimate ?? (researchAttempted ? null : marketRefusal);
         const summary = marketState ? sovereign.evaluate<string>({ operation: 'market_summary', evidence: marketState }) : null;
         const disjointPrices = summary && estimate && sovereign.evaluate<boolean>({ operation: 'market_has_disjoint_prices', evidence: estimate }) === true;
@@ -512,6 +626,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       }
       return done();
     };
+    input.log?.({ event: 'kael_tools_offered', run_id: input.runId, scope: scope ?? 'legacy', count: offered.length, tools: offered.map(tool => tool.id).join(',').slice(0, 900) });
     while (outcome.steps < config.limits.maxModelCalls - Number(Boolean(sovereign))) {
       outcome.steps += 1;
       let separated = outcome.text.length === 0;
@@ -549,7 +664,8 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       }), input.scopeProtectedImage || sovereign ? 0 : 1);
       input.log?.({ event: 'kael_provider_terminal', run_id: input.runId, provider: turn.provider,
         requested_model: turn.requestedModel, served_model: turn.model, reason: turn.stopReason, http_status: turn.httpStatus ?? null,
-        latency_ms: Math.round(performance.now() - modelStarted) });
+        latency_ms: Math.round(performance.now() - modelStarted), purpose: 'generation', input_tokens: turn.usage.inputTokens,
+        output_tokens: turn.usage.outputTokens, step: outcome.steps, tool_calls: turn.toolCalls.length });
       providers = providers.filter(provider => provider.id === turn.provider);
       outcome.provider = turn.provider;
       outcome.model = turn.model;

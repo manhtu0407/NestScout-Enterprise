@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, verified_amounts};
+use crate::market_evidence::{acknowledgement_only, answers_open_draft, counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, verified_amounts};
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::order_reference;
 use crate::util::fingerprint;
@@ -94,17 +94,17 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let refined = draft_refinement || (task.is_null()
                 && faucet_refinement(input["latest"].as_str()?) == Some(intent.units));
             let empty = json!([]);
-            let Some(query) = intent.next_query(refined, input.get("previous").unwrap_or(&empty),
-                input["research_strategy"].as_str().unwrap_or_default()) else {
+            let Some((query, strategy)) = intent.next_query(refined, input.get("previous").unwrap_or(&empty)) else {
                 return Some(json!({"kind":"insufficient","reason":"bounded_research_completed","binding":false}));
             };
             if input["operation"] == "market_intent" {
-                return Some(json!({"kind":"research_plan","query":query,"knowledge_ref":intent.knowledge_ref,
+                return Some(json!({"kind":"research_plan","query":query,"strategy":strategy,"knowledge_ref":intent.knowledge_ref,
                     "case_id":intent.case,"scope":intent.scope.title,"units":intent.units}));
             }
             let now = input["now_ms"].as_i64()?;
             let mut evidence = proposal(intent.scope, intent.case, &intent.knowledge_ref, intent.units, &input["response"], now, intent.variant);
             evidence["query"] = json!(query);
+            evidence["strategy"] = json!(strategy);
             evidence["refined_research"] = json!(refined);
             Some(evidence)
         }
@@ -117,6 +117,12 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             && input["evidence"]["observed_bands"].as_array().is_some_and(|bands| bands.len() > 1))),
         "market_summary" => Some(json!(render_market_summary(&input["evidence"])?)),
         "offer_summary" => Some(json!(render_offer(&input["evidence"], &input["offer"])?)),
+        "answers_open_draft" => Some(json!(answers_open_draft(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?))),
+        "acknowledgement_only" => Some(json!(acknowledgement_only(input["latest"].as_str()?))),
+        "recovery_notice" => Some(json!(recovery_notice(input["status"].as_str()?))),
+        "recovery_route" => Some(recovery_route(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?)),
+        "recovery_offer" => recovery_offer(&input["evidence"], input["task_id"].as_str()?),
+        "unsupported_claim" => Some(json!(unsupported_claim(input["text"].as_str()?, &input["facts"]))),
         "recovery_outcome" => {
             let transport = input["http_status"].as_u64().map(crate::market_evidence::recovery_http_status);
             Some(crate::market_evidence::recovery_outcome(input["action"].as_str()?, input["status"].as_str().or(transport).unwrap_or("")))

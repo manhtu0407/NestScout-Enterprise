@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(3);
+select plan(4);
 
 insert into auth.users (id,aud,role) values ('10000000-0000-4000-8000-000000006301','authenticated','authenticated');
 
@@ -134,5 +134,73 @@ end;
 $test$;
 
 select lives_ok('select pg_temp.check_edge_lease_replay()', 'Edge retries replay an interrupted run without re-admission');
+
+create function pg_temp.check_search_followups()
+returns void language plpgsql as $test$
+declare
+  v_actor uuid := '10000000-0000-4000-8000-000000006301';
+  v_other uuid := '10000000-0000-4000-8000-000000006302';
+  v_conversation uuid := gen_random_uuid();
+  v_run uuid := gen_random_uuid();
+  v_pilot uuid := gen_random_uuid();
+begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform set_config('request.headers', '{"x-kael-lease":"follow:1"}', true);
+  insert into public.kael_conversations (id,owner_id,mode) values(v_conversation,v_actor,'client');
+  insert into public.kael_runs (id,conversation_id,owner_id,request_id,status)
+    values(v_run,v_conversation,v_actor,gen_random_uuid(),'running');
+  insert into nestscout_private.kael_durable_runs(run_id,owner_id,conversation_id,mode,epoch,holder,lease_expires_at)
+    values(v_run,v_actor,v_conversation,'client',1,'follow',clock_timestamp()+interval '5 minutes');
+  insert into nestscout_private.kael_pilot_budgets
+    (id,enabled,actors,expires_at,cap_micro_usd,max_calls,input_rate,cached_rate,output_rate,rate_source,
+      rates_checked_at,source_sha,stack_id,search_max_attempts)
+    values(v_pilot,true,array[v_actor],clock_timestamp()+interval '5 minutes',100000,1,0.3,0.01,1.2,
+      'https://api-docs.deepseek.com/quick_start/pricing/',clock_timestamp(),repeat('a',40),
+      'hosted-canary:enrnsldktcgccgsqewqv',4);
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
+    then raise exception 'A follow-up searched before any first search'; end if;
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'reserve') is distinct from true
+    or public.kael_pilot_search(v_actor,v_pilot,v_run,'reserve') is distinct from false
+    or public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
+    then raise exception 'A follow-up overlapped an unfinished search'; end if;
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'complete','ok','search-first') is distinct from true
+    or public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from true
+    or exists (select from nestscout_private.kael_pilot_search_attempts where run_id=v_run and outcome is not null)
+    then raise exception 'A completed search could not be followed once'; end if;
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'complete','network') is distinct from true
+    or public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from true
+    or public.kael_pilot_search(v_actor,v_pilot,v_run,'complete','ok','search-third') is distinct from true
+    then raise exception 'A failed follow-up could not be retried'; end if;
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
+    then raise exception 'A third follow-up was admitted'; end if;
+  if not exists (select from nestscout_private.kael_pilot_search_attempts where run_id=v_run and followups=2
+      and outcome='ok' and provider_request_id='search-third')
+    or not exists (select from nestscout_private.kael_pilot_budgets where id=v_pilot and search_attempts_used=3)
+    then raise exception 'Follow-ups were not metered on the shared budget'; end if;
+  update nestscout_private.kael_pilot_budgets set search_max_attempts=3 where id=v_pilot;
+  update nestscout_private.kael_pilot_search_attempts set followups=1 where run_id=v_run;
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
+    then raise exception 'A follow-up exceeded the authorized search count'; end if;
+  update nestscout_private.kael_pilot_budgets set search_max_attempts=4 where id=v_pilot;
+  update nestscout_private.kael_pilot_budgets set cap_micro_usd=10000 where id=v_pilot;
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
+    then raise exception 'A follow-up exceeded the shared provider cap'; end if;
+  update nestscout_private.kael_pilot_budgets set cap_micro_usd=100000 where id=v_pilot;
+  begin
+    perform public.kael_pilot_search(v_other,v_pilot,v_run,'follow');
+    raise exception 'Another actor followed a search';
+  exception when insufficient_privilege then null;
+  end;
+  perform set_config('request.headers', '{"x-kael-lease":"follow:2"}', true);
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
+    then raise exception 'A stale lease followed a search'; end if;
+  perform set_config('request.headers', '{"x-kael-lease":"follow:1"}', true);
+  update nestscout_private.kael_pilot_budgets set halted=true where id=v_pilot;
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
+    then raise exception 'A halted pilot followed a search'; end if;
+end
+$test$;
+
+select lives_ok('select pg_temp.check_search_followups()', 'A run may follow its search at most twice within the shared authorized budget');
 select * from finish();
 rollback;
