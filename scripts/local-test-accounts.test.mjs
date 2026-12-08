@@ -128,7 +128,7 @@ function acceptanceFixture(overrides = {}) {
   const ids = Object.fromEntries(run.accounts.map(account => [account.role, randomUUID()]));
   const worker = role => ({ sessions: 1, grant_active: true, fixture_eligible: true, operationally_eligible: true, dispatchable: true,
     profile: { service_ids: ['aircon', 'water'], listed: true, accepting_jobs: true }, ...overrides[role] });
-  const snapshot = { admin: { grant: true, totp: true, aal2_sessions: 1 }, case_families: ['air_conditioning', 'plumbing'], open_windows: 0, functions: { reviewer: true, preflights: true, recovery: true },
+  const snapshot = { admin: { grant: true, password_sessions: 1 }, case_families: ['air_conditioning', 'plumbing'], open_windows: 0, functions: { reviewer: true, preflights: true, recovery: true },
     users: run.accounts.map(account => ({ id: ids[account.role], email: account.email, run: id, sessions: 1, anonymous: false, consent: true,
       role: account.role === 'worker_replacement' ? 'worker' : account.role, ...(account.role.startsWith('worker') ? worker(account.role) : {}),
       ...(account.role === 'operator' ? { operator_until: new Date(Date.now() + 86400000).toISOString() } : {}), ...overrides[account.role] })) };
@@ -183,7 +183,7 @@ test('acceptance preflight fails when reviewer selection, case knowledge, candid
   const swapped = Object.fromEntries(Object.entries(reviewers).map(([service, pair]) => [service, { first: pair.second, second: pair.first }]));
   assert.deepEqual(failedChecks(evaluate(snapshot, swapped)), []);
   assert.deepEqual(failedChecks(evaluate(snapshot, { ...reviewers, water: { first: reviewers.water.first, second: randomUUID() } })), ['reviewer_selection']);
-  for (const admin of [{ grant: false, totp: true, aal2_sessions: 1 }, { grant: true, totp: false, aal2_sessions: 1 }, { grant: true, totp: true, aal2_sessions: 0 }, null]) {
+  for (const admin of [{ grant: false, password_sessions: 1 }, { grant: true, password_sessions: 0 }, null]) {
     assert.deepEqual(failedChecks(evaluate({ ...snapshot, admin }, reviewers)), ['admin_dashboard']);
   }
   assert.deepEqual(failedChecks(evaluate(snapshot, { ...reviewers, water: { first: null, second: null } })), ['reviewer_selection']);

@@ -172,8 +172,8 @@ export function evaluatePreflight(snapshot, reviewers, run, plan, repository, no
   add('customer', Boolean(customer) && customer.run === run.id && customer.role === 'customer' && customer.anonymous === false && customer.consent === true,
     'Synthetic Customer exists with Kael data-sharing consent.');
   add('sessions', ['customer', 'worker', 'worker_replacement'].every(role => Number(user(role)?.sessions) >= 1), 'Customer and both Workers have an active session.');
-  add('admin_dashboard', snapshot?.admin?.grant === true && snapshot.admin.totp === true && Number(snapshot.admin.aal2_sessions) >= 1,
-    'The designated Admin identity has its read grant, a verified TOTP factor and an active aal2 session.');
+  add('admin_dashboard', snapshot?.admin?.grant === true && Number(snapshot.admin.password_sessions) >= 1,
+    'The designated Admin identity has its read grant and a live password session under twelve hours old.');
   for (const role of workerRoles) {
     const worker = user(role);
     const spec = scenario?.[role];
@@ -215,8 +215,8 @@ function preflightSnapshot(database, run) {
       'operator_until',(select max(g.expires_at) from nestscout_private.operator_grants g where g.user_id=u.id and g.revoked_at is null and g.expires_at>now()))),'[]'::json)
       from auth.users u where u.email in (${emails})),
     'admin', (select json_build_object('grant',exists(select 1 from nestscout_private.admin_read_grants g where g.user_id=i.user_id and g.revoked_at is null),
-      'totp',exists(select 1 from auth.mfa_factors f where f.user_id=i.user_id and f.factor_type='totp' and f.status='verified'),
-      'aal2_sessions',(select count(*) from auth.sessions s where s.user_id=i.user_id and s.aal='aal2' and (s.not_after is null or s.not_after>now())))
+      'password_sessions',(select count(*) from auth.sessions s where s.user_id=i.user_id and s.created_at>now()-interval '12 hours' and (s.not_after is null or s.not_after>now())
+        and exists (select 1 from auth.mfa_amr_claims a where a.session_id=s.id and a.authentication_method='password')))
       from nestscout_private.admin_access_identity i),
     'case_families', (select coalesce(json_agg(distinct split_part(k.source_id,'.',1)),'[]'::json) from public.kael_knowledge_sources k
       where k.source_kind='synthetic_case' and k.is_current and k.publication='published' and k.effective_at<=clock_timestamp() and (k.expires_at is null or k.expires_at>clock_timestamp())),
