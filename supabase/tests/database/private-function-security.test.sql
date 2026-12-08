@@ -21,7 +21,7 @@ $$, 'Anonymous users cannot execute private functions');
 select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='nestscout_private' and has_function_privilege('authenticated',p.oid,'execute')
-    and p.proname not in ('accept_service_quote','reject_service_quote','current_worker_eligible','current_workspace_worker','admin_can_review_qualifications','my_worker_qualification','submit_worker_qualification','admin_worker_qualifications','admin_worker_qualification_detail','admin_decide_worker_qualification',
+    and p.proname not in ('accept_service_quote','reject_service_quote','current_worker_eligible','current_workspace_worker','admin_can_review_qualifications','worker_document_registered','my_worker_qualification','submit_worker_qualification','admin_worker_qualifications','admin_worker_qualification_detail','admin_decide_worker_qualification',
       'worker_offers','worker_jobs','accept_service_invitation','decline_service_invitation',
       'kael_evidence_quote_ready','worker_scope_proposals','worker_decide_quote_scope','worker_counter_quote_scope',
       'advance_service_job','submit_service_work','decide_service_submission','open_service_aftercare',
