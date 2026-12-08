@@ -204,6 +204,38 @@ reset role;
 select is((select status from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002'), 'revoked', 'Re-approval never overrides an operator revocation made after the qualification revoked the grant');
 select ok(not nestscout_private.worker_operationally_eligible('b0500000-0000-4000-8000-000000000002'), 'The operator revocation keeps the worker ineligible');
 select ok(nestscout_private.worker_qualified('b0500000-0000-4000-8000-000000000002'), 'The qualification itself stays approved');
+delete from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002';
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', 1, 'suspend', 'Fifth complaint') ->> 'status'), 'suspended', 'A worker whose grant an operator deleted can be suspended');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', (public.admin_worker_qualification_detail('b0500000-0000-4000-8000-000000000002') ->> 'profile_version')::integer,
+  'reinstate', 'Cleared') ->> 'status'), 'approved', 'Reinstatement succeeds after an operator deleted the grant');
+reset role;
+select is((select count(*) from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002')::integer, 0, 'Re-approval never recreates a grant an operator deleted');
+insert into public.worker_access_grants (user_id, status) values ('b0500000-0000-4000-8000-000000000002', 'active');
+select ok(nestscout_private.worker_operationally_eligible('b0500000-0000-4000-8000-000000000002'), 'An operator can restore the grant independently');
+select is((select count(*) from nestscout_private.worker_grant_claims where user_id = 'b0500000-0000-4000-8000-000000000002' and revoked)::integer, 0, 'An independent restoration leaves no qualification claim');
+
+create function pg_temp.claims_as(p_user uuid, p_session uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', p_user, 'role', 'authenticated', 'is_anonymous', false, 'session_id', p_session)::text, true);
+end;
+$$;
+select pg_temp.claims_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000102');
+select ok(nestscout_private.current_worker_eligible(), 'A live session passes the eligibility boundary');
+select is(nestscout_private.lock_current_worker(), 'b0500000-0000-4000-8000-000000000002'::uuid, 'A live session locks the eligible worker');
+select pg_temp.claims_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000199');
+select ok(not nestscout_private.current_worker_eligible(), 'A token without a session fails the eligibility boundary');
+select throws_ok($$select nestscout_private.lock_current_worker()$$, '42501', 'worker unavailable', 'A token without a session cannot lock the worker');
+update auth.sessions set not_after = now() - interval '1 second' where id = 'b0500000-0000-4000-8000-000000000102';
+select pg_temp.claims_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000102');
+select ok(not nestscout_private.current_worker_eligible(), 'An expired session fails the eligibility boundary');
+select throws_ok($$select nestscout_private.lock_current_worker()$$, '42501', 'worker unavailable', 'An expired session cannot lock the worker');
+update auth.sessions set not_after = null where id = 'b0500000-0000-4000-8000-000000000102';
+update auth.users set banned_until = now() + interval '1 day' where id = 'b0500000-0000-4000-8000-000000000002';
+select ok(not nestscout_private.current_worker_eligible(), 'A banned account fails the eligibility boundary');
+select throws_ok($$select nestscout_private.lock_current_worker()$$, '42501', 'worker unavailable', 'A banned account cannot lock the worker');
+update auth.users set banned_until = null where id = 'b0500000-0000-4000-8000-000000000002';
+select ok(nestscout_private.current_worker_eligible(), 'A restored account passes the eligibility boundary again');
 select pg_temp.act_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000199');
 select throws_ok($$select public.set_worker_accepting(false)$$, '42501', 'worker unavailable', 'A token whose session never existed cannot reach the worker workspace');
 reset role;
@@ -211,6 +243,8 @@ delete from auth.sessions where id = 'b0500000-0000-4000-8000-000000000102';
 select pg_temp.act_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000102');
 select throws_ok($$select public.set_worker_accepting(false)$$, '42501', 'worker unavailable', 'A token whose session was revoked cannot reach the worker workspace');
 reset role;
+select pg_temp.claims_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000102');
+select ok(not nestscout_private.current_worker_eligible(), 'A revoked session fails the eligibility boundary');
 delete from auth.users where id = 'b0500000-0000-4000-8000-000000000001';
 select ok(nestscout_private.worker_qualified('b0500000-0000-4000-8000-000000000002'), 'Approval survives deletion of the approving Admin account');
 select ok((select count(*) from nestscout_private.worker_qualification_decisions where worker_id = 'b0500000-0000-4000-8000-000000000002' and actor_id = 'b0500000-0000-4000-8000-000000000001') > 0,
