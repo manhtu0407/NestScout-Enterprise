@@ -184,6 +184,25 @@ begin
   if public.kael_account_search('10000000-0000-4000-8000-000000007402',v_run,'reserve') is distinct from false
     or public.kael_account_search(v_actor,v_run,'reserve') is distinct from true
     then raise exception 'A new conversation did not get its own Search allowance'; end if;
+  v_conversation := gen_random_uuid();
+  v_run := pg_temp.leased_run(v_actor, v_conversation);
+  if public.kael_account_search(v_actor,v_run,'follow') is distinct from false
+    or public.kael_account_search(v_actor,v_run,'reserve') is distinct from true
+    or public.kael_account_search(v_actor,v_run,'follow') is distinct from false
+    or public.kael_account_search(v_actor,v_run,'complete','ok','req_a') is distinct from true
+    or public.kael_account_search(v_actor,v_run,'follow') is distinct from true
+    or public.kael_account_search(v_actor,v_run,'complete','network') is distinct from true
+    then raise exception 'An account follow-up was decided wrongly'; end if;
+  if not exists (select 1 from nestscout_private.kael_pilot_search_attempts where run_id=v_run and outcome='ok' and provider_request_id='req_a' and not followup_open)
+    then raise exception 'A failed account follow-up discarded the first Search'; end if;
+  if public.kael_account_search(v_actor,v_run,'follow') is distinct from true
+    or public.kael_account_search(v_actor,v_run,'complete','ok','req_c') is distinct from true
+    or public.kael_account_search(v_actor,v_run,'follow') is distinct from false
+    then raise exception 'Account follow-ups were not bounded at two'; end if;
+  update public.kael_runs set status='completed', finished_at=clock_timestamp() where id=v_run;
+  v_run := pg_temp.leased_run(v_actor, v_conversation);
+  if public.kael_account_search(v_actor,v_run,'reserve') is distinct from false
+    then raise exception 'Follow-ups did not use the conversation Search allowance'; end if;
 end
 $test$;
 select lives_ok('select pg_temp.check_search_limit()', 'Each conversation reaches at most three Searches; blocked and replayed attempts are not counted');

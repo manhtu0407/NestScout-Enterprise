@@ -10,6 +10,8 @@ use crate::util::{fingerprint, iso_from_ms, parse_iso_ms, sha256_hex};
 pub(crate) const RULE: &str = "hcm-labor-v2";
 const MAX_SOURCE_AGE_MS: i64 = 365 * 86_400_000;
 const MAX_RESULTS: usize = 15;
+const MAX_URL_BYTES: usize = 200;
+const MAX_EVIDENCE_BYTES: usize = 9000;
 const MAX_SELECTED: usize = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -540,7 +542,9 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
     let mut rejection_samples = Vec::new();
     let mut retained_bytes = 0;
     for row in result["results"].as_array().into_iter().flatten().take(MAX_RESULTS) {
+        let oversized = row["url"].as_str().and_then(|url| url.split(['?', '#']).next()).is_some_and(|url| url.len() > MAX_URL_BYTES);
         let excluded = match compare_source(scope, row, now, variant) {
+            _ if oversized => "source_url_too_long",
             Ok(_) if selected.len() >= MAX_SELECTED => "source_limit_reached",
             Ok((host, mut source)) => {
                 let rows: HashSet<String> = source.as_object_mut().and_then(|object| object.remove("table_rows"))
@@ -561,7 +565,7 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
             }
             Err(reason) => reason,
         };
-        let public_url = row["url"].as_str().and_then(|url| url.split(['?', '#']).next()).filter(|url| source_host(url).is_some());
+        let public_url = row["url"].as_str().and_then(|url| url.split(['?', '#']).next()).filter(|url| url.len() <= MAX_URL_BYTES && source_host(url).is_some());
         if let Some(sample) = public_url.and_then(|url| rejection_sample(scope, row, url, excluded)) {
             let bytes = sample.to_string().len();
             if retained_bytes + bytes <= 2800 {
@@ -612,7 +616,15 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
     if !sufficient && !rejection_samples.is_empty() {
         evidence["rejected_source_samples"] = json!(rejection_samples);
     }
+    fit_evidence(&mut evidence);
     evidence
+}
+
+fn fit_evidence(evidence: &mut Value) {
+    if evidence.to_string().len() <= MAX_EVIDENCE_BYTES { return; }
+    if let Some(object) = evidence.as_object_mut() { object.remove("rejected_source_samples"); }
+    if evidence.to_string().len() <= MAX_EVIDENCE_BYTES { return; }
+    for entry in evidence["rejected"].as_array_mut().into_iter().flatten() { entry["url"] = Value::Null; }
 }
 
 pub(crate) fn verified_amounts(market: &Value, offer: &Value) -> Vec<u64> {
@@ -1886,6 +1898,23 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         assert_ne!(confirmed.query(false), confirmed.query(true));
         let scope = scope_for("plumbing.tap-replace").unwrap();
         assert!(!request_matches_quantity(scope, "Không báo giá 2 vòi, chỉ giữ bản nháp", 2));
+    }
+
+    #[test]
+    fn worst_case_evidence_stays_inside_the_database_limit_and_keeps_a_valid_estimate() {
+        let scope = scope_for("plumbing.tap-drip").unwrap();
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        let long = "x".repeat(MAX_URL_BYTES);
+        let good = |index: usize| json!({"url":format!("https://h{index}.vn/{}", &long[..MAX_URL_BYTES - 20]),"title":"Bảng giá TP.HCM","date":"2026-11-20",
+            "snippet":drip_row("Sửa vòi bếp rò rỉ", &format!("{}.000–{}.000", 150 + index, 250 + index))});
+        let bad = |index: usize| json!({"url":format!("https://b{index}.vn/{long}"),"title":"Bảng giá TP.HCM","date":"2026-11-20",
+            "snippet":drip_row("Sửa vòi xịt vệ sinh", "100.000")});
+        let results: Vec<Value> = (0..5).map(good).chain((0..10).map(bad)).collect();
+        let evidence = proposal(scope, scope.case, "kael:x", 1, &json!({"search_id":"fixture-a","results":results}), now, Some("vòi bếp"));
+        assert_eq!(evidence["kind"], "market_estimate");
+        assert_eq!(evidence["rejected"].as_array().unwrap().len(), 10);
+        assert!(evidence["rejected"].as_array().unwrap().iter().all(|entry| entry["reason"] == "source_url_too_long" && entry["url"].is_null()));
+        assert!(evidence.to_string().len() + 400 <= 12_000, "{}", evidence.to_string().len());
     }
 
     #[test]

@@ -165,10 +165,15 @@ begin
     then raise exception 'A follow-up overlapped an unfinished search'; end if;
   if public.kael_pilot_search(v_actor,v_pilot,v_run,'complete','ok','search-first') is distinct from true
     or public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from true
-    or exists (select from nestscout_private.kael_pilot_search_attempts where run_id=v_run and outcome is not null)
+    or public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
     then raise exception 'A completed search could not be followed once'; end if;
+  if not exists (select from nestscout_private.kael_pilot_search_attempts where run_id=v_run and followup_open and outcome='ok' and provider_request_id='search-first')
+    then raise exception 'An open follow-up lost the first search'; end if;
   if public.kael_pilot_search(v_actor,v_pilot,v_run,'complete','network') is distinct from true
-    or public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from true
+    then raise exception 'A failed follow-up was not recorded'; end if;
+  if not exists (select from nestscout_private.kael_pilot_search_attempts where run_id=v_run and not followup_open and outcome='ok' and provider_request_id='search-first')
+    then raise exception 'A failed follow-up discarded the first search'; end if;
+  if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from true
     or public.kael_pilot_search(v_actor,v_pilot,v_run,'complete','ok','search-third') is distinct from true
     then raise exception 'A failed follow-up could not be retried'; end if;
   if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
