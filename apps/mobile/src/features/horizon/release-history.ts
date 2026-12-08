@@ -1,6 +1,25 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.6",
+      "date": "2026-12-08",
+      "commit": "366fb24e6b2df8b62207ce6d7dddad85bffe1e91",
+      "notes": [
+        {
+          "kind": "fix",
+          "text": "Đăng ký tài khoản bằng email và mật khẩu mà không cần xác nhận qua email."
+        },
+        {
+          "kind": "fix",
+          "text": "Chuyển đổi linh hoạt giữa vai trò khách hàng và thợ trên cùng một tài khoản."
+        },
+        {
+          "kind": "fix",
+          "text": "Bổ sung quy trình xét duyệt hồ sơ thợ trước khi nhận việc."
+        }
+      ]
+    },
+    {
       "version": "0.2.5",
       "date": "2026-12-05",
       "commit": "e269f452725b0153ed85d1a996521729f5d4337a",
