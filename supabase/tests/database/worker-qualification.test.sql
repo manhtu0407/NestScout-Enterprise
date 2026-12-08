@@ -191,7 +191,26 @@ select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000
 reset role;
 select is((select status from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002'), 'revoked', 'Approval never overrides an unrelated revocation');
 select ok(not nestscout_private.worker_operationally_eligible('b0500000-0000-4000-8000-000000000002'), 'A qualified worker without an active grant is not operationally eligible');
+update public.worker_access_grants set status = 'active', revoked_at = null where user_id = 'b0500000-0000-4000-8000-000000000002';
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', 1, 'suspend', 'Fourth complaint') ->> 'status'), 'suspended', 'A worker can be suspended after the grant is reactivated');
+reset role;
+select is((select status from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002'), 'revoked', 'Suspension revoked the grant again');
+update public.worker_access_grants set status = 'revoked', revoked_at = now() + interval '1 second' where user_id = 'b0500000-0000-4000-8000-000000000002';
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
+select is((public.admin_decide_worker_qualification('b0500000-0000-4000-8000-000000000002', (public.admin_worker_qualification_detail('b0500000-0000-4000-8000-000000000002') ->> 'profile_version')::integer,
+  'reinstate', 'Cleared') ->> 'status'), 'approved', 'Reinstatement succeeds after an operator re-revoked the grant');
+reset role;
+select is((select status from public.worker_access_grants where user_id = 'b0500000-0000-4000-8000-000000000002'), 'revoked', 'Re-approval never overrides an operator revocation made after the qualification revoked the grant');
+select ok(not nestscout_private.worker_operationally_eligible('b0500000-0000-4000-8000-000000000002'), 'The operator revocation keeps the worker ineligible');
 select ok(nestscout_private.worker_qualified('b0500000-0000-4000-8000-000000000002'), 'The qualification itself stays approved');
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000199');
+select throws_ok($$select public.set_worker_accepting(false)$$, '42501', 'worker unavailable', 'A token whose session never existed cannot reach the worker workspace');
+reset role;
+delete from auth.sessions where id = 'b0500000-0000-4000-8000-000000000102';
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000102');
+select throws_ok($$select public.set_worker_accepting(false)$$, '42501', 'worker unavailable', 'A token whose session was revoked cannot reach the worker workspace');
+reset role;
 delete from auth.users where id = 'b0500000-0000-4000-8000-000000000001';
 select ok(nestscout_private.worker_qualified('b0500000-0000-4000-8000-000000000002'), 'Approval survives deletion of the approving Admin account');
 select ok((select count(*) from nestscout_private.worker_qualification_decisions where worker_id = 'b0500000-0000-4000-8000-000000000002' and actor_id = 'b0500000-0000-4000-8000-000000000001') > 0,

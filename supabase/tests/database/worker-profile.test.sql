@@ -7,6 +7,11 @@ insert into auth.users (id, aud, role) values
   ('00000000-0000-4000-8000-0000000000b2', 'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-0000000000c3', 'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-0000000000d4', 'authenticated', 'authenticated');
+insert into auth.sessions (id, user_id, created_at) values
+  ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1', now()),
+  ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-0000000000b2', now()),
+  ('00000000-0000-4000-8000-0000000000c3', '00000000-0000-4000-8000-0000000000c3', now()),
+  ('00000000-0000-4000-8000-0000000000d4', '00000000-0000-4000-8000-0000000000d4', now());
 insert into public.worker_access_grants (user_id) values
   ('00000000-0000-4000-8000-0000000000b2'),
   ('00000000-0000-4000-8000-0000000000c3'),
@@ -64,7 +69,7 @@ select ok(exists (select 1 from pg_trigger where tgrelid = 'storage.objects'::re
   'Worker Storage quotas reserve slots through an atomic insert trigger');
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000d4","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000d4","session_id":"00000000-0000-4000-8000-0000000000d4","role":"authenticated"}', true);
 select is_empty($$select * from public.my_worker_profile()$$, 'A signed-in user without dispatch eligibility reads an empty profile workspace');
 select lives_ok($$select public.save_worker_profile('Thợ', 'Thợ nước', 'Quận 1', 3, '', array[]::text[])$$, 'A worker without dispatch eligibility can prepare a profile');
 select lives_ok($$select public.add_worker_certificate('Chứng chỉ')$$, 'A worker without dispatch eligibility can add a certificate');
@@ -72,18 +77,18 @@ select throws_ok($$select public.set_worker_accepting(true)$$, '42501', 'worker 
 
 reset role;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
 select is_empty($$select * from public.my_worker_profile()$$, 'A customer without a worker grant has an empty profile workspace');
 select throws_ok($$select public.set_worker_accepting(true)$$, '42501', 'worker unavailable', 'A customer cannot change worker availability');
 
 reset role;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated","is_anonymous":true}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","session_id":"00000000-0000-4000-8000-0000000000b2","role":"authenticated","is_anonymous":true}', true);
 select throws_ok($$select * from public.my_worker_profile()$$, '42501', 'worker unavailable', 'An anonymous session cannot read a worker profile');
 
 reset role;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","session_id":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
 
 select lives_ok($$insert into storage.objects (bucket_id, name) values ('worker-documents', '00000000-0000-4000-8000-0000000000b2/orphan-18.jpg')$$,
   'A Worker can upload up to eighteen document objects even before metadata is attached');
@@ -117,7 +122,7 @@ select is((select object_count from nestscout_private.storage_upload_counters wh
 
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","session_id":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
 select is_empty($$select * from public.my_worker_profile()$$, 'A worker without a profile reads nothing');
 select throws_ok($$select public.set_worker_accepting(false)$$, '22023', 'profile required', 'Availability needs a profile');
 select throws_ok($$select public.save_worker_coverage(5, array['water'])$$, '22023', 'profile required', 'Coverage needs a profile');
@@ -167,7 +172,7 @@ reset role;
 insert into public.worker_documents (worker_id, kind, title, path)
   values ('00000000-0000-4000-8000-0000000000b2', 'identity', 'CCCD', '00000000-0000-4000-8000-0000000000b2/identity.jpg');
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","session_id":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
 select is((select missing_items from public.my_worker_profile()), '{}'::text[], 'A pending identity document completes the readiness items');
 select is(public.set_worker_accepting(true), true, 'A worker with complete readiness resumes new jobs');
 
@@ -198,7 +203,7 @@ select is((select basis from public.worker_public_profiles where worker_id = '00
 update public.worker_certificates set status = 'verified' where worker_id = '00000000-0000-4000-8000-0000000000b2' and title = 'Chứng nhận 2';
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c3","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c3","session_id":"00000000-0000-4000-8000-0000000000c3","role":"authenticated"}', true);
 select is_empty($$select * from public.my_worker_profile()$$, 'Another worker does not see the profile');
 select isnt(public.save_worker_profile('Lê Hoa', 'Thợ sơn', 'Quận 3', 2, '', array[]::text[]), null, 'Another worker creates their own profile');
 select is((select jsonb_array_length(certificates) from public.my_worker_profile()), 0, 'Another worker has no certificates');
@@ -227,7 +232,7 @@ select ('50000000-0000-4000-8000-00000000000' || n)::uuid, ('10000000-0000-4000-
 from generate_series(1, 3) n;
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
 select is((select count(*)::integer from public.job_worker_cards()), 3, 'A customer sees the worker of a job even when the profile is not listed');
 select isnt(public.review_job_worker('50000000-0000-4000-8000-000000000001', 5, 'Đúng giờ', array['Đúng giờ', 'Làm gọn gàng']), null, 'A customer can review a worker whose profile is not listed');
 select isnt(public.review_job_worker('50000000-0000-4000-8000-000000000002', 4, 'Tốt', array['Đúng giờ']), null, 'A second review is stored');
@@ -235,7 +240,7 @@ select throws_ok($$select public.save_worker((select profile_id from public.job_
 
 reset role;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","session_id":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
 select is((select review_count from public.my_worker_profile()), 2, 'The worker counts their reviews');
 select is((select rating_average from public.my_worker_profile()), 4.5, 'The worker reads the average rating');
 select is((select completed_jobs from public.my_worker_profile()), 3, 'The worker counts completed jobs');
@@ -247,7 +252,7 @@ select is((select to_jsonb(p) ->> 'completed_jobs' from public.my_worker_profile
 
 reset role;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c3","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c3","session_id":"00000000-0000-4000-8000-0000000000c3","role":"authenticated"}', true);
 select is((select review_count from public.my_worker_profile()), 0, 'Another worker does not see these reviews');
 
 reset role;
