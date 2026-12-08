@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { deactivateRunAccounts, evaluatePreflight, expiredRuns, findUser, parseAcceptancePlan, parseScenarioServices, retainedRequestAudit, validateRun, testAccounts, withAccountLock } from './local-test-accounts.mjs';
+import { deactivateRunAccounts, evaluatePreflight, expiredRuns, findUser, parseAcceptancePlan, parseScenarioServices, retainedRequestAudit, validateRun, testAccounts, withAccountLock, workerProfileSql, workerReadinessSql } from './local-test-accounts.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -191,4 +191,16 @@ test('acceptance preflight fails when reviewer selection, case knowledge, candid
   assert.deepEqual(failedChecks(evaluate({ ...snapshot, open_windows: 1 }, reviewers)), ['provider_window']);
   assert.ok(failedChecks(evaluate(snapshot, reviewers, acceptanceRepository, { ...run, workers: undefined })).includes('run_scenario'));
   assert.ok(failedChecks(evaluate(snapshot, reviewers, acceptanceRepository, { ...run, expires: new Date(Date.now() + 60000).toISOString() })).includes('run_scenario'));
+});
+
+test('Worker scenario SQL saves the profile and checks readiness in a separate statement', () => {
+  const user = randomUUID();
+  const spec = parseScenarioServices('aircon,water').worker;
+  const save = workerProfileSql(user, 'worker', spec);
+  assert.match(save, /^insert into public\.worker_public_profiles/);
+  assert.match(save, /array\['aircon','water'\]::text\[\]/);
+  assert.doesNotMatch(save, /worker_operationally_eligible|fixture_worker_dispatchable/);
+  assert.match(workerReadinessSql(user), /worker_operationally_eligible[\s\S]*fixture_worker_dispatchable/);
+  assert.throws(() => workerProfileSql('not-a-uuid', 'worker', spec));
+  assert.throws(() => workerReadinessSql('not-a-uuid'));
 });

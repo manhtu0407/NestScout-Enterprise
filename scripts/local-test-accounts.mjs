@@ -129,16 +129,20 @@ export function workerProfileSql(user, role, spec) {
   const services = `array[${spec.services.map(sqlLiteral).join(',')}]::text[]`;
   const skills = `array[${spec.services.map(service => sqlLiteral(serviceSkills[service])).join(',')}]::text[]`;
   const label = role === 'worker' ? 'Chính' : 'Thay thế';
-  return `with saved as (insert into public.worker_public_profiles
+  return `insert into public.worker_public_profiles
     (worker_id, display_name, trade, area, experience_years, about, skills, service_areas, service_ids, listed, accepting_jobs)
     values (${sqlLiteral(user)}, ${sqlLiteral(`Thợ Kiểm Thử Canary ${label}`)}, 'Thợ điện lạnh và điện nước', 'Quận 7, TP.HCM', 5,
       'Hồ sơ thợ tổng hợp dùng cho nghiệm thu Canary.', ${skills}, array['Quận 7, TP.HCM']::text[], ${services},
       ${spec.listed ? 'true' : 'false'}, ${spec.accepting_jobs ? 'true' : 'false'})
     on conflict (worker_id) do update set display_name=excluded.display_name, trade=excluded.trade, area=excluded.area,
       about=excluded.about, skills=excluded.skills, service_areas=excluded.service_areas, service_ids=excluded.service_ids,
-      listed=excluded.listed, accepting_jobs=excluded.accepting_jobs returning worker_id)
-    select saved.worker_id || '|' || nestscout_private.worker_operationally_eligible(saved.worker_id) || '|'
-      || nestscout_private.fixture_worker_dispatchable(saved.worker_id) from saved;`;
+      listed=excluded.listed, accepting_jobs=excluded.accepting_jobs;`;
+}
+
+export function workerReadinessSql(user) {
+  requireLocal(uuid.test(user ?? ''), 'Invalid Worker scenario identity.');
+  return `select ${sqlLiteral(user)} || '|' || nestscout_private.worker_operationally_eligible(${sqlLiteral(user)}::uuid) || '|'
+    || nestscout_private.fixture_worker_dispatchable(${sqlLiteral(user)}::uuid);`;
 }
 
 const caseFamily = { aircon: 'air_conditioning', water: 'plumbing' };
@@ -391,7 +395,8 @@ export async function testAccounts(action, id, environment = 'local', onProgress
           requireLocal(eligible === user, 'Worker fixture eligibility is not active.');
           if (run.workers) {
             const spec = run.workers[account.role];
-            const ready = database.query(workerProfileSql(user, account.role, spec)).trim();
+            database.query(workerProfileSql(user, account.role, spec));
+            const ready = database.query(workerReadinessSql(user)).trim();
             requireLocal(ready === `${user}|true|${spec.accepting_jobs}`, 'Worker scenario profile is not ready.');
           }
         }
