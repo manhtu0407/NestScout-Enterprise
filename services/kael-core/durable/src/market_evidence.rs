@@ -1006,6 +1006,16 @@ pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) ->
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn recovery_resumable(task: &Value) -> bool {
+    let artifact = &task["artifact"];
+    let research = artifact["diagnostic_readiness"]["research_run_id"].as_str().filter(|id| !id.is_empty());
+    artifact["pricing_recovery"].is_object() && artifact["price_offer"]["kind"] == "kael_price_proposal"
+        && research.is_some_and(|id| artifact["price_offer"]["research_run_id"].as_str() == Some(id))
+        && artifact["diagnostic_readiness"]["market_evidence_persisted"] == true
+        && artifact["diagnostic_readiness"]["comparable_market_evidence"] == true
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn recovery_offer(evidence: &Value, task_id: &str) -> Option<Value> {
     if evidence["kind"] != "market_estimate" { return None; }
     let group = evidence["supported_totals"].as_array()?.first()?;
@@ -1436,6 +1446,23 @@ mod tests {
         started["status"] = json!("running");
         let resumed = route(json!([started]), "Tìm lại giá giúp mình");
         assert_eq!((resumed["route"].as_str(), resumed["already_started"].as_bool()), (Some("recovery"), Some(true)));
+        assert!(!recovery_resumable(&started));
+        let proposed = |research: &str, persisted: bool, comparable: bool, offer_run: &str| {
+            let mut task = started.clone();
+            task["artifact"]["diagnostic_readiness"] = json!({"research_run_id":research,"market_evidence_persisted":persisted,"comparable_market_evidence":comparable});
+            task["artifact"]["price_offer"] = json!({"kind":"kael_price_proposal","research_run_id":offer_run});
+            recovery_resumable(&task)
+        };
+        assert!(proposed("run-1", true, true, "run-1"));
+        assert!(!proposed("run-2", true, true, "run-1"));
+        assert!(!proposed("run-1", false, true, "run-1"));
+        assert!(!proposed("run-1", true, false, "run-1"));
+        assert!(!proposed("", true, true, ""));
+        let mut source = started.clone();
+        source["artifact"].as_object_mut().unwrap().remove("pricing_recovery");
+        source["artifact"]["price_offer"] = json!({"kind":"kael_price_proposal","research_run_id":"run-1"});
+        source["artifact"]["diagnostic_readiness"] = json!({"research_run_id":"run-1","market_evidence_persisted":true,"comparable_market_evidence":true});
+        assert!(!recovery_resumable(&source));
     }
 
     #[test]

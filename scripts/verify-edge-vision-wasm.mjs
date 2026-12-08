@@ -332,7 +332,7 @@ const researchTurn = async (searches, steps, text, recoveryRpc = null, setup = n
       sovereign: { ...domain.agent, review, ...(recoveryRpc ? { commercial: { evaluate: domain.agent.evaluate, rpc: recoveryRpc(db, context) } } : {}), research: {
         previous: async () => [],
         search: async query => { queries.push(query); const batch = searches.shift(); return batch ? { search_id: `fixture-${queries.length}`, results: batch } : null; },
-        record: async evidence => { recorded.push(evidence); return true; },
+        record: async evidence => { recorded.push(evidence); if (context) context.evidence = evidence; return true; },
       } },
       providers: [main], runId: next.run_id, conversationId: next.conversation_id, emit: () => {}, signal: new AbortController().signal,
       fetcher: async () => assert.fail('No network'), today: '2026-12-08', log: event => logs.push(event),
@@ -394,6 +394,11 @@ const recoveryRpc = (db, context) => async (name, body) => {
     context.attempts.push(id);
     return Response.json({ status: 'ready', task: view(db.tasks.get(id)) });
   }
+  if (body.p_action === 'evidence') {
+    const research = task.artifact.diagnostic_readiness?.research_run_id;
+    return context.evidence && research ? Response.json({ status: 'ready', research_run_id: research, evidence: context.evidence }) : Response.json({ status: 'fresh_evidence_required' });
+  }
+  if (body.p_action === 'issue' && context.reviewer === false) return Response.json({ status: 'no_eligible_reviewer' });
   if (body.p_action === 'issue' && task.version === body.p_expected_version && task.artifact.price_offer?.amount_minor) {
     context.quotes.push({ id: crypto.randomUUID(), request_id: sourceRequest, task_id: task.id, amount_minor: task.artifact.price_offer.amount_minor });
     Object.assign(task, { status: 'completed', version: task.version + 1 });
@@ -417,6 +422,35 @@ assert.equal(repeated.calls, 0);
 assert.equal(recovered.queries.length, 2);
 assert.equal(recovered.context.quotes.length, 1);
 assert.equal(recovered.context.attempts.length, 1);
+const blocked = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], [], recoveryAsk, recoveryRpc,
+  (db, opening) => ({ ...submitted(db, opening), reviewer: false }));
+const blockedRun = await blocked.run();
+assert.equal(blocked.queries.length, 2);
+assert.equal(blocked.context.quotes.length, 0);
+assert.match(blockedRun.turn.text, /chưa có thợ phù hợp/);
+const blockedAgain = await blocked.again(recoveryAsk);
+assert.equal(blockedAgain.calls, 0);
+assert.equal(blocked.queries.length, 2);
+assert.equal(blocked.recorded.length, 1);
+assert.equal(blocked.context.quotes.length, 0);
+assert.match(blockedAgain.turn.text, /chưa có thợ phù hợp/);
+assert.deepEqual(blockedAgain.logs.filter(event => event.event === 'kael_recovery_resume').map(event => event.status), ['no_eligible_reviewer']);
+blocked.context.reviewer = true;
+const unblocked = await blocked.again(recoveryAsk);
+assert.equal(unblocked.calls, 0);
+assert.equal(blocked.queries.length, 2);
+assert.equal(blocked.recorded.length, 1);
+assert.equal(blocked.context.quotes.length, 1);
+assert.equal(blocked.context.attempts.length, 1);
+assert.match(unblocked.turn.text, /Ước tính tiền công/);
+assert.deepEqual(unblocked.logs.filter(event => event.event === 'kael_recovery_resume').map(event => event.status), ['no_eligible_reviewer', 'proposed']);
+const lapsed = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')], [priceRow('giasua.vn', '151.000–250.000')], [priceRow('thonuoc.com.vn', '181.000–260.000')]], [], recoveryAsk, recoveryRpc,
+  (db, opening) => ({ ...submitted(db, opening), reviewer: false }));
+await lapsed.run();
+lapsed.context.evidence = null;
+lapsed.context.reviewer = true;
+await lapsed.again(recoveryAsk);
+assert.ok(lapsed.queries.length > 2);
 const unrecoverable = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('giasua.vn', '150.000–250.000')], [priceRow('giasua.vn', '150.000–250.000')]], [], recoveryAsk, recoveryRpc, submitted);
 const unrecoverableRun = await unrecoverable.run();
 assert.equal(unrecoverableRun.calls, 0);

@@ -10,6 +10,11 @@ import { canary, canaryAccountRuntime, assertCanaryUrl } from './canary-environm
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const roles = ['customer', 'worker', 'operator'];
+const workerRoles = ['worker', 'worker_replacement'];
+const acceptanceRoles = [...roles, 'worker_replacement'];
+export const scenarioServices = ['aircon', 'water'];
+const serviceSkills = { aircon: 'Vệ sinh máy lạnh', water: 'Sửa vòi nước' };
+export const authRole = role => (role === 'worker_replacement' ? 'worker' : role);
 
 export async function withAccountLock(operation, directory = root) {
   const deadline = Date.now() + 120000;
@@ -20,6 +25,25 @@ export async function withAccountLock(operation, directory = root) {
       await new Promise(resolve => setTimeout(resolve, 250));
     }
   }
+}
+
+export function validateWorkers(workers) {
+  requireLocal(workers && typeof workers === 'object' && !Array.isArray(workers)
+    && Object.keys(workers).length === workerRoles.length && workerRoles.every(role => workers[role]), 'Invalid Worker scenario.');
+  for (const role of workerRoles) {
+    const { services, listed, accepting_jobs: accepting } = workers[role];
+    requireLocal(Array.isArray(services) && services.length > 0 && new Set(services).size === services.length
+      && services.every(service => scenarioServices.includes(service)) && typeof listed === 'boolean' && typeof accepting === 'boolean',
+    'Invalid Worker scenario.');
+  }
+  return workers;
+}
+
+export function parseScenarioServices(value) {
+  const services = typeof value === 'string' ? value.split(',') : [];
+  requireLocal(services.length > 0 && new Set(services).size === services.length && services.every(service => scenarioServices.includes(service)),
+    `Use create-acceptance SERVICES with a comma-separated subset of ${scenarioServices.join(', ')}.`);
+  return Object.fromEntries(workerRoles.map(role => [role, { services: [...services], listed: true, accepting_jobs: true }]));
 }
 
 export function validateRun(value, identity, allowExpired = false, now = Date.now()) {
@@ -34,8 +58,10 @@ export function validateRun(value, identity, allowExpired = false, now = Date.no
   requireLocal(uuid.test(value?.id ?? '') && value.stack === identity.id && value.branch === identity.branch
     && value.origin === identity.endpoints['rest.http'].url && value.root === root, 'Run belongs to a different local stack.');
   requireLocal(Number.isFinite(Date.parse(value.expires)) && (allowExpired || Date.parse(value.expires) > now), 'Run has expired.');
-  requireLocal(Array.isArray(value.accounts) && value.accounts.length === roles.length
-    && roles.every(role => value.accounts.filter(account => account.role === role).length === 1), 'Invalid run accounts.');
+  const expected = value.workers === undefined ? roles : acceptanceRoles;
+  if (value.workers !== undefined) validateWorkers(value.workers);
+  requireLocal(Array.isArray(value.accounts) && value.accounts.length === expected.length
+    && expected.every(role => value.accounts.filter(account => account.role === role).length === 1), 'Invalid run accounts.');
   for (const account of value.accounts) {
     requireLocal(account.email === `test-${value.id}-${account.role}@example.invalid`
       && uuid.test(account.password ?? ''), 'Invalid synthetic identity.');
@@ -71,7 +97,7 @@ function readRun(id, identity, expired, directory) {
 export function findUser(database, run, account) {
   const rows = database.query(`select coalesce(json_agg(json_build_object('id',id,'owner',raw_app_meta_data->>'test_run','role',raw_app_meta_data->>'test_role')), '[]'::json) from auth.users where email=${sqlLiteral(account.email)};`).trim();
   const users = JSON.parse(rows);
-  requireLocal(users.length <= 1 && users.every(user => uuid.test(user.id) && user.owner === run.id && user.role === account.role), 'Synthetic identity ownership mismatch.');
+  requireLocal(users.length <= 1 && users.every(user => uuid.test(user.id) && user.owner === run.id && user.role === authRole(account.role)), 'Synthetic identity ownership mismatch.');
   return users[0]?.id;
 }
 
@@ -81,7 +107,7 @@ export function deactivateRunAccounts(database, run) {
     return id ? [{ id, role: account.role }] : [];
   });
   if (!owned.length) return { sessions_revoked: 0, workers_paused: 0 };
-  const targets = owned.map(({ id, role }) => `(${sqlLiteral(id)}::uuid,${sqlLiteral(role)})`).join(',');
+  const targets = owned.map(({ id, role }) => `(${sqlLiteral(id)}::uuid,${sqlLiteral(authRole(role))})`).join(',');
   const result = database.query(`with targets(id, role) as (values ${targets}), matching as (
     select t.id, t.role from targets t join auth.users u on u.id=t.id
     where u.raw_app_meta_data->>'test_run'=${sqlLiteral(run.id)} and u.raw_app_meta_data->>'test_role'=t.role
@@ -95,6 +121,128 @@ export function deactivateRunAccounts(database, run) {
   const { matched, sessions_revoked, workers_paused } = JSON.parse(result);
   requireLocal(matched === owned.length, 'Synthetic identity ownership changed before deactivation.');
   return { sessions_revoked, workers_paused };
+}
+
+export function workerProfileSql(user, role, spec) {
+  requireLocal(uuid.test(user ?? '') && workerRoles.includes(role), 'Invalid Worker scenario identity.');
+  validateWorkers({ worker: spec, worker_replacement: spec });
+  const services = `array[${spec.services.map(sqlLiteral).join(',')}]::text[]`;
+  const skills = `array[${spec.services.map(service => sqlLiteral(serviceSkills[service])).join(',')}]::text[]`;
+  const label = role === 'worker' ? 'Chính' : 'Thay thế';
+  return `with saved as (insert into public.worker_public_profiles
+    (worker_id, display_name, trade, area, experience_years, about, skills, service_areas, service_ids, listed, accepting_jobs)
+    values (${sqlLiteral(user)}, ${sqlLiteral(`Thợ Kiểm Thử Canary ${label}`)}, 'Thợ điện lạnh và điện nước', 'Quận 7, TP.HCM', 5,
+      'Hồ sơ thợ tổng hợp dùng cho nghiệm thu Canary.', ${skills}, array['Quận 7, TP.HCM']::text[], ${services},
+      ${spec.listed ? 'true' : 'false'}, ${spec.accepting_jobs ? 'true' : 'false'})
+    on conflict (worker_id) do update set display_name=excluded.display_name, trade=excluded.trade, area=excluded.area,
+      about=excluded.about, skills=excluded.skills, service_areas=excluded.service_areas, service_ids=excluded.service_ids,
+      listed=excluded.listed, accepting_jobs=excluded.accepting_jobs returning worker_id)
+    select saved.worker_id || '|' || nestscout_private.worker_operationally_eligible(saved.worker_id) || '|'
+      || nestscout_private.fixture_worker_dispatchable(saved.worker_id) from saved;`;
+}
+
+const caseFamily = { aircon: 'air_conditioning', water: 'plumbing' };
+const callsPerBooking = 25;
+const searchesPerBooking = 3;
+const searchReserve = 3;
+const canaryStack = 'hosted-canary:enrnsldktcgccgsqewqv';
+
+export function parseAcceptancePlan(values) {
+  requireLocal(Array.isArray(values) && values.length === 4 && values.every(value => /^[0-9]{1,7}$/u.test(value ?? '')), 'Use preflight RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD.');
+  const [bookings, maxCalls, searches, capMicroUsd] = values.map(Number);
+  requireLocal(bookings >= 2 && bookings <= 6 && maxCalls >= bookings * callsPerBooking && maxCalls <= 200
+    && searches >= bookings * searchesPerBooking + searchReserve && searches <= 40 && capMicroUsd >= 1 && capMicroUsd <= 1000000,
+  'The planned provider window does not cover the scenario or exceeds the hard limits.');
+  return { bookings, maxCalls, searches, capMicroUsd };
+}
+
+export function evaluatePreflight(snapshot, reviewers, run, plan, repository, now = Date.now()) {
+  const checks = [];
+  const add = (name, pass, detail) => checks.push({ name, status: pass ? 'PASS' : 'FAIL', detail });
+  const users = Array.isArray(snapshot?.users) ? snapshot.users : [];
+  const account = role => run.accounts.find(item => item.role === role);
+  const user = role => users.find(item => item.email === account(role)?.email);
+  const scenario = run.workers;
+  add('run_scenario', Boolean(scenario) && Date.parse(run.expires) > now + 7200000, scenario ? 'Run covers the acceptance window.' : 'Run has no Worker scenario; use create-acceptance.');
+  const customer = user('customer');
+  add('customer', Boolean(customer) && customer.run === run.id && customer.role === 'customer' && customer.anonymous === false && customer.consent === true,
+    'Synthetic Customer exists with Kael data-sharing consent.');
+  add('sessions', ['customer', 'worker', 'worker_replacement', 'operator'].every(role => Number(user(role)?.sessions) >= 1), 'Each role has an active session.');
+  for (const role of workerRoles) {
+    const worker = user(role);
+    const spec = scenario?.[role];
+    const services = Array.isArray(worker?.profile?.service_ids) ? worker.profile.service_ids : [];
+    add(`worker:${role}`, Boolean(worker && spec) && worker.run === run.id && worker.role === 'worker' && worker.grant_active === true && worker.fixture_eligible === true
+      && worker.operationally_eligible === true && worker.dispatchable === true && spec.services.every(service => services.includes(service))
+      && worker.profile.listed === true && worker.profile.accepting_jobs === true,
+    'Worker is granted, eligible, listed, accepting and covers every scenario service.');
+  }
+  add('distinct_workers', Boolean(user('worker')?.id) && user('worker').id !== user('worker_replacement')?.id, 'Primary and replacement Workers differ.');
+  const wanted = scenario?.worker?.services ?? [];
+  add('service_compatibility', wanted.length > 0 && wanted.every(service => (snapshot?.case_families ?? []).includes(caseFamily[service]))
+    && wanted.every(service => scenario.worker_replacement.services.includes(service)), 'Every scenario service has a current knowledge case and both Workers cover it.');
+  const pair = new Set([user('worker')?.id, user('worker_replacement')?.id]);
+  add('reviewer_selection', wanted.length > 0 && pair.size === 2 && !pair.has(undefined) && wanted.every(service => reviewers?.[service]?.first && reviewers[service].second
+    && reviewers[service].first !== reviewers[service].second && pair.has(reviewers[service].first) && pair.has(reviewers[service].second)),
+  'Reviewer selection picks the primary or replacement, then the other after a decline.');
+  add('admin', Date.parse(user('operator')?.operator_until ?? '') > now + 5400000, 'Admin grant stays valid beyond the window.');
+  const operator = user('operator');
+  add('admin_identity', Boolean(operator) && operator.run === run.id && operator.role === 'operator', 'Operator account belongs to this run.');
+  add('candidate', repository?.clean === true && /^[0-9a-f]{40}$/u.test(repository?.head ?? '') && snapshot?.functions?.reviewer === true
+    && snapshot.functions.preflights === true && snapshot.functions.recovery === true, 'Working tree is clean and the Canary database carries the candidate functions.');
+  add('provider_window', Number(snapshot?.open_windows) === 0, 'No other paid window is open.');
+  return { status: checks.every(check => check.status === 'PASS') ? 'PASS' : 'FAIL', checks, head: repository?.head ?? null, plan };
+}
+
+function preflightSnapshot(database, run) {
+  const emails = run.accounts.map(account => sqlLiteral(account.email)).join(',');
+  return JSON.parse(database.query(`select json_build_object(
+    'users', (select coalesce(json_agg(json_build_object('id',u.id,'email',u.email,'role',u.raw_app_meta_data->>'test_role','run',u.raw_app_meta_data->>'test_run',
+      'anonymous',coalesce(u.is_anonymous,false),
+      'sessions',(select count(*) from auth.sessions s where s.user_id=u.id and (s.not_after is null or s.not_after>now())),
+      'consent',nestscout_private.has_consent(u.id,'ai_sharing'),
+      'grant_active',exists(select 1 from public.worker_access_grants g where g.user_id=u.id and g.status='active'),
+      'fixture_eligible',exists(select 1 from nestscout_private.worker_dispatch_eligibility e where e.user_id=u.id and e.active and e.basis='local_fixture'),
+      'operationally_eligible',nestscout_private.worker_operationally_eligible(u.id),
+      'dispatchable',nestscout_private.fixture_worker_dispatchable(u.id),
+      'profile',(select json_build_object('service_ids',p.service_ids,'listed',p.listed,'accepting_jobs',p.accepting_jobs) from public.worker_public_profiles p where p.worker_id=u.id),
+      'operator_until',(select max(g.expires_at) from nestscout_private.operator_grants g where g.user_id=u.id and g.revoked_at is null and g.expires_at>now()))),'[]'::json)
+      from auth.users u where u.email in (${emails})),
+    'case_families', (select coalesce(json_agg(distinct split_part(k.source_id,'.',1)),'[]'::json) from public.kael_knowledge_sources k
+      where k.source_kind='synthetic_case' and k.is_current and k.publication='published' and k.effective_at<=clock_timestamp() and (k.expires_at is null or k.expires_at>clock_timestamp())),
+    'functions', json_build_object('reviewer',to_regprocedure('nestscout_private.kael_evidence_reviewer(uuid,text,uuid,uuid,uuid)') is not null,
+      'preflights',to_regclass('nestscout_private.kael_acceptance_preflights') is not null,
+      'recovery',to_regprocedure('nestscout_private.kael_pricing_recovery(uuid,uuid,uuid,text,integer)') is not null),
+    'open_windows', (select count(*) from nestscout_private.kael_pilot_budgets b where b.stack_id=${sqlLiteral(canaryStack)} and b.enabled and not b.halted and b.expires_at>now())
+  );`));
+}
+
+function preflightReviewers(database, run, snapshot) {
+  const customer = snapshot.users.find(item => item.email === run.accounts.find(account => account.role === 'customer').email);
+  if (!customer || !run.workers) return {};
+  const pick = (service, exclude) => database.query(`select coalesce(nestscout_private.kael_evidence_reviewer(${sqlLiteral(customer.id)}::uuid,${sqlLiteral(service)},null,null,${exclude ? `${sqlLiteral(exclude)}::uuid` : 'null'})::text,'');`).trim() || null;
+  return Object.fromEntries(run.workers.worker.services.map(service => {
+    const first = pick(service, null);
+    return [service, { first, second: first ? pick(service, first) : null }];
+  }));
+}
+
+function repositoryState() {
+  const git = args => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true }).trim();
+  return { head: git(['rev-parse', 'HEAD']), clean: git(['status', '--porcelain', '--untracked-files=all']) === '' };
+}
+
+export function runPreflight(database, run, plan, attest, repository = repositoryState(), now = Date.now()) {
+  const snapshot = preflightSnapshot(database, run);
+  const outcome = evaluatePreflight(snapshot, preflightReviewers(database, run, snapshot), run, plan, repository, now);
+  if (attest && outcome.status === 'PASS') {
+    const actors = ['customer', 'worker', 'worker_replacement'].map(role => snapshot.users.find(item => item.email === run.accounts.find(account => account.role === role).email).id);
+    database.query(`update nestscout_private.kael_acceptance_preflights set consumed_at=clock_timestamp() where consumed_at is null;
+      insert into nestscout_private.kael_acceptance_preflights(head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
+      values (${sqlLiteral(outcome.head)},array[${actors.map(sqlLiteral).join(',')}]::uuid[],${plan.maxCalls},${plan.searches},${plan.capMicroUsd},${sqlLiteral(JSON.stringify(outcome.checks))}::jsonb);`);
+    return { ...outcome, attested: true };
+  }
+  return { ...outcome, attested: false };
 }
 
 export function deleteOperatorEvents(database, user, run) {
@@ -178,11 +326,14 @@ export function expiredRuns(runs, identity, now = Date.now()) {
   return runs.map(run => validateRun(run, identity, true, now)).filter(run => Date.parse(run.expires) <= now).map(run => run.id);
 }
 
-export async function testAccounts(action, id, environment = 'local', onProgress = async () => {}) {
+export async function testAccounts(action, id, environment = 'local', onProgress = async () => {}, plan = []) {
   requireLocal(['local', 'hosted-canary'].includes(environment), 'Production testing is forbidden.');
   const directory = path.join(root, '.cache', environment === 'local' ? 'local-test-runs' : 'canary-test-runs');
-  requireLocal(['create', 'runs', 'sweep', 'provision', 'authenticate', 'list', 'cleanup', 'expire'].includes(action), 'Use create, runs, sweep, provision RUN_ID, authenticate RUN_ID, list RUN_ID, cleanup RUN_ID or expire RUN_ID.');
-  requireLocal(['create', 'runs', 'sweep'].includes(action) ? id === undefined : uuid.test(id ?? ''), 'Invalid run ID.');
+  requireLocal(['create', 'create-acceptance', 'runs', 'sweep', 'provision', 'authenticate', 'list', 'cleanup', 'expire', 'preflight', 'preflight-attest'].includes(action), 'Use create, create-acceptance SERVICES, runs, sweep, provision RUN_ID, authenticate RUN_ID, preflight RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD, preflight-attest RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD, list RUN_ID, cleanup RUN_ID or expire RUN_ID.');
+  const preflight = ['preflight', 'preflight-attest'].includes(action) ? parseAcceptancePlan(plan) : undefined;
+  requireLocal(!preflight || environment === 'hosted-canary', 'The acceptance preflight is only for the hosted Canary.');
+  const workers = action === 'create-acceptance' ? parseScenarioServices(id) : undefined;
+  requireLocal(['create', 'runs', 'sweep'].includes(action) ? id === undefined : action === 'create-acceptance' || uuid.test(id ?? ''), 'Invalid run ID.');
   return withAccountLock(async () => {
     const hosted = environment === 'hosted-canary' ? canaryAccountRuntime() : null;
     const runtime = hosted?.runtime ?? localRuntime();
@@ -194,12 +345,14 @@ export async function testAccounts(action, id, environment = 'local', onProgress
         return { run: run.id, expires: run.expires, expired: Date.parse(run.expires) <= Date.now() };
       });
     }
-    if (action === 'create') {
+    if (action === 'create' || action === 'create-acceptance') {
       await sweepExpired();
       requireLocal(readdirSync(directory).filter(file => /^[0-9a-f-]{36}\.json$/u.test(file)).length < 10, 'Local run quota reached; clean up owned runs first.');
       const runId = randomUUID();
       const value = { id: runId, root, stack: identity.id, branch: identity.branch, origin: identity.endpoints['rest.http'].url,
-        expires: new Date(Date.now() + 86400000).toISOString(), accounts: roles.map(role => ({ role, email: `test-${runId}-${role}@example.invalid`, password: randomUUID() })) };
+        expires: new Date(Date.now() + 86400000).toISOString(),
+        accounts: (workers ? acceptanceRoles : roles).map(role => ({ role, email: `test-${runId}-${role}@example.invalid`, password: randomUUID() })),
+        ...(workers ? { workers } : {}) };
       writeFileSync(runPath(runId, directory), JSON.stringify(value), { flag: 'wx', mode: 0o600 });
       return { run: runId, expires: value.expires, credentials_file: runPath(runId, directory), environment };
     }
@@ -213,6 +366,7 @@ export async function testAccounts(action, id, environment = 'local', onProgress
       }
       const run = readRun(id, identity, ['cleanup', 'list', 'expire'].includes(action), directory);
       if (action === 'expire') requireLocal(Date.parse(run.expires) <= Date.now(), 'Run has not expired.');
+      if (preflight) return { run: id, environment, ...runPreflight(database, run, preflight, action === 'preflight-attest') };
       if (['cleanup', 'expire'].includes(action)) {
         const deactivation = deactivateRunAccounts(database, run);
         await onProgress({ action, run: id, environment, phase: 'deactivated', ...deactivation, timestamp: new Date().toISOString() });
@@ -226,15 +380,20 @@ export async function testAccounts(action, id, environment = 'local', onProgress
         let user = findUser(database, run, account);
         if (action === 'provision' && !user) {
           const created = await api(runtime, identity, 'POST', '', { email: account.email, password: account.password,
-            email_confirm: true, app_metadata: { test_run: run.id, test_role: account.role } });
+            email_confirm: true, app_metadata: { test_run: run.id, test_role: authRole(account.role) } });
           user = findUser(database, run, account);
           requireLocal(user && user === created.id, 'Created user identity did not match the local database.');
         }
-        if (action === 'provision' && user && account.role === 'worker') {
+        if (action === 'provision' && user && workerRoles.includes(account.role)) {
           const granted = database.query(`with inserted as (insert into public.worker_access_grants(user_id) values (${sqlLiteral(user)}) on conflict (user_id) do nothing returning user_id) select user_id from inserted union select user_id from public.worker_access_grants where user_id=${sqlLiteral(user)} and status='active';`).trim();
           requireLocal(granted === user, 'Worker grant is not active.');
           const eligible = database.query(`with inserted as (insert into nestscout_private.worker_dispatch_eligibility(user_id,basis,active) values (${sqlLiteral(user)},'local_fixture',true) on conflict (user_id) do nothing returning user_id) select user_id from inserted union select user_id from nestscout_private.worker_dispatch_eligibility where user_id=${sqlLiteral(user)} and active and basis='local_fixture';`).trim();
           requireLocal(eligible === user, 'Worker fixture eligibility is not active.');
+          if (run.workers) {
+            const spec = run.workers[account.role];
+            const ready = database.query(workerProfileSql(user, account.role, spec)).trim();
+            requireLocal(ready === `${user}|true|${spec.accepting_jobs}`, 'Worker scenario profile is not ready.');
+          }
         }
         if (action === 'provision' && user && account.role === 'operator') {
           database.query(`select case when exists (select 1 from nestscout_private.operator_grants where user_id=${sqlLiteral(user)} and reference=${sqlLiteral(`test-${run.id}`)} and revoked_at is null and expires_at > now()) then null else nestscout_private.grant_beta_operator(${sqlLiteral(user)}, ${sqlLiteral(`test-${run.id}`)}, 1) end;`);
@@ -253,7 +412,7 @@ export async function testAccounts(action, id, environment = 'local', onProgress
             database.query(`delete from public.service_requests where owner_id=${sqlLiteral(user)} and submission_key=${sqlLiteral(run.id)};`);
           }
           if (account.role === 'operator') deleteOperatorEvents(database, user, run.id);
-          if (account.role === 'worker') database.query(`delete from nestscout_private.worker_dispatch_eligibility where user_id=${sqlLiteral(user)};`);
+          if (workerRoles.includes(account.role)) database.query(`delete from nestscout_private.worker_dispatch_eligibility where user_id=${sqlLiteral(user)};`);
           await api(runtime, identity, 'DELETE', `/${user}`);
           requireLocal(!findUser(database, run, account), 'Account remains after cleanup.');
         }
@@ -282,8 +441,10 @@ export const localTestAccounts = (action, id) => testAccounts(action, id);
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv.length > (process.argv[2] === 'hosted-canary' ? 5 : 4)) throw new Error('Unexpected test-account arguments.');
-    console.log(JSON.stringify(await testAccounts(process.argv[2] === 'hosted-canary' ? process.argv[3] : process.argv[2], process.argv[2] === 'hosted-canary' ? process.argv[4] : process.argv[3], process.argv[2] === 'hosted-canary' ? 'hosted-canary' : 'local', event => console.log(JSON.stringify(event)))));
+    const hosted = process.argv[2] === 'hosted-canary';
+    const [action, id, ...plan] = process.argv.slice(hosted ? 3 : 2);
+    if (plan.length > 4 || (plan.length > 0 && !String(action).startsWith('preflight'))) throw new Error('Unexpected test-account arguments.');
+    console.log(JSON.stringify(await testAccounts(action, id, hosted ? 'hosted-canary' : 'local', event => console.log(JSON.stringify(event)), plan)));
   }
   catch (error) { console.error(`BLOCKED: ${safeDiagnostic(error)}`); process.exitCode = 1; }
 }

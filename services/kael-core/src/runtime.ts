@@ -547,6 +547,25 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         input.log?.({ event: 'kael_recovery_start', run_id: input.runId, outcome: started.outcome, status: String(started.content.status ?? '') });
         if (!recovery) return conclude(String(started.content.status ?? 'unavailable'));
       }
+      if (sovereign.evaluate<boolean>({ operation: 'recovery_resumable', task: recovery }) === true) {
+        const held = await readRecovery(commercial, recovery, 'evidence');
+        if (held.result?.status === 'ready' && held.result.evidence) {
+          const issued = await pricingRecovery(commercial, recovery, 'issue');
+          await record('pricing_recovery_issue', { task_id: recovery.id }, issued);
+          const status = String(issued.content.status ?? issued.outcome);
+          input.log?.({ event: 'kael_recovery_resume', run_id: input.runId, status });
+          if (!['fresh_evidence_required', 'proposal_unavailable', 'stale_evidence', 'evidence_unavailable', 'insufficient_comparables', 'stale_counter'].includes(status)) {
+            const offer = status === 'proposed' ? tasks.get(recovery.id)?.artifact.price_offer : null;
+            const heldEstimate = sovereign.evaluate<Record<string, unknown>>({ operation: 'market_public', evidence: held.result.evidence });
+            const summary = heldEstimate ? sovereign.evaluate<string>({ operation: 'market_summary', evidence: heldEstimate }) : null;
+            const line = offer && heldEstimate ? sovereign.evaluate<string>({ operation: 'offer_summary', evidence: heldEstimate,
+              offer: { ...offer, pricing_recovery_status: status } }) : null;
+            return conclude(status, summary && line ? `${summary}
+
+${line}` : null);
+          }
+        }
+      }
       const args = { task_id: recovery.id, case_id: String(route.case_id), units: Number(route.units), scope_confirmed: true };
       executed.set('confirmed_market_scope', await runKnowledge({ query: String(route.scope) }, String(route.case_id)));
       const researched = await runMarket(args);

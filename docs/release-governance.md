@@ -68,6 +68,22 @@ TLS hostname verification with the pinned public CA. These credentials never ent
 Preview. The local account command remains available for an owned local CLI stack.
 Clean up each run after use; do not copy Production data or credentials.
 
+## Acceptance preflight
+
+Use `create-acceptance SERVICES` (for example `aircon,water`) to create a run with a
+Customer, a primary Worker, a replacement Worker and an Operator. Both Workers are
+provisioned with the scenario services, a listed profile, accepting jobs and the
+`local_fixture` qualification; the Founder's personal Worker profile is never used or
+modified. Before any paid provider window, run
+`npm run test:accounts:canary -- preflight RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD`.
+It verifies every role, session, consent, Worker qualification and service coverage, the
+reviewer selection path for the primary and replacement Workers, Operator access beyond
+the window, a clean candidate working tree with the candidate database functions, and no
+other open window. `preflight-attest` records a passing result in the Canary database;
+the database refuses to enable or widen a Canary provider window without one fresh,
+unconsumed attestation covering the actors and limits, and each attestation is single use.
+The deployed Edge Function identity remains operator-attested.
+
 ## Shared agent setup and verification
 
 Codex reads root `AGENTS.md` and the canonical `.agents/skills/` library.

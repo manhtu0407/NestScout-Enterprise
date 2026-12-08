@@ -157,6 +157,8 @@ begin
   perform set_config('request.jwt.claims','{"role":"service_role"}',true);
   assert public.kael_pricing_recovery(worker,active_run,unpriced_task,'start',1)->>'status'='unavailable', 'The Worker cannot start recovery';
   assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='dependency_unavailable', 'A disabled budget cannot start recovery';
+  insert into nestscout_private.kael_acceptance_preflights(head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
+  values(repeat('a',40),array[customer],200,40,1000000,'[{"name":"fixture","status":"PASS"}]'::jsonb);
   update nestscout_private.kael_pilot_budgets set enabled=true where id=pilot;
   update auth.users set raw_app_meta_data='{}'::jsonb where id=customer;
   assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='access_denied', 'Ordinary accounts cannot use the Canary commercial adapter';
