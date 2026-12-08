@@ -21,7 +21,7 @@ $$, 'Anonymous users cannot execute private functions');
 select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='nestscout_private' and has_function_privilege('authenticated',p.oid,'execute')
-    and p.proname not in ('accept_service_quote','reject_service_quote','current_worker_eligible',
+    and p.proname not in ('accept_service_quote','reject_service_quote','current_worker_eligible','current_workspace_worker','admin_can_review_qualifications','worker_document_registered','my_worker_qualification','submit_worker_qualification','admin_worker_qualifications','admin_worker_qualification_detail','admin_decide_worker_qualification',
       'worker_offers','worker_jobs','accept_service_invitation','decline_service_invitation',
       'kael_evidence_quote_ready','worker_scope_proposals','worker_decide_quote_scope','worker_counter_quote_scope',
       'advance_service_job','submit_service_work','decide_service_submission','open_service_aftercare',
@@ -66,8 +66,10 @@ $$, 'The trusted server role reaches only the reviewed Kael-internal operations 
 select ok(not has_schema_privilege('anon','nestscout_private','usage'), 'Anonymous users cannot use the private schema');
 select ok(not has_function_privilege('authenticated','nestscout_private.require_admin_read()','execute'),
   'The Admin staff and session guard is not a client operation');
-select ok(not has_function_privilege('authenticated','nestscout_private.lock_current_worker()','execute'),
-  'Worker lock helper is not a client operation');
+select ok(not has_function_privilege('authenticated','nestscout_private.lock_current_worker()','execute')
+  and not has_function_privilege('authenticated','nestscout_private.lock_workspace_worker()','execute')
+  and not has_function_privilege('authenticated','nestscout_private.require_admin_qualification()','execute'),
+  'Worker lock helpers and the qualification guard are not client operations');
 select ok(not has_function_privilege('authenticated','nestscout_private.require_fixture_operator()','execute')
   and not has_function_privilege('authenticated','nestscout_private.lock_fixture_operator()','execute'),
   'Fixture operator checks are not client operations');

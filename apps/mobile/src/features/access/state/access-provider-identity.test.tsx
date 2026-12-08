@@ -161,13 +161,13 @@ describe('late and superseded answers (ACCESS-06)', () => {
     expect(fake.calls.signOut).toBe(1);
   });
 
-  test('a late active answer after the capability timeout does not reopen Worker', async () => {
+  test('a late active answer after the capability timeout cannot restore a grant the timeout already discarded', async () => {
     const pending = deferred<CapabilityResult>();
     await mount({ session: { userId: 'user-a' }, storedMode: workerPreference, capability: () => pending.promise });
     await advance(accessTimeouts.capabilityMs);
-    expect(phase()).toBe('client:unknown:verified');
+    expect(phase()).toBe('worker:unknown:verified');
     await act(async () => pending.resolve(active));
-    expect(phase()).toBe('client:unknown:verified');
+    expect(phase()).toBe('worker:unknown:verified');
   });
 
   test('overlapping re-checks: an older active answer cannot override a newer revocation', async () => {
@@ -187,9 +187,9 @@ describe('late and superseded answers (ACCESS-06)', () => {
     await act(async () => latest.recheck());
     await act(async () => latest.recheck());
     await act(async () => second.resolve({ kind: 'resolved', worker: 'revoked' }));
-    expect(phase()).toBe('client:revoked:verified');
+    expect(phase()).toBe('worker:revoked:verified');
     await act(async () => first.resolve(active));
-    expect(phase()).toBe('client:revoked:verified');
+    expect(phase()).toBe('worker:revoked:verified');
   });
 
   test('a superseded lookup is aborted so the underlying request is cancelled where supported', async () => {
@@ -243,8 +243,8 @@ describe('session rejection (ACCESS-07)', () => {
     });
     expect(fake.calls.verifyIdentity).toBeGreaterThanOrEqual(2);
     expect(fake.calls.signOut).toBe(0);
-    expect(latest.canUseWorker).toBe(false);
-    expect(phase()).toBe('client:unknown:verified');
+    expect(latest.canUseWorker).toBe(true);
+    expect(phase()).toBe('worker:unknown:verified');
     check = { status: 'invalid' };
     await act(async () => latest.recheck());
     await act(async () => latest.recheck());
@@ -309,7 +309,7 @@ describe('bootstrap never hangs (ACCESS-08)', () => {
       await act(async () => latest.recheck());
       await advance(accessTimeouts.capabilityMs);
     }
-    expect(phase()).toBe('client:unknown:verified');
+    expect(phase()).toBe('worker:unknown:verified');
     expect(fake.calls.signals.slice(0, -1).every((signal) => signal.aborted)).toBe(true);
   });
 });

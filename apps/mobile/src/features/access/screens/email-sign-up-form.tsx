@@ -39,7 +39,6 @@ export function EmailSignUpForm({ role, onRoleChange, onBack }: Props) {
       errors={emailAuth.errors}
       failure={emailAuth.failure}
       busy={emailAuth.busy}
-      confirmationEmail={emailAuth.confirmationEmail}
       onSubmit={() => void emailAuth.submit(mode, { email, password, confirm })}
       onBack={onBack}
     />

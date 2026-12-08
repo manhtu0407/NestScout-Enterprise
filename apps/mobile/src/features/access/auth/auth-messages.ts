@@ -78,8 +78,6 @@ export const emailCopy = {
   needAccountPrompt: 'Chưa có tài khoản?',
   haveAccount: 'Đã có tài khoản? Đăng nhập',
   needAccount: 'Chưa có tài khoản? Tạo tài khoản',
-  sentTitle: 'Kiểm tra Email của bạn',
-  sentBody: (email: string) => `Chúng tôi đã gửi liên kết xác nhận tới ${email}. Sau khi xác nhận, quay lại đây và đăng nhập bằng Email và mật khẩu.`,
   footnote: 'Bằng việc tiếp tục, bạn đồng ý để NestScout tạo tài khoản bằng Email này.',
 } as const;
 
@@ -158,8 +156,6 @@ const englishEmailCopy = {
   needAccountPrompt: 'New here?',
   haveAccount: 'Already have an account? Sign in',
   needAccount: 'New here? Create an account',
-  sentTitle: 'Check your email',
-  sentBody: (email: string) => `We sent a confirmation link to ${email}. Confirm your email, then return here to sign in.`,
   footnote: 'By continuing, you agree to create a NestScout account with this email address.',
 };
 

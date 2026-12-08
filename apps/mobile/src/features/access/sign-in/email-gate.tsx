@@ -33,7 +33,6 @@ export type EmailGateProps = {
   errors: EmailFieldErrors;
   failure: AuthFailure | null;
   busy: boolean;
-  confirmationEmail: string | null;
   onSubmit: () => void;
   onBack: () => void;
 };
@@ -75,7 +74,7 @@ function SecretField({ disabled, tint, ...field }: SecretFieldProps) {
 
 export function EmailGate(props: EmailGateProps) {
   const { authMessages, emailCopy, emailMessages } = authCopy(usePreferences().language);
-  const { role, mode, busy, confirmationEmail } = props;
+  const { role, mode, busy } = props;
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
   const signUp = mode === emailModes.signUp;
@@ -84,15 +83,14 @@ export function EmailGate(props: EmailGateProps) {
   const ready = props.email.length > 0 && props.password.length > 0 && (!signUp || props.confirm.length > 0);
   const ctaLabel = signUp ? emailCopy.signUp : emailCopy.signIn;
   const ctaDisabled = !ready || busy;
-  const sent = confirmationEmail !== null;
   const tint = colors.accentText[role];
   const shared = { accent: tint, selectionColor: colors.accent[role], autoCorrect: false, spellCheck: false, autoCapitalize: 'none' } as const;
 
   return (
     <AuthScreen
-      stateKey={sent ? 'sent' : mode}
+      stateKey={mode}
       onBack={props.onBack}
-      footer={sent ? null : (
+      footer={(
         <AuthFooterLink
           prompt={signUp ? emailCopy.haveAccountPrompt : emailCopy.needAccountPrompt}
           action={signUp ? emailCopy.signIn : emailCopy.signUp}
@@ -103,18 +101,7 @@ export function EmailGate(props: EmailGateProps) {
         />
       )}
     >
-      {confirmationEmail !== null ? (
-        <>
-          <View style={styles.copy}>
-            <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={metrics.sentTitleMinScale} style={[styles.title, styles.sentTitle]}>{emailCopy.sentTitle}</Text>
-            <Text style={styles.subtitle}>{emailCopy.sentBody(confirmationEmail)}</Text>
-          </View>
-          <PressScale accessibilityRole="button" accessibilityLabel={emailCopy.signIn} onPress={() => props.onModeChange(emailModes.signIn)} style={[styles.cta, styles.ctaOn]}>
-            <Text style={styles.ctaLabel}>{emailCopy.signIn}</Text>
-            <Icon name="arrowRight" size={metrics.ctaIconSize} color={colors.ctaLabel} />
-          </PressScale>
-        </>
-      ) : (
+      {(
         <>
           <View style={styles.copy}>
             <Text accessibilityRole="header" style={styles.title}>{signUp ? emailCopy.signUpTitle : emailCopy.signInTitle}</Text>
@@ -205,7 +192,6 @@ const styles = StyleSheet.create({
   fields: { gap: metrics.copyGap },
   reveal: { width: metrics.revealSize, height: metrics.revealSize, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight, letterSpacing: metrics.titleTracking, color: colors.title, textAlign: 'center' },
-  sentTitle: { fontSize: metrics.sentTitleSize, lineHeight: metrics.sentTitleLineHeight },
   subtitle: { fontSize: metrics.subtitleSize, lineHeight: metrics.subtitleLineHeight, color: colors.body, textAlign: 'center' },
   error: { fontSize: metrics.noteSize, lineHeight: metrics.noteLineHeight, color: colors.error, textAlign: 'center', marginBottom: metrics.sheetGap },
   cta: { minHeight: metrics.ctaHeight, borderRadius: metrics.ctaRadius, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: metrics.ctaGap },

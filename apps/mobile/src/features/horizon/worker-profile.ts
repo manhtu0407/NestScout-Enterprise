@@ -95,6 +95,7 @@ export type WorkerProfileCommand =
   | { type: 'save'; draft: WorkerProfileDraft }
   | { type: 'coverage'; radiusKm: number; serviceIds: readonly string[] }
   | { type: 'accepting'; accepting: boolean }
+  | { type: 'submitQualification' }
   | { type: 'addCertificate'; title: string }
   | { type: 'removeCertificate'; id: string }
   | { type: 'addDocument'; kind: WorkerDocumentKind; file: MediaFile; title: string }

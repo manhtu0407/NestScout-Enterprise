@@ -68,10 +68,14 @@ export function createSupabaseAuthGateway(client: SupabaseClient, socialRuntime:
 
     async signUpWithEmail({ email, password }) {
       try {
-        const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: socialRuntime?.redirectUrl() } });
+        const { data, error } = await client.auth.signUp({ email, password });
         if (error) return { ok: false, failure: classifyEmailError(error) };
-        const identity = identityOf(data?.session?.user);
-        return { ok: true, value: identity ? { status: 'signed_in', identity } : { status: 'confirmation_required' } };
+        const issued = identityOf(data?.session?.user);
+        if (issued) return { ok: true, value: { status: 'signed_in', identity: issued } };
+        const signedIn = await client.auth.signInWithPassword({ email, password });
+        if (signedIn.error) return { ok: false, failure: classifyEmailError(signedIn.error) };
+        const identity = identityOf(signedIn.data?.session?.user);
+        return identity ? { ok: true, value: { status: 'signed_in', identity } } : { ok: false, failure: 'unknown' };
       } catch {
         return { ok: false, failure: 'network' };
       }

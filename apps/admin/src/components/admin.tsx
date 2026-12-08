@@ -10,6 +10,7 @@ import { Auth } from './auth';
 import { AccountSettings } from './account-settings';
 import { LoadState, useRead } from './read-state';
 import { WithdrawalInbox } from './withdrawal-inbox';
+import { WorkerQualifications } from './worker-qualifications';
 import { FinanceSummary, type FinanceSummaryData } from './finance-summary';
 import { FinanceRefundReviews } from './finance-refund-reviews';
 import { FinanceCollectionReviews } from './finance-collection-reviews';
@@ -31,7 +32,7 @@ function dashboardRoute(hash: string) {
   const [key, id] = hash.split('/');
   const section = key && Object.hasOwn(sections, key) ? key as Section : 'tong-quan';
   const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-  return { section, request: (section === 'quy-trinh' || section === 'rut-tien') && id && idPattern.test(id) ? id : null };
+  return { section, request: (section === 'quy-trinh' || section === 'rut-tien' || section === 'duyet-ho-so') && id && idPattern.test(id) ? id : null };
 }
 
 export function Admin() {
@@ -65,6 +66,7 @@ const options = {
 const descriptions: Record<Section, string> = {
   'tong-quan': 'Theo dõi hoạt động dịch vụ của NestScout',
   tho: 'Quyền làm thợ và tình trạng hồ sơ',
+  'duyet-ho-so': 'Xét duyệt, từ chối, yêu cầu bổ sung và tạm ngưng hồ sơ thợ',
   'rut-tien': 'Yêu cầu rút tiền do thợ khởi tạo',
   'ho-tro': 'Yêu cầu hỗ trợ, tranh chấp, hậu mãi và chuyển xử lý',
   'quy-trinh': 'Theo dõi từ lúc gửi yêu cầu đến khi hoàn tất',
@@ -161,7 +163,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
           <FinanceCollectionReviews client={client} revision={revision} reload={reload} deny={deny} />
           <FinanceRefundReviews client={client} revision={revision} reload={reload} deny={deny} />
         </> : null}
-      </> : <LoadState failed={state?.failed} retry={reload} /> : section === 'rut-tien' ? <WithdrawalInbox client={client} request={request} revision={revision} reload={reload} deny={deny} /> :
+      </> : <LoadState failed={state?.failed} retry={reload} /> : section === 'duyet-ho-so' ? <WorkerQualifications client={client} worker={request} revision={revision} reload={reload} deny={deny} /> : section === 'rut-tien' ? <WithdrawalInbox client={client} request={request} revision={revision} reload={reload} deny={deny} /> :
         <section className="flex flex-col gap-5" aria-labelledby="records">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
             <div className="flex flex-col gap-2">

@@ -9,6 +9,8 @@ jest.mock('@/features/shared', () => ({
   readWorkerSnapshot: jest.fn(),
   readWorkerJobCards: jest.fn(),
   readWorkerProfile: jest.fn(),
+  readWorkerQualification: jest.fn(),
+  submitWorkerQualification: jest.fn(),
   readWorkerEarnings: jest.fn(),
   readWorkerPayout: jest.fn(),
   readNotifications: jest.fn(),
@@ -47,6 +49,7 @@ function mockSources(stage: shared.Job['stage'] = 'working', earnings: shared.Wo
   jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot(stage));
   jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
   jest.mocked(shared.readWorkerProfile).mockResolvedValue(null);
+  jest.mocked(shared.readWorkerQualification).mockResolvedValue(null as unknown as shared.WorkerQualificationRecord);
   jest.mocked(shared.readWorkerEarnings).mockResolvedValue(earnings);
   jest.mocked(shared.readWorkerPayout).mockResolvedValue(null);
   jest.mocked(shared.readNotifications).mockResolvedValue([]);
@@ -314,6 +317,7 @@ test('profile commands call the matching repository function and reload', async 
   jest.mocked(shared.setWorkerAccepting).mockResolvedValue();
   jest.mocked(shared.addWorkerCertificate).mockResolvedValue('c1');
   jest.mocked(shared.removeWorkerCertificate).mockResolvedValue();
+  jest.mocked(shared.submitWorkerQualification).mockResolvedValue({} as shared.WorkerQualificationRecord);
   const view = await mount();
   const draft = { name: 'Minh Anh', trade: 'Thợ điện', area: 'Quận 7', experienceYears: 6, about: 'Giới thiệu', skills: ['Thay vòi'] };
   expect(await act(async () => view.result.current.performProfile({ type: 'save', draft }))).toBe('Đã lưu hồ sơ nghề.');
@@ -326,7 +330,9 @@ test('profile commands call the matching repository function and reload', async 
   expect(shared.addWorkerCertificate).toHaveBeenCalledWith('worker-1', 'An toàn điện', expect.any(AbortSignal));
   await act(async () => view.result.current.performProfile({ type: 'removeCertificate', id: 'c1' }));
   expect(shared.removeWorkerCertificate).toHaveBeenCalledWith('worker-1', 'c1', expect.any(AbortSignal));
-  await waitFor(() => expect(shared.readWorkerProfile).toHaveBeenCalledTimes(6));
+  expect(await act(async () => view.result.current.performProfile({ type: 'submitQualification' }))).toBe('Đã gửi hồ sơ xét duyệt.');
+  expect(shared.submitWorkerQualification).toHaveBeenCalledWith('worker-1', expect.any(AbortSignal));
+  await waitFor(() => expect(shared.readWorkerProfile).toHaveBeenCalledTimes(7));
 });
 
 test('a refused profile command still reloads and without a worker nothing is sent', async () => {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
-  AuthSessionError, WorkerSnapshotChangedError, WorkflowError, acceptOffer, addWorkerCertificate, advanceJob, declineOffer, pauseJob, proposeScope, markNotificationsRead, readNotifications, readWorkerEarnings, readWorkerJobCards, readWorkerPayout, readWorkerProfile, readWorkerSnapshot,
-  removeWorkerCertificate, removeWorkerDocument, removeWorkerPayout, saveWorkerPayout, releaseJob, releaseOfferHold, reportJob, requestResume, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, submitWork, uploadWorkerDocument,
-  type CustomerNotification, type Offer, type WorkerEarningRecord, type WorkerJobCard, type WorkerPayoutRecord, type WorkerProfileRecord,
+  AuthSessionError, WorkerSnapshotChangedError, WorkflowError, acceptOffer, addWorkerCertificate, advanceJob, declineOffer, pauseJob, proposeScope, markNotificationsRead, readNotifications, readWorkerEarnings, readWorkerJobCards, readWorkerPayout, readWorkerProfile, readWorkerQualification, readWorkerSnapshot,
+  removeWorkerCertificate, removeWorkerDocument, removeWorkerPayout, saveWorkerPayout, releaseJob, releaseOfferHold, reportJob, requestResume, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, submitWork, submitWorkerQualification, uploadWorkerDocument,
+  type CustomerNotification, type Offer, type WorkerEarningRecord, type WorkerJobCard, type WorkerPayoutRecord, type WorkerProfileRecord, type WorkerQualificationRecord,
 } from '@/features/shared';
 
 import type { WorkerCommand } from './worker-jobs';
@@ -13,11 +13,11 @@ import type { WorkerSnapshot } from './worker-views';
 
 export type WorkerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-export type WorkerDataSource = 'snapshot' | 'cards' | 'profile' | 'earnings' | 'payout' | 'notifications';
+export type WorkerDataSource = 'snapshot' | 'cards' | 'profile' | 'qualification' | 'earnings' | 'payout' | 'notifications';
 
-export type WorkerData = { snapshot: WorkerSnapshot; snapshotChanged?: boolean; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[]; pending?: readonly WorkerDataSource[] };
+export type WorkerData = { snapshot: WorkerSnapshot; snapshotChanged?: boolean; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; qualification: WorkerQualificationRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[]; pending?: readonly WorkerDataSource[] };
 
-const emptyData: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
+const emptyData: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, qualification: null, earnings: [], payout: null, notifications: [] };
 
 export type WorkerDataController = {
   data: WorkerData;
@@ -32,9 +32,9 @@ export type WorkerDataController = {
 
 type Loaded = { owner: string | null; generation: number; data: WorkerData; loaded: boolean };
 
-const sources: readonly WorkerDataSource[] = ['snapshot', 'cards', 'profile', 'earnings', 'payout', 'notifications'];
+const sources: readonly WorkerDataSource[] = ['snapshot', 'cards', 'profile', 'qualification', 'earnings', 'payout', 'notifications'];
 const emptyLoaded: Loaded = { owner: null, generation: 0, data: emptyData, loaded: false };
-const loadingFor = (owner: string, generation: number, previous?: Loaded): Loaded => ({ owner, generation, data: { ...emptyData, profile: previous?.owner === owner ? previous.data.profile : null, pending: sources, unavailable: [] }, loaded: true });
+const loadingFor = (owner: string, generation: number, previous?: Loaded): Loaded => ({ owner, generation, data: { ...emptyData, profile: previous?.owner === owner ? previous.data.profile : null, qualification: previous?.owner === owner ? previous.data.qualification : null, pending: sources, unavailable: [] }, loaded: true });
 
 const accepted = 'Đã nhận việc. Xem trong mục Đã nhận.';
 const held = 'Đã giữ chỗ cho khách. Đơn chưa được xác nhận; chờ khách đặt cọc và hệ thống xác minh thanh toán.';
@@ -103,6 +103,7 @@ export function useWorkerData(userId: string | null): WorkerDataController {
     track('snapshot', readWorkerSnapshot(userId, controller.signal), value => ({ snapshot: { ...value, offers: value.offers.filter(isLiveOffer) } }));
     track('cards', readWorkerJobCards(userId, controller.signal), value => ({ cards: value }));
     track('profile', readWorkerProfile(userId, controller.signal), value => ({ profile: value }));
+    track('qualification', readWorkerQualification(userId, controller.signal), value => ({ qualification: value }));
     track('earnings', readWorkerEarnings(userId, controller.signal), value => ({ earnings: value }));
     track('payout', readWorkerPayout(userId, controller.signal), value => ({ payout: value, payoutUnavailable: false }), { payoutUnavailable: true });
     track('notifications', readNotifications(userId, controller.signal, 'worker'), value => ({ notifications: value }));
@@ -203,6 +204,9 @@ export function useWorkerData(userId: string | null): WorkerDataController {
         case 'coverage':
           await saveWorkerCoverage(userId, command.radiusKm, command.serviceIds, signal);
           return 'Đã lưu khu vực và dịch vụ nhận.';
+        case 'submitQualification':
+          await submitWorkerQualification(userId, signal);
+          return 'Đã gửi hồ sơ xét duyệt.';
         case 'accepting':
           await setWorkerAccepting(userId, command.accepting, signal);
           return command.accepting ? 'Đã bật nhận việc.' : 'Đã tắt nhận việc.';

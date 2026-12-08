@@ -37,14 +37,6 @@ export function ModeSwitchControl({ target }: { target: AppMode }) {
 
 export function WorkerAccessNotice() {
   const access = useAccess();
-  if (access.notice === 'worker_unavailable') {
-    return (
-      <>
-        <ErrorText>Worker mode is not available for this account.</ErrorText>
-        <ActionButton secondary label="Dismiss" onPress={access.dismissNotice} />
-      </>
-    );
-  }
   if (access.notice === 'worker_unverified' || access.workerStatus === 'unknown') {
     return (
       <>

@@ -95,10 +95,11 @@ describe('worker entitlement', () => {
     expect(deriveAccess(late)).toMatchObject({ phase: 'client', pendingMode: null, canUseWorker: true });
   });
 
-  test.each([['none'], ['revoked']] as const)('a forged Worker preference never enters Worker with a %s grant', (worker) => {
+  test.each([['none'], ['revoked']] as const)('a stored Worker preference opens the Worker workspace with a %s grant but reports no grant', (worker) => {
     const view = deriveAccess(resolve(worker, 'worker'));
-    expect(view.phase).toBe('client');
-    expect(view.canUseWorker).toBe(false);
+    expect(view.phase).toBe('worker');
+    expect(view.canUseWorker).toBe(true);
+    expect(view.workerStatus).toBe(worker);
   });
 
   test('a stored Worker preference is honoured only with an active grant', () => {
@@ -111,39 +112,39 @@ describe('worker entitlement', () => {
     expect(deriveAccess(resolve('active', null)).phase).toBe('client');
   });
 
-  test('a preference arriving after a denial cannot override it', () => {
+  test('a preference arriving after a revoked grant still opens the Worker workspace', () => {
     const base = signedIn();
     const denied = run([received(base, 'revoked')], base);
     const state = run([{ type: 'preference_loaded', userId: user, mode: 'worker' }], denied);
-    expect(state.selectedMode).toBe('client');
-    expect(deriveAccess(state).phase).toBe('client');
+    expect(state.selectedMode).toBe('worker');
+    expect(deriveAccess(state).phase).toBe('worker');
   });
 
-  test('a failed lookup fails closed to Client and reports unknown', () => {
+  test('a failed lookup keeps the verified Worker workspace and reports an unknown grant', () => {
     const base = run([{ type: 'otp_verified', userId: user }, { type: 'preference_loaded', userId: user, mode: 'worker' }]);
     const state = run([{ type: 'capability_received', requestId: base.requestId, userId: user, result: { kind: 'error', reason: 'unavailable' } }], base);
     const view = deriveAccess(state);
-    expect(view.phase).toBe('client');
-    expect(view.canUseWorker).toBe(false);
+    expect(view.phase).toBe('worker');
+    expect(view.canUseWorker).toBe(true);
     expect(view.workerStatus).toBe('unknown');
-    expect(view.notice).toBe('worker_unverified');
+    expect(view.notice).toBeNull();
   });
 
-  test('revocation discovered by a recheck removes Worker mode', () => {
+  test('revocation discovered by a recheck keeps the workspace and reports revoked', () => {
     let state = resolve('active', 'worker');
     state = run([{ type: 'recheck_requested' }], state);
     expect(deriveAccess(state).phase).toBe('worker');
     state = run([received(state, 'revoked')], state);
     const view = deriveAccess(state);
-    expect(view.phase).toBe('client');
+    expect(view.phase).toBe('worker');
     expect(view.workerStatus).toBe('revoked');
   });
 
-  test('an error during a recheck drops an active Worker session to Client', () => {
+  test('an error during a recheck keeps the verified Worker session', () => {
     let state = resolve('active', 'worker');
     state = run([{ type: 'recheck_requested' }], state);
     state = run([{ type: 'capability_received', requestId: state.requestId, userId: user, result: { kind: 'error', reason: 'unavailable' } }], state);
-    expect(deriveAccess(state).phase).toBe('client');
+    expect(deriveAccess(state).phase).toBe('worker');
   });
 });
 
@@ -162,12 +163,13 @@ describe('mode switching', () => {
     expect(deriveAccess(state).phase).toBe('client');
   });
 
-  test('an account whose grant was revoked is forced back to Client with a notice', () => {
+  test('an account whose grant was revoked keeps the Worker workspace but reports no commercial grant', () => {
     let state = run([{ type: 'mode_requested', mode: 'worker' }], dual());
     state = run([received(state, 'revoked')], state);
     const view = deriveAccess(state);
-    expect(view.phase).toBe('client');
-    expect(view.notice).toBe('worker_unavailable');
+    expect(view.phase).toBe('worker');
+    expect(view.notice).toBeNull();
+    expect(view.workerStatus).toBe('revoked');
   });
 
   test('a Worker request without a session is ignored', () => {
@@ -243,13 +245,14 @@ describe('entry intent', () => {
     expect(state.intent).toBeNull();
   });
 
-  test('a Worker intent without a grant lands in Client with a notice', () => {
+  test('a Worker intent without a grant opens the Worker workspace without commercial authority', () => {
     const intended = run([{ type: 'restore_settled', userId: null }, { type: 'intent_set', intent: 'worker' }]);
     let state = run([{ type: 'otp_verified', userId: user }], intended);
     state = run([{ type: 'preference_loaded', userId: user, mode: null }, received(state, 'none')], state);
     const view = deriveAccess(state);
-    expect(view.phase).toBe('client');
-    expect(view.notice).toBe('worker_unavailable');
+    expect(view.phase).toBe('worker');
+    expect(view.notice).toBeNull();
+    expect(view.workerStatus).toBe('none');
   });
 });
 

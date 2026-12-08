@@ -923,6 +923,9 @@ isOneToOne: false
 "admin_access":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"admin_decide_worker_qualification":
+{ Args: { "p_decision": string,"p_reason": string,"p_version": number,"p_worker": string }; Returns: Json
+                           },
 "admin_finance_collection_review":
 { Args: { "p_action": string,"p_event": string,"p_note": string,"p_reconcile": boolean }; Returns: string
                            },
@@ -970,6 +973,12 @@ isOneToOne: false
                            },
 "admin_support":
 { Args: { "p_from"?: string,"p_offset": number,"p_source": string,"p_to"?: string }; Returns: Json
+                           },
+"admin_worker_qualification_detail":
+{ Args: { "p_worker": string }; Returns: Json
+                           },
+"admin_worker_qualifications":
+{ Args: { "p_offset": number,"p_status": string }; Returns: Json
                            },
 "admin_workers":
 { Args: { "p_offset": number,"p_search": string,"p_status": string }; Returns: Json
@@ -1354,6 +1363,9 @@ isOneToOne: false
               "about": string,"accepting_jobs": boolean,"area": string,"certificates": Json,"completed_jobs": number,"display_name": string,"documents": Json,"experience_years": number,"listed": boolean,"missing_items": (string)[],"profile_id": string,"radius_km": number,"rating_average": number,"review_count": number,"reviews": Json,"service_ids": (string)[],"skills": (string)[],"strengths": Json,"trade": string
             }[]
                            },
+"my_worker_qualification":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "open_service_aftercare":
 { Args: { "p_job_id": string,"p_key": string,"p_reason": string }; Returns: string
                            },
@@ -1566,6 +1578,9 @@ isOneToOne: false
                            },
 "submit_support_request":
 { Args: { "p_body": string,"p_subject": string,"p_submission_key": string }; Returns: string
+                           },
+"submit_worker_qualification":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "toggle_review_reaction":
 { Args: { "p_reaction": string,"p_review_id": string }; Returns: boolean
