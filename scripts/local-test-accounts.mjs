@@ -171,7 +171,9 @@ export function evaluatePreflight(snapshot, reviewers, run, plan, repository, no
   const customer = user('customer');
   add('customer', Boolean(customer) && customer.run === run.id && customer.role === 'customer' && customer.anonymous === false && customer.consent === true,
     'Synthetic Customer exists with Kael data-sharing consent.');
-  add('sessions', ['customer', 'worker', 'worker_replacement', 'operator'].every(role => Number(user(role)?.sessions) >= 1), 'Each role has an active session.');
+  add('sessions', ['customer', 'worker', 'worker_replacement'].every(role => Number(user(role)?.sessions) >= 1), 'Customer and both Workers have an active session.');
+  add('admin_dashboard', snapshot?.admin?.grant === true && snapshot.admin.totp === true && Number(snapshot.admin.aal2_sessions) >= 1,
+    'The designated Admin identity has its read grant, a verified TOTP factor and an active aal2 session.');
   for (const role of workerRoles) {
     const worker = user(role);
     const spec = scenario?.[role];
@@ -212,6 +214,10 @@ function preflightSnapshot(database, run) {
       'profile',(select json_build_object('service_ids',p.service_ids,'listed',p.listed,'accepting_jobs',p.accepting_jobs) from public.worker_public_profiles p where p.worker_id=u.id),
       'operator_until',(select max(g.expires_at) from nestscout_private.operator_grants g where g.user_id=u.id and g.revoked_at is null and g.expires_at>now()))),'[]'::json)
       from auth.users u where u.email in (${emails})),
+    'admin', (select json_build_object('grant',exists(select 1 from nestscout_private.admin_read_grants g where g.user_id=i.user_id and g.revoked_at is null),
+      'totp',exists(select 1 from auth.mfa_factors f where f.user_id=i.user_id and f.factor_type='totp' and f.status='verified'),
+      'aal2_sessions',(select count(*) from auth.sessions s where s.user_id=i.user_id and s.aal='aal2' and (s.not_after is null or s.not_after>now())))
+      from nestscout_private.admin_access_identity i),
     'case_families', (select coalesce(json_agg(distinct split_part(k.source_id,'.',1)),'[]'::json) from public.kael_knowledge_sources k
       where k.source_kind='synthetic_case' and k.is_current and k.publication='published' and k.effective_at<=clock_timestamp() and (k.expires_at is null or k.expires_at>clock_timestamp())),
     'functions', json_build_object('reviewer',to_regprocedure('nestscout_private.kael_evidence_reviewer(uuid,text,uuid,uuid,uuid)') is not null,
