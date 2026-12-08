@@ -210,6 +210,12 @@ test('a rejected worker sees the reason and can resubmit', async () => {
   expect(perform).toHaveBeenCalledWith({ type: 'submitQualification' });
 });
 
+test('a system invalidation reason is shown in the app language', async () => {
+  await setup({ qualification: qualified({ status: 'incomplete', reason: 'Profile changed; submit again for review' }) });
+  expect(screen.getByText('Hồ sơ đã thay đổi. Hãy gửi xét duyệt lại.')).toBeTruthy();
+  expect(screen.queryByText('Profile changed; submit again for review')).toBeNull();
+});
+
 test('a pending, approved or suspended worker cannot submit, and an incomplete profile blocks submission', async () => {
   const view = await setup({ qualification: qualified({ status: 'pending_review' }) });
   expect(screen.queryByLabelText('Gửi xét duyệt')).toBeNull();

@@ -26,13 +26,18 @@ export function WorkerQualificationCard({ qualification, busy, onSubmit }: Props
     rejected: [localize('Hồ sơ chưa được duyệt', 'Profile not approved'), localize('Sửa hồ sơ theo lý do bên dưới rồi gửi lại.', 'Fix your profile as described below, then submit again.')],
     suspended: [localize('Nhận việc đang tạm ngưng', 'Job intake suspended'), localize('Liên hệ NestScout để được hỗ trợ.', 'Contact NestScout for support.')],
   };
+  const systemReasons: Record<string, string> = {
+    'Profile changed; submit again for review': localize('Hồ sơ đã thay đổi. Hãy gửi xét duyệt lại.', 'Your profile changed. Submit it for review again.'),
+    'Account ownership was re-established; submit again for review': localize('Quyền sở hữu tài khoản đã được xác lập lại. Hãy gửi xét duyệt lại.', 'Account ownership was re-established. Submit it for review again.'),
+  };
+  const shownReason = reason === null ? null : systemReasons[reason] ?? reason;
   const [title, caption] = copy[status];
   const label = status === 'rejected' ? localize('Gửi lại xét duyệt', 'Resubmit for review') : localize('Gửi xét duyệt', 'Submit for review');
   return (
     <View accessibilityRole="summary" style={[styles.card, ok ? styles.cardOk : styles.cardWarn]}>
       <Text style={[styles.title, ok ? styles.textOk : styles.textWarn]}>{title}</Text>
       <Text style={[styles.caption, ok ? styles.textOk : styles.textWarn]}>{caption}</Text>
-      {reason !== null && status !== 'approved' ? <Text accessibilityLabel={localize(`Lý do: ${reason}`, `Reason: ${reason}`)} style={[styles.caption, styles.textWarn]}>{reason}</Text> : null}
+      {shownReason !== null && status !== 'approved' ? <Text accessibilityLabel={localize(`Lý do: ${shownReason}`, `Reason: ${shownReason}`)} style={[styles.caption, styles.textWarn]}>{shownReason}</Text> : null}
       {status === 'incomplete' || status === 'rejected' ? (
         <PressScale accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: busy || !canSubmit }} disabled={busy || !canSubmit} onPress={onSubmit} style={[styles.action, (busy || !canSubmit) && styles.disabled]}>
           <Text style={styles.actionLabel}>{label}</Text>
