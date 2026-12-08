@@ -39,7 +39,7 @@ describe('hanging backend', () => {
     expect(phase()).toBe('guest:checking:unverified');
   });
 
-  test('a re-check that hangs during Worker mode fails closed once it times out', async () => {
+  test('a re-check that hangs during Worker mode keeps the verified workspace and reports an unknown grant once it times out', async () => {
     let calls = 0;
     const fake = await mount({
       session: { userId: 'user-a' },
@@ -51,6 +51,6 @@ describe('hanging backend', () => {
     await act(async () => fake.emit({ type: 'refreshed', identity: { userId: 'user-a' } }));
     expect(phase()).toBe('worker:authorized:verified');
     await advance(accessTimeouts.capabilityMs);
-    expect(phase()).toBe('client:unknown:verified');
+    expect(phase()).toBe('worker:unknown:verified');
   });
 });

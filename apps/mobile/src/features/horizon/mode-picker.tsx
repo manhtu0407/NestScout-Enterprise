@@ -6,7 +6,7 @@ import { horizonColors } from '@/theme/palette';
 import { Icon, useGlassAccessibility } from '@/features/shared';
 
 export type HorizonMode = 'guest' | 'client' | 'worker';
-export type ModeNotice = 'worker_unavailable' | 'worker_unverified' | null;
+export type ModeNotice = 'worker_unverified' | null;
 
 type Props = {
   mode: HorizonMode;
@@ -59,9 +59,7 @@ export function ModePicker({ mode, pending, notice, onSelect, onClose }: Props) 
     document.addEventListener('keydown', trapFocus);
     return () => { document.removeEventListener('keydown', trapFocus); if (previous?.isConnected) previous.focus(); };
   }, []);
-  const error = notice === 'worker_unavailable'
-    ? localize('Tài khoản này chưa có quyền sử dụng vai trò Thợ.', "This account does not have access to the professional role.")
-    : notice === 'worker_unverified' ? localize('Chưa thể kiểm tra quyền sử dụng vai trò Thợ. Vui lòng thử lại.', "We could not verify access to the professional role. Please try again.") : null;
+  const error = notice === 'worker_unverified' ? localize('Chưa thể kiểm tra quyền sử dụng vai trò Thợ. Vui lòng thử lại.', "We could not verify access to the professional role. Please try again.") : null;
   const signedIn = mode !== 'guest';
   const options = [
     { id: 'guest' as const, label: localize('Khách', "Guest"), detail: signedIn ? localize('Đăng xuất để dùng như khách', "Sign out to continue as a guest") : localize('Dùng thử, chưa cần đăng nhập', "Try the app without signing in"), icon: 'eye' as const, selected: mode === 'guest', locked: signedIn },

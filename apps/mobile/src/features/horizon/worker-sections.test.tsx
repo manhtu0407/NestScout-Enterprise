@@ -15,7 +15,7 @@ jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/auth
 jest.mock('@/lib/config', () => ({ ...jest.requireActual('@/lib/config'), loadConfig: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
 
-const empty: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, earnings: [], payout: null, notifications: [] };
+const empty: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, qualification: null, earnings: [], payout: null, notifications: [] };
 const previewCard = { kind: 'offer' as const, ref_id: 'invite-1', title: 'Sửa vòi nước', description: 'Sửa vòi nước bị rò', photo_count: 1, location: '', customer_label: '', updated_at: null };
 const previewOffer = { invitation_id: 'invite-1', quote_id: 'q', quote_version: 1, scope: 'Sửa vòi', amount_minor: 450000, currency: 'VND' as const, expires_at: '2099-01-01T00:00:00Z', basis: 'local_fixture' };
 
@@ -99,7 +99,7 @@ test('an invitation from the server opens in its own tab, carries no sample foot
   const perform = jest.fn().mockResolvedValue('Đã từ chối lời mời này.');
   const offer = { invitation_id: 'invite-1', quote_id: 'q', quote_version: 1, scope: 'Sửa vòi', amount_minor: 450000, currency: 'VND' as const, expires_at: new Date(Date.now() + 3_600_000).toISOString(), basis: 'local_fixture' };
   const card = { kind: 'offer' as const, ref_id: 'invite-1', title: 'Sửa vòi nước', description: 'Sửa vòi nước\nBị rò', photo_count: 1, location: '', customer_label: '', updated_at: null };
-  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { snapshot: { ...empty.snapshot, offers: [offer] }, cards: [card], profile: null, earnings: [], payout: null, notifications: [] }, perform }));
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { snapshot: { ...empty.snapshot, offers: [offer] }, cards: [card], profile: null, qualification: null, earnings: [], payout: null, notifications: [] }, perform }));
   await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
   expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
   expect(screen.getByText('Địa chỉ hiện sau khi nhận việc')).toBeTruthy();

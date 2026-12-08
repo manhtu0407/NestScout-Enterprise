@@ -3,7 +3,7 @@ import { useOnboardingTarget } from '@/features/onboarding';
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Icon, PressScale } from '@/features/shared';
+import { Icon, PressScale, type WorkerQualificationRecord } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -20,6 +20,7 @@ import {
 } from './worker-profile';
 import { WorkerProfileForm, type WorkerFormSection } from './worker-profile-form';
 import { WorkerOtherServiceCheck } from './worker-other-service-check';
+import { WorkerQualificationCard } from './worker-qualification-card';
 import { WorkerReadinessCard } from './worker-readiness-card';
 import { workflowMessage } from './workflow-messages';
 
@@ -34,6 +35,7 @@ const kitColors = horizonColors.profileKit;
 type Props = {
   initialTab: WorkerProfileTab;
   profile: WorkerProfileView | null;
+  qualification: WorkerQualificationRecord | null;
   fallbackName: string;
   perform: WorkerProfilePerform;
   onBack: () => void;
@@ -43,7 +45,7 @@ type Run = (command: WorkerProfileCommand) => Promise<boolean>;
 
 type Coverage = { radiusKm: number; serviceIds: readonly string[] };
 
-export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform, onBack }: Props) {
+export function WorkerProfileScreen({ initialTab, profile, qualification, fallbackName, perform, onBack }: Props) {
   const tabsTarget = useOnboardingTarget('profile-tabs');
   const [tab, setTab] = useState(initialTab);
   const [notice, setNotice] = useState<string | null>(null);
@@ -118,7 +120,7 @@ export function WorkerProfileScreen({ initialTab, profile, fallbackName, perform
             <Text style={styles.noticeText}>{retainedNotice}</Text>
           </View>
         </Presence>
-        {tab === 'profile' ? <ProfileTab profile={profile} busy={busy} onEdit={openEditor} onAreas={() => select('areas')} /> : null}
+        {tab === 'profile' ? <ProfileTab profile={profile} qualification={qualification} busy={busy} onSubmit={() => { void run({ type: 'submitQualification' }); }} onEdit={openEditor} onAreas={() => select('areas')} /> : null}
         {tab === 'areas' ? <AreasTab profile={profile} busy={busy} error={error} run={run} onCreate={createProfile} /> : null}
         {tab === 'reviews' ? <ReviewsTab profile={profile} onCreate={createProfile} /> : null}
       </ScrollView>
@@ -142,9 +144,9 @@ function Problem({ message }: { message: string | null }) {
   );
 }
 
-type ProfileTabProps = { profile: WorkerProfileView | null; busy: boolean; onEdit: (section: WorkerFormSection) => void; onAreas: () => void };
+type ProfileTabProps = { profile: WorkerProfileView | null; qualification: WorkerQualificationRecord | null; onSubmit: () => void; busy: boolean; onEdit: (section: WorkerFormSection) => void; onAreas: () => void };
 
-function ProfileTab({ profile, busy, onEdit, onAreas }: ProfileTabProps) {
+function ProfileTab({ profile, qualification, onSubmit, busy, onEdit, onAreas }: ProfileTabProps) {
   if (profile === null) return <EmptyProfile onCreate={() => onEdit('info')} body="Tạo hồ sơ để khách biết bạn làm nghề gì, ở khu vực nào. Hồ sơ chỉ hiển thị công khai sau khi được duyệt." />;
 
   const openStep = (step: ReadinessStep) => {
@@ -185,6 +187,7 @@ function ProfileTab({ profile, busy, onEdit, onAreas }: ProfileTabProps) {
           <Text style={supportStyles.primaryLabel}>Chỉnh sửa hồ sơ</Text>
         </PressScale>
       </View>
+      {qualification !== null ? <WorkerQualificationCard qualification={qualification} busy={busy} onSubmit={onSubmit} /> : null}
       <WorkerReadinessCard missing={profile.missing} onStep={openStep} />
     </>
   );

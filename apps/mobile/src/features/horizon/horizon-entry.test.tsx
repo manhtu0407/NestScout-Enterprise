@@ -9,7 +9,7 @@ import { useKaelAutonomy } from './kael-autonomy';
 import * as kaelHome from './kael-home-screen';
 
 const mockAccess = {
-  phase: 'client', identity: 'verified', userId: 'customer-a', horizonDraft: null, notice: null as 'worker_unavailable' | null, pendingMode: null,
+  phase: 'client', identity: 'verified', userId: 'customer-a', horizonDraft: null, notice: null as 'worker_unverified' | null, pendingMode: null,
   updateHorizonDraft: jest.fn(), clearHorizonDraft: jest.fn(), dismissNotice: jest.fn(), prepareHorizonDraftTransfer: jest.fn(),
   setIntent: jest.fn(), switchMode: jest.fn(), cancelModeRequest: jest.fn(),
 };
@@ -253,7 +253,7 @@ test('a server consent_required refusal for a client that believed consent was g
 
 test('an account notice pushes the conversation down by its measured height, which is released once the notice has left so the next one starts clean', async () => {
   jest.useFakeTimers();
-  mockAccess.notice = 'worker_unavailable';
+  mockAccess.notice = 'worker_unverified';
   const home = jest.spyOn(kaelHome, 'KaelHomeScreen');
   const element = <SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>;
   const view = await render(element);

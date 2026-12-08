@@ -19,7 +19,6 @@ export type EmailAuthState = {
   busy: boolean;
   errors: EmailFieldErrors;
   failure: AuthFailure | null;
-  confirmationEmail: string | null;
   submit(mode: EmailMode, fields: { email: string; password: string; confirm: string }): Promise<void>;
   reset(): void;
 };
@@ -39,7 +38,6 @@ export function useEmailAuth(): EmailAuthState {
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<EmailFieldErrors>(clean);
   const [failure, setFailure] = useState<AuthFailure | null>(null);
-  const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
   const inFlight = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -64,7 +62,6 @@ export function useEmailAuth(): EmailAuthState {
           const outcome = await access.signUpWithEmail(credentials);
           if (!mounted.current) return;
           if (!outcome.ok) setFailure(outcome.failure);
-          else if (outcome.value.status === 'confirmation_required') setConfirmationEmail(credentials.email);
         } else {
           const outcome = await access.signInWithEmail(credentials);
           if (!outcome.ok && mounted.current) setFailure(outcome.failure);
@@ -80,8 +77,7 @@ export function useEmailAuth(): EmailAuthState {
   const reset = useCallback(() => {
     setErrors(clean);
     setFailure(null);
-    setConfirmationEmail(null);
   }, []);
 
-  return { busy, errors, failure, confirmationEmail, submit, reset };
+  return { busy, errors, failure, submit, reset };
 }

@@ -7,6 +7,25 @@ function stubClient(auth: Record<string, unknown>) {
 }
 
 describe('supabase auth gateway', () => {
+  test('email sign-up uses the session Auth issues and never asks for an inbox confirmation', async () => {
+    const signUp = jest.fn(async () => ({ data: { session: { user: { id: 'user-a' } } }, error: null }));
+    const signInWithPassword = jest.fn();
+    const gateway = createSupabaseAuthGateway(stubClient({ signUp, signInWithPassword }));
+    expect(await gateway.signUpWithEmail({ email: 'a@example.invalid', password: 'Passw0rd!x' })).toEqual({ ok: true, value: { status: 'signed_in', identity: { userId: 'user-a' } } });
+    expect(signUp).toHaveBeenCalledWith({ email: 'a@example.invalid', password: 'Passw0rd!x' });
+    expect(signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  test('email sign-up without an issued session signs in with the password and reports a refusal as a failure', async () => {
+    const signUp = async () => ({ data: { session: null }, error: null });
+    const signedIn = createSupabaseAuthGateway(stubClient({ signUp, signInWithPassword: async () => ({ data: { session: { user: { id: 'user-b' } } }, error: null }) }));
+    expect(await signedIn.signUpWithEmail({ email: 'b@example.invalid', password: 'Passw0rd!x' })).toEqual({ ok: true, value: { status: 'signed_in', identity: { userId: 'user-b' } } });
+    const refused = createSupabaseAuthGateway(stubClient({ signUp, signInWithPassword: async () => ({ data: { session: null }, error: new AuthApiError('Email not confirmed', 400, 'email_not_confirmed') }) }));
+    expect(await refused.signUpWithEmail({ email: 'b@example.invalid', password: 'Passw0rd!x' })).toEqual({ ok: false, failure: 'email_not_confirmed' });
+    const empty = createSupabaseAuthGateway(stubClient({ signUp, signInWithPassword: async () => ({ data: { session: null }, error: null }) }));
+    expect(await empty.signUpWithEmail({ email: 'b@example.invalid', password: 'Passw0rd!x' })).toEqual({ ok: false, failure: 'unknown' });
+  });
+
   test('requests a code with the documented signInWithOtp contract', async () => {
     const signInWithOtp = jest.fn(async () => ({ data: {}, error: null }));
     const gateway = createSupabaseAuthGateway(stubClient({ signInWithOtp }));

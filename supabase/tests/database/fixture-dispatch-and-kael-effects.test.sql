@@ -9,6 +9,13 @@ insert into auth.users (id, aud, role) values
   ('00000000-0000-4000-8000-00000000d0b2', 'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-00000000d0c3', 'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-00000000e0a1', 'authenticated', 'authenticated');
+insert into auth.sessions (id, user_id, created_at) values
+  ('00000000-0000-4000-8000-00000000c0a1', '00000000-0000-4000-8000-00000000c0a1', now()),
+  ('00000000-0000-4000-8000-00000000c0b2', '00000000-0000-4000-8000-00000000c0b2', now()),
+  ('00000000-0000-4000-8000-00000000d0a1', '00000000-0000-4000-8000-00000000d0a1', now()),
+  ('00000000-0000-4000-8000-00000000d0b2', '00000000-0000-4000-8000-00000000d0b2', now()),
+  ('00000000-0000-4000-8000-00000000d0c3', '00000000-0000-4000-8000-00000000d0c3', now()),
+  ('00000000-0000-4000-8000-00000000e0a1', '00000000-0000-4000-8000-00000000e0a1', now());
 insert into nestscout_private.fixture_operators (user_id, basis) values ('00000000-0000-4000-8000-00000000e0a1', 'local_fixture');
 insert into public.worker_access_grants (user_id) values
   ('00000000-0000-4000-8000-00000000d0a1'), ('00000000-0000-4000-8000-00000000d0b2'), ('00000000-0000-4000-8000-00000000d0c3');
@@ -27,27 +34,27 @@ insert into public.service_requests (id, owner_id, submission_key, description, 
 select ok(not has_table_privilege('authenticated', 'nestscout_private.fixture_operators', 'select'), 'Operator authority is not client-readable');
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","session_id":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
 select throws_ok($$select public.issue_fixture_quote('11000000-0000-4000-8000-0000000000a1', gen_random_uuid(), 'Kiểm tra', 450000, 60)$$,
   '42501', 'operator unavailable', 'A customer cannot issue a quote for their own request');
 select throws_ok($$select * from public.fixture_dispatch_queue()$$, '42501', 'operator unavailable', 'A customer cannot read the dispatch queue');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0a1","session_id":"00000000-0000-4000-8000-00000000d0a1","role":"authenticated"}', true);
 select throws_ok($$select public.invite_fixture_worker('11000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000d0a1', 30)$$,
   '42501', 'operator unavailable', 'A worker cannot invite themselves');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated","is_anonymous":true}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","session_id":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated","is_anonymous":true}', true);
 select throws_ok($$select public.issue_fixture_quote('11000000-0000-4000-8000-0000000000a1', gen_random_uuid(), 'Kiểm tra', 450000, 60)$$,
   '42501', 'operator unavailable', 'An anonymous session is never an operator');
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0a1","session_id":"00000000-0000-4000-8000-00000000d0a1","role":"authenticated"}', true);
 select is(public.set_worker_accepting(true), true, 'An explicitly eligible fixture Worker can accept test offers without uploading identity documents');
 select ok((select missing_items @> array['identity'] from public.my_worker_profile()), 'Fixture offer readiness does not remove the identity requirement for public listing');
 select is((select listed from public.my_worker_profile()), false, 'A fixture Worker without identity documents remains unlisted');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0b2","session_id":"00000000-0000-4000-8000-00000000d0b2","role":"authenticated"}', true);
 select is(public.set_worker_accepting(true), true, 'A second eligible fixture Worker can also accept test offers without identity documents');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0c3","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0c3","session_id":"00000000-0000-4000-8000-00000000d0c3","role":"authenticated"}', true);
 select throws_ok($$select public.set_worker_accepting(true)$$, '22023', 'profile incomplete', 'Fixture eligibility does not waive missing basic profile information');
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","session_id":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
 select throws_ok($$select public.issue_fixture_quote('11000000-0000-4000-8000-0000000000a1', gen_random_uuid(), ' ', 450000, 60)$$,
   '22023', 'invalid request', 'A blank scope is rejected');
 select throws_ok($$select public.issue_fixture_quote('11000000-0000-4000-8000-0000000000a1', gen_random_uuid(), 'Kiểm tra', 0, 60)$$,
@@ -64,7 +71,7 @@ reset role;
 select is((select version from public.service_quotes where id = current_setting('test.q2')::uuid), 2, 'A new issue creates the next quote version');
 select is((select basis from public.service_quotes where id = current_setting('test.q2')::uuid), 'local_fixture', 'Issued quotes carry the fixture basis');
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","session_id":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
 select is((select count(*)::integer from public.service_quotes), 0, 'The operator cannot read quote rows directly');
 select is((select count(*)::integer from public.fixture_dispatch_queue() where request_id = '11000000-0000-4000-8000-0000000000a1' and quote_state = 'issued'), 1,
   'The operator queue reports the latest issued quote');
@@ -76,27 +83,27 @@ rollback to savepoint dispatch_reads_read_only;
 select throws_ok($$select public.invite_fixture_worker('11000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000d0a1', 30)$$,
   '22023', 'agreement unavailable', 'No worker is invited before the customer accepts a quote');
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0b2","session_id":"00000000-0000-4000-8000-00000000c0b2","role":"authenticated"}', true);
 select is((select count(*)::integer from public.service_quotes where request_id = '11000000-0000-4000-8000-0000000000a1'), 0, 'Customer B cannot read Customer A quotes');
 select throws_ok(format('select public.accept_service_quote(%L, 2)', current_setting('test.q2')), '42501', 'quote unavailable', 'Customer B cannot accept Customer A quote');
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","session_id":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
 select is((select count(*)::integer from public.service_quotes where request_id = '11000000-0000-4000-8000-0000000000a1'), 2, 'Customer A reads both versions of their quote');
 select throws_ok(format('select public.accept_service_quote(%L, 1)', current_setting('test.q1')), 'PGRST', nestscout_private.conflict_body('stale quote'), 'A superseded quote version cannot be accepted');
 
 reset role;
 update public.service_quotes set expires_at = now() - interval '1 minute' where id = current_setting('test.q2')::uuid;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","session_id":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
 select throws_ok(format('select public.accept_service_quote(%L, 2)', current_setting('test.q2')), '22023', 'quote expired', 'An expired quote cannot be accepted');
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","session_id":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
 select set_config('test.q3', public.issue_fixture_quote('11000000-0000-4000-8000-0000000000a1', '22000000-0000-4000-8000-000000000003', 'Kiểm tra gas, vệ sinh và nạp gas', 650000, 60)::text, true);
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","session_id":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
 select is(public.accept_service_quote(current_setting('test.q3')::uuid, 3)::text, current_setting('test.q3'), 'The customer accepts the current quote');
 select is(public.accept_service_quote(current_setting('test.q3')::uuid, 3)::text, current_setting('test.q3'), 'Accepting again replays the same acceptance');
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","session_id":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
 select throws_ok($$select public.issue_fixture_quote('11000000-0000-4000-8000-0000000000a1', gen_random_uuid(), 'Sau khi chấp nhận', 1, 60)$$,
   '22023', 'agreement unavailable', 'No new quote is issued after acceptance');
 select throws_ok($$select public.invite_fixture_worker('11000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000d0c3', 30)$$,
@@ -114,28 +121,28 @@ select is((select invited_by from public.service_invitations where id = current_
   'The invitation records the operator that sent it');
 set local role authenticated;
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","session_id":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
 select lives_ok($$select public.set_request_preferred_visit('11000000-0000-4000-8000-0000000000a1', now() + interval '1 day')$$, 'The owner records a preferred visit time');
 select throws_ok($$select public.set_request_preferred_visit('11000000-0000-4000-8000-0000000000a1', now() - interval '1 day')$$, '22023', 'invalid visit time', 'A past visit time is rejected');
 select throws_ok($$select public.set_request_preferred_visit('11000000-0000-4000-8000-0000000000a1', now() + interval '90 days')$$, '22023', 'invalid visit time', 'A visit time beyond sixty days is rejected');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0b2","session_id":"00000000-0000-4000-8000-00000000c0b2","role":"authenticated"}', true);
 select throws_ok($$select public.set_request_preferred_visit('11000000-0000-4000-8000-0000000000a1', now() + interval '2 days')$$, '42501', 'request unavailable', 'Another customer cannot change the visit time');
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0a1","session_id":"00000000-0000-4000-8000-00000000d0a1","role":"authenticated"}', true);
 select ok((select preferred_visit_at is not null from public.worker_job_cards() where kind = 'offer' and ref_id = current_setting('test.ia')::uuid),
   'The invited worker sees the preferred visit time before accepting');
 select set_config('test.job', public.accept_service_invitation(current_setting('test.ia')::uuid, current_setting('test.q3')::uuid, 3)::text, true);
 select is((select stage from public.service_jobs where id = current_setting('test.job')::uuid), 'assigned', 'Worker A wins the assignment');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0b2","session_id":"00000000-0000-4000-8000-00000000d0b2","role":"authenticated"}', true);
 select throws_ok(format('select public.accept_service_invitation(%L, %L, 3)', current_setting('test.ib'), current_setting('test.q3')),
   'PGRST', nestscout_private.conflict_body('already assigned'), 'Worker B can no longer accept once the job is assigned');
 select is((select count(*)::integer from public.worker_offers()), 0, 'Worker B no longer sees the assigned offer');
 select throws_ok(format('select public.advance_service_job(%L, 1, %L)', current_setting('test.job'), 'en_route'), '42501', 'job unavailable', 'Worker B cannot advance Worker A job');
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000e0a1","session_id":"00000000-0000-4000-8000-00000000e0a1","role":"authenticated"}', true);
 select throws_ok($$select public.invite_fixture_worker('11000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000d0b2', 30)$$,
   'PGRST', nestscout_private.conflict_body('already assigned'), 'No invitation is sent after assignment');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","session_id":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
 select throws_ok($$select public.set_request_preferred_visit('11000000-0000-4000-8000-0000000000a1', now() + interval '2 days')$$, '22023', 'step unavailable',
   'The preferred visit time is fixed once a worker is assigned');
 
@@ -183,7 +190,7 @@ select is(public.kael_complete_approval('00000000-0000-4000-8000-00000000d0a1', 
 
 reset role;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000d0a1","session_id":"00000000-0000-4000-8000-00000000d0a1","role":"authenticated"}', true);
 select is(public.advance_service_job(current_setting('test.job')::uuid, 1, 'en_route'), 2, 'The approved effect runs through the worker command');
 reset role;
 set local role service_role;
@@ -220,7 +227,7 @@ insert into public.kael_messages (id, conversation_id, owner_id, run_id, seq, ro
   ('24000000-0000-4000-8000-000000000001', (current_setting('test.r5')::jsonb ->> 'conversation_id')::uuid, '00000000-0000-4000-8000-00000000c0a1',
     (current_setting('test.r5')::jsonb ->> 'run_id')::uuid, 99, 'assistant', 'Kael trả lời');
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0a1","session_id":"00000000-0000-4000-8000-00000000c0a1","role":"authenticated"}', true);
 select is(public.set_kael_feedback('24000000-0000-4000-8000-000000000001', null, 'down', 'too_long'), 'down', 'The owner rates a Kael reply');
 select is((select reason from public.kael_message_feedback where message_id = '24000000-0000-4000-8000-000000000001'), 'too_long', 'The reason is stored');
 select throws_ok($$select public.set_kael_feedback('24000000-0000-4000-8000-000000000001', null, 'up', 'too_long')$$, '22023', 'invalid request', 'A reason requires a negative rating');
@@ -230,7 +237,7 @@ select is((select rating from public.kael_message_feedback where message_id = '2
 select throws_ok($$select public.set_kael_feedback('24000000-0000-4000-8000-000000000001', gen_random_uuid(), 'up', null)$$, '22023', 'invalid request', 'Exactly one reply reference is accepted');
 select is(public.set_kael_feedback('24000000-0000-4000-8000-000000000001', null, null, null), null, 'The owner clears the rating');
 select is((select count(*)::integer from public.kael_message_feedback), 0, 'A cleared rating leaves no row');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000c0b2","session_id":"00000000-0000-4000-8000-00000000c0b2","role":"authenticated"}', true);
 select throws_ok($$select public.set_kael_feedback('24000000-0000-4000-8000-000000000001', null, 'up', null)$$, '42501', 'message unavailable', 'Another account cannot rate the reply');
 
 select * from finish();

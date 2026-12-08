@@ -21,21 +21,14 @@ const base: EmailGateProps = {
   errors: { email: null, password: null, confirm: null },
   failure: null,
   busy: false,
-  confirmationEmail: null,
   onSubmit: jest.fn(),
   onBack: jest.fn(),
 };
 
-test('the card moves from sign up to the confirmation notice and offers a way to sign in', async () => {
-  const onModeChange = jest.fn();
-  const view = await render(<EmailGate {...base} onModeChange={onModeChange} />);
+test('sign up asks for the password twice and shows no inbox notice', async () => {
+  await render(<EmailGate {...base} onModeChange={jest.fn()} />);
   expect(screen.getByLabelText('Nhập lại mật khẩu')).toBeTruthy();
-  await view.rerender(<EmailGate {...base} onModeChange={onModeChange} confirmationEmail="ten@example.invalid" />);
-  expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
-  expect(screen.getByText(/ten@example\.invalid/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Đã có tài khoản? Đăng nhập' })).toBeNull();
-  await fireEvent.press(screen.getByRole('button', { name: 'Đăng nhập' }));
-  expect(onModeChange).toHaveBeenCalledWith('signin');
+  expect(screen.queryByText(/xác nhận/i)).toBeNull();
 });
 
 test('the footer switches between signing in and creating an account', async () => {

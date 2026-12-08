@@ -2,7 +2,7 @@ import type { IdentityCheck } from '../auth/auth-gateway';
 import type { CapabilityResult, WorkerGrant } from '../capability/capability-repository';
 import type { AppMode } from '../mode/app-mode';
 
-export type AccessNotice = 'worker_unavailable' | 'worker_unverified';
+export type AccessNotice = 'worker_unverified';
 export type HorizonDraftImage = { uri: string; mimeType?: string; fileSize?: number };
 export type HorizonDraft = { text: string; images: readonly HorizonDraftImage[] };
 type OwnedHorizonDraft = HorizonDraft & { ownerId: string | null; transferOnSignIn: boolean; requiresVerified: boolean };
@@ -109,13 +109,13 @@ function settleWorkerRequest(state: AccessState): AccessState {
   if (!wantsWorker(state) || state.identityPending) return state;
   const { capability } = state;
   if (capability.status === 'loading' || capability.refreshing) return state;
-  const granted = state.identity === 'verified' && capability.status === 'resolved' && capability.worker === 'active';
+  const granted = state.identity === 'verified';
   return {
     ...state,
     selectedMode: granted ? 'worker' : state.selectedMode,
     pendingMode: null,
     intent: null,
-    notice: granted ? null : capability.status === 'resolved' && capability.worker !== 'active' ? 'worker_unavailable' : 'worker_unverified',
+    notice: granted ? null : 'worker_unverified',
   };
 }
 
@@ -180,16 +180,13 @@ export function accessReducer(state: AccessState, action: AccessAction): AccessS
         const next: AccessState = {
           ...state,
           capability: { status: 'error', refreshing: false },
-          notice: wantsWorker(state) || state.selectedMode === 'worker' ? 'worker_unverified' : state.notice,
+          notice: state.identity !== 'verified' && (wantsWorker(state) || state.selectedMode === 'worker') ? 'worker_unverified' : state.notice,
         };
         return settleWorkerRequest(next);
       }
-      const active = result.worker === 'active';
       const next: AccessState = {
         ...state,
         capability: { status: 'resolved', worker: result.worker, refreshing: false },
-        selectedMode: active ? state.selectedMode : 'client',
-        notice: active ? null : state.notice,
       };
       return settleWorkerRequest(next);
     }
@@ -199,7 +196,7 @@ export function accessReducer(state: AccessState, action: AccessAction): AccessS
       return {
         ...state,
         preferenceLoaded: true,
-        selectedMode: state.capability.status === 'resolved' && state.capability.worker !== 'active' ? 'client' : (action.mode ?? state.selectedMode),
+        selectedMode: action.mode ?? state.selectedMode,
       };
 
     case 'mode_requested': {
@@ -272,7 +269,7 @@ export type AccessView = {
 export function deriveAccess(state: AccessState): AccessView {
   const { capability } = state;
   const verified = state.identity === 'verified';
-  const canUseWorker = verified && capability.status === 'resolved' && capability.worker === 'active';
+  const canUseWorker = verified;
   let workerStatus: WorkerStatus;
   if (capability.status === 'loading') workerStatus = 'checking';
   else if (capability.status === 'error') workerStatus = 'unknown';

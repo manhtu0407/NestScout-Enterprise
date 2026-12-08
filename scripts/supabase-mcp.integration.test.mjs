@@ -170,7 +170,7 @@ test('Kael cleanup verifies real Storage deletion before completing account eras
         cleanup_retry_at = null where id = '${item.id}';`);
       assert.equal(completed(), 'f');
       assert.equal((await download(erased, owner.headers)).ok, false);
-      assert.equal(await rpc('cancel_account_deletion', {}, owner.headers), false);
+      assert.equal((await request('/rest/v1/rpc/cancel_account_deletion', {}, 'POST', owner.headers)).status, 401);
       eligible(erased);
       globalThis.fetch = (url, options) => String(url).endsWith('/storage/v1/object/kael-media') && options?.method === 'DELETE'
         && JSON.parse(options.body).prefixes.includes(failPath) ? Promise.resolve(new Response(null, { status: 503 })) : liveFetch(url, options);

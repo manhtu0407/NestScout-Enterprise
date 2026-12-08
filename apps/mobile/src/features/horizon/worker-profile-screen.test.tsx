@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { WorkflowError } from '@/features/shared';
+import { WorkflowError, type WorkerQualificationRecord } from '@/features/shared';
 
 import { otherServiceChecks, sampleWorkerProfileView, workerProfileTabForSidebarId, type WorkerProfileView } from './worker-profile';
 import { WorkerProfileScreen } from './worker-profile-screen';
@@ -9,11 +9,11 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 
 const profile: WorkerProfileView = { ...sampleWorkerProfileView };
 
-async function setup(overrides: { tab?: 'profile' | 'areas' | 'reviews'; profile?: WorkerProfileView | null; perform?: jest.Mock } = {}) {
+async function setup(overrides: { tab?: 'profile' | 'areas' | 'reviews'; profile?: WorkerProfileView | null; qualification?: WorkerQualificationRecord | null; perform?: jest.Mock } = {}) {
   const perform = overrides.perform ?? jest.fn().mockResolvedValue('Đã lưu.');
   const onBack = jest.fn();
   const view = await render(
-    <WorkerProfileScreen initialTab={overrides.tab ?? 'profile'} profile={overrides.profile === undefined ? profile : overrides.profile} fallbackName="Tên mặc định" perform={perform} onBack={onBack} />,
+    <WorkerProfileScreen initialTab={overrides.tab ?? 'profile'} profile={overrides.profile === undefined ? profile : overrides.profile} qualification={overrides.qualification ?? null} fallbackName="Tên mặc định" perform={perform} onBack={onBack} />,
   );
   return { perform, onBack, view };
 }
@@ -195,6 +195,34 @@ test('too few reviews hide the rating and the strengths, and no reviews say so',
   expect(screen.getByText('Chưa đủ')).toBeTruthy();
   expect(screen.getByText(/ít nhất 3 đánh giá/)).toBeTruthy();
   expect(screen.getByText(/Chị Ngọc/)).toBeTruthy();
-  await view.rerender(<WorkerProfileScreen initialTab="reviews" profile={{ ...profile, reviewCount: 0, strengths: [], reviews: [] }} fallbackName="Tên mặc định" perform={perform} onBack={onBack} />);
+  await view.rerender(<WorkerProfileScreen initialTab="reviews" profile={{ ...profile, reviewCount: 0, strengths: [], reviews: [] }} qualification={null} fallbackName="Tên mặc định" perform={perform} onBack={onBack} />);
   expect(screen.getByText('Chưa có nhận xét nào.')).toBeTruthy();
+});
+
+const qualified = (patch: Partial<WorkerQualificationRecord>): WorkerQualificationRecord => ({
+  status: 'incomplete', reason: null, profile_version: 1, submitted_at: null, decided_at: null, missing_items: [], can_submit: true, work_available: false, ...patch,
+});
+
+test('a rejected worker sees the reason and can resubmit', async () => {
+  const { perform } = await setup({ qualification: qualified({ status: 'rejected', reason: 'Ảnh giấy tờ bị mờ' }) });
+  expect(screen.getByText('Ảnh giấy tờ bị mờ')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Gửi lại xét duyệt'));
+  expect(perform).toHaveBeenCalledWith({ type: 'submitQualification' });
+});
+
+test('a system invalidation reason is shown in the app language', async () => {
+  await setup({ qualification: qualified({ status: 'incomplete', reason: 'Profile changed; submit again for review' }) });
+  expect(screen.getByText('Hồ sơ đã thay đổi. Hãy gửi xét duyệt lại.')).toBeTruthy();
+  expect(screen.queryByText('Profile changed; submit again for review')).toBeNull();
+});
+
+test('a pending, approved or suspended worker cannot submit, and an incomplete profile blocks submission', async () => {
+  const view = await setup({ qualification: qualified({ status: 'pending_review' }) });
+  expect(screen.queryByLabelText('Gửi xét duyệt')).toBeNull();
+  await view.view.rerender(<WorkerProfileScreen initialTab="profile" profile={profile} qualification={qualified({ status: 'suspended', reason: 'Khiếu nại' })} fallbackName="" perform={view.perform} onBack={view.onBack} />);
+  expect(screen.queryByLabelText('Gửi lại xét duyệt')).toBeNull();
+  expect(screen.getByText('Khiếu nại')).toBeTruthy();
+  await view.view.rerender(<WorkerProfileScreen initialTab="profile" profile={profile} qualification={qualified({ can_submit: false })} fallbackName="" perform={view.perform} onBack={view.onBack} />);
+  await fireEvent.press(screen.getByLabelText('Gửi xét duyệt'));
+  expect(view.perform).not.toHaveBeenCalled();
 });
