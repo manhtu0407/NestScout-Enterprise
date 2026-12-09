@@ -856,6 +856,8 @@ fn the_prompt_keeps_replies_plain_and_uses_app_controls_for_the_process() {
     assert!(prompt.contains("save what you already know with service_request_draft in that same turn"));
     assert!(!prompt.contains("Requests screen"));
     assert!(!prompt.contains("When you need one missing detail"));
+    assert!(prompt.contains("it stays saved in this conversation, that it has not been sent"));
+    assert!(!prompt.contains("they can submit it from Yêu cầu của tôi"));
 }
 
 fn streamed(parts: &[&str]) -> String {

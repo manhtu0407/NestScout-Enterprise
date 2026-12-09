@@ -9,7 +9,8 @@ import { useCustomerData } from './use-customer-data';
 import { QuotesScreen } from './quotes-screen';
 import { sampleQuotes } from './content';
 
-jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => ({ identity: 'verified', userId: 'user-1', phase: 'client' }) }));
+jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess }));
+let mockAccess: Record<string, unknown> = { identity: 'verified', userId: 'user-1', phase: 'client' };
 jest.mock('./use-customer-data', () => ({ useCustomerData: jest.fn() }));
 jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn() }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]) }));
@@ -42,7 +43,19 @@ beforeAll(function loadNativeScrollView() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockAccess = { identity: 'verified', userId: 'user-1', phase: 'client' };
   mockSetAiConsent.mockResolvedValue(undefined);
+});
+
+test('a signed-in user whose identity is still being checked sees loading, then a true guest sees sign-in required', async () => {
+  jest.mocked(useCustomerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
+  mockAccess = { identity: 'unverified', identityPending: true, userId: 'user-1', phase: 'resolving' };
+  const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(screen.getByText('Đang tải')).toBeTruthy();
+  expect(screen.queryByText('Cần đăng nhập')).toBeNull();
+  mockAccess = { identity: 'unverified', identityPending: false, userId: null, phase: 'guest' };
+  await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(screen.getByText('Cần đăng nhập')).toBeTruthy();
 });
 
 test('a failed first load offers a reload', async () => {
@@ -333,10 +346,13 @@ test('a fixture quote remains reviewable but cannot call the acceptance RPC', as
   const decideQuote = jest.fn();
   const pendingQuote = { ...acceptedQuote, accepted_at: null };
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [pendingQuote] }, decideQuote }));
-  await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
+  const askKael = jest.fn();
+  await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} onAskKael={askKael} />);
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
   expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
   expect(screen.getByText(/Đây là báo giá thử nên chưa thể chấp nhận/)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Hỏi Kael về giá chính thức của báo giá này'));
+  expect(askKael).toHaveBeenCalledTimes(1);
   expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá|Giá báo 250/)).toBeNull();
   expect(screen.queryByText('Trượt để chấp nhận')).toBeNull();
   expect(screen.queryByText(/250[.]000/)).toBeNull();

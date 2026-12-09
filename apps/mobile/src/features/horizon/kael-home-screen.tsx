@@ -307,7 +307,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
             resolveCitations={resolveCitations}
             handlers={rowHandlers}/>;
         })}
-        <KaelTaskList tasks={tasks} processingTaskId={processingTaskId} processingLabel={busy ? activity : null}/>
+        <KaelTaskList tasks={tasks} processingTaskId={processingTaskId} processingLabel={busy ? activity : null} idle={!busy}/>
         {onDecide && approvals.map(approval => <KaelApprovalCard key={approval.id} approval={approval} disabled={busy} onDecide={onDecide}/>)}
         {isKaelThinking(kaelPhase) ? <KaelThinkingRow phase={kaelPhase} issue={kaelPhaseIssue}/> : activity !== null && <KaelRunActivity label={activity}/>}
       </Animated.ScrollView>

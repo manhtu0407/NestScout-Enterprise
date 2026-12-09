@@ -251,6 +251,19 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     });
   }, [loader, mode, userId]);
 
+  const cardsRef = useRef({ conversationId: state.conversationId, running: state.running });
+  useEffect(() => { cardsRef.current = { conversationId: state.conversationId, running: state.running }; }, [state.conversationId, state.running]);
+  const latestCardsRef = useRef(0);
+  const refreshCards = useCallback(() => {
+    const expected = cardsRef.current.conversationId;
+    if (userId === null || expected === null || cardsRef.current.running) return;
+    const ticket = ++latestCardsRef.current;
+    void loader(userId, mode, new AbortController().signal).then(snapshot => {
+      if (ticket !== latestCardsRef.current || snapshot.conversationId !== expected) return;
+      setState(current => current.running || current.conversationId !== expected ? current : { ...current, tasks: snapshot.tasks, approvals: snapshot.approvals });
+    }, () => undefined);
+  }, [loader, mode, userId]);
+
   const nextExpiry = useMemo(() => Math.min(...state.approvals.flatMap(approval => (approval.expires_at === null ? [] : [Date.parse(approval.expires_at)]))), [state.approvals]);
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
@@ -460,5 +473,5 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     }
   }, [feedback, userId]);
 
-  return { ...state, available: userId !== null, opening, send, sendImage, decide, reset, open, retryOpen, dismissNotice, refresh, rate };
+  return { ...state, available: userId !== null, opening, send, sendImage, decide, reset, open, retryOpen, dismissNotice, refresh, refreshCards, rate };
 }
