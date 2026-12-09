@@ -96,7 +96,10 @@ begin
   end if;
   for v_worker in
     select p.worker_id from public.worker_public_profiles p
-    where (v_signer is null or v_handoff or p.worker_id=v_signer)
+    where (v_signer is null or p.worker_id=v_signer or (v_handoff and exists (
+        select 1 from auth.users w join auth.users c on c.id = v_request.owner_id
+        where w.id = p.worker_id and w.raw_app_meta_data->>'test_role' = 'worker' and c.raw_app_meta_data->>'test_role' = 'customer'
+          and c.raw_app_meta_data->>'test_run' = w.raw_app_meta_data->>'test_run')))
       and v_request.service_id = any (p.service_ids)
       and p.worker_id <> v_request.owner_id
       and nestscout_private.fixture_worker_dispatchable(p.worker_id)

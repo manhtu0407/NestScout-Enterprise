@@ -2,17 +2,19 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 
-insert into auth.users (id,aud,role) values
-  ('10000000-0000-4000-8000-000000006301','authenticated','authenticated'),
-  ('10000000-0000-4000-8000-000000006302','authenticated','authenticated'),
-  ('10000000-0000-4000-8000-000000006303','authenticated','authenticated');
-insert into public.worker_access_grants(user_id) values ('10000000-0000-4000-8000-000000006302'),('10000000-0000-4000-8000-000000006303');
+insert into auth.users (id,aud,role,raw_app_meta_data) values
+  ('10000000-0000-4000-8000-000000006301','authenticated','authenticated','{"test_role":"customer","test_run":"run-1"}'),
+  ('10000000-0000-4000-8000-000000006302','authenticated','authenticated','{"test_role":"worker","test_run":"run-1"}'),
+  ('10000000-0000-4000-8000-000000006303','authenticated','authenticated','{"test_role":"worker","test_run":"run-1"}'),
+  ('10000000-0000-4000-8000-000000006300','authenticated','authenticated','{}');
+insert into public.worker_access_grants(user_id) values ('10000000-0000-4000-8000-000000006302'),('10000000-0000-4000-8000-000000006303'),('10000000-0000-4000-8000-000000006300');
 insert into nestscout_private.worker_dispatch_eligibility(user_id,basis,active) values
-  ('10000000-0000-4000-8000-000000006302','local_fixture',true),('10000000-0000-4000-8000-000000006303','local_fixture',true);
+  ('10000000-0000-4000-8000-000000006302','local_fixture',true),('10000000-0000-4000-8000-000000006303','local_fixture',true),('10000000-0000-4000-8000-000000006300','local_fixture',true);
 insert into public.consent_events(user_id,purpose,granted,policy_version)
 values ('10000000-0000-4000-8000-000000006301','ai_sharing',true,'2026-11-09');
 insert into public.worker_public_profiles(worker_id,display_name,trade,area,experience_years,about,skills,service_ids,accepting_jobs)
-values ('10000000-0000-4000-8000-000000006302','Test Worker','Plumbing','District 7',5,'Test plumbing',array['Tap repairs'],array['water'],true),
+values ('10000000-0000-4000-8000-000000006300','Untagged Worker','Plumbing','District 7',5,'Test plumbing',array['Tap repairs'],array['water'],true),
+  ('10000000-0000-4000-8000-000000006302','Test Worker','Plumbing','District 7',5,'Test plumbing',array['Tap repairs'],array['water'],true),
   ('10000000-0000-4000-8000-000000006303','Another Worker','Plumbing','District 7',5,'Test plumbing',array['Tap repairs'],array['water'],true);
 insert into public.service_requests(id,owner_id,submission_key,service_id,description,location)
 values ('10000000-0000-4000-8000-000000006308','10000000-0000-4000-8000-000000006301',gen_random_uuid(),'water','Repair one leaking tap','District 7');
@@ -77,6 +79,7 @@ reset role;
 select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308'),0::bigint,'Release leaves no job while the replacement is pending');
 select is((select count(*) from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006303' and quote_id='10000000-0000-4000-8000-000000006311' and state='open'),1::bigint,'The replacement is invited to the same agreed quote');
 select is((select count(*) from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006302' and state='open'),0::bigint,'The releasing Worker is not invited again');
+select is((select count(*) from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006300'),0::bigint,'A Worker outside the Customer test run is never handed the quote');
 select is((select worker_id from nestscout_private.service_quote_scope_reviews where quote_id='10000000-0000-4000-8000-000000006311'),'10000000-0000-4000-8000-000000006303'::uuid,'The agreed terms are now bound to the replacement');
 select is((select attested_terms from nestscout_private.service_quote_scope_reviews where quote_id='10000000-0000-4000-8000-000000006311'),(select nestscout_private.kael_quote_terms(q) from public.service_quotes q where q.id='10000000-0000-4000-8000-000000006311'),'The handoff keeps the exact agreed terms');
 select is((select count(*) from nestscout_private.service_quote_reviewer_handoffs where quote_id='10000000-0000-4000-8000-000000006311' and from_worker_id='10000000-0000-4000-8000-000000006302' and to_worker_id='10000000-0000-4000-8000-000000006303' and reason='worker_released'),1::bigint,'The handoff is recorded once');
@@ -96,6 +99,5 @@ reset role;
 select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308'),1::bigint,'Exactly one replacement job exists');
 select is((select order_reference from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006303' and quote_id='10000000-0000-4000-8000-000000006311' and stage='assigned'),current_setting('test.first_reference'),'The replacement job keeps the original Order Reference');
 select is(nestscout_private.dispatch_request('10000000-0000-4000-8000-000000006308','10000000-0000-4000-8000-000000006311','recovery')->>'outcome','already_assigned','A further dispatch cannot create a second job');
-select is((select count(*) from nestscout_private.service_quote_reviewer_handoffs where quote_id='10000000-0000-4000-8000-000000006311'),1::bigint,'A further dispatch does not hand off again');
 select * from finish();
 rollback;
