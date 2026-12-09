@@ -113,6 +113,13 @@ select set_config('test.replacement_job',public.accept_or_hold_service_invitatio
 reset role;
 select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308'),1::bigint,'Exactly one replacement job exists');
 select is((select order_reference from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006303' and quote_id='10000000-0000-4000-8000-000000006311' and stage='assigned'),current_setting('test.first_reference'),'The replacement job keeps the original Order Reference');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006303","role":"authenticated"}';
+select set_config('test.repeat_job',coalesce(public.accept_or_hold_service_invitation(current_setting('test.replacement_invite')::uuid,'10000000-0000-4000-8000-000000006311',2,'10000000-0000-4000-8000-000000006311')->>'id',''),true);
+reset role;
+select is(current_setting('test.repeat_job'),current_setting('test.replacement_job'),'A repeated confirmation returns the same job');
+select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308'),1::bigint,'A repeated confirmation creates no second job');
+select is((select count(*) from nestscout_private.service_order_references where request_id='10000000-0000-4000-8000-000000006308'),1::bigint,'A repeated confirmation creates no second Order Reference');
 select is(nestscout_private.dispatch_request('10000000-0000-4000-8000-000000006308','10000000-0000-4000-8000-000000006311','recovery')->>'outcome','already_assigned','A further dispatch cannot create a second job');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006303","role":"authenticated"}';

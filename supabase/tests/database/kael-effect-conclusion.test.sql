@@ -281,5 +281,19 @@ select public.tst_svc();
 select is((select count(*)::int from nestscout_private.kael_operation_fences), 1, 'G: the fence outlives the deleted approval');
 select is((select count(*)::int from nestscout_private.kael_approvals a where a.id = (select approval_id from nestscout_private.kael_operation_fences limit 1)), 0, 'G: the approval is gone while the fence remains');
 
+update public.kael_runs set started_at = started_at - interval '5 minutes' where owner_id = '00000000-0000-4000-8000-0000000000a1';
+select set_config('test.cx', public.tst_ctx('00000000-0000-4000-8000-0000000000a1', 'client', 8)::text, true);
+select is(public.kael_request_approval('00000000-0000-4000-8000-0000000000a1', (current_setting('test.cx')::jsonb ->> 'run')::uuid, (current_setting('test.cx')::jsonb ->> 'task')::uuid, 99, 'job_change_request',
+  jsonb_build_object('job_id', '50000000-0000-4000-8000-000000000005', 'job_version', 1, 'kind', 'reschedule', 'proposed_for', current_setting('test.future'), 'reason', 'Kẹt xe', 'task_id', current_setting('test.cx')::jsonb ->> 'task'),
+  repeat('c', 64), 'Tóm tắt', '{}'::jsonb, 600) ->> 'status', 'stale', 'H: an approval proposed against an outdated task version is rejected as stale');
+select is((select status from nestscout_private.kael_approvals where id = (current_setting('test.ae')::jsonb ->> 'approval_id')::uuid), 'pending', 'H: the approval awaiting the Customer is still pending');
+update nestscout_private.kael_approvals set expires_at = clock_timestamp() - interval '1 minute' where id = (current_setting('test.ae')::jsonb ->> 'approval_id')::uuid;
+select set_config('test.re', public.tst_next_run('00000000-0000-4000-8000-0000000000a1', current_setting('test.ce')::jsonb, 9)::text, true);
+select is(public.kael_consume_approval('00000000-0000-4000-8000-0000000000a1', current_setting('test.re')::uuid,
+  (current_setting('test.ae')::jsonb ->> 'approval_id')::uuid, repeat('e', 64), array['job_change_request']) ->> 'status', 'expired', 'H: an expired approval cannot authorize the effect');
+select is(public.kael_consume_approval('00000000-0000-4000-8000-0000000000a1', current_setting('test.re')::uuid,
+  (current_setting('test.ae')::jsonb ->> 'approval_id')::uuid, repeat('e', 64), array['job_change_request']) ->> 'status', 'expired', 'H: retrying an expired approval stays expired');
+select is((select status from nestscout_private.kael_approvals where id = (current_setting('test.ae')::jsonb ->> 'approval_id')::uuid), 'expired', 'H: the expiry is recorded on the approval');
+select is((select count(*)::int from nestscout_private.kael_approvals where task_id = (current_setting('test.ce')::jsonb ->> 'task')::uuid and status = 'consumed'), 0, 'H: an expired approval is never consumed');
 select * from finish();
 rollback;
