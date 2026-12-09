@@ -1051,6 +1051,11 @@ pub(crate) fn unsupported_claim(text: &str, facts: &Value) -> Option<&'static st
 
 pub(crate) fn research_artifact(task: &Value, evidence: &Value, run_id: &str, persisted: bool) -> Option<Value> {
     let mut artifact = task["artifact"].clone();
+    let held = &artifact["diagnostic_readiness"];
+    if evidence["kind"] != "market_estimate" && held["comparable_market_evidence"] == true
+        && held["market_evidence_persisted"] == true && held["draft_fingerprint"] == fingerprint(&artifact["draft"]) {
+        return Some(artifact);
+    }
     artifact.as_object_mut()?.remove("price_offer");
     artifact["diagnostic_readiness"] = json!({
         "case_id": evidence["case_id"], "knowledge_ref": evidence["knowledge_ref"], "scope": evidence["scope"], "units": evidence["units"],
@@ -1786,6 +1791,11 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let mut task = json!({"id":"task-1","kind":"service_request","conversation_id":"conversation-1",
             "status":"running","artifact":{"draft":{"description":"Vệ sinh máy lạnh treo tường","service_id":"aircon","missing":[]}}});
         task["artifact"] = research_artifact(&task, &evidence, "run-1", true).unwrap();
+        let weaker = research_artifact(&task, &json!({"kind":"insufficient","case_id":"air_conditioning.deep-clean","scope":"Standard cleaning","units":1,"binding":false}), "run-9", true).unwrap();
+        assert_eq!(weaker, task["artifact"]);
+        let mut changed = task.clone();
+        changed["artifact"]["draft"]["description"] = json!("Vệ sinh máy lạnh âm trần");
+        assert_ne!(research_artifact(&changed, &json!({"kind":"insufficient","binding":false}), "run-9", true).unwrap(), changed["artifact"]);
         let args = json!({"task_id":"task-1","standard_scope_confirmed":true,"amount_minor":130000,
             "rationale":"Hai bảng giá có khoảng tiền công giao nhau ở mức giá này.",
             "comparable_urls":["https://first-cleaning.vn/clean","https://second-cleaning.vn/clean"]});

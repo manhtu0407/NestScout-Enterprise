@@ -68,5 +68,34 @@ reset role;
 select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308' and quote_id='10000000-0000-4000-8000-000000006311' and id::text=current_setting('test.evidence_job')
   and worker_id='10000000-0000-4000-8000-000000006302' and stage='assigned'),1::bigint,'Exactly one assigned job binds the exact quote and the Worker');
 select is((select count(*) from public.service_booking_holds where request_id='10000000-0000-4000-8000-000000006308'),0::bigint,'No booking hold or collection flow is created');
+select set_config('test.first_reference',(select order_reference from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308'),true);
+select is(current_setting('test.first_reference') ~ '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$',true,'The first job carries a canonical Order Reference');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006302","role":"authenticated"}';
+select is(public.release_service_job(current_setting('test.evidence_job')::uuid,1,'10000000-0000-4000-8000-000000006320','unavailable',null)->>'outcome','released','The signing Worker releases the agreed job');
+reset role;
+select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308'),0::bigint,'Release leaves no job while the replacement is pending');
+select is((select count(*) from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006303' and quote_id='10000000-0000-4000-8000-000000006311' and state='open'),1::bigint,'The replacement is invited to the same agreed quote');
+select is((select count(*) from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006302' and state='open'),0::bigint,'The releasing Worker is not invited again');
+select is((select worker_id from nestscout_private.service_quote_scope_reviews where quote_id='10000000-0000-4000-8000-000000006311'),'10000000-0000-4000-8000-000000006303'::uuid,'The agreed terms are now bound to the replacement');
+select is((select attested_terms from nestscout_private.service_quote_scope_reviews where quote_id='10000000-0000-4000-8000-000000006311'),(select nestscout_private.kael_quote_terms(q) from public.service_quotes q where q.id='10000000-0000-4000-8000-000000006311'),'The handoff keeps the exact agreed terms');
+select is((select count(*) from nestscout_private.service_quote_reviewer_handoffs where quote_id='10000000-0000-4000-8000-000000006311' and from_worker_id='10000000-0000-4000-8000-000000006302' and to_worker_id='10000000-0000-4000-8000-000000006303' and reason='worker_released'),1::bigint,'The handoff is recorded once');
+select is((select count(*) from public.service_quotes where request_id='10000000-0000-4000-8000-000000006308'),2::bigint,'Release creates no new quote');
+select throws_ok($$insert into public.service_invitations(request_id,quote_id,worker_id,expires_at)
+  values ('10000000-0000-4000-8000-000000006308','10000000-0000-4000-8000-000000006311',
+    '10000000-0000-4000-8000-000000006302',clock_timestamp()+interval '1 hour')$$,
+  '42501','invitation does not match the agreed quote reviewer','The released Worker cannot be invited outside dispatch');
+select set_config('test.replacement_invite',(select id::text from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006303' and state='open'),true);
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006302","role":"authenticated"}';
+select is((select count(*) from public.worker_offers()),0::bigint,'The released Worker no longer sees the offer');
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000006303","role":"authenticated"}';
+select is((select count(*) from public.worker_offers() where quote_id='10000000-0000-4000-8000-000000006311'),1::bigint,'The replacement sees the exact agreed terms');
+select set_config('test.replacement_job',public.accept_or_hold_service_invitation(current_setting('test.replacement_invite')::uuid,'10000000-0000-4000-8000-000000006311',2,'10000000-0000-4000-8000-000000006311')->>'id',true);
+reset role;
+select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308'),1::bigint,'Exactly one replacement job exists');
+select is((select order_reference from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308' and worker_id='10000000-0000-4000-8000-000000006303' and quote_id='10000000-0000-4000-8000-000000006311' and stage='assigned'),current_setting('test.first_reference'),'The replacement job keeps the original Order Reference');
+select is(nestscout_private.dispatch_request('10000000-0000-4000-8000-000000006308','10000000-0000-4000-8000-000000006311','recovery')->>'outcome','already_assigned','A further dispatch cannot create a second job');
+select is((select count(*) from nestscout_private.service_quote_reviewer_handoffs where quote_id='10000000-0000-4000-8000-000000006311'),1::bigint,'A further dispatch does not hand off again');
 select * from finish();
 rollback;
