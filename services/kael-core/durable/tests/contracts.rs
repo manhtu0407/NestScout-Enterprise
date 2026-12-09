@@ -209,6 +209,15 @@ fn turn_requests_follow_the_legacy_contract() {
 }
 
 #[test]
+fn a_run_may_make_eight_model_calls_inside_unchanged_time_tool_and_output_bounds() {
+    let limits = config(&[]).limits;
+    assert_eq!(limits.max_model_calls, 8);
+    assert_eq!(limits.run_deadline, Duration::from_secs(60));
+    assert_eq!(limits.max_tool_calls, 8);
+    assert_eq!(limits.max_output_tokens, 4096);
+}
+
+#[test]
 fn configuration_refuses_unsafe_deployments() {
     assert!(Config::from_env(environment(&[("SUPABASE_URL", "http://project.supabase.co")])).is_err());
     assert!(Config::from_env(environment(&[("KAEL_DURABLE_DATA_DIR", "relative/path")])).is_err());
@@ -312,6 +321,29 @@ fn knowledge_item(kind: &str) -> Value {
         });
     }
     item
+}
+
+#[test]
+fn pricing_recovery_requires_customer_capability_research_and_the_quote_effect() {
+    let catalog = registry();
+    let customer = actor("client", &["customer"]);
+    let mut settings = config(&[]);
+    let offered = |caller: &Actor, settings: &Config| select_tools(&catalog, caller, settings);
+    let is_recovery = |tool: &kael_durable::policy::Tool| tool.id.starts_with("pricing_recovery_");
+    settings.enabled_effects.insert("service_quote_decision".into());
+    assert!(!offered(&customer, &settings).iter().any(is_recovery));
+    settings.sovereignty_enabled = true;
+    settings.research_pilot = Some(REQUEST.into());
+    let tools = offered(&customer, &settings);
+    for id in ["pricing_recovery_start", "pricing_recovery_issue"] {
+        let tool = tools.iter().find(|tool| tool.id == id).expect("eligible recovery tool");
+        assert!(validate_arguments(tool, &json!({"task_id": REQUEST})));
+        assert!(!validate_arguments(tool, &json!({"task_id": REQUEST, "amount_minor": 1})));
+    }
+    assert!(!offered(&actor("worker", &["customer", "worker"]), &settings).iter().any(is_recovery));
+    assert!(!offered(&actor("client", &[]), &settings).iter().any(is_recovery));
+    settings.enabled_effects.remove("service_quote_decision");
+    assert!(!offered(&customer, &settings).iter().any(is_recovery));
 }
 
 #[test]
@@ -833,6 +865,8 @@ fn the_prompt_keeps_replies_plain_and_uses_app_controls_for_the_process() {
     assert!(prompt.contains("save what you already know with service_request_draft in that same turn"));
     assert!(!prompt.contains("Requests screen"));
     assert!(!prompt.contains("When you need one missing detail"));
+    assert!(prompt.contains("it stays saved in this conversation, that it has not been sent"));
+    assert!(!prompt.contains("they can submit it from Yêu cầu của tôi"));
 }
 
 fn streamed(parts: &[&str]) -> String {

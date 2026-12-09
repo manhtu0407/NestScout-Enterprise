@@ -30,6 +30,7 @@ use crate::domain::{CLARIFY, INPUT_POLICY, OUTPUT_POLICY, Scope};
 use crate::events::{EventLog, event_path};
 use crate::journal;
 use crate::models::{RunModels, TEXT_CAP, judge_scope, primary_ref};
+use crate::order_reference;
 use crate::policy::{Actor, Class, Decision, Tool, evaluate_call, harness_schema, registry, select_tools};
 use crate::request::{Action, TurnRequest, user_text_for};
 use crate::runctx::{Execution, RunContext, lock};
@@ -868,7 +869,25 @@ impl Runtime {
         if !forced_status.is_empty() {
             outcome.status = forced_status.to_owned();
         }
-        let persisted = match ctx.store.finish_run(&ctx.run_id, &outcome) {
+        let mut stored = outcome.clone();
+        stored.text = order_reference::redact(&stored.text, &[]);
+        if outcome.status == "completed" {
+            let reads = lock(&ctx.executed).clone();
+            let observed = order_reference::verified(&ctx.actor.mode, reads.values()
+                .filter(|entry| entry.outcome == "succeeded").map(|entry| &entry.content));
+            let current = if observed.is_empty() {
+                Value::Null
+            } else if ctx.actor.mode == "worker" {
+                ctx.post("rpc/worker_jobs_with_references", &json!({})).ok().unwrap_or(Value::Null)
+            } else {
+                ctx.get(&format!("service_jobs?select=order_reference&order_reference=in.({})", observed.join(",")))
+                    .ok().unwrap_or(Value::Null)
+            };
+            let verified = order_reference::current(observed, &current);
+            outcome.text = order_reference::redact(&outcome.text, &verified);
+            outcome.suggestion = outcome.suggestion.map(|text| order_reference::redact(&text, &[]));
+        }
+        let persisted = match ctx.store.finish_run(&ctx.run_id, &stored) {
             Ok(()) => true,
             Err(error) => {
                 ctx.note_store_error(&error);

@@ -69,8 +69,12 @@ export function HorizonEntry() {
     draftSync.cancel();
     accessClearDraft(accessUserId);
   }, [accessClearDraft, accessUserId, draftSync]);
+  const foregroundRef = useRef<() => void>(() => undefined);
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', state => { if (state !== 'active') draftSync.flush(); });
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') foregroundRef.current();
+      else draftSync.flush();
+    });
     return () => { subscription.remove(); draftSync.flush(); };
   }, [draftSync]);
   useLayoutEffect(() => { draftSync.cancel(); }, [accessUserId, draftSync]);
@@ -86,6 +90,8 @@ export function HorizonEntry() {
   const kaelUserId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const kaelMode = access.phase === 'worker' ? 'worker' : 'client';
   const kael = useKaelConversation(kaelUserId, kaelMode);
+  const refreshCards = kael.refreshCards;
+  useEffect(() => { foregroundRef.current = refreshCards; }, [refreshCards]);
   const autonomy = useKaelAutonomy(kaelUserId, kaelMode);
   const autonomyValue = autonomy.value;
   const autonomyChoose = autonomy.choose;

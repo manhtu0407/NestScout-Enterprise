@@ -93,6 +93,12 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     return <HelpScreen onBack={onBack} onSubmitSupport={submitSupport} onReplayTour={userId === null ? undefined : onReplayTour} guides={guides} />;
   }
 
+  if (userId === null && (access.phase === 'bootstrapping' || (access.userId !== null && access.identityPending))) {
+    return <StateShell title={title} onBack={onBack}>
+      <SupportEmpty icon="clock" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
+    </StateShell>;
+  }
+
   if (userId === null) {
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty icon="user" title={localize("Cần đăng nhập", "Sign-in required")} body={localize("Đăng nhập bằng số điện thoại để xem mục này.", "Sign in with your phone number to view this section.")} />

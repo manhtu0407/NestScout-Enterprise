@@ -1,5 +1,5 @@
 import { anthropicEndpoint, createAnthropicProvider } from './anthropic.ts';
-import { configurationReport, deepseekFlashModel, readKaelConfig } from './config.ts';
+import { configurationReport, deepseekFlashModel, readKaelConfig, sovereignMaxModelCalls } from './config.ts';
 import type { Environment, KaelConfig } from './config.ts';
 import { createDeepSeekProvider } from './deepseek.ts';
 import { accountModelMeter, campaignDeepSeek, developerPilotProviders, pilotModelMeter } from './developer-pilot.ts';
@@ -36,6 +36,7 @@ export type GatewayDependencies = {
   store?: (rest: Rest, userId: string) => KaelStore;
   edgeVision?: EdgeVision;
   canaryOnly?: boolean;
+  textOnly?: boolean;
   canaryReservationStatus?: () => Promise<{ status: 'active'; remaining: number } | { status: 'expired' | 'disabled' }>;
 };
 
@@ -642,6 +643,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     if (!token) return failure(401, 'unauthenticated');
     const accessToken = token;
     if (request.method === 'POST' && request.headers.get('x-kael-operation') === 'media-upload') {
+      if (dependencies.textOnly) return failure(403, 'invalid_request');
       if ((!durableUrl && !dependencies.edgeVision) || (config.developerPilotId && !config.canaryVisionActor)) {
         log({ event: 'kael_media_route_unavailable', deployment, reason: config.developerPilotId ? 'pilot' : dependencies.env.KAEL_DURABLE_URL?.trim() ? 'invalid_route' : 'missing_route' });
         return failure(503, 'provider_unavailable');
@@ -744,6 +746,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const parsed = parseTurnRequest(raw, config.limits.maxInputChars);
     if (!parsed) return failure(400, 'invalid_request');
     const turn: TurnRequest = parsed;
+    if (dependencies.textOnly && turn.action.type === 'message' && turn.action.media_id) return failure(403, 'invalid_request');
     const imageTurn = turn.action.type === 'message' && turn.action.media_id !== undefined;
     if (config.canaryTextPilot && imageTurn && (!config.canaryVisionActor
       || dependencies.edgeVision?.userId !== config.canaryVisionActor || !dependencies.edgeVision.inference?.authorize)) {
@@ -902,6 +905,8 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         if (edgeImage && !imageProvider) throw new Error('Vision provider is unavailable.');
         const wasmCore = edgeAgent ? (await edgeAgent()).agent : undefined;
         let wasmSyncMs = 0;
+        const referenceGuard = !wasmCore && dependencies.edgeVision?.inference?.domain
+          ? (await dependencies.edgeVision.inference.domain()).agent : undefined;
         const core = wasmCore ? { ...wasmCore, evaluate<T>(fields: Record<string, unknown>): T | null {
           const start = performance.now();
           try { return wasmCore.evaluate<T>(fields); } finally { wasmSyncMs += performance.now() - start; }
@@ -909,9 +914,12 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         const meter = !core || !runConfig.deepseek ? undefined
           : intelligence === 'production' ? accountModelMeter(rpc, { actor: userId, run: runId }, () => { quotaExhausted = true; })
           : edgePilot ? pilotModelMeter(rpc, { actor: userId, pilot: edgePilot, run: runId }) : undefined;
-        if (edgeAgent && !meter) throw new Error('Agent core is unavailable.');
-        const commercial = core && holder ? { evaluate: core.evaluate, rpc } : undefined;
+        if (edgeAgent && (!meter || typeof core?.evaluate({ operation: 'order_reference_instruction' }) !== 'string')) {
+          throw new Error('Agent core is unavailable.');
+        }
+        const commercial = core && holder && intelligence === 'canary' && edgePilot ? { evaluate: core.evaluate, rpc } : undefined;
         const perplexity = runConfig.perplexity;
+        let searches = 0;
         const research = meter && perplexity ? (() => {
           const charge = async (action: string, fields: Record<string, unknown> = {}) => {
             const searched = { p_actor: userId, p_run_id: runId, p_action: action, ...fields };
@@ -930,10 +938,16 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
               return Array.isArray(rows) ? rows as Record<string, unknown>[] : null;
             },
             async search(query: string, searchSignal: AbortSignal) {
-              if (searchSignal.aborted || !await charge('reserve')) return null;
+              const action = searches === 0 ? 'reserve' : 'follow';
+              if (searchSignal.aborted || !await charge(action)) {
+                log({ event: 'kael_research_search', run_id: runId, action, outcome: 'refused', attempt: searches + 1 });
+                return null;
+              }
+              searches += 1;
               const result = await searchWeb(perplexity, query, searchSignal, fetcher, true);
               const id = result.status === 'ok' ? result.requestId : undefined;
               const outcome = result.status === 'failed' ? result.reason : id ? 'ok' : 'invalid_response';
+              log({ event: 'kael_research_search', run_id: runId, action, outcome, attempt: searches });
               if (!await charge('complete', { p_outcome: outcome, p_provider_request_id: id ?? null }) || result.status !== 'ok' || !id) return null;
               return { search_id: id, results: result.results };
             },
@@ -944,8 +958,9 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           ? { ...core, research, commercial, review: campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'review') } : undefined;
         const outcome = turn.action.type === 'message'
           ? await runAgentTurn({
-            actor, config: sovereign ? { ...runConfig, limits: { ...runConfig.limits, maxModelCalls: 8 } } : runConfig, store, rest,
+            actor, config: sovereign ? { ...runConfig, limits: { ...runConfig.limits, maxModelCalls: sovereignMaxModelCalls } } : runConfig, store, rest,
             sovereign,
+            referenceGuard,
             imageEvidence: edgeImage,
             scopeProtectedImage: edgeImage && scopeRequired,
             providers: sovereign && meter && runConfig.deepseek ? [campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'generation')]
@@ -969,7 +984,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         ? 'completed' : signal.aborted ? 'interrupted' : result.status;
       try {
         await store.finishRun({
-          runId, status, text: result.text, complete: result.complete, provider: result.provider, model: result.model,
+          runId, status, text: result.persistedText ?? result.text, complete: result.complete, provider: result.provider, model: result.model,
           inputTokens: result.inputTokens, outputTokens: result.outputTokens, steps: result.steps, error: result.error,
         });
         persisted = true;

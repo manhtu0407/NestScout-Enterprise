@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { counterQuoteScope, decideQuoteScope, hasCommercialQuoteTerms, Icon, isFixtureBasis, readQuoteScopeProposals, type IconName, type QuoteScopeProposal } from '@/features/shared';
+import { counterQuoteScope, decideQuoteScope, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, readQuoteScopeProposals, type IconName, type QuoteScopeProposal } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -485,6 +485,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
           </View>
         ) : null}
       </View>
+      {job.orderReference ? <OrderReference key={job.orderReference} reference={job.orderReference} language="vi" /> : null}
       {stage === 'offer' ? <Text numberOfLines={3} style={styles.description}>{job.description}</Text> : null}
       {job.preferredVisitLabel ? <Text style={styles.description}>{`Khách mong muốn: ${job.preferredVisitLabel} · chưa phải lịch hẹn đã xác nhận`}</Text> : null}
       <View style={styles.amountBlock}>

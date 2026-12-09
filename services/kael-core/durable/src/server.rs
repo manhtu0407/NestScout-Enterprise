@@ -247,10 +247,11 @@ fn stream_log(
         }
         let (lines, closed) = log.wait_after(after, Duration::from_millis(if follower { 150 } else { 500 }));
         for line in &lines {
-            let rendered = if replayed && after == 0 {
+            let rendered = if replayed {
                 match serde_json::from_str::<Value>(line) {
-                    Ok(mut event) if event["type"] == "run_started" => {
-                        event["replayed"] = json!(true);
+                    Ok(mut event) => {
+                        if event["type"] == "run_started" { event["replayed"] = json!(true); }
+                        crate::order_reference::redact_payload(&mut event);
                         event.to_string()
                     }
                     _ => line.clone(),

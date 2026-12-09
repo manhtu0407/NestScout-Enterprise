@@ -28,6 +28,18 @@ declare
   snapshot jsonb;
   result jsonb;
   urls jsonb := '["https://one.example.com/price","https://two.example.net/price"]';
+  unpriced_request uuid := gen_random_uuid();
+  unpriced_task uuid := gen_random_uuid();
+  unpriced_approval uuid := gen_random_uuid();
+  recovery_task uuid;
+  continued_run uuid := gen_random_uuid();
+  fresh_market_run uuid := gen_random_uuid();
+  source_artifact jsonb;
+  recovery_artifact jsonb;
+  recovered_quote uuid;
+  priced_artifact jsonb;
+  invitation uuid;
+  job jsonb;
 begin
   assert has_function_privilege('service_role', 'public.kael_issue_evidence_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text,jsonb)', 'execute')
     and not has_function_privilege('authenticated', 'public.kael_issue_evidence_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text,jsonb)', 'execute')
@@ -97,6 +109,7 @@ begin
   result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
   assert result->>'status'='proposed' and result->>'version'='1', result::text;
   assert public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope)=result, 'Exact retry must not create a duplicate quote';
+  select k.artifact into priced_artifact from public.kael_tasks k where k.id=task;
   probe_request := request_id;
   assert (select count(*) from public.service_quotes q where q.request_id=probe_request)=1, 'Exact retry must leave one quote';
 
@@ -126,8 +139,145 @@ begin
   assert (select count(*) from public.service_quotes q where q.request_id=probe_request)=2, 'A stale replay creates no quote';
   perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
   assert jsonb_array_length(public.kael_open_conversation(conversation,'client')->'approvals')=0, 'Issued quote clears the recovery control';
+
+  insert into public.service_requests(id,owner_id,submission_key,service_id,description,location)
+  values(unpriced_request,customer,unpriced_approval,'aircon',description,'District 7');
+  insert into public.kael_tasks(id,conversation_id,owner_id,title,kind,status,artifact)
+  values(unpriced_task,conversation,customer,'Unpriced AC assessment','service_request','completed',jsonb_build_object(
+    'draft',jsonb_build_object('description',description,'preferred_time','','location','District 7','service_id','aircon','missing','[]'::jsonb),
+    'effect_required',true,'effect_result',jsonb_build_object('status','succeeded','resource_kind','service_request','resource_id',unpriced_request)))
+  returning artifact into source_artifact;
+  insert into nestscout_private.kael_approvals(id,owner_id,task_id,run_id,tool,args,fingerprint,summary,task_version,status,outcome,result,expires_at,decided_at,effect_run_id,effect_task_version)
+  values(unpriced_approval,customer,unpriced_task,market_run,'service_request_submit',source_artifact->'draft',
+    repeat('d',64),'Gửi yêu cầu dịch vụ',1,'consumed','succeeded',jsonb_build_object('resource_kind','service_request','resource_id',unpriced_request),
+    clock_timestamp()+interval '15 minutes',clock_timestamp(),market_run,1);
+  assert not has_function_privilege('authenticated','public.kael_pricing_recovery(uuid,uuid,uuid,text,integer)','execute')
+    and not has_function_privilege('anon','public.kael_pricing_recovery(uuid,uuid,uuid,text,integer)','execute'),
+    'Pricing recovery must not be callable by customers or guests directly';
+  perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+  assert public.kael_pricing_recovery(worker,active_run,unpriced_task,'start',1)->>'status'='unavailable', 'The Worker cannot start recovery';
+  assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='dependency_unavailable', 'A disabled budget cannot start recovery';
+  insert into nestscout_private.kael_acceptance_preflights(head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
+  values(repeat('a',40),array[customer],200,40,1000000,'[{"name":"fixture","status":"PASS"}]'::jsonb);
+  update nestscout_private.kael_pilot_budgets set enabled=true where id=pilot;
+  update auth.users set raw_app_meta_data='{}'::jsonb where id=customer;
+  assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='access_denied', 'Ordinary accounts cannot use the Canary commercial adapter';
+  update auth.users set raw_app_meta_data=jsonb_build_object('test_run',fixture_run,'test_role','customer') where id=customer;
+  assert public.kael_pricing_recovery(customer,active_run,task,'start',1)->>'status'='unavailable', 'Already priced requests cannot use this recovery';
+  begin
+    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+    assert public.cancel_service_request(unpriced_request)=unpriced_request, 'Fixture cancellation was accepted';
+    perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+    assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='unavailable', 'Cancelled requests cannot start recovery';
+    raise sqlstate 'PRA02';
+  exception when sqlstate 'PRA02' then
+    null;
+  end;
+  update public.service_requests set location='Different location' where id=unpriced_request;
+  assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='unavailable', 'An incompatible request cannot recover';
+  update public.service_requests set location='District 7' where id=unpriced_request;
+  update public.kael_tasks set updated_at=clock_timestamp()-interval '2 days' where id=unpriced_task;
+  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+  assert exists(select 1 from jsonb_array_elements(public.kael_context_tasks(conversation,'client')) t where t->>'id'=unpriced_task::text),
+    'An eligible older assessment remains visible to recovery';
+  perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+  result := public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1);
+  assert result->>'status'='ready' and result #>> '{task,artifact,pricing_recovery,attempt_version}'='1', result::text;
+  assert result #>> '{task,artifact,pricing_recovery,request_id}'=unpriced_request::text
+    and not (result #> '{task,artifact}' ?| array['price_offer','diagnostic_readiness','effect_result']), 'Attempt starts on the same request without prior proof or approvals';
+  assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)=result, 'Retry must resume the exact attempt';
+  recovery_task := (result #>> '{task,id}')::uuid;
+  begin
+    insert into nestscout_private.kael_approvals(owner_id,task_id,run_id,tool,args,fingerprint,summary,task_version,expires_at)
+    values(customer,recovery_task,active_run,'service_request_submit',source_artifact->'draft',repeat('e',64),'Do not duplicate',1,clock_timestamp()+interval '1 minute');
+    raise exception 'Recovery task allowed a second submission';
+  exception when check_violation then
+    assert sqlerrm='pricing recovery cannot submit a service request', sqlerrm;
+  end;
+  recovery_artifact := result #> '{task,artifact}';
+  result := public.kael_save_task(customer,recovery_task,conversation,active_run,1,'Cancel pricing only','service_request','cancelled','Pricing paused by customer',recovery_artifact,'status_cancelled');
+  assert result->>'status'='ok', result::text;
+  assert public.kael_pricing_recovery(customer,active_run,recovery_task,'issue',2)->>'status'='stale_draft', 'A cancelled attempt cannot issue';
+  update public.kael_runs set status='interrupted', finished_at=clock_timestamp() where id=active_run;
+  insert into public.kael_runs(id,conversation_id,owner_id,request_id,status)
+  values(continued_run,conversation,customer,gen_random_uuid(),'running');
+  insert into nestscout_private.kael_durable_runs(run_id,owner_id,conversation_id,mode,holder,lease_expires_at)
+  values(continued_run,customer,conversation,'client','test-edge',clock_timestamp()+interval '2 minutes');
+  result := public.kael_pricing_recovery(customer,continued_run,unpriced_task,'start',1);
+  assert result->>'status'='ready' and result #>> '{task,artifact,pricing_recovery,attempt_version}'='2'
+    and result #>> '{task,id}'<>recovery_task::text, 'New turn increments the version after cancellation';
+  recovery_task := (result #>> '{task,id}')::uuid;
+  recovery_artifact := result #> '{task,artifact}';
+  update public.kael_tasks t set artifact=recovery_artifact || jsonb_build_object('price_offer', priced_artifact->'price_offer',
+    'diagnostic_readiness', priced_artifact->'diagnostic_readiness') where t.id=recovery_task;
+  assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)->>'status'='fresh_evidence_required',
+    'Previous evidence is ineligible even when it was comparable';
+  assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'evidence',1)->>'status'='fresh_evidence_required',
+    'Reload cannot restore evidence collected before the attempt';
+  assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',0)->>'status'='stale_draft', 'Stale task versions cannot issue';
+  insert into public.kael_runs(id,conversation_id,owner_id,request_id,status,finished_at)
+  values(fresh_market_run,conversation,customer,gen_random_uuid(),'completed',clock_timestamp());
+  insert into nestscout_private.kael_pilot_search_attempts(run_id,pilot_id,actor_id,outcome,provider_request_id,market_evidence)
+  select fresh_market_run,pilot,customer,'ok','fresh-fixture',p.market_evidence || jsonb_build_object('perplexity_id','fresh-fixture')
+    from nestscout_private.kael_pilot_search_attempts p where p.run_id=market_run;
+  update public.kael_tasks t set artifact=t.artifact || jsonb_build_object(
+    'price_offer',t.artifact->'price_offer' || jsonb_build_object('research_run_id',fresh_market_run,'comparable_urls',jsonb_build_array(urls->>0,urls->>0)),
+    'diagnostic_readiness',t.artifact->'diagnostic_readiness' || jsonb_build_object('research_run_id',fresh_market_run,'provider_request_id','fresh-fixture'))
+    where t.id=recovery_task;
+  assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'evidence',1)->>'research_run_id'=fresh_market_run::text,
+    'A later run can resume with fresh evidence already saved to the same attempt';
+  update nestscout_private.kael_pilot_search_attempts set pilot_id=null where run_id=fresh_market_run;
+  assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'evidence',1)->>'status'='fresh_evidence_required',
+    'Account-backed research cannot be loaded into the Canary quote flow';
+  update nestscout_private.kael_pilot_search_attempts set pilot_id=pilot where run_id=fresh_market_run;
+  result := public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1);
+  assert result->>'status'='insufficient_comparables', result::text;
+  assert exists(select 1 from public.kael_tasks where id=recovery_task and status='running' and not (artifact ? 'effect_result')),
+    'A guard refusal rolls back completion';
+  update public.kael_tasks t set artifact=jsonb_set(t.artifact,'{price_offer,comparable_urls}',urls) where t.id=recovery_task;
+  result := public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1);
+  assert result->>'status'='proposed' and result->>'version'='1', result::text;
+  recovered_quote := (result->>'quote_id')::uuid;
+  assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)=result, 'An interrupted response reconciles to the original proposal';
+  begin
+    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
+    assert public.worker_decide_quote_scope(recovered_quote,1,false)->>'status'='declined';
+    perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+    assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)->>'status'='worker_declined',
+      'A declined quote is never replayed as awaiting Worker review';
+    raise sqlstate 'PRA03';
+  exception when sqlstate 'PRA03' then
+    null;
+  end;
+  assert (select count(*) from public.service_quotes q where q.request_id=unpriced_request)=1
+    and (select count(*) from public.service_requests where owner_id=customer)=2
+    and exists(select 1 from public.kael_tasks where id=unpriced_task and artifact=source_artifact and version=1)
+    and exists(select 1 from nestscout_private.kael_approvals where id=unpriced_approval and status='consumed' and outcome='succeeded'),
+    'Only one quote is issued and the request and submission audit remain intact';
+  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+  assert not public.kael_evidence_quote_ready(recovered_quote,1), 'Original submission approval cannot authorize a price';
+  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
+  assert public.worker_decide_quote_scope(recovered_quote,1,true)->>'status'='agreed', 'Fresh Worker agreement uses the new quote version';
+  assert not exists(select 1 from public.service_dispatch_rounds d where d.request_id=unpriced_request), 'Worker agreement cannot dispatch';
+  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+  assert public.kael_evidence_quote_ready(recovered_quote,1), 'The exact quote is ready for Customer approval';
+  assert public.accept_service_quote(recovered_quote,1)=recovered_quote
+    and public.accept_service_quote(recovered_quote,1)=recovered_quote, 'Customer approval is explicit and idempotent';
+  select id into strict invitation from public.service_invitations i where i.request_id=unpriced_request;
+  assert not exists(select 1 from nestscout_private.service_order_references r where r.request_id=unpriced_request),
+    'The invitation does not allocate an Order Reference';
+  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
+  job := public.accept_or_hold_service_invitation(invitation,recovered_quote,1,recovered_quote);
+  assert job->>'kind'='job' and public.accept_or_hold_service_invitation(invitation,recovered_quote,1,recovered_quote)=job, job::text;
+  assert (select count(*) from public.service_jobs j where j.request_id=unpriced_request)=1
+    and (select count(*) from nestscout_private.service_order_references r where r.request_id=unpriced_request)=1,
+    'Only final Worker confirmation assigns one job and one Order Reference';
+  perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+  assert public.kael_pricing_recovery(customer,continued_run,unpriced_task,'start',1)->>'status'='unavailable'
+    and public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)->>'status'='unavailable',
+    'Confirmed bookings cannot be repriced through recovery';
 end
 $body$;
-$fixture$, 'Scheduled approved requests can recover their evidence quote without weakening exact terms or creating duplicates');
+$fixture$, 'Scheduled and unpriced requests recover on their original IDs with fresh evidence, separate approvals and one confirmed assignment');
 select * from finish();
 rollback;

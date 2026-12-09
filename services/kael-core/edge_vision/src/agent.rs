@@ -2,12 +2,25 @@ use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, verified_amounts, offer_denial};
+use crate::market_evidence::{acknowledgement_only, answers_open_draft, counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, verified_amounts};
 use crate::policy::{Class, find_tool, registry, validate_arguments};
+use crate::order_reference;
 use crate::util::fingerprint;
 
 pub(crate) fn evaluate(input: &Value) -> Option<Value> {
     match input["operation"].as_str()? {
+        "order_reference_instruction" => Some(json!(order_reference::INSTRUCTION)),
+        "order_reference_codes" => Some(json!(order_reference::verified(input["mode"].as_str()?, input["reads"].as_array()?))),
+        "order_reference_reply" => {
+            let evidence = order_reference::verified(input["mode"].as_str()?, input["reads"].as_array()?);
+            let current = order_reference::current(evidence, &input["current"]);
+            Some(json!(order_reference::redact(input["text"].as_str()?, &current)))
+        }
+        "order_reference_event" => {
+            let mut event = input["event"].clone();
+            order_reference::redact_payload(&mut event);
+            Some(event)
+        }
         "admit" => {
             let latest = input["latest"].as_str()?;
             if active_outlet_hazard(latest) {
@@ -81,28 +94,40 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let refined = draft_refinement || (task.is_null()
                 && faucet_refinement(input["latest"].as_str()?) == Some(intent.units));
             let empty = json!([]);
-            let Some(query) = intent.next_query(refined, input.get("previous").unwrap_or(&empty),
-                input["research_strategy"].as_str().unwrap_or_default()) else {
+            let Some((query, strategy)) = intent.next_query(refined, input.get("previous").unwrap_or(&empty)) else {
                 return Some(json!({"kind":"insufficient","reason":"bounded_research_completed","binding":false}));
             };
             if input["operation"] == "market_intent" {
-                return Some(json!({"kind":"research_plan","query":query,"knowledge_ref":intent.knowledge_ref,
+                return Some(json!({"kind":"research_plan","query":query,"strategy":strategy,"knowledge_ref":intent.knowledge_ref,
                     "case_id":intent.case,"scope":intent.scope.title,"units":intent.units}));
             }
             let now = input["now_ms"].as_i64()?;
             let mut evidence = proposal(intent.scope, intent.case, &intent.knowledge_ref, intent.units, &input["response"], now, intent.variant);
             evidence["query"] = json!(query);
+            evidence["strategy"] = json!(strategy);
             evidence["refined_research"] = json!(refined);
             Some(evidence)
         }
         "diagnostic" => research_artifact(&input["task"], &input["evidence"], input["run_id"].as_str()?, input["persisted"] == true),
+        "revise_draft" => Some(crate::market_evidence::revise_draft_artifact(&input["artifact"], &input["draft"])),
+        "submission_price_summary" => Some(json!(crate::market_evidence::submission_price_summary(&input["artifact"]))),
         "market_public" => Some(market_public(&input["evidence"])),
         "verified_amounts" => Some(json!(verified_amounts(&input["evidence"], &input["offer"]))),
-        "offer_denial" => Some(offer_denial(&input["evidence"], &input["args"])),
         "market_has_disjoint_prices" => Some(json!(input["evidence"]["kind"] == "market_estimate"
             && input["evidence"]["observed_bands"].as_array().is_some_and(|bands| bands.len() > 1))),
         "market_summary" => Some(json!(render_market_summary(&input["evidence"])?)),
         "offer_summary" => Some(json!(render_offer(&input["evidence"], &input["offer"])?)),
+        "answers_open_draft" => Some(json!(answers_open_draft(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?))),
+        "acknowledgement_only" => Some(json!(acknowledgement_only(input["latest"].as_str()?))),
+        "recovery_notice" => Some(json!(recovery_notice(input["status"].as_str()?))),
+        "recovery_route" => Some(recovery_route(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?)),
+        "recovery_offer" => recovery_offer(&input["evidence"], input["task_id"].as_str()?),
+        "recovery_resumable" => Some(json!(recovery_resumable(&input["task"]))),
+        "unsupported_claim" => Some(json!(unsupported_claim(input["text"].as_str()?, &input["facts"]))),
+        "recovery_outcome" => {
+            let transport = input["http_status"].as_u64().map(crate::market_evidence::recovery_http_status);
+            Some(crate::market_evidence::recovery_outcome(input["action"].as_str()?, input["status"].as_str().or(transport).unwrap_or("")))
+        },
         "commercial_tools" => Some(Value::Array(registry().into_iter().filter(|tool| commerce(tool.id)).map(|tool| json!({
             "id":tool.id,"description":tool.description,"inputSchema":tool.schema,"sideEffect":tool.side_effect,
             "executionClass":if tool.class == Class::Read { "authorized_read" } else { "internal_prepare" },
@@ -113,8 +138,11 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let id = input["id"].as_str()?;
             Some(json!(commerce(id) && find_tool(&registry(), id).is_some_and(|tool| validate_arguments(tool, &input["args"]))))
         }
-        "prepare_price" => prepare_offer_artifact(&input["task"], &input["evidence"], &input["args"],
-            input["conversation"].as_str()?, input["run_id"].as_str()?),
+        "prepare_price" => Some(match prepare_offer_artifact(&input["task"], &input["evidence"], &input["args"],
+            input["conversation"].as_str()?, input["run_id"].as_str()?) {
+            Ok(artifact) => json!({"artifact":artifact}),
+            Err(reason) => json!({"error":reason}),
+        }),
         "issue_price" => quote_arguments(&input["task"], &input["task"]["artifact"]["price_offer"], input["request"].as_str()?),
         "evaluate_counter" => counter_arguments(&input["task"], &input["counter"], &input["args"]),
         "fingerprint" => Some(json!(fingerprint(&input["value"]))),
@@ -142,5 +170,5 @@ fn parse_verdict(raw: &str) -> Option<Scope> {
 }
 
 fn commerce(id: &str) -> bool {
-    matches!(id, "price_proposal_prepare" | "price_counter_read" | "price_counter_evaluate")
+    matches!(id, "price_proposal_prepare" | "price_counter_read" | "price_counter_evaluate" | "pricing_recovery_start" | "pricing_recovery_issue")
 }

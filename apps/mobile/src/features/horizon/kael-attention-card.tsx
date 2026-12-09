@@ -33,7 +33,7 @@ export function KaelAttentionCard({ attention, onAction, onHeight }: Props) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: metrics.inset, right: metrics.inset, top: navHeight + metrics.top, zIndex: 5 },
+  wrap: { position: 'absolute', left: metrics.inset, right: metrics.inset, top: navHeight + metrics.top, zIndex: metrics.layer },
   card: { flexDirection: 'row', alignItems: 'flex-start', gap: metrics.gap, padding: metrics.padding, borderRadius: metrics.radius, borderWidth: StyleSheet.hairlineWidth },
   dot: { width: metrics.dot, height: metrics.dot, borderRadius: metrics.dotRadius, marginTop: metrics.dotTop },
   copy: { flex: 1, minWidth: 0, gap: metrics.copyGap },

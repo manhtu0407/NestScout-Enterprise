@@ -23,6 +23,8 @@ export const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
   cancelled: 'Đã hủy',
 };
 
+const stalledStatuses: readonly KaelTaskStatus[] = ['running'];
+
 const dotColors: Readonly<Record<KaelTaskStatus, ColorValue>> = {
   pending: colors.dotStopped,
   running: colors.dotActive,
@@ -41,16 +43,18 @@ export function KaelRunActivity({ label }: { label: string }) {
   </View>;
 }
 
-type TaskListProps = { tasks: readonly KaelTask[]; processingTaskId?: string | null; processingLabel?: string | null };
+type TaskListProps = { tasks: readonly KaelTask[]; processingTaskId?: string | null; processingLabel?: string | null; idle?: boolean };
 
-export function KaelTaskList({ tasks, processingTaskId = null, processingLabel = null }: TaskListProps) {
+export function KaelTaskList({ tasks, processingTaskId = null, processingLabel = null, idle = false }: TaskListProps) {
   if (tasks.length === 0) return null;
   return <View accessibilityLabel="Việc Kael đang theo dõi" style={styles.tasks}>
     {tasks.map(task => {
       const transient = task.id === processingTaskId && processingLabel !== null;
-      const label = transient ? processingLabel : kaelTaskStatusLabels[task.status];
+      const stalled = idle && !transient && stalledStatuses.includes(task.status);
+      const dot = transient ? colors.dotActive : stalled ? colors.dotStopped : dotColors[task.status];
+      const label = transient ? processingLabel : stalled ? 'Đang chờ bạn nhắn tiếp' : kaelTaskStatusLabels[task.status];
       return <View key={task.id} accessible accessibilityLabel={`${task.title}: ${label}`} style={styles.taskRow}>
-        <View style={[styles.taskDot, { backgroundColor: transient ? colors.dotActive : dotColors[task.status] }]}/>
+        <View style={[styles.taskDot, { backgroundColor: dot }]}/>
         <Text style={styles.taskTitle} numberOfLines={1}>{task.title}</Text>
         <Text style={styles.taskStatus}>{label}</Text>
       </View>;

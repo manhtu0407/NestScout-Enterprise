@@ -175,7 +175,14 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
               <Text style={styles.consentLine}>{localize("• Chưa có thợ được giao. Việc ghép thợ phụ thuộc vào trạng thái điều phối của yêu cầu.", "• A professional has not been assigned yet. Check the request for matching updates.")}</Text>
               {canDecide ? <SlideToConfirm label={localize("Trượt để chấp nhận", "Slide to accept")} accessibilityLabel={localize(`Xác nhận chấp nhận báo giá ${amount}`, "Confirm acceptance of quote for " + (amount))} disabled={busy} onConfirm={() => onDecide(quote.id, 'accepted')} /> : null}
             </>
-          ) : <AcceptanceLock reason={acceptanceUnavailableMessage(quote.basis)} />}
+          ) : <>
+            <AcceptanceLock reason={acceptanceUnavailableMessage(quote.basis)} />
+            {onAskKael ? (
+              <PressScale accessibilityRole="button" accessibilityLabel={localize("Hỏi Kael về giá chính thức của báo giá này", "Ask Kael for a verified price for this quote")} onPress={() => onAskKael(quote)} style={supportStyles.primary}>
+                <Text style={supportStyles.primaryLabel}>{localize("Hỏi Kael về giá chính thức", "Ask Kael for a verified price")}</Text>
+              </PressScale>
+            ) : null}
+          </>}
           <PressScale accessibilityRole="button" accessibilityLabel={localize("Quay lại, chưa chấp nhận", "Go back without accepting")} accessibilityState={{ disabled: busy }} disabled={busy} onPress={onCancelReview} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>{localize("Quay lại", "Back")}</Text>
           </PressScale>

@@ -29,6 +29,11 @@ test('options button opens the conversation menu', async () => {
   expect(screen.getByLabelText('Menu cuộc trò chuyện')).toBeTruthy();
   expect(screen.getByLabelText('Trò chuyện mới')).toBeTruthy();
   expect(screen.queryByLabelText('Xóa')).toBeNull();
+  const above = StyleSheet.flatten(screen.getByTestId('kael-home-layout').props.style).zIndex;
+  expect(above).toBe(horizonLayout.conversationMenu.layer);
+  expect(above).toBeGreaterThan(horizonLayout.kaelAttention.layer);
+  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
+  expect(StyleSheet.flatten(screen.getByTestId('kael-home-layout').props.style).zIndex ?? 0).toBeLessThan(horizonLayout.kaelAttention.layer);
 });
 
 test('a Kael connection diagnosis is visible and announced by the composer', async () => {

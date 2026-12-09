@@ -21,6 +21,7 @@ $$, 'Anonymous users cannot execute private functions');
 select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='nestscout_private' and has_function_privilege('authenticated',p.oid,'execute')
+    and p.oid <> 'nestscout_private.admin_journeys_with_references(text,integer,uuid,date,date,text)'::regprocedure
     and p.proname not in ('accept_service_quote','reject_service_quote','current_worker_eligible','current_workspace_worker','admin_can_review_qualifications','worker_document_registered','my_worker_qualification','submit_worker_qualification','admin_worker_qualifications','admin_worker_qualification_detail','admin_decide_worker_qualification',
       'worker_offers','worker_jobs','accept_service_invitation','decline_service_invitation',
       'kael_evidence_quote_ready','worker_scope_proposals','worker_decide_quote_scope','worker_counter_quote_scope',
@@ -50,7 +51,7 @@ select is_empty($$
   where n.nspname='nestscout_private' and has_function_privilege('service_role',p.oid,'execute')
     and p.proname not in ('kael_start_run','kael_finish_run','kael_save_task','kael_record_tool',
       'kael_request_approval','kael_consume_approval','kael_complete_approval','kael_conclude_effect','kael_reject_approval','kael_pilot_charge',
-      'kael_pilot_search','kael_prior_market_research','kael_native_model_attempt','kael_edge_start_leased_run','kael_issue_evidence_quote','kael_read_quote_counter',
+      'kael_pilot_search','kael_prior_market_research','kael_native_model_attempt','kael_edge_start_leased_run','kael_issue_evidence_quote','kael_read_quote_counter','kael_pricing_recovery',
       'kael_edge_start_account_run','kael_account_model_attempt','kael_account_search',
       'kael_durable_start_run','kael_durable_claim','kael_durable_heartbeat','kael_durable_release','kael_durable_claim_next','kael_durable_expire',
       'kael_durable_purge_queue','kael_durable_mark_purged','kael_durable_known','kael_durable_erasure_pending',
@@ -64,6 +65,9 @@ select is_empty($$
 $$, 'The trusted server role reaches only the reviewed Kael-internal operations in the private schema');
 
 select ok(not has_schema_privilege('anon','nestscout_private','usage'), 'Anonymous users cannot use the private schema');
+select ok(not has_table_privilege('authenticated','nestscout_private.service_order_references','select')
+  and not has_function_privilege('authenticated','nestscout_private.reserve_order_reference(uuid)','execute'),
+  'Order reference registry and allocator remain private');
 select ok(not has_function_privilege('authenticated','nestscout_private.require_admin_read()','execute'),
   'The Admin staff and session guard is not a client operation');
 select ok(not has_function_privilege('authenticated','nestscout_private.lock_current_worker()','execute')

@@ -68,6 +68,22 @@ TLS hostname verification with the pinned public CA. These credentials never ent
 Preview. The local account command remains available for an owned local CLI stack.
 Clean up each run after use; do not copy Production data or credentials.
 
+## Acceptance preflight
+
+Use `create-acceptance SERVICES` (for example `aircon,water`) to create a run with a
+Customer, a primary Worker, a replacement Worker and an Operator. Both Workers are
+provisioned with the scenario services, a listed profile, accepting jobs and the
+`local_fixture` qualification; the Founder's personal Worker profile is never used or
+modified. Before any paid provider window, run
+`npm run test:accounts:canary -- preflight RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD`.
+It verifies every role, session, consent, Worker qualification and service coverage, the
+reviewer selection path for the primary and replacement Workers, Operator access beyond
+the window, a clean candidate working tree with the candidate database functions, and no
+other open window. `preflight-attest` records a passing result in the Canary database;
+the database refuses to enable or widen a Canary provider window without one fresh,
+unconsumed attestation covering the actors and limits, and each attestation is single use.
+The deployed Edge Function identity remains operator-attested.
+
 ## Shared agent setup and verification
 
 Codex reads root `AGENTS.md` and the canonical `.agents/skills/` library.
@@ -106,3 +122,23 @@ Check the actual gateway and Rust routes before accepting the candidate.
 Exercise both signed-in roles in Canary. Verify persisted provider evidence,
 source attribution, application behavior and guard rejections against the
 same deployed source. Preserve the current pricing and booking authorities.
+
+## Kael commercial component acceptance
+
+Hosted Canary uses the synthetic campaign adapter for Kael evidence quotes
+and pricing recovery. Standard Production Edge can admit ordinary-account
+market research under its own metering policy. That research is nonbinding.
+The approved Production pricing gates remain closed.
+
+For acceptance of the Canary commercial changes, fetch `origin/main` and
+run `npm run health:review-diff -- --require-acceptance --reviewer <tag> --acceptance-evidence <directory> --run check --run verify:negative`
+with the existing independent signed review. The signed acceptance metadata
+binds the head, main, Canary runtime version and WASM digest, test evidence,
+direct Preview evidence, cleanup and all mandatory component criteria.
+The verifier checks the signature, fingerprints of the four evidence reports,
+the recorded environment and runtime identities, and the timestamps.
+The evidence directory contains `local.json`, `hosted_ci.json`,
+`direct_preview.json` and `cleanup.json`.
+The reviewer still verifies actual evidence and provenance, including
+whether screenshots came from direct interactive Preview and which agent
+and browser captured them.
