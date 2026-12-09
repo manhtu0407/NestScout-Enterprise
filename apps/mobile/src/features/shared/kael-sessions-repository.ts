@@ -45,11 +45,10 @@ async function call(userId: string, name: string, body: Record<string, unknown>,
 
 function plainPreview(text: string): string {
   return text
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__|~~|`)/g, '')
-    .replace(/(^|\s)[*_]+(?=\S)/g, '$1')
-    .replace(/(?<=\S)[*_]+(?=\s|$)/g, '')
-    .replace(/(^|\s)(#{1,6}|>)\s+/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/^\s*(#{1,6}\s+|>\s+)/, '')
     .replace(/\s+/g, ' ')
     .trim();
 }

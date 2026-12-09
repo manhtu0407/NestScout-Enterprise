@@ -23,7 +23,7 @@ export const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
   cancelled: 'Đã hủy',
 };
 
-const stalledStatuses: readonly KaelTaskStatus[] = ['running', 'pending'];
+const stalledStatuses: readonly KaelTaskStatus[] = ['running'];
 
 const dotColors: Readonly<Record<KaelTaskStatus, ColorValue>> = {
   pending: colors.dotStopped,

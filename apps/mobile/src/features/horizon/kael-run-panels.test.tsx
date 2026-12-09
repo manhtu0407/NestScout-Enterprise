@@ -64,3 +64,13 @@ test('a stored running task with no active run is shown as waiting for the user,
   await view.rerender(<KaelTaskList tasks={tasks} idle={false}/>);
   expect(screen.getByLabelText('Sửa vòi nước: Đang thực hiện')).toBeTruthy();
 });
+
+test('a task being processed while idle is not relabelled, and a pending task keeps its own status', async () => {
+  const tasks = [
+    { id: '1', title: 'Sửa vòi nước', kind: 'service_request' as const, status: 'running' as const, version: 2, summary: '' },
+    { id: '2', title: 'Soạn tin nhắn', kind: 'writing' as const, status: 'pending' as const, version: 1, summary: '' },
+  ];
+  await render(<KaelTaskList tasks={tasks} idle processingTaskId="1" processingLabel="Đang gửi yêu cầu dịch vụ"/>);
+  expect(screen.getByLabelText('Sửa vòi nước: Đang gửi yêu cầu dịch vụ')).toBeTruthy();
+  expect(screen.getByLabelText('Soạn tin nhắn: Chờ bắt đầu')).toBeTruthy();
+});

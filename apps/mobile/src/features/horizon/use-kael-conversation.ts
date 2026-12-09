@@ -256,10 +256,10 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
   const latestCardsRef = useRef(0);
   const refreshCards = useCallback(() => {
     const expected = cardsRef.current.conversationId;
-    if (userId === null || expected === null || cardsRef.current.running) return;
+    if (userId === null || expected === null || runningRef.current) return;
     const ticket = ++latestCardsRef.current;
     void loader(userId, mode, new AbortController().signal).then(snapshot => {
-      if (ticket !== latestCardsRef.current || snapshot.conversationId !== expected) return;
+      if (ticket !== latestCardsRef.current || runningRef.current || snapshot.conversationId !== expected) return;
       setState(current => current.running || current.conversationId !== expected ? current : { ...current, tasks: snapshot.tasks, approvals: snapshot.approvals });
     }, () => undefined);
   }, [loader, mode, userId]);
@@ -292,6 +292,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
   const run = useCallback(async (action: KaelTurnAction, userText: string, decided: KaelApproval | null = null, image?: KaelImage, admitted?: () => void): Promise<boolean> => {
     if (userId === null || runningRef.current || openingRef.current !== null) return false;
     runningRef.current = true;
+    latestCardsRef.current += 1;
     restoreRef.current?.abort();
     restoreRef.current = null;
     interruptedRef.current = { afterMessageId: restoredTailRef.current, userOrdinal: ordinalUnknownRef.current ? -1 : usersAfterAnchorRef.current, text: action.type === 'message' ? userText : null };
