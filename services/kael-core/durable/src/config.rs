@@ -34,7 +34,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            max_model_calls: 6,
+            max_model_calls: 8,
             max_tool_calls: 8,
             max_output_tokens: 4096,
             run_deadline: Duration::from_secs(60),

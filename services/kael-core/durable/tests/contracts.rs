@@ -209,6 +209,15 @@ fn turn_requests_follow_the_legacy_contract() {
 }
 
 #[test]
+fn a_run_may_make_eight_model_calls_inside_unchanged_time_tool_and_output_bounds() {
+    let limits = config(&[]).limits;
+    assert_eq!(limits.max_model_calls, 8);
+    assert_eq!(limits.run_deadline, Duration::from_secs(60));
+    assert_eq!(limits.max_tool_calls, 8);
+    assert_eq!(limits.max_output_tokens, 4096);
+}
+
+#[test]
 fn configuration_refuses_unsafe_deployments() {
     assert!(Config::from_env(environment(&[("SUPABASE_URL", "http://project.supabase.co")])).is_err());
     assert!(Config::from_env(environment(&[("KAEL_DURABLE_DATA_DIR", "relative/path")])).is_err());
