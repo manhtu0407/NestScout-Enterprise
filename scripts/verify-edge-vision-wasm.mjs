@@ -123,7 +123,8 @@ const outcome = await runAgentTurn({
     assert.notEqual(path, 'rpc/worker_jobs');
     return Response.json([]);
   },
-  sovereign: { ...domain.agent, review: scriptedProvider('deepseek', [{ text: ['{"scope":"service"}'] }, { text: ['allow'] }]) },
+  sovereign: { ...domain.agent, review: scriptedProvider('deepseek', [{ text: ['{"scope":"service"}'] },
+    request => ({ text: [JSON.parse(request.transcript.at(-1).text).verified_references?.includes(ownCode) ? 'allow' : 'deny disclosure'] })]) },
   providers: [scriptedProvider('deepseek', [{ tools: [{ id: 'worker-read', name: 'worker_jobs', input: {} }] },
     { text: ['Mã đơn ', ownCode, ', ', revokedCode, ', NS-5555-', '6666-7777.'] }])],
   runId: started.run_id, conversationId: started.conversation_id, emit: event => events.push(event), signal: new AbortController().signal,
@@ -209,6 +210,7 @@ assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: {
 assert.deepEqual(domain.agent.evaluate({ operation: 'verified_amounts', offer: null, evidence: { kind: 'insufficient', min_vnd: 1 } }), []);
 assert.match(domain.agent.admission, /nonbinding price proposal for a household service or the authorized draft is service, never mixed/);
 assert.match(domain.agent.audit, /verified_amounts/);
+assert.match(domain.agent.audit, /verified_references/);
 const splitPrices = { kind: 'market_estimate', unit: 'may', units: 1, scope: 'Vệ sinh máy lạnh',
   min_vnd: 150000, max_vnd: 250000, observed_bands: [[150000, 150000], [200000, 200000], [250000, 250000]],
   exclusions: 'Không gồm nạp gas.', uncertainty: 'Giá tham khảo.', selected: [{ url: 'https://a.example.vn/gia' }] };

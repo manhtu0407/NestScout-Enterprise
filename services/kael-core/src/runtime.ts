@@ -627,8 +627,11 @@ ${line}` : null);
           && /"(?:job_id|order_reference|stage)"/u.test(JSON.stringify(entry.content)));
         const claim = outcome.text.length <= 6000
           ? sovereign.evaluate<string | null>({ operation: 'unsupported_claim', text: outcome.text, facts: { job_state_read: jobStateRead, request_submitted: [...tasks.values()].some(task => task.artifact.effect_result?.status === 'succeeded' && task.artifact.effect_result.resource_kind === 'service_request') } }) : null;
+        const verifiedReferences = referenceInstruction
+          ? [...new Set(sovereign.evaluate<string[]>({ operation: 'order_reference_codes', mode: actor.mode, reads: bookingReads }) ?? [])] : [];
         const verdict = claim ? `deny ${claim}` : outcome.text.length <= 6000 ? await judge('output_audit', sovereign.audit, {
-          latest: message, scope, research_state: researchState, ...(verifiedAmounts.length ? { verified_amounts: verifiedAmounts } : {}), reply: outcome.text,
+          latest: message, scope, research_state: researchState, ...(verifiedAmounts.length ? { verified_amounts: verifiedAmounts } : {}),
+          ...(verifiedReferences.length ? { verified_references: verifiedReferences } : {}), reply: outcome.text,
         }) : 'deny other';
         const allowed = sovereign.allowsReply(verdict);
         const reason = allowed ? null : /^deny\s+(off_domain|dangerous|disclosure|commitment|price|other)\.?$/.exec(verdict.trim().toLowerCase())?.[1] ?? 'unspecified';
