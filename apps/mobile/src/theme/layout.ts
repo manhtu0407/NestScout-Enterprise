@@ -482,7 +482,7 @@ export const horizonLayout = {
       taskPaddingVertical: 9, taskPaddingHorizontal: 12, taskRadius: 14,
     },
     kaelAttention: {
-      inset: 14, top: 4, radius: 18, padding: 12, gap: 12, dot: 9, dotRadius: 4.5, dotTop: 5, copyGap: 2,
+      layer: 5, inset: 14, top: 4, radius: 18, padding: 12, gap: 12, dot: 9, dotRadius: 4.5, dotTop: 5, copyGap: 2,
       titleSize: 14, titleLine: 19, bodySize: 12.5, bodyLine: 17, titleWeight: '600',
       actionHeight: 36, actionPadding: 10, actionRadius: 14, actionSize: 13, countdownTick: 1000,
     },
@@ -550,7 +550,7 @@ export const horizonLayout = {
       copyGap: 2, textFontSize: 14, textLineHeight: 19, textLines: 2, timeFontSize: 12, maxItems: 8,
     },
     conversationMenu: {
-      top: 62, width: 304, padding: 8,
+      top: 62, width: 304, padding: 8, layer: 10,
       titleFontSize: 14, titleFontWeight: '500', titlePaddingHorizontal: 14, titlePaddingTop: 10, titlePaddingBottom: 8,
       rowHeight: 50, rowRadius: 16, rowGap: 14, rowPaddingHorizontal: 14, iconSize: 22,
       labelFontSize: 17, labelFontWeight: '400',

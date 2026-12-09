@@ -284,7 +284,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   const chatOpacity = progress.interpolate({ inputRange: [0, metrics.chatFadeStart, 1], outputRange: [0, 0, 1] });
   const chatShift = progress.interpolate({ inputRange: [0, 1], outputRange: [metrics.chatEnterOffset, 0] });
 
-  return <View ref={rootRef} testID="kael-home-layout" style={styles.root} onLayout={event => setRootHeight(event.nativeEvent.layout.height)}>
+  return <View ref={rootRef} testID="kael-home-layout" style={[styles.root, menuOpen && styles.rootAboveBanner]} onLayout={event => setRootHeight(event.nativeEvent.layout.height)}>
     <Animated.View testID="kael-conversation-layer" pointerEvents={chatActive ? 'box-none' : 'none'} style={[styles.layer, { opacity: chatOpacity, transform: [{ translateY: chatShift }] }]}>
       <Animated.View testID="kael-conversation-viewport" style={styles.viewport}>
       <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { cancelPendingScroll(); cancelHold(); anchor.current = dragBegan(anchor.current); }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={[styles.conversationContent, { paddingBottom: bubbles.chatContentPaddingBottom + conversationBottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -332,6 +332,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg, justifyContent: 'flex-end', overflow: 'hidden' },
+  rootAboveBanner: { zIndex: horizonLayout.conversationMenu.layer },
   layer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   viewport: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   conversation: { position: 'absolute', top: 0, left: metrics.conversationSideInset, right: metrics.conversationSideInset, bottom: 0 },
