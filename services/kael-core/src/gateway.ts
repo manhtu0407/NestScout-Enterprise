@@ -1,5 +1,5 @@
 import { anthropicEndpoint, createAnthropicProvider } from './anthropic.ts';
-import { configurationReport, deepseekFlashModel, readKaelConfig } from './config.ts';
+import { configurationReport, deepseekFlashModel, readKaelConfig, sovereignMaxModelCalls } from './config.ts';
 import type { Environment, KaelConfig } from './config.ts';
 import { createDeepSeekProvider } from './deepseek.ts';
 import { accountModelMeter, campaignDeepSeek, developerPilotProviders, pilotModelMeter } from './developer-pilot.ts';
@@ -958,7 +958,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           ? { ...core, research, commercial, review: campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'review') } : undefined;
         const outcome = turn.action.type === 'message'
           ? await runAgentTurn({
-            actor, config: sovereign ? { ...runConfig, limits: { ...runConfig.limits, maxModelCalls: 8 } } : runConfig, store, rest,
+            actor, config: sovereign ? { ...runConfig, limits: { ...runConfig.limits, maxModelCalls: sovereignMaxModelCalls } } : runConfig, store, rest,
             sovereign,
             referenceGuard,
             imageEvidence: edgeImage,
