@@ -19,6 +19,7 @@ import type { ConversationMenuItem } from './conversation-menu';
 import { KaelIntro } from './kael-intro';
 import { kaelIntroSession } from './kael-intro-session';
 import { KaelChatNav } from './kael-nav';
+import { BottomNavBar, type BottomNavTabId } from './bottom-nav-bar';
 import { expressionForPhase } from './kael-phase';
 import type { KaelPhase, KaelPhaseIssue } from './kael-phase';
 import { useKaelMotion, useReduceMotion } from './kael-motion';
@@ -68,6 +69,8 @@ type Props = {
   onDecide?: (approval: KaelApproval, approve: boolean) => void;
   topInset?: number;
   processingTaskId?: string | null;
+  activeTab?: BottomNavTabId;
+  onTabChange?: (tab: BottomNavTabId) => void;
 };
 
 const SteadyIntro = memo(function SteadyIntro(props: ComponentProps<typeof KaelIntro>) { return <KaelIntro {...props}/>; });
@@ -82,7 +85,13 @@ function sameQuestions(before: readonly ChatHistoryEntry[], after: readonly Chat
 const noTasks: readonly KaelTask[] = [];
 const noApprovals: readonly KaelApproval[] = [];
 
-export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, autonomy, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null }: Props) {
+export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, autonomy, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, activeTab: controlledTab, onTabChange }: Props) {
+  const [internalTab, setInternalTab] = useState<BottomNavTabId>('home');
+  const resolvedTab = controlledTab ?? internalTab;
+  const selectTab = useCallback((tab: BottomNavTabId) => {
+    setInternalTab(tab);
+    onTabChange?.(tab);
+  }, [onTabChange]);
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
   const reduceMotion = useReduceMotion();
@@ -301,6 +310,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     <View ref={footerRef} testID="kael-footer-layout" style={styles.footer} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
       <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} onMediaChange={mediaChanged} initialImages={draftImages} autonomy={autonomy} history={history} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked}/>
       <Text style={styles.disclaimer}>Kael có thể mắc sai sót. Hãy kiểm tra thông tin quan trọng.</Text>
+      <BottomNavBar activeTab={resolvedTab} onSelectTab={selectTab}/>
     </View>
     {chatActive && <SteadyNav title={title} onMenu={onMenu} onOptions={toggleMenu}/>}
     <KaelProgressSheet open={timelineOpen} progress={requestProgress ?? null} bottomOffset={footerHeight + metrics.progressBottomInset} onClose={() => setTimelineOpen(false)}/>

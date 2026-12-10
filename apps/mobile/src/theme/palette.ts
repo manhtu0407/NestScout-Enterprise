@@ -269,6 +269,31 @@ export const horizonColors = {
     rowActive: 'rgba(118,118,128,0.12)', iconSurface: '#EEEFF1', icon: '#1C2127', header: '#6B7078', text: '#0B0F14', time: '#8A8A90',
   },
   kaelNav: { title: '#11161C' },
+  bottomNav: {
+    barBorder: 'rgba(0,0,0,0.08)',
+    barSurface: 'rgba(255,255,255,0.14)',
+    barShadow: '0 6px 24px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.68)',
+    pillBorder: 'rgba(255,255,255,0.72)',
+    pillShadow: '0 4px 12px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.9)',
+    inactiveIcon: '#6B7683',
+    tabs: {
+      home: {
+        tintFill: 'rgba(145,229,214,0.10)',
+        pillFill: 'rgba(255,255,255,0.52)',
+        activeIcon: '#0B3B36',
+      },
+      activity: {
+        tintFill: 'rgba(168,216,255,0.12)',
+        pillFill: 'rgba(218,238,255,0.56)',
+        activeIcon: '#0A3D6B',
+      },
+      services: {
+        tintFill: 'rgba(182,235,200,0.12)',
+        pillFill: 'rgba(220,247,229,0.56)',
+        activeIcon: '#0E4B2E',
+      },
+    },
+  },
   conversationMenu: {
     scrim: 'rgba(0,0,0,0.12)', pressed: 'rgba(60,60,67,0.08)', icon: '#11161C', title: '#6B7683', danger: '#D4322C',
   },
