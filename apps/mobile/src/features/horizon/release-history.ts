@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.7",
+      "date": "2026-12-12",
+      "commit": "53c47ea33ffe09dcb5e1a0853c2b711afe818372",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Giữ nguyên màn hình đăng nhập khi tải lại trong lúc khởi tạo phiên."
+        }
+      ]
+    },
+    {
       "version": "0.2.6",
       "date": "2026-12-08",
       "commit": "366fb24e6b2df8b62207ce6d7dddad85bffe1e91",
