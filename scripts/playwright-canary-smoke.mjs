@@ -178,6 +178,13 @@ export function checkFeatureMap(map = readJson(path.join(root, 'scripts/product-
   for (const feature of map.features) {
     exact(feature, ['id', 'route', 'route_owner', 'route_token', 'owners', 'tests', 'prerequisites', 'surface', 'observable', 'evidence', 'runner', 'scenario_ids'], 'feature');
     for (const file of [feature.route_owner, ...feature.owners, ...feature.tests]) safeEvidencePath(root, file);
+    const route = typeof feature.route === 'string' && /^\/([a-z0-9-]*)(?:\?id=([a-z0-9-]+))?$/.exec(feature.route);
+    requireValue(route, `Stale route reference: ${feature.id}.`);
+    const admin = feature.route_owner.startsWith('apps/admin/');
+    const entry = `apps/${admin ? 'admin' : 'mobile'}/src/app/${route[1] || (admin ? 'page' : 'index')}.tsx`;
+    requireValue(existsSync(path.join(root, entry)), `Stale route reference: ${feature.id}.`);
+    safeEvidencePath(root, entry);
+    requireValue(route[2] ? !admin && route[1] === 'section' && feature.route_token.includes(`'${route[2]}'`) : feature.route_owner === entry, `Stale route reference: ${feature.id}.`);
     requireValue(readFileSync(path.join(root, feature.route_owner), 'utf8').includes(feature.route_token), `Stale route reference: ${feature.id}.`);
     requireValue(feature.surface && feature.observable && feature.prerequisites.length && feature.evidence.length && feature.runner, 'Incomplete feature procedure.');
     requireValue(feature.scenario_ids.every(id => ['M07', 'M08', 'M09'].includes(id)), 'Unknown feature scenario.');

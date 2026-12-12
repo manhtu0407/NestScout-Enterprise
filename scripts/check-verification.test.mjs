@@ -780,9 +780,15 @@ test('all required non-PASS states and cleanup failures stay non-PASS with relea
 test('feature map resolves each domain and catches stale route references', () => {
   assert.equal(checkFeatureMap().domains.length, 8);
   const stale = JSON.parse(readFileSync(path.join(root, 'scripts/product-feature-map.json'), 'utf8'));
+  const original = structuredClone(stale.features[0]);
+  for (const route of ['/missing-governance-route', '/section?id=missing-governance-section', '/section?id=quotes', '/section', 'https://example.invalid/section?id=profile', '/section?id=profile&extra=1', '']) {
+    stale.features[0].route = route;
+    assert.throws(() => checkFeatureMap(stale), /Stale route/);
+  }
+  stale.features[0] = structuredClone(original);
   stale.features[0].route_token = 'nonexistent-route-marker';
   assert.throws(() => checkFeatureMap(stale), /Stale route/);
-  stale.features[0].route_token = 'profile';
+  stale.features[0] = original;
   stale.features[0].scenario_ids = ['M99'];
   assert.throws(() => checkFeatureMap(stale), /Unknown feature scenario/);
 });
