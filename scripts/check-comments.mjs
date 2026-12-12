@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { root } from './tool-path.mjs';
-import { git, readBlobs, repositoryFiles, indexEntries, checkHookIndex, headRevision } from './repository-files.mjs';
+import { git, readBlobs, repositoryFiles, indexEntries, checkHookIndex, headRevision, blobByteLimit } from './repository-files.mjs';
 import { commentRecords, hasCommentGrammar, generatedFiles } from './check-hygiene.mjs';
 
 const regularMode = mode => mode === '100644' || mode === '100755';
@@ -55,7 +55,7 @@ function unsupportedExceptions(text) {
   }
 }
 
-export function commentViolations(sources, label) {
+function findViolations(sources, label, parseComments) {
   const found = [];
   for (const { file, text } of sources) {
     if (generatedFiles.includes(file)) continue;
@@ -63,12 +63,16 @@ export function commentViolations(sources, label) {
       if (unsupportedExceptions(text)) found.push(`${label} package.json repositoryHygiene.commentExceptions: exceptions are not supported`);
       continue;
     }
-    for (const record of commentRecords(file, text) ?? []) {
+    for (const record of parseComments(file, text) ?? []) {
       if (isMandatoryComment(file, record.text, text, record.start)) continue;
       found.push(`${label} ${file}:${text.slice(0, record.start).split('\n').length} ${commentCategory(record.text)}: ${normalizeComment(record.text).slice(0, 80)}`);
     }
   }
   return found;
+}
+
+export function commentViolations(sources, label) {
+  return findViolations(sources, label, commentRecords);
 }
 
 function report(found) {
@@ -101,23 +105,53 @@ function stagedEntries(repository) {
 
 const sourceEntries = entries => entries.filter(entry => regularMode(entry.mode) && inspected(entry.file));
 
+function committedComments(repository, parseComments) {
+  report(findViolations(blobSources(repository, sourceEntries(committedEntries(repository))), 'HEAD', parseComments));
+}
+
+function stagedComments(repository, parseComments) {
+  report(findViolations(blobSources(repository, sourceEntries(stagedEntries(repository))), 'index', parseComments));
+}
+
+function workingComments(repository, parseComments) {
+  const working = repositoryFiles(repository).filter(item => item.state === 'working' && inspected(item.file));
+  report(findViolations(working.map(item => ({ file: item.file, text: decode(item.content) })), 'working tree', parseComments));
+}
+
 export function checkCommittedComments(repository = root) {
-  report(commentViolations(blobSources(repository, sourceEntries(committedEntries(repository))), 'HEAD'));
+  committedComments(repository, commentRecords);
 }
 
 export function checkStagedComments(repository = root) {
-  report(commentViolations(blobSources(repository, sourceEntries(stagedEntries(repository))), 'index'));
+  stagedComments(repository, commentRecords);
 }
 
 export function checkWorkingComments(repository = root) {
-  const working = repositoryFiles(repository).filter(item => item.state === 'working' && inspected(item.file));
-  report(commentViolations(working.map(item => ({ file: item.file, text: decode(item.content) })), 'working tree'));
+  workingComments(repository, commentRecords);
 }
 
 export function checkComments(repository = root) {
-  checkCommittedComments(repository);
-  checkStagedComments(repository);
-  checkWorkingComments(repository);
+  const cache = new Map();
+  let retainedBytes = 0;
+  const parseComments = (file, text) => {
+    const previous = cache.get(file);
+    if (previous?.text === text) return previous.records;
+    if (previous) {
+      retainedBytes -= previous.bytes;
+      cache.delete(file);
+    }
+    const records = commentRecords(file, text);
+    const bytes = Buffer.byteLength(file) + Buffer.byteLength(text) + 64
+      + (records ?? []).reduce((total, record) => total + Buffer.byteLength(record.text) + 64, 0);
+    if (retainedBytes + bytes <= blobByteLimit) {
+      cache.set(file, { text, records, bytes });
+      retainedBytes += bytes;
+    }
+    return records;
+  };
+  committedComments(repository, parseComments);
+  stagedComments(repository, parseComments);
+  workingComments(repository, parseComments);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

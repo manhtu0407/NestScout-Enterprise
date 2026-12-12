@@ -85,7 +85,65 @@ No AI provider, Kael Vision, Phone OTP, SMS, Claude runtime, independent credent
 isolation or release-evidence framework is an acceptance requirement for PR #201.
 Existing product functionality and repository checks remain intact.
 
-## Kael sovereignty candidate
+## Product verification and local acceptance
+
+Use the single `npm run verify:product -- COMMAND` interface in the existing guarded
+Canary harness. The [Playwright procedure](tool-library/playwright.md) owns commands;
+shared `qa-playwright` owns understand, launch, doctor, drive, explore, debug,
+evidence, cleanup and helpers. Keep mission inputs, local approved references,
+observed runtime, collector registry and all evidence outside the checkout.
+
+Schema version 2 accepts task-defined bounded UI steps under the current human
+mission. Derive expectations faithfully from that authority and actual documented
+product behavior, then freeze the contract digest and required IDs in a separate
+local reference. The candidate contract cannot change assertions, required steps or
+scenarios against that unchanged reference. A hash is byte integrity, not a grant
+of authority. Future missions may supply different authorized steps without source
+edits or routine Founder signing. Changes in intent need real authority and a new
+contract version with relevant reruns. Additional safe exploratory probes stay
+separate from the required set.
+
+The driver supports accessible controls, relative App navigation, bounded input,
+Back/reload, viewports, screenshots and explicit observable assertions. It cannot
+execute supplied scripts or inject App state. Synthetic sign-in uses existing owned
+credentials only inside the guarded browser. Provider Functions and non-password
+Auth submissions are blocked for these bounded pilots; no OTP, signup, provider or
+payment campaign is authorized. API/DB readback corroborates required UI behavior.
+
+Inspect the actual App at ordinary and narrow viewports, including feedback,
+clipping, accessible labels, interaction recovery and relevant actor/business state.
+Collected DOM/layout snapshots and sanitized console/network context support the
+agent's concrete visual and exploratory judgments; deterministic checks do not
+prove every qualitative observation. Reproduce confirmed scoped defects, trace the
+responsible owner, repair and replay. If no suitable real defect is observed, an
+authorized disposable fault in an isolated real App frontend can demonstrate the
+feedback loop. Label its dirty revision/diff, retain the observed failure, restore
+original source bytes and prove a clean passing replay. Never commit the fault.
+
+Local collection signs its manifest with an ephemeral key and stores a receipt
+outside the artifact directory. Validation checks that separate receipt, exact
+candidate/runtime, real actor ownership, operation sequence, assertions, screenshot
+content and cleanup. Separate context is independent execution with shared OS
+privileges. Receipts and local reference files are ordinary workflow integrity,
+not tamper-proof attestations against an administrator able to replace all inputs.
+
+The Founder-approved autonomous amendment defers external privileged enforcement,
+GitHub App/check publishing and live Claude discovery. They are explicitly
+DEFERRED_BY_FOUNDER_SCOPE, never PASS; local version 2 acceptance is not blocked
+solely by those deferred capabilities. Version 1 preserves the original approved
+contract and stronger historical scope; its BLOCKED result is not retroactively
+upgraded. A mission declares whether a fresh-context replay is required; the
+amended final pilot requires one representative Codex replay and key negative.
+Preserve the existing Claude adapter without invoking its quota-blocked live run.
+Do not use the GitHub App or change settings, credentials, permissions or branch protection.
+Release authorization remains NOT_GRANTED, PR review remains Founder-controlled,
+and no merge or deployment follows from product or engineering success.
+
+The functional map retains all eight domains and explicit unsupported surfaces.
+These bounded web pilots do not accept native iOS, live Kael providers, finance,
+all product domains or the original external security enforcement mission.
+
+## Kael sovereignty runtime
 
 Use the same reviewed source for the existing Durable runtime, official Edge
 function and Edge Vision WASM. Set `KAEL_SOVEREIGNTY=enabled` in both backends

@@ -46,6 +46,62 @@ const texts = (file, source) => commentRecords(file, source).map(record => recor
 const sha = 'a'.repeat(40);
 const violations = (file, text, label = 'index') => commentViolations([{ file, text }], label);
 
+function observedParserCalls(checks) {
+  const scanner = new URL('./check-comments.mjs', import.meta.url).href;
+  const code = `
+    import { registerHooks } from 'node:module';
+    const key = Symbol.for('nestscout-comment-test-calls');
+    globalThis[key] = {};
+    registerHooks({ load(url, context, next) {
+      const result = next(url, context);
+      if (!url.endsWith('/scripts/check-hygiene.mjs')) return result;
+      const anchor = 'export function commentRecords(file, text) {';
+      const source = String(result.source);
+      if (!source.includes(anchor)) throw new Error('Comment parser observation anchor is missing.');
+      return { ...result, source: source.replace(anchor, anchor + " const calls = globalThis[Symbol.for('nestscout-comment-test-calls')]; calls[file] = (calls[file] ?? 0) + 1;") };
+    } });
+    const scanner = await import(${JSON.stringify(scanner)});
+    const results = [];
+    for (const [name, repository] of ${JSON.stringify(checks)}) {
+      const before = { ...globalThis[key] };
+      scanner[name](repository);
+      results.push(Object.fromEntries(Object.entries(globalThis[key]).map(([file, count]) => [file, count - (before[file] ?? 0)])));
+    }
+    console.log(JSON.stringify(results));
+  `;
+  return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '--eval', code], { cwd: root, encoding: 'utf8', stdio: 'pipe' }));
+}
+
+test('aggregate parsing reuses only exact path and text within one invocation while standalone checks stay fresh', () => {
+  const source = 'export const value: number = 1;\n';
+  const first = repositoryFixture({ 'src/a.ts': source, 'src/b.ts': source });
+  const second = repositoryFixture({ 'src/a.ts': source });
+  const counts = observedParserCalls([
+    ['checkComments', first.repository], ['checkComments', first.repository], ['checkComments', second.repository],
+    ['checkCommittedComments', first.repository], ['checkStagedComments', first.repository], ['checkWorkingComments', first.repository],
+  ]);
+  assert.deepEqual(counts.map(value => value['src/a.ts']), [1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(counts.map(value => value['src/b.ts'] ?? 0), [1, 1, 0, 1, 1, 1]);
+  first.write('src/a.ts', 'export const value: number = 2;\n');
+  first.run(['add', '--', 'src/a.ts']);
+  first.write('src/a.ts', 'export const value: number = 3;\n');
+  const distinct = observedParserCalls([['checkComments', first.repository]])[0];
+  assert.equal(distinct['src/a.ts'], 3);
+  assert.equal(distinct['src/b.ts'], 1);
+  first.write('src/a.ts', 'export const value: number = 3; // new violation\n');
+  assert.throws(() => checkComments(first.repository), /working tree src\/a\.ts:1 inline: \/\/ new violation/);
+  first.write('src/a.ts', 'export const = ;\n');
+  assert.throws(() => checkComments(first.repository), /Invalid TypeScript syntax in src\/a\.ts/);
+});
+
+test('aggregate parser cache stops retaining new entries at its bounded source budget without skipping analysis', () => {
+  const padding = ' '.repeat(16 * 1024 * 1024);
+  const { repository } = repositoryFixture({ 'a.mjs': padding + 'export const a = 1;\n', 'b.mjs': padding + 'export const b = 2;\n' });
+  const counts = observedParserCalls([['checkComments', repository]])[0];
+  assert.equal(counts['a.mjs'], 1);
+  assert.equal(counts['b.mjs'], 3);
+});
+
 test('strings, URLs, templates, regular expressions and JSX text are not comments in JavaScript or TypeScript', () => {
   const cases = [
     ['input.mjs', 'const a = "// x"; const b = \'/* y */\'; const c = `// ${1} /* z */`; const d = /\\/\\/ not/; const e = "https://example.invalid/a//b";\n', []],
