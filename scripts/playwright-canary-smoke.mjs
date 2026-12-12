@@ -77,6 +77,8 @@ export function aggregateVerification(results) {
   return states.find(state => results.includes(state));
 }
 
+const cleanupVerification = cleanup => ['CLOSED', 'NONE_STARTED'].includes(cleanup.browser) && cleanup.preview === 'STOPPED_AND_PORT_RELEASED' && ['NONE_CREATED', 'REMOVED_AND_VERIFIED'].includes(cleanup.syntheticAccounts) ? 'PASS' : 'FAIL';
+
 export function safeEvidencePath(directory, relative) {
   requireValue(typeof relative === 'string' && /^[a-zA-Z0-9._/-]+$/.test(relative) && !relative.startsWith('/') && relative.split('/').every(part => part && part !== '.' && part !== '..'), 'Unsafe artifact path.');
   const base = realpathSync(directory);
@@ -254,7 +256,7 @@ export function validateProductEvidence({ contract, approval, manifest, director
     return { id: row.id, status: assertions.every(item => item.actual === item.expected) ? 'PASS' : 'FAIL' };
   });
   const cleanup = manifest.cleanup;
-  const cleanupStatus = ['CLOSED', 'NONE_STARTED'].includes(cleanup.browser) && cleanup.preview === 'STOPPED_AND_PORT_RELEASED' && ['NONE_CREATED', 'REMOVED_AND_VERIFIED'].includes(cleanup.syntheticAccounts) ? 'PASS' : 'FAIL';
+  const cleanupStatus = cleanupVerification(cleanup);
   const status = aggregateVerification([...results.map(result => result.status), cleanupStatus]);
   return { status, scenarios: results, cleanup: cleanupStatus, sourceTrust: manifest.runner.sourceTrust, independentPrivileges: false, releaseAuthorization: 'NOT_GRANTED' };
 }
@@ -612,7 +614,8 @@ export async function runProductVerification(options, overrides = {}) {
   };
   writeJson(output, 'manifest.json', manifest);
   registerCollection(registry, manifest);
-  const result = stale ? { status: 'STALE', reason: 'Candidate changed during collection; retained original observations cannot be accepted for the final identity.', scenarios: rows.map(row => ({ id: row.id, status: row.state === 'OBSERVED' ? 'STALE' : row.state, reason: row.reason })), cleanup, releaseAuthorization: 'NOT_GRANTED' }
+  const staleRows = rows.map(row => ({ id: row.id, status: row.state === 'OBSERVED' ? 'STALE' : row.state, reason: row.reason }));
+  const result = stale ? { status: aggregateVerification([...staleRows.map(row => row.status), cleanupVerification(cleanup), 'STALE']), reason: 'Candidate changed during collection; retained original observations cannot be accepted for the final identity.', scenarios: staleRows, cleanup, releaseAuthorization: 'NOT_GRANTED' }
     : validateProductEvidence({ contract, approval, manifest, directory: output, registry, identity, runtime, mode: options.mode });
   writeJson(output, 'verdict.json', result);
   return { ...result, run, output };

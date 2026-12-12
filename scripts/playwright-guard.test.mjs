@@ -511,4 +511,24 @@ test('product collection removes owned accounts and Preview even when evidence s
   assert.equal(JSON.parse(readFileSync(path.join(staleOptions.output, 'manifest.json'))).identity.head, identity.head);
   assert.equal(JSON.parse(readFileSync(path.join(staleOptions.output, 'verdict.json'))).status, 'STALE');
   assert.deepEqual(calls, ['create', 'provision', 'list', 'cleanup', 'cleanup', 'stop']);
+  identityReads = 0;
+  calls.length = 0;
+  overrides.drive = async ({ observation }) => { observation.action('open-app'); throw new Error('injected observed failure'); };
+  const failingOptions = { ...options, output: path.join(directory, 'failing-output'), registry: path.join(directory, 'failing-registry') };
+  const failed = await runProductVerification(failingOptions, overrides);
+  assert.equal(failed.status, 'FAIL');
+  assert.equal(failed.scenarios[0].status, 'FAIL');
+  assert.equal(JSON.parse(readFileSync(path.join(failingOptions.output, 'M08-runner-action-trace.json'))).error, 'injected observed failure');
+  assert.deepEqual(calls, ['create', 'provision', 'list', 'cleanup', 'cleanup', 'stop']);
+  identityReads = 0;
+  overrides.drive = async () => ({ screenshots: [] });
+  const accountOperation = overrides.accounts;
+  overrides.accounts = async action => {
+    if (action === 'cleanup') throw new Error('injected cleanup failure');
+    return accountOperation(action);
+  };
+  const cleanupOptions = { ...options, output: path.join(directory, 'cleanup-output'), registry: path.join(directory, 'cleanup-registry') };
+  const cleanupFailed = await runProductVerification(cleanupOptions, overrides);
+  assert.equal(cleanupFailed.status, 'FAIL');
+  assert.equal(cleanupFailed.cleanup.syntheticAccounts, 'FAILED');
 }));
