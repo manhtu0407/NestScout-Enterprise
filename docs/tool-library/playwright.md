@@ -149,6 +149,13 @@ For input type, inspect the effective DOM `type` property; an absent raw type
 attribute has the browser's text-input default. Other allowed attributes use their
 literal DOM value.
 Each plan needs meaningful interaction, a checkpoint and mandatory UI evidence.
+`sign-in` records historical password-response authentication. Each `owned-session`
+assertion separately reads the current persisted App session through the existing
+storage owner, verifies its current Canary user and owned server session, and
+rejects a changed or missing session. Sanitized assertion-time checks are distinct
+from authentication events; neither exports tokens. Browser cleanup records every
+launched browser and requires every close confirmation; another scenario's close
+cannot erase a failed or unconfirmed lifecycle.
 The external approved reference has schema version, mission ID, canonical contract
 SHA-256, human source, source-package SHA-256 and exact required scenario IDs.
 A changed candidate digest cannot override that unchanged reference.

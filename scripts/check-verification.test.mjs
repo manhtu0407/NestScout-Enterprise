@@ -615,6 +615,7 @@ function productFixture(operation) {
   };
   manifest.cleanup.ownedRuns = [];
   manifest.cleanup.absenceProofs = [];
+  manifest.cleanup.browserLifecycles = [{ id: manifest.nonce, scenario: 'UI', state: 'CLOSED' }];
   manifest.runner.node = process.version;
   manifest.runner.browsers = ['159.0.0.0'];
   add('screen.png', 'screenshot', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64'));
@@ -831,6 +832,40 @@ test('mission UI plans use unchanged local expectations and require collected op
   save('runner-action-trace', { events });
   save('ui-inspection', { checkpoints: [] });
   assert.throws(() => validate(), /Missing collected DOM/);
+  save('ui-inspection', { checkpoints: [{ id: 'checkpoint', viewport: { width: 1280, height: 720 }, accessibility: '- button Account', layout: { width: 1280, scrollWidth: 1280 }, screenshot: 'screen.png', source: 'actual-guarded-browser-dom' }] });
+  const untracked = structuredClone(manifest);
+  delete untracked.cleanup.browserLifecycles;
+  assert.throws(() => validate(untracked), /confirmed scenario browser lifecycle/);
+  untracked.cleanup.browser = 'NONE_STARTED';
+  untracked.cleanup.browserLifecycles = [];
+  assert.throws(() => validate(untracked), /confirmed scenario browser lifecycle/);
+  untracked.cleanup.browserLifecycles = [{ id: '77777777-7777-4777-8777-777777777777', scenario: 'UNRELATED', state: 'CLOSED' }];
+  assert.throws(() => validate(untracked), /confirmed scenario browser lifecycle/);
+  untracked.cleanup.browser = 'CLOSED';
+  untracked.cleanup.browserLifecycles = [{ id: manifest.nonce, scenario: 'UI', state: 'FAILED' }];
+  assert.throws(() => validate(untracked), /confirmed scenario browser lifecycle/);
+  assert.equal(validate().status, 'PASS');
+  const ownedRun = '33333333-3333-4333-8333-333333333333';
+  const actorProof = { role: 'customer', browserContext: manifest.nonce, subjectDigest: 'a'.repeat(64), ownedRun };
+  scenario.actor = 'customer';
+  scenario.steps[2] = { id: 'visible', op: 'owned-session' };
+  manifest.scenarios[0].actor = 'customer';
+  manifest.cleanup.syntheticAccounts = 'REMOVED_AND_VERIFIED';
+  manifest.cleanup.ownedRuns = [ownedRun];
+  manifest.cleanup.absenceProofs = [{ run: ownedRun, alreadyAbsent: true, source: 'lifecycle-cleanup-readback', accounts: [{ role: 'customer', subjectDigest: actorProof.subjectDigest, present: false }] }];
+  approval.contract_sha256 = digest(canonical(contract));
+  manifest.contractDigest = approval.contract_sha256;
+  save('actual-assertions', { actorProof });
+  assert.throws(() => validate(), /Missing current owned-session/);
+  const current = { assertion: 'visible', source: 'current-browser-storage-canary-user-and-session', startedAt: manifest.started, verifiedAt: manifest.ended, sessionDigest: 'b'.repeat(64), actorProof };
+  save('actual-assertions', { sessionChecks: [current] });
+  assert.equal(validate().status, 'PASS');
+  save('actual-assertions', { sessionChecks: [{ ...current, source: 'initial-password-response' }] });
+  assert.throws(() => validate(), /Missing current owned-session/);
+  save('actual-assertions', { sessionChecks: [{ ...current, startedAt: new Date(Date.parse(manifest.started) - 1).toISOString() }] });
+  assert.throws(() => validate(), /Missing current owned-session/);
+  save('actual-assertions', { sessionChecks: [current, current] });
+  assert.throws(() => validate(), /Missing current owned-session/);
 }));
 
 test('bounded network exports retain authentication and protected request counts after metadata saturation', () => {

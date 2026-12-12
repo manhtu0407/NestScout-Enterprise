@@ -7,10 +7,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { crc32, inflateSync } from 'node:zlib';
 import { root } from './tool-path.mjs';
-import { canary, canaryDatabaseQuery } from './canary-environment.mjs';
+import { canary, canaryDatabaseQuery, canaryKeys } from './canary-environment.mjs';
 import { git } from './repository-files.mjs';
 import { validateOriginUrls } from './verify-repository.mjs';
 import { hostedTargets } from '../apps/mobile/src/lib/environment-targets.ts';
+import { createChunkedStorage } from '../apps/mobile/src/lib/chunked-storage.ts';
 import { assertPreviewPortAvailable, previewPort } from './preview-web.mjs';
 import { testAccounts } from './local-test-accounts.mjs';
 import { allowedBrowserOrigins, assertAppUrl, browserChannel, browserLaunchArgs, canarySecrets, guardContext, isAllowedRequest, playwrightEnvironment, previewOrigin, verifyPreviewBackend } from './playwright-guard.mjs';
@@ -78,6 +79,10 @@ export function aggregateVerification(results) {
 }
 
 const cleanupVerification = cleanup => ['CLOSED', 'NONE_STARTED'].includes(cleanup.browser) && cleanup.preview === 'STOPPED_AND_PORT_RELEASED'
+  && (Array.isArray(cleanup.browserLifecycles)
+    && new Set(cleanup.browserLifecycles.map(item => item.id)).size === cleanup.browserLifecycles.length
+    && (cleanup.browser === 'NONE_STARTED' ? cleanup.browserLifecycles.length === 0 : cleanup.browserLifecycles.length > 0)
+    && cleanup.browserLifecycles.every(item => uuidPattern.test(item.id) && typeof item.scenario === 'string' && item.scenario.length > 0 && item.state === 'CLOSED'))
   && Array.isArray(cleanup.ownedRuns) && Array.isArray(cleanup.absenceProofs)
   && (cleanup.syntheticAccounts === 'NONE_CREATED' ? cleanup.ownedRuns.length === 0 : cleanup.syntheticAccounts === 'REMOVED_AND_VERIFIED' && cleanup.ownedRuns.length > 0)
   && cleanup.ownedRuns.every(run => uuidPattern.test(run) && cleanup.absenceProofs.some(proof => proof.run === run && proof.alreadyAbsent === true && proof.source === 'lifecycle-cleanup-readback' && Array.isArray(proof.accounts) && proof.accounts.every(account => account.present === false))) ? 'PASS' : 'FAIL';
@@ -331,13 +336,24 @@ export function validateProductEvidence({ contract, approval, manifest, director
       requireValue(Array.isArray(inspection.checkpoints) && same(inspection.checkpoints.map(item => ({ id: item.id, viewport: item.viewport })), checkpoints)
         && inspection.checkpoints.every(item => item.source === 'actual-guarded-browser-dom' && typeof item.accessibility === 'string' && item.accessibility.length > 0 && item.layout && evidence.some(file => file.path === item.screenshot && file.type === 'screenshot')), 'Missing collected DOM/viewport inspection.');
     }
-    const assertions = evidence.find(item => item.type === 'actual-assertions').payload.assertions;
-    const actorProof = evidence.find(item => item.type === 'actual-assertions').payload.actorProof;
+    const assertionPayload = evidence.find(item => item.type === 'actual-assertions').payload;
+    const assertions = assertionPayload.assertions;
+    const actorProof = assertionPayload.actorProof;
     requireValue(actorProof && actorProof.role === scenario.actor && uuidPattern.test(actorProof.browserContext), 'Missing or mismatched actual actor proof.');
     exact(actorProof, ['role', 'browserContext', 'subjectDigest', 'ownedRun'], 'actor proof');
+    requireValue(Array.isArray(manifest.cleanup.browserLifecycles) && manifest.cleanup.browserLifecycles.some(item => item.id === actorProof.browserContext && item.scenario === scenario.id && item.state === 'CLOSED'), 'Missing confirmed scenario browser lifecycle.');
     requireValue(scenario.actor === 'guest' ? actorProof.subjectDigest === null && actorProof.ownedRun === null
       : shaPattern.test(actorProof.subjectDigest) && uuidPattern.test(actorProof.ownedRun) && manifest.cleanup.ownedRuns?.includes(actorProof.ownedRun)
         && manifest.cleanup.absenceProofs?.some(proof => proof.run === actorProof.ownedRun && proof.accounts.some(account => account.role === scenario.actor && account.subjectDigest === actorProof.subjectDigest && account.present === false)), 'Missing owned actor/session identity or matching cleanup readback.');
+    const ownedAssertions = scenario.steps?.filter(step => step.op === 'owned-session') ?? [];
+    if (ownedAssertions.length) {
+      const current = assertionPayload.sessionChecks;
+      requireValue(Array.isArray(current) && same(current.map(item => item.assertion), ownedAssertions.map(step => step.id))
+        && current.every(item => item.source === 'current-browser-storage-canary-user-and-session' && shaPattern.test(item.sessionDigest)
+          && same(item.actorProof, actorProof) && shaPattern.test(item.actorProof.subjectDigest)
+          && Date.parse(item.startedAt) >= Date.parse(manifest.started) && Date.parse(item.verifiedAt) >= Date.parse(item.startedAt)
+          && Date.parse(item.verifiedAt) <= Date.parse(manifest.ended)), 'Missing current owned-session observation.');
+    }
     requireValue(Array.isArray(assertions) && same(assertions.map(item => ({ id: item.id, expected: item.expected })), scenario.assertions), 'Required assertions missing or weakened.');
     const origins = evidence.find(item => item.type === 'origin-observation').payload.origins;
     requireValue(Array.isArray(origins) && origins.length > 0 && origins.every(origin => isAllowedRequest(origin, [manifest.doctor.origin, canary.origin]) && !['data:', 'blob:'].includes(new URL(origin).protocol)), 'Wrong observed browser origins.');
@@ -408,6 +424,38 @@ export async function awaitPreviewReady(port, { stopped = () => false, timeout =
   throw new Error('Canary Preview did not become ready in time.');
 }
 
+export async function observeOwnedSession(page, expected, { publishable, query = canaryDatabaseQuery } = {}) {
+  const startedAt = new Date().toISOString();
+  try {
+    assertAppUrl(page.url(), expected.port);
+    requireValue(uuidPattern.test(expected.userId) && uuidPattern.test(expected.accountRun) && uuidPattern.test(expected.browserContext)
+      && ['customer', 'worker', 'operator'].includes(expected.role), 'Invalid owned actor.');
+    const storage = createChunkedStorage({ getItemAsync: key => page.evaluate(key => window.localStorage.getItem(key), key) });
+    const read = () => storage.getItem(`sb-${canary.ref}-auth-token`);
+    const before = await read();
+    requireValue(typeof before === 'string', 'Missing browser session.');
+    const session = JSON.parse(before);
+    const claims = JSON.parse(Buffer.from(session.access_token.split('.')[1], 'base64url').toString('utf8'));
+    requireValue(Number.isFinite(session.expires_at) && session.expires_at * 1000 > Date.now() && Number.isFinite(claims.exp) && claims.exp * 1000 > Date.now()
+      && uuidPattern.test(claims.session_id) && claims.sub === expected.userId && session.user?.id === expected.userId
+      && session.user?.app_metadata?.test_role === expected.role && session.user?.app_metadata?.test_run === expected.accountRun, 'Invalid browser session.');
+    const user = await page.evaluate(async ({ origin, token, key }) => {
+      const response = await fetch(`${origin}/auth/v1/user`, { method: 'GET', headers: { apikey: key, Authorization: `Bearer ${token}` }, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!response.ok) return { status: response.status };
+      const user = await response.json();
+      return { status: response.status, id: user.id, role: user.app_metadata?.test_role, run: user.app_metadata?.test_run };
+    }, { origin: canary.origin, token: session.access_token, key: publishable ?? canaryKeys().publishable });
+    requireValue(user.status === 200 && user.id === expected.userId && user.role === expected.role && user.run === expected.accountRun, 'Current user mismatch.');
+    const active = await query(`select count(*) from auth.sessions s join auth.users u on u.id=s.user_id where s.id='${claims.session_id}'::uuid and s.user_id='${expected.userId}'::uuid and (s.not_after is null or s.not_after>now()) and u.raw_app_meta_data->>'test_run'='${expected.accountRun}' and u.raw_app_meta_data->>'test_role'='${expected.role}';`);
+    requireValue(Array.isArray(active) && active.length === 1 && active[0] && Object.keys(active[0]).join() === 'count' && [1, '1'].includes(active[0].count)
+      && before === await read() && session.expires_at * 1000 > Date.now() && claims.exp * 1000 > Date.now(), 'Current session changed or was invalidated.');
+    return { source: 'current-browser-storage-canary-user-and-session', startedAt, verifiedAt: new Date().toISOString(), sessionDigest: digest(claims.session_id),
+      actorProof: { role: user.role, browserContext: expected.browserContext, subjectDigest: digest(user.id), ownedRun: user.run } };
+  } catch {
+    throw new Error('Actual current owned actor/session unavailable, changed or invalid.');
+  }
+}
+
 export async function driveApplication({ mode, port, credentials, observation }) {
   const require = createRequire(import.meta.url);
   const { chromium } = require('playwright-core');
@@ -457,7 +505,6 @@ export async function driveApplication({ mode, port, credentials, observation })
     const consoleEvents = [];
     const traffic = verificationNetwork();
     const network = traffic.metadata;
-    let sessionProof;
     const sanitize = value => redact(value, credentials).replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>').replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '<token>').slice(0, 24000);
     page.on('console', message => { if (consoleEvents.length < 50 && ['error', 'warning'].includes(message.type())) consoleEvents.push({ type: message.type(), message: sanitize(message.text()).slice(0, 300) }); });
     page.on('pageerror', error => { if (consoleEvents.length < 50) consoleEvents.push({ type: 'pageerror', message: sanitize(error.message).slice(0, 300) }); });
@@ -491,8 +538,9 @@ export async function driveApplication({ mode, port, credentials, observation })
         await press('Đăng nhập'); const response = await token;
         requireValue(response.status() === 200, `Canary sign-in returned ${response.status()}.`);
         const session = await response.json();
-        sessionProof = session.user?.id === observation.userId && session.user?.app_metadata?.test_role === observation.role && session.user?.app_metadata?.test_run === observation.accountRun;
-        observation.actor({ role: session.user?.app_metadata?.test_role, browserContext, subjectDigest: typeof session.user?.id === 'string' ? digest(session.user.id) : null, ownedRun: session.user?.app_metadata?.test_run });
+        const actor = { role: session.user?.app_metadata?.test_role, browserContext, subjectDigest: typeof session.user?.id === 'string' ? digest(session.user.id) : null, ownedRun: session.user?.app_metadata?.test_run };
+        observation.authentication?.({ at: new Date().toISOString(), source: 'initial-password-response', actorProof: actor });
+        observation.actor(actor);
       } else if (step.op === 'checkpoint') {
         await capture(step.id);
         const snapshot = sanitize(await page.locator('body').ariaSnapshot());
@@ -514,7 +562,11 @@ export async function driveApplication({ mode, port, credentials, observation })
           else if (step.op === 'no-auth-requests') requireValue(traffic.auth() === 0, 'Unexpected authentication submission.');
           else if (step.op === 'no-protected-requests') requireValue(traffic.protectedRpc() === 0, 'Unexpected protected RPC request.');
           else if (step.op === 'layout') { const measured = await layout(); requireValue(measured.scrollWidth <= measured.width + 1, 'App horizontal viewport overflow.'); }
-          else if (step.op === 'owned-session') requireValue(sessionProof === true, 'Actual owned actor/session mismatch.');
+          else if (step.op === 'owned-session') {
+            const current = await observeOwnedSession(page, { userId: observation.userId, role: observation.role, accountRun: observation.accountRun, browserContext, port });
+            observation.sessionCheck({ assertion: step.id, ...current });
+            observation.actor(current.actorProof);
+          }
           else if (step.op === 'origins') requireValue(requests.length > 0 && requests.every(item => item.allowed), 'Unapproved or missing observed request origins.');
           else throw new Error('Unsupported UI assertion.');
           actual = true;
@@ -529,6 +581,7 @@ export async function driveApplication({ mode, port, credentials, observation })
     return { browser: browser.version(), checks, screenshots, allowedRequestOrigins: origins, blockedProbes: 0 };
   }
   try {
+    observation?.browserStarted(browserContext);
     const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
     observation?.actor({ role: 'guest', browserContext, subjectDigest: null, ownedRun: null });
     await guardContext(context, allowedBrowserOrigins(port), (url, allowed) => requests.push({ url, allowed }));
@@ -630,8 +683,8 @@ export async function driveApplication({ mode, port, credentials, observation })
     if (page) await capture('failure').catch(captureError => console.error(`Failure screenshot unavailable: ${redact(captureError.message, credentials)}`));
     throw new Error(`${redact(error.message, credentials)} (completed checks: ${checks.join(', ') || 'none'})`);
   } finally {
-    await browser.close();
-    observation?.browserClosed();
+    try { await browser.close(); observation?.browserClosed(browserContext); }
+    catch (error) { observation?.browserCloseFailed(browserContext); throw error; }
   }
 }
 
@@ -710,7 +763,13 @@ export async function runProductVerification(options, overrides = {}) {
   const rows = [];
   const artifacts = [];
   const browsers = new Set();
-  const cleanup = { browser: 'NONE_STARTED', preview: 'NOT_STARTED', syntheticAccounts: 'NONE_CREATED', ownedRuns: [], absenceProofs: [] };
+  const cleanup = { browser: 'NONE_STARTED', browserLifecycles: [], preview: 'NOT_STARTED', syntheticAccounts: 'NONE_CREATED', ownedRuns: [], absenceProofs: [] };
+  const finishBrowser = (id, state) => {
+    const lifecycle = cleanup.browserLifecycles.find(item => item.id === id);
+    requireValue(lifecycle, 'Unknown browser lifecycle.');
+    if (state === 'FAILED' || lifecycle.state === 'OPEN') lifecycle.state = state;
+    cleanup.browser = cleanup.browserLifecycles.every(item => item.state === 'CLOSED') ? 'CLOSED' : 'FAILED';
+  };
   let server;
   let doctor;
   let prerequisite;
@@ -735,6 +794,8 @@ export async function runProductVerification(options, overrides = {}) {
       const assertions = [];
       let origins = [];
       let actorProof = null;
+      const sessionChecks = [];
+      const authenticationEvents = [];
       if (prerequisite) { row.state = 'BLOCKED'; row.reason = prerequisite; continue; }
       if (contract.schema_version === 1 && !['M07', 'M08', 'M09'].includes(scenario.id)) { row.state = 'BLOCKED'; row.reason = 'No reviewed legacy runner for this scenario.'; continue; }
       const checkpoints = [];
@@ -755,7 +816,15 @@ export async function runProductVerification(options, overrides = {}) {
         const observation = {
           directory: output, run, nonce, scenario: scenario.id, userId, accountRun, role: scenario.actor, plan: scenario.steps,
           probeFailure: contract.schema_version === 2 ? options['probe-failure'] : options['probe-failure'] === 'M10' && scenario.id === 'M07',
-          browserClosed: () => { cleanup.browser = 'CLOSED'; },
+          browserStarted: id => {
+            requireValue(uuidPattern.test(id) && !cleanup.browserLifecycles.some(item => item.id === id), 'Invalid browser lifecycle.');
+            cleanup.browserLifecycles.push({ id, scenario: scenario.id, state: 'OPEN' });
+            cleanup.browser = 'FAILED';
+          },
+          browserClosed: id => finishBrowser(id, 'CLOSED'),
+          browserCloseFailed: id => finishBrowser(id, 'FAILED'),
+          sessionCheck: value => sessionChecks.push(value),
+          authentication: value => authenticationEvents.push(value),
           actor: value => { actorProof = value; },
           action: (action, step) => events.push({ sequence: events.length, action, at: new Date().toISOString(), ...(step ? { step } : {}) }),
           assertion: (id, actual) => assertions.push({ id, expected: true, actual }),
@@ -773,7 +842,7 @@ export async function runProductVerification(options, overrides = {}) {
         if (existsSync(path.join(output, failure))) row.artifacts.push(add(failure, 'screenshot'));
       } finally {
         const envelope = { run, nonce, scenario: scenario.id, head: identity.head };
-        for (const [type, contents] of [['runner-action-trace', { events, error: row.reason }], ['actual-assertions', { assertions, actorProof }], ['origin-observation', { origins }], ...(contract.schema_version === 2 ? [['ui-inspection', { checkpoints }]] : [])]) {
+        for (const [type, contents] of [['runner-action-trace', { events, error: row.reason }], ['actual-assertions', { assertions, actorProof, sessionChecks, authenticationEvents }], ['origin-observation', { origins }], ...(contract.schema_version === 2 ? [['ui-inspection', { checkpoints }]] : [])]) {
           const file = `${scenario.id}-${type}.json`;
           deps.write(output, file, { ...envelope, ...contents });
           row.artifacts.push(add(file, type));
