@@ -7,7 +7,7 @@ metadata:
   domain: shared-qa
   specialty: browser-verification
   consumer: codex,claude-code
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 # Browser verification with Playwright
 
@@ -33,6 +33,35 @@ to be repeatable by the other agent.
 
 Require the behavior to verify, expected result, role, candidate revision and
 whether signing in is both needed and permitted for you.
+
+For required product acceptance, also require the independently approved external
+contract, approval reference and runtime fingerprint. Resolve the single
+`npm run verify:product` runner and `scripts/product-feature-map.json`. Discover
+this same skill through Codex's shared library or Claude Code's existing
+`--append-system-prompt-file AGENTS.md --plugin-dir ./.agents` adapter. A static
+file or another runtime's result cannot prove discovery in your own fresh session.
+
+## Launch, Doctor, Drive, Evidence, Cleanup, Helpers
+
+Use the command table in `docs/tool-library/playwright.md` for all six procedures.
+`run` launches its own guarded Preview, checks exact commit and served revision,
+drives the approved real UI, collects sanitized external artifacts and cleans up
+owned resources in finally. `contract` validates approved input, `map` checks
+routes and `runtime` observes the Canary backend read-only. Required UI cannot be
+substituted by API, local fixtures, old screenshots or a provider-disabled run.
+`validate` computes assertions and statuses; do not write a PASS manifest yourself.
+Missing, blocked, stale and invalid evidence remain non-PASS. Preserve failed
+attempts and rerun affected acceptance after repairs on the final candidate.
+
+A fresh independent verifier reads the approved input separately, replays required
+representative journeys with its own run/session/context, and exercises invalid
+inputs. Separate context is not separate privilege. Candidate-editable validators,
+workflows and shared local receipts never prove active protected enforcement.
+Keep engineering, functional acceptance, independence, discovery, protection and
+release authority separate. Founder approval alone controls release permission.
+
+Maintain only affected functional map references. Distinguish documentation drift,
+harness defect and product regression; never weaken approved expected behavior.
 
 ## Procedure
 

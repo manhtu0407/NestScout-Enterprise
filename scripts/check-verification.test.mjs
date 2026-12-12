@@ -15,6 +15,7 @@ import { checkWorkflows, checkWorkflowPolicy } from './check-tools.mjs';
 import { checkNewTestSuites, checkTestSelection, impactedVerification, targetBase } from './check-test-selection.mjs';
 import { checkMessage } from './check-metadata.mjs';
 import { scanStaged, secretScanOptions, secretScanEnvironment } from './scan-staged.mjs';
+import { canonical, digest, validateContract, loadContract, validateProductEvidence, registerCollection, aggregateVerification, checkFeatureMap, safeEvidencePath, inspectScreenshot } from './playwright-canary-smoke.mjs';
 
 verifySuiteGitIsolation();
 
@@ -596,3 +597,138 @@ test('the runner script used by every runner still fails a skipped test and pass
   assert.equal(execute("test('runs', () => {});\ntest.skip('disabled', () => {});\n"), 1);
   assert.equal(execute("import { describe, it } from 'node:test';\ntest('runs', () => {});\ndescribe.skip('disabled suite', () => { it('inner', () => {}); });\n"), 1);
 }));
+
+function productFixture(operation) {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-product-'));
+  const output = path.join(directory, 'artifacts');
+  mkdirSync(output);
+  const scenario = { id: 'UI', required: true, actor: 'guest', surface: 'actual-web-preview-ui', environment: 'hosted-canary', prerequisites: ['doctor'], actions: ['open-app'], assertions: [{ id: 'visible', expected: true }], evidence: ['runner-action-trace', 'actual-assertions', 'screenshot', 'origin-observation'], forbidden_substitutions: ['api-only'] };
+  const contract = { schema_version: 1, mission_id: 'fixture-product', scope: 'product-acceptance', required_environment: 'hosted-canary', independent_verification: 'required', cleanup_required: true, release_authorization: 'NOT_GRANTED', requirements: [{ id: 'fixture' }], scenarios: [scenario] };
+  const approval = { schema_version: 1, mission_id: contract.mission_id, contract_sha256: digest(canonical(contract)), package_sha256: 'f'.repeat(64), source: 'Explicit isolated test authority' };
+  const identity = { repository: 'manhtu0407/NestScout-Enterprise', repositoryId: 1432052547, head: 'a'.repeat(40), tree: 'b'.repeat(40), base: 'c'.repeat(40), dirty: false, diffDigest: digest('') };
+  const runtime = { project: 'enrnsldktcgccgsqewqv', migrationsDigest: 'd'.repeat(64) };
+  const manifest = { schema_version: 1, mission: contract.mission_id, contractDigest: digest(canonical(contract)), approvalSource: approval.source, run: '11111111-1111-4111-8111-111111111111', nonce: '22222222-2222-4222-8222-222222222222', attempt: 1, parent: null, mode: 'self', runner: { digest: digest(readFileSync(path.join(root, 'scripts/playwright-canary-smoke.mjs'))), reference: identity.head, session: 'fixture', context: 'fixture', sourceTrust: 'local-collector-shared-privileges' }, identity, runtime, doctor: { identity, runtime, origin: 'http://localhost:8097', backend: { revision: identity.head, target: 'hosted-canary', supabaseUrl: 'https://enrnsldktcgccgsqewqv.supabase.co' } }, started: new Date(Date.now() - 1000).toISOString(), ended: new Date().toISOString(), scenarios: [{ id: 'UI', state: 'OBSERVED', actor: 'guest', surface: scenario.surface, environment: scenario.environment, source: 'real-canary-browser', artifacts: [], reason: null }], artifacts: [], cleanup: { browser: 'CLOSED', preview: 'STOPPED_AND_PORT_RELEASED', syntheticAccounts: 'NONE_CREATED' } };
+  const add = (file, type, bytes) => {
+    writeFileSync(path.join(output, file), bytes);
+    manifest.artifacts.push({ path: file, type, sha256: digest(bytes), size: bytes.length, redaction: 'allowlisted-no-credentials' });
+    manifest.scenarios[0].artifacts.push(file);
+  };
+  add('screen.png', 'screenshot', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64'));
+  for (const [type, data] of [['runner-action-trace', { events: [{ sequence: 0, action: 'open-app', at: manifest.started }] }], ['actual-assertions', { assertions: [{ id: 'visible', expected: true, actual: true }] }], ['origin-observation', { origins: ['http://localhost:8097'] }]]) {
+    add(`${type}.json`, type, Buffer.from(JSON.stringify({ run: manifest.run, nonce: manifest.nonce, head: identity.head, scenario: 'UI', ...data })));
+  }
+  let attempt = 0;
+  const validate = (candidate = manifest, { resign = true } = {}) => {
+    const registry = path.join(directory, `registry-${attempt++}`);
+    mkdirSync(registry);
+    registerCollection(registry, resign ? candidate : manifest);
+    return validateProductEvidence({ contract, approval, manifest: candidate, directory: output, registry, identity, runtime, mode: 'self' });
+  };
+  try { operation({ directory, output, contract, approval, identity, runtime, manifest, validate }); }
+  finally {
+    assert.equal(path.dirname(realpathSync(directory)), realpathSync(tmpdir()));
+    assert.ok(!lstatSync(directory).isSymbolicLink());
+    rmSync(directory, { recursive: true });
+  }
+}
+
+test('approved product contract rejects altered assertions, empty, duplicate and optional-only scenarios', () => productFixture(({ contract, approval, directory }) => {
+  assert.doesNotThrow(() => validateContract(contract, approval));
+  writeFileSync(path.join(directory, 'contract.json'), JSON.stringify(contract));
+  writeFileSync(path.join(directory, 'approval.json'), JSON.stringify(approval));
+  assert.throws(() => loadContract(path.join(directory, 'contract.json'), path.join(directory, 'approval.json')), /Unapproved contract authority/);
+  const mutation = change => {
+    const altered = structuredClone(contract);
+    change(altered);
+    assert.throws(() => validateContract(altered, approval), /approval digest|authority/);
+    const newApproval = { ...approval, contract_sha256: digest(canonical(altered)) };
+    assert.throws(() => validateContract(altered, newApproval));
+  };
+  mutation(value => { value.scenarios = []; });
+  mutation(value => { value.scenarios.push(value.scenarios[0]); });
+  mutation(value => { value.scenarios[0].required = false; });
+  mutation(value => { value.scenarios[0].assertions[0].expected = false; });
+  mutation(value => { value.scenarios[0].state = 'NOT_APPLICABLE'; });
+}));
+
+test('actual validator accepts complete collector evidence but never a self-authored PASS', () => productFixture(({ manifest, validate }) => {
+  assert.equal(validate().status, 'PASS');
+  const authored = structuredClone(manifest);
+  authored.scenarios[0].state = 'PASS';
+  assert.throws(() => validate(authored), /Self-authored PASS/);
+  const tampered = structuredClone(manifest);
+  tampered.cleanup.browser = 'FAILED';
+  assert.throws(() => validate(tampered, { resign: false }), /provenance|replay/);
+  assert.equal(validate(tampered).status, 'FAIL');
+}));
+
+test('validator refuses missing UI, API substitution, mock sources and wrong actors at semantic boundary', () => productFixture(({ manifest, validate }) => {
+  for (const patch of [{ actor: 'operator' }, { source: 'mock' }, { surface: 'api-only' }, { environment: 'local' }, { artifacts: ['screen.png'] }]) {
+    const candidate = structuredClone(manifest);
+    Object.assign(candidate.scenarios[0], patch);
+    assert.throws(() => validate(candidate), /Wrong actor|mandatory UI/);
+  }
+  const missing = structuredClone(manifest);
+  missing.scenarios = [];
+  assert.equal(validate(missing).status, 'NOT_RUN');
+}));
+
+test('validator rejects stale candidate, runtime, contract and replayed run nonce', () => productFixture(({ manifest, validate }) => {
+  for (const mutate of [value => { value.identity.head = '0'.repeat(40); }, value => { value.runtime.migrationsDigest = '0'.repeat(64); }, value => { value.contractDigest = '0'.repeat(64); }]) {
+    const stale = structuredClone(manifest);
+    mutate(stale);
+    assert.throws(() => validate(stale), /STALE/);
+  }
+  const replay = structuredClone(manifest);
+  replay.run = '33333333-3333-4333-8333-333333333333';
+  replay.nonce = '44444444-4444-4444-8444-444444444444';
+  assert.throws(() => validate(replay), /Replayed artifact/);
+}));
+
+test('artifact gate rejects corruption, path escape, empty bytes and wrong file type', () => productFixture(({ manifest, output, validate }) => {
+  assert.equal(inspectScreenshot(readFileSync(path.join(output, 'screen.png'))).width, 1);
+  const forged = Buffer.alloc(80);
+  Buffer.from('89504e470d0a1a0a', 'hex').copy(forged);
+  forged.write('IHDR', 12);
+  forged.write('IEND', 72);
+  assert.throws(() => inspectScreenshot(forged), /PNG/);
+  const mutate = patch => {
+    const candidate = structuredClone(manifest);
+    Object.assign(candidate.artifacts[0], patch);
+    assert.throws(() => validate(candidate));
+  };
+  mutate({ sha256: '0'.repeat(64) });
+  mutate({ path: '../screen.png' });
+  mutate({ size: 0 });
+  mutate({ type: 'api-response' });
+  assert.throws(() => safeEvidencePath(output, 'C:/outside.json'), /Unsafe/);
+  assert.throws(() => safeEvidencePath(output, '/absolute.json'), /Unsafe/);
+}));
+
+test('all required non-PASS states and cleanup failures stay non-PASS with release permission separate', () => productFixture(({ manifest, validate }) => {
+  assert.equal(aggregateVerification(['PASS', 'NOT_RUN', 'STALE', 'BLOCKED', 'FAIL']), 'FAIL');
+  assert.throws(() => aggregateVerification([]), /empty/);
+  for (const state of ['FAIL', 'BLOCKED', 'NOT_RUN', 'STALE']) {
+    const candidate = structuredClone(manifest);
+    candidate.scenarios[0].state = state;
+    const result = validate(candidate);
+    assert.equal(result.status, state);
+    assert.equal(result.releaseAuthorization, 'NOT_GRANTED');
+    const ownerException = { candidate: candidate.identity.head, permission: 'simulated-owner-exception', reason: 'fixture only' };
+    assert.equal(ownerException.candidate, candidate.identity.head);
+    assert.equal(validate(candidate).status, state);
+  }
+  const cleanup = structuredClone(manifest);
+  cleanup.cleanup.syntheticAccounts = 'FAILED';
+  assert.equal(validate(cleanup).status, 'FAIL');
+}));
+
+test('feature map resolves each domain and catches stale route references', () => {
+  assert.equal(checkFeatureMap().domains.length, 8);
+  const stale = JSON.parse(readFileSync(path.join(root, 'scripts/product-feature-map.json'), 'utf8'));
+  stale.features[0].route_token = 'nonexistent-route-marker';
+  assert.throws(() => checkFeatureMap(stale), /Stale route/);
+  stale.features[0].route_token = 'profile';
+  stale.features[0].scenario_ids = ['M99'];
+  assert.throws(() => checkFeatureMap(stale), /Unknown feature scenario/);
+});

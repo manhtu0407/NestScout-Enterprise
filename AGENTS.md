@@ -83,6 +83,29 @@ revision and diff, environment, command and result. Report PASS, FAIL, BLOCKED o
 NOT RUN and material limits. Refresh affected evidence after changes. Local tests,
 Preview, hosted CI and native acceptance each need their own evidence.
 
+Required product acceptance uses the externally approved contract and
+`npm run verify:product`; engineering success cannot replace required journeys.
+Lock actor, surface, environment, actions, assertions and evidence before execution.
+Agents cannot approve or weaken their own contract. Missing, stale, substituted or
+invalid evidence fails closed. Keep engineering, functional governance, independent
+execution, active protection, runtime discovery and release permission separate.
+Release remains Founder-controlled; an exception changes permission only, never
+the observed verdict. Tooling missions verify their actual tooling and any approved
+product smoke without widening into paid provider or native campaigns.
+
+The shared `qa-playwright` skill owns launch, doctor, drive, evidence, cleanup and
+helpers. `scripts/product-feature-map.json` links routes, expectations and runners;
+maintain affected entries when routes or owners change. Diagnose documentation
+drift, harness defects and product regressions separately. Never adjust approved
+expectations to hide a regression. Independently replay representative journeys
+against the exact candidate in a fresh context. Context separation does not imply
+privilege separation. Candidate-controlled checks and local collector receipts
+are feedback, not protected enforcement. A trusted acceptance process must use
+owner-approved code, approval input and observation registry outside candidate
+write access, with its own protected expected check source. Never execute candidate
+code with privileged credentials in that process. See release governance for the
+bootstrap and activation boundary.
+
 ## Hygiene and references
 
 - Follow `.editorconfig` and `.gitattributes`. Source and executable configuration

@@ -85,7 +85,57 @@ No AI provider, Kael Vision, Phone OTP, SMS, Claude runtime, independent credent
 isolation or release-evidence framework is an acceptance requirement for PR #201.
 Existing product functionality and repository checks remain intact.
 
-## Kael sovereignty candidate
+## Verification contracts and protected acceptance
+
+The single entry point is `npm run verify:product -- COMMAND`. The existing Canary
+browser harness owns implementation; no additional browser or governance service
+is installed. `contract`, `map`, `runtime`, `doctor`, `run`, `evidence`, `validate`
+and `cleanup` are described in the [Playwright procedure](tool-library/playwright.md).
+Keep approved contracts, source approval references, runtime observations, collector
+registry and all run artifacts outside the checkout. A digest binds bytes; approval
+must come from Founder-controlled input. Future contracts require human authority.
+The governance V1 package supplied by the Founder authorizes its faithful mapping;
+it does not approve arbitrary contracts or a trusted verifier release.
+
+The feature map is functional configuration in `scripts/product-feature-map.json`.
+It covers AUTH, ROLE, QUAL, KAEL, QUOTE, ORDER, FIN and ADMIN. Unsupported runners
+are explicit. M07–M09 exercise Guest, synthetic Customer and Guest operator denial;
+they do not establish native, paid AI, financial or designated Admin acceptance.
+
+The collector creates a fresh run/nonce, signs the completed observation manifest
+with an ephemeral key and registers the receipt outside the artifact directory.
+The validator checks that independently supplied receipt, contract and current
+candidate/runtime, verifies content and computes assertions. The key is discarded.
+This prevents artifact-only replay and casual manifest edits; the local registry,
+code and approval are still writable by the same OS identity. Separate contexts
+are useful independent execution, but these receipts are not security attestations
+against that identity. A copied registry or candidate-authored public key is not
+an independently established trust anchor. Full validation remains BLOCKED until
+active enforcement is established, even if the local functional gate passes.
+
+Bootstrap requires the Founder to review and approve an exact verifier commit and
+contract digest, then place that implementation, approval and collector registry
+under independently controlled write access. Run the verifier from that reference;
+never import candidate verification code or execute it with a privileged token.
+Provision accounts through the existing isolated authorized lifecycle. Candidate
+browsers receive only owned least-privilege roles; provisioning credentials never
+enter Preview. The trusted gate must publish a unique exact-head check from a
+source the candidate cannot impersonate. Existing Actions workflows are editable
+by candidates and cannot provide that boundary alone.
+
+Protection activation is a separate Founder-authorized operation. Inspect main's
+rulesets, classic protection, permissions and supported plan first. Preserve stronger
+rules and owner recovery. Require PRs, current candidate/base, rejection of direct
+protected writes and force/deletion, and the available trusted check with its
+expected source. The trusted publisher must report non-PASS as failure, including
+blocked, stale, missing, skipped and neutral outcomes. Do not install an unavailable
+required check or treat a draft PR as enforcement evidence. Confirm read-only
+configuration and safe draft/test-ref mergeability behavior before claiming active
+protection. Roll back only the newly authorized rule if validation fails, preserving
+previous restrictions. No settings activation, new App/service or new credentials
+is implied by implementing this workflow. Merge and deployment remain separate.
+
+## Kael sovereignty runtime
 
 Use the same reviewed source for the existing Durable runtime, official Edge
 function and Edge Vision WASM. Set `KAEL_SOVEREIGNTY=enabled` in both backends

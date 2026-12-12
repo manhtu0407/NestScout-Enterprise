@@ -123,7 +123,52 @@ reported as failed, run the named `test:accounts:canary` cleanup.
 
 Neither mode is part of `npm run check` or hosted CI.
 
-## Evidence kinds
+## Product verification lifecycle
+
+Use `npm run verify:product -- COMMAND` for locked acceptance. All path options below
+are absolute and outside the worktree. No command approves its own contract.
+
+| Procedure | Command and purpose |
+| --- | --- |
+| Launch | `preview:canary` for interactive sessions; `verify:product -- run` owns a separate Preview and stops it |
+| Doctor | `doctor --contract FILE --approval FILE --runtime FILE --head SHA --port PORT` verifies clean Git identity, served bundle revision, backend target, live migration fingerprint and tools |
+| Drive | `run --contract FILE --approval FILE --runtime FILE --registry DIR --output NEW_DIR --head SHA --mode self --session ID --context ID --port PORT` runs all approved pilot rows with real browser assertions |
+| Evidence | `evidence` with the same contract, approval, runtime, registry, output, head and mode options verifies files and enumerates sanitized evidence |
+| Validate | `validate` with those options and `--independent OTHER_DIR` validates the separate independent run; reports active enforcement BLOCKED until external protection exists |
+| Cleanup | Run uses finally for browser, Preview and synthetic users; `cleanup --contract FILE --approval FILE --account-run UUID` retries only the named owned lifecycle and verifies absence |
+| Helpers | `contract --contract FILE --approval FILE` checks locked schema/mapping; `map` validates feature references; `runtime` reads only the Canary migration catalog |
+
+Capture `runtime` as JSON independently before acceptance, excluding npm's banner.
+This is a deployed backend fingerprint, not a claim that all backend code matches
+local HEAD. Exact Preview identity comes from the launcher injecting HEAD into the
+served bundle. Acceptance requires a clean commit and rejects a changed base.
+No resumptions, overwritten runs or undocumented retries are accepted. Each attempt
+gets a unique directory, nonce and retained failure evidence. `--probe-failure M10`
+is a controlled negative run: a deliberately absent UI marker must fail a real
+locator assertion, with the original approved contract unchanged.
+
+Run independent mode from an actual separate fresh verifier session on the same
+candidate. Use different context/session IDs, not merely a renamed self manifest.
+The identifiers record provenance; they do not authenticate human identity or prove
+different privileges. Retain independent adversarial results separately. Replaying
+screenshots under a new nonce without the collector registry receipt is rejected.
+The registry belongs outside exported candidate evidence. See the trust and
+activation limits in [release governance](../release-governance.md).
+
+The minimal [feature map](../../scripts/product-feature-map.json) links real route
+owners, tests, prerequisites, observables and unsupported capabilities. When a
+route reference fails, diagnose documentation drift against source; a broken
+locator against unchanged behavior is a harness defect; a real behavior change
+against approved expectations is a product regression. Update the responsible
+owner and rerun affected gates. Never regenerate approved contracts automatically.
+
+Screenshots include a per-run challenge badge added by the collector. Action traces
+contain only ordered action labels/timestamps; network observations contain origins
+only. No raw Playwright trace, tokens, cookies or request/response bodies are exported.
+Signed receipts detect artifact edits relative to the separately supplied registry;
+they are local feedback while code/registry share the candidate's OS privileges.
+
+## Browser evidence boundaries
 
 | Evidence | Proves | Does not prove |
 | --- | --- | --- |
