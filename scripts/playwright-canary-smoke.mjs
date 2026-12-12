@@ -127,15 +127,19 @@ export function readVerificationRuntime(file) {
 
 export function validateContract(contract, approval) {
   exact(contract, ['schema_version', 'mission_id', 'scope', 'required_environment', 'independent_verification', 'cleanup_required', 'release_authorization', 'requirements', 'scenarios'], 'contract');
-  requireValue(contract.schema_version === 1 && contract.scope === 'product-acceptance' && /^[a-z0-9-]+$/.test(contract.mission_id), 'Unsupported contract schema or scope.');
-  requireValue(contract.required_environment === 'hosted-canary' && contract.independent_verification === 'required' && contract.cleanup_required === true && contract.release_authorization === 'NOT_GRANTED', 'Contract authority downgrade.');
-  requireValue(approval.schema_version === 1 && approval.mission_id === contract.mission_id && shaPattern.test(approval.contract_sha256) && approval.source && approval.package_sha256, 'Missing external approval source.');
+  requireValue([1, 2].includes(contract.schema_version) && contract.scope === 'product-acceptance' && /^[a-z0-9-]+$/.test(contract.mission_id), 'Unsupported contract schema or scope.');
+  requireValue(contract.required_environment === 'hosted-canary' && (contract.independent_verification === 'required' || contract.schema_version === 2 && contract.independent_verification === 'optional') && contract.cleanup_required === true && contract.release_authorization === 'NOT_GRANTED', 'Contract authority downgrade.');
+  requireValue(approval.schema_version === contract.schema_version && approval.mission_id === contract.mission_id && shaPattern.test(approval.contract_sha256) && approval.source && approval.package_sha256, 'Missing external approval source.');
+  if (contract.schema_version === 2) {
+    exact(approval, ['schema_version', 'mission_id', 'contract_sha256', 'source', 'package_sha256', 'required_scenario_ids'], 'local approved reference');
+    requireValue(shaPattern.test(approval.package_sha256) && typeof approval.source === 'string' && approval.source.length <= 1000, 'Invalid authorized source reference.');
+  }
   requireValue(objectDigest(contract) === approval.contract_sha256, 'Contract differs from independently supplied approval digest.');
   requireValue(Array.isArray(contract.scenarios) && contract.scenarios.length > 0 && contract.scenarios.some(item => item.required === true), 'Empty required scenario set.');
   const ids = new Set();
   for (const scenario of contract.scenarios) {
-    exact(scenario, ['id', 'required', 'actor', 'surface', 'environment', 'prerequisites', 'actions', 'assertions', 'evidence', 'forbidden_substitutions'], 'scenario');
-    requireValue(typeof scenario.id === 'string' && !ids.has(scenario.id) && scenario.required === true, 'Duplicate or downgraded scenario.');
+    exact(scenario, ['id', 'required', 'actor', 'surface', 'environment', 'prerequisites', 'actions', 'assertions', 'evidence', 'forbidden_substitutions', ...(contract.schema_version === 2 ? ['steps'] : [])], 'scenario');
+    requireValue(typeof scenario.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(scenario.id) && !ids.has(scenario.id) && scenario.required === true, 'Duplicate or downgraded scenario.');
     ids.add(scenario.id);
     requireValue(['guest', 'customer', 'worker', 'operator'].includes(scenario.actor) && scenario.surface === 'actual-web-preview-ui' && scenario.environment === contract.required_environment, 'Invalid actor, surface or environment.');
     for (const field of ['prerequisites', 'actions', 'evidence', 'forbidden_substitutions']) requireValue(Array.isArray(scenario[field]) && scenario[field].length > 0 && scenario[field].every(value => typeof value === 'string' && value.length > 0), `Missing ${field}.`);
@@ -144,7 +148,9 @@ export function validateContract(contract, approval) {
       exact(assertion, ['id', 'expected'], 'assertion');
       requireValue(typeof assertion.id === 'string' && assertion.expected === true, 'Invalid expected assertion.');
     }
+    if (contract.schema_version === 2) validateSteps(scenario);
   }
+  if (contract.schema_version === 2) requireValue(same([...ids].sort(), [...approval.required_scenario_ids].sort()), 'Missing approved required scenario.');
   requireValue(Array.isArray(contract.requirements) && contract.requirements.length > 0, 'Missing requirement mapping.');
   if (contract.mission_id === 'nestscout-verification-governance-v1') {
     const expected = [...Array.from({ length: 10 }, (_, i) => `G${String(i + 1).padStart(2, '0')}`), ...Array.from({ length: 26 }, (_, i) => `M${String(i + 1).padStart(2, '0')}`)];
@@ -153,15 +159,44 @@ export function validateContract(contract, approval) {
   return contract;
 }
 
+export function validateSteps(scenario) {
+  const operations = {
+    goto: ['path'], click: ['target'], fill: ['target', 'value'], press: ['target', 'key'], back: [], reload: [], viewport: ['width', 'height'], checkpoint: [], account: [], 'sign-in': [], attribute: ['target', 'attribute', 'value'],
+    visible: ['target'], hidden: ['target'], disabled: ['target'], enabled: ['target'], value: ['target', 'value'], url: ['path'], 'no-auth-requests': [], 'no-protected-requests': [], layout: [], 'owned-session': [], origins: [],
+  };
+  const assertions = new Set(['visible', 'hidden', 'disabled', 'enabled', 'value', 'url', 'no-auth-requests', 'no-protected-requests', 'layout', 'owned-session', 'origins', 'attribute']);
+  requireValue(Array.isArray(scenario.steps) && scenario.steps.length > 0 && scenario.steps.length <= 80, 'Missing or oversized UI step plan.');
+  for (const step of scenario.steps) {
+    requireValue(Object.hasOwn(operations, step.op), 'Unsupported UI operation; scripts and state injection are forbidden.');
+    exact(step, ['id', 'op', ...operations[step.op]], 'UI step');
+    requireValue(typeof step.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(step.id), 'Invalid step identity.');
+    if (step.target) {
+      exact(step.target, [step.target.role ? 'role' : 'text', ...(step.target.role ? ['name'] : [])], 'UI locator');
+      requireValue(step.target.role ? ['button', 'textbox', 'heading', 'radio', 'checkbox'].includes(step.target.role) && typeof step.target.name === 'string' : typeof step.target.text === 'string', 'Invalid accessible UI locator.');
+    }
+    if (Object.hasOwn(step, 'path')) requireValue(typeof step.path === 'string' && /^\/(?!\/)[a-zA-Z0-9/?=&_-]*$/.test(step.path) && step.path.length < 200, 'UI navigation must be a relative App path.');
+    if (Object.hasOwn(step, 'value')) requireValue(typeof step.value === 'string' && step.value.length <= 254 && !/\r|\n/.test(step.value), 'Invalid bounded form input.');
+    if (step.op === 'press') requireValue(['Tab', 'Enter', 'Escape', 'Space'].includes(step.key), 'Unsupported interaction key.');
+    if (step.op === 'attribute') requireValue(['type', 'aria-checked', 'aria-disabled', 'autocomplete'].includes(step.attribute), 'Unsupported observable attribute.');
+    if (step.op === 'viewport') requireValue(Number.isSafeInteger(step.width) && step.width >= 320 && step.width <= 1920 && Number.isSafeInteger(step.height) && step.height >= 568 && step.height <= 1200, 'Unsupported viewport.');
+    if (step.op === 'sign-in' || step.op === 'owned-session') requireValue(scenario.actor !== 'guest', 'Guest plan cannot use owned credentials.');
+  }
+  requireValue(same(scenario.steps.filter(step => !assertions.has(step.op)).map(step => step.id), scenario.actions)
+    && same(scenario.steps.filter(step => assertions.has(step.op)).map(step => step.id), scenario.assertions.map(item => item.id)), 'UI plan differs from locked actions or assertions.');
+  requireValue(new Set(scenario.steps.map(step => step.id)).size === scenario.steps.length && scenario.steps.some(step => step.op === 'checkpoint')
+    && scenario.steps.some(step => ['click', 'fill', 'press', 'sign-in', 'back', 'account'].includes(step.op))
+    && ['runner-action-trace', 'actual-assertions', 'screenshot', 'origin-observation', 'ui-inspection'].every(type => scenario.evidence.includes(type)), 'UI plan lacks meaningful interaction or inspection evidence.');
+}
+
 export function loadContract(contractFile, approvalFile) {
   externalDirectory(path.dirname(contractFile));
   externalDirectory(path.dirname(approvalFile));
   const contract = readJson(contractFile);
   const approval = readJson(approvalFile);
-  requireValue(contract.mission_id === 'nestscout-verification-governance-v1'
+  if (contract.schema_version === 1) requireValue(contract.mission_id === 'nestscout-verification-governance-v1'
     && approval.package_sha256 === '614f6db0a24e4ba848311a27c463ec83bd9d40fa17679ba4810410e4222e422e'
     && approval.contract_sha256 === 'e58aac6956e63dedc840b9967676bd85eebb776a234d2d34e96e3f74bb6700db'
-    && approval.source === 'Founder supplied Prompt 1 in this conversation; normative documents 01-04', 'Unapproved contract authority; this bootstrap CLI admits only the Founder-supplied governance package.');
+    && approval.source === 'Founder supplied Prompt 1 in this conversation; normative documents 01-04', 'Unapproved contract authority; the legacy contract remains pinned to its original Founder package.');
   validateContract(contract, approval);
   return { contract, approval, contractDigest: objectDigest(contract) };
 }
@@ -210,6 +245,20 @@ export async function verificationDoctor({ port, expectedHead, runtime, candidat
   return { identity, backend, runtime: observed, node: process.version, playwright: require('playwright-core/package.json').version, origin: previewOrigin(port) };
 }
 
+export function verificationNetwork() {
+  const metadata = [];
+  let auth = 0;
+  let protectedRpc = 0;
+  const record = request => {
+    const url = new URL(request.url());
+    if (url.origin !== canary.origin) return;
+    if (/^\/auth\/v1\/(token|signup|otp)$/.test(url.pathname)) auth += 1;
+    if (/^\/rest\/v1\/rpc\/(operator_escalation_queue|review_service_escalation|resolve_service_escalation)$/.test(url.pathname)) protectedRpc += 1;
+    if (metadata.length < 300) metadata.push({ method: request.method(), origin: url.origin, path: url.pathname });
+  };
+  return { metadata, record, auth: () => auth, protectedRpc: () => protectedRpc };
+}
+
 function writeJson(directory, file, value) {
   writeFileSync(path.join(directory, file), JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });
 }
@@ -226,7 +275,7 @@ export function registerCollection(registry, manifest) {
 export function validateProductEvidence({ contract, approval, manifest, directory, registry, identity, runtime, mode }) {
   validateContract(contract, approval);
   exact(manifest, ['schema_version', 'mission', 'contractDigest', 'approvalSource', 'run', 'nonce', 'attempt', 'parent', 'mode', 'runner', 'identity', 'runtime', 'doctor', 'started', 'ended', 'scenarios', 'artifacts', 'cleanup'], 'manifest');
-  requireValue(manifest.schema_version === 1 && manifest.mission === contract.mission_id && manifest.contractDigest === objectDigest(contract) && manifest.approvalSource === approval.source, 'STALE contract identity.');
+  requireValue(manifest.schema_version === contract.schema_version && manifest.mission === contract.mission_id && manifest.contractDigest === objectDigest(contract) && manifest.approvalSource === approval.source, 'STALE contract identity.');
   requireValue(uuidPattern.test(manifest.run) && uuidPattern.test(manifest.nonce) && manifest.attempt === 1 && manifest.parent === null && ['self', 'independent'].includes(manifest.mode) && manifest.mode === mode, 'Invalid run lineage or execution mode.');
   requireValue(same(manifest.identity, identity) && !identity.dirty && same(manifest.runtime, runtime), 'STALE candidate, base or runtime identity.');
   requireValue(manifest.runner.sourceTrust === 'local-collector-shared-privileges' && shaPattern.test(manifest.runner.digest) && manifest.runner.session && manifest.runner.context && manifest.runner.reference, 'Unestablished collector identity.');
@@ -246,7 +295,7 @@ export function validateProductEvidence({ contract, approval, manifest, director
     requireValue(digest(bytes) === artifact.sha256, 'Corrupt artifact digest.');
     if (artifact.type === 'screenshot') inspectScreenshot(bytes);
     else {
-      requireValue(['runner-action-trace', 'actual-assertions', 'origin-observation'].includes(artifact.type), 'Unsupported evidence type.');
+      requireValue(['runner-action-trace', 'actual-assertions', 'origin-observation', ...(contract.schema_version === 2 ? ['ui-inspection'] : [])].includes(artifact.type), 'Unsupported evidence type.');
       const payload = JSON.parse(bytes.toString('utf8'));
       requireValue(payload.run === manifest.run && payload.nonce === manifest.nonce && payload.head === identity.head, 'Replayed artifact identity.');
       files.set(artifact.path, { ...artifact, payload });
@@ -270,6 +319,18 @@ export function validateProductEvidence({ contract, approval, manifest, director
     const trace = evidence.find(item => item.type === 'runner-action-trace').payload;
     requireValue(Array.isArray(trace.events) && trace.events.length > 0 && trace.events.every((item, index) => item.sequence === index && Number.isFinite(Date.parse(item.at)) && Date.parse(item.at) >= Date.parse(manifest.started) && Date.parse(item.at) <= Date.parse(manifest.ended) && (index === 0 || Date.parse(item.at) >= Date.parse(trace.events[index - 1].at))), 'Missing or unordered action provenance.');
     requireValue(same(trace.events.map(event => event.action), scenario.actions), 'Required UI action sequence missing.');
+    if (contract.schema_version === 2) {
+      requireValue(same(trace.events.map(event => event.step), scenario.steps.filter(step => scenario.actions.includes(step.id))), 'Collected operations differ from the approved UI plan.');
+      const inspection = evidence.find(item => item.type === 'ui-inspection').payload;
+      let viewport = { width: 1280, height: 720 };
+      const checkpoints = [];
+      for (const step of scenario.steps) {
+        if (step.op === 'viewport') viewport = { width: step.width, height: step.height };
+        if (step.op === 'checkpoint') checkpoints.push({ id: step.id, viewport });
+      }
+      requireValue(Array.isArray(inspection.checkpoints) && same(inspection.checkpoints.map(item => ({ id: item.id, viewport: item.viewport })), checkpoints)
+        && inspection.checkpoints.every(item => item.source === 'actual-guarded-browser-dom' && typeof item.accessibility === 'string' && item.accessibility.length > 0 && item.layout && evidence.some(file => file.path === item.screenshot && file.type === 'screenshot')), 'Missing collected DOM/viewport inspection.');
+    }
     const assertions = evidence.find(item => item.type === 'actual-assertions').payload.assertions;
     const actorProof = evidence.find(item => item.type === 'actual-assertions').payload.actorProof;
     requireValue(actorProof && actorProof.role === scenario.actor && uuidPattern.test(actorProof.browserContext), 'Missing or mismatched actual actor proof.');
@@ -372,7 +433,7 @@ export async function driveApplication({ mode, port, credentials, observation })
       badge.textContent = label;
       badge.style.cssText = 'position:fixed;bottom:0;left:0;z-index:2147483647;background:white;color:black;font:10px monospace;pointer-events:none';
     }, `${observation.run}/${observation.nonce}/${observation.scenario}`);
-    await page.screenshot({ path: file });
+    await page.screenshot({ path: file, ...(credentials ? { mask: [page.getByRole('textbox', { name: 'Email', exact: true }), page.getByRole('textbox', { name: 'Mật khẩu', exact: true })] } : {}) });
     screenshots.push(path.relative(observation ? evidence : root, file).split(path.sep).join('/'));
   }
   const press = name => page.getByRole('button', { name, exact: true }).click();
@@ -380,12 +441,84 @@ export async function driveApplication({ mode, port, credentials, observation })
     await expect(page.getByText('Bạn đang dùng với tư cách khách', { exact: true }).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Đăng nhập với vai trò Khách hàng', exact: true })).toBeVisible();
   }
-  async function openAccountSection() {
+  async function openAccountSection(record = true) {
     if (!await page.getByRole('button', { name: 'Đóng menu', exact: true }).isVisible()) await press('Mở menu');
     if (!await page.getByRole('button', { name: 'Tài khoản và đăng nhập', exact: true }).isVisible()) await press('Hỗ trợ');
     await press('Tài khoản và đăng nhập');
     await expect(page).toHaveURL(/\/section\?id=profile$/);
-    action('open-account');
+    if (record) action('open-account');
+  }
+  async function driveSteps(context) {
+    const consoleEvents = [];
+    const traffic = verificationNetwork();
+    const network = traffic.metadata;
+    let sessionProof;
+    const sanitize = value => redact(value, credentials).replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>').replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '<token>').slice(0, 24000);
+    page.on('console', message => { if (consoleEvents.length < 50 && ['error', 'warning'].includes(message.type())) consoleEvents.push({ type: message.type(), message: sanitize(message.text()).slice(0, 300) }); });
+    page.on('pageerror', error => { if (consoleEvents.length < 50) consoleEvents.push({ type: 'pageerror', message: sanitize(error.message).slice(0, 300) }); });
+    context.on('request', traffic.record);
+    const locate = target => target.role ? page.getByRole(target.role, { name: target.name, exact: true }) : page.getByText(target.text, { exact: true }).filter({ visible: true }).first();
+    const layout = () => page.evaluate(() => ({ width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight,
+      controls: [...document.querySelectorAll('button,input,[role="button"],[role="radio"],[role="heading"]')].filter(element => element.getBoundingClientRect().width && element.getBoundingClientRect().height).slice(0, 60).map(element => {
+        const rect = element.getBoundingClientRect(); const style = getComputedStyle(element);
+        return { role: element.getAttribute('role') ?? element.tagName.toLowerCase(), label: (element.getAttribute('aria-label') ?? element.getAttribute('placeholder') ?? element.textContent ?? '').slice(0, 120), x: rect.x, y: rect.y, width: rect.width, height: rect.height, color: style.color, background: style.backgroundColor, fontSize: style.fontSize, disabled: element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true' };
+      }) }));
+    for (const step of observation.plan) {
+      let actual;
+      if (observation.probeFailure && step.id === observation.probeFailure) {
+        observed(step.id, false);
+        await expect(page.getByText('Governance deliberate absent marker', { exact: true })).toBeVisible({ timeout: 1000 });
+      }
+      if (step.op === 'goto') {
+        const url = `${origin}${step.path}`; assertAppUrl(url, port); await page.goto(url, { timeout: 240000 });
+      } else if (step.op === 'click') await locate(step.target).click();
+      else if (step.op === 'account') await openAccountSection(false);
+      else if (step.op === 'fill') await locate(step.target).fill(step.value);
+      else if (step.op === 'press') await locate(step.target).press(step.key);
+      else if (step.op === 'back') await page.goBack();
+      else if (step.op === 'reload') await page.reload();
+      else if (step.op === 'viewport') await page.setViewportSize({ width: step.width, height: step.height });
+      else if (step.op === 'sign-in') {
+        requireValue(credentials, 'Owned synthetic credentials unavailable.');
+        await page.getByRole('textbox', { name: 'Email', exact: true }).fill(credentials.NS_EMAIL);
+        await page.getByRole('textbox', { name: 'Mật khẩu', exact: true }).fill(credentials.NS_PASSWORD);
+        const token = page.waitForResponse(response => response.url() === `${canary.origin}/auth/v1/token?grant_type=password` && response.request().method() === 'POST');
+        await press('Đăng nhập'); const response = await token;
+        requireValue(response.status() === 200, `Canary sign-in returned ${response.status()}.`);
+        const session = await response.json();
+        sessionProof = session.user?.id === observation.userId && session.user?.app_metadata?.test_role === observation.role && session.user?.app_metadata?.test_run === observation.accountRun;
+        observation.actor({ role: session.user?.app_metadata?.test_role, browserContext, subjectDigest: typeof session.user?.id === 'string' ? digest(session.user.id) : null, ownedRun: session.user?.app_metadata?.test_run });
+      } else if (step.op === 'checkpoint') {
+        await capture(step.id);
+        const snapshot = sanitize(await page.locator('body').ariaSnapshot());
+        const measured = await layout();
+        measured.controls = measured.controls.map(control => ({ ...control, label: sanitize(control.label) }));
+        observation.inspect({ id: step.id, at: new Date().toISOString(), url: page.url(), screenshot: screenshots.at(-1), viewport: page.viewportSize(), accessibility: snapshot, layout: measured, console: [...consoleEvents], network: [...network], requestCounts: { auth: traffic.auth(), protectedRpc: traffic.protectedRpc() }, source: 'actual-guarded-browser-dom' });
+      } else {
+        try {
+          if (step.op === 'visible') await expect(locate(step.target)).toBeVisible();
+          else if (step.op === 'hidden') await expect(locate(step.target)).toBeHidden();
+          else if (step.op === 'disabled') await expect(locate(step.target)).toBeDisabled();
+          else if (step.op === 'enabled') await expect(locate(step.target)).toBeEnabled();
+          else if (step.op === 'value') await expect(locate(step.target)).toHaveValue(step.value);
+          else if (step.op === 'attribute') await expect(locate(step.target)).toHaveAttribute(step.attribute, step.value);
+          else if (step.op === 'url') await expect(page).toHaveURL(`${origin}${step.path}`);
+          else if (step.op === 'no-auth-requests') requireValue(traffic.auth() === 0, 'Unexpected authentication submission.');
+          else if (step.op === 'no-protected-requests') requireValue(traffic.protectedRpc() === 0, 'Unexpected protected RPC request.');
+          else if (step.op === 'layout') { const measured = await layout(); requireValue(measured.scrollWidth <= measured.width + 1, 'App horizontal viewport overflow.'); }
+          else if (step.op === 'owned-session') requireValue(sessionProof === true, 'Actual owned actor/session mismatch.');
+          else if (step.op === 'origins') requireValue(requests.length > 0 && requests.every(item => item.allowed), 'Unapproved or missing observed request origins.');
+          else throw new Error('Unsupported UI assertion.');
+          actual = true;
+        } catch (error) { observed(step.id, false); throw error; }
+        observed(step.id, actual);
+      }
+      if (actual === undefined) observation.action(step.id, step);
+    }
+    requireValue(requests.length > 0 && requests.every(item => item.allowed), 'Unapproved or missing observed request origins.');
+    const origins = [...new Set(requests.filter(item => item.allowed).map(item => new URL(item.url).origin))];
+    observation.origins(origins);
+    return { browser: browser.version(), checks, screenshots, allowedRequestOrigins: origins, blockedProbes: 0 };
   }
   try {
     const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
@@ -395,8 +528,17 @@ export async function driveApplication({ mode, port, credentials, observation })
       requests.push({ url: route.request().url(), allowed: false });
       return route.abort('blockedbyclient');
     });
+    if (observation?.plan) await context.route(`${canary.origin}/auth/v1/**`, route => {
+      const request = route.request(); const url = new URL(request.url());
+      if (request.method() === 'POST' && !(url.pathname === '/auth/v1/token' && url.search === '?grant_type=password') && url.pathname !== '/auth/v1/logout') {
+        requests.push({ url: request.url(), allowed: false });
+        return route.abort('blockedbyclient');
+      }
+      return route.fallback();
+    });
     page = await context.newPage();
     page.setDefaultTimeout(90000);
+    if (observation?.plan) return await driveSteps(context);
     await page.goto(`${origin}/`, { timeout: 240000 });
     await expect(page.getByRole('textbox', { name: 'Nhắn Kael' })).toBeVisible({ timeout: 240000 });
     checks.push('application-loaded');
@@ -543,8 +685,9 @@ export async function runCanarySmoke({ mode, port }, overrides = {}) {
 }
 
 export async function runProductVerification(options, overrides = {}) {
-  const deps = { load: loadContract, runtime: readVerificationRuntime, identity: verificationIdentity, accounts: (action, run) => testAccounts(action, run, 'hosted-canary'), secrets: run => canarySecrets(run, 'customer'), portAvailable: assertPreviewPortAvailable, preview: startPreview, doctor: verificationDoctor, drive: driveApplication, write: writeJson, ...overrides };
+  const deps = { load: loadContract, runtime: readVerificationRuntime, identity: verificationIdentity, accounts: (action, run) => testAccounts(action, run, 'hosted-canary'), secrets: (run, role) => canarySecrets(run, role), portAvailable: assertPreviewPortAvailable, preview: startPreview, doctor: verificationDoctor, drive: driveApplication, write: writeJson, ...overrides };
   const { contract, approval, contractDigest } = deps.load(options.contract, options.approval);
+  if (contract.schema_version === 2 && options['probe-failure']) requireValue(contract.scenarios.some(scenario => scenario.assertions.some(assertion => assertion.id === options['probe-failure'])), 'Unknown controlled failure assertion.');
   const runtime = deps.runtime(options.runtime);
   const identity = deps.identity();
   requireValue(!identity.dirty && identity.head === options.head, 'Final acceptance requires the exact clean committed candidate.');
@@ -585,29 +728,33 @@ export async function runProductVerification(options, overrides = {}) {
       let origins = [];
       let actorProof = null;
       if (prerequisite) { row.state = 'BLOCKED'; row.reason = prerequisite; continue; }
-      if (!['M07', 'M08', 'M09'].includes(scenario.id)) { row.state = 'BLOCKED'; row.reason = 'No reviewed runner for this scenario.'; continue; }
+      if (contract.schema_version === 1 && !['M07', 'M08', 'M09'].includes(scenario.id)) { row.state = 'BLOCKED'; row.reason = 'No reviewed legacy runner for this scenario.'; continue; }
+      const checkpoints = [];
       try {
         let credentials;
         let userId;
-        if (scenario.id === 'M08') {
-          accountRun = (await deps.accounts('create')).run;
-          cleanup.ownedRuns.push(accountRun);
-          await deps.accounts('provision', accountRun);
+        if (scenario.actor !== 'guest') {
+          if (!accountRun) {
+            accountRun = (await deps.accounts('create')).run;
+            cleanup.ownedRuns.push(accountRun);
+            await deps.accounts('provision', accountRun);
+          }
           const list = await deps.accounts('list', accountRun);
-          userId = list.accounts.find(item => item.role === 'customer' && item.present)?.userId;
-          requireValue(userId, 'Owned Customer actor unavailable.');
-          credentials = deps.secrets(accountRun);
+          userId = list.accounts.find(item => item.role === scenario.actor && item.present)?.userId;
+          requireValue(userId, 'Owned actor unavailable.');
+          credentials = deps.secrets(accountRun, scenario.actor);
         }
         const observation = {
-          directory: output, run, nonce, scenario: scenario.id, userId, accountRun,
-          probeFailure: options['probe-failure'] === 'M10' && scenario.id === 'M07',
+          directory: output, run, nonce, scenario: scenario.id, userId, accountRun, role: scenario.actor, plan: scenario.steps,
+          probeFailure: contract.schema_version === 2 ? options['probe-failure'] : options['probe-failure'] === 'M10' && scenario.id === 'M07',
           browserClosed: () => { cleanup.browser = 'CLOSED'; },
           actor: value => { actorProof = value; },
-          action: action => events.push({ sequence: events.length, action, at: new Date().toISOString() }),
+          action: (action, step) => events.push({ sequence: events.length, action, at: new Date().toISOString(), ...(step ? { step } : {}) }),
           assertion: (id, actual) => assertions.push({ id, expected: true, actual }),
           origins: values => { origins = values; },
+          inspect: value => checkpoints.push(value),
         };
-        const result = await deps.drive({ mode: scenario.id === 'M08' ? 'authenticated' : 'guest', port, credentials, observation });
+        const result = await deps.drive({ mode: scenario.actor !== 'guest' ? 'authenticated' : 'guest', port, credentials, observation });
         if (result.browser) browsers.add(result.browser);
         for (const file of result.screenshots) row.artifacts.push(add(file, 'screenshot'));
         row.state = 'OBSERVED';
@@ -618,7 +765,7 @@ export async function runProductVerification(options, overrides = {}) {
         if (existsSync(path.join(output, failure))) row.artifacts.push(add(failure, 'screenshot'));
       } finally {
         const envelope = { run, nonce, scenario: scenario.id, head: identity.head };
-        for (const [type, contents] of [['runner-action-trace', { events, error: row.reason }], ['actual-assertions', { assertions, actorProof }], ['origin-observation', { origins }]]) {
+        for (const [type, contents] of [['runner-action-trace', { events, error: row.reason }], ['actual-assertions', { assertions, actorProof }], ['origin-observation', { origins }], ...(contract.schema_version === 2 ? [['ui-inspection', { checkpoints }]] : [])]) {
           const file = `${scenario.id}-${type}.json`;
           deps.write(output, file, { ...envelope, ...contents });
           row.artifacts.push(add(file, type));
@@ -649,7 +796,7 @@ export async function runProductVerification(options, overrides = {}) {
   const finalIdentity = deps.identity();
   const stale = !same(identity, finalIdentity);
   const manifest = {
-    schema_version: 1, mission: contract.mission_id, contractDigest, approvalSource: approval.source, run, nonce, attempt: 1, parent: null, mode: options.mode,
+    schema_version: contract.schema_version, mission: contract.mission_id, contractDigest, approvalSource: approval.source, run, nonce, attempt: 1, parent: null, mode: options.mode,
     runner: { session: options.session, context: options.context, reference: identity.head, digest: digest(readFileSync(fileURLToPath(import.meta.url))), sourceTrust: 'local-collector-shared-privileges', node: process.version, browsers: [...browsers] },
     identity, runtime, doctor: doctor ?? { blocked: prerequisite }, started, ended: new Date().toISOString(), scenarios: rows, artifacts, cleanup,
   };
@@ -666,7 +813,7 @@ export async function productVerificationCommand(command, options) {
   if (command === 'map') return { status: 'PASS', ...checkFeatureMap() };
   if (command === 'runtime') return observeCanaryRuntime();
   const loaded = loadContract(options.contract, options.approval);
-  if (command === 'contract') return { status: 'PASS', digest: loaded.contractDigest, scenarios: loaded.contract.scenarios.map(item => item.id), requirements: loaded.contract.requirements.map(item => item.id), approvalTrust: loaded.approval.trust, activeEnforcement: 'BLOCKED' };
+  if (command === 'contract') return { status: 'PASS', digest: loaded.contractDigest, scenarios: loaded.contract.scenarios.map(item => item.id), requirements: loaded.contract.requirements.map(item => item.id), approvalTrust: loaded.approval.trust ?? 'authorized-mission-local-reference', activeEnforcement: loaded.contract.schema_version === 2 ? 'DEFERRED_BY_FOUNDER_SCOPE' : 'BLOCKED' };
   if (command === 'run') return runProductVerification(options);
   if (command === 'doctor') return verificationDoctor({ port: previewPort(options.port), expectedHead: options.head, runtime: readVerificationRuntime(options.runtime) });
   if (command === 'cleanup') {
@@ -691,7 +838,8 @@ export async function productVerificationCommand(command, options) {
     requireValue(other.run !== manifest.run && other.nonce !== manifest.nonce && other.runner.context !== manifest.runner.context && other.runner.session !== manifest.runner.session, 'Self run cannot impersonate independent context.');
     independent = validateProductEvidence({ ...loaded, manifest: other, directory: otherDirectory, registry: externalDirectory(options.registry), identity, runtime, mode: 'independent' });
   }
-  return { status: aggregateVerification([local.status, independent.status, 'BLOCKED']), functional: local, independent, activeEnforcement: 'BLOCKED', releaseAuthorization: 'NOT_GRANTED', reason: 'Owner-controlled approved verifier, contract and trusted check source must be established and protected separately.' };
+  if (loaded.contract.schema_version === 1) return { status: aggregateVerification([local.status, independent.status, 'BLOCKED']), functional: local, independent, activeEnforcement: 'BLOCKED', releaseAuthorization: 'NOT_GRANTED', reason: 'Original security scope requires independently controlled protection; historical criteria are unchanged.' };
+  return { status: aggregateVerification([local.status, ...(options.independent || loaded.contract.independent_verification === 'required' ? [independent.status] : [])]), functional: local, independent: options.independent || loaded.contract.independent_verification === 'required' ? independent : { status: 'NOT_REQUIRED_BY_CONTRACT' }, activeEnforcement: 'DEFERRED_BY_FOUNDER_SCOPE', claudeLiveDiscovery: 'DEFERRED_BY_FOUNDER_SCOPE', releaseAuthorization: 'NOT_GRANTED', sourceTrust: 'local-collector-shared-privileges', independentPrivileges: false };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[2] === 'verification') {

@@ -134,16 +134,44 @@ are absolute and outside the worktree. No command approves its own contract.
 | Doctor | `doctor --contract FILE --approval FILE --runtime FILE --head SHA --port PORT` verifies clean Git identity, served bundle revision, backend target, live migration fingerprint and tools |
 | Drive | `run --contract FILE --approval FILE --runtime FILE --registry DIR --output NEW_DIR --head SHA --mode self --session ID --context ID --port PORT` runs all approved pilot rows with real browser assertions |
 | Evidence | `evidence` with the same contract, approval, runtime, registry, output, head and mode options verifies files and enumerates sanitized evidence |
-| Validate | `validate` with those options and `--independent OTHER_DIR` validates the separate independent run; reports active enforcement BLOCKED until external protection exists |
+| Validate | `validate` with those options and optional `--independent OTHER_DIR` computes the local gate; require replay when the approved contract says required; external protection is deferred in version 2 |
 | Cleanup | Run uses finally for browser, Preview and synthetic users; `cleanup --contract FILE --approval FILE --account-run UUID` retries only the named owned lifecycle and verifies absence |
 | Helpers | `contract --contract FILE --approval FILE` checks locked schema/mapping; `map` validates feature references; `runtime` reads only the Canary migration catalog |
+
+Version 2 contracts define `steps` alongside locked action and assertion IDs.
+The bounded action operations are `goto` with a relative App path, `click`, `fill`,
+`press` (Tab/Enter/Escape/Space), `back`, `reload`, `viewport`, `checkpoint` and
+`account` using the existing account-navigation helper, and `sign-in` using the owned synthetic role. Targets are exact accessible role/name or
+visible exact text. Assertion operations are `visible`, `hidden`, `disabled`,
+`enabled`, `value`, `url`, `no-auth-requests`, `no-protected-requests`, `layout`,
+`owned-session`, `origins` and `attribute` (type/aria-checked/aria-disabled/autocomplete only). There is no supplied JavaScript or state injection.
+Each plan needs meaningful interaction, a checkpoint and mandatory UI evidence.
+The external approved reference has schema version, mission ID, canonical contract
+SHA-256, human source, source-package SHA-256 and exact required scenario IDs.
+A changed candidate digest cannot override that unchanged reference.
+
+Checkpoints collect actual screenshots, DOM/accessibility snapshots, viewport/layout
+measurements and bounded sanitized console/network observations. Inspect screenshots
+and record specific visual/exploratory findings externally; metadata is not a visual
+review. Credential-bearing screenshots mask Email/password inputs; console and DOM
+exports redact credential values, emails and tokens. No raw sensitive trace is
+exported. Define probes by risk and keep optional exploration separate. A confirmed
+in-scope product defect requires failure, cause, smallest repair and replay. For an
+authorized controlled fault use a separate owned App checkout and guarded debugging
+session, preserve its dirty diff and actual failure, restore exact source and prove
+clean restoration. Never call the experiment a discovered real defect.
+
+Normal version 2 validation aggregates local evidence and any contract-required
+fresh-context replay. External enforcement and live Claude discovery are deferred,
+not passing tests. Original version 1 criteria and their historical BLOCKED result
+remain unchanged. Both versions share the same guard, collector and validator.
 
 Capture `runtime` as JSON independently before acceptance, excluding npm's banner.
 This is a deployed backend fingerprint, not a claim that all backend code matches
 local HEAD. Exact Preview identity comes from the launcher injecting HEAD into the
 served bundle. Acceptance requires a clean commit and rejects a changed base.
 No resumptions, overwritten runs or undocumented retries are accepted. Each attempt
-gets a unique directory, nonce and retained failure evidence. `--probe-failure M10`
+gets a unique directory, nonce and retained failure evidence. `--probe-failure M10` for the legacy contract or `--probe-failure ASSERTION_ID` for version 2
 is a controlled negative run: a deliberately absent UI marker must fail a real
 locator assertion, with the original approved contract unchanged.
 

@@ -85,55 +85,63 @@ No AI provider, Kael Vision, Phone OTP, SMS, Claude runtime, independent credent
 isolation or release-evidence framework is an acceptance requirement for PR #201.
 Existing product functionality and repository checks remain intact.
 
-## Verification contracts and protected acceptance
+## Product verification and local acceptance
 
-The single entry point is `npm run verify:product -- COMMAND`. The existing Canary
-browser harness owns implementation; no additional browser or governance service
-is installed. `contract`, `map`, `runtime`, `doctor`, `run`, `evidence`, `validate`
-and `cleanup` are described in the [Playwright procedure](tool-library/playwright.md).
-Keep approved contracts, source approval references, runtime observations, collector
-registry and all run artifacts outside the checkout. A digest binds bytes; approval
-must come from Founder-controlled input. Future contracts require human authority.
-The governance V1 package supplied by the Founder authorizes its faithful mapping;
-it does not approve arbitrary contracts or a trusted verifier release.
+Use the single `npm run verify:product -- COMMAND` interface in the existing guarded
+Canary harness. The [Playwright procedure](tool-library/playwright.md) owns commands;
+shared `qa-playwright` owns understand, launch, doctor, drive, explore, debug,
+evidence, cleanup and helpers. Keep mission inputs, local approved references,
+observed runtime, collector registry and all evidence outside the checkout.
 
-The feature map is functional configuration in `scripts/product-feature-map.json`.
-It covers AUTH, ROLE, QUAL, KAEL, QUOTE, ORDER, FIN and ADMIN. Unsupported runners
-are explicit. M07–M09 exercise Guest, synthetic Customer and Guest operator denial;
-they do not establish native, paid AI, financial or designated Admin acceptance.
+Schema version 2 accepts task-defined bounded UI steps under the current human
+mission. Derive expectations faithfully from that authority and actual documented
+product behavior, then freeze the contract digest and required IDs in a separate
+local reference. The candidate contract cannot change assertions, required steps or
+scenarios against that unchanged reference. A hash is byte integrity, not a grant
+of authority. Future missions may supply different authorized steps without source
+edits or routine Founder signing. Changes in intent need real authority and a new
+contract version with relevant reruns. Additional safe exploratory probes stay
+separate from the required set.
 
-The collector creates a fresh run/nonce, signs the completed observation manifest
-with an ephemeral key and registers the receipt outside the artifact directory.
-The validator checks that independently supplied receipt, contract and current
-candidate/runtime, verifies content and computes assertions. The key is discarded.
-This prevents artifact-only replay and casual manifest edits; the local registry,
-code and approval are still writable by the same OS identity. Separate contexts
-are useful independent execution, but these receipts are not security attestations
-against that identity. A copied registry or candidate-authored public key is not
-an independently established trust anchor. Full validation remains BLOCKED until
-active enforcement is established, even if the local functional gate passes.
+The driver supports accessible controls, relative App navigation, bounded input,
+Back/reload, viewports, screenshots and explicit observable assertions. It cannot
+execute supplied scripts or inject App state. Synthetic sign-in uses existing owned
+credentials only inside the guarded browser. Provider Functions and non-password
+Auth submissions are blocked for these bounded pilots; no OTP, signup, provider or
+payment campaign is authorized. API/DB readback corroborates required UI behavior.
 
-Bootstrap requires the Founder to review and approve an exact verifier commit and
-contract digest, then place that implementation, approval and collector registry
-under independently controlled write access. Run the verifier from that reference;
-never import candidate verification code or execute it with a privileged token.
-Provision accounts through the existing isolated authorized lifecycle. Candidate
-browsers receive only owned least-privilege roles; provisioning credentials never
-enter Preview. The trusted gate must publish a unique exact-head check from a
-source the candidate cannot impersonate. Existing Actions workflows are editable
-by candidates and cannot provide that boundary alone.
+Inspect the actual App at ordinary and narrow viewports, including feedback,
+clipping, accessible labels, interaction recovery and relevant actor/business state.
+Collected DOM/layout snapshots and sanitized console/network context support the
+agent's concrete visual and exploratory judgments; deterministic checks do not
+prove every qualitative observation. Reproduce confirmed scoped defects, trace the
+responsible owner, repair and replay. If no suitable real defect is observed, an
+authorized disposable fault in an isolated real App frontend can demonstrate the
+feedback loop. Label its dirty revision/diff, retain the observed failure, restore
+original source bytes and prove a clean passing replay. Never commit the fault.
 
-Protection activation is a separate Founder-authorized operation. Inspect main's
-rulesets, classic protection, permissions and supported plan first. Preserve stronger
-rules and owner recovery. Require PRs, current candidate/base, rejection of direct
-protected writes and force/deletion, and the available trusted check with its
-expected source. The trusted publisher must report non-PASS as failure, including
-blocked, stale, missing, skipped and neutral outcomes. Do not install an unavailable
-required check or treat a draft PR as enforcement evidence. Confirm read-only
-configuration and safe draft/test-ref mergeability behavior before claiming active
-protection. Roll back only the newly authorized rule if validation fails, preserving
-previous restrictions. No settings activation, new App/service or new credentials
-is implied by implementing this workflow. Merge and deployment remain separate.
+Local collection signs its manifest with an ephemeral key and stores a receipt
+outside the artifact directory. Validation checks that separate receipt, exact
+candidate/runtime, real actor ownership, operation sequence, assertions, screenshot
+content and cleanup. Separate context is independent execution with shared OS
+privileges. Receipts and local reference files are ordinary workflow integrity,
+not tamper-proof attestations against an administrator able to replace all inputs.
+
+The Founder-approved autonomous amendment defers external privileged enforcement,
+GitHub App/check publishing and live Claude discovery. They are explicitly
+DEFERRED_BY_FOUNDER_SCOPE, never PASS; local version 2 acceptance is not blocked
+solely by those deferred capabilities. Version 1 preserves the original approved
+contract and stronger historical scope; its BLOCKED result is not retroactively
+upgraded. A mission declares whether a fresh-context replay is required; the
+amended final pilot requires one representative Codex replay and key negative.
+Preserve the existing Claude adapter without invoking its quota-blocked live run.
+Do not use the GitHub App or change settings, credentials, permissions or branch protection.
+Release authorization remains NOT_GRANTED, PR review remains Founder-controlled,
+and no merge or deployment follows from product or engineering success.
+
+The functional map retains all eight domains and explicit unsupported surfaces.
+These bounded web pilots do not accept native iOS, live Kael providers, finance,
+all product domains or the original external security enforcement mission.
 
 ## Kael sovereignty runtime
 

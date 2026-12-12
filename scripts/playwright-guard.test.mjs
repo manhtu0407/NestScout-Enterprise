@@ -531,4 +531,14 @@ test('product collection removes owned accounts and Preview even when evidence s
   const cleanupFailed = await runProductVerification(cleanupOptions, overrides);
   assert.equal(cleanupFailed.status, 'FAIL');
   assert.equal(cleanupFailed.cleanup.syntheticAccounts, 'FAILED');
+  calls.length = 0;
+  identityReads = 0;
+  contract.scenarios.push({ ...contract.scenarios[0], id: 'SECOND_CUSTOMER' });
+  overrides.accounts = accountOperation;
+  overrides.drive = async () => ({ screenshots: [] });
+  const multipleOptions = { ...options, output: path.join(directory, 'multiple-output'), registry: path.join(directory, 'multiple-registry') };
+  const multiple = await runProductVerification(multipleOptions, overrides);
+  assert.equal(multiple.status, 'STALE');
+  assert.deepEqual(calls, ['create', 'provision', 'list', 'list', 'cleanup', 'cleanup', 'stop']);
+  assert.equal(JSON.parse(readFileSync(path.join(multipleOptions.output, 'manifest.json'))).cleanup.ownedRuns.length, 1);
 }));

@@ -15,7 +15,7 @@ import { checkWorkflows, checkWorkflowPolicy } from './check-tools.mjs';
 import { checkNewTestSuites, checkTestSelection, impactedVerification, targetBase } from './check-test-selection.mjs';
 import { checkMessage } from './check-metadata.mjs';
 import { scanStaged, secretScanOptions, secretScanEnvironment } from './scan-staged.mjs';
-import { canonical, digest, validateContract, loadContract, readVerificationRuntime, validateProductEvidence, registerCollection, aggregateVerification, checkFeatureMap, safeEvidencePath, inspectScreenshot } from './playwright-canary-smoke.mjs';
+import { canonical, digest, validateContract, loadContract, readVerificationRuntime, validateProductEvidence, registerCollection, aggregateVerification, checkFeatureMap, safeEvidencePath, inspectScreenshot, verificationNetwork } from './playwright-canary-smoke.mjs';
 
 verifySuiteGitIsolation();
 
@@ -628,7 +628,7 @@ function productFixture(operation) {
     registerCollection(registry, resign ? candidate : manifest);
     return validateProductEvidence({ contract, approval, manifest: candidate, directory: output, registry, identity, runtime, mode: 'self' });
   };
-  try { operation({ directory, output, contract, approval, identity, runtime, manifest, validate }); }
+  try { operation({ directory, output, contract, approval, identity, runtime, manifest, validate, add }); }
   finally {
     assert.equal(path.dirname(realpathSync(directory)), realpathSync(tmpdir()));
     assert.ok(!lstatSync(directory).isSymbolicLink());
@@ -791,4 +791,58 @@ test('feature map resolves each domain and catches stale route references', () =
   stale.features[0] = original;
   stale.features[0].scenario_ids = ['M99'];
   assert.throws(() => checkFeatureMap(stale), /Unknown feature scenario/);
+});
+
+test('mission UI plans use unchanged local expectations and require collected operations and inspection', () => productFixture(({ directory, output, contract, approval, manifest, validate, add }) => {
+  contract.schema_version = 2;
+  contract.independent_verification = 'optional';
+  const scenario = contract.scenarios[0];
+  scenario.steps = [{ id: 'open-app', op: 'goto', path: '/' }, { id: 'click-account', op: 'click', target: { role: 'button', name: 'Account' } }, { id: 'visible', op: 'visible', target: { text: 'Guest' } }, { id: 'checkpoint', op: 'checkpoint' }];
+  scenario.actions = ['open-app', 'click-account', 'checkpoint'];
+  scenario.evidence.push('ui-inspection');
+  Object.assign(approval, { schema_version: 2, required_scenario_ids: ['UI'], contract_sha256: digest(canonical(contract)) });
+  manifest.schema_version = 2;
+  manifest.contractDigest = approval.contract_sha256;
+  const save = (type, data) => {
+    const artifact = manifest.artifacts.find(item => item.type === type);
+    const file = path.join(output, artifact.path);
+    const payload = JSON.parse(readFileSync(file));
+    Object.assign(payload, data);
+    const bytes = Buffer.from(JSON.stringify(payload));
+    writeFileSync(file, bytes); artifact.sha256 = digest(bytes); artifact.size = bytes.length;
+  };
+  const events = scenario.steps.filter(step => scenario.actions.includes(step.id)).map((step, sequence) => ({ sequence, action: step.id, step, at: manifest.started }));
+  save('runner-action-trace', { events });
+  add('inspection.json', 'ui-inspection', Buffer.from(JSON.stringify({ run: manifest.run, nonce: manifest.nonce, scenario: 'UI', head: manifest.identity.head, checkpoints: [{ id: 'checkpoint', viewport: { width: 1280, height: 720 }, accessibility: '- button Account', layout: { width: 1280, scrollWidth: 1280 }, screenshot: 'screen.png', source: 'actual-guarded-browser-dom' }] })));
+  assert.equal(validate().status, 'PASS');
+  writeFileSync(path.join(directory, 'contract.json'), JSON.stringify(contract));
+  writeFileSync(path.join(directory, 'approval.json'), JSON.stringify(approval));
+  assert.equal(loadContract(path.join(directory, 'contract.json'), path.join(directory, 'approval.json')).contractDigest, approval.contract_sha256);
+  const altered = structuredClone(contract);
+  altered.scenarios[0].assertions[0].expected = false;
+  assert.throws(() => validateContract(altered, approval), /approval digest/);
+  altered.scenarios[0].assertions[0].expected = true;
+  altered.scenarios[0].steps[1].op = 'evaluate';
+  assert.throws(() => validateContract(altered, { ...approval, contract_sha256: digest(canonical(altered)) }), /Unsupported UI operation/);
+  assert.throws(() => validateContract(contract, { ...approval, required_scenario_ids: [] }), /Missing approved required/);
+  const missing = events.map(event => ({ ...event })); delete missing[1].step;
+  save('runner-action-trace', { events: missing });
+  assert.throws(() => validate(), /Collected operations differ/);
+  save('runner-action-trace', { events });
+  save('ui-inspection', { checkpoints: [] });
+  assert.throws(() => validate(), /Missing collected DOM/);
+}));
+
+test('bounded network exports retain authentication and protected request counts after metadata saturation', () => {
+  const traffic = verificationNetwork();
+  const record = path => traffic.record({ url: () => `https://enrnsldktcgccgsqewqv.supabase.co${path}`, method: () => 'POST' });
+  for (let index = 0; index < 301; index += 1) record('/rest/v1/profiles');
+  assert.equal(traffic.metadata.length, 300);
+  assert.equal(traffic.auth(), 0);
+  assert.equal(traffic.protectedRpc(), 0);
+  record('/auth/v1/token?grant_type=password');
+  record('/rest/v1/rpc/operator_escalation_queue');
+  assert.equal(traffic.metadata.length, 300);
+  assert.equal(traffic.auth(), 1);
+  assert.equal(traffic.protectedRpc(), 1);
 });

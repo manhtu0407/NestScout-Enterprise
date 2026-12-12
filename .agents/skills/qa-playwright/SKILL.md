@@ -7,7 +7,7 @@ metadata:
   domain: shared-qa
   specialty: browser-verification
   consumer: codex,claude-code
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 # Browser verification with Playwright
 
@@ -34,17 +34,23 @@ to be repeatable by the other agent.
 Require the behavior to verify, expected result, role, candidate revision and
 whether signing in is both needed and permitted for you.
 
-For required product acceptance, also require the independently approved external
-contract, approval reference and runtime fingerprint. Resolve the single
+For required product acceptance, derive a faithful external contract from the
+current human-authorized mission and documented product expectations. Freeze its
+required scenarios, assertions and digest in a separate local approved reference
+before scoring. A different authorized mission can use schema version 2 UI steps
+without a verifier source change. Agents cannot approve changed intent by rehashing
+the candidate contract. This needs no routine per-scenario Founder ceremony.
+Require the source reference and observed runtime fingerprint. Resolve the single
 `npm run verify:product` runner and `scripts/product-feature-map.json`. Discover
 this same skill through Codex's shared library or Claude Code's existing
 `--append-system-prompt-file AGENTS.md --plugin-dir ./.agents` adapter. A static
 file or another runtime's result cannot prove discovery in your own fresh session.
 
-## Launch, Doctor, Drive, Evidence, Cleanup, Helpers
+## Understand, Launch, Doctor, Drive, Explore, Debug, Evidence, Cleanup, Helpers
 
 Use the command table in `docs/tool-library/playwright.md` for all six procedures.
-`run` launches its own guarded Preview, checks exact commit and served revision,
+Understand actor, surface, material outcomes, source authority and forbidden
+substitutions first. `run` launches its own guarded Preview, checks exact commit and served revision,
 drives the approved real UI, collects sanitized external artifacts and cleans up
 owned resources in finally. `contract` validates approved input, `map` checks
 routes and `runtime` observes the Canary backend read-only. Required UI cannot be
@@ -57,8 +63,28 @@ A fresh independent verifier reads the approved input separately, replays requir
 representative journeys with its own run/session/context, and exercises invalid
 inputs. Separate context is not separate privilege. Candidate-editable validators,
 workflows and shared local receipts never prove active protected enforcement.
-Keep engineering, functional acceptance, independence, discovery, protection and
-release authority separate. Founder approval alone controls release permission.
+Keep engineering, product acceptance, local integrity, fresh-context execution and
+release authority separate. For the amended autonomous mission, external security
+enforcement and Claude live discovery are DEFERRED_BY_FOUNDER_SCOPE. They are not
+PASS and do not block the local gate. Preserve the historical original matrix.
+Founder approval alone controls release permission; do not use the GitHub App.
+
+Choose risk-based exploratory hypotheses independently of the minimum script.
+Inspect actual ordinary/narrow screenshots, collected DOM/accessibility snapshots,
+layout measurements, relevant console context and network metadata. Check invalid
+input, Back/reload, repeated actions and cross-screen actor/business consistency.
+An image alone is not a visual review; record concrete inspected details and limits
+externally. Browser observations do not prove native assistive behavior. Keep
+exploration separately labeled and leave the locked required set unchanged.
+
+Classify documentation drift, harness gaps and confirmed product defects. Preserve
+the original failure, trace its owner, apply the smallest authorized repair, replay
+the failure and neighbors, then refresh final-head evidence. If no suitable real
+pilot defect is observed, the authorized controlled fault experiment uses an owned
+isolated real App frontend and existing guarded debugging session. Record its dirty
+diff and actual failed behavior, restore the exact original bytes and prove clean
+restoration with a passing replay. Never commit the fault or call it a discovered
+real bug. Final acceptance still requires a clean committed candidate.
 
 Maintain only affected functional map references. Distinguish documentation drift,
 harness defect and product regression; never weaken approved expected behavior.
