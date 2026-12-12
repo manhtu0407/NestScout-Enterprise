@@ -651,7 +651,7 @@ test('approved product contract rejects altered assertions, empty, duplicate and
   mutation(value => { value.scenarios[0].state = 'NOT_APPLICABLE'; });
 }));
 
-test('actual validator accepts complete collector evidence but never a self-authored PASS', () => productFixture(({ manifest, validate }) => {
+test('actual validator accepts complete collector evidence but never a self-authored PASS', () => productFixture(({ manifest, output, validate }) => {
   assert.equal(validate().status, 'PASS');
   const authored = structuredClone(manifest);
   authored.scenarios[0].state = 'PASS';
@@ -660,6 +660,21 @@ test('actual validator accepts complete collector evidence but never a self-auth
   tampered.cleanup.browser = 'FAILED';
   assert.throws(() => validate(tampered, { resign: false }), /provenance|replay/);
   assert.equal(validate(tampered).status, 'FAIL');
+  const originArtifact = manifest.artifacts.find(item => item.type === 'origin-observation');
+  const originFile = path.join(output, originArtifact.path);
+  const payload = JSON.parse(readFileSync(originFile));
+  payload.origins.push('ws://localhost:8097');
+  const saveOrigins = () => {
+    const bytes = Buffer.from(JSON.stringify(payload));
+    writeFileSync(originFile, bytes);
+    originArtifact.sha256 = digest(bytes);
+    originArtifact.size = bytes.length;
+  };
+  saveOrigins();
+  assert.equal(validate().status, 'PASS');
+  payload.origins.push('wss://unapproved.example.invalid');
+  saveOrigins();
+  assert.throws(() => validate(), /Wrong observed browser origins/);
 }));
 
 test('validator refuses missing UI, API substitution, mock sources and wrong actors at semantic boundary', () => productFixture(({ manifest, validate }) => {

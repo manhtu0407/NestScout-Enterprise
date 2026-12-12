@@ -250,7 +250,7 @@ export function validateProductEvidence({ contract, approval, manifest, director
     const assertions = evidence.find(item => item.type === 'actual-assertions').payload.assertions;
     requireValue(Array.isArray(assertions) && same(assertions.map(item => ({ id: item.id, expected: item.expected })), scenario.assertions), 'Required assertions missing or weakened.');
     const origins = evidence.find(item => item.type === 'origin-observation').payload.origins;
-    requireValue(Array.isArray(origins) && origins.length > 0 && origins.every(origin => [manifest.doctor?.origin, canary.origin].includes(origin)), 'Wrong observed browser origins.');
+    requireValue(Array.isArray(origins) && origins.length > 0 && origins.every(origin => isAllowedRequest(origin, [manifest.doctor.origin, canary.origin]) && !['data:', 'blob:'].includes(new URL(origin).protocol)), 'Wrong observed browser origins.');
     return { id: row.id, status: assertions.every(item => item.actual === item.expected) ? 'PASS' : 'FAIL' };
   });
   const cleanup = manifest.cleanup;
