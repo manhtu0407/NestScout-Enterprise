@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign, verify as verifySignature } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -368,7 +368,7 @@ export async function driveApplication({ mode, port, credentials, observation })
     action('open-app');
     await capture('guest-entry');
     if (observation?.scenario === 'M09') {
-      const protectedRequests = () => requests.filter(entry => entry.allowed && /\/rest\/v1\/rpc\/(?:read_operator|review_operator|resolve_operator)/.test(entry.url)).length;
+      const protectedRequests = () => requests.filter(entry => entry.allowed && /\/rest\/v1\/rpc\/(?:operator_escalation_queue|review_service_escalation|resolve_service_escalation)(?:\?|$)/.test(entry.url)).length;
       const before = protectedRequests();
       await page.goto(`${origin}/section?id=operator-escalations`);
       await expect(page.getByText('Cần đăng nhập', { exact: true })).toBeVisible();
@@ -380,6 +380,7 @@ export async function driveApplication({ mode, port, credentials, observation })
     } else {
     await openAccountSection();
     await expect(page.getByText('Bạn đang dùng với tư cách khách')).toBeVisible();
+    await capture('guest-account');
     if (observation?.scenario === 'M07') observed('guest-visible', true);
     if (observation?.probeFailure) await expect(page.getByText('Governance deliberate absent marker', { exact: true })).toBeVisible({ timeout: 1000 });
     await press('Đăng nhập với vai trò Khách hàng');
@@ -514,7 +515,7 @@ export async function runProductVerification(options, overrides = {}) {
   requireValue(['self', 'independent'].includes(options.mode) && options.session && options.context, 'Explicit mode, session and context identity required.');
   const registry = externalDirectory(options.registry, { create: true });
   const output = externalDirectory(options.output, { create: true });
-  requireValue(!existsSync(path.join(output, 'manifest.json')), 'Runs cannot overwrite earlier evidence.');
+  requireValue(readdirSync(output).length === 0, 'Runs require a fresh empty directory and cannot overwrite earlier evidence.');
   const run = randomUUID();
   const nonce = randomUUID();
   const started = new Date().toISOString();
