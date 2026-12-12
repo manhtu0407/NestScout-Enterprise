@@ -501,4 +501,14 @@ test('product collection removes owned accounts and Preview even when evidence s
   };
   await assert.rejects(runProductVerification(options, overrides), /injected evidence write failure/);
   assert.deepEqual(calls, ['create', 'provision', 'list', 'cleanup', 'cleanup', 'stop']);
+  calls.length = 0;
+  let identityReads = 0;
+  overrides.identity = () => ++identityReads === 1 ? identity : { ...identity, head: 'b'.repeat(40) };
+  overrides.write = (directory, file, value) => writeFileSync(path.join(directory, file), JSON.stringify(value));
+  const staleOptions = { ...options, output: path.join(directory, 'stale-output'), registry: path.join(directory, 'stale-registry') };
+  const stale = await runProductVerification(staleOptions, overrides);
+  assert.equal(stale.status, 'STALE');
+  assert.equal(JSON.parse(readFileSync(path.join(staleOptions.output, 'manifest.json'))).identity.head, identity.head);
+  assert.equal(JSON.parse(readFileSync(path.join(staleOptions.output, 'verdict.json'))).status, 'STALE');
+  assert.deepEqual(calls, ['create', 'provision', 'list', 'cleanup', 'cleanup', 'stop']);
 }));

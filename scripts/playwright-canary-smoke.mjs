@@ -416,7 +416,7 @@ export async function driveApplication({ mode, port, credentials, observation })
       await expect(page.getByRole('textbox', { name: 'Nhắn Kael' })).toBeVisible();
       await openAccountSection();
       await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
-      await expect(page.getByText('Khách hàng', { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Đổi vai trò, Khách hàng', exact: true })).toBeVisible();
       observed('customer-visible', true);
       checks.push('signed-in-account-navigation');
       await capture('signed-in-account');
@@ -577,7 +577,7 @@ export async function runProductVerification(options, overrides = {}) {
         if (existsSync(path.join(output, failure))) row.artifacts.push(add(failure, 'screenshot'));
       } finally {
         const envelope = { run, nonce, scenario: scenario.id, head: identity.head };
-        for (const [type, contents] of [['runner-action-trace', { events }], ['actual-assertions', { assertions }], ['origin-observation', { origins }]]) {
+        for (const [type, contents] of [['runner-action-trace', { events, error: row.reason }], ['actual-assertions', { assertions }], ['origin-observation', { origins }]]) {
           const file = `${scenario.id}-${type}.json`;
           deps.write(output, file, { ...envelope, ...contents });
           row.artifacts.push(add(file, type));
@@ -604,7 +604,7 @@ export async function runProductVerification(options, overrides = {}) {
     if (prerequisite && !server) cleanup.preview = 'STOPPED_AND_PORT_RELEASED';
   }
   const finalIdentity = deps.identity();
-  requireValue(same(identity, finalIdentity), 'Candidate changed during collection; evidence cannot be accepted.');
+  const stale = !same(identity, finalIdentity);
   const manifest = {
     schema_version: 1, mission: contract.mission_id, contractDigest, approvalSource: approval.source, run, nonce, attempt: 1, parent: null, mode: options.mode,
     runner: { session: options.session, context: options.context, reference: identity.head, digest: digest(readFileSync(fileURLToPath(import.meta.url))), sourceTrust: 'local-collector-shared-privileges', node: process.version },
@@ -612,7 +612,8 @@ export async function runProductVerification(options, overrides = {}) {
   };
   writeJson(output, 'manifest.json', manifest);
   registerCollection(registry, manifest);
-  const result = validateProductEvidence({ contract, approval, manifest, directory: output, registry, identity, runtime, mode: options.mode });
+  const result = stale ? { status: 'STALE', reason: 'Candidate changed during collection; retained original observations cannot be accepted for the final identity.', scenarios: rows.map(row => ({ id: row.id, status: row.state === 'OBSERVED' ? 'STALE' : row.state, reason: row.reason })), cleanup, releaseAuthorization: 'NOT_GRANTED' }
+    : validateProductEvidence({ contract, approval, manifest, directory: output, registry, identity, runtime, mode: options.mode });
   writeJson(output, 'verdict.json', result);
   return { ...result, run, output };
 }
