@@ -505,10 +505,11 @@ export async function runCanarySmoke({ mode, port }, overrides = {}) {
     limitations: mode === 'guest' ? 'Authentication and synthetic account lifecycle NOT RUN. Not native or founder acceptance.' : 'Web Preview only. Not native or founder acceptance.' };
 }
 
-export async function runProductVerification(options) {
-  const { contract, approval, contractDigest } = loadContract(options.contract, options.approval);
-  const runtime = readJson(options.runtime);
-  const identity = verificationIdentity();
+export async function runProductVerification(options, overrides = {}) {
+  const deps = { load: loadContract, runtime: readJson, identity: verificationIdentity, accounts: (action, run) => testAccounts(action, run, 'hosted-canary'), secrets: run => canarySecrets(run, 'customer'), portAvailable: assertPreviewPortAvailable, preview: startPreview, doctor: verificationDoctor, drive: driveApplication, write: writeJson, ...overrides };
+  const { contract, approval, contractDigest } = deps.load(options.contract, options.approval);
+  const runtime = deps.runtime(options.runtime);
+  const identity = deps.identity();
   requireValue(!identity.dirty && identity.head === options.head, 'Final acceptance requires the exact clean committed candidate.');
   requireValue(['self', 'independent'].includes(options.mode) && options.session && options.context, 'Explicit mode, session and context identity required.');
   const registry = externalDirectory(options.registry, { create: true });
@@ -532,10 +533,10 @@ export async function runProductVerification(options) {
   };
   try {
     assertProductionRejected(port);
-    await assertPreviewPortAvailable(port);
-    server = await startPreview(port);
+    await deps.portAvailable(port);
+    server = await deps.preview(port);
     await server.ready();
-    doctor = await verificationDoctor({ port, expectedHead: options.head, runtime });
+    doctor = await deps.doctor({ port, expectedHead: options.head, runtime });
   } catch (error) { prerequisite = error.message; }
   try {
     for (const scenario of contract.scenarios) {
@@ -550,12 +551,12 @@ export async function runProductVerification(options) {
         let credentials;
         let userId;
         if (scenario.id === 'M08') {
-          accountRun = (await testAccounts('create', undefined, 'hosted-canary')).run;
-          await testAccounts('provision', accountRun, 'hosted-canary');
-          const list = await testAccounts('list', accountRun, 'hosted-canary');
+          accountRun = (await deps.accounts('create')).run;
+          await deps.accounts('provision', accountRun);
+          const list = await deps.accounts('list', accountRun);
           userId = list.accounts.find(item => item.role === 'customer' && item.present)?.userId;
           requireValue(userId, 'Owned Customer actor unavailable.');
-          credentials = canarySecrets(accountRun, 'customer');
+          credentials = deps.secrets(accountRun);
         }
         const observation = {
           directory: output, run, nonce, scenario: scenario.id, userId, accountRun,
@@ -565,7 +566,7 @@ export async function runProductVerification(options) {
           assertion: (id, actual) => assertions.push({ id, expected: true, actual }),
           origins: values => { origins = values; },
         };
-        const result = await driveApplication({ mode: scenario.id === 'M08' ? 'authenticated' : 'guest', port, credentials, observation });
+        const result = await deps.drive({ mode: scenario.id === 'M08' ? 'authenticated' : 'guest', port, credentials, observation });
         for (const file of result.screenshots) row.artifacts.push(add(file, 'screenshot'));
         row.state = 'OBSERVED';
       } catch (error) {
@@ -577,28 +578,31 @@ export async function runProductVerification(options) {
         const envelope = { run, nonce, scenario: scenario.id, head: identity.head };
         for (const [type, contents] of [['runner-action-trace', { events }], ['actual-assertions', { assertions }], ['origin-observation', { origins }]]) {
           const file = `${scenario.id}-${type}.json`;
-          writeJson(output, file, { ...envelope, ...contents });
+          deps.write(output, file, { ...envelope, ...contents });
           row.artifacts.push(add(file, type));
-        }
-        if (accountRun) {
-          try {
-            await testAccounts('cleanup', accountRun, 'hosted-canary');
-            const absent = await testAccounts('cleanup', accountRun, 'hosted-canary');
-            requireValue(absent.alreadyAbsent, 'Synthetic cleanup absence unproven.');
-            cleanup.syntheticAccounts = 'REMOVED_AND_VERIFIED';
-            accountRun = undefined;
-          } catch (error) { cleanup.syntheticAccounts = 'FAILED'; cleanup.reason = `Run ${accountRun}: ${error.message}`; }
         }
       }
     }
   } finally {
+    if (accountRun) {
+      try {
+        await deps.accounts('cleanup', accountRun);
+        const absent = await deps.accounts('cleanup', accountRun);
+        requireValue(absent.alreadyAbsent, 'Synthetic cleanup absence unproven.');
+        cleanup.syntheticAccounts = 'REMOVED_AND_VERIFIED';
+      } catch (error) {
+        cleanup.syntheticAccounts = 'FAILED';
+        cleanup.reason = `Run ${accountRun}: ${error.message}`;
+        console.error(`Synthetic cleanup failed: ${cleanup.reason}`);
+      }
+    }
     if (server) {
       try { await server.stop(); cleanup.preview = 'STOPPED_AND_PORT_RELEASED'; }
       catch (error) { cleanup.preview = 'FAILED'; cleanup.previewReason = error.message; }
     }
     if (prerequisite && !server) cleanup.preview = 'STOPPED_AND_PORT_RELEASED';
   }
-  const finalIdentity = verificationIdentity();
+  const finalIdentity = deps.identity();
   requireValue(same(identity, finalIdentity), 'Candidate changed during collection; evidence cannot be accepted.');
   const manifest = {
     schema_version: 1, mission: contract.mission_id, contractDigest, approvalSource: approval.source, run, nonce, attempt: 1, parent: null, mode: options.mode,

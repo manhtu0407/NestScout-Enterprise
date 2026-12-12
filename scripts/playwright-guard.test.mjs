@@ -7,7 +7,7 @@ import test from 'node:test';
 import { canary } from './canary-environment.mjs';
 import { allowedBrowserOrigins, assertAppUrl, assertServedBackend, browserLaunchArgs, canarySecrets, guardContext, isAllowedRequest, playwrightEnvironment, sessionName, verifyPreviewBackend } from './playwright-guard.mjs';
 import { assertNoGlobalOverride, parseInteraction, runInteraction } from './playwright-session.mjs';
-import { assertProductionRejected, awaitPreviewReady, productionProbe, redact, runCanarySmoke } from './playwright-canary-smoke.mjs';
+import { assertProductionRejected, awaitPreviewReady, productionProbe, redact, runCanarySmoke, runProductVerification } from './playwright-canary-smoke.mjs';
 import { root } from './tool-path.mjs';
 
 const production = 'https://axpdymbusiwxfzurfclg.supabase.co';
@@ -478,3 +478,27 @@ test('a rejected readiness stops the smoke before verification or browsing and s
   await assert.rejects(runCanarySmoke({ mode: 'guest', port }, overrides), /unsafe redirect.*STOPPED_AND_PORT_RELEASED/);
   assert.deepEqual(events, ['stop']);
 });
+
+
+test('product collection removes owned accounts and Preview even when evidence serialization fails', async () => temporary(async directory => {
+  const calls = [];
+  const identity = { head: 'a'.repeat(40), dirty: false };
+  const contract = { mission_id: 'isolated-lifecycle-fixture', scenarios: [{ id: 'M08', actor: 'customer', surface: 'actual-web-preview-ui', environment: 'hosted-canary' }] };
+  const options = { head: identity.head, mode: 'self', session: 'fixture', context: 'fixture', output: path.join(directory, 'output'), registry: path.join(directory, 'registry'), port: '8097' };
+  const overrides = {
+    load: () => ({ contract, approval: { source: 'isolated-fixture' }, contractDigest: 'f'.repeat(64) }),
+    runtime: () => ({}), identity: () => identity, portAvailable: async () => {},
+    preview: async () => ({ ready: async () => {}, stop: async () => { calls.push('stop'); } }),
+    doctor: async () => ({}), secrets: () => ({}),
+    accounts: async action => {
+      calls.push(action);
+      if (action === 'create') return { run: 'owned-fixture' };
+      if (action === 'list') return { accounts: [{ role: 'customer', present: true, userId: 'owned-customer' }] };
+      return { alreadyAbsent: true };
+    },
+    drive: async () => ({ screenshots: [] }),
+    write: () => { throw new Error('injected evidence write failure'); },
+  };
+  await assert.rejects(runProductVerification(options, overrides), /injected evidence write failure/);
+  assert.deepEqual(calls, ['create', 'provision', 'list', 'cleanup', 'cleanup', 'stop']);
+}));
