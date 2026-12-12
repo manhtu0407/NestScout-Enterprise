@@ -442,7 +442,11 @@ export async function driveApplication({ mode, port, credentials, observation })
     await expect(page.getByRole('button', { name: 'Đăng nhập với vai trò Khách hàng', exact: true })).toBeVisible();
   }
   async function openAccountSection(record = true) {
-    if (!await page.getByRole('button', { name: 'Đóng menu', exact: true }).isVisible()) await press('Mở menu');
+    const closeMenu = page.getByRole('button', { name: 'Đóng menu', exact: true });
+    if (!await closeMenu.isVisible()) {
+      try { await page.getByRole('button', { name: 'Mở menu', exact: true }).click({ timeout: 1500 }); }
+      catch (error) { if (!await closeMenu.isVisible()) throw error; }
+    }
     if (!await page.getByRole('button', { name: 'Tài khoản và đăng nhập', exact: true }).isVisible()) await press('Hỗ trợ');
     await press('Tài khoản và đăng nhập');
     await expect(page).toHaveURL(/\/section\?id=profile$/);
@@ -501,7 +505,10 @@ export async function driveApplication({ mode, port, credentials, observation })
           else if (step.op === 'disabled') await expect(locate(step.target)).toBeDisabled();
           else if (step.op === 'enabled') await expect(locate(step.target)).toBeEnabled();
           else if (step.op === 'value') await expect(locate(step.target)).toHaveValue(step.value);
-          else if (step.op === 'attribute') await expect(locate(step.target)).toHaveAttribute(step.attribute, step.value);
+          else if (step.op === 'attribute') {
+            if (step.attribute === 'type') await expect(locate(step.target)).toHaveJSProperty('type', step.value);
+            else await expect(locate(step.target)).toHaveAttribute(step.attribute, step.value);
+          }
           else if (step.op === 'url') await expect(page).toHaveURL(`${origin}${step.path}`);
           else if (step.op === 'no-auth-requests') requireValue(traffic.auth() === 0, 'Unexpected authentication submission.');
           else if (step.op === 'no-protected-requests') requireValue(traffic.protectedRpc() === 0, 'Unexpected protected RPC request.');

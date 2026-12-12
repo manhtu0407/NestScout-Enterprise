@@ -145,6 +145,9 @@ The bounded action operations are `goto` with a relative App path, `click`, `fil
 visible exact text. Assertion operations are `visible`, `hidden`, `disabled`,
 `enabled`, `value`, `url`, `no-auth-requests`, `no-protected-requests`, `layout`,
 `owned-session`, `origins` and `attribute` (type/aria-checked/aria-disabled/autocomplete only). There is no supplied JavaScript or state injection.
+For input type, inspect the effective DOM `type` property; an absent raw type
+attribute has the browser's text-input default. Other allowed attributes use their
+literal DOM value.
 Each plan needs meaningful interaction, a checkpoint and mandatory UI evidence.
 The external approved reference has schema version, mission ID, canonical contract
 SHA-256, human source, source-package SHA-256 and exact required scenario IDs.
