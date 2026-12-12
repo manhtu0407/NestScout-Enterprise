@@ -443,6 +443,7 @@ export async function driveApplication({ mode, port, credentials, observation })
   }
   async function openAccountSection(record = true) {
     const closeMenu = page.getByRole('button', { name: 'Đóng menu', exact: true });
+    await expect.poll(async () => await closeMenu.isVisible() || await page.getByRole('button', { name: 'Mở menu', exact: true }).isVisible(), { timeout: 90000 }).toBe(true);
     if (!await closeMenu.isVisible()) {
       try { await page.getByRole('button', { name: 'Mở menu', exact: true }).click({ timeout: 1500 }); }
       catch (error) { if (!await closeMenu.isVisible()) throw error; }
