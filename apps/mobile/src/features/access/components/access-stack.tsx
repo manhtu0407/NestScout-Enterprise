@@ -1,10 +1,14 @@
 import { Stack } from 'expo-router';
+import { LoadingView } from '@/features/shared';
 
 import { canEnterArea } from '../routing/route-policy';
 import { useAccess } from '../state/access-provider';
 
 export function AccessStack() {
   const access = useAccess();
+  if (access.phase === 'bootstrapping' || access.phase === 'resolving') {
+    return <LoadingView label={access.phase === 'bootstrapping' ? 'Starting NestScout' : 'Checking your account'} />;
+  }
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />

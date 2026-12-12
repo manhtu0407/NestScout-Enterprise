@@ -89,7 +89,8 @@
     "typecheck:admin": "npm run typecheck --workspace apps/admin",
     "lint:admin": "npm run lint --workspace apps/admin",
     "test:admin": "npm run test --workspace apps/admin",
-    "check:admin": "npm run typecheck:admin && npm run lint:admin && npm run test:admin && npm run build:admin"
+    "check:admin": "npm run typecheck:admin && npm run lint:admin && npm run test:admin && npm run build:admin",
+    "verify:product": "node scripts/playwright-canary-smoke.mjs verification"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

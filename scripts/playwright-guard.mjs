@@ -105,7 +105,7 @@ export function assertServedBackend(bundle) {
   if ([...values.values()].some(value => String(value).includes(hostedTargets.production.ref))) {
     throw new Error('Served application environment references Production. Production testing is forbidden.');
   }
-  return { target: values.get('EXPO_PUBLIC_NESTSCOUT_TARGET'), supabaseUrl: values.get('EXPO_PUBLIC_SUPABASE_URL') };
+  return { target: values.get('EXPO_PUBLIC_NESTSCOUT_TARGET'), supabaseUrl: values.get('EXPO_PUBLIC_SUPABASE_URL'), ...(values.has('EXPO_PUBLIC_VERIFICATION_HEAD') ? { revision: values.get('EXPO_PUBLIC_VERIFICATION_HEAD') } : {}) };
 }
 
 export async function verifyPreviewBackend(port, request = fetch) {
