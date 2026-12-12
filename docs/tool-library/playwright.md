@@ -194,8 +194,10 @@ against approved expectations is a product regression. Update the responsible
 owner and rerun affected gates. Never regenerate approved contracts automatically.
 
 Screenshots include a per-run challenge badge added by the collector. Action traces
-contain only ordered action labels/timestamps; network observations contain origins
-only. No raw Playwright trace, tokens, cookies or request/response bodies are exported.
+contain ordered action labels/timestamps and version 2's frozen step descriptors;
+network observations include bounded method/origin/path metadata and request counts.
+Version 2 checkpoints also retain sanitized console, accessibility and DOM/layout
+observations. No raw Playwright trace, tokens, cookies or request/response bodies are exported.
 Assertion metadata binds the actual Auth subject SHA-256, role, browser context and
 owned synthetic run. Cleanup exports the lifecycle's absent-account readback under
 that same run; the validator requires the subject and ownership to agree.

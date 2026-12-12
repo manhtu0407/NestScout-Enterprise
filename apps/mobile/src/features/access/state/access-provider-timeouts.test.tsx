@@ -6,11 +6,11 @@ import { AccessStack } from '../components/access-stack';
 import { AccessProvider, accessTimeouts, useAccess } from './access-provider';
 
 jest.mock('expo-router', () => {
-  const React = require('react');
-  const { View } = require('react-native');
+  const React = jest.requireActual<typeof import('react')>('react');
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   const Stack = ({ children }: { children: React.ReactNode }) => React.createElement(View, { testID: 'access-navigator' }, children);
-  Stack.Screen = () => null;
-  Stack.Protected = ({ guard, children }: { guard: boolean; children: React.ReactNode }) => guard ? children : null;
+  Stack.Screen = function Screen() { return null; };
+  Stack.Protected = function Protected({ guard, children }: { guard: boolean; children: React.ReactNode }) { return guard ? children : null; };
   return { Stack };
 });
 
