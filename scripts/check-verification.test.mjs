@@ -15,7 +15,7 @@ import { checkWorkflows, checkWorkflowPolicy } from './check-tools.mjs';
 import { checkNewTestSuites, checkTestSelection, impactedVerification, targetBase } from './check-test-selection.mjs';
 import { checkMessage } from './check-metadata.mjs';
 import { scanStaged, secretScanOptions, secretScanEnvironment } from './scan-staged.mjs';
-import { canonical, digest, validateContract, loadContract, validateProductEvidence, registerCollection, aggregateVerification, checkFeatureMap, safeEvidencePath, inspectScreenshot } from './playwright-canary-smoke.mjs';
+import { canonical, digest, validateContract, loadContract, readVerificationRuntime, validateProductEvidence, registerCollection, aggregateVerification, checkFeatureMap, safeEvidencePath, inspectScreenshot } from './playwright-canary-smoke.mjs';
 
 verifySuiteGitIsolation();
 
@@ -615,6 +615,8 @@ function productFixture(operation) {
   };
   manifest.cleanup.ownedRuns = [];
   manifest.cleanup.absenceProofs = [];
+  manifest.runner.node = process.version;
+  manifest.runner.browsers = ['159.0.0.0'];
   add('screen.png', 'screenshot', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64'));
   for (const [type, data] of [['runner-action-trace', { events: [{ sequence: 0, action: 'open-app', at: manifest.started }] }], ['actual-assertions', { assertions: [{ id: 'visible', expected: true, actual: true }] }], ['origin-observation', { origins: ['http://localhost:8097'] }]]) {
     add(`${type}.json`, type, Buffer.from(JSON.stringify({ run: manifest.run, nonce: manifest.nonce, head: identity.head, scenario: 'UI', ...(type === 'actual-assertions' ? { actorProof: { role: 'guest', browserContext: manifest.nonce, subjectDigest: null, ownedRun: null } } : {}), ...data })));
@@ -639,6 +641,14 @@ test('approved product contract rejects altered assertions, empty, duplicate and
   writeFileSync(path.join(directory, 'contract.json'), JSON.stringify(contract));
   writeFileSync(path.join(directory, 'approval.json'), JSON.stringify(approval));
   assert.throws(() => loadContract(path.join(directory, 'contract.json'), path.join(directory, 'approval.json')), /Unapproved contract authority/);
+  const runtime = { project: 'enrnsldktcgccgsqewqv', origin: 'https://enrnsldktcgccgsqewqv.supabase.co', migrationsDigest: 'd'.repeat(64), migrations: 1, latest: '20261214090000', source: 'canary-read-only-migration-catalog', scope: 'Auth and existing account/role UI; no Kael or finance deployment parity claim' };
+  const runtimeFile = path.join(directory, 'runtime.json');
+  writeFileSync(runtimeFile, JSON.stringify(runtime));
+  assert.deepEqual(readVerificationRuntime(runtimeFile), runtime);
+  writeFileSync(runtimeFile, JSON.stringify({ ...runtime, unexpected: 'must-not-be-ingested' }));
+  assert.throws(() => readVerificationRuntime(runtimeFile), /Invalid runtime fields/);
+  writeFileSync(runtimeFile, JSON.stringify({ ...runtime, project: 'wrong-project' }));
+  assert.throws(() => readVerificationRuntime(runtimeFile), /Invalid Canary runtime/);
   const mutation = change => {
     const altered = structuredClone(contract);
     change(altered);

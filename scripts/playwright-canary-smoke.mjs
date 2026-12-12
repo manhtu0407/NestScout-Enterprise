@@ -115,6 +115,16 @@ function readJson(file) {
   return JSON.parse(readFileSync(file, 'utf8'));
 }
 
+export function readVerificationRuntime(file) {
+  externalDirectory(path.dirname(file));
+  const runtime = readJson(file);
+  exact(runtime, ['project', 'origin', 'migrationsDigest', 'migrations', 'latest', 'source', 'scope'], 'runtime');
+  requireValue(runtime.project === canary.ref && runtime.origin === canary.origin && shaPattern.test(runtime.migrationsDigest)
+    && Number.isSafeInteger(runtime.migrations) && runtime.migrations > 0 && /^[0-9]{14}$/.test(runtime.latest)
+    && runtime.source === 'canary-read-only-migration-catalog' && runtime.scope === 'Auth and existing account/role UI; no Kael or finance deployment parity claim', 'Invalid Canary runtime observation.');
+  return runtime;
+}
+
 export function validateContract(contract, approval) {
   exact(contract, ['schema_version', 'mission_id', 'scope', 'required_environment', 'independent_verification', 'cleanup_required', 'release_authorization', 'requirements', 'scenarios'], 'contract');
   requireValue(contract.schema_version === 1 && contract.scope === 'product-acceptance' && /^[a-z0-9-]+$/.test(contract.mission_id), 'Unsupported contract schema or scope.');
@@ -245,6 +255,7 @@ export function validateProductEvidence({ contract, approval, manifest, director
     requireValue(['OBSERVED', 'FAIL', 'BLOCKED', 'NOT_RUN', 'STALE'].includes(row.state), 'Self-authored PASS or N/A is forbidden.');
     requireValue(row.actor === scenario.actor && row.surface === scenario.surface && row.environment === scenario.environment && row.source === 'real-canary-browser', 'Wrong actor, surface or evidence source.');
     if (row.state !== 'OBSERVED') return { id: row.id, status: row.state, reason: row.reason };
+    requireValue(/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(manifest.runner.node) && Array.isArray(manifest.runner.browsers) && manifest.runner.browsers.length > 0 && manifest.runner.browsers.every(version => /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)), 'Missing actual tool/browser runtime versions.');
     requireValue(same(manifest.doctor?.identity, identity) && same(manifest.doctor?.runtime, runtime) && manifest.doctor?.backend?.revision === identity.head && manifest.doctor.backend.target === 'hosted-canary' && manifest.doctor.backend.supabaseUrl === canary.origin && allowedBrowserOrigins(new URL(manifest.doctor.origin).port).includes(manifest.doctor.origin), 'Required doctor identity missing or mismatched.');
     const evidence = row.artifacts.map(file => files.get(file));
     requireValue(evidence.every(Boolean) && scenario.evidence.every(type => evidence.some(item => item.type === type)), 'Missing mandatory UI evidence; API or screenshot alone is insufficient.');
@@ -363,8 +374,8 @@ export async function driveApplication({ mode, port, credentials, observation })
     await expect(page.getByRole('button', { name: 'Đăng nhập với vai trò Khách hàng', exact: true })).toBeVisible();
   }
   async function openAccountSection() {
-    await press('Mở menu');
-    await press('Hỗ trợ');
+    if (!await page.getByRole('button', { name: 'Đóng menu', exact: true }).isVisible()) await press('Mở menu');
+    if (!await page.getByRole('button', { name: 'Tài khoản và đăng nhập', exact: true }).isVisible()) await press('Hỗ trợ');
     await press('Tài khoản và đăng nhập');
     await expect(page).toHaveURL(/\/section\?id=profile$/);
     action('open-account');
@@ -525,7 +536,7 @@ export async function runCanarySmoke({ mode, port }, overrides = {}) {
 }
 
 export async function runProductVerification(options, overrides = {}) {
-  const deps = { load: loadContract, runtime: readJson, identity: verificationIdentity, accounts: (action, run) => testAccounts(action, run, 'hosted-canary'), secrets: run => canarySecrets(run, 'customer'), portAvailable: assertPreviewPortAvailable, preview: startPreview, doctor: verificationDoctor, drive: driveApplication, write: writeJson, ...overrides };
+  const deps = { load: loadContract, runtime: readVerificationRuntime, identity: verificationIdentity, accounts: (action, run) => testAccounts(action, run, 'hosted-canary'), secrets: run => canarySecrets(run, 'customer'), portAvailable: assertPreviewPortAvailable, preview: startPreview, doctor: verificationDoctor, drive: driveApplication, write: writeJson, ...overrides };
   const { contract, approval, contractDigest } = deps.load(options.contract, options.approval);
   const runtime = deps.runtime(options.runtime);
   const identity = deps.identity();
@@ -540,6 +551,7 @@ export async function runProductVerification(options, overrides = {}) {
   const port = previewPort(options.port ?? '8097');
   const rows = [];
   const artifacts = [];
+  const browsers = new Set();
   const cleanup = { browser: 'NONE_STARTED', preview: 'NOT_STARTED', syntheticAccounts: 'NONE_CREATED', ownedRuns: [], absenceProofs: [] };
   let server;
   let doctor;
@@ -589,6 +601,7 @@ export async function runProductVerification(options, overrides = {}) {
           origins: values => { origins = values; },
         };
         const result = await deps.drive({ mode: scenario.id === 'M08' ? 'authenticated' : 'guest', port, credentials, observation });
+        if (result.browser) browsers.add(result.browser);
         for (const file of result.screenshots) row.artifacts.push(add(file, 'screenshot'));
         row.state = 'OBSERVED';
       } catch (error) {
@@ -630,7 +643,7 @@ export async function runProductVerification(options, overrides = {}) {
   const stale = !same(identity, finalIdentity);
   const manifest = {
     schema_version: 1, mission: contract.mission_id, contractDigest, approvalSource: approval.source, run, nonce, attempt: 1, parent: null, mode: options.mode,
-    runner: { session: options.session, context: options.context, reference: identity.head, digest: digest(readFileSync(fileURLToPath(import.meta.url))), sourceTrust: 'local-collector-shared-privileges', node: process.version },
+    runner: { session: options.session, context: options.context, reference: identity.head, digest: digest(readFileSync(fileURLToPath(import.meta.url))), sourceTrust: 'local-collector-shared-privileges', node: process.version, browsers: [...browsers] },
     identity, runtime, doctor: doctor ?? { blocked: prerequisite }, started, ended: new Date().toISOString(), scenarios: rows, artifacts, cleanup,
   };
   writeJson(output, 'manifest.json', manifest);
@@ -648,7 +661,7 @@ export async function productVerificationCommand(command, options) {
   const loaded = loadContract(options.contract, options.approval);
   if (command === 'contract') return { status: 'PASS', digest: loaded.contractDigest, scenarios: loaded.contract.scenarios.map(item => item.id), requirements: loaded.contract.requirements.map(item => item.id), approvalTrust: loaded.approval.trust, activeEnforcement: 'BLOCKED' };
   if (command === 'run') return runProductVerification(options);
-  if (command === 'doctor') return verificationDoctor({ port: previewPort(options.port), expectedHead: options.head, runtime: readJson(options.runtime) });
+  if (command === 'doctor') return verificationDoctor({ port: previewPort(options.port), expectedHead: options.head, runtime: readVerificationRuntime(options.runtime) });
   if (command === 'cleanup') {
     requireValue(uuidPattern.test(options['account-run']), 'Cleanup requires an owned synthetic account run.');
     await testAccounts('cleanup', options['account-run'], 'hosted-canary');
@@ -660,7 +673,7 @@ export async function productVerificationCommand(command, options) {
   const manifest = readJson(safeEvidencePath(directory, 'manifest.json'));
   const identity = verificationIdentity(options.candidate ?? root);
   requireValue(identity.head === options.head, 'Expected head mismatch.');
-  const runtime = readJson(options.runtime);
+  const runtime = readVerificationRuntime(options.runtime);
   requireValue(same(observeCanaryRuntime(), runtime), 'STALE live Canary runtime; capture a new approved runtime and rerun affected acceptance.');
   const local = validateProductEvidence({ ...loaded, manifest, directory, registry: externalDirectory(options.registry), identity, runtime, mode: options.mode });
   if (command === 'evidence') return { ...local, run: manifest.run, artifacts: manifest.artifacts, cleanup: manifest.cleanup };
