@@ -77,7 +77,10 @@ export function aggregateVerification(results) {
   return states.find(state => results.includes(state));
 }
 
-const cleanupVerification = cleanup => ['CLOSED', 'NONE_STARTED'].includes(cleanup.browser) && cleanup.preview === 'STOPPED_AND_PORT_RELEASED' && ['NONE_CREATED', 'REMOVED_AND_VERIFIED'].includes(cleanup.syntheticAccounts) ? 'PASS' : 'FAIL';
+const cleanupVerification = cleanup => ['CLOSED', 'NONE_STARTED'].includes(cleanup.browser) && cleanup.preview === 'STOPPED_AND_PORT_RELEASED'
+  && Array.isArray(cleanup.ownedRuns) && Array.isArray(cleanup.absenceProofs)
+  && (cleanup.syntheticAccounts === 'NONE_CREATED' ? cleanup.ownedRuns.length === 0 : cleanup.syntheticAccounts === 'REMOVED_AND_VERIFIED' && cleanup.ownedRuns.length > 0)
+  && cleanup.ownedRuns.every(run => uuidPattern.test(run) && cleanup.absenceProofs.some(proof => proof.run === run && proof.alreadyAbsent === true && proof.source === 'lifecycle-cleanup-readback' && Array.isArray(proof.accounts) && proof.accounts.every(account => account.present === false))) ? 'PASS' : 'FAIL';
 
 export function safeEvidencePath(directory, relative) {
   requireValue(typeof relative === 'string' && /^[a-zA-Z0-9._/-]+$/.test(relative) && !relative.startsWith('/') && relative.split('/').every(part => part && part !== '.' && part !== '..'), 'Unsafe artifact path.');
@@ -250,6 +253,12 @@ export function validateProductEvidence({ contract, approval, manifest, director
     requireValue(Array.isArray(trace.events) && trace.events.length > 0 && trace.events.every((item, index) => item.sequence === index && Number.isFinite(Date.parse(item.at)) && Date.parse(item.at) >= Date.parse(manifest.started) && Date.parse(item.at) <= Date.parse(manifest.ended) && (index === 0 || Date.parse(item.at) >= Date.parse(trace.events[index - 1].at))), 'Missing or unordered action provenance.');
     requireValue(same(trace.events.map(event => event.action), scenario.actions), 'Required UI action sequence missing.');
     const assertions = evidence.find(item => item.type === 'actual-assertions').payload.assertions;
+    const actorProof = evidence.find(item => item.type === 'actual-assertions').payload.actorProof;
+    requireValue(actorProof && actorProof.role === scenario.actor && uuidPattern.test(actorProof.browserContext), 'Missing or mismatched actual actor proof.');
+    exact(actorProof, ['role', 'browserContext', 'subjectDigest', 'ownedRun'], 'actor proof');
+    requireValue(scenario.actor === 'guest' ? actorProof.subjectDigest === null && actorProof.ownedRun === null
+      : shaPattern.test(actorProof.subjectDigest) && uuidPattern.test(actorProof.ownedRun) && manifest.cleanup.ownedRuns?.includes(actorProof.ownedRun)
+        && manifest.cleanup.absenceProofs?.some(proof => proof.run === actorProof.ownedRun && proof.accounts.some(account => account.role === scenario.actor && account.subjectDigest === actorProof.subjectDigest && account.present === false)), 'Missing owned actor/session identity or matching cleanup readback.');
     requireValue(Array.isArray(assertions) && same(assertions.map(item => ({ id: item.id, expected: item.expected })), scenario.assertions), 'Required assertions missing or weakened.');
     const origins = evidence.find(item => item.type === 'origin-observation').payload.origins;
     requireValue(Array.isArray(origins) && origins.length > 0 && origins.every(origin => isAllowedRequest(origin, [manifest.doctor.origin, canary.origin]) && !['data:', 'blob:'].includes(new URL(origin).protocol)), 'Wrong observed browser origins.');
@@ -332,6 +341,7 @@ export async function driveApplication({ mode, port, credentials, observation })
   const checks = [];
   const origin = previewOrigin(port);
   const browser = await chromium.launch({ channel: browserChannel, headless: true, args: browserLaunchArgs(Number(port)), env: playwrightEnvironment() });
+  const browserContext = randomUUID();
   const blockedProbe = `http://127.0.0.1:${port}/__nestscout_blocked_probe__`;
   let page;
   const action = name => observation?.action(name);
@@ -348,6 +358,10 @@ export async function driveApplication({ mode, port, credentials, observation })
     screenshots.push(path.relative(observation ? evidence : root, file).split(path.sep).join('/'));
   }
   const press = name => page.getByRole('button', { name, exact: true }).click();
+  async function expectGuestState() {
+    await expect(page.getByText('Bạn đang dùng với tư cách khách', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Đăng nhập với vai trò Khách hàng', exact: true })).toBeVisible();
+  }
   async function openAccountSection() {
     await press('Mở menu');
     await press('Hỗ trợ');
@@ -357,6 +371,7 @@ export async function driveApplication({ mode, port, credentials, observation })
   }
   try {
     const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
+    observation?.actor({ role: 'guest', browserContext, subjectDigest: null, ownedRun: null });
     await guardContext(context, allowedBrowserOrigins(port), (url, allowed) => requests.push({ url, allowed }));
     if (observation) await context.route(`${canary.origin}/functions/v1/**`, route => {
       requests.push({ url: route.request().url(), allowed: false });
@@ -381,7 +396,7 @@ export async function driveApplication({ mode, port, credentials, observation })
       await capture('operator-denied');
     } else {
     await openAccountSection();
-    await expect(page.getByText('Bạn đang dùng với tư cách khách')).toBeVisible();
+    await expectGuestState();
     await capture('guest-account');
     if (observation?.scenario === 'M07') observed('guest-visible', true);
     if (observation?.probeFailure) await expect(page.getByText('Governance deliberate absent marker', { exact: true })).toBeVisible({ timeout: 1000 });
@@ -412,6 +427,7 @@ export async function driveApplication({ mode, port, credentials, observation })
       if (observation) {
         const session = await tokenResponse.json();
         observed('customer-session', session.user?.id === observation.userId && session.user?.app_metadata?.test_role === 'customer' && session.user?.app_metadata?.test_run === observation.accountRun);
+        observation.actor({ role: session.user?.app_metadata?.test_role, browserContext, subjectDigest: typeof session.user?.id === 'string' ? digest(session.user.id) : null, ownedRun: session.user?.app_metadata?.test_run });
       }
       action('sign-in');
       checks.push('synthetic-sign-in-against-canary');
@@ -424,7 +440,7 @@ export async function driveApplication({ mode, port, credentials, observation })
       await capture('signed-in-account');
       if (observation) {
         await press('Đăng xuất');
-        await expect(page.getByText('Bạn đang dùng với tư cách khách')).toBeVisible();
+        await expectGuestState();
         action('sign-out');
         observed('guest-after-logout', true);
         await capture('guest-after-logout');
@@ -524,7 +540,7 @@ export async function runProductVerification(options, overrides = {}) {
   const port = previewPort(options.port ?? '8097');
   const rows = [];
   const artifacts = [];
-  const cleanup = { browser: 'NONE_STARTED', preview: 'NOT_STARTED', syntheticAccounts: 'NONE_CREATED' };
+  const cleanup = { browser: 'NONE_STARTED', preview: 'NOT_STARTED', syntheticAccounts: 'NONE_CREATED', ownedRuns: [], absenceProofs: [] };
   let server;
   let doctor;
   let prerequisite;
@@ -548,6 +564,7 @@ export async function runProductVerification(options, overrides = {}) {
       const events = [];
       const assertions = [];
       let origins = [];
+      let actorProof = null;
       if (prerequisite) { row.state = 'BLOCKED'; row.reason = prerequisite; continue; }
       if (!['M07', 'M08', 'M09'].includes(scenario.id)) { row.state = 'BLOCKED'; row.reason = 'No reviewed runner for this scenario.'; continue; }
       try {
@@ -555,6 +572,7 @@ export async function runProductVerification(options, overrides = {}) {
         let userId;
         if (scenario.id === 'M08') {
           accountRun = (await deps.accounts('create')).run;
+          cleanup.ownedRuns.push(accountRun);
           await deps.accounts('provision', accountRun);
           const list = await deps.accounts('list', accountRun);
           userId = list.accounts.find(item => item.role === 'customer' && item.present)?.userId;
@@ -565,6 +583,7 @@ export async function runProductVerification(options, overrides = {}) {
           directory: output, run, nonce, scenario: scenario.id, userId, accountRun,
           probeFailure: options['probe-failure'] === 'M10' && scenario.id === 'M07',
           browserClosed: () => { cleanup.browser = 'CLOSED'; },
+          actor: value => { actorProof = value; },
           action: action => events.push({ sequence: events.length, action, at: new Date().toISOString() }),
           assertion: (id, actual) => assertions.push({ id, expected: true, actual }),
           origins: values => { origins = values; },
@@ -579,7 +598,7 @@ export async function runProductVerification(options, overrides = {}) {
         if (existsSync(path.join(output, failure))) row.artifacts.push(add(failure, 'screenshot'));
       } finally {
         const envelope = { run, nonce, scenario: scenario.id, head: identity.head };
-        for (const [type, contents] of [['runner-action-trace', { events, error: row.reason }], ['actual-assertions', { assertions }], ['origin-observation', { origins }]]) {
+        for (const [type, contents] of [['runner-action-trace', { events, error: row.reason }], ['actual-assertions', { assertions, actorProof }], ['origin-observation', { origins }]]) {
           const file = `${scenario.id}-${type}.json`;
           deps.write(output, file, { ...envelope, ...contents });
           row.artifacts.push(add(file, type));
@@ -589,9 +608,11 @@ export async function runProductVerification(options, overrides = {}) {
   } finally {
     if (accountRun) {
       try {
-        await deps.accounts('cleanup', accountRun);
+        const cleaned = await deps.accounts('cleanup', accountRun);
         const absent = await deps.accounts('cleanup', accountRun);
         requireValue(absent.alreadyAbsent, 'Synthetic cleanup absence unproven.');
+        requireValue(Array.isArray(cleaned.accounts) && cleaned.accounts.every(account => account.present === false), 'Synthetic resource readback is incomplete.');
+        cleanup.absenceProofs.push({ run: accountRun, alreadyAbsent: absent.alreadyAbsent, source: 'lifecycle-cleanup-readback', accounts: cleaned.accounts.map(account => ({ role: account.role, subjectDigest: account.userId ? digest(account.userId) : null, present: account.present })) });
         cleanup.syntheticAccounts = 'REMOVED_AND_VERIFIED';
       } catch (error) {
         cleanup.syntheticAccounts = 'FAILED';

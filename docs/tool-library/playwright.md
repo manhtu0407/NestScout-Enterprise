@@ -165,6 +165,9 @@ owner and rerun affected gates. Never regenerate approved contracts automaticall
 Screenshots include a per-run challenge badge added by the collector. Action traces
 contain only ordered action labels/timestamps; network observations contain origins
 only. No raw Playwright trace, tokens, cookies or request/response bodies are exported.
+Assertion metadata binds the actual Auth subject SHA-256, role, browser context and
+owned synthetic run. Cleanup exports the lifecycle's absent-account readback under
+that same run; the validator requires the subject and ownership to agree.
 Signed receipts detect artifact edits relative to the separately supplied registry;
 they are local feedback while code/registry share the candidate's OS privileges.
 

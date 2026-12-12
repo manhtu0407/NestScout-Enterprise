@@ -492,9 +492,9 @@ test('product collection removes owned accounts and Preview even when evidence s
     doctor: async () => ({}), secrets: () => ({}),
     accounts: async action => {
       calls.push(action);
-      if (action === 'create') return { run: 'owned-fixture' };
+      if (action === 'create') return { run: '11111111-1111-4111-8111-111111111111' };
       if (action === 'list') return { accounts: [{ role: 'customer', present: true, userId: 'owned-customer' }] };
-      return { alreadyAbsent: true };
+      return { alreadyAbsent: true, accounts: [] };
     },
     drive: async () => ({ screenshots: [] }),
     write: () => { throw new Error('injected evidence write failure'); },

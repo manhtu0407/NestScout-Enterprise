@@ -613,9 +613,11 @@ function productFixture(operation) {
     manifest.artifacts.push({ path: file, type, sha256: digest(bytes), size: bytes.length, redaction: 'allowlisted-no-credentials' });
     manifest.scenarios[0].artifacts.push(file);
   };
+  manifest.cleanup.ownedRuns = [];
+  manifest.cleanup.absenceProofs = [];
   add('screen.png', 'screenshot', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64'));
   for (const [type, data] of [['runner-action-trace', { events: [{ sequence: 0, action: 'open-app', at: manifest.started }] }], ['actual-assertions', { assertions: [{ id: 'visible', expected: true, actual: true }] }], ['origin-observation', { origins: ['http://localhost:8097'] }]]) {
-    add(`${type}.json`, type, Buffer.from(JSON.stringify({ run: manifest.run, nonce: manifest.nonce, head: identity.head, scenario: 'UI', ...data })));
+    add(`${type}.json`, type, Buffer.from(JSON.stringify({ run: manifest.run, nonce: manifest.nonce, head: identity.head, scenario: 'UI', ...(type === 'actual-assertions' ? { actorProof: { role: 'guest', browserContext: manifest.nonce, subjectDigest: null, ownedRun: null } } : {}), ...data })));
   }
   let attempt = 0;
   const validate = (candidate = manifest, { resign = true } = {}) => {
@@ -677,7 +679,7 @@ test('actual validator accepts complete collector evidence but never a self-auth
   assert.throws(() => validate(), /Wrong observed browser origins/);
 }));
 
-test('validator refuses missing UI, API substitution, mock sources and wrong actors at semantic boundary', () => productFixture(({ manifest, validate }) => {
+test('validator refuses missing UI, API substitution, mock sources and wrong actors at semantic boundary', () => productFixture(({ contract, approval, manifest, output, validate }) => {
   for (const patch of [{ actor: 'operator' }, { source: 'mock' }, { surface: 'api-only' }, { environment: 'local' }, { artifacts: ['screen.png'] }]) {
     const candidate = structuredClone(manifest);
     Object.assign(candidate.scenarios[0], patch);
@@ -686,6 +688,33 @@ test('validator refuses missing UI, API substitution, mock sources and wrong act
   const missing = structuredClone(manifest);
   missing.scenarios = [];
   assert.equal(validate(missing).status, 'NOT_RUN');
+  contract.scenarios[0].actor = 'customer';
+  approval.contract_sha256 = digest(canonical(contract));
+  manifest.contractDigest = approval.contract_sha256;
+  manifest.scenarios[0].actor = 'customer';
+  const ownedRun = '33333333-3333-4333-8333-333333333333';
+  const subjectDigest = 'a'.repeat(64);
+  manifest.cleanup.syntheticAccounts = 'REMOVED_AND_VERIFIED';
+  manifest.cleanup.ownedRuns = [ownedRun];
+  manifest.cleanup.absenceProofs = [{ run: ownedRun, alreadyAbsent: true, source: 'lifecycle-cleanup-readback', accounts: [{ role: 'customer', subjectDigest, present: false }] }];
+  const artifact = manifest.artifacts.find(item => item.type === 'actual-assertions');
+  const file = path.join(output, artifact.path);
+  const payload = JSON.parse(readFileSync(file));
+  payload.actorProof = { role: 'customer', browserContext: manifest.nonce, subjectDigest, ownedRun };
+  const save = () => {
+    const bytes = Buffer.from(JSON.stringify(payload));
+    writeFileSync(file, bytes);
+    artifact.sha256 = digest(bytes);
+    artifact.size = bytes.length;
+  };
+  save();
+  assert.equal(validate().status, 'PASS');
+  payload.actorProof.subjectDigest = 'b'.repeat(64);
+  save();
+  assert.throws(() => validate(), /matching cleanup readback/);
+  delete payload.actorProof;
+  save();
+  assert.throws(() => validate(), /actual actor proof/);
 }));
 
 test('validator rejects stale candidate, runtime, contract and replayed run nonce', () => productFixture(({ manifest, validate }) => {
