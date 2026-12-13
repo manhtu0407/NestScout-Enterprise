@@ -6,6 +6,50 @@ import path from 'node:path';
 import { boundedProcess, dependencyFixture, sbomFixture, operationCondition, ownedDirectory, scannerResult, validateMetadata, withCache, osvSource, inspectDatabase } from './advisory-workflows.mjs';
 import { createHash } from 'node:crypto';
 import { tools } from './tool-path.mjs';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+test('the installed SVG CSS adapter preserves selectors with the patched ESM dependency chain', async () => {
+  const require = createRequire(import.meta.url);
+  const svgRoot = path.dirname(require.resolve('react-native-svg/package.json'));
+  const svgRequire = createRequire(path.join(svgRoot, 'package.json'));
+  const { default: select } = await import(pathToFileURL(svgRequire.resolve('css-select')).href);
+  const source = readFileSync(path.join(svgRoot, 'src/css/css.tsx'), 'utf8');
+  const adapterSource = source.slice(source.indexOf('function isTag('), source.indexOf('type FlatPseudoSelector ='));
+  assert.ok(adapterSource.includes('const cssSelectOpts: Options'));
+  const { transformSync } = require('@babel/core');
+  const { code } = transformSync(adapterSource + '\nexport { cssSelectOpts };', {
+    filename: 'svg-adapter.ts', babelrc: false, configFile: false,
+    plugins: [require.resolve('@babel/plugin-transform-typescript')],
+  });
+  const { cssSelectOpts } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const root = { tag: 'svg', props: {}, children: [] };
+  const group = { tag: 'g', props: { id: 'service' }, children: [], parent: root };
+  const first = { tag: 'path', props: { class: 'icon active', fill: '#123456' }, children: [], parent: group };
+  const second = { tag: 'path', props: { class: 'icon' }, children: [], parent: group };
+  root.children.push(group);
+  group.children.push(first, second);
+  assert.deepEqual(select('g#service > path.icon:first-child[fill="#123456"]', root, cssSelectOpts), [first]);
+  assert.deepEqual(select('path.icon:not(.active)', root, cssSelectOpts), [second]);
+  assert.deepEqual(select('path + path:nth-child(2)', root, cssSelectOpts), [second]);
+  assert.deepEqual(select('path[missing]', root, cssSelectOpts), []);
+  assert.deepEqual(select('style', root, cssSelectOpts), []);
+  assert.throws(() => select('path[', root, cssSelectOpts));
+});
+
+test('the resolved CSS parser and serializer handle bounded nesting and preserve escaped rule delimiters', async () => {
+  const require = createRequire(import.meta.url);
+  const svgRequire = createRequire(require.resolve('react-native-svg/package.json'));
+  const selectRequire = createRequire(svgRequire.resolve('css-select'));
+  const { parse, stringify } = await import(pathToFileURL(selectRequire.resolve('css-what')).href);
+  const nested = ':not('.repeat(10000) + 'path' + ')'.repeat(10000);
+  assert.equal(stringify(parse(nested)), nested);
+  const escaped = '.scope\\{\\} body';
+  assert.equal(stringify(parse(escaped)), escaped);
+  assert.throws(() => parse('.scope }body{color:red}x'));
+  assert.throws(() => parse('path[fill="unfinished'));
+  assert.equal(stringify(parse('svg > path.icon[fill="#123456"]')), 'svg > path.icon[fill="#123456"]');
+});
 
 test('snapshot fitness rejects missing, incompatible, invalid and future metadata; stale replay is explicit', () => {
   const now = Date.parse('2026-10-25T12:00:00Z');
