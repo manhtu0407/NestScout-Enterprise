@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { useEffect, useState } from 'react';
-import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, PressScale, WorkflowError, type CustomerSettings } from '@/features/shared';
 import { appearances, languages, type Appearance, type Language } from '@/lib/preferences';
@@ -8,7 +8,6 @@ import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { ReferralSection } from './referral-section';
 import { ThemeSwitch } from './theme-switch';
 import { ConfirmMorph } from './confirm-morph';
 import { DataExportView, type DataExportApi } from './data-export-view';
@@ -20,11 +19,16 @@ import { LiquidSwitch } from './liquid-switch';
 import { ProfileAvatar } from './profile-avatar';
 import { releaseHistory } from './release-notes';
 import { ReleaseAccordion } from './release-accordion';
+import { settingsArt, type SettingsArtId } from './settings-art';
 import { settingsStrings, type SettingsStrings } from './settings-strings';
 import { createScrollMemory, SupportCard, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 
 const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
+
+function rowArt(id: SettingsArtId) {
+  return <Image accessibilityIgnoresInvertColors source={settingsArt[id]} style={styles.artImage} />;
+}
 
 type ToggleId = keyof CustomerSettings;
 type ScreenView = 'main' | 'language' | 'appearance' | 'clear' | 'deleteAccount' | 'export' | 'releases' | LegalDocumentId;
@@ -46,7 +50,6 @@ type Props = {
   accountDeletion?: AccountDeletionApi;
   aiConsent?: AiConsent;
   dataExport?: DataExportApi;
-  referralUserId?: string;
   financeFailed?: boolean;
 };
 
@@ -145,7 +148,7 @@ function ClearHistoryView({ strings, onClear, onBack }: { strings: SettingsStrin
   );
 }
 
-export function SettingsScreen({ onBack, profile, onEditProfile, settings, onChangeSettings, onClearHistory, accountDeletion, aiConsent, dataExport, referralUserId, financeFailed }: Props) {
+export function SettingsScreen({ onBack, profile, onEditProfile, settings, onChangeSettings, onClearHistory, accountDeletion, aiConsent, dataExport, financeFailed }: Props) {
   const preferences = usePreferences();
   const strings = settingsStrings(preferences.language);
   const [toggles, setToggles] = useState<CustomerSettings>(settings ?? defaultSettings);
@@ -234,22 +237,21 @@ export function SettingsScreen({ onBack, profile, onEditProfile, settings, onCha
           </SupportCard>
         </SupportSection>
       ) : null}
-      {referralUserId ? <ReferralSection key={referralUserId} userId={referralUserId} claim /> : null}
       {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>{preferences.language === 'vi' ? 'Không xác minh được quyền tài chính.' : 'Finance access could not be verified.'}</Text> : null}
       <SupportSection title={strings.notifications}>
         {saveError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{saveError}</Text> : null}
         <SupportCard>
-          <SupportRow icon="bell" title={strings.push} detail={strings.pushDetail} trailing={switchFor('push', strings.push)} />
-          <SupportRow icon="receipt" title={strings.quotes} trailing={switchFor('quotes', strings.quotes)} />
-          <SupportRow icon="chat" title={strings.messages} trailing={switchFor('messages', strings.messages)} />
-          <SupportRow icon="star" title={strings.promotions} trailing={switchFor('promotions', strings.promotions)} />
+          <SupportRow leading={rowArt('push')} title={strings.push} detail={strings.pushDetail} trailing={switchFor('push', strings.push)} />
+          <SupportRow leading={rowArt('quotes')} title={strings.quotes} trailing={switchFor('quotes', strings.quotes)} />
+          <SupportRow leading={rowArt('messages')} title={strings.messages} trailing={switchFor('messages', strings.messages)} />
+          <SupportRow leading={rowArt('promotions')} title={strings.promotions} trailing={switchFor('promotions', strings.promotions)} />
         </SupportCard>
       </SupportSection>
       <SupportSection title={strings.general}>
         <SupportCard>
-          <SupportRow icon="globe" title={strings.language} detail={strings.languageNames[preferences.language]} onPress={() => setView('language')} />
-          <SupportRow icon="eye" title={strings.appearance} detail={strings.appearanceNames[preferences.appearance]} onPress={() => setView('appearance')} />
-          <SupportRow icon="bolt" title={strings.reduceMotion} trailing={switchFor('reduce_motion', strings.reduceMotion)} />
+          <SupportRow leading={rowArt('language')} title={strings.language} detail={strings.languageNames[preferences.language]} onPress={() => setView('language')} />
+          <SupportRow leading={rowArt('appearance')} title={strings.appearance} detail={strings.appearanceNames[preferences.appearance]} onPress={() => setView('appearance')} />
+          <SupportRow leading={rowArt('reduce-motion')} title={strings.reduceMotion} trailing={switchFor('reduce_motion', strings.reduceMotion)} />
         </SupportCard>
       </SupportSection>
       <SupportSection title={strings.privacy}>
@@ -260,18 +262,18 @@ export function SettingsScreen({ onBack, profile, onEditProfile, settings, onCha
           {strings.consentBody.map(paragraph => <Text key={paragraph} style={styles.noticeText}>{paragraph}</Text>)}
         </View> : null}
         <SupportCard>
-          {Platform.OS === 'web' ? null : <SupportRow icon="home" title={strings.location} detail={strings.locationDetail} onPress={openLocationSettings} />}
-          {aiConsent ? <SupportRow icon="chat" title={strings.aiShare} detail={aiConsent.status === 'loading' ? strings.aiShareLoading : strings.aiShareDetail} trailing={<LiquidSwitch accessibilityLabel={strings.aiShare} value={aiConsent.granted} onValueChange={toggleAiSharing} />} /> : null}
-          <SupportRow icon="requests" title={strings.exportData} onPress={() => setView('export')} />
-          <SupportRow icon="trash" title={strings.clearHistory} danger onPress={() => setView('clear')} />
-          <SupportRow icon="user" title={strings.deleteAccount} danger onPress={() => setView('deleteAccount')} />
+          {Platform.OS === 'web' ? null : <SupportRow leading={rowArt('location')} title={strings.location} detail={strings.locationDetail} onPress={openLocationSettings} />}
+          {aiConsent ? <SupportRow leading={rowArt('ai-share')} title={strings.aiShare} detail={aiConsent.status === 'loading' ? strings.aiShareLoading : strings.aiShareDetail} trailing={<LiquidSwitch accessibilityLabel={strings.aiShare} value={aiConsent.granted} onValueChange={toggleAiSharing} />} /> : null}
+          <SupportRow leading={rowArt('export-data')} title={strings.exportData} onPress={() => setView('export')} />
+          <SupportRow leading={rowArt('clear-history')} title={strings.clearHistory} danger onPress={() => setView('clear')} />
+          <SupportRow leading={rowArt('delete-account')} title={strings.deleteAccount} danger onPress={() => setView('deleteAccount')} />
         </SupportCard>
       </SupportSection>
       <SupportSection title={strings.about}>
         <SupportCard>
-          <SupportRow icon="requests" title={strings.terms} onPress={() => setView('terms')} />
-          <SupportRow icon="eye" title={strings.privacyPolicy} onPress={() => setView('privacy')} />
-          <SupportRow icon="help" title={strings.version} detail={Constants.expoConfig?.version ?? ''} onPress={() => setView('releases')} />
+          <SupportRow leading={rowArt('terms')} title={strings.terms} onPress={() => setView('terms')} />
+          <SupportRow leading={rowArt('privacy')} title={strings.privacyPolicy} onPress={() => setView('privacy')} />
+          <SupportRow leading={rowArt('version')} title={strings.version} detail={Constants.expoConfig?.version ?? ''} onPress={() => setView('releases')} />
         </SupportCard>
       </SupportSection>
     </SupportShell>
@@ -293,5 +295,6 @@ const styles = StyleSheet.create({
   summaryLine: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight, paddingHorizontal: metrics.rowPaddingHorizontal, paddingVertical: metrics.rowPaddingVertical },
   paragraph: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight, marginBottom: metrics.sectionTitleGap, marginLeft: metrics.sectionTitleInset },
   actions: { gap: metrics.rowGap, marginTop: metrics.sectionGap },
+  artImage: { width: metrics.rowArtSize, height: metrics.rowArtSize },
   danger: { backgroundColor: colors.danger },
 });

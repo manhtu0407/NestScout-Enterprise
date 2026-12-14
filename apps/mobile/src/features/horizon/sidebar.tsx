@@ -1,13 +1,13 @@
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonEasing, horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { GlassCapsuleButton, GlassIconButton, GlassSurface, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { ScrollEdgeFade } from './scroll-edge-fade';
 import { useDrawerDrag, type DrawerDrag } from './sidebar-drag';
 import { navigationTitle, quickServices, sidebarGroups } from './content';
 import type { SidebarItem } from './content';
-import { horizonColors, horizonColors as colors } from '@/theme/palette';
+import { horizonColors, horizonColors as colors, useHorizonPalette } from '@/theme/palette';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ModePicker, type HorizonMode, type ModeNotice } from './mode-picker';
 import { AccountSheet } from './account-sheet';
@@ -24,6 +24,8 @@ import type { RecentSession, SessionMenuTrigger } from './recent-session';
 import { SessionActions, type SessionActionResult } from './session-actions';
 import { matchingItems } from './sidebar-search';
 import { NestScoutLockup } from './nestscout-lockup';
+import { sidebarIconImageFor } from './sidebar-icon-assets';
+import { CustomerInviteRow } from './invite-rows';
 
 export type SessionHandlers = {
   rename: (id: string, title: string | null) => Promise<SessionActionResult>;
@@ -50,6 +52,7 @@ type Props = {
   recentLoading?: boolean;
   badges?: Readonly<Record<string, number>>;
   workerProfile?: WorkerSidebarState;
+  inviteUserId?: string;
   onSetAccepting?: (accepting: boolean) => Promise<void>;
   recentSessions?: readonly RecentSession[];
   activeSessionId?: string;
@@ -77,19 +80,23 @@ function Group({ title, first, children }: { title?: string; first?: boolean; ch
 
 function ItemRow({ item, onPress, badge = 0 }: { item: SidebarItem; onPress: () => void; badge?: number }) {
   const localize = useLocalizedCopy();
+  const iconImage = sidebarIconImageFor(item.id);
   const { reduceMotion } = useGlassAccessibility();
   const feedback = usePressFeedback(reduceMotion);
   return <Animated.View style={{ transform: [{ scale: feedback.scale }] }}>
     <Pressable accessibilityRole="button" accessibilityLabel={badge > 0 ? localize(`${item.title}, ${badge} mới`, (item.title) + ", " + (badge) + " new") : item.title} onPress={onPress} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} style={({ pressed }) => [styles.itemRow, pressed && styles.itemPressed]}>
-      <Icon name={item.icon} size={horizonLayout.sidebarList.rowIconSize} color={listColors.icon} strokeWidth={1.7}/>
+      {iconImage
+        ? <Image source={iconImage} style={styles.serviceIcon} resizeMode="contain" accessibilityIgnoresInvertColors/>
+        : <Icon name={item.icon} size={horizonLayout.sidebarList.rowIconSize} color={listColors.icon} strokeWidth={1.7}/>}
       <Text style={styles.itemTitle}>{item.title}</Text>
       <PopBadge count={badge} style={styles.badge} textStyle={styles.badgeText}/>
     </Pressable>
   </Animated.View>;
 }
 
-export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
+export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, inviteUserId, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
   const localize = useLocalizedCopy();
+  const drawerFade = useHorizonPalette().sidebarComponent.drawerFadeColor;
   const { language } = usePreferences();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -211,7 +218,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
     <View pointerEvents={visible ? 'auto' : 'none'} style={styles.full}>
       <Animated.View {...drag.closeHandlers} pointerEvents={pickerVisible || overlaid ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || overlaid} importantForAccessibility={pickerVisible || overlaid ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || overlaid} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
         <GlassSurface variant="sheet" radius={0} style={styles.glass}/>
-        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={openPanel} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={accountLabel} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
+        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={openPanel} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={accountLabel} badges={badges} workerProfile={workerProfile} inviteUserId={inviteUserId} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
         {searchOpen ? <View testID="sidebar-search" style={[styles.heading, { top: topInset }]}>
           <View style={styles.searchField}>
             <Icon name="search" size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
@@ -242,7 +249,10 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
             </Group>}
           </> : <>
           <CollapsibleGroup first title={localize(sidebarGroups[0]?.title ?? '', 'Activity')} expanded={activityOpen} onToggle={() => setActivityOpen(open => !open)} badge={(sidebarGroups[0]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
-            {activityItems.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
+            {activityItems.map(item => <React.Fragment key={item.id}>
+              <ItemRow item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>
+              {item.id === 'quotes' && mode === 'client' && inviteUserId ? <CustomerInviteRow userId={inviteUserId}/> : null}
+            </React.Fragment>)}
           </CollapsibleGroup>
           {recentSection}
           <CollapsibleGroup title={localize("Dịch vụ", "Services")} expanded={servicesOpen} onToggle={() => setServicesOpen(open => !open)}>
@@ -258,12 +268,12 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
         </View>
         {!searchOpen && <View pointerEvents="box-none" style={styles.floating}>
           <GlassIconButton label={accountLabel} hint={localize("Mở bảng nhanh và tài khoản", "Open quick actions and account")} onPress={openPanel}><View style={styles.avatarDisc}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={avatarPlaceholder}/> : avatarPlaceholder}</View></GlassIconButton>
-          <GlassCapsuleButton label="Chat" tone="light" radius={horizonLayout.sidebarList.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
-            <Icon name="plus" size={22} color={listColors.onAccent} strokeWidth={2}/><Text style={styles.newChatLabel}>Chat</Text>
+          <GlassCapsuleButton label="New" tone="light" radius={horizonLayout.sidebarList.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
+            <Icon name="compose" size={22} color={listColors.onAccent} strokeWidth={2}/><Text style={styles.newChatLabel}>New</Text>
           </GlassCapsuleButton>
         </View>}
         </>}
-        <ScrollEdgeFade testID="sidebar-edge-top" edge="top" solid={topInset + sidebarHeadingSpan - horizonLayout.sidebar.edgeFadeLength} fade={horizonLayout.sidebar.edgeFadeLength}/>
+        <ScrollEdgeFade testID="sidebar-edge-top" edge="top" color={drawerFade} solid={topInset + sidebarHeadingSpan - horizonLayout.sidebar.edgeFadeLength} fade={horizonLayout.sidebar.edgeFadeLength}/>
         {!searchOpen && <View testID="sidebar-actions" pointerEvents="box-none" style={[styles.actions, { top: topInset + horizonLayout.sidebar.headingMarginTop }]}>
           {canSearch && <GlassIconButton label={localize("Tìm kiếm", "Search")} hint={localize("Tìm cuộc trò chuyện và mục trong menu", "Search conversations and menu items")} onPress={() => setSearchOpen(true)}>
             <Icon name="search" size={horizonLayout.sidebar.actionIconSize} color={colors.text} strokeWidth={horizonLayout.sidebar.actionIconStroke}/>
@@ -329,6 +339,7 @@ const styles = StyleSheet.create({
   badgeText: { color: listColors.onBadge, fontSize: horizonLayout.sidebarList.badgeFontSize, fontWeight: horizonLayout.sidebarList.badgeFontWeight },
   itemPressed: { backgroundColor: listColors.pressed },
   itemTitle: { flex: 1, color: colors.text, fontSize: horizonLayout.sidebarList.rowFontSize, fontWeight: horizonLayout.sidebarList.rowFontWeight },
+  serviceIcon: { width: horizonLayout.sidebarList.serviceIconSize, height: horizonLayout.sidebarList.serviceIconSize, marginRight: horizonLayout.sidebarList.rowIconSize - horizonLayout.sidebarList.serviceIconSize + horizonLayout.sidebarList.serviceIconTextInset },
   avatarDisc: { width: horizonLayout.sidebarList.accountAvatarSize, height: horizonLayout.sidebarList.accountAvatarSize, borderRadius: horizonLayout.sidebarList.accountAvatarRadius, backgroundColor: horizonColors.sidebarComponent.avatarFill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarInitial: { color: horizonColors.sidebarComponent.avatarForeground, fontSize: horizonLayout.sidebarList.accountAvatarInitialSize, fontWeight: horizonLayout.sidebarList.avatarFontWeight },
   newChat: { height: horizonLayout.sidebarList.floatingHeight, paddingHorizontal: horizonLayout.sidebarList.floatingPaddingHorizontal, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebarList.floatingGap },

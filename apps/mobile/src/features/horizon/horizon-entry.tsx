@@ -38,6 +38,7 @@ import { toSessionRows } from './session-views';
 import { useKaelSessions } from './use-kael-sessions';
 import { useActiveSessionTitle } from './use-active-session-title';
 import type { SessionHandlers } from './sidebar';
+import { sidebarIdentityName, useAccountIdentity } from './account-identity';
 import { useCustomerData } from './use-customer-data';
 import { useWorkerData } from './use-worker-data';
 import { workerBadgesFor } from './worker-jobs';
@@ -86,6 +87,9 @@ export function HorizonEntry() {
   const { data } = customer;
   const workerUserId = access.phase === 'worker' && access.identity === 'verified' ? access.userId : null;
   const worker = useWorkerData(workerUserId);
+  const identityUserId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
+  const identity = useAccountIdentity(identityUserId);
+  const sidebarName = sidebarIdentityName(access.phase === 'worker', identity, worker.data.profile?.display_name);
   const kaelUserId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const kaelMode = access.phase === 'worker' ? 'worker' : 'client';
   const kael = useKaelConversation(kaelUserId, kaelMode);
@@ -360,7 +364,7 @@ export function HorizonEntry() {
       return;
     }
     if (kaelOpening !== null) {
-      setComposerError(kaelOpening.failed ? localize('Chưa mở được cuộc trò chuyện này. Hãy thử lại hoặc bắt đầu cuộc trò chuyện mới.', "Could not open this conversation. Try again or start a new one.") : localize('Đang mở cuộc trò chuyện. Vui lòng đợi trong giây lát.', "Opening the conversation. Please wait a moment."));
+      setComposerError(kaelOpening.failed ? localize('Chưa mở được cuộc trò chuyện. Thử lại hoặc bắt đầu cuộc mới.', "Could not open this conversation. Try again or start a new one.") : localize('Đang mở cuộc trò chuyện. Vui lòng đợi trong giây lát.', "Opening the conversation. Please wait a moment."));
       return;
     }
     if (kaelRunning) {
@@ -431,7 +435,7 @@ export function HorizonEntry() {
   const accessMessage = access.notice === null ? null
     : localize('Chưa thể xác minh quyền Thợ. Bạn có thể thử lại.', "Could not verify access to the professional role. You can try again.");
   const openFailed = kael.opening?.failed === true;
-  const openingMessage = openFailed ? localize('Chưa mở được cuộc trò chuyện này. Bạn có thể thử lại hoặc bắt đầu cuộc trò chuyện mới.', "Could not open this conversation. You can try again or start a new one.") : null;
+  const openingMessage = openFailed ? localize('Chưa mở được cuộc trò chuyện. Thử lại hoặc bắt đầu cuộc mới.', "Could not open this conversation. You can try again or start a new one.") : null;
   const noticeMessage = useRetained(accessMessage ?? dataNotice ?? openingMessage);
   const dismissNotice = () => { access.dismissNotice(); setDataNotice(null); if (openFailed) newConversation(); };
   const accountNoticeVisible = access.notice !== null || dataNotice !== null || openFailed;
@@ -456,7 +460,7 @@ export function HorizonEntry() {
       </KeyboardAvoidingView>
     </SafeAreaView>
     {kaelUserId !== null && scope === memoryScope && <KaelMemorySettings key={scope} userId={kaelUserId} mode={kaelMode} onClose={() => setMemoryScope(null)}/>}
-    <Sidebar visible={drawerOpen} drag={drawerDrag} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={data.profile?.display_name || undefined} profileAvatarUri={data.avatar?.uri} profileAvatarHeaders={data.avatar?.headers} badges={badges} workerProfile={workerProfile} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
+    <Sidebar visible={drawerOpen} drag={drawerDrag} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={sidebarName} profileAvatarUri={identity.avatar?.uri} profileAvatarHeaders={identity.avatar?.headers} badges={badges} workerProfile={workerProfile} inviteUserId={access.userId ?? undefined} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
       if (access.phase === 'guest') {
         kaelIntroSession.markPlayed();
         draftSync.cancel();

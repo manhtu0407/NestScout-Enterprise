@@ -147,7 +147,7 @@ function Problem({ message }: { message: string | null }) {
 type ProfileTabProps = { profile: WorkerProfileView | null; qualification: WorkerQualificationRecord | null; onSubmit: () => void; busy: boolean; onEdit: (section: WorkerFormSection) => void; onAreas: () => void };
 
 function ProfileTab({ profile, qualification, onSubmit, busy, onEdit, onAreas }: ProfileTabProps) {
-  if (profile === null) return <EmptyProfile onCreate={() => onEdit('info')} body="Tạo hồ sơ để khách biết bạn làm nghề gì, ở khu vực nào. Hồ sơ chỉ hiển thị công khai sau khi được duyệt." />;
+  if (profile === null) return <EmptyProfile onCreate={() => onEdit('info')} body="Khách sẽ thấy nghề và khu vực của bạn sau khi hồ sơ được duyệt." />;
 
   const openStep = (step: ReadinessStep) => {
     if (step.target === 'areas') onAreas();
@@ -199,7 +199,7 @@ function EmptyProfile({ onCreate, body }: { onCreate: () => void; body: string }
       <Icon name="user" size={card.emptyIconSize} color={horizonColors.requestsScreen.emptyIcon} />
       <Text style={styles.emptyTitle}>Chưa có hồ sơ nghề</Text>
       <Text style={styles.emptyBody}>{body}</Text>
-      <ActionButton label="Tạo hồ sơ" accessibilityLabel="Tạo hồ sơ nghề" onPress={onCreate} />
+      <ActionButton label="Tạo hồ sơ" accessibilityLabel="Tạo hồ sơ nghề" onPress={onCreate} wide />
     </View>
   );
 }

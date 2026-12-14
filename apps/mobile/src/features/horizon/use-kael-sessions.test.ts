@@ -101,3 +101,29 @@ test('changing role or account leaves the archive view and the search behind', a
   expect(result.current.archived).toBe(false);
   expect(api.list.mock.calls.map(call => call.slice(0, 3))).toEqual([['user-a', 'worker', { search: '', archived: false, limit: 50 }]]);
 });
+
+test('takes a conversation off the list at once and keeps it off after the server confirms', async () => {
+  let finishRemoval: () => void = () => undefined;
+  const api = apiWith({
+    list: jest.fn().mockResolvedValueOnce([session('a', 'Sửa vòi nước'), session('b', 'Lắp đèn')]).mockResolvedValue([session('b', 'Lắp đèn')]),
+    remove: jest.fn(() => new Promise<void>(resolve => { finishRemoval = resolve; })),
+  });
+  const { result } = await renderHook(() => useKaelSessions('user-a', 'client', true, api));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  let removal: Promise<unknown> = Promise.resolve();
+  await act(async () => { removal = result.current.remove('a'); });
+  expect(result.current.sessions.map(item => item.id)).toEqual(['b']);
+  await act(async () => { finishRemoval(); await removal; });
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  expect(result.current.sessions.map(item => item.id)).toEqual(['b']);
+});
+
+test('brings a conversation back when its removal is refused', async () => {
+  const api = apiWith({ list: jest.fn(async () => [session('a', 'Sửa vòi nước')]), remove: jest.fn().mockRejectedValue(new KaelSessionError('run_active')) });
+  const { result } = await renderHook(() => useKaelSessions('user-a', 'client', true, api));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  let outcome: unknown = null;
+  await act(async () => { outcome = await result.current.remove('a'); });
+  expect(outcome).toEqual({ ok: false, failure: 'run_active' });
+  expect(result.current.sessions.map(item => item.id)).toEqual(['a']);
+});

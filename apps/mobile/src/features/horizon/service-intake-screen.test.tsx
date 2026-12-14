@@ -69,7 +69,7 @@ test('manual intake: fill, review the summary, edit, confirm, and see a server-c
   expect(mockSubmit).toHaveBeenCalledWith('customer-a', expect.stringMatching(/^[0-9a-f-]{36}$/), 'Máy lạnh — Máy lạnh phòng ngủ không mát\nLoại máy: Treo tường\nHiện tượng: Không lạnh\nSố máy (nếu biết): 2\nThời gian mong muốn (chưa phải lịch hẹn đã xác nhận): Ngày mai', expect.any(AbortSignal), 'Căn 12B, Quận 7', 'aircon');
   expect(screen.getByText('Yêu cầu Máy lạnh đã được gửi')).toBeTruthy();
   expect(screen.getByText('Mã yêu cầu: ABCDEF12')).toBeTruthy();
-  expect(screen.getByText(/Hiện chưa có thợ, giá, lịch hẹn hay thanh toán nào được xác nhận/)).toBeTruthy();
+  expect(screen.getByText(/Chưa có thợ, giá, lịch hẹn hay thanh toán được xác nhận/)).toBeTruthy();
   await press('Xem trong Yêu cầu của tôi');
   expect(onOpenRequests).toHaveBeenCalledWith(requestId);
   expect(streamKaelTurn).not.toHaveBeenCalled();

@@ -9,6 +9,7 @@ import {
 import type { WorkerCommand } from './worker-jobs';
 import type { WorkerPayoutCommand } from './worker-payout';
 import type { WorkerProfileCommand } from './worker-profile';
+import { announceProfileChange, subscribeProfileChanges } from './profile-changes';
 import type { WorkerSnapshot } from './worker-views';
 
 export type WorkerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -61,6 +62,14 @@ export function useWorkerData(userId: string | null): WorkerDataController {
     activeRead.current?.abort();
     setReloadKey(key => key + 1);
   }, []);
+
+  const [profileOrigin] = useState<object>(() => ({}));
+  useEffect(() => {
+    if (userId === null) return undefined;
+    return subscribeProfileChanges((changed, origin) => {
+      if (changed === userId && origin !== profileOrigin) refresh();
+    });
+  }, [profileOrigin, refresh, userId]);
 
   useLayoutEffect(() => {
     authority.current = userId !== null && workReady ? { owner: userId, generation: reloadKey, snapshot } : null;
@@ -224,9 +233,10 @@ export function useWorkerData(userId: string | null): WorkerDataController {
           return 'Đã xóa chứng chỉ.';
       }
     } finally {
+      announceProfileChange(userId, profileOrigin);
       refresh();
     }
-  }, [refresh, userId]);
+  }, [profileOrigin, refresh, userId]);
 
   const performPayout = useCallback(async (command: WorkerPayoutCommand): Promise<string> => {
     if (userId === null) throw new WorkflowError('forbidden');

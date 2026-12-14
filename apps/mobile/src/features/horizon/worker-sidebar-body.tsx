@@ -2,7 +2,7 @@ import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import * as Haptics from 'expo-haptics';
 import { NestScoutLockup } from './nestscout-lockup';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -11,6 +11,8 @@ import { AvailabilitySwitch } from './availability-switch';
 import { AvatarImage } from './avatar-image';
 import { navigationTitle, workerPreviewSummary, workerSidebarGroups } from './content';
 import { CollapsibleGroup } from './sidebar-group';
+import { sidebarIconImageFor } from './sidebar-icon-assets';
+import { WorkerInviteRow } from './invite-rows';
 import { PopBadge } from './motion-count';
 import type { SidebarItem } from './content';
 import { GlassCapsuleButton, GlassIconButton, Icon, useGlassAccessibility, usePressFeedback, type WorkerMissingItem } from '@/features/shared';
@@ -26,6 +28,7 @@ type Props = {
   accountLabel: string;
   badges?: Readonly<Record<string, number>>;
   workerProfile?: WorkerSidebarState;
+  inviteUserId?: string;
   onSetAccepting?: (accepting: boolean) => Promise<void>;
   recent?: ReactNode;
 };
@@ -46,11 +49,14 @@ const englishGroupTitles: Readonly<Record<string, string>> = {
 
 function WorkerRow({ item, badge = 0, onPress }: { item: SidebarItem; badge?: number; onPress: () => void }) {
   const localize = useLocalizedCopy();
+  const iconImage = sidebarIconImageFor(item.id);
   const { reduceMotion } = useGlassAccessibility();
   const feedback = usePressFeedback(reduceMotion);
   return <Animated.View style={{ transform: [{ scale: feedback.scale }] }}>
     <Pressable accessibilityRole="button" accessibilityLabel={badge > 0 ? localize(`${item.title}, ${badge} mới`, (item.title) + ", " + (badge) + " new") : item.title} onPress={onPress} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
-      <Icon name={item.icon} size={list.rowIconSize} color={listColors.icon} strokeWidth={1.7}/>
+      {iconImage
+        ? <Image source={iconImage} style={styles.rowImage} resizeMode="contain" accessibilityIgnoresInvertColors/>
+        : <Icon name={item.icon} size={list.rowIconSize} color={listColors.icon} strokeWidth={1.7}/>}
       <Text style={styles.rowTitle}>{item.title}</Text>
       <PopBadge count={badge} style={styles.badge} textStyle={styles.badgeText}/>
     </Pressable>
@@ -93,7 +99,7 @@ function onlineOf(profile: WorkerSidebarState | undefined, sampleOnline: boolean
   return profile !== null && profile !== 'loading' && profile !== 'unavailable' && profile.accepting;
 }
 
-export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount, onChooseMode, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, onSetAccepting, recent }: Props) {
+export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount, onChooseMode, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, inviteUserId, onSetAccepting, recent }: Props) {
   const localize = useLocalizedCopy();
   const { language } = usePreferences();
   const [sampleOnline, setSampleOnline] = useState(true);
@@ -132,7 +138,10 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
       <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile, localize)} online={online} unavailable={workerProfile === 'unavailable'} loading={workerProfile === 'loading'} goHint={workerProfile === null ? localize('Chưa có hồ sơ nghề. Chạm để tạo hồ sơ', "No professional profile yet. Tap to create one.") : undefined} missingCount={missingCount} onToggle={toggle}/>
       <View style={styles.groups}>{workerSidebarGroups.map((group, index) => <Fragment key={group.title}>
         <CollapsibleGroup first={index === 0} title={localize(group.title, englishGroupTitles[group.title] ?? group.title)} expanded={openGroups.has(group.title)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
-          {group.items.map(item => <WorkerRow key={item.id} item={{ ...item, title: navigationTitle(item.id, language) || item.title }} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
+          {group.items.map(item => <Fragment key={item.id}>
+            <WorkerRow item={{ ...item, title: navigationTitle(item.id, language) || item.title }} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>
+            {item.id === 'worker-offers' && inviteUserId ? <WorkerInviteRow userId={inviteUserId}/> : null}
+          </Fragment>)}
           {group.title === supportGroupTitle && <>
             <WorkerRow item={{ id: 'mode', title: localize('Đổi vai trò', "Switch role"), icon: 'user' }} onPress={onChooseMode}/>
             <WorkerRow item={{ id: 'account', title: localize('Tài khoản và đăng nhập', "Account and sign-in"), icon: 'login' }} onPress={() => onNavigate('profile')}/>
@@ -145,8 +154,8 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
       <GlassIconButton label={accountLabel} hint={localize("Mở bảng nhanh và tài khoản", "Open quick actions and account")} onPress={onOpenAccount}>
         <View style={styles.floatingAvatar}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={floatingPlaceholder}/> : floatingPlaceholder}</View>
       </GlassIconButton>
-      <GlassCapsuleButton label="Chat" tone="light" radius={list.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
-        <Icon name="plus" size={22} color={listColors.onAccent} strokeWidth={2}/><Text style={styles.newChatLabel}>Chat</Text>
+      <GlassCapsuleButton label="New" tone="light" radius={list.floatingRadius} onPress={() => onNavigate('new')} style={styles.newChat}>
+        <Icon name="compose" size={22} color={listColors.onAccent} strokeWidth={2}/><Text style={styles.newChatLabel}>New</Text>
       </GlassCapsuleButton>
     </View>
   </>;
@@ -170,6 +179,7 @@ const styles = StyleSheet.create({
   groups: { paddingTop: metrics.groupsTop },
   row: { minHeight: list.rowHeight, flexDirection: 'row', alignItems: 'center', gap: list.rowGap, paddingVertical: list.rowPaddingVertical },
   rowPressed: { backgroundColor: listColors.pressed },
+  rowImage: { width: list.serviceIconSize, height: list.serviceIconSize, marginRight: list.rowIconSize - list.serviceIconSize + list.serviceIconTextInset },
   rowTitle: { flex: 1, color: colors.ink, fontSize: list.rowFontSize, fontWeight: list.rowFontWeight },
   badge: { minWidth: list.badgeSize, height: list.badgeSize, paddingHorizontal: list.badgePaddingHorizontal, borderRadius: list.badgeRadius, backgroundColor: colors.badge, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: colors.onBadge, fontSize: list.badgeFontSize, fontWeight: list.badgeFontWeight },

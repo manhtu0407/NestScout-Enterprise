@@ -66,7 +66,7 @@ export function SavedWorkersScreen({ items = [], onBack, onAskKael, onRemove, re
             </GuideTarget>
           ))}
           {showNote ? (
-            <Text style={styles.footnote}>{localize("Dữ liệu trên là mẫu để xem giao diện. Khi có thật, điểm mạnh chỉ lấy từ đánh giá của khách đã dùng dịch vụ và mọi người đều xem được.", "This is sample data. In real profiles, strengths come from reviews by customers who used the service and are visible to everyone.")}</Text>
+            <Text style={styles.footnote}>{localize("Dữ liệu mẫu để xem giao diện. Khi có thật, điểm mạnh chỉ lấy từ đánh giá của khách.", "This is sample data. In real profiles, strengths come from reviews by customers who used the service and are visible to everyone.")}</Text>
           ) : null}
         </View>
       )}

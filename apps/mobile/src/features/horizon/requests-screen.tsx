@@ -4,11 +4,13 @@ import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from '
 import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type IconName, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor } from '@/features/shared';
+import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor } from '@/features/shared';
 import { ActiveCheckout, FinalCheckout } from './final-checkout';
 import { BookingPanel, type DepositActions } from './booking-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
 import type { BookingView, SettlementView } from './booking-views';
+import type { ServiceCategoryId } from './service-catalog';
+import { progressClockImage, serviceIconImage } from './sidebar-icon-assets';
 import { GuideTarget, useOnboardingTarget } from '@/features/onboarding';
 import { ScreenHeader } from './support-shell';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
@@ -31,7 +33,7 @@ export type PhotoSource = { uri: string; headers: Readonly<Record<string, string
 export type ServiceRequest = {
   id: string;
   title: string;
-  icon: IconName;
+  service: ServiceCategoryId;
   meta: string;
   status: string;
   stage: RequestStage;
@@ -110,8 +112,8 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
         onPress={onToggle}
         style={styles.cardTop}
       >
-        <View style={styles.tile}>
-          <Icon name={request.icon} size={metrics.tileIconSize} />
+        <View style={styles.iconSlot}>
+          <Image accessibilityIgnoresInvertColors testID="request-service-icon" source={serviceIconImage(request.service)} style={styles.serviceIcon} />
         </View>
         <View style={styles.cardCopy}>
           <Text numberOfLines={1} style={styles.cardTitle}>{request.title}</Text>
@@ -137,8 +139,10 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
         <Text style={styles.caption}>{caption}</Text>
       </View>
       <View style={styles.next}>
-        <View style={[styles.nextIcon, needsYou && styles.nextIconActive]}>
-          <Icon name={needsYou ? 'receipt' : 'clock'} size={metrics.nextIconSize} color={needsYou ? colors.nextAccent : colors.stepCaption} />
+        <View style={styles.nextIcon}>
+          {needsYou
+            ? <Icon name="receipt" size={metrics.nextIconSize} color={colors.nextAccent} />
+            : <Image accessibilityIgnoresInvertColors testID="request-progress-clock" source={progressClockImage} style={styles.nextArt} />}
         </View>
         <View style={styles.nextCopy}>
           <Text style={styles.nextLabel}>{needsYou ? localize('Việc của bạn', "Your next step") : localize('Hiện tại', "Current status")}</Text>
@@ -188,7 +192,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
               <Text style={styles.detailTitle}>{localize("Thợ đã đồng ý giữ lịch", "The professional agreed to hold the appointment")}</Text>
               <Info label={localize("Giá dịch vụ đã thỏa thuận", "Agreed service price")} value={`${request.bookingHold.agreedAmountMinor.toLocaleString('vi-VN')} ₫`} />
               <Info label={localize("Giữ chỗ đến", "Booking held until")} value={formatVisit(request.bookingHold.expiresAt)} />
-              <Text style={styles.note}>{bookingStatusUnavailable ? localize('Đây không phải số tiền cọc. Chưa tải được trạng thái thanh toán; không tự chuyển tiền.', "This is not the deposit amount. The payment status is unavailable. Do not transfer money on your own.") : localize('Đây không phải số tiền cọc. Chưa có QR doanh nghiệp hoặc khoản thanh toán được xác minh; không tự chuyển tiền.', "This is not the deposit amount. There is no business QR code or verified payment. Do not transfer money on your own.")}</Text>
+              <Text style={styles.note}>{bookingStatusUnavailable ? localize('Đây không phải số tiền cọc. Chưa tải được trạng thái thanh toán; không tự chuyển tiền.', "This is not the deposit amount. The payment status is unavailable. Do not transfer money on your own.") : localize('Không phải số tiền cọc. Chưa có QR hoặc khoản thanh toán đã xác minh; không tự chuyển tiền.', "This is not the deposit amount. There is no business QR code or verified payment. Do not transfer money on your own.")}</Text>
             </View>
           ) : !request.booking && !request.settlement && !bookingStatusUnavailable && request.worker && !request.closed && request.stage !== 'done' ? (
             <View style={styles.detail}>
@@ -242,7 +246,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
               );
             })}
           </View>}
-          <Text style={styles.note}>{localize("Chấp nhận báo giá chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.", "Accepting the quote does not charge you. Only verified payments are recorded.")}</Text>
+          <Text style={styles.note}>{localize("Chấp nhận báo giá chưa thu tiền. Chỉ khoản đã xác minh mới được ghi nhận.", "Accepting the quote does not charge you. Only verified payments are recorded.")}</Text>
         </View>
       ) : null}
       <View style={styles.actions}>
@@ -343,8 +347,8 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
         })}
       </View>
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-        {bookingStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Không tải được trạng thái đặt lịch. Kiểm tra kết nối rồi mở lại để xem thông tin mới nhất.", "Could not load the booking status. Check your connection, then reopen this section.")}</Text> : null}
-        {settlementStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Không tải được trạng thái quyết toán. Kiểm tra kết nối rồi mở lại để xem thông tin mới nhất.", "Could not load the settlement status. Check your connection, then reopen this section.")}</Text> : null}
+        {bookingStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Chưa tải được trạng thái đặt lịch. Kiểm tra kết nối rồi thử lại.", "Could not load the booking status. Check your connection, then reopen this section.")}</Text> : null}
+        {settlementStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Chưa tải được trạng thái quyết toán. Kiểm tra kết nối rồi thử lại.", "Could not load the settlement status. Check your connection, then reopen this section.")}</Text> : null}
         {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Không xác minh được quyền tài chính. Mở lại mục này để thử lại.", "Could not verify finance access. Reopen this section to try again.")}</Text> : null}
         {visible.length > 0 ? (
           visible.map((request, position) => (
@@ -410,8 +414,8 @@ const styles = StyleSheet.create({
   segmentDone: { backgroundColor: colors.stepFill },
   caption: { color: colors.stepCaption, fontSize: metrics.stepCaptionSize, fontWeight: metrics.stepCaptionWeight },
   next: { flexDirection: 'row', alignItems: 'center', gap: metrics.nextGap, padding: metrics.nextPadding, borderRadius: metrics.nextRadius, backgroundColor: colors.nextFill },
-  nextIcon: { width: metrics.toggleHitSize, height: metrics.toggleHitSize, borderRadius: metrics.toggleHitSize, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.stepTrack },
-  nextIconActive: { backgroundColor: colors.nextAccentFill },
+  nextIcon: { width: metrics.toggleHitSize, height: metrics.toggleHitSize, alignItems: 'center', justifyContent: 'center' },
+  nextArt: { width: metrics.nextArtSize, height: metrics.nextArtSize },
   nextCopy: { flex: 1, minWidth: 0, gap: metrics.infoLabelGap },
   nextLabel: { color: colors.infoLabel, fontSize: metrics.nextLabelSize, fontWeight: metrics.stepCaptionWeight },
   nextText: { color: horizonColors.text, fontSize: metrics.nextTextSize, lineHeight: metrics.nextTextLineHeight },
@@ -439,14 +443,13 @@ const styles = StyleSheet.create({
   actionSecondary: { backgroundColor: colors.actionSecondaryFill },
   actionLabel: { color: colors.actionLabel, fontSize: metrics.actionSize, fontWeight: metrics.actionWeight },
   actionSecondaryLabel: { color: colors.actionSecondaryLabel },
-  tile: {
+  iconSlot: {
     width: metrics.tileSize,
     height: metrics.tileSize,
-    borderRadius: metrics.tileRadius,
-    backgroundColor: colors.tileFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  serviceIcon: { width: metrics.serviceIconSize, height: metrics.serviceIconSize },
   cardCopy: { flex: 1, minWidth: 0 },
   cardTitle: { color: horizonColors.text, fontSize: metrics.cardTitleSize, fontWeight: metrics.cardTitleWeight },
   cardMeta: { color: horizonColors.muted, fontSize: metrics.metaSize, marginTop: metrics.metaGap },

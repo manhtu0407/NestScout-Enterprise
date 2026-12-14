@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
   list: { maxHeight: metrics.menuMaxHeight },
   row: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap, padding: metrics.rowPadding, borderRadius: metrics.rowRadius },
   rowActive: { backgroundColor: colors.rowActive },
-  iconSlot: { width: metrics.iconSlot, height: metrics.iconSlot, borderRadius: metrics.iconSlotRadius, backgroundColor: colors.iconSurface, alignItems: 'center', justifyContent: 'center' },
+  iconSlot: { width: metrics.iconSlot, height: metrics.iconSlot, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, minWidth: 0, gap: metrics.copyGap },
   text: { color: colors.text, fontSize: metrics.textFontSize, lineHeight: metrics.textLineHeight },
   time: { color: colors.time, fontSize: metrics.timeFontSize },

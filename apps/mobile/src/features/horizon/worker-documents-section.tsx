@@ -96,7 +96,7 @@ function Slot({ slot, documents, certificates, busy, uploading, onPick, onRemove
   return (
     <View style={styles.slot}>
       <View style={styles.slotHead}>
-        <View style={styles.tile}><Icon name={slot.icon} size={20} color={colors.tileIcon} /></View>
+        <View style={styles.iconSlot}><Icon name={slot.icon} size={20} color={colors.tileIcon} /></View>
         <View style={styles.slotCopy}>
           <Text accessibilityRole="header" style={styles.slotTitle}>{slot.title}</Text>
           <View style={[styles.tag, { backgroundColor: slot.required ? colors.requiredFill : colors.optionalFill }]}>
@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
   list: { gap: metrics.cardGap },
   slot: { borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, padding: metrics.cardPadding, gap: metrics.innerGap },
   slotHead: { flexDirection: 'row', alignItems: 'center', gap: metrics.innerGap },
-  tile: { width: metrics.slotTile, height: metrics.slotTile, borderRadius: metrics.slotTileRadius, backgroundColor: colors.tileFill, alignItems: 'center', justifyContent: 'center' },
+  iconSlot: { width: metrics.slotTile, height: metrics.slotTile, alignItems: 'center', justifyContent: 'center' },
   slotCopy: { flex: 1, minWidth: 0, alignItems: 'flex-start', gap: horizonLayout.workerDocumentsSectionStyle.slotCopyGap },
   slotTitle: { color: horizonColors.text, fontSize: metrics.slotTitleSize, fontWeight: horizonLayout.workerDocumentsSectionStyle.slotTitleFontWeight },
   slotBody: { color: horizonColors.muted, fontSize: metrics.slotBodySize, lineHeight: metrics.slotBodyLineHeight },

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Animated, Pressable, StyleSheet } from 'react-native';
-import type { PressableProps, StyleProp, ViewInstance, ViewStyle } from 'react-native';
+import type { Insets, PressableProps, StyleProp, ViewInstance, ViewStyle } from 'react-native';
 import type { GlassTone } from './glass-surface';
 import type { ReactNode, RefObject } from 'react';
 import { horizonLayout } from '@/theme/layout';
@@ -35,11 +35,11 @@ export function GlassIconButton({ label, hint, onPress, children, style, expande
   </Animated.View>;
 }
 
-export function GlassCapsuleButton({ label, onPress, radius, tone = 'neutral', children, style }: ControlProps & { radius: number; tone?: GlassTone; style?: StyleProp<ViewStyle> }) {
+export function GlassCapsuleButton({ label, hint, onPress, radius, tone = 'neutral', children, style, disabled, hitSlop }: ControlProps & { hint?: string; radius: number; tone?: GlassTone; style?: StyleProp<ViewStyle>; disabled?: boolean; hitSlop?: Insets }) {
   const node = useRef<ViewInstance>(null);
   const press = useGlassControlPress(node);
   return <Animated.View ref={node} onLayout={press.onLayout} style={{ transform: press.transform }}>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} {...press.handlers}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} disabled={disabled} hitSlop={hitSlop} onPress={onPress} {...press.handlers}>
       <GlassSurface variant="control" radius={radius} tone={tone} interactive style={style}>{press.glow && <GlassGlow {...press.glow}/>}{children}</GlassSurface>
     </Pressable>
   </Animated.View>;

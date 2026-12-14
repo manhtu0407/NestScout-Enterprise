@@ -341,5 +341,5 @@ const styles = StyleSheet.create({
   conversation: { position: 'absolute', top: 0, left: metrics.conversationSideInset, right: metrics.conversationSideInset, bottom: 0 },
   conversationContent: { gap: metrics.chatGap, paddingTop: metrics.conversationTop, paddingBottom: bubbles.chatContentPaddingBottom },
   footer: { paddingHorizontal: metrics.composerSideInset, paddingBottom: metrics.footerBottomInset },
-  historyDock: { position: 'absolute', right: metrics.composerSideInset + horizonLayout.chatComposer.framePadding + horizonLayout.chatComposer.frameBorderWidth },
+  historyDock: { position: 'absolute', right: metrics.composerSideInset + horizonLayout.chatComposer.framePadding },
 });

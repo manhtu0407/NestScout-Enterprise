@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { RequestsScreen, type ServiceRequest } from './requests-screen';
+import { progressClockImage, serviceIconImage } from './sidebar-icon-assets';
 
 const awaiting: ServiceRequest = {
-  id: 'request-1', icon: 'bolt', meta: 'Gửi 7 phút trước', title: 'Kiểm tra bình nóng lạnh', status: 'Chờ bạn nghiệm thu', stage: 'waiting', step: 5, nextAction: 'Xem kết quả thợ gửi và quyết định nghiệm thu.',
+  id: 'request-1', service: 'electric', meta: 'Gửi 7 phút trước', title: 'Kiểm tra bình nóng lạnh', status: 'Chờ bạn nghiệm thu', stage: 'waiting', step: 5, nextAction: 'Xem kết quả thợ gửi và quyết định nghiệm thu.',
   description: 'Bình nóng lạnh rò điện', createdLabel: '7 phút trước', pendingSubmission: { id: 'submission-1', evidence: 'Đã thay gioăng và dây tiếp địa', jobVersion: 3 },
 };
 
@@ -19,8 +20,19 @@ test('only a request awaiting acceptance offers a direct way to its result and t
   expect(screen.queryByLabelText('Xem kết quả và nghiệm thu Kiểm tra bình nóng lạnh')).toBeNull();
 });
 
+test('the current-status row of a request with no quotes yet shows the progress clock art', async () => {
+  await render(<RequestsScreen onBack={jest.fn()} requests={[stuck]} />);
+  await fireEvent.press(screen.getByLabelText(`${stuck.title}, ${stuck.meta}, ${stuck.status}`));
+  expect(screen.getByTestId('request-progress-clock').props.source).toBe(progressClockImage);
+});
+
+test('each request card shows the icon of its service', async () => {
+  await render(<RequestsScreen onBack={jest.fn()} requests={[awaiting]} />);
+  expect(screen.getByTestId('request-service-icon').props.source).toBe(serviceIconImage('electric'));
+});
+
 const stuck: ServiceRequest = {
-  id: 'request-2', icon: 'bolt', meta: 'Gửi 1 giờ trước', title: 'Thay ổ cắm', status: 'Chưa có thợ phù hợp', stage: 'waiting', step: 3, nextAction: 'Chưa có thợ phù hợp với yêu cầu này.',
+  id: 'request-2', service: 'electric', meta: 'Gửi 1 giờ trước', title: 'Thay ổ cắm', status: 'Chưa có thợ phù hợp', stage: 'waiting', step: 3, nextAction: 'Chưa có thợ phù hợp với yêu cầu này.',
   description: 'Ổ cắm bị cháy', createdLabel: '1 giờ trước', dispatch: { canRetry: true, canCancel: true },
 };
 const activate = { nativeEvent: { actionName: 'activate' } };

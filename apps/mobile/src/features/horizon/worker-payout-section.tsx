@@ -152,7 +152,7 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
         ) : null}
         <FadeIn style={styles.card}>
           <View style={styles.cardHead}>
-            <View style={styles.bankTile}><Icon name="wallet" size={20} color={kitColors.tileIcon} /></View>
+            <View style={styles.iconSlot}><Icon name="wallet" size={20} color={kitColors.tileIcon} /></View>
             <View style={styles.cardCopy}>
               <Text style={styles.bankName}>{payout.bankName}</Text>
               <StatusTag view={payout} />
@@ -289,7 +289,7 @@ const styles = StyleSheet.create({
   noticeText: { flex: 1, minWidth: 0, color: jobColors.noticeText, fontSize: jobs.noticeSize, lineHeight: jobs.noticeLineHeight },
   card: { borderRadius: kit.cardRadius, backgroundColor: kitColors.cardFill, padding: kit.cardPadding, gap: horizonLayout.workerPayoutSectionStyle.cardGap },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: kit.innerGap },
-  bankTile: { width: kit.slotTile, height: kit.slotTile, borderRadius: kit.slotTileRadius, backgroundColor: kitColors.tileFill, alignItems: 'center', justifyContent: 'center' },
+  iconSlot: { width: kit.slotTile, height: kit.slotTile, alignItems: 'center', justifyContent: 'center' },
   cardCopy: { flex: 1, minWidth: 0, alignItems: 'flex-start', gap: horizonLayout.workerPayoutSectionStyle.cardCopyGap },
   bankName: { color: horizonColors.text, fontSize: kit.slotTitleSize, fontWeight: horizonLayout.workerPayoutSectionStyle.bankNameFontWeight },
   tag: { height: kit.tagHeight, borderRadius: kit.tagRadius, paddingHorizontal: kit.tagPaddingHorizontal, justifyContent: 'center' },

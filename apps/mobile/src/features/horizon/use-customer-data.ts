@@ -10,6 +10,8 @@ import {
   type SavedWorkerRecord, type ServiceQuote, type ServiceRequest, type StorageSource, type StoredCustomerProfile,
 } from '@/features/shared';
 
+import { announceProfileChange } from './profile-changes';
+
 export type CustomerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export type CustomerData = {
@@ -140,6 +142,7 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
   const [failedFor, setFailedFor] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const mounted = useRef(true);
+  const profileOrigin = useRef({}).current;
   const current = snapshot.owner === userId && snapshot.scope === scope ? snapshot : emptySnapshot;
   const data = current.data;
   const failureKey = `${userId}:${scope}`;
@@ -249,8 +252,9 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
   const saveProfile = useCallback(async (profile: CustomerProfile) => {
     const id = requireOwner();
     await saveCustomerProfile(id, profile, new AbortController().signal);
+    announceProfileChange(id, profileOrigin);
     if (mounted.current) patch(previous => ({ ...previous, profile: { avatar_path: '', updated_at: new Date().toISOString(), ...previous.profile, ...profile } }));
-  }, [patch, requireOwner]);
+  }, [patch, profileOrigin, requireOwner]);
 
   const removeSavedWorker = useCallback(async (profileId: string) => {
     const id = requireOwner();
@@ -266,18 +270,20 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
     try {
       await uploadAvatar(id, file, new AbortController().signal);
     } finally {
+      announceProfileChange(id, profileOrigin);
       refresh();
     }
-  }, [refresh, requireOwner]);
+  }, [profileOrigin, refresh, requireOwner]);
 
   const clearAvatar = useCallback(async () => {
     const id = requireOwner();
     try {
       await removeAvatar(id, new AbortController().signal);
     } finally {
+      announceProfileChange(id, profileOrigin);
       refresh();
     }
-  }, [refresh, requireOwner]);
+  }, [profileOrigin, refresh, requireOwner]);
 
   const saveSettings = useCallback(async (settings: CustomerSettings) => {
     const id = requireOwner();

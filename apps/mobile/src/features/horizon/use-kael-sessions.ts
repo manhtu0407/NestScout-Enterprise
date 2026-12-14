@@ -32,6 +32,7 @@ export function useKaelSessions(userId: string | null, mode: KaelMode, active: b
   const [searchTerm, setSearchTerm] = useState('');
   const [archived, setArchivedState] = useState(false);
   const [version, setVersion] = useState(0);
+  const [pendingRemoval, setPendingRemoval] = useState<ReadonlySet<string>>(() => new Set());
   const mutating = useRef(false);
   const [filterScope, setFilterScope] = useState(scope);
   if (filterScope !== scope) {
@@ -81,12 +82,17 @@ export function useKaelSessions(userId: string | null, mode: KaelMode, active: b
   const rename = useCallback((id: string, title: string | null) => mutate((target, signal) => api.rename(userId as string, target, title, signal), id), [api, mutate, userId]);
   const setPinned = useCallback((id: string, pinned: boolean) => mutate((target, signal) => api.pin(userId as string, target, pinned, signal), id), [api, mutate, userId]);
   const setArchived = useCallback((id: string, next: boolean) => mutate((target, signal) => api.archive(userId as string, target, next, signal), id), [api, mutate, userId]);
-  const remove = useCallback((id: string) => mutate((target, signal) => api.remove(userId as string, target, signal), id), [api, mutate, userId]);
+  const remove = useCallback(async (id: string): Promise<KaelSessionResult> => {
+    setPendingRemoval(current => new Set(current).add(id));
+    const result = await mutate((target, signal) => api.remove(userId as string, target, signal), id);
+    if (!result.ok) setPendingRemoval(current => { const next = new Set(current); next.delete(id); return next; });
+    return result;
+  }, [api, mutate, userId]);
 
   const visible = listing !== null && listing.scope === scope ? listing : null;
   const status: KaelSessionsStatus = !active || userId === null ? 'idle' : visible === null || visible.key !== key ? 'loading' : visible.status;
   return {
-    sessions: visible?.sessions ?? [],
+    sessions: (visible?.sessions ?? []).filter(session => !pendingRemoval.has(session.id)),
     status,
     query,
     setQuery: setQueryState,

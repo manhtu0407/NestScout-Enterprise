@@ -5,6 +5,7 @@ import { toBookingView, toSettlementView } from './booking-views';
 import type { NotificationItem, QuoteItem, QuoteStatus, SavedWorker } from './content';
 import { clockLabel } from './dispatch-copy';
 import { workflowSteps, type PhotoSource, type RequestStage, type ServiceRequest } from './requests-screen';
+import type { ServiceCategoryId } from './service-catalog';
 
 const minuteMs = 60_000;
 const hourMs = 60 * minuteMs;
@@ -77,6 +78,19 @@ export function requestTitle(description: string): string {
 
 export function requestIcon(description: string): IconName {
   return iconKeywords.find(entry => entry.pattern.test(description))?.icon ?? 'requests';
+}
+
+const serviceCategoryKeywords: readonly { pattern: RegExp; category: ServiceCategoryId }[] = [
+  { pattern: /máy lạnh|điều hòa|điều hoà|dàn lạnh|dàn nóng/i, category: 'aircon' },
+  { pattern: /điện|bóng đèn|ổ cắm|công tắc|bình nóng lạnh|bình nước nóng/i, category: 'electric' },
+  { pattern: /nước|vòi|ống|bồn|toilet|bồn cầu/i, category: 'plumbing' },
+  { pattern: /sofa|ghế|nệm/i, category: 'sofa-cleaning' },
+  { pattern: /vệ sinh|dọn|lau/i, category: 'house-cleaning' },
+  { pattern: /sơn|chống thấm|lắp|sửa|thay|khoá|khóa/i, category: 'minor-repair' },
+];
+
+export function requestServiceCategory(description: string): ServiceCategoryId {
+  return serviceCategoryKeywords.find(entry => entry.pattern.test(description))?.category ?? 'other';
 }
 
 function isExpired(quote: ServiceQuote, now: Date): boolean {
@@ -178,7 +192,7 @@ function progressByRequest({ requests, quotes, activity, dispatch, holds }: Reco
       return [request.id, {
         step: 3, stage: 'waiting', quoteCount: 0,
         status: 'Thợ đã đồng ý giữ lịch',
-        nextAction: 'Đơn chưa được xác nhận. Chờ Kael hiển thị điều kiện đặt cọc được hệ thống xác minh. Không chuyển khoản theo hướng dẫn bên ngoài ứng dụng.',
+        nextAction: 'Đơn chưa xác nhận. Chờ Kael hiển thị điều kiện cọc đã xác minh; đừng chuyển khoản theo hướng dẫn ngoài app.',
         dispatch: { canRetry: false, canCancel: true },
       } satisfies RequestProgress] as const;
     }
@@ -209,7 +223,7 @@ export function toRequestViews(records: Records, now: Date, language: Language =
     return {
       id: request.id,
       title: requestTitle(request.description),
-      icon: requestIcon(request.description),
+      service: requestServiceCategory(request.description),
       meta: language === 'en' ? `Sent ${sent.toLocaleLowerCase('en')}` : `Gửi ${sent.toLocaleLowerCase('vi-VN')}`,
       status: current.status,
       stage: current.stage,
