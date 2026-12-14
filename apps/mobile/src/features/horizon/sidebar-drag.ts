@@ -35,6 +35,13 @@ function createDrawerGesture(open: boolean) {
   const drag = { dragging: false };
   let grabbed = 0;
   let current = 0;
+  let snapshotReady = false;
+  let latestDx = 0;
+  let released: { velocityPerMs: number } | null = null;
+  const track = () => {
+    current = drawerDragProgress(grabbed, latestDx, inputs.width);
+    progress.setValue(current);
+  };
   const settle = (velocityPerMs: number) => {
     drag.dragging = false;
     if (!drawerDragSettlesOpen(current, velocityPerMs * 1000, inputs.width)) {
@@ -52,16 +59,29 @@ function createDrawerGesture(open: boolean) {
     onMoveShouldSetPanResponder: (_, state) => (direction === 1 ? !inputs.open : inputs.open) && drawerDragStarts(direction, state.dx, state.dy),
     onPanResponderGrant: () => {
       drag.dragging = true;
-      progress.stopAnimation(value => { grabbed = value; });
-      current = grabbed;
+      snapshotReady = false;
+      released = null;
+      latestDx = 0;
+      progress.stopAnimation(value => {
+        grabbed = value;
+        snapshotReady = true;
+        track();
+        if (released) settle(released.velocityPerMs);
+      });
       if (direction === 1) inputs.setOpen(true);
     },
     onPanResponderMove: (_, state) => {
-      current = drawerDragProgress(grabbed, state.dx, inputs.width);
-      progress.setValue(current);
+      latestDx = state.dx;
+      if (snapshotReady) track();
     },
-    onPanResponderRelease: (_, state) => settle(state.vx),
-    onPanResponderTerminate: () => settle(0),
+    onPanResponderRelease: (_, state) => {
+      if (snapshotReady) settle(state.vx);
+      else released = { velocityPerMs: state.vx };
+    },
+    onPanResponderTerminate: () => {
+      if (snapshotReady) settle(0);
+      else released = { velocityPerMs: 0 };
+    },
     onPanResponderTerminationRequest: () => false,
   });
   const edge = responder(1);

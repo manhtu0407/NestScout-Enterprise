@@ -47,9 +47,8 @@ function frameAt(t: number, from: Size, to: Size, drop: number): Frame {
   };
 }
 
-function buildMotion(shape: Animated.Value, cardHeight: number) {
+function buildMotion(shape: Animated.Value, to: Size) {
   const from = { width: metrics.bubbleSize, height: metrics.bubbleSize };
-  const to = { width: cardWidth, height: cardHeight };
   const drop = Math.min(metrics.dropCap * from.height, metrics.dropShare * Math.max(0, to.height - from.height));
   const frames = Array.from({ length: metrics.morphSteps + 1 }, (_, index) => frameAt(index / metrics.morphSteps, from, to, drop));
   const inputRange = frames.map(frame => frame.t);
@@ -83,7 +82,9 @@ export function ComposerMenu({ anchor, items, onClose }: Props) {
   const alive = useRef(true);
   const animation = useRef<Animated.CompositeAnimation | null>(null);
   const cardHeight = items.length * step + metrics.bubbleSize;
-  const motion = useMemo(() => buildMotion(shape, cardHeight), [shape, cardHeight]);
+  const [rowWidth, setRowWidth] = useState(cardWidth);
+  const to = useMemo(() => ({ width: rowWidth, height: cardHeight }), [rowWidth, cardHeight]);
+  const motion = useMemo(() => buildMotion(shape, to), [shape, to]);
 
   useEffect(() => {
     alive.current = true;
@@ -117,8 +118,8 @@ export function ComposerMenu({ anchor, items, onClose }: Props) {
         <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng menu đính kèm", "Close attachment menu")} onPress={() => dismiss()} style={styles.scrim}/>
       </Animated.View>
       <Animated.View accessibilityRole="menu" accessibilityLabel={localize("Menu đính kèm", "Attachment menu")} style={[styles.card, origin, styles.inset, { width: motion.width, height: motion.height, borderRadius: motion.radius, transform: [{ translateX: motion.inset }, { translateY: motion.lift }, { rotate: motion.lean }] }]}>
-        <Animated.View pointerEvents="box-none" style={[styles.content, { width: cardWidth, height: cardHeight, opacity: Animated.multiply(motion.fade, reveal), transform: [{ scale: motion.scale }] }]}>
-          {items.map(item => <View key={item.id}>
+        <Animated.View pointerEvents="box-none" style={[styles.content, { width: to.width, height: cardHeight, opacity: Animated.multiply(motion.fade, reveal), transform: [{ scale: motion.scale }] }]}>
+          {items.map(item => <View key={item.id} onLayout={event => setRowWidth(current => Math.max(current, event.nativeEvent.layout.width))}>
             <Pressable accessibilityRole="menuitem" accessibilityLabel={item.label} accessibilityState={{ disabled: item.disabled === true }} disabled={item.disabled} onPress={() => dismiss(item.onPress)} style={[styles.row, item.disabled && styles.disabled]}>
               <View style={styles.bubble}>
                 <Icon name={item.icon} size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.icon}/>
@@ -145,7 +146,7 @@ const styles = StyleSheet.create({
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
   card: { position: 'absolute', overflow: 'hidden', backgroundColor: colors.fill, transformOrigin: 'left bottom' },
   inset: { marginBottom: -metrics.bubbleInset, marginLeft: -metrics.bubbleInset },
-  content: { position: 'absolute', left: 0, bottom: 0, flexDirection: 'column-reverse', paddingBottom: step, gap: metrics.bubbleGap, transformOrigin: 'left bottom' },
+  content: { position: 'absolute', left: 0, bottom: 0, flexDirection: 'column-reverse', alignItems: 'flex-start', paddingBottom: step, gap: metrics.bubbleGap, transformOrigin: 'left bottom' },
   close: { position: 'absolute', left: 0, bottom: 0, width: metrics.bubbleSize, height: metrics.bubbleSize, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: metrics.labelGap },
   disabled: { opacity: metrics.disabledOpacity },

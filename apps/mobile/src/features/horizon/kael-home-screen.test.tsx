@@ -348,17 +348,17 @@ test('switching session scrolls the next one to the end even at exactly the same
   expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
 });
 
-test('on a phone with a home indicator the composer sits just above it and only the read-only notice shares that strip', async () => {
+test('on a phone with a home indicator the tab bar sits just above it and the keyboard restores the footer inset', async () => {
   captureKeyboard();
   const homeIndicator = { ...initialMetrics, insets: { ...initialMetrics.insets, bottom: 34 } };
   await render(<SafeAreaProvider initialMetrics={homeIndicator}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={history} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
   const footer = () => StyleSheet.flatten(layoutOf('kael-footer-layout').props.style);
-  const notice = horizonLayout.kaelCompanion.disclaimerTop + horizonLayout.kaelHomeScreen.disclaimerLineHeight;
-  expect(footer().paddingBottom).toBe(34 - notice);
+  const tabBarInset = horizonLayout.kaelTabBar.gapBottom + horizonLayout.kaelTabBar.padding;
+  expect(footer().paddingBottom).toBe(34 - tabBarInset);
   await act(async () => { keyboardEvent(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'); });
   expect(footer().paddingBottom).toBe(horizonLayout.kaelCompanion.footerBottomInset);
   await act(async () => { keyboardEvent(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide'); });
-  expect(footer().paddingBottom).toBe(34 - notice);
+  expect(footer().paddingBottom).toBe(34 - tabBarInset);
 });
 
 const pendingApproval = { id: 'a1', task_id: 't1', tool: 'service_request_submit', summary: 'Gửi yêu cầu', details: {}, fingerprint: 'a'.repeat(64), kind: 'confirm' as const, expires_at: null };

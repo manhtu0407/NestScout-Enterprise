@@ -234,7 +234,8 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     const hiding = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardShown(false));
     return () => { showing.remove(); hiding.remove(); };
   }, []);
-  const footerBottom = keyboardShown ? metrics.footerBottomInset : Math.max(metrics.footerBottomInset, safeArea.bottom - metrics.disclaimerTop - bubbles.disclaimerLineHeight);
+  const tabBarInset = horizonLayout.kaelTabBar.gapBottom + horizonLayout.kaelTabBar.padding;
+  const footerBottom = keyboardShown ? metrics.footerBottomInset : Math.max(metrics.footerBottomInset, safeArea.bottom - tabBarInset);
 
   const seatTop =rootHeight > 0 && footerHeight > 0 ? Math.max(0, rootHeight - footerHeight) : null;
   const mascotDocked = seatTop === null || seatTop - metrics.navHeight - topInset - mascotClearance >= metrics.conversationMinHeight;
