@@ -101,7 +101,7 @@ describe('module ownership', () => {
   test('release tooling is not imported by any app module', () => {
     const importers = files
       .filter((file) => !releaseTooling(file))
-      .filter((file) => /from\s+['"](?:[^'"]*\/)?release\//.test(readFileSync(file, 'utf8')));
+      .filter((file) => /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"](?:[^'"]*\/)?release\//.test(readFileSync(file, 'utf8')));
     expect(importers).toEqual([]);
   });
 

@@ -143,9 +143,9 @@ exact revision: engineering checks, Web Preview, production bundling, simulator,
 physical-device acceptance and release authorization. Green CI, Jest, Web Preview
 or a Hermes export never establishes readiness alone. Native-affecting paths (root
 lockfile, mobile manifest, app.json, eas.json, iOS or Android projects, typeface
-registration, the startup gate, runtime target selection, the startup modules whose
-module-scope Intl caused the Build 17 launch crash fixed in PR #260, and the production
-origin module) are classified as native-impacting when the static mode
+registration, the startup gate, runtime target selection, the Build 17 startup path
+(request-views.ts and content.ts, where the RelativeTimeFormat launch crash fixed in PR #260
+was reached) and the production origin module) are classified as native-impacting when the static mode
 runs with `--base <sha>`; that report is informational, and the enforced requirement is
 the app-store evidence rule below. The
 release gate is `apps/mobile/src/release/native-preflight.ts`, with three modes.
@@ -155,7 +155,9 @@ build whose target, production origin or publishable key format is wrong, and re
 an App Store build unless `NESTSCOUT_RELEASE_EVIDENCE` holds a boolean-passed record for
 all six tiers bound to `EAS_BUILD_GIT_COMMIT_HASH`. TestFlight builds need configuration
 only, so device acceptance can follow them. Any store profile outside the two hosted
-names is refused. `static` runs in `npm run check`: committed profiles, the Hermes Intl
+names is refused, and a profile without a distribution field counts as a store profile.
+Committed eas.json env for any profile may not carry a credential-named key or
+NESTSCOUT_RELEASE_EVIDENCE. `static` runs in `npm run check`: committed profiles, the Hermes Intl
 gate, and the installed `react-native` and `hermes-compiler` package versions. It does
 not inspect the engine inside a shipped binary. `release --profile app-store` checks an
 evidence file before a Founder-run release. The native-impact classifier is

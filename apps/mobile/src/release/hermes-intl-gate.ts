@@ -49,21 +49,33 @@ function stripWrappers(node: ts.Expression): ts.Expression {
   }
 }
 
-function objectKind(node: ts.Node, isGlobalRoot: (name: string) => boolean): ObjectKind | undefined {
+function reachesGlobal(expression: ts.Expression): boolean {
+  let current = stripWrappers(expression);
+  for (;;) {
+    if (ts.isIdentifier(current)) return globalObjectNames.has(current.text);
+    if (!ts.isPropertyAccessExpression(current) && !ts.isElementAccessExpression(current)) return false;
+    const name = memberName(current);
+    if (name !== undefined && globalObjectNames.has(name)) return true;
+    current = stripWrappers(current.expression);
+  }
+}
+
+function objectKind(node: ts.Node): ObjectKind | undefined {
   if (ts.isIdentifier(node)) {
     if (node.text === 'Intl') return 'intl';
-    return isGlobalRoot(node.text) ? 'global' : undefined;
+    return globalObjectNames.has(node.text) ? 'global' : undefined;
   }
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
     const base = stripWrappers(node.expression);
-    const globalBase = ts.isIdentifier(base) && isGlobalRoot(base.text);
-    const thisBase = base.kind === ts.SyntaxKind.ThisKeyword;
-    if ((globalBase || thisBase) && memberName(node) === 'Intl') return 'intl';
+    const name = memberName(node);
+    const globalBase = reachesGlobal(base);
+    if (name === 'Intl' && (globalBase || base.kind === ts.SyntaxKind.ThisKeyword)) return 'intl';
+    if (name !== undefined && globalObjectNames.has(name) && globalBase) return 'global';
   }
   return undefined;
 }
 
-function calleeName(call: ts.CallExpression): string | undefined {
+function calleeText(call: ts.CallExpression | ts.NewExpression): string | undefined {
   const callee = stripWrappers(call.expression);
   if (ts.isIdentifier(callee)) return callee.text;
   if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)) return `${callee.expression.text}.${callee.name.text}`;
@@ -85,10 +97,12 @@ function isNameSite(node: ts.Node): boolean {
 
 function outermostWrapper(node: ts.Node): ts.Node {
   let current = node;
-  while (current.parent && isWrapper(current.parent) && current.parent.expression === current) {
-    current = current.parent;
+  for (;;) {
+    const parent = current.parent;
+    if (parent && isWrapper(parent) && parent.expression === current) current = parent;
+    else if (parent && ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.CommaToken && parent.right === current) current = parent;
+    else return current;
   }
-  return current;
 }
 
 function isTypeofOperand(access: ts.Node): boolean {
@@ -96,19 +110,25 @@ function isTypeofOperand(access: ts.Node): boolean {
   return context !== undefined && ts.isTypeOfExpression(context);
 }
 
+function declaresName(scope: ts.Node, name: string): boolean {
+  if (ts.isFunctionLike(scope) && scope.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === name)) return true;
+  const statements: readonly ts.Statement[] = ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope) ? scope.statements : [];
+  return statements.some((statement) => (ts.isVariableStatement(statement)
+    && statement.declarationList.declarations.some((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name))
+    || ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === name)
+    || (ts.isImportDeclaration(statement) && statement.importClause?.name?.text === name));
+}
+
+function isShadowed(identifier: ts.Identifier): boolean {
+  for (let scope: ts.Node | undefined = identifier.parent; scope !== undefined; scope = scope.parent) {
+    if (declaresName(scope, identifier.text)) return true;
+  }
+  return false;
+}
+
 export function hermesIntlViolations(source: string, fileName = 'snippet.ts'): string[] {
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const violations: string[] = [];
-  const declared = new Set<string>();
-  const collectDeclarations = (node: ts.Node) => {
-    if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node))
-      && node.name && ts.isIdentifier(node.name)) declared.add(node.name.text);
-    if (ts.isImportClause(node) && node.name) declared.add(node.name.text);
-    if (ts.isImportSpecifier(node)) declared.add(node.name.text);
-    ts.forEachChild(node, collectDeclarations);
-  };
-  collectDeclarations(file);
-  const isGlobalRoot = (name: string) => globalObjectNames.has(name) && !declared.has(name);
   const report = (node: ts.Node, message: string) => {
     violations.push(`${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}: ${message}`);
   };
@@ -128,6 +148,24 @@ export function hermesIntlViolations(source: string, fileName = 'snippet.ts'): s
       if (kind === 'global' && key.text === 'Intl') report(element, 'destructures Intl from a global object');
     }
   };
+  const reportGlobalEscape = (node: ts.Node, site: ts.Node, parent: ts.Node | undefined) => {
+    if (parent && (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && (parent.arguments ?? []).some((argument) => argument === site)) {
+      const name = calleeText(parent);
+      const keyArgument = parent.arguments?.[1];
+      const literalKeyRead = name !== undefined && globalKeyedReaders.has(name) && parent.arguments?.[0] === site
+        && keyArgument !== undefined && ts.isStringLiteralLike(keyArgument);
+      const shadowed = ts.isIdentifier(site) && isShadowed(site);
+      if (!literalKeyRead && !shadowed) report(node, `a global object is passed to ${name ?? 'a call'}, which can reach Intl`);
+    } else if (parent && ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === site) {
+      report(node, 'a global object is assigned, which can reach Intl');
+    } else if (parent && (ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === site))) {
+      report(node, 'a global object is returned, which can reach Intl');
+    } else if (parent && ts.isVariableDeclaration(parent) && parent.initializer === site) {
+      report(node, 'global object aliased to a variable');
+    } else if (parent && (ts.isArrayLiteralExpression(parent) || ts.isSpreadElement(parent) || (ts.isPropertyAssignment(parent) && parent.initializer === site))) {
+      report(node, 'global object stored in a container');
+    }
+  };
   const scan = (node: ts.Node) => {
     if (ts.isStringLiteralLike(node) && node.text === 'Intl' && !ts.isImportDeclaration(node.parent)) {
       report(node, 'string key "Intl" can reach the Intl object dynamically');
@@ -137,22 +175,16 @@ export function hermesIntlViolations(source: string, fileName = 'snippet.ts'): s
       if (ts.isIdentifier(callee) && dynamicEvaluationNames.has(callee.text)) {
         report(node, `${callee.text} evaluates strings that can reach Intl`);
       }
-      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'constructor') {
-        report(node, 'a constructor property call can reach the Function constructor');
+      const calledMember = ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee) ? memberName(callee) : undefined;
+      if (calledMember === 'constructor') report(node, 'a constructor property call can reach the Function constructor');
+    }
+    if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && !isNameSite(node)) {
+      const member = memberName(node);
+      if (member !== undefined && dynamicEvaluationNames.has(member) && reachesGlobal(node.expression)) {
+        report(node, `${member} is read from a global object and can evaluate strings that reach Intl`);
       }
     }
-    if (ts.isCallExpression(node)) {
-      const name = calleeName(node);
-      const globalArgument = node.arguments.findIndex((argument) => {
-        const unwrapped = stripWrappers(argument);
-        return ts.isIdentifier(unwrapped) && isGlobalRoot(unwrapped.text);
-      });
-      const literalKeyRead = name !== undefined && globalKeyedReaders.has(name) && Boolean(node.arguments[1]) && ts.isStringLiteralLike(node.arguments[1] as ts.Node);
-      if (globalArgument >= 0 && !literalKeyRead) {
-        report(node, `a global object is passed to ${name ?? 'a call'}, which can reach Intl`);
-      }
-    }
-    const kind = objectKind(node, isGlobalRoot);
+    const kind = objectKind(node);
     if (kind && !isNameSite(node)) {
       const site = outermostWrapper(node);
       const parent = site.parent;
@@ -164,10 +196,8 @@ export function hermesIntlViolations(source: string, fileName = 'snippet.ts'): s
         checkBindingPattern(parent.name, kind);
       } else if (kind === 'intl') {
         report(node, 'Intl object used as a value');
-      } else if (parent && ts.isVariableDeclaration(parent) && parent.initializer === site) {
-        report(node, 'global object aliased to a variable');
-      } else if (parent && (ts.isArrayLiteralExpression(parent) || ts.isSpreadElement(parent) || (ts.isPropertyAssignment(parent) && parent.initializer === site))) {
-        report(node, 'global object stored in a container');
+      } else {
+        reportGlobalEscape(node, site, parent);
       }
     }
     ts.forEachChild(node, scan);

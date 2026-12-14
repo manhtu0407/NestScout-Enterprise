@@ -51,7 +51,7 @@ export function isHostedNativeProfile(name: string): name is HostedNativeProfile
 
 export function storeProfileErrors(build: Readonly<Record<string, EasProfile>>): string[] {
   return Object.entries(build)
-    .filter(([name, profile]) => profile.distribution === 'store' && !isHostedNativeProfile(name))
+    .filter(([name, profile]) => (profile.distribution ?? 'store') === 'store' && !isHostedNativeProfile(name))
     .map(([name]) => `${name}: a store distribution profile must be one of ${hostedNativeProfiles.join(', ')} to pass the native release gate`);
 }
 
@@ -80,6 +80,7 @@ export function releaseReady(evidence: readonly Evidence[], revision: string): b
   return missingEvidenceTiers(evidence, revision, acceptanceTiers).length === 0;
 }
 
+export const releaseEvidenceVariable = 'NESTSCOUT_RELEASE_EVIDENCE';
 const credentialName = /KEY|SECRET|TOKEN|PASSWORD|PRIVATE|CREDENTIAL/i;
 const publishableKey = /^sb_publishable_[A-Za-z0-9_-]+$/;
 
@@ -94,10 +95,16 @@ export function checkCommittedProfile(name: HostedNativeProfile, profile: EasPro
   const urlVariable = hostedProfileVariables[name].url;
   const origin = originOf(profile.env?.[urlVariable]);
   if (origin !== hostedTargets.production.origin) errors.push(`${name}: ${urlVariable} must be the approved production origin`);
-  for (const key of Object.keys(profile.env ?? {})) {
-    if (credentialName.test(key)) errors.push(`${name}: ${key} must not be committed; keep credentials in EAS secrets`);
-  }
+  errors.push(...committedEnvErrors(name, profile));
   return errors;
+}
+
+export function committedEnvErrors(label: string, profile: EasProfile): string[] {
+  return Object.keys(profile.env ?? {}).flatMap((key) => {
+    if (key === releaseEvidenceVariable) return [`${label}: ${key} must not be committed; it is supplied by the release process, never by eas.json`];
+    if (credentialName.test(key)) return [`${label}: ${key} must not be committed; keep credentials in EAS secrets`];
+    return [];
+  });
 }
 
 export function checkBuildEnvironment(name: HostedNativeProfile, env: Readonly<Record<string, string | undefined>>): string[] {
@@ -105,7 +112,7 @@ export function checkBuildEnvironment(name: HostedNativeProfile, env: Readonly<R
   if (env.EXPO_PUBLIC_NESTSCOUT_TARGET !== name) errors.push(`EXPO_PUBLIC_NESTSCOUT_TARGET must be ${name} for this build`);
   const { url, key } = hostedProfileVariables[name];
   if (originOf(env[url]) !== hostedTargets.production.origin) errors.push(`${url} must be the approved production origin`);
-  const value = env[key]?.trim();
+  const value = env[key];
   if (!value) errors.push(`${key} is required; set it as an EAS secret`);
   else if (value.startsWith('sb_secret_')) errors.push(`${key} must not be a secret key`);
   else if (!publishableKey.test(value)) errors.push(`${key} must be a publishable key`);
@@ -126,7 +133,9 @@ export function checkReleaseEvidence(name: HostedNativeProfile, evidence: readon
 function originOf(value: string | undefined): string | undefined {
   if (!value) return undefined;
   try {
-    return new URL(value).origin;
+    const url = new URL(value);
+    if (url.username !== '' || url.password !== '' || (url.pathname !== '/' && url.pathname !== '') || url.search !== '' || url.hash !== '') return undefined;
+    return url.origin;
   } catch {
     return undefined;
   }

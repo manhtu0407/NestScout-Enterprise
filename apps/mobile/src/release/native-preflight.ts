@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { checkBuildEnvironment, checkCommittedProfile, checkReleaseEvidence, hostedNativeProfiles, isHostedNativeProfile, nativeReleaseRequired, storeProfileErrors, type EasProfile, type Evidence } from './native-release-policy.ts';
+import { checkBuildEnvironment, checkCommittedProfile, checkReleaseEvidence, committedEnvErrors, hostedNativeProfiles, isHostedNativeProfile, nativeReleaseRequired, releaseEvidenceVariable, storeProfileErrors, type EasProfile, type Evidence } from './native-release-policy.ts';
 
 type Options = Readonly<Record<string, string | undefined>>;
 type EasConfig = { build: Record<string, EasProfile> };
@@ -54,8 +54,8 @@ function runPreBuild(options: Options): void {
   }
   const errors = [...checkCommittedProfile(profile, config.build[profile]), ...checkBuildEnvironment(profile, process.env)];
   let evidence: unknown;
-  if (process.env.NESTSCOUT_RELEASE_EVIDENCE !== undefined) {
-    const parsed = parseEvidence(process.env.NESTSCOUT_RELEASE_EVIDENCE, 'NESTSCOUT_RELEASE_EVIDENCE');
+  if (process.env[releaseEvidenceVariable] !== undefined) {
+    const parsed = parseEvidence(process.env[releaseEvidenceVariable], 'NESTSCOUT_RELEASE_EVIDENCE');
     if (parsed.error) errors.push(parsed.error);
     evidence = parsed.evidence;
   }
@@ -89,7 +89,11 @@ function changedPaths(base: string): string[] {
 
 async function runStatic(options: Options): Promise<void> {
   const config = readEasConfig();
-  const errors = [...hostedNativeProfiles.flatMap((profile) => checkCommittedProfile(profile, config.build[profile])), ...storeProfileErrors(config.build)];
+  const errors = [
+    ...hostedNativeProfiles.flatMap((profile) => checkCommittedProfile(profile, config.build[profile])),
+    ...storeProfileErrors(config.build),
+    ...Object.entries(config.build).flatMap(([name, profile]) => committedEnvErrors(name, profile)),
+  ];
   const gate = await import('./hermes-intl-gate.ts');
   const sourceRoot = path.resolve('src');
   for (const file of gate.productionSourceFiles(sourceRoot)) {

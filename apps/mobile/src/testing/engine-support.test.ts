@@ -36,6 +36,7 @@ describe('Hermes Intl gate', () => {
     "const hasSpeech = Reflect.get(globalThis, 'speechSynthesis');",
     "const canRelative = typeof Intl.RelativeTimeFormat === 'function';",
     "export function measure(window: { width: number }) { return readWidth(window); } function readWidth(size: { width: number }) { return size.width; }",
+    "export function layout(window: { innerWidth: number }) { return window.innerWidth; }",
   ])('accepts supported usage: %s', (source) => {
     expect(hermesIntlViolations(source)).toEqual([]);
   });
@@ -68,6 +69,18 @@ describe('Hermes Intl gate', () => {
     ["const holder = { g: globalThis }; new holder.g.Intl.RelativeTimeFormat('en');", 'global object stored in an object literal'],
     ["const pick = (g: any) => new g.Intl.RelativeTimeFormat('en'); pick(globalThis);", 'global object passed to a call'],
     ["(() => {}).constructor('return new Intl.RelativeTimeFormat(\"en\")')();", 'constructor property call reaching Function'],
+    ["export function f(window: any) { return new window.Intl.RelativeTimeFormat('en'); }", 'a parameter named window does not hide a global Intl access'],
+    ["export function f(self: any) { return new self.Intl.RelativeTimeFormat('en'); }", 'a parameter named self does not hide a global Intl access'],
+    ["const x = globalThis.window.Intl.RelativeTimeFormat;", 'global chain through window reaches Intl'],
+    ["const x = window.globalThis.Intl.RelativeTimeFormat;", 'global chain through globalThis reaches Intl'],
+    ["const key = ['I', 'ntl'].join(''); const x = (0, globalThis)[key];", 'comma-wrapped global with a dynamic key'],
+    ["let I: any; ({ Intl: I } = globalThis); new I.RelativeTimeFormat('en');", 'global object assigned to a destructuring target'],
+    ["const o: any = {}; o.x = globalThis; new o.x.Intl.RelativeTimeFormat('en');", 'global object assigned to a property'],
+    ["export const getGlobal = () => globalThis; new (getGlobal() as any).Intl.RelativeTimeFormat('en');", 'global object returned from a function'],
+    ["globalThis.eval(\"new Intl.RelativeTimeFormat('en')\");", 'eval read from a global object'],
+    ["const F = globalThis.Function; F('return Intl')();", 'Function read from a global object'],
+    ["(() => 0)['constructor']('return Intl')();", 'string-keyed constructor call reaching Function'],
+    ["const f = (value: unknown) => value; f(globalThis.window);", 'global chain passed to a call'],
   ])('rejects incompatible usage (%s): %s', (source) => {
     expect(hermesIntlViolations(source).length).toBeGreaterThan(0);
   });

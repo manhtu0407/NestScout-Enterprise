@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { checkBuildEnvironment, checkCommittedProfile, checkReleaseEvidence, nativeReleaseRequired, releaseReady, storeProfileErrors, type EasProfile, type Evidence } from '../release/native-release-policy.ts';
+import { checkBuildEnvironment, checkCommittedProfile, checkReleaseEvidence, committedEnvErrors, nativeReleaseRequired, releaseReady, storeProfileErrors, type EasProfile, type Evidence } from '../release/native-release-policy.ts';
 
 const appRoot = path.resolve(__dirname, '../..');
 const easConfig = JSON.parse(readFileSync(path.join(appRoot, 'eas.json'), 'utf8')) as { build: Record<string, EasProfile> };
@@ -70,6 +70,10 @@ describe('native release impact classification', () => {
   ])('does not require native evidence for %j (%s)', (changed) => {
     expect(nativeReleaseRequired(changed)).toBe(false);
   });
+
+  test('a mixed change requires native evidence when any native path is included', () => {
+    expect(nativeReleaseRequired(['docs/x.md', 'apps/mobile/app.json'])).toBe(true);
+  });
 });
 
 describe('release readiness', () => {
@@ -87,6 +91,11 @@ describe('release readiness', () => {
 
   test('evidence for another revision does not satisfy readiness', () => {
     expect(releaseReady(completeEvidence, 'other-revision')).toBe(false);
+  });
+
+  test('a failed or stale physical-device record cannot satisfy readiness', () => {
+    const failed = completeEvidence.map((item) => (item.tier === 'physical-device' ? { ...item, passed: false } : item));
+    expect(releaseReady(failed, revision)).toBe(false);
   });
 });
 
@@ -129,6 +138,33 @@ describe('committed and build-time configuration', () => {
       'production: a store distribution profile must be one of testflight, app-store to pass the native release gate',
     ]);
     expect(storeProfileErrors({ preview: { distribution: 'internal' } })).toEqual([]);
+  });
+
+  test('a profile without a distribution field is treated as a store profile', () => {
+    expect(storeProfileErrors({ production: { environment: 'production' } })).toHaveLength(1);
+  });
+
+  test('evidence and credential keys are refused in committed config for every profile', () => {
+    expect(committedEnvErrors('preview', { distribution: 'internal', env: { SOME_SECRET_TOKEN: 'x' } })).toHaveLength(1);
+    expect(committedEnvErrors('app-store', { distribution: 'store', env: { NESTSCOUT_RELEASE_EVIDENCE: '[]' } })).toHaveLength(1);
+  });
+
+  test('a publishable key with trailing whitespace is refused', () => {
+    const errors = checkBuildEnvironment('testflight', {
+      EXPO_PUBLIC_NESTSCOUT_TARGET: 'testflight',
+      EXPO_PUBLIC_TESTFLIGHT_SUPABASE_URL: productionUrl,
+      EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY: `${fixtureKey}\n`,
+    });
+    expect(errors.some((error) => error.includes('must be a publishable key'))).toBe(true);
+  });
+
+  test('an origin that carries credentials or a path is refused', () => {
+    const profile: EasProfile = {
+      distribution: 'store',
+      environment: 'production',
+      env: { EXPO_PUBLIC_NESTSCOUT_TARGET: 'testflight', EXPO_PUBLIC_TESTFLIGHT_SUPABASE_URL: 'https://user:pw@axpdymbusiwxfzurfclg.supabase.co' },
+    };
+    expect(checkCommittedProfile('testflight', profile).some((error) => error.includes('approved production origin'))).toBe(true);
   });
 
   test('app-store evidence must be present and bound to the build revision', () => {
