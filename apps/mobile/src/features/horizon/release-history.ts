@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.9",
+      "date": "2026-12-14",
+      "commit": "4d80b8aac3747ce76e960c8e022a5dd10d96dbaa",
+      "notes": [
+        {
+          "kind": "fix",
+          "text": "Sửa lỗi ứng dụng bị thoát ngay khi mở trên iPhone."
+        }
+      ]
+    },
+    {
       "version": "0.2.8",
       "date": "2026-12-13",
       "commit": "2cf4c5c0bebb242ef2b13cd9d5cf85daed972e37",
