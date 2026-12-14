@@ -17,7 +17,7 @@ const globalKeyedReaders: ReadonlySet<string> = new Set(['Reflect.get', 'Reflect
 const gateSourcePath = path.join('release', 'hermes-intl-gate.ts');
 
 type ObjectKind = 'intl' | 'global';
-type Wrapper = ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression;
+type Wrapper = ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion;
 
 export function sourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((name) => {
@@ -37,7 +37,7 @@ function memberName(access: ts.PropertyAccessExpression | ts.ElementAccessExpres
 }
 
 function isWrapper(node: ts.Node): node is Wrapper {
-  return ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node);
+  return ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node) || ts.isTypeAssertionExpression(node);
 }
 
 function stripWrappers(node: ts.Expression): ts.Expression {

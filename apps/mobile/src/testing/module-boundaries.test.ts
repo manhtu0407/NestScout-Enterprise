@@ -97,12 +97,22 @@ describe('module ownership', () => {
   });
 
   const releaseTooling = (file: string) => path.relative(src, file).split(path.sep).join('/').startsWith('release/');
+  const releaseImport = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"`][^'"`\n]*(?:^|[/\\])release(?:[/\\]|['"`])/;
 
   test('release tooling is not imported by any app module', () => {
     const importers = files
       .filter((file) => !releaseTooling(file))
-      .filter((file) => /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"](?:[^'"]*\/)?release\//.test(readFileSync(file, 'utf8')));
+      .filter((file) => releaseImport.test(readFileSync(file, 'utf8')));
     expect(importers).toEqual([]);
+  });
+
+  test('the release import pattern catches every import form that reaches release tooling', () => {
+    for (const source of ["from '../release/x'", "import('./release')", "require(\"../../release/y\")", "import '../release'", 'import(`../release/z`)', "require('..\\\\release\\\\w')"]) {
+      expect(releaseImport.test(source)).toBe(true);
+    }
+    for (const source of ["from './releasenotes'", "import('./pre-release/x')", "const release = 'release/'"]) {
+      expect(releaseImport.test(source)).toBe(false);
+    }
   });
 
   test('the bundle contains no privileged key names', () => {

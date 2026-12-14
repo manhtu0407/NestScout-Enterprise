@@ -147,8 +147,11 @@ registration, the startup gate, runtime target selection, the Build 17 startup p
 (request-views.ts and content.ts, where the RelativeTimeFormat launch crash fixed in PR #260
 was reached) and the production origin module) are classified as native-impacting when the static mode
 runs with `--base <sha>`; that report is informational, and the enforced requirement is
-the app-store evidence rule below. The
-release gate is `apps/mobile/src/release/native-preflight.ts`, with three modes.
+the app-store evidence rule below. The Intl gate is a static check of the access patterns listed in `engine-support.test.ts`. It
+is a denylist, not a proof: a path through an arbitrary helper or an unlisted construct can
+evade it, and runtime capability on Hermes remains unverified.
+
+The release gate is `apps/mobile/src/release/native-preflight.ts`, with three modes.
 `pre-build` runs from the `eas-build-pre-install` hook, which EAS documents as running
 before dependencies install; it has not been executed on EAS. It refuses a hosted native
 build whose target, production origin or publishable key format is wrong, and refuses

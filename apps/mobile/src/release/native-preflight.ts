@@ -48,8 +48,11 @@ function runPreBuild(options: Options): void {
   }
   const config = readEasConfig();
   if (!isHostedNativeProfile(profile)) {
-    const errors = config.build[profile]?.distribution === 'store' ? [`${profile}: a store profile is not governed by the native release gate`] : [];
-    finish(errors, `NOTE: ${profile} is not a hosted native release profile; the native release gate does not apply.`);
+    const definition = config.build[profile];
+    const errors = definition === undefined
+      ? [`${profile}: profile is not defined in eas.json; the native release gate cannot classify it`]
+      : storeProfileErrors({ [profile]: definition });
+    finish(errors, `NOTE: ${profile} is a non-store profile; the native release gate does not apply.`);
     return;
   }
   const errors = [...checkCommittedProfile(profile, config.build[profile]), ...checkBuildEnvironment(profile, process.env)];

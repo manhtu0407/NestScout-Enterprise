@@ -219,10 +219,10 @@ describe('the pre-build gate blocks invalid builds at the EAS boundary', () => {
     expect(result.status).toBe(0);
   });
 
-  test('non-hosted profiles are not subject to the native release gate', () => {
+  test('a profile missing from eas.json cannot be classified and is refused', () => {
     const result = runPreflight(['--mode', 'pre-build'], { EAS_BUILD_PROFILE: 'preview' });
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('not a hosted native release profile');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('not defined in eas.json');
   });
 
   test('an unknown mode fails closed with exit code 2', () => {

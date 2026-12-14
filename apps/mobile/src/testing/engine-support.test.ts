@@ -65,6 +65,7 @@ describe('Hermes Intl gate', () => {
     ["new Function('return new Intl.RelativeTimeFormat(\"en\")')();", 'dynamic code evaluation'],
     ["eval('new Intl.RelativeTimeFormat(\"en\")');", 'eval string reaching Intl'],
     ["const x = [globalThis][0].Intl.RelativeTimeFormat;", 'global object stored in an array literal'],
+    ["const x = (<any>globalThis).Intl.RelativeTimeFormat;", 'angle-bracket assertion does not hide the global object'],
     ["const window = globalThis; new window.Intl.RelativeTimeFormat('en');", 'declaring window does not hide an alias of the global object'],
     ["const holder = { g: globalThis }; new holder.g.Intl.RelativeTimeFormat('en');", 'global object stored in an object literal'],
     ["const pick = (g: any) => new g.Intl.RelativeTimeFormat('en'); pick(globalThis);", 'global object passed to a call'],
