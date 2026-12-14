@@ -1,0 +1,245 @@
+export const communityTopics = [
+  { id: 'electric', vi: 'Điện', en: 'Electric' },
+  { id: 'water', vi: 'Nước', en: 'Water' },
+  { id: 'aircon', vi: 'Điều hòa', en: 'Air conditioning' },
+  { id: 'cleaning', vi: 'Vệ sinh', en: 'Cleaning' },
+  { id: 'sofa-carpet', vi: 'Sofa – thảm', en: 'Sofa & carpet' },
+  { id: 'minor-repair', vi: 'Sửa chữa nhỏ', en: 'Minor repairs' },
+  { id: 'home-qa', vi: 'Hỏi đáp nhà cửa', en: 'Home Q&A' },
+] as const;
+
+export type CommunityTopic = (typeof communityTopics)[number]['id'];
+
+export const communityLimits = { bodyMax: 2000, replyMax: 1000, imagesMax: 4 } as const;
+
+export const communityStates = ['guest', 'unverified', 'worker_incomplete', 'muted', 'customer', 'worker'] as const;
+export type CommunityState = (typeof communityStates)[number];
+
+export const communityStatuses = ['pending', 'published', 'rejected', 'held', 'removed'] as const;
+export type CommunityStatus = (typeof communityStatuses)[number];
+
+export const communityReportReasons = [
+  { id: 'off_topic', vi: 'Không liên quan nhà cửa hoặc dịch vụ', en: 'Not about home services' },
+  { id: 'spam_ad', vi: 'Spam hoặc quảng cáo', en: 'Spam or advertising' },
+  { id: 'off_platform_or_scam', vi: 'Kéo giao dịch ra ngoài hoặc lừa đảo', en: 'Moves deals off-app or scam' },
+  { id: 'harassment', vi: 'Quấy rối hoặc xúc phạm', en: 'Harassment or insults' },
+  { id: 'unsafe', vi: 'Nguy hiểm hoặc gây hại', en: 'Unsafe or harmful' },
+  { id: 'other', vi: 'Lý do khác', en: 'Other' },
+] as const;
+
+export type CommunityReportReason = (typeof communityReportReasons)[number]['id'];
+
+export type CommunityAuthor = {
+  id: string;
+  role: 'customer' | 'worker';
+  displayName: string;
+  trade: string | null;
+  area: string | null;
+  verified: boolean;
+};
+
+export type CommunityPost = {
+  id: string;
+  topic: CommunityTopic;
+  body: string;
+  status: CommunityStatus;
+  reasonCode: string | null;
+  mediaPaths: string[];
+  mediaCount: number;
+  helpfulCount: number;
+  commentCount: number;
+  viewerHelpful: boolean;
+  createdAt: string;
+  author: CommunityAuthor;
+};
+
+export type CommunityComment = {
+  id: string;
+  parentId: string | null;
+  body: string;
+  status: CommunityStatus;
+  helpfulCount: number;
+  viewerHelpful: boolean;
+  createdAt: string;
+  author: CommunityAuthor;
+};
+
+export type CommunityProfile = {
+  author: CommunityAuthor;
+  followers: number;
+  following: number;
+  postCount: number;
+  isFollowing: boolean;
+  isSelf: boolean;
+};
+
+export type CommunityThread = { comment: CommunityComment; replies: CommunityComment[] };
+
+export type WriteGate = 'loading' | 'open' | 'sign_in' | 'verify_phone' | 'complete_profile' | 'muted';
+
+export function writeGate(state: CommunityState | null): WriteGate {
+  if (state === null) return 'loading';
+  if (state === 'customer' || state === 'worker') return 'open';
+  if (state === 'guest') return 'sign_in';
+  if (state === 'unverified') return 'verify_phone';
+  if (state === 'worker_incomplete') return 'complete_profile';
+  return 'muted';
+}
+
+export function parseState(value: unknown): CommunityState | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const state = (value as { state?: unknown }).state;
+  return communityStates.find(candidate => candidate === state) ?? null;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function topicOf(value: unknown): CommunityTopic | null {
+  return communityTopics.find(topic => topic.id === value)?.id ?? null;
+}
+
+function statusOf(value: unknown): CommunityStatus | null {
+  return communityStatuses.find(status => status === value) ?? null;
+}
+
+export function parseAuthor(value: unknown): CommunityAuthor | null {
+  const row = record(value);
+  if (!row) return null;
+  const id = text(row.id);
+  const displayName = text(row.display_name);
+  const role = row.role === 'worker' || row.role === 'customer' ? row.role : null;
+  if (!id || displayName === null || role === null || typeof row.verified !== 'boolean') return null;
+  return {
+    id,
+    role,
+    displayName,
+    trade: text(row.trade),
+    area: text(row.area),
+    verified: row.verified,
+  };
+}
+
+export function parsePost(value: unknown): CommunityPost | null {
+  const row = record(value);
+  if (!row) return null;
+  const topic = topicOf(row.topic);
+  const status = statusOf(row.status);
+  const author = parseAuthor(row.author);
+  const helpfulCount = count(row.helpful_count);
+  const commentCount = count(row.comment_count);
+  const mediaCount = count(row.media_count);
+  const id = text(row.id);
+  const body = text(row.body);
+  const createdAt = text(row.created_at);
+  const media = Array.isArray(row.media) && row.media.every(item => typeof item === 'string') ? (row.media as string[]) : null;
+  if (!id || !topic || !status || !author || body === null || createdAt === null || helpfulCount === null || commentCount === null || mediaCount === null || media === null || typeof row.viewer_helpful !== 'boolean') return null;
+  return {
+    id,
+    topic,
+    body,
+    status,
+    reasonCode: text(row.reason_code),
+    mediaPaths: media,
+    mediaCount,
+    helpfulCount,
+    commentCount,
+    viewerHelpful: row.viewer_helpful,
+    createdAt,
+    author,
+  };
+}
+
+export function parseComment(value: unknown): CommunityComment | null {
+  const row = record(value);
+  if (!row) return null;
+  const status = statusOf(row.status);
+  const author = parseAuthor(row.author);
+  const helpfulCount = count(row.helpful_count);
+  const id = text(row.id);
+  const body = text(row.body);
+  const createdAt = text(row.created_at);
+  const parentId = row.parent_id === null ? null : typeof row.parent_id === 'string' ? row.parent_id : undefined;
+  if (!id || !status || !author || body === null || createdAt === null || helpfulCount === null || parentId === undefined || typeof row.viewer_helpful !== 'boolean') return null;
+  return { id, parentId, body, status, helpfulCount, viewerHelpful: row.viewer_helpful, createdAt, author };
+}
+
+export function parseProfile(value: unknown): CommunityProfile | null {
+  const row = record(value);
+  if (!row) return null;
+  const author = parseAuthor(row);
+  const followers = count(row.followers);
+  const following = count(row.following);
+  const postCount = count(row.post_count);
+  if (!author || followers === null || following === null || postCount === null || typeof row.is_following !== 'boolean' || typeof row.is_self !== 'boolean') return null;
+  return { author, followers, following, postCount, isFollowing: row.is_following, isSelf: row.is_self };
+}
+
+export function buildThreads(comments: readonly CommunityComment[]): CommunityThread[] {
+  const roots = comments.filter(comment => comment.parentId === null);
+  const known = new Set(roots.map(comment => comment.id));
+  const orphans = comments.filter(comment => comment.parentId !== null && !known.has(comment.parentId));
+  return [...roots, ...orphans].map(comment => ({
+    comment,
+    replies: comments.filter(reply => reply.parentId === comment.id),
+  }));
+}
+
+export type DraftProblem = 'topic' | 'body_empty' | 'body_long' | 'images';
+
+export function draftProblems(input: { topic: CommunityTopic | null; body: string; imageCount: number }): DraftProblem[] {
+  const problems: DraftProblem[] = [];
+  if (input.topic === null) problems.push('topic');
+  const length = [...input.body.trim()].length;
+  if (length === 0) problems.push('body_empty');
+  if (length > communityLimits.bodyMax) problems.push('body_long');
+  if (input.imageCount > communityLimits.imagesMax) problems.push('images');
+  return problems;
+}
+
+export type PostAge =
+  | { unit: 'now' }
+  | { unit: 'minutes' | 'hours' | 'days'; value: number }
+  | { unit: 'date'; day: number; month: number };
+
+export function ageOf(iso: string, nowMs: number): PostAge {
+  const created = Date.parse(iso);
+  if (!Number.isFinite(created)) return { unit: 'now' };
+  const minutes = Math.floor((nowMs - created) / 60_000);
+  if (minutes < 1) return { unit: 'now' };
+  if (minutes < 60) return { unit: 'minutes', value: minutes };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return { unit: 'hours', value: hours };
+  const days = Math.floor(hours / 24);
+  if (days < 7) return { unit: 'days', value: days };
+  const date = new Date(created);
+  return { unit: 'date', day: date.getUTCDate(), month: date.getUTCMonth() + 1 };
+}
+
+export const moderationReasonCopy = new Map<string, [string, string]>([
+  ['contact_or_offplatform', ['Bài có SĐT, Zalo, liên kết hoặc nhắc kéo giao dịch ra ngoài app.', 'The post includes a phone number, Zalo, a link, or asks to move the deal off the app.']],
+  ['scam', ['Nội dung có dấu hiệu lừa đảo.', 'The post looks like a scam.']],
+  ['ad_spam', ['Nội dung giống quảng cáo hoặc spam.', 'The post looks like an advertisement or spam.']],
+  ['harassment', ['Nội dung có lời lẽ xúc phạm.', 'The post contains insulting language.']],
+  ['sexual', ['Nội dung không phù hợp.', 'The post is not appropriate.']],
+  ['political', ['Nội dung chính trị, không thuộc chủ đề nhà cửa.', 'The post is political and outside home services.']],
+  ['off_topic', ['Nội dung không liên quan đến nhà cửa và dịch vụ.', 'The post is not about home services.']],
+  ['media_review', ['Ảnh đang chờ kiểm duyệt thủ công trước khi hiển thị.', 'The images are waiting for manual review before they appear.']],
+]);
+
+export function replyProblems(body: string): DraftProblem[] {
+  const length = [...body.trim()].length;
+  const problems: DraftProblem[] = [];
+  if (length === 0) problems.push('body_empty');
+  if (length > communityLimits.replyMax) problems.push('body_long');
+  return problems;
+}
