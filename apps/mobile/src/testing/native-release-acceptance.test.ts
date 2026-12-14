@@ -134,8 +134,8 @@ describe('release evidence binds acceptance to the revision, the artifact and th
     expect(releaseEvidenceErrors(records, context).some((error) => error.includes('unexpected runtime'))).toBe(true);
   });
 
-  test('acceptance time must be a strict ISO timestamp', () => {
-    const records = [physicalRecord(), authorizationRecord({ acceptance: { by: 'founder', at: '1', reference: 'owner-approval-1' } })];
+  test.each(['1', '2026-02-30T00:00:00Z', '2999-01-01T00:00:00Z', '2026-06-01T10:00:00+07:00'])('acceptance time %s is refused', (at) => {
+    const records = [physicalRecord(), authorizationRecord({ acceptance: { by: 'founder', at, reference: 'owner-approval-1' } })];
     expect(releaseEvidenceErrors(records, context).some((error) => error.includes('valid acceptance time'))).toBe(true);
   });
 

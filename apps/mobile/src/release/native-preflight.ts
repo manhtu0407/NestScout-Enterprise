@@ -62,6 +62,10 @@ function git(args: readonly string[]): string {
   return execFileSync('git', args, { cwd: repositoryRoot, encoding: 'utf8' }).trim();
 }
 
+function gitLines(args: readonly string[]): string[] {
+  return execFileSync('git', args, { cwd: repositoryRoot, encoding: 'utf8' }).split('\n').filter((line) => line.length > 0);
+}
+
 function isAncestor(ancestor: string, descendant: string): boolean {
   try {
     execFileSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], { cwd: repositoryRoot, stdio: 'ignore' });
@@ -108,8 +112,12 @@ function runRelease(options: Options): void {
   const config = readEasConfig();
   const errors = checkCommittedProfile(profile, config.build[profile]);
   const revision = git(['rev-parse', 'HEAD']);
-  if (git(['status', '--porcelain']) !== '') {
+  if (git(['status', '--porcelain', '--untracked-files=all']) !== '') {
     errors.push('the checkout has uncommitted or untracked changes; release evidence must bind to a clean committed revision');
+  }
+  const ignoredInApp = gitLines(['ls-files', '--others', '--ignored', '--exclude-standard', '--', 'apps/mobile', ':!apps/mobile/node_modules']);
+  if (ignoredInApp.length > 0) {
+    errors.push('git-ignored files exist under apps/mobile; release evidence must bind to the committed tree, so remove them before the release build');
   }
   if (hiddenIndexEntries().length > 0) {
     errors.push('the index hides changes (assume-unchanged or skip-worktree entries); release evidence must bind to the committed tree');

@@ -94,6 +94,9 @@ describe('Hermes Intl gate', () => {
     ["const { constructor: F } = () => 0; new F('return 1');", 'destructured constructor reaches the Function constructor'],
     ["const F = Reflect.get(() => 0, 'constructor'); F('return 1');", 'literal constructor key read through Reflect'],
     ["const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(() => 0), 'constructor');", 'literal constructor key read through a descriptor'],
+    ["let F; ({ constructor: F } = () => 0); F('return 1')();", 'assignment destructuring of constructor'],
+    ["let F; for ({ constructor: F } of [() => 0]) {} F('return 1')();", 'for-of destructuring of constructor'],
+    ["let I; ({ Intl: I } = globalThis);", 'assignment destructuring of Intl from a global object'],
   ])('rejects incompatible usage (%s): %s', (source) => {
     expect(hermesIntlViolations(source).length).toBeGreaterThan(0);
   });

@@ -38,7 +38,14 @@ const credentialName = /KEY|SECRET|TOKEN|PASSWORD|PRIVATE|CREDENTIAL/i;
 const publishableKey = /^sb_publishable_[A-Za-z0-9_-]+$/;
 const revisionPattern = /^[a-f0-9]{40}$/;
 const sha256Pattern = /^[a-f0-9]{64}$/;
-const isoTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const isoTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+
+function acceptanceTimeIsValid(value: string): boolean {
+  if (!isoTimePattern.test(value)) return false;
+  const time = Date.parse(value);
+  if (Number.isNaN(time) || time > Date.now()) return false;
+  return new Date(time).toISOString().slice(0, 10) === value.slice(0, 10);
+}
 
 export type EasProfile = { distribution?: string; environment?: string; env?: Record<string, string> };
 
@@ -183,7 +190,7 @@ function recordErrors(record: EvidenceRecord, tier: AcceptanceTier, context: Rel
     else if (record.verification.result !== 'pass') errors.push(`${label} did not pass`);
   } else if (record.acceptance?.by !== 'founder') {
     errors.push(`${label} lacks Founder acceptance`);
-  } else if (!isoTimePattern.test(record.acceptance.at) || Number.isNaN(Date.parse(record.acceptance.at))) {
+  } else if (!acceptanceTimeIsValid(record.acceptance.at)) {
     errors.push(`${label} needs a valid acceptance time`);
   }
   return errors;

@@ -28,22 +28,31 @@ const gateSourcePath = path.join('release', 'hermes-intl-gate.ts');
 type Wrapper = ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion;
 
 function scriptKindOf(fileName: string): ts.ScriptKind {
-  if (/\.tsx$/.test(fileName)) return ts.ScriptKind.TSX;
-  if (/\.jsx$/.test(fileName)) return ts.ScriptKind.JSX;
-  if (/\.[cm]?js$/.test(fileName)) return ts.ScriptKind.JS;
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (lower.endsWith('.jsx')) return ts.ScriptKind.JSX;
+  if (/\.[cm]?js$/.test(lower)) return ts.ScriptKind.JS;
   return ts.ScriptKind.TS;
+}
+
+function isAssignmentTarget(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (!parent) return false;
+  if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.left === node) return true;
+  return (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) && parent.initializer === node;
 }
 
 export function sourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((name) => {
     const full = path.join(directory, name);
     if (statSync(full).isDirectory()) return sourceFiles(full);
-    return /\.(?:[cm]?[jt]sx?|cts|mts)$/.test(name) && !/\.test\.(?:[cm]?[jt]sx?|cts|mts)$/.test(name) ? [full] : [];
+    return /\.(?:[cm]?[jt]sx?|cts|mts)$/i.test(name) && !/\.test\.(?:[cm]?[jt]sx?|cts|mts)$/i.test(name) ? [full] : [];
   });
 }
 
 export function productionSourceFiles(sourceRoot: string): string[] {
-  return sourceFiles(sourceRoot).filter((file) => !file.endsWith(gateSourcePath));
+  const gateFile = path.resolve(sourceRoot, gateSourcePath);
+  return sourceFiles(sourceRoot).filter((file) => path.resolve(file) !== gateFile);
 }
 
 function memberName(access: ts.PropertyAccessExpression | ts.ElementAccessExpression): string | undefined {
@@ -190,6 +199,14 @@ export function hermesIntlViolations(source: string, fileName = 'snippet.ts'): s
   const scan = (node: ts.Node): void => {
     if (ts.isStringLiteralLike(node) && !ts.isImportDeclaration(node.parent) && reachingNames.has(node.text)) {
       report(node, `string key "${node.text}" can reach Intl or dynamic evaluation`);
+    }
+    if (ts.isObjectLiteralExpression(node) && isAssignmentTarget(node)) {
+      for (const property of node.properties) {
+        if (ts.isSpreadAssignment(property)) continue;
+        const key = property.name;
+        const keyText = ts.isIdentifier(key) || ts.isStringLiteral(key) ? key.text : undefined;
+        if (keyText !== undefined && reachingNames.has(keyText)) report(property, `assigns through ${keyText}, which can reach Intl or dynamic evaluation`);
+      }
     }
     if (ts.isObjectBindingPattern(node)) {
       for (const element of node.elements) {
