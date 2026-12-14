@@ -2,8 +2,9 @@ import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonEasing, horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { GlassCapsuleButton, GlassIconButton, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
+import { GlassCapsuleButton, GlassIconButton, GlassSurface, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { ScrollEdgeFade } from './scroll-edge-fade';
+import { useDrawerDrag, type DrawerDrag } from './sidebar-drag';
 import { navigationTitle, quickServices, sidebarGroups } from './content';
 import type { SidebarItem } from './content';
 import { horizonColors, horizonColors as colors } from '@/theme/palette';
@@ -33,6 +34,7 @@ export type SessionHandlers = {
 
 type Props = {
   visible: boolean;
+  drag?: DrawerDrag;
   onClose: () => void;
   onNavigate: (screen: string) => void;
   onSelectService?: (categoryId: string) => void;
@@ -86,7 +88,7 @@ function ItemRow({ item, onPress, badge = 0 }: { item: SidebarItem; onPress: () 
   </Animated.View>;
 }
 
-export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
+export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
   const localize = useLocalizedCopy();
   const { language } = usePreferences();
   const { width } = useWindowDimensions();
@@ -116,9 +118,12 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
   };
   const { reduceMotion } = useGlassAccessibility();
   const [mounted, setMounted] = useState(visible);
-  const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
+  const ownDrag = useDrawerDrag(visible, next => { if (!next) onClose(); });
+  const drag = providedDrag ?? ownDrag;
+  const progress = drag.progress;
   if (visible && !mounted) setMounted(true);
   useEffect(() => {
+    if (drag.state.dragging) return undefined;
     const motion = horizonLayout.sidebar;
     const animation = Animated.timing(progress, {
       toValue: visible ? 1 : 0,
@@ -128,7 +133,7 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
     });
     animation.start(({ finished }) => { if (finished && !visible) setMounted(false); });
     return () => animation.stop();
-  }, [visible, reduceMotion, progress]);
+  }, [visible, reduceMotion, progress, drag]);
   const [requestedWorker, setRequestedWorker] = useState(false);
   const modeLabel = mode === 'worker' ? localize('Thợ', "Professional") : mode === 'guest' ? localize('Khách', "Guest") : localize('Khách hàng', "Customer");
   const accountName = profileName ?? (mode === 'guest' ? 'Khách' : 'của bạn');
@@ -204,7 +209,8 @@ export function Sidebar({ visible, onClose, onNavigate, onSelectService, mode, m
     : { opacity: drawerOpacity(progress), transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-drawerWidth, 0] }) }] };
   return <Modal visible={mounted} transparent animationType="none" onRequestClose={dismissTop} statusBarTranslucent>
     <View pointerEvents={visible ? 'auto' : 'none'} style={styles.full}>
-      <Animated.View pointerEvents={pickerVisible || overlaid ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || overlaid} importantForAccessibility={pickerVisible || overlaid ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || overlaid} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
+      <Animated.View {...drag.closeHandlers} pointerEvents={pickerVisible || overlaid ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || overlaid} importantForAccessibility={pickerVisible || overlaid ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || overlaid} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
+        <GlassSurface variant="sheet" radius={0} style={styles.glass}/>
         {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={openPanel} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={accountLabel} badges={badges} workerProfile={workerProfile} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
         {searchOpen ? <View testID="sidebar-search" style={[styles.heading, { top: topInset }]}>
           <View style={styles.searchField}>
@@ -285,7 +291,8 @@ const refreshTint = ['transparent'];
 
 const styles = StyleSheet.create({
   full: { flex: 1, flexDirection: 'row' },
-  drawer: { backgroundColor: horizonColors.sidebarComponent.drawerBackgroundColor, paddingHorizontal: horizonLayout.sidebar.drawerPaddingHorizontal },
+  drawer: { overflow: 'hidden', paddingHorizontal: horizonLayout.sidebar.drawerPaddingHorizontal },
+  glass: { position: 'absolute', top: -horizonLayout.sidebar.glassBleed, right: -horizonLayout.sidebar.glassBleed, bottom: -horizonLayout.sidebar.glassBleed, left: -horizonLayout.sidebar.glassBleed },
   actions: { position: 'absolute', right: horizonLayout.sidebar.drawerPaddingHorizontal, height: horizonLayout.sidebar.headingHeight, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebar.actionGap, zIndex: 3 },
   searchField: { flex: 1, height: horizonLayout.sidebar.searchHeight, borderRadius: horizonLayout.sidebar.searchBorderRadius, backgroundColor: horizonColors.supportScreens.searchFill, paddingHorizontal: horizonLayout.sidebar.searchPaddingHorizontal, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebar.searchGap },
   cancel: { minHeight: horizonLayout.sidebar.searchHeight, justifyContent: 'center', marginLeft: horizonLayout.sidebar.actionGap },

@@ -52,6 +52,7 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
   help: { motion: 'pop', label: 'Nảy khi cần trợ giúp' },
   bell: { motion: 'shake', label: 'Rung khi có thông báo' },
   requests: { motion: 'swap', alt: ClipboardCheck, label: 'Yêu cầu ↔ Đã duyệt' },
+  community: { motion: 'pop', label: 'Nảy khi có hoạt động cộng đồng' },
   receipt: { motion: 'pop', label: 'Nảy khi có hóa đơn' },
   compose: { motion: 'swap', alt: Check, label: 'Soạn ↔ Xong' },
   history: { motion: 'spin', angle: -360, label: 'Quay ngược khi tải lịch sử' },
