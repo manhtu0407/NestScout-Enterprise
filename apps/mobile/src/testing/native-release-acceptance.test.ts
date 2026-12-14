@@ -134,6 +134,11 @@ describe('release evidence binds acceptance to the revision, the artifact and th
     expect(releaseEvidenceErrors(records, context).some((error) => error.includes('unexpected runtime'))).toBe(true);
   });
 
+  test('acceptance time must be a strict ISO timestamp', () => {
+    const records = [physicalRecord(), authorizationRecord({ acceptance: { by: 'founder', at: '1', reference: 'owner-approval-1' } })];
+    expect(releaseEvidenceErrors(records, context).some((error) => error.includes('valid acceptance time'))).toBe(true);
+  });
+
   test('release authorization without Founder acceptance is refused', () => {
     const records = [physicalRecord(), authorizationRecord({ acceptance: { by: 'agent', at: '2026-12-01T10:00:00Z', reference: 'x' } })];
     expect(releaseEvidenceErrors(records, context).some((error) => error.includes('lacks Founder acceptance'))).toBe(true);
@@ -208,6 +213,10 @@ describe('committed and build-time configuration', () => {
       'production: a store distribution profile must be one of testflight, app-store to pass the native release gate',
     ]);
     expect(storeProfileErrors({ preview: { distribution: 'internal' } })).toEqual([]);
+  });
+
+  test('an unrecognised distribution value is refused rather than treated as non-store', () => {
+    expect(storeProfileErrors({ beta: { distribution: 'Store' } })).toHaveLength(1);
   });
 
   test('a profile without a distribution field is treated as a store profile', () => {

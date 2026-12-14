@@ -91,6 +91,9 @@ describe('Hermes Intl gate', () => {
     ["const E = eval; E(\"new Intl.RelativeTimeFormat('en')\");", 'indirect alias of eval'],
     ["const F = Function; new F('return Intl')();", 'indirect alias of Function'],
     ["const hasKey = Object.keys(globalThis);", 'global object enumerated by a call'],
+    ["const { constructor: F } = () => 0; new F('return 1');", 'destructured constructor reaches the Function constructor'],
+    ["const F = Reflect.get(() => 0, 'constructor'); F('return 1');", 'literal constructor key read through Reflect'],
+    ["const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(() => 0), 'constructor');", 'literal constructor key read through a descriptor'],
   ])('rejects incompatible usage (%s): %s', (source) => {
     expect(hermesIntlViolations(source).length).toBeGreaterThan(0);
   });

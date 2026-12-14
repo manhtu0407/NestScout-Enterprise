@@ -38,6 +38,7 @@ const credentialName = /KEY|SECRET|TOKEN|PASSWORD|PRIVATE|CREDENTIAL/i;
 const publishableKey = /^sb_publishable_[A-Za-z0-9_-]+$/;
 const revisionPattern = /^[a-f0-9]{40}$/;
 const sha256Pattern = /^[a-f0-9]{64}$/;
+const isoTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export type EasProfile = { distribution?: string; environment?: string; env?: Record<string, string> };
 
@@ -69,10 +70,20 @@ export function isHostedNativeProfile(name: string): name is HostedNativeProfile
   return (hostedNativeProfiles as readonly string[]).includes(name);
 }
 
+export function distributionOf(profile: EasProfile): 'store' | 'internal' | undefined {
+  if (profile.distribution === undefined || profile.distribution === 'store') return 'store';
+  if (profile.distribution === 'internal') return 'internal';
+  return undefined;
+}
+
 export function storeProfileErrors(build: Readonly<Record<string, EasProfile>>): string[] {
-  return Object.entries(build)
-    .filter(([name, profile]) => (profile.distribution ?? 'store') === 'store' && !isHostedNativeProfile(name))
-    .map(([name]) => `${name}: a store distribution profile must be one of ${hostedNativeProfiles.join(', ')} to pass the native release gate`);
+  return Object.entries(build).flatMap(([name, profile]) => {
+    if (isHostedNativeProfile(name)) return [];
+    const distribution = distributionOf(profile);
+    if (distribution === 'internal') return [];
+    if (distribution === undefined) return [`${name}: the distribution value is not recognised; only store or internal is classified`];
+    return [`${name}: a store distribution profile must be one of ${hostedNativeProfiles.join(', ')} to pass the native release gate`];
+  });
 }
 
 export function checkCommittedProfile(name: HostedNativeProfile, profile: EasProfile | undefined): string[] {
@@ -172,7 +183,7 @@ function recordErrors(record: EvidenceRecord, tier: AcceptanceTier, context: Rel
     else if (record.verification.result !== 'pass') errors.push(`${label} did not pass`);
   } else if (record.acceptance?.by !== 'founder') {
     errors.push(`${label} lacks Founder acceptance`);
-  } else if (Number.isNaN(Date.parse(record.acceptance.at))) {
+  } else if (!isoTimePattern.test(record.acceptance.at) || Number.isNaN(Date.parse(record.acceptance.at))) {
     errors.push(`${label} needs a valid acceptance time`);
   }
   return errors;

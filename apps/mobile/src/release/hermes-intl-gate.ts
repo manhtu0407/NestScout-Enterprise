@@ -27,11 +27,18 @@ const gateSourcePath = path.join('release', 'hermes-intl-gate.ts');
 
 type Wrapper = ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion;
 
+function scriptKindOf(fileName: string): ts.ScriptKind {
+  if (/\.tsx$/.test(fileName)) return ts.ScriptKind.TSX;
+  if (/\.jsx$/.test(fileName)) return ts.ScriptKind.JSX;
+  if (/\.[cm]?js$/.test(fileName)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
 export function sourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((name) => {
     const full = path.join(directory, name);
     if (statSync(full).isDirectory()) return sourceFiles(full);
-    return /\.(?:ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [full] : [];
+    return /\.(?:[cm]?[jt]sx?|cts|mts)$/.test(name) && !/\.test\.(?:[cm]?[jt]sx?|cts|mts)$/.test(name) ? [full] : [];
   });
 }
 
@@ -105,7 +112,7 @@ function isShadowed(identifier: ts.Identifier): boolean {
 }
 
 export function hermesIntlViolations(source: string, fileName = 'snippet.ts'): string[] {
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, scriptKindOf(fileName));
   const violations: string[] = [];
   const report = (node: ts.Node, message: string) => {
     violations.push(`${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}: ${message}`);
@@ -181,8 +188,15 @@ export function hermesIntlViolations(source: string, fileName = 'snippet.ts'): s
   };
 
   const scan = (node: ts.Node): void => {
-    if (ts.isStringLiteralLike(node) && node.text === 'Intl' && !ts.isImportDeclaration(node.parent)) {
-      report(node, 'string key "Intl" can reach the Intl object dynamically');
+    if (ts.isStringLiteralLike(node) && !ts.isImportDeclaration(node.parent) && reachingNames.has(node.text)) {
+      report(node, `string key "${node.text}" can reach Intl or dynamic evaluation`);
+    }
+    if (ts.isObjectBindingPattern(node)) {
+      for (const element of node.elements) {
+        const key = element.propertyName ?? element.name;
+        const keyText = ts.isIdentifier(key) || ts.isStringLiteral(key) ? key.text : undefined;
+        if (keyText !== undefined && reachingNames.has(keyText)) report(element, `destructures ${keyText}, which can reach Intl or dynamic evaluation`);
+      }
     }
     if (ts.isIdentifier(node) && !isNameSite(node) && !inTypePosition(node)) {
       if (globalRoots.has(node.text)) {

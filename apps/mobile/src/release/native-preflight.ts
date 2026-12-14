@@ -62,6 +62,27 @@ function git(args: readonly string[]): string {
   return execFileSync('git', args, { cwd: repositoryRoot, encoding: 'utf8' }).trim();
 }
 
+function isAncestor(ancestor: string, descendant: string): boolean {
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], { cwd: repositoryRoot, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function changedPathsSince(baseline: string): string[] {
+  return execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', baseline, 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' })
+    .split('\0')
+    .filter((line) => line.length > 0);
+}
+
+function hiddenIndexEntries(): string[] {
+  return execFileSync('git', ['ls-files', '-v'], { cwd: repositoryRoot, encoding: 'utf8' })
+    .split('\n')
+    .filter((line) => line.length > 0 && line[0] !== 'H');
+}
+
 function parseEvidence(text: string): { evidence?: unknown; error?: string } {
   try {
     return { evidence: JSON.parse(text) as unknown };
@@ -87,16 +108,22 @@ function runRelease(options: Options): void {
   const config = readEasConfig();
   const errors = checkCommittedProfile(profile, config.build[profile]);
   const revision = git(['rev-parse', 'HEAD']);
-  if (git(['status', '--porcelain', '--untracked-files=no']) !== '') {
-    errors.push('the checkout has uncommitted changes; release evidence must bind to a clean committed revision');
+  if (git(['status', '--porcelain']) !== '') {
+    errors.push('the checkout has uncommitted or untracked changes; release evidence must bind to a clean committed revision');
+  }
+  if (hiddenIndexEntries().length > 0) {
+    errors.push('the index hides changes (assume-unchanged or skip-worktree entries); release evidence must bind to the committed tree');
   }
   let carriedRevision: string | undefined;
   if (options.baseline) {
     const baseline = git(['rev-parse', '--verify', `${options.baseline}^{commit}`]);
-    const changed = git(['diff', '--name-only', `${baseline}...HEAD`]).split('\n').filter((line) => line.length > 0);
-    const native = nativeReleaseRequired(changed);
-    console.log(`INFO: native impact since ${baseline}: ${native ? 'yes' : 'no'}`);
-    if (!native) carriedRevision = baseline;
+    if (!isAncestor(baseline, revision)) {
+      errors.push('the baseline must be an ancestor of the release revision; native impact cannot be compared across diverged history');
+    } else {
+      const native = nativeReleaseRequired(changedPathsSince(baseline));
+      console.log(`INFO: native impact since ${baseline}: ${native ? 'yes' : 'no'}`);
+      if (!native) carriedRevision = baseline;
+    }
   }
   const artifactSha256 = createHash('sha256').update(readFileSync(path.resolve(options.artifact))).digest('hex');
   const parsed = parseEvidence(readFileSync(path.resolve(options.evidence), 'utf8'));
