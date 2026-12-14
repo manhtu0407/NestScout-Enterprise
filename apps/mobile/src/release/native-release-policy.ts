@@ -200,6 +200,9 @@ export function releaseEvidenceErrors(records: readonly EvidenceRecord[], contex
   const { profile, revision, artifactSha256 } = context;
   if (!isRevision(revision)) return [`${profile}: the checkout revision must be a full commit hash`];
   if (!isSha256(artifactSha256)) return [`${profile}: an artifact file is required to bind release evidence`];
+  if (new Set(records.map((record) => record.build.id)).size > 1) {
+    return [`${profile}: release evidence names more than one build id; every record must come from the same build`];
+  }
   return acceptanceTiers.flatMap((tier) => {
     const matching = records.filter((record) => record.tier === tier);
     if (matching.length === 0) return [`${profile}: release evidence for tier ${tier} is missing`];

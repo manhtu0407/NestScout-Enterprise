@@ -104,6 +104,11 @@ describe('release evidence binds acceptance to the revision, the artifact and th
     expect(releaseEvidenceErrors([physicalRecord()], context)).toEqual(['app-store: release evidence for tier release-authorization is missing']);
   });
 
+  test('records naming different build ids cannot be combined into one release', () => {
+    const records = [physicalRecord(), authorizationRecord({ build: { ...build, id: 'build-other' } })];
+    expect(releaseEvidenceErrors(records, context)).toEqual(['app-store: release evidence names more than one build id; every record must come from the same build']);
+  });
+
   test('simulated verification cannot satisfy physical-device acceptance', () => {
     const records = [physicalRecord({ verification: { method: 'simulator', result: 'pass', reportSha256 } }), authorizationRecord()];
     expect(releaseEvidenceErrors(records, context).some((error) => error.includes('simulated'))).toBe(true);
