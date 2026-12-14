@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::approval::{failure_message, is_retryable};
+use crate::community_moderation;
 use crate::backend::Verification;
 use crate::events::{EventLog, event_path};
 use crate::media::normalize_image;
@@ -339,6 +340,33 @@ fn handle_media(runtime: &Runtime, stream: &mut TcpStream, request: &Parsed) -> 
     respond_json(stream, 200, &json!({"id": id, "width": image.width, "height": image.height}), "")
 }
 
+fn handle_community_moderate(runtime: &Runtime, stream: &mut TcpStream, request: &Parsed) -> io::Result<()> {
+    let Some(token) = bearer(request) else { return failure(stream, 401, "unauthenticated") };
+    let user_id = match runtime.backend.verify_user(&token) {
+        Verification::User(id) => id,
+        Verification::Rejected => return failure(stream, 401, "unauthenticated"),
+        Verification::Unavailable => return failure(stream, 503, "internal"),
+    };
+    if request.body.len() > 512 {
+        return failure(stream, 413, "invalid_request");
+    }
+    let Ok(body) = serde_json::from_slice::<Value>(&request.body) else { return failure(stream, 400, "invalid_request") };
+    let (Some(kind), Some(id)) = (body["kind"].as_str(), body["id"].as_str()) else {
+        return failure(stream, 400, "invalid_request");
+    };
+    if !matches!(kind, "post" | "comment") || !valid_uuid(id) {
+        return failure(stream, 400, "invalid_request");
+    }
+    match community_moderation::moderate_item(runtime, kind, &id.to_ascii_lowercase(), Some(&user_id), 0) {
+        Ok(Some(status)) => {
+            let code = if status == community_moderation::Status::Pending { 202 } else { 200 };
+            respond_json(stream, code, &json!({"status": status.name()}), "")
+        }
+        Ok(None) => failure(stream, 404, "invalid_request"),
+        Err(_) => failure(stream, 503, "internal"),
+    }
+}
+
 fn handle_turn(runtime: &Arc<Runtime>, stream: &mut TcpStream, request: &Parsed) -> io::Result<()> {
     let Some(token) = bearer(request) else { return failure(stream, 401, "unauthenticated") };
     let Ok(raw) = String::from_utf8(request.body.clone()) else { return failure(stream, 400, "invalid_request") };
@@ -450,10 +478,11 @@ fn handle(runtime: &Arc<Runtime>, mut stream: TcpStream) -> io::Result<()> {
         ("GET", "/health") => respond_json(&mut stream, 200, &json!({"status": "ok"}), ""),
         ("GET", "/ready") => handle_ready(runtime, &mut stream),
         ("POST", "/v1/media") => handle_media(runtime, &mut stream, &request),
+        ("POST", "/v1/community/moderate") => handle_community_moderate(runtime, &mut stream, &request),
         ("POST", "/v1/sovereign-turn") if !runtime.config.sovereignty_enabled => failure(&mut stream, 503, "provider_unavailable"),
         ("POST", "/v1/turn" | "/v1/sovereign-turn") => handle_turn(runtime, &mut stream, &request),
         ("GET", path) if path.starts_with("/v1/runs/") && path.ends_with("/events") => handle_events(runtime, &mut stream, &request),
-        (_, "/v1/media" | "/v1/turn" | "/v1/sovereign-turn" | "/ready" | "/health") => failure(&mut stream, 405, "invalid_request"),
+        (_, "/v1/media" | "/v1/turn" | "/v1/sovereign-turn" | "/v1/community/moderate" | "/ready" | "/health") => failure(&mut stream, 405, "invalid_request"),
         _ => failure(&mut stream, 404, "invalid_request"),
     }
 }

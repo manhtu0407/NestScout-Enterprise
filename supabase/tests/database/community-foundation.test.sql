@@ -216,5 +216,15 @@ reset role;
 select throws_ok($$insert into public.community_sanctions (user_id, kind, scope, source, reason_code, ends_at)
   values ('00000000-0000-4000-8000-0000000000c1', 'ban', 'all', 'rule', 'scam', now() + interval '30 days')$$, '23514', null, 'A rule can never ban an account');
 
+insert into public.community_posts (id, author_id, author_role, topic, body, body_hash, status, idempotency_key)
+  values ('90000000-0000-4000-8000-0000000000c8', '00000000-0000-4000-8000-0000000000c1', 'customer', 'home-qa', 'Cách thông bồn rửa chén', repeat('f', 64), 'pending', '93000000-0000-4000-8000-0000000000c8');
+set local role service_role;
+select is((select count(*)::integer from public.community_pending_for_moderation(50) q where q.id = '90000000-0000-4000-8000-0000000000c8' and q.kind = 'post'), 1, 'The moderation queue lists a pending post for the service role');
+select is((select count(*)::integer from public.community_pending_for_moderation(50) q where q.id = '90000000-0000-4000-8000-0000000000a1'), 0, 'The moderation queue does not list published posts');
+reset role;
+set local role authenticated;
+select throws_ok($$select * from public.community_pending_for_moderation(5)$$, '42501', null, 'Clients cannot read the moderation queue');
+reset role;
+
 select * from finish();
 rollback;
