@@ -1,86 +1,63 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { hostedTargets } from '../lib/environment-targets';
+import { checkBuildEnvironment, checkCommittedProfile, checkReleaseEvidence, nativeReleaseRequired, releaseReady, storeProfileErrors, type EasProfile, type Evidence } from '../release/native-release-policy.ts';
 
-type BuildProfile = { distribution?: string; environment?: string; env?: Record<string, string> };
-type EasConfig = { build: Record<string, BuildProfile> };
+const appRoot = path.resolve(__dirname, '../..');
+const easConfig = JSON.parse(readFileSync(path.join(appRoot, 'eas.json'), 'utf8')) as { build: Record<string, EasProfile> };
+const revision = 'abc123';
+const fixtureKey = ['sb', 'publishable', 'fixture', '0001'].join('_');
+const productionUrl = 'https://axpdymbusiwxfzurfclg.supabase.co';
 
-const easConfig = JSON.parse(readFileSync(path.resolve(__dirname, '../../eas.json'), 'utf8')) as EasConfig;
-const nativeTargetUrlVariables: Readonly<Record<string, string>> = {
-  testflight: 'EXPO_PUBLIC_TESTFLIGHT_SUPABASE_URL',
-  'app-store': 'EXPO_PUBLIC_APP_STORE_SUPABASE_URL',
-};
-
-const nativeImpactPatterns: readonly RegExp[] = [
-  /^package-lock\.json$/,
-  /^apps\/mobile\/package\.json$/,
-  /^apps\/mobile\/app\.json$/,
-  /^apps\/mobile\/eas\.json$/,
-  /^apps\/mobile\/(?:ios|android)\//,
-  /^apps\/mobile\/src\/theme\/typeface(?:\.test)?\.tsx?$/,
-  /^apps\/mobile\/src\/theme\/use-typeface\.ts$/,
-  /^apps\/mobile\/src\/app\/_layout\.tsx$/,
-  /^apps\/mobile\/src\/lib\/config\.ts$/,
-  /^apps\/mobile\/src\/lib\/environment-targets\.ts$/,
-  /^apps\/mobile\/assets\//,
-];
-
-export function nativeReleaseRequired(changedPaths: readonly string[]): boolean {
-  return changedPaths.some((file) => {
-    const normalized = file.split('\\').join('/');
-    return nativeImpactPatterns.some((pattern) => pattern.test(normalized));
-  });
+function runPreflight(args: string[], env: Record<string, string>) {
+  const inherited = { PATH: process.env.PATH, Path: process.env.Path, SystemRoot: process.env.SystemRoot, PATHEXT: process.env.PATHEXT };
+  const base = {} as NodeJS.ProcessEnv;
+  for (const [name, value] of Object.entries(inherited)) {
+    if (value !== undefined) base[name] = value;
+  }
+  return spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', 'src/release/native-preflight.ts', ...args], { cwd: appRoot, env: { ...base, ...env }, encoding: 'utf8' });
 }
 
-const acceptanceTiers = [
-  'engineering',
-  'web-preview',
-  'production-bundle',
-  'simulator',
-  'physical-device',
-  'release-authorization',
-] as const;
-type AcceptanceTier = (typeof acceptanceTiers)[number];
-type Evidence = { tier: AcceptanceTier; revision: string; passed: boolean };
-
-export function releaseReady(evidence: readonly Evidence[], revision: string): boolean {
-  const forRevision = evidence.filter((item) => item.revision === revision);
-  return acceptanceTiers.every((tier) => {
-    const records = forRevision.filter((item) => item.tier === tier);
-    return records.length > 0 && records.every((item) => item.passed);
-  });
+function testflightEnv(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    EAS_BUILD_PROFILE: 'testflight',
+    EXPO_PUBLIC_NESTSCOUT_TARGET: 'testflight',
+    EXPO_PUBLIC_TESTFLIGHT_SUPABASE_URL: productionUrl,
+    EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY: fixtureKey,
+    ...extra,
+  };
 }
 
-describe('EAS hosted native profiles', () => {
-  const hostedProfiles = Object.entries(easConfig.build).filter(([name]) => name in nativeTargetUrlVariables);
+function appStoreEnv(evidence: Evidence[] | undefined, extra: Record<string, string> = {}): Record<string, string> {
+  const env: Record<string, string> = {
+    EAS_BUILD_PROFILE: 'app-store',
+    EAS_BUILD_GIT_COMMIT_HASH: revision,
+    EXPO_PUBLIC_NESTSCOUT_TARGET: 'app-store',
+    EXPO_PUBLIC_APP_STORE_SUPABASE_URL: productionUrl,
+    EXPO_PUBLIC_APP_STORE_SUPABASE_PUBLISHABLE_KEY: fixtureKey,
+    ...extra,
+  };
+  if (evidence) env.NESTSCOUT_RELEASE_EVIDENCE = JSON.stringify(evidence);
+  return env;
+}
 
-  test('every hosted native profile is a production store build that targets the approved origin', () => {
-    expect(hostedProfiles.map(([name]) => name).sort()).toEqual(Object.keys(nativeTargetUrlVariables).sort());
-    for (const [name, profile] of hostedProfiles) {
-      expect(profile.distribution).toBe('store');
-      expect(profile.environment).toBe('production');
-      expect(profile.env?.EXPO_PUBLIC_NESTSCOUT_TARGET).toBe(name);
-      const urlVariable = nativeTargetUrlVariables[name];
-      const url = urlVariable ? profile.env?.[urlVariable] : undefined;
-      expect(url && new URL(url).origin).toBe(hostedTargets.production.origin);
-    }
-  });
+const completeEvidence: Evidence[] = [
+  'engineering', 'web-preview', 'production-bundle', 'simulator', 'physical-device', 'release-authorization',
+].map((tier) => ({ tier, revision, passed: true })) as Evidence[];
 
-  test('no build profile commits a publishable key, secret or token; those stay in EAS secrets', () => {
-    for (const [, profile] of Object.entries(easConfig.build)) {
-      expect(Object.keys(profile.env ?? {}).filter((key) => /KEY|SECRET|TOKEN|PASSWORD|PRIVATE|CREDENTIAL/i.test(key))).toEqual([]);
-    }
-  });
-});
-
-describe('native release impact', () => {
+describe('native release impact classification', () => {
   test.each([
-    [['package-lock.json'], 'a root lockfile change can move a native dependency'],
-    [['apps/mobile/package.json'], 'mobile manifest change'],
+    [['package-lock.json'], 'root lockfile'],
+    [['apps/mobile/package.json'], 'mobile manifest'],
     [['apps/mobile/app.json'], 'Expo plugin configuration'],
     [['apps/mobile/src/theme/typeface.ts'], 'font registration'],
     [['apps/mobile/src/app/_layout.tsx'], 'startup gate'],
     [['apps/mobile/src/lib/config.ts'], 'runtime target selection'],
+    [['apps/mobile/src/lib/environment-targets.ts'], 'production origin baked into native builds'],
+    [['apps/mobile/src/features/horizon/request-views.ts'], 'Build 17 startup module with module-scope Intl'],
+    [['apps/mobile/src/features/horizon/content.ts'], 'startup formatting module'],
+    [['apps/mobile/src/release/native-preflight.ts'], 'the release gate itself'],
+    [['apps\\mobile\\app.json'], 'Windows-separated path'],
   ])('requires native evidence for %j (%s)', (changed) => {
     expect(nativeReleaseRequired(changed)).toBe(true);
   });
@@ -89,59 +66,138 @@ describe('native release impact', () => {
     [['services/kael-core/src/lib.rs'], 'backend-only change'],
     [['docs/mobile-application.md'], 'documentation-only change'],
     [['scripts/check-hygiene.mjs'], 'tooling-only change'],
-    [['apps/mobile/src/features/horizon/content.ts'], 'feature copy without native configuration'],
+    [['apps/mobile/src/features/horizon/other.ts'], 'feature code without startup or native configuration'],
   ])('does not require native evidence for %j (%s)', (changed) => {
     expect(nativeReleaseRequired(changed)).toBe(false);
   });
-
-  test('a Windows-separated native path is recognised', () => {
-    expect(nativeReleaseRequired(['apps\\mobile\\app.json'])).toBe(true);
-  });
-
-  test('a mixed change requires native evidence when any native path is included', () => {
-    expect(nativeReleaseRequired(['docs/x.md', 'apps/mobile/app.json'])).toBe(true);
-  });
 });
 
-describe('release readiness evidence', () => {
-  const revision = 'abc123';
-  const allEngineering: Evidence[] = [
-    { tier: 'engineering', revision, passed: true },
-    { tier: 'web-preview', revision, passed: true },
-    { tier: 'production-bundle', revision, passed: true },
-    { tier: 'simulator', revision, passed: true },
-  ];
-
-  test('green engineering, web, bundle and simulator evidence alone never establishes release readiness', () => {
-    expect(releaseReady(allEngineering, revision)).toBe(false);
+describe('release readiness', () => {
+  test('complete evidence for every tier passes for the revision', () => {
+    expect(releaseReady(completeEvidence, revision)).toBe(true);
   });
 
-  test('readiness requires physical-device and release authorization evidence for the same revision', () => {
-    const complete: Evidence[] = [
-      ...allEngineering,
-      { tier: 'physical-device', revision, passed: true },
-      { tier: 'release-authorization', revision, passed: true },
-    ];
-    expect(releaseReady(complete, revision)).toBe(true);
-    expect(releaseReady(complete, 'other-revision')).toBe(false);
+  test('green engineering, web, bundle and simulator evidence alone blocks readiness', () => {
+    expect(releaseReady(completeEvidence.slice(0, 4), revision)).toBe(false);
   });
 
   test('a failed record beside a passed record for the same tier blocks readiness', () => {
-    const contradictory: Evidence[] = [
-      ...allEngineering,
-      { tier: 'physical-device', revision, passed: true },
-      { tier: 'physical-device', revision, passed: false },
-      { tier: 'release-authorization', revision, passed: true },
-    ];
-    expect(releaseReady(contradictory, revision)).toBe(false);
+    expect(releaseReady([...completeEvidence, { tier: 'physical-device', revision, passed: false }], revision)).toBe(false);
   });
 
-  test('a failed or stale physical-device record cannot satisfy readiness', () => {
-    const failed: Evidence[] = [
-      ...allEngineering,
-      { tier: 'physical-device', revision, passed: false },
-      { tier: 'release-authorization', revision, passed: true },
-    ];
-    expect(releaseReady(failed, revision)).toBe(false);
+  test('evidence for another revision does not satisfy readiness', () => {
+    expect(releaseReady(completeEvidence, 'other-revision')).toBe(false);
   });
+});
+
+describe('committed and build-time configuration', () => {
+  test('committed hosted profiles satisfy the policy', () => {
+    expect(checkCommittedProfile('testflight', easConfig.build.testflight)).toEqual([]);
+    expect(checkCommittedProfile('app-store', easConfig.build['app-store'])).toEqual([]);
+  });
+
+  test('a missing publishable key is reported by variable name only', () => {
+    const errors = checkBuildEnvironment('testflight', testflightEnv({ EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY: '' }));
+    expect(errors).toEqual(['EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY is required; set it as an EAS secret']);
+  });
+
+  test('a secret key is refused without echoing its value', () => {
+    const errors = checkBuildEnvironment('app-store', appStoreEnv(undefined, { EXPO_PUBLIC_APP_STORE_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_leaky' }));
+    expect(errors).toEqual(['EXPO_PUBLIC_APP_STORE_SUPABASE_PUBLISHABLE_KEY must not be a secret key']);
+    expect(JSON.stringify(errors)).not.toContain('leaky');
+  });
+
+  test('a non-production origin is refused', () => {
+    const errors = checkBuildEnvironment('testflight', testflightEnv({ EXPO_PUBLIC_TESTFLIGHT_SUPABASE_URL: 'https://example.supabase.co' }));
+    expect(errors).toEqual(['EXPO_PUBLIC_TESTFLIGHT_SUPABASE_URL must be the approved production origin']);
+  });
+
+  test('a committed credential is refused', () => {
+    const errors = checkCommittedProfile('testflight', { ...easConfig.build.testflight, env: { ...easConfig.build.testflight?.env, EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY: fixtureKey } });
+    expect(errors.some((error) => error.includes('must not be committed'))).toBe(true);
+  });
+
+  test('a string passed flag is malformed evidence and never counts as a pass', () => {
+    const stringFlags = completeEvidence.map((item) => ({ ...item, passed: 'false' })) as unknown as Evidence[];
+    const errors = checkReleaseEvidence('app-store', stringFlags, revision);
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every((error) => error.includes('boolean passed'))).toBe(true);
+  });
+
+  test('a store distribution profile outside the hosted names is refused by the gate', () => {
+    expect(storeProfileErrors({ production: { distribution: 'store' }, testflight: { distribution: 'store' } })).toEqual([
+      'production: a store distribution profile must be one of testflight, app-store to pass the native release gate',
+    ]);
+    expect(storeProfileErrors({ preview: { distribution: 'internal' } })).toEqual([]);
+  });
+
+  test('app-store evidence must be present and bound to the build revision', () => {
+    expect(checkReleaseEvidence('app-store', undefined, revision)).toEqual(['app-store: release evidence is required; set NESTSCOUT_RELEASE_EVIDENCE']);
+    expect(checkReleaseEvidence('app-store', completeEvidence, undefined)).toEqual(['app-store: the build revision is required to bind release evidence']);
+    expect(checkReleaseEvidence('testflight', undefined, revision)).toEqual([]);
+  });
+});
+
+describe('the pre-build gate blocks invalid builds at the EAS boundary', () => {
+  test('a TestFlight build without its publishable secret is blocked', () => {
+    const result = runPreflight(['--mode', 'pre-build'], testflightEnv({ EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY: '' }));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY is required');
+    expect(result.stdout + result.stderr).not.toContain(fixtureKey);
+  });
+
+  test('an authorized TestFlight candidate with its configuration builds without release evidence', () => {
+    const result = runPreflight(['--mode', 'pre-build'], testflightEnv());
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('PASS: testflight');
+  });
+
+  test('an App Store build without evidence is blocked', () => {
+    const result = runPreflight(['--mode', 'pre-build'], appStoreEnv(undefined));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('NESTSCOUT_RELEASE_EVIDENCE');
+  });
+
+  test('an App Store build with evidence missing physical-device acceptance is blocked', () => {
+    const evidence = completeEvidence.filter((item) => item.tier !== 'physical-device');
+    const result = runPreflight(['--mode', 'pre-build'], appStoreEnv(evidence));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('tier physical-device');
+  });
+
+  test('an App Store build whose evidence is for another revision is blocked', () => {
+    const evidence = completeEvidence.map((item) => ({ ...item, revision: 'old-revision' }));
+    const result = runPreflight(['--mode', 'pre-build'], appStoreEnv(evidence));
+    expect(result.status).toBe(1);
+  });
+
+  test('an App Store build with string passed flags is blocked even though every tier is named', () => {
+    const stringFlags = completeEvidence.map((item) => ({ ...item, passed: 'true' }));
+    const result = runPreflight(['--mode', 'pre-build'], appStoreEnv(stringFlags as unknown as Evidence[]));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('boolean passed');
+  });
+
+  test('a complete App Store evidence set bound to the build revision builds', () => {
+    const result = runPreflight(['--mode', 'pre-build'], appStoreEnv(completeEvidence));
+    expect(result.status).toBe(0);
+  });
+
+  test('non-hosted profiles are not subject to the native release gate', () => {
+    const result = runPreflight(['--mode', 'pre-build'], { EAS_BUILD_PROFILE: 'preview' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('not a hosted native release profile');
+  });
+
+  test('an unknown mode fails closed with exit code 2', () => {
+    expect(runPreflight(['--mode', 'bogus'], {}).status).toBe(2);
+  });
+});
+
+describe('the static gate covers committed profiles, the Intl gate and the Hermes runtime', () => {
+  test('the repository state passes the static gate', () => {
+    const result = runPreflight(['--mode', 'static'], {});
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+  }, 120000);
 });

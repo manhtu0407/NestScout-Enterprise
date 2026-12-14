@@ -725,7 +725,7 @@ test('package scripts and hooks keep the quality gates direct and unmasked', () 
   assert.equal(scripts['check:format'], 'node scripts/check-format.mjs');
   const checks = scripts.check.split(' && ');
   assert.ok(checks.includes('npm run check:mobile'));
-  assert.equal(scripts['check:mobile'], 'npm run typecheck:mobile && npm run lint:mobile && npm run test:mobile');
+  assert.equal(scripts['check:mobile'], 'npm run typecheck:mobile && npm run lint:mobile && npm run test:mobile && npm run native:preflight --workspace apps/mobile');
   assert.ok(scripts['verify:negative'].includes('scripts/check-comments.test.mjs scripts/check-format.test.mjs'));
   assert.ok(checks.indexOf('npm run check:comments') > checks.indexOf('npm run check:hygiene'));
   assert.ok(checks.includes('npm run check:format'));

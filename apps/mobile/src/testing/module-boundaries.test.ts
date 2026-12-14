@@ -96,8 +96,18 @@ describe('module ownership', () => {
     ]);
   });
 
+  const releaseTooling = (file: string) => path.relative(src, file).split(path.sep).join('/').startsWith('release/');
+
+  test('release tooling is not imported by any app module', () => {
+    const importers = files
+      .filter((file) => !releaseTooling(file))
+      .filter((file) => /from\s+['"](?:[^'"]*\/)?release\//.test(readFileSync(file, 'utf8')));
+    expect(importers).toEqual([]);
+  });
+
   test('the bundle contains no privileged key names', () => {
-    const offenders = files.filter((file) => /service_role|SERVICE_ROLE|sb_secret_/.test(readFileSync(file, 'utf8')));
+    const bundled = files.filter((file) => !releaseTooling(file));
+    const offenders = bundled.filter((file) => /service_role|SERVICE_ROLE|sb_secret_/.test(readFileSync(file, 'utf8')));
     expect(offenders.map((file) => path.relative(src, file).split(path.sep).join('/'))).toEqual(['lib/config.ts']);
   });
 });

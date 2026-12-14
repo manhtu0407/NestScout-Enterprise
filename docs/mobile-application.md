@@ -141,15 +141,28 @@ is available. Browser or static output is not native-device evidence.
 Native release readiness is tiered and each tier needs its own evidence bound to the
 exact revision: engineering checks, Web Preview, production bundling, simulator,
 physical-device acceptance and release authorization. Green CI, Jest, Web Preview
-or a Hermes export never establishes readiness alone. A change to a native-affecting
-path (root lockfile, mobile manifest, app.json, eas.json, iOS or Android projects,
-typeface registration, the startup gate or runtime target selection) requires the
-native tiers; backend, documentation and tooling-only changes do not. The
-`native-release-acceptance` test checks the EAS hosted profiles against the approved
-origin and that no profile commits a credential. Its path classifier and tier rule are
-reference functions in that test; no CI job applies them to a change yet. No automated
-gate here runs a native build, a simulator or a device; those tiers stay NOT RUN until
-evidence exists.
+or a Hermes export never establishes readiness alone. Native-affecting paths (root
+lockfile, mobile manifest, app.json, eas.json, iOS or Android projects, typeface
+registration, the startup gate, runtime target selection, the startup modules whose
+module-scope Intl caused the Build 17 launch crash fixed in PR #260, and the production
+origin module) are classified as native-impacting when the static mode
+runs with `--base <sha>`; that report is informational, and the enforced requirement is
+the app-store evidence rule below. The
+release gate is `apps/mobile/src/release/native-preflight.ts`, with three modes.
+`pre-build` runs from the `eas-build-pre-install` hook, which EAS documents as running
+before dependencies install; it has not been executed on EAS. It refuses a hosted native
+build whose target, production origin or publishable key format is wrong, and refuses
+an App Store build unless `NESTSCOUT_RELEASE_EVIDENCE` holds a boolean-passed record for
+all six tiers bound to `EAS_BUILD_GIT_COMMIT_HASH`. TestFlight builds need configuration
+only, so device acceptance can follow them. Any store profile outside the two hosted
+names is refused. `static` runs in `npm run check`: committed profiles, the Hermes Intl
+gate, and the installed `react-native` and `hermes-compiler` package versions. It does
+not inspect the engine inside a shipped binary. `release --profile app-store` checks an
+evidence file before a Founder-run release. The native-impact classifier is
+informational; app-store builds always require full evidence regardless of the diff.
+The publishable key check is format-only and cannot confirm the key belongs to the
+approved project. No automated gate here runs a native build, a simulator or a device;
+those tiers stay NOT RUN until evidence exists.
 
 ## Versions
 
