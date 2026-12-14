@@ -138,6 +138,19 @@ Dynamic Type, VoiceOver, Reduce Motion, touch geometry or Vietnamese wrapping.
 Verify those on a simulator or device against an owner-approved reference when one
 is available. Browser or static output is not native-device evidence.
 
+Native release readiness is tiered and each tier needs its own evidence bound to the
+exact revision: engineering checks, Web Preview, production bundling, simulator,
+physical-device acceptance and release authorization. Green CI, Jest, Web Preview
+or a Hermes export never establishes readiness alone. A change to a native-affecting
+path (root lockfile, mobile manifest, app.json, eas.json, iOS or Android projects,
+typeface registration, the startup gate or runtime target selection) requires the
+native tiers; backend, documentation and tooling-only changes do not. The
+`native-release-acceptance` test checks the EAS hosted profiles against the approved
+origin and that no profile commits a credential. Its path classifier and tier rule are
+reference functions in that test; no CI job applies them to a change yet. No automated
+gate here runs a native build, a simulator or a device; those tiers stay NOT RUN until
+evidence exists.
+
 ## Versions
 
 Expo SDK 58 (React Native 0.88, React 19.3.0, Expo Router 58) with TypeScript

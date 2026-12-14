@@ -96,7 +96,7 @@ Unbreakable strings: they have no spaces, so the browser has nowhere to wrap the
 | `2025-12-31T23:30:00-08:00` | Shows as a different day in UTC and the user's timezone |
 | Very long duration (`1,284 hours`) | Duration formatting that never rolls up to days |
 
-Use `Intl.RelativeTimeFormat` and `Intl.DateTimeFormat`, not hand-built strings.
+Use `Intl.DateTimeFormat` for absolute dates. Do not use `Intl.RelativeTimeFormat` in mobile code: it crashed the Build 17 launch on Hermes. Write relative labels with the app's own wording instead. The Intl members the mobile runtime accepts are enforced by `apps/mobile/src/testing/engine-support.test.ts`.
 
 ## Images and media
 
