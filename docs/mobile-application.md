@@ -138,6 +138,58 @@ Dynamic Type, VoiceOver, Reduce Motion, touch geometry or Vietnamese wrapping.
 Verify those on a simulator or device against an owner-approved reference when one
 is available. Browser or static output is not native-device evidence.
 
+Native release decisions are separate. Green CI, Jest, Web Preview or a Hermes export
+never establishes native acceptance alone. The release gate is
+`apps/mobile/src/release/native-preflight.ts`, with three modes.
+
+- **Build readiness** (`pre-build`) runs from the `eas-build-pre-install` hook, which EAS
+  documents as running before dependencies install; that hook has not been executed on
+  EAS, but the mode is tested without installed dependencies. It checks the hosted
+  profile's target, production origin and publishable key format, and refuses any store
+  profile outside the two hosted names; a profile without a distribution field counts as
+  a store profile. It needs no evidence, so a TestFlight candidate can be created before
+  anyone holds the binary. Committed eas.json env for any profile may not carry a
+  credential-named key or `NESTSCOUT_RELEASE_EVIDENCE`, and acceptance supplied through
+  the build environment is refused.
+- **Native acceptance** (`release --profile app-store --artifact <file> --evidence <file>
+  [--baseline <rev>]`) is an operator-run check before submission. It reads the revision
+  from git HEAD and refuses an unclean checkout, hashes the artifact file, and requires
+  every record's `build.artifactSha256` to match it. It requires a `physical-device`
+  record whose verification method is `physical-device` and whose result is `pass`;
+  `simulator` records are accepted as data but can never satisfy this tier. Records must
+  name the Hermes runtime constants in `native-release-policy.ts`.
+- **Release authorization** is a separate `release-authorization` record carrying Founder
+  acceptance (`by: founder`, a valid time and a reference), bound to the release revision
+  and the same artifact. It is never carried from a baseline.
+
+Native-impact classification (`nativeReleaseRequired`) is consumed by release mode. With
+`--baseline <rev>`, when no native-impacting path changed since that baseline (root
+lockfile, mobile manifest, app.json, eas.json, iOS or Android projects, typeface
+registration, the startup gate, runtime target selection, the Build 17 startup path
+request-views.ts and content.ts, where the RelativeTimeFormat launch crash fixed in PR #260
+was reached, and the production origin module), the physical-device record may name the
+baseline revision, but only for the identical artifact. Backend and tooling changes
+therefore need no new native campaign while the shipped binary is unchanged.
+
+The trust model is ordinary shared-privilege acceptance, not tamper-proof enforcement.
+The gate validates structure, revision binding and the SHA-256 digest of the artifact
+file it is given. It does not authenticate who wrote the evidence file, and a party able
+to edit the checkout can edit the gate. Submission is a Founder-controlled step that must
+follow a passing release command.
+
+`static` runs in `npm run check`: committed profiles, the Intl gate, and the installed
+`react-native` and `hermes-compiler` versions. The Intl gate is an allowlist. It rejects
+any unshadowed reference to `Intl`, `eval`, `Function` or a global object (`globalThis`,
+`global`, `self`, `window`) unless the use is one of the permitted forms: a read of a
+supported Intl member (`DateTimeFormat`, `NumberFormat`), a `typeof` test, an equality or
+`in` test, a conditional test, or a literal-key `Reflect` read. Destructuring, conditional
+and logical expressions, indirect aliases and dynamic evaluation are covered by
+`engine-support.test.ts`. This is static enforcement only, not proof that arbitrary
+JavaScript is secure, and Hermes runtime support is unverified beyond the observed
+`DateTimeFormat` and `NumberFormat`. The publishable key check is format-only and cannot
+confirm the key belongs to the approved project. No automated gate here runs a native
+build, a simulator or a device; those stay NOT RUN until a recorded artifact exists.
+
 ## Versions
 
 Expo SDK 58 (React Native 0.88, React 19.3.0, Expo Router 58) with TypeScript

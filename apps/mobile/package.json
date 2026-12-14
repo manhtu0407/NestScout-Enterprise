@@ -9,7 +9,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "jest --ci",
-    "verify:sdk": "expo install --check"
+    "verify:sdk": "expo install --check",
+    "native:preflight": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/release/native-preflight.ts --mode static",
+    "eas-build-pre-install": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/release/native-preflight.ts --mode pre-build"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "0.4.2",
