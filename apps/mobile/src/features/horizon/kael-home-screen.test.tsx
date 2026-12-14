@@ -31,6 +31,43 @@ test('options button opens the conversation menu', async () => {
   expect(screen.queryByLabelText('Xóa')).toBeNull();
 });
 
+test('the tab bar under the composer marks Chat as selected and routes Requests and Account', async () => {
+  jest.useFakeTimers();
+  const onRequests = jest.fn();
+  const onAccount = jest.fn();
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} onRequests={onRequests} onAccount={onAccount}/></SafeAreaProvider>);
+  await enterAfterIntro();
+  jest.useRealTimers();
+  expect(screen.getByLabelText('Trò chuyện').props.accessibilityState).toEqual({ selected: true });
+  expect(screen.getByLabelText('Yêu cầu').props.accessibilityState).toEqual({ selected: false });
+  await fireEvent.press(screen.getByLabelText('Yêu cầu'));
+  await fireEvent.press(screen.getByLabelText('Tài khoản'));
+  expect(onRequests).toHaveBeenCalledTimes(1);
+  expect(onAccount).toHaveBeenCalledTimes(1);
+});
+
+test('the tab bar selection follows the active tab', async () => {
+  jest.useFakeTimers();
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} onRequests={jest.fn()} onAccount={jest.fn()} navTab="requests"/></SafeAreaProvider>);
+  await enterAfterIntro();
+  jest.useRealTimers();
+  expect(screen.getByLabelText('Yêu cầu').props.accessibilityState).toEqual({ selected: true });
+  expect(screen.getByLabelText('Trò chuyện').props.accessibilityState).toEqual({ selected: false });
+});
+
+test('the tab bar leaves the screen while the keyboard is open', async () => {
+  jest.useFakeTimers();
+  captureKeyboard();
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} onRequests={jest.fn()} onAccount={jest.fn()}/></SafeAreaProvider>);
+  await enterAfterIntro();
+  jest.useRealTimers();
+  expect(screen.getByTestId('kael-tab-bar')).toBeTruthy();
+  await act(async () => { keyboardEvent('keyboardWillShow'); });
+  expect(screen.queryByTestId('kael-tab-bar')).toBeNull();
+  await act(async () => { keyboardEvent('keyboardWillHide'); });
+  expect(screen.getByTestId('kael-tab-bar')).toBeTruthy();
+});
+
 test('a Kael connection diagnosis is visible and announced by the composer', async () => {
   await renderHome(jest.fn(), 'Phiên Supabase Auth không hợp lệ. Vui lòng đăng nhập lại.');
   expect(screen.getByText('Phiên Supabase Auth không hợp lệ. Vui lòng đăng nhập lại.').props.accessibilityLiveRegion).toBe('polite');

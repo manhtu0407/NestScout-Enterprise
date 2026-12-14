@@ -1,11 +1,11 @@
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
-import { Animated, AppState, Easing, Keyboard, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Easing, Keyboard, Platform, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors, horizonColors as colors } from '@/theme/palette';
+import { horizonColors as colors } from '@/theme/palette';
 import type { KaelApproval, KaelQuestion, KaelTask } from '@/features/shared';
 import { ChatComposer, type ComposerAutonomy } from './chat-composer';
 import { ChatHistory, recentQuestions } from './chat-history';
@@ -31,13 +31,13 @@ import { KaelApprovalCard, KaelRunActivity, KaelTaskList } from './kael-run-pane
 import type { CitationResolver } from './citation-resolver';
 import { isKaelThinking, KaelThinkingRow } from './kael-thinking-row';
 import { KaelStage } from './kael-stage';
+import { KaelTabBar, type KaelNavTab } from './kael-tab-bar';
 import { ScrollEdgeFade } from './scroll-edge-fade';
 import { contentChanged, dragBegan, initialAnchor, keyboardSettled, keyboardStarted, messageSent, scrolled, sessionRestored, viewportChanged } from './kael-scroll-anchor';
 import type { Transition } from './kael-scroll-anchor';
 
 const metrics = horizonLayout.kaelCompanion;
 const bubbles = horizonLayout.kaelHomeScreen;
-const bubbleColors = horizonColors.kaelHomeScreen;
 const mascotClearance = Math.max(0, metrics.companionWidth * metrics.plushAspectRatio - metrics.companionSeatOverlap);
 
 type Props = {
@@ -74,6 +74,9 @@ type Props = {
   topInset?: number;
   processingTaskId?: string | null;
   suggestion?: string | null;
+  onRequests?: () => void;
+  onAccount?: () => void;
+  navTab?: KaelNavTab;
 };
 
 const SteadyIntro = memo(function SteadyIntro(props: ComponentProps<typeof KaelIntro>) { return <KaelIntro {...props}/>; });
@@ -88,7 +91,7 @@ function sameQuestions(before: readonly ChatHistoryEntry[], after: readonly Chat
 const noTasks: readonly KaelTask[] = [];
 const noApprovals: readonly KaelApproval[] = [];
 
-export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null }: Props) {
+export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, onRequests, onAccount, navTab = 'chat' }: Props) {
   const localize = useLocalizedCopy();
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
@@ -322,7 +325,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     </View>}
     <View ref={footerRef} testID="kael-footer-layout" style={[styles.footer, { paddingBottom: footerBottom }]} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
       <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} onMediaChange={mediaChanged} initialImages={draftImages} autonomy={autonomy} holdOpen={composerOpen} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked} suggestion={busy || question !== null || approvals.length > 0 ? null : suggestion}/>
-      <Text style={styles.disclaimer}>{localize("Kael có thể mắc sai sót. Hãy kiểm tra thông tin quan trọng.", "Kael can make mistakes. Check important information.")}</Text>
+      {!keyboardShown && onRequests && onAccount && <KaelTabBar active={navTab} onRequests={onRequests} onAccount={onAccount}/>}
     </View>
     {chatActive && <SteadyNav title={title} onMenu={onMenu} onOptions={toggleMenu}/>}
     <KaelProgressSheet open={timelineOpen} progress={requestProgress ?? null} bottomOffset={footerHeight + metrics.progressBottomInset} onClose={() => setTimelineOpen(false)}/>
@@ -338,5 +341,4 @@ const styles = StyleSheet.create({
   conversationContent: { gap: metrics.chatGap, paddingTop: metrics.conversationTop, paddingBottom: bubbles.chatContentPaddingBottom },
   footer: { paddingHorizontal: metrics.composerSideInset, paddingBottom: metrics.footerBottomInset },
   historyDock: { position: 'absolute', right: metrics.composerSideInset + horizonLayout.chatComposer.framePadding + horizonLayout.chatComposer.frameBorderWidth },
-  disclaimer: { color: bubbleColors.disclaimerColor, fontSize: bubbles.disclaimerFontSize, lineHeight: bubbles.disclaimerLineHeight, textAlign: 'center', marginTop: metrics.disclaimerTop },
 });

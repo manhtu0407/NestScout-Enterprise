@@ -43,7 +43,7 @@ function textPairs(dark: ReturnType<typeof horizonPalette>): readonly (readonly 
     [dark.text, dark.bgCard, 'text on elevated card'],
     [dark.muted, dark.bg, 'muted on base'],
     [dark.muted, dark.bgCard, 'muted on elevated card'],
-    [dark.sidebarList.groupTitle, dark.sidebarComponent.drawerBackgroundColor, 'sidebar group title'],
+    [dark.sidebarList.groupTitle, dark.bg, 'sidebar group title'],
     [dark.chatComposer.inputText, dark.chatComposer.surface, 'composer input'],
     [dark.chatComposer.activeSendIcon, dark.chatComposer.activeSendSurface, 'send icon'],
     [dark.kaelHomeScreen.userBubbleText, dark.kaelHomeScreen.userBubbleBackgroundColor, 'user bubble'],
