@@ -1,7 +1,7 @@
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonEasing, horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { GlassCapsuleButton, GlassIconButton, GlassSurface, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { ScrollEdgeFade } from './scroll-edge-fade';
 import { useDrawerDrag, type DrawerDrag } from './sidebar-drag';
@@ -24,6 +24,7 @@ import type { RecentSession, SessionMenuTrigger } from './recent-session';
 import { SessionActions, type SessionActionResult } from './session-actions';
 import { matchingItems } from './sidebar-search';
 import { NestScoutLockup } from './nestscout-lockup';
+import { sidebarIconImageFor } from './sidebar-icon-assets';
 
 export type SessionHandlers = {
   rename: (id: string, title: string | null) => Promise<SessionActionResult>;
@@ -77,11 +78,14 @@ function Group({ title, first, children }: { title?: string; first?: boolean; ch
 
 function ItemRow({ item, onPress, badge = 0 }: { item: SidebarItem; onPress: () => void; badge?: number }) {
   const localize = useLocalizedCopy();
+  const iconImage = sidebarIconImageFor(item.id);
   const { reduceMotion } = useGlassAccessibility();
   const feedback = usePressFeedback(reduceMotion);
   return <Animated.View style={{ transform: [{ scale: feedback.scale }] }}>
     <Pressable accessibilityRole="button" accessibilityLabel={badge > 0 ? localize(`${item.title}, ${badge} mới`, (item.title) + ", " + (badge) + " new") : item.title} onPress={onPress} onPressIn={feedback.pressIn} onPressOut={feedback.pressOut} style={({ pressed }) => [styles.itemRow, pressed && styles.itemPressed]}>
-      <Icon name={item.icon} size={horizonLayout.sidebarList.rowIconSize} color={listColors.icon} strokeWidth={1.7}/>
+      {iconImage
+        ? <Image source={iconImage} style={styles.serviceIcon} resizeMode="contain" accessibilityIgnoresInvertColors/>
+        : <Icon name={item.icon} size={horizonLayout.sidebarList.rowIconSize} color={listColors.icon} strokeWidth={1.7}/>}
       <Text style={styles.itemTitle}>{item.title}</Text>
       <PopBadge count={badge} style={styles.badge} textStyle={styles.badgeText}/>
     </Pressable>
@@ -329,6 +333,7 @@ const styles = StyleSheet.create({
   badgeText: { color: listColors.onBadge, fontSize: horizonLayout.sidebarList.badgeFontSize, fontWeight: horizonLayout.sidebarList.badgeFontWeight },
   itemPressed: { backgroundColor: listColors.pressed },
   itemTitle: { flex: 1, color: colors.text, fontSize: horizonLayout.sidebarList.rowFontSize, fontWeight: horizonLayout.sidebarList.rowFontWeight },
+  serviceIcon: { width: horizonLayout.sidebarList.serviceIconSize, height: horizonLayout.sidebarList.serviceIconSize, marginRight: horizonLayout.sidebarList.rowIconSize - horizonLayout.sidebarList.serviceIconSize + horizonLayout.sidebarList.serviceIconTextInset },
   avatarDisc: { width: horizonLayout.sidebarList.accountAvatarSize, height: horizonLayout.sidebarList.accountAvatarSize, borderRadius: horizonLayout.sidebarList.accountAvatarRadius, backgroundColor: horizonColors.sidebarComponent.avatarFill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarInitial: { color: horizonColors.sidebarComponent.avatarForeground, fontSize: horizonLayout.sidebarList.accountAvatarInitialSize, fontWeight: horizonLayout.sidebarList.avatarFontWeight },
   newChat: { height: horizonLayout.sidebarList.floatingHeight, paddingHorizontal: horizonLayout.sidebarList.floatingPaddingHorizontal, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.sidebarList.floatingGap },

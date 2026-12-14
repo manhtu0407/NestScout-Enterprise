@@ -26,7 +26,7 @@ export const horizonLayout = {
   sidebarList: {
     titleFontSize: 20, titleFontWeight: '600',
     groupMarginTop: 26, groupTitleFontSize: 15, groupTitleFontWeight: '500', groupTitleMarginBottom: 4, groupToggleHeight: 36, groupToggleRadius: 12, groupChevronSize: 16, groupChevronOpenRotation: '-90deg', groupChevronClosedRotation: '90deg', groupToggleGap: 6, groupChevronNudge: 2, groupRevealDuration: 220, groupHideDuration: 140, groupReducedDuration: 120, groupRevealOffset: 6,
-    rowHeight: 44, rowGap: 16, rowIconSize: 20, rowPadding: 0, rowPaddingVertical: 6, rowFontSize: 15, rowFontWeight: '500',
+    rowHeight: 44, rowGap: 16, rowIconSize: 20, serviceIconSize: 36, serviceIconTextInset: 8, rowPadding: 0, rowPaddingVertical: 6, rowFontSize: 15, rowFontWeight: '500',
     listBottomPadding: 104, avatarFontWeight: '600', avatarDiscSize: 34, avatarDiscRadius: 17, avatarInitialSize: 16, avatarIconSize: 18, accountAvatarSize: 36, accountAvatarRadius: 18, accountAvatarInitialSize: 18, accountAvatarIconSize: 20, badgeSize: 22, badgeRadius: 11, badgePaddingHorizontal: 7, badgeFontSize: 12, badgeFontWeight: '600',
     floatingBottom: 16, floatingHeight: 52, floatingRadius: 26, floatingPaddingHorizontal: 20, floatingGap: 10, floatingFontSize: 17, floatingFontWeight: '600',
   },
