@@ -250,6 +250,7 @@ export const horizonLight = {
     rowActive: 'rgba(118,118,128,0.12)', iconSurface: '#EEEFF1', icon: '#1C2127', header: '#6B7078', text: '#0B0F14', time: '#8A8A90',
   },
   kaelNav: { title: '#11161C' },
+  kaelTabBar: { active: '#0B0F14', inactive: '#5B6672', lensShadow: 'none' },
   conversationMenu: {
     scrim: 'rgba(0,0,0,0.12)', pressed: 'rgba(60,60,67,0.08)', icon: '#11161C', title: '#6B7683', danger: '#D4322C',
   },
@@ -596,6 +597,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     rowActive: fill, iconSurface: elevatedThird, icon: label, header: secondaryLabel, text: label, time: secondaryLabel,
   },
   kaelNav: { title: label },
+  kaelTabBar: { active: label, inactive: secondaryLabel, lensShadow: 'none' },
   conversationMenu: { scrim, pressed, icon: label, title: secondaryLabel, danger: redText },
   horizonEntry: { noticeSurface: orangeSoft, noticeText: orangeText },
   previewDemo: { surface: 'rgba(44,44,46,0.82)', text: label },

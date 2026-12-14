@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.10",
+      "date": "2026-12-14",
+      "commit": "e3849efa4ce57b9a9458d58ef15655607e1f8a6d",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Kael có thanh điều hướng, sidebar và menu đính kèm theo phong cách Apple glass, cùng cử chỉ vuốt mở và đóng sidebar."
+        }
+      ]
+    },
+    {
       "version": "0.2.9",
       "date": "2026-12-14",
       "commit": "4d80b8aac3747ce76e960c8e022a5dd10d96dbaa",
