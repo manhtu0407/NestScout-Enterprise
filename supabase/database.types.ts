@@ -19,6 +19,164 @@ export type Database = {
                   Relationships: [
 
                   ]
+                },"community_blocks": {
+                  Row: {
+                    "blocked_id": string,"blocker_id": string,"created_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "blocked_id": string,"blocker_id": string,"created_at"?: string
+                  }
+                  Update: {
+                    "blocked_id"?: string,"blocker_id"?: string,"created_at"?: string
+                  }
+                  Relationships: [
+
+                  ]
+                },"community_comments": {
+                  Row: {
+                    "author_id": string,"author_role": string,"body": string,"body_hash": string,"created_at": string,"helpful_count": number,"id": string,"idempotency_key": string,"parent_id": string | null,"post_id": string,"published_at": string | null,"reason_code": string | null,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id": string,"author_role": string,"body": string,"body_hash": string,"created_at"?: string,"helpful_count"?: number,"id": string,"idempotency_key": string,"parent_id"?: string | null,"post_id": string,"published_at"?: string | null,"reason_code"?: string | null,"status"?: string
+                  }
+                  Update: {
+                    "author_id"?: string,"author_role"?: string,"body"?: string,"body_hash"?: string,"created_at"?: string,"helpful_count"?: number,"id"?: string,"idempotency_key"?: string,"parent_id"?: string | null,"post_id"?: string,"published_at"?: string | null,"reason_code"?: string | null,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "community_comments_parent_id_fkey"
+      columns: ["parent_id"]
+isOneToOne: false
+      referencedRelation: "community_comments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "community_comments_post_id_fkey"
+      columns: ["post_id"]
+isOneToOne: false
+      referencedRelation: "community_posts"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"community_follows": {
+                  Row: {
+                    "created_at": string,"followee_id": string,"follower_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"followee_id": string,"follower_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"followee_id"?: string,"follower_id"?: string
+                  }
+                  Relationships: [
+
+                  ]
+                },"community_moderation_decisions": {
+                  Row: {
+                    "cost_micros": number,"created_at": string,"decided_by": string,"decision_key": string,"id": string,"labels": NonNullable<Json>,"latency_ms": number | null,"model_id": string | null,"reason_code": string | null,"target_id": string,"target_kind": string,"verdict": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cost_micros"?: number,"created_at"?: string,"decided_by": string,"decision_key": string,"id"?: string,"labels"?: NonNullable<Json>,"latency_ms"?: number | null,"model_id"?: string | null,"reason_code"?: string | null,"target_id": string,"target_kind": string,"verdict": string
+                  }
+                  Update: {
+                    "cost_micros"?: number,"created_at"?: string,"decided_by"?: string,"decision_key"?: string,"id"?: string,"labels"?: NonNullable<Json>,"latency_ms"?: number | null,"model_id"?: string | null,"reason_code"?: string | null,"target_id"?: string,"target_kind"?: string,"verdict"?: string
+                  }
+                  Relationships: [
+
+                  ]
+                },"community_post_media": {
+                  Row: {
+                    "author_id": string,"created_at": string,"id": string,"path": string,"position": number,"post_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id": string,"created_at"?: string,"id"?: string,"path": string,"position": number,"post_id": string
+                  }
+                  Update: {
+                    "author_id"?: string,"created_at"?: string,"id"?: string,"path"?: string,"position"?: number,"post_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "community_post_media_post_id_fkey"
+      columns: ["post_id"]
+isOneToOne: false
+      referencedRelation: "community_posts"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"community_posts": {
+                  Row: {
+                    "author_id": string,"author_role": string,"body": string,"body_hash": string,"comment_count": number,"created_at": string,"helpful_count": number,"id": string,"idempotency_key": string,"media_count": number,"published_at": string | null,"reason_code": string | null,"status": string,"topic": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id": string,"author_role": string,"body": string,"body_hash": string,"comment_count"?: number,"created_at"?: string,"helpful_count"?: number,"id": string,"idempotency_key": string,"media_count"?: number,"published_at"?: string | null,"reason_code"?: string | null,"status"?: string,"topic": string
+                  }
+                  Update: {
+                    "author_id"?: string,"author_role"?: string,"body"?: string,"body_hash"?: string,"comment_count"?: number,"created_at"?: string,"helpful_count"?: number,"id"?: string,"idempotency_key"?: string,"media_count"?: number,"published_at"?: string | null,"reason_code"?: string | null,"status"?: string,"topic"?: string
+                  }
+                  Relationships: [
+
+                  ]
+                },"community_reactions": {
+                  Row: {
+                    "created_at": string,"target_id": string,"target_kind": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"target_id": string,"target_kind": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"target_id"?: string,"target_kind"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+
+                  ]
+                },"community_reports": {
+                  Row: {
+                    "created_at": string,"detail": string,"id": string,"reason": string,"reporter_id": string,"target_id": string,"target_kind": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"detail"?: string,"id"?: string,"reason": string,"reporter_id": string,"target_id": string,"target_kind": string
+                  }
+                  Update: {
+                    "created_at"?: string,"detail"?: string,"id"?: string,"reason"?: string,"reporter_id"?: string,"target_id"?: string,"target_kind"?: string
+                  }
+                  Relationships: [
+
+                  ]
+                },"community_sanctions": {
+                  Row: {
+                    "created_at": string,"ends_at": string,"id": string,"kind": string,"reason_code": string,"revoked_at": string | null,"scope": string,"source": string,"starts_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"ends_at": string,"id"?: string,"kind": string,"reason_code": string,"revoked_at"?: string | null,"scope"?: string,"source": string,"starts_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"ends_at"?: string,"id"?: string,"kind"?: string,"reason_code"?: string,"revoked_at"?: string | null,"scope"?: string,"source"?: string,"starts_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+
+                  ]
+                },"community_worker_eligibility_events": {
+                  Row: {
+                    "created_at": string,"eligible": boolean,"seq": number,"worker_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"eligible": boolean,"seq"?: never,"worker_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"eligible"?: boolean,"seq"?: never,"worker_id"?: string
+                  }
+                  Relationships: [
+
+                  ]
                 },"consent_events": {
                   Row: {
                     "granted": boolean,"id": number,"policy_version": string,"purpose": string,"recorded_at": string,"user_id": string
@@ -1012,6 +1170,45 @@ isOneToOne: false
                            },
 "clear_kael_history":
 { Args: { "p_mode": string }; Returns: number
+                           },
+"community_access":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"community_apply_verdict":
+{ Args: { "p_cost_micros": number,"p_decided_by": string,"p_decision_key": string,"p_kind": string,"p_labels": Json,"p_latency_ms": number,"p_model_id": string,"p_reason_code": string,"p_target": string,"p_verdict": string }; Returns: boolean
+                           },
+"community_author_profile":
+{ Args: { "p_user": string }; Returns: Json
+                           },
+"community_create_comment":
+{ Args: { "p_body": string,"p_comment_id": string,"p_idempotency_key": string,"p_parent_id": string,"p_post_id": string }; Returns: string
+                           },
+"community_create_post":
+{ Args: { "p_body": string,"p_idempotency_key": string,"p_media_paths"?: (string)[],"p_post_id": string,"p_topic": string }; Returns: string
+                           },
+"community_feed":
+{ Args: { "p_before"?: string,"p_following_only"?: boolean,"p_limit"?: number,"p_topic"?: string }; Returns: Json
+                           },
+"community_my_posts":
+{ Args: { "p_limit"?: number }; Returns: Json
+                           },
+"community_post_comments":
+{ Args: { "p_limit"?: number,"p_post_id": string }; Returns: Json
+                           },
+"community_post_detail":
+{ Args: { "p_post_id": string }; Returns: Json
+                           },
+"community_report":
+{ Args: { "p_detail"?: string,"p_kind": string,"p_reason": string,"p_target": string }; Returns: Json
+                           },
+"community_set_block":
+{ Args: { "p_on": boolean,"p_user": string }; Returns: boolean
+                           },
+"community_set_follow":
+{ Args: { "p_on": boolean,"p_user": string }; Returns: boolean
+                           },
+"community_set_helpful":
+{ Args: { "p_kind": string,"p_on": boolean,"p_target": string }; Returns: boolean
                            },
 "consent_service_resume":
 { Args: { "p_job_id": string,"p_version": number }; Returns: number
