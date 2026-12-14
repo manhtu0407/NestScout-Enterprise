@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.11",
+      "date": "2026-12-14",
+      "commit": "7fb86b4347a757932f1e68510b1c068966103c87",
+      "notes": [
+        {
+          "kind": "fix",
+          "text": "Chặn bằng chứng phát hành native thiếu nhất quán về mã build và siết chặt kiểm tra Intl trên Hermes."
+        }
+      ]
+    },
+    {
       "version": "0.2.10",
       "date": "2026-12-14",
       "commit": "e3849efa4ce57b9a9458d58ef15655607e1f8a6d",
