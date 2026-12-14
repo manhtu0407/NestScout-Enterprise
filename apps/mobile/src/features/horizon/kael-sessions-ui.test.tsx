@@ -154,7 +154,7 @@ test('a new session starts blank, creates its conversation only when a message i
   await act(async () => { await Promise.resolve(); });
   await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Nháp của phiên A');
   await openSidebar();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
+  await act(async () => { fireEvent.press(screen.getByLabelText('New')); });
   expect(screen.queryByText('Đã ghi nhận vòi nước')).toBeNull();
   expect(mockStream).not.toHaveBeenCalled();
   expect(screen.queryByDisplayValue('Nháp của phiên A')).toBeNull();
@@ -170,7 +170,7 @@ test('an unsent draft stays with its own session across another session and back
   await act(async () => { await Promise.resolve(); });
   await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Nháp của phiên A');
   await openSidebar();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
+  await act(async () => { fireEvent.press(screen.getByLabelText('New')); });
   expect(screen.queryByDisplayValue('Nháp của phiên A')).toBeNull();
   await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Nháp chat mới');
   await openSidebar();
@@ -184,7 +184,7 @@ test('an unsent draft stays with its own session across another session and back
   await waitFor(() => expect(screen.getByText('Đã ghi nhận vòi nước')).toBeTruthy());
   expect(screen.getByDisplayValue('Nháp của phiên A')).toBeTruthy();
   await openSidebar();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
+  await act(async () => { fireEvent.press(screen.getByLabelText('New')); });
   expect(screen.queryByDisplayValue('Nháp chat mới')).toBeNull();
   expect(screen.queryByDisplayValue('Nháp của phiên A')).toBeNull();
   expect(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?').props.value).toBe('');
@@ -194,10 +194,10 @@ test('tapping New in a chat that is already new clears its unsent text instead o
   await renderEntry();
   await act(async () => { await Promise.resolve(); });
   await openSidebar();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
+  await act(async () => { fireEvent.press(screen.getByLabelText('New')); });
   await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Chưa gửi trong chat mới');
   await openSidebar();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
+  await act(async () => { fireEvent.press(screen.getByLabelText('New')); });
   expect(screen.queryByDisplayValue('Chưa gửi trong chat mới')).toBeNull();
   expect(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?').props.value).toBe('');
   expect(mockAccess.clearHorizonDraft).toHaveBeenCalled();
@@ -219,7 +219,7 @@ test('a failed open is reported with a retry that does not silently start anothe
   await openSidebar();
   await waitFor(() => expect(screen.getByLabelText(/^Vệ sinh sofa, /)).toBeTruthy());
   await act(async () => { fireEvent.press(screen.getByLabelText(/^Vệ sinh sofa, /)); });
-  await waitFor(() => expect(screen.getByText(/Chưa mở được cuộc trò chuyện này/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Chưa mở được cuộc trò chuyện. Thử lại/)).toBeTruthy());
   await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Tin này không được tạo phiên mới');
   await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
   expect(mockStream).not.toHaveBeenCalled();
@@ -279,27 +279,23 @@ test('rename, pin and archive call the owner-scoped functions and refresh the li
   await waitFor(() => expect(mockList.mock.calls.length).toBeGreaterThanOrEqual(3));
 });
 
-test('delete asks for confirmation, states what is kept, and deleting the open session returns to a new one', async () => {
+test('delete asks for confirmation first, then removes the conversation at once', async () => {
   jest.mocked(deleteKaelSession).mockResolvedValue(undefined);
   await openMenuFor(/^Sửa vòi nước, /);
   await act(async () => { fireEvent.press(screen.getByLabelText('Xóa')); });
-  expect(screen.getByText(/Yêu cầu dịch vụ, báo giá và công việc đã tạo không bị ảnh hưởng/)).toBeTruthy();
   expect(deleteKaelSession).not.toHaveBeenCalled();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Giữ lại cuộc trò chuyện')); });
-  expect(deleteKaelSession).not.toHaveBeenCalled();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Xóa')); });
   await act(async () => { fireEvent.press(screen.getByLabelText('Xác nhận xóa cuộc trò chuyện')); });
   await waitFor(() => expect(deleteKaelSession).toHaveBeenCalledWith('customer-a', sessionA, expect.any(AbortSignal)));
   await waitFor(() => expect(screen.queryByText('Đã ghi nhận vòi nước')).toBeNull());
 });
 
-test('a refused delete explains why and keeps the conversation', async () => {
+test('a refused delete brings the conversation back into the list', async () => {
   jest.mocked(deleteKaelSession).mockRejectedValue(new KaelSessionError('effect_unresolved'));
   await openMenuFor(/^Sửa vòi nước, /);
   await act(async () => { fireEvent.press(screen.getByLabelText('Xóa')); });
   await act(async () => { fireEvent.press(screen.getByLabelText('Xác nhận xóa cuộc trò chuyện')); });
-  await waitFor(() => expect(screen.getByText(/chưa rõ kết quả/)).toBeTruthy());
-  expect(screen.getByText('Đã ghi nhận vòi nước')).toBeTruthy();
+  await waitFor(() => expect(deleteKaelSession).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByText('Đã ghi nhận vòi nước')).toBeTruthy());
 });
 
 const plumbingOpening = 'Kael ơi, mình đang gặp vấn đề về nước ở nhà. Bạn giúp mình nhé.';
@@ -397,7 +393,7 @@ test('starting a normal new chat after choosing a service does not carry the ser
   await act(async () => { await Promise.resolve(); });
   await chooseService('Sửa nước');
   await openSidebar();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Chat')); });
+  await act(async () => { fireEvent.press(screen.getByLabelText('New')); });
   expect(composer().props.value).toBe('');
 });
 

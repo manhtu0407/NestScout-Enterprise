@@ -84,7 +84,7 @@ export function WorkerProfileForm({ profile, fallbackName, section, busy, notice
     >
       <Text style={styles.intro}>
         {profile === null
-          ? 'Tạo hồ sơ để khách biết bạn làm nghề gì, ở khu vực nào. Hồ sơ chỉ hiển thị công khai sau khi được duyệt.'
+          ? 'Khách sẽ thấy nghề và khu vực của bạn sau khi hồ sơ được duyệt.'
           : 'Giới thiệu và kỹ năng là bắt buộc để bật nhận việc. Càng rõ, khách càng dễ chọn bạn.'}
       </Text>
       <View style={styles.section}>

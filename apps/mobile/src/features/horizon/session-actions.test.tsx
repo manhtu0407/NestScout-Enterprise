@@ -1,5 +1,7 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
 import { horizonLayout } from '@/theme/layout';
-import { placeSessionMenu } from './session-actions';
+import { SessionActions, placeSessionMenu } from './session-actions';
 
 const window = { width: 400, height: 900 };
 const width = horizonLayout.conversationMenu.width;
@@ -21,4 +23,37 @@ test('stays inside the screen on narrow windows and without a measured button', 
   expect(placement.width).toBe(300 - edgeGap * 2);
   expect(placement.right).toBe(edgeGap);
   expect(placeSessionMenu(null, 200, narrow)).toEqual({ top: horizonLayout.sessionMenu.fallbackTop, right: edgeGap, width: 300 - edgeGap * 2, opensUp: false });
+});
+
+const deleteProps = () => ({
+  title: 'Sửa vòi nước',
+  pinned: false,
+  archived: false,
+  trigger: null,
+  onClose: jest.fn(),
+  onRename: jest.fn(async () => ({ ok: true as const })),
+  onPin: jest.fn(async () => ({ ok: true as const })),
+  onArchive: jest.fn(async () => ({ ok: true as const })),
+  onDelete: jest.fn(async () => ({ ok: true as const })),
+});
+
+test('deleting asks for confirmation first, then runs the delete once and closes', async () => {
+  const props = deleteProps();
+  await render(<SessionActions {...props}/>);
+  await fireEvent.press(screen.getByLabelText('Xóa'));
+  expect(screen.getByText('Xóa cuộc trò chuyện?')).toBeTruthy();
+  expect(screen.getByText('Không thể hoàn tác.')).toBeTruthy();
+  expect(props.onDelete).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText('Xác nhận xóa cuộc trò chuyện'));
+  expect(props.onDelete).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
+});
+
+test('tapping outside the confirmation keeps the conversation', async () => {
+  const props = deleteProps();
+  await render(<SessionActions {...props}/>);
+  await fireEvent.press(screen.getByLabelText('Xóa'));
+  await fireEvent.press(screen.getByLabelText('Đóng tùy chọn cuộc trò chuyện'));
+  await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
+  expect(props.onDelete).not.toHaveBeenCalled();
 });

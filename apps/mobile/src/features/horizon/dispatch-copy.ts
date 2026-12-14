@@ -21,11 +21,11 @@ export const serviceLabels: Record<DispatchServiceId, string> = {
 export function retryMessage(result: RetryResult): string {
   switch (result.outcome) {
     case 'invited':
-      return 'Đã mời thêm thợ. Chưa có thợ nhận việc; yêu cầu chỉ được giao khi một thợ xác nhận.';
+      return 'Đã mời thêm thợ. Yêu cầu chỉ được giao khi có thợ xác nhận.';
     case 'no_eligible_worker':
       return result.retriesLeft > 0
-        ? 'Hiện chưa có thợ phù hợp để mời. Bạn có thể thử lại sau ít phút hoặc hủy yêu cầu.'
-        : 'Hiện chưa có thợ phù hợp để mời và đã hết lượt mời lại. Bạn có thể hủy yêu cầu.';
+        ? 'Chưa có thợ phù hợp. Thử lại sau ít phút hoặc hủy yêu cầu.'
+        : 'Chưa có thợ phù hợp và đã hết lượt mời. Bạn có thể hủy yêu cầu.';
     case 'limit_reached':
       return 'Đã hết lượt mời lại cho yêu cầu này. Bạn có thể hủy yêu cầu.';
     case 'cooldown':

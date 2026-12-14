@@ -54,7 +54,7 @@ export function GuideCard({ guide, language, index, closeLabel, modal, actionsEn
       </PressScale>
     </View>
     <View accessibilityLiveRegion="polite" style={styles.head}>
-      <View style={[styles.tile, upcoming && styles.tileUpcoming]}>
+      <View style={styles.iconSlot}>
         {upcoming ? <Icon name={current.icon} size={guideMetrics.tileIconSize} color={guideColors.tileIconUpcoming} strokeWidth={guideMetrics.tileIconStroke}/> : <Icon name={current.icon} size={guideMetrics.tileIconSize} color={guideColors.tileIcon} strokeWidth={guideMetrics.tileIconStroke}/>}
       </View>
       <View style={styles.headCopy}>
@@ -89,8 +89,7 @@ const styles = StyleSheet.create({
   dismissLabel: { color: colors.skip, fontSize: metrics.skipSize, fontWeight: metrics.skipWeight },
   head: { flexDirection: 'row', alignItems: 'center', gap: guideMetrics.headGap },
   headCopy: { flex: 1, gap: metrics.copyGap },
-  tile: { width: guideMetrics.tileSize, height: guideMetrics.tileSize, borderRadius: guideMetrics.tileRadius, alignItems: 'center', justifyContent: 'center', backgroundColor: guideColors.tileFill },
-  tileUpcoming: { backgroundColor: guideColors.tileFillUpcoming },
+  iconSlot: { width: guideMetrics.tileSize, height: guideMetrics.tileSize, alignItems: 'center', justifyContent: 'center' },
   badge: { alignSelf: 'flex-start', height: guideMetrics.badgeHeight, paddingHorizontal: guideMetrics.badgePaddingHorizontal, borderRadius: guideMetrics.badgeRadius, justifyContent: 'center', backgroundColor: guideColors.badgeFill },
   badgeLabel: { color: guideColors.badgeText, fontSize: guideMetrics.badgeSize, fontWeight: guideMetrics.badgeWeight, letterSpacing: guideMetrics.badgeTracking },
   title: { color: colors.title, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight, letterSpacing: metrics.titleTracking },

@@ -1,7 +1,10 @@
 import type { ImageSourcePropType } from 'react-native';
 import type { ServiceCategoryId } from './service-catalog';
 
-const serviceIconImages: Readonly<Record<ServiceCategoryId, ImageSourcePropType>> = {
+type ActivityIconId = 'requests' | 'quotes' | 'saved';
+type WorkIconId = 'worker-offers' | 'worker-holding' | 'worker-assigned' | 'worker-active' | 'worker-review' | 'worker-history' | 'worker-earnings' | 'worker-payout' | 'worker-profile' | 'worker-areas' | 'worker-reviews';
+
+const sidebarIconImages: Readonly<Record<ServiceCategoryId | ActivityIconId | WorkIconId, ImageSourcePropType>> = {
   electric: require('../../../assets/sidebar-icons/electric.png'),
   plumbing: require('../../../assets/sidebar-icons/plumbing.png'),
   aircon: require('../../../assets/sidebar-icons/aircon.png'),
@@ -9,8 +12,34 @@ const serviceIconImages: Readonly<Record<ServiceCategoryId, ImageSourcePropType>
   'sofa-cleaning': require('../../../assets/sidebar-icons/sofa-cleaning.png'),
   'minor-repair': require('../../../assets/sidebar-icons/minor-repair.png'),
   other: require('../../../assets/sidebar-icons/other.png'),
+  requests: require('../../../assets/sidebar-icons/requests.png'),
+  quotes: require('../../../assets/sidebar-icons/quotes.png'),
+  saved: require('../../../assets/sidebar-icons/saved.png'),
+  'worker-offers': require('../../../assets/sidebar-icons/jobs-incoming.png'),
+  'worker-holding': require('../../../assets/sidebar-icons/jobs-deposit.png'),
+  'worker-assigned': require('../../../assets/sidebar-icons/jobs-accepted.png'),
+  'worker-active': require('../../../assets/sidebar-icons/jobs-active.png'),
+  'worker-review': require('../../../assets/sidebar-icons/jobs-approval.png'),
+  'worker-history': require('../../../assets/sidebar-icons/jobs-history.png'),
+  'worker-earnings': require('../../../assets/sidebar-icons/earnings-wallet.png'),
+  'worker-payout': require('../../../assets/sidebar-icons/payout-send.png'),
+  'worker-profile': require('../../../assets/sidebar-icons/profile-card.png'),
+  'worker-areas': require('../../../assets/sidebar-icons/areas-map.png'),
+  'worker-reviews': require('../../../assets/sidebar-icons/reviews-star.png'),
 };
 
+export const archiveIconImage: ImageSourcePropType = require('../../../assets/sidebar-icons/archive.png');
+
+export const progressClockImage: ImageSourcePropType = require('../../../assets/sidebar-icons/progress-clock.png');
+
+export const inviteEnterImage: ImageSourcePropType = require('../../../assets/sidebar-icons/invite-enter.png');
+
+export const inviteGiftImage: ImageSourcePropType = require('../../../assets/sidebar-icons/invite-gift.png');
+
 export function sidebarIconImageFor(id: string): ImageSourcePropType | undefined {
-  return Object.prototype.hasOwnProperty.call(serviceIconImages, id) ? serviceIconImages[id as ServiceCategoryId] : undefined;
+  return Object.prototype.hasOwnProperty.call(sidebarIconImages, id) ? sidebarIconImages[id as keyof typeof sidebarIconImages] : undefined;
+}
+
+export function serviceIconImage(id: ServiceCategoryId): ImageSourcePropType {
+  return sidebarIconImages[id];
 }

@@ -67,7 +67,6 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
   wallet: { motion: 'pop', label: 'Nảy khi nhận tiền' },
   star: { motion: 'fill', label: 'Đánh giá: rỗng → đầy' },
   calendar: { motion: 'swap', alt: CalendarCheck, label: 'Lịch ↔ Đã đặt' },
-  phone: { motion: 'shake', label: 'Rung khi gọi đến' },
   lock: { motion: 'swap', alt: LockOpen, label: 'Khoá ↔ Mở khoá' },
 };
 

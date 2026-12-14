@@ -9,7 +9,7 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000
 jest.mock('@/lib/device-storage', () => ({ deviceStorage: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() } }));
 jest.mock('@/features/shared/customer-activity-repository', () => ({ ...jest.requireActual('@/features/shared/customer-activity-repository'), decideScope: jest.fn(), openAftercare: jest.fn() }));
 
-const request: ServiceRequest = { id: 'request-1', title: 'Sửa vòi', icon: 'drop', meta: 'Hôm nay', status: 'Đang làm', stage: 'active', step: 4, nextAction: 'Theo dõi công việc', description: 'Vòi bị rò', createdLabel: 'Hôm nay' };
+const request: ServiceRequest = { id: 'request-1', title: 'Sửa vòi', service: 'plumbing', meta: 'Hôm nay', status: 'Đang làm', stage: 'active', step: 4, nextAction: 'Theo dõi công việc', description: 'Vòi bị rò', createdLabel: 'Hôm nay' };
 const activity = (stage: string): CustomerActivity => ({ jobs: [{ id: 'job-1', request_id: request.id, stage, version: 7 }], submissions: [], cases: [], changes: [], reports: [], pauses: [] });
 
 beforeEach(() => {

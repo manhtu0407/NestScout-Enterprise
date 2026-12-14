@@ -2,7 +2,7 @@ import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
-import { GlassSurface, Icon, type IconName, type KaelSessionFailure, useGlassAccessibility } from '@/features/shared';
+import { GlassSurface, Icon, type IconName, type KaelSessionFailure, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { TriggerFrame } from './popover-anchor';
@@ -14,8 +14,8 @@ export const maxSessionTitleLength = 80;
 
 export const sessionFailureMessages: Readonly<Record<KaelSessionFailure, string>> = {
   unavailable: 'Cuộc trò chuyện này không còn. Hãy thử lại từ danh sách.',
-  run_active: 'Kael đang trả lời trong cuộc trò chuyện này. Hãy đợi Kael trả lời xong rồi thử lại.',
-  effect_unresolved: 'Một yêu cầu trong cuộc trò chuyện này chưa rõ kết quả. Hãy kiểm tra yêu cầu trước khi xóa cuộc trò chuyện.',
+  run_active: 'Kael đang trả lời. Đợi Kael xong rồi thử lại.',
+  effect_unresolved: 'Có yêu cầu chưa rõ kết quả. Kiểm tra yêu cầu trước khi xóa cuộc trò chuyện.',
   invalid: `Tên chưa hợp lệ. Dùng tối đa ${maxSessionTitleLength} ký tự.`,
   failed: 'Chưa thực hiện được. Vui lòng thử lại.',
 };
@@ -32,7 +32,7 @@ type Props = {
   onDelete: () => Promise<SessionActionResult>;
 };
 
-type Step = 'menu' | 'rename' | 'delete';
+type Step = 'menu' | 'rename' | 'confirm';
 
 export type SessionMenuPlacement = { top: number; right: number; width: number; opensUp: boolean };
 
@@ -118,9 +118,10 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
     { id: 'rename', label: localize('Đổi tên', "Rename"), icon: 'compose', onPress: () => { setError(null); setStep('rename'); } },
     { id: 'pin', label: pinned ? localize('Bỏ ghim', "Unpin") : localize('Ghim', "Pin"), icon: 'pin', onPress: () => void run(onPin) },
     { id: 'archive', label: archived ? localize('Bỏ lưu trữ', "Unarchive") : localize('Lưu trữ', "Archived"), icon: 'archive', onPress: () => void run(onArchive) },
-    { id: 'delete', label: localize('Xóa', "Delete"), icon: 'trash', danger: true, onPress: () => { setError(null); setStep('delete'); } },
+    { id: 'delete', label: localize('Xóa', "Delete"), icon: 'trash', danger: true, onPress: () => { setError(null); setStep('confirm'); } },
   ];
 
+  const confirmDelete = () => { void onDelete(); dismiss(); };
   const placement = placeSessionMenu(frame ?? null, menuHeight, window);
   const scale = reduceMotion ? 1 : progress.interpolate({ inputRange: [0, 1], outputRange: [glass.menuFromScale, 1] });
   const menuOpacity = progress.interpolate({ inputRange: [...glass.menuFadeInput], outputRange: [...glass.menuFadeOutput] });
@@ -136,23 +137,23 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
       style={[styles.menu, { top: placement.top, right: placement.right, width: placement.width, opacity: placed ? menuOpacity : 0, transformOrigin: placement.opensUp ? 'bottom right' : 'top right', transform: [{ scale }] }]}>
       <GlassSurface variant="sheet" radius={glass.sheetRadius} role="dialog" accessibilityLabel={localize(`Tùy chọn cho ${title}`, "Options for " + (title))} style={styles.surface}>
         <Animated.View style={{ opacity: contentOpacity }}>
-          <Text numberOfLines={1} style={styles.heading}>{title}</Text>
+          {step !== 'confirm' && <Text numberOfLines={1} style={styles.heading}>{title}</Text>}
           {step === 'menu' && items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label} disabled={busy} onPress={item.onPress} style={({ pressed }) => [styles.option, pressed && styles.optionActive]}>
             <Icon name={item.icon} size={metrics.iconSize} color={item.danger ? colors.danger : colors.icon}/>
             <Text style={[styles.optionLabel, item.danger && styles.danger]}>{item.label}</Text>
           </Pressable>)}
+          {step === 'confirm' && <View style={styles.confirm}>
+            <Text style={styles.confirmTitle}>{localize("Xóa cuộc trò chuyện?", "Delete this conversation?")}</Text>
+            <Text style={styles.confirmBody}>{localize("Không thể hoàn tác.", "This can't be undone.")}</Text>
+            <PressScale accessibilityRole="button" accessibilityLabel={localize("Xác nhận xóa cuộc trò chuyện", "Confirm delete conversation")} onPress={confirmDelete} style={styles.confirmButton}>
+              <Text style={styles.confirmDanger}>{localize("Xóa", "Delete")}</Text>
+            </PressScale>
+          </View>}
           {step === 'rename' && <View style={styles.body}>
             <TextInput accessibilityLabel={localize("Tên cuộc trò chuyện", "Conversation name")} autoFocus value={name} onChangeText={setName} maxLength={maxSessionTitleLength} placeholder={localize("Để trống để dùng tên mặc định", "Leave blank to use the default name")} placeholderTextColor={fieldColors.searchPlaceholder} style={[styles.input, webInputStyle]}/>
             <View style={styles.actions}>
               <Pressable accessibilityRole="button" accessibilityLabel={localize("Hủy đổi tên", "Cancel renaming")} disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>{localize("Hủy", "Cancel")}</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={localize("Lưu tên", "Save name")} disabled={busy} onPress={() => void run(() => onRename(name.trim() === '' ? null : name.trim()))} style={styles.primary}><Text style={styles.primaryLabel}>{localize("Lưu", "Save")}</Text></Pressable>
-            </View>
-          </View>}
-          {step === 'delete' && <View style={styles.body}>
-            <Text style={styles.copy}>{localize("Xóa vĩnh viễn cuộc trò chuyện này? Tin nhắn và công việc của Kael trong cuộc trò chuyện sẽ bị xóa và không khôi phục được. Yêu cầu dịch vụ, báo giá và công việc đã tạo không bị ảnh hưởng.", "Permanently delete this conversation? Its messages and Kael tasks cannot be recovered. Created service requests, quotes, and jobs will remain available.")}</Text>
-            <View style={styles.actions}>
-              <Pressable accessibilityRole="button" accessibilityLabel={localize("Giữ lại cuộc trò chuyện", "Keep conversation")} disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>{localize("Giữ lại", "Keep")}</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={localize("Xác nhận xóa cuộc trò chuyện", "Confirm deletion of the conversation")} disabled={busy} onPress={() => void run(onDelete)} style={[styles.primary, styles.destructive]}><Text style={styles.primaryLabel}>{localize("Xóa", "Delete")}</Text></Pressable>
             </View>
           </View>}
           {busy && <ActivityIndicator size="small" color={colors.icon}/>}
@@ -175,13 +176,16 @@ const styles = StyleSheet.create({
   optionLabel: { flex: 1, color: horizonColors.text, fontSize: metrics.labelFontSize, fontWeight: metrics.labelFontWeight },
   danger: { color: colors.danger },
   body: { paddingHorizontal: metrics.rowPaddingHorizontal, paddingBottom: metrics.rowPaddingHorizontal, gap: placementMetrics.bodyGap },
-  copy: { color: horizonColors.text, fontSize: placementMetrics.copySize, lineHeight: placementMetrics.copyLineHeight },
+  confirm: { padding: metrics.confirmPadding, gap: metrics.confirmGap },
+  confirmTitle: { color: horizonColors.text, fontSize: metrics.confirmTitleSize, fontWeight: metrics.confirmTitleWeight },
+  confirmBody: { color: colors.title, fontSize: metrics.confirmBodySize, lineHeight: metrics.confirmBodyLineHeight },
+  confirmButton: { height: metrics.confirmButtonHeight, borderRadius: metrics.confirmButtonRadius, marginTop: metrics.confirmGap, backgroundColor: colors.pressed, alignItems: 'center', justifyContent: 'center' },
+  confirmDanger: { color: colors.danger, fontSize: metrics.confirmButtonSize, fontWeight: metrics.confirmButtonWeight },
   input: { height: fieldMetrics.fieldHeight, borderRadius: fieldMetrics.fieldRadius, paddingHorizontal: fieldMetrics.fieldPaddingHorizontal, backgroundColor: fieldColors.searchFill, color: horizonColors.text, fontSize: fieldMetrics.fieldFontSize },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: fieldMetrics.buttonGap },
   secondary: { minHeight: fieldMetrics.buttonHeight, borderRadius: fieldMetrics.buttonRadius, paddingHorizontal: fieldMetrics.consentPadding, backgroundColor: fieldColors.secondaryFill, alignItems: 'center', justifyContent: 'center' },
   secondaryLabel: { color: fieldColors.secondaryLabel, fontSize: fieldMetrics.buttonSize, fontWeight: fieldMetrics.primaryWeight },
   primary: { minHeight: fieldMetrics.buttonHeight, borderRadius: fieldMetrics.buttonRadius, paddingHorizontal: fieldMetrics.consentPadding, backgroundColor: fieldColors.primaryFill, alignItems: 'center', justifyContent: 'center' },
   primaryLabel: { color: fieldColors.primaryLabel, fontSize: fieldMetrics.buttonSize, fontWeight: fieldMetrics.primaryWeight },
-  destructive: { backgroundColor: fieldColors.danger },
   error: { color: colors.danger, fontSize: placementMetrics.copySize, lineHeight: placementMetrics.copyLineHeight, paddingHorizontal: metrics.rowPaddingHorizontal, paddingBottom: placementMetrics.bodyGap },
 });

@@ -51,11 +51,13 @@ export function RecentSessionRow({ session, active = false, menuOpen = false, on
   const [rowFocused, setRowFocused] = useState(false);
   const [menuFocused, setMenuFocused] = useState(false);
   const revealed = hovered || rowFocused || menuFocused || menuOpen;
+  const rowNode = useRef<ComponentRef<typeof View>>(null);
   const moreTrigger = useRef<ComponentRef<typeof View>>(null);
   const openMore = () => onMore(moreTrigger.current);
   const moreLabel = localize(`Tùy chọn khác cho ${session.title}`, `More options for ${session.title}`);
   const hideNativeMenu = Platform.OS !== 'web' && !revealed;
-  return <Pressable testID="session-row" accessible={false} focusable={false} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
+  const pointerOverRow = () => (rowNode.current as unknown as { matches?: (selector: string) => boolean } | null)?.matches?.(':hover') === true;
+  return <Pressable ref={rowNode} testID="session-row" accessible={false} focusable={false} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(pointerOverRow())}
     style={[styles.row, session.pinned && styles.compactRow, revealed && styles.hover, active && styles.active]}>
     <Pressable accessibilityRole="button" accessibilityLabel={sessionLabel(session)} accessibilityState={{ selected: active }}
       accessibilityActions={[{ name: 'showMenu', label: moreLabel }]}

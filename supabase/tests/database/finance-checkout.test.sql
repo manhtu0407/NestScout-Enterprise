@@ -44,6 +44,13 @@ select public.finance_test_actor(1);
 select set_config('test.finance_customer_code', public.finance_referral()->>'code', true);
 select public.finance_test_actor(2);
 select is(public.finance_referral(current_setting('test.finance_customer_code'))->>'state', 'invalid', 'referral cycle is refused');
+insert into auth.users (id, aud, role, raw_app_meta_data) values
+  ('99100000-0000-4000-8000-000000000005', 'authenticated', 'authenticated', jsonb_build_object('test_run', 'finance-database-tests'));
+select public.finance_test_actor(5);
+select is(public.finance_referral()->>'state', 'ready', 'a customer without a verified phone can use referral');
+select is(public.finance_referral(current_setting('test.finance_referral_code'))->>'claimed', 'true', 'a customer without a phone can claim a verified inviter code');
+select set_config('request.jwt.claims', jsonb_build_object('sub', '99100000-0000-4000-8000-000000000005', 'role', 'authenticated', 'is_anonymous', true)::text, true);
+select throws_ok('select public.finance_referral()', '42501', 'signed-in account required', 'an anonymous session cannot use referral');
 
 insert into public.service_requests (id, owner_id, submission_key, description, location, service_id)
   select ('99200000-0000-4000-8000-00000000000' || n)::uuid,

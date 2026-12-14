@@ -7,7 +7,6 @@ import { horizonColors } from '@/theme/palette';
 
 import { WorkerRewards } from './worker-rewards';
 import { WorkerFinanceAccount } from './worker-finance-account';
-import { ReferralSection } from './referral-section';
 import { formatMoney } from './content';
 import { EarningsChartCard } from './earnings-chart-card';
 import { EarningsContributionsCard } from './earnings-contributions-card';
@@ -91,7 +90,6 @@ export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed
             <View {...summaryTarget}><EarningsChartCard earnings={earnings} /></View>
             <EarningsContributionsCard earnings={earnings} />
             {financeUserId ? <WorkerRewards key={'rewards-' + financeUserId} userId={financeUserId} /> : null}
-            {financeUserId ? <ReferralSection key={'referral-' + financeUserId} userId={financeUserId} claim={false} /> : null}
             {entries.length > 0 ? (
               <SupportSection title="Việc khách đã nghiệm thu trong tháng">
                 <SupportCard>

@@ -7,7 +7,7 @@ import { SampleWorkerJobsScreen } from './sample-worker-jobs-screen';
 import type { DepositActions } from './booking-panel';
 
 const assigned: ServiceRequest = {
-  id: 'request-1', icon: 'bolt', meta: 'Gửi 1 giờ trước', title: 'Thay ổ cắm', status: 'Thợ đang đến', stage: 'active', step: 4, nextAction: 'Thợ đang trên đường.',
+  id: 'request-1', service: 'electric', meta: 'Gửi 1 giờ trước', title: 'Thay ổ cắm', status: 'Thợ đang đến', stage: 'active', step: 4, nextAction: 'Thợ đang trên đường.',
   description: 'Ổ cắm bị cháy', createdLabel: '1 giờ trước',
   worker: { jobId: 'job-1', profileId: 'profile-1', name: 'Anh Minh', saved: false, rating: null, listed: true },
 };
@@ -31,8 +31,8 @@ test('an assigned request tells the Customer the QR deposit is coming soon and o
 
 test('unavailable booking and settlement reads are visible without implying a payment state', async () => {
   await render(<RequestsScreen onBack={jest.fn()} requests={[assigned]} focusId="request-1" bookingStatusUnavailable settlementStatusUnavailable />);
-  expect(screen.getByText(/Không tải được trạng thái đặt lịch/)).toBeTruthy();
-  expect(screen.getByText(/Không tải được trạng thái quyết toán/)).toBeTruthy();
+  expect(screen.getByText(/Chưa tải được trạng thái đặt lịch/)).toBeTruthy();
+  expect(screen.getByText(/Chưa tải được trạng thái quyết toán/)).toBeTruthy();
   expect(screen.queryByText(depositComingSoon.customer.title)).toBeNull();
   expect(screen.getByText('Thợ đang đến')).toBeTruthy();
 });

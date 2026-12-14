@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
@@ -21,7 +21,7 @@ afterEach(() => {
 test('send is enabled once there is a draft, and sending gives one light tap of haptic feedback while an empty draft gives none', async () => {
   const onSubmit = jest.fn();
   const view = await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={onSubmit} />);
-  await fireEvent.press(screen.getByLabelText('Gửi'));
+  await fireEvent.press(screen.getByLabelText('Gửi', { includeHiddenElements: true }));
   expect(Haptics.impactAsync).not.toHaveBeenCalled();
   await view.rerender(<ChatComposer value="Vòi nước bị rỉ" onChange={jest.fn()} onSubmit={onSubmit} />);
   expect(screen.getByLabelText('Gửi').props.accessibilityState).toMatchObject({ disabled: false });
@@ -29,6 +29,15 @@ test('send is enabled once there is a draft, and sending gives one light tap of 
   expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
   expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
   expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+test('send only appears once the draft has text, and the mic keeps its place until then', async () => {
+  const view = await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} />);
+  expect(screen.getByTestId('composer-send-slot', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
+  expect(screen.getByTestId('composer-send-slot', { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
+  await view.rerender(<ChatComposer value="Vòi nước bị rỉ" onChange={jest.fn()} onSubmit={jest.fn()} />);
+  expect(screen.getByTestId('composer-send-slot').props.pointerEvents).toBe('auto');
+  expect(screen.getByTestId('composer-send-slot').props.accessibilityElementsHidden).toBe(false);
 });
 
 const autonomy = { value: 'ask' as const, onChange: jest.fn() };
@@ -39,7 +48,8 @@ test('at rest the field sits between attach and voice with the mode hidden; focu
   const onBlur = jest.fn();
   await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} autonomy={autonomy} onFocus={onFocus} onBlur={onBlur} />);
   const row = screen.getByTestId('composer-row');
-  for (const label of ['Đính kèm', 'Nói với Kael', 'Gửi']) expect(within(row).getByLabelText(label)).toBeTruthy();
+  for (const label of ['Đính kèm', 'Nói với Kael']) expect(within(row).getByLabelText(label)).toBeTruthy();
+  expect(within(row).queryByLabelText('Gửi')).toBeNull();
   expect(inputSlot().position).toBe('absolute');
   expect(screen.queryByLabelText(/Chế độ Kael/)).toBeNull();
   await fireEvent(screen.getByLabelText('Nhắn Kael'), 'focus');
@@ -49,7 +59,7 @@ test('at rest the field sits between attach and voice with the mode hidden; focu
   await fireEvent(screen.getByLabelText('Nhắn Kael'), 'blur');
   expect(onBlur).toHaveBeenCalledTimes(1);
   expect(inputSlot().position).toBe('absolute');
-  expect(screen.queryByLabelText(/Chế độ Kael/)).toBeNull();
+  await waitFor(() => expect(screen.queryByLabelText(/Chế độ Kael/)).toBeNull());
 });
 
 test('a written draft, or the welcome tour, keeps the composer open with the mode on screen without focus', async () => {
@@ -142,7 +152,7 @@ test('a next-message hint takes the place of the faint prompt without becoming p
   const faint = () => screen.queryByTestId('composer-placeholder', { includeHiddenElements: true });
   expect(faint()?.props.children).toBe('Tìm thợ sửa giúp tôi');
   expect(screen.getByLabelText('Nhắn Kael').props.value).toBe('');
-  expect(screen.getByLabelText('Gửi').props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.queryByLabelText('Gửi')).toBeNull();
   await fireEvent(screen.getByLabelText('Nhắn Kael'), 'submitEditing');
   expect(onSubmit).not.toHaveBeenCalled();
   expect(onChange).not.toHaveBeenCalled();
@@ -170,7 +180,6 @@ test('the field only scrolls once the draft outgrows it, so a short field shows 
 
 test('the mode chip is a full-size touch target around its smaller pill', async () => {
   await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} autonomy={autonomy} holdOpen />);
-  const target = StyleSheet.flatten(screen.getByLabelText(/Chế độ Kael/).props.style);
-  expect(target.height).toBeGreaterThanOrEqual(44);
-  expect(target.backgroundColor).toBeUndefined();
+  const target = screen.getByLabelText(/Chế độ Kael/).props.hitSlop;
+  expect(horizonLayout.autonomyPicker.triggerHeight + target.top + target.bottom).toBeGreaterThanOrEqual(44);
 });

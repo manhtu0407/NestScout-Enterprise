@@ -16,7 +16,7 @@ function booking(overrides: Partial<CustomerBookingStatus> = {}): CustomerBookin
 test('a hold with no deposit terms offers the terms and claims neither payment nor booking', () => {
   const view = toBookingView(booking(), now);
   expect(view.action).toBe('prepare');
-  expect(view.body).toMatch(/Chưa có khoản cọc nào/);
+  expect(view.body).toMatch(/Chưa có khoản cọc/);
   expect(view.title).not.toBe('Lịch hẹn đã được xác nhận');
   expect(view.holdExpiresAt).toBe('2026-11-16T12:00:00.000Z');
 });
@@ -68,8 +68,8 @@ test('consent is offered only while the hold is live', () => {
 test('awaiting payment never offers a QR code or a transfer and says only verified money counts', () => {
   const view = toBookingView(booking({ phase: 'awaiting_payment', intent_id: 'i1', deposit_minor: 180000, consented_at: '2026-11-16T09:00:00.000Z' }), now);
   expect(view.action).toBeNull();
-  expect(view.body).toMatch(/chưa kích hoạt mã QR/);
-  expect(view.body).toMatch(/đừng chuyển tiền theo mã QR bên ngoài/);
+  expect(view.body).toMatch(/Chưa có mã QR thanh toán/);
+  expect(view.body).toMatch(/đừng chuyển tiền theo QR ngoài app/);
   expect(view.collectedMinor).toBe(0);
   expect(view.agreedAmountMinor).toBe(600000);
   expect(view.depositMinor).toBe(180000);
@@ -105,6 +105,6 @@ test('an open balance is never described as paid or settled', () => {
   expect(open.body).toMatch(/chưa được xác minh là đã thanh toán/);
   expect(open.balanceDueMinor).toBe(420000);
   const failed = toSettlementView(settlement({ status: 'balance_failed' }));
-  expect(failed.body).toMatch(/không có khoản nào được coi là đã thanh toán/);
+  expect(failed.body).toMatch(/chưa ghi nhận là đã trả/);
   expect(toSettlementView(settlement({ status: 'closed', balance_collected_minor: 420000 })).title).toBe('Đã quyết toán');
 });

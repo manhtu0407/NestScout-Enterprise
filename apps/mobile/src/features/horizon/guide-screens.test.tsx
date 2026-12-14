@@ -19,7 +19,7 @@ const card = { x: 20, y: 160, width: 360, height: 120 };
 const chrome = guideChrome('vi');
 
 const request: ServiceRequest = {
-  id: 'request-1', icon: 'bolt', meta: 'Gửi 7 phút trước', title: 'Kiểm tra bình nóng lạnh', status: 'Chờ bạn nghiệm thu', stage: 'waiting', step: 5, nextAction: 'Xem kết quả thợ gửi và quyết định.',
+  id: 'request-1', service: 'electric', meta: 'Gửi 7 phút trước', title: 'Kiểm tra bình nóng lạnh', status: 'Chờ bạn nghiệm thu', stage: 'waiting', step: 5, nextAction: 'Xem kết quả thợ gửi và quyết định.',
   description: 'Bình nóng lạnh rò điện', createdLabel: '7 phút trước',
 };
 

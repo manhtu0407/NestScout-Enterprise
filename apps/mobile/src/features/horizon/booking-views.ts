@@ -31,14 +31,14 @@ export type SettlementView = {
 
 export const vnd = (minor: number): string => `${minor.toLocaleString('vi-VN')} ₫`;
 
-const noQr = 'Ứng dụng chưa kích hoạt mã QR hay liên kết thanh toán. Chỉ khoản tiền được hệ thống xác minh mới được tính; đừng chuyển tiền theo mã QR bên ngoài.';
+const noQr = 'Chưa có mã QR thanh toán. Chỉ khoản đã được xác minh mới được tính; đừng chuyển tiền theo QR ngoài app.';
 
 const copy: Record<BookingPhase, { title: string; body: string; action: BookingAction | null }> = {
-  awaiting_deposit_terms: { title: 'Thợ đang giữ lịch cho bạn', body: 'Chưa có khoản cọc nào và lịch hẹn chưa được xác nhận. Hãy xem điều khoản đặt cọc để tiếp tục.', action: 'prepare' },
-  awaiting_consent: { title: 'Chờ bạn đồng ý điều khoản đặt cọc', body: 'Lịch hẹn chưa được xác nhận. Xem điều khoản, rồi đồng ý nếu bạn muốn tiếp tục.', action: 'consent' },
+  awaiting_deposit_terms: { title: 'Thợ đang giữ lịch cho bạn', body: 'Chưa có khoản cọc và lịch hẹn chưa được xác nhận. Xem điều khoản đặt cọc để tiếp tục.', action: 'prepare' },
+  awaiting_consent: { title: 'Chờ bạn đồng ý điều khoản đặt cọc', body: 'Lịch hẹn chưa được xác nhận. Xem điều khoản rồi đồng ý để tiếp tục.', action: 'consent' },
   awaiting_payment: { title: 'Chờ khoản cọc được xác minh', body: noQr, action: null },
-  payment_unconfirmed: { title: 'Đã ghi nhận khoản thanh toán, đang xác nhận lịch hẹn', body: 'Lịch hẹn và thợ chưa được xác nhận cho đến khi hệ thống hoàn tất bước này.', action: null },
-  confirming: { title: 'Đang xác nhận lịch hẹn', body: 'Lịch hẹn chưa được xác nhận cho đến khi hệ thống hoàn tất bước này.', action: null },
+  payment_unconfirmed: { title: 'Đã ghi nhận khoản thanh toán, đang xác nhận lịch hẹn', body: 'Lịch hẹn và thợ chưa được xác nhận.', action: null },
+  confirming: { title: 'Đang xác nhận lịch hẹn', body: 'Lịch hẹn chưa được xác nhận.', action: null },
   confirmed: { title: 'Lịch hẹn đã được xác nhận', body: 'Hệ thống đã xác nhận lịch hẹn sau khi xác minh khoản cọc.', action: null },
   hold_expired: { title: 'Lịch giữ chỗ đã hết hạn', body: 'Không có lịch hẹn nào được xác nhận.', action: null },
   hold_released: { title: 'Lịch giữ chỗ đã được hủy', body: 'Không có lịch hẹn nào được xác nhận.', action: null },
@@ -111,7 +111,7 @@ export function toSettlementView(status: CustomerSettlementStatus): SettlementVi
     body: closed
       ? 'Hệ thống đã xác minh khoản thanh toán và đóng quyết toán.'
       : failed
-        ? 'Hệ thống chưa xác minh được khoản thanh toán. Bộ phận hỗ trợ sẽ kiểm tra; không có khoản nào được coi là đã thanh toán.'
+        ? 'Chưa xác minh được thanh toán nên chưa ghi nhận là đã trả. Hỗ trợ sẽ kiểm tra.'
         : `Phần còn lại chưa được xác minh là đã thanh toán. ${noQr}`,
     agreedMinor: status.agreed_minor,
     depositCreditMinor: status.deposit_credit_minor,

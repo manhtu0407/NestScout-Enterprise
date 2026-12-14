@@ -8,10 +8,11 @@ import { useGlassAccessibility } from '@/features/shared';
 
 const { ramp, blur } = horizonLayout.kaelCompanion.edgeFade;
 
-type Props = { edge: 'top' | 'bottom'; solid: number; fade: number; testID?: string };
+type Props = { edge: 'top' | 'bottom'; solid: number; fade: number; testID?: string; color?: string };
 
-export function ScrollEdgeFade({ edge, solid, fade, testID }: Props) {
-  const background = useHorizonPalette().bg;
+export function ScrollEdgeFade({ edge, solid, fade, testID, color }: Props) {
+  const paletteBackground = useHorizonPalette().bg;
+  const background = color ?? paletteBackground;
   const id = `edgeFade${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const height = Math.max(0, solid) + fade;
   if (height <= 0) return null;

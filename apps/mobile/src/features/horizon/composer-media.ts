@@ -6,7 +6,7 @@ export type ComposerImage = { uri: string; mimeType?: string; fileSize?: number 
 export const composerImageLimit = 5;
 const noImages: readonly ComposerImage[] = [];
 
-const cameraDeniedNotice = 'NestScout chưa có quyền dùng camera. Hãy bật quyền Camera trong Cài đặt để chụp ảnh.';
+const cameraDeniedNotice = 'Chưa có quyền camera. Bật quyền Camera trong Cài đặt để chụp ảnh.';
 
 export function useComposerMedia(initialImages: readonly ComposerImage[] = noImages, onImagesChange?: (images: readonly ComposerImage[]) => void, externallyManaged = false) {
   const [localImages, setImages] = useState<ComposerImage[]>(() => [...initialImages]);

@@ -70,7 +70,7 @@ test('a fixture Worker invitation stays visible and blocked without locking its 
 
 test('an active Customer cancellation confirmation locks the route then restores swipe-back on close', async () => {
   const request = {
-    id: 'request-1', title: 'Outlet repair', icon: 'bolt' as const, meta: 'Sent today', status: 'Waiting for a worker', stage: 'waiting' as const,
+    id: 'request-1', title: 'Outlet repair', service: 'electric' as const, meta: 'Sent today', status: 'Waiting for a worker', stage: 'waiting' as const,
     step: 3, nextAction: 'No worker has accepted yet.', description: 'Repair a burned outlet', createdLabel: 'Today',
     dispatch: { canRetry: false, canCancel: true },
   };

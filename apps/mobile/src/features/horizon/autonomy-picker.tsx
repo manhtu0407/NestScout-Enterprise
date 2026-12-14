@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
-import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
-import { PressScale } from '@/features/shared';
+import { Animated, Platform, StyleSheet, Text } from 'react-native';
+import { GlassCapsuleButton } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { KaelAutonomy } from './kael-autonomy';
@@ -44,28 +44,23 @@ export function AutonomyPicker({ value, onChange, disabled = false }: Props) {
     onChange(choice.next);
   };
   return (
-    <PressScale
-      accessibilityRole="button"
-      accessibilityLabel={`Chế độ Kael: ${choice.title}, ${choice.meaning}`}
-      accessibilityHint={`Chạm để chuyển sang ${choices[choice.next].title}`}
-      accessibilityState={{ disabled }}
+    <GlassCapsuleButton
+      label={`Chế độ Kael: ${choice.title}, ${choice.meaning}`}
+      hint={`Chạm để chuyển sang ${choices[choice.next].title}`}
       disabled={disabled}
       onPress={toggle}
-      style={styles.target}
+      radius={metrics.triggerRadius}
+      hitSlop={{ top: metrics.touchInset, bottom: metrics.touchInset }}
+      style={styles.pill}
     >
-      <View style={[styles.pill, styles[value]]}>
-        <Animated.View style={swap}>
-          <Text numberOfLines={1} style={[styles.label, { color: tint }]}>{choice.title}</Text>
-        </Animated.View>
-      </View>
-    </PressScale>
+      <Animated.View style={swap}>
+        <Text numberOfLines={1} style={[styles.label, { color: tint }]}>{choice.title}</Text>
+      </Animated.View>
+    </GlassCapsuleButton>
   );
 }
 
 const styles = StyleSheet.create({
-  target: { height: metrics.triggerTouchHeight, justifyContent: 'center' },
-  pill: { height: metrics.triggerHeight, minWidth: metrics.triggerMinWidth, paddingHorizontal: metrics.triggerPaddingHorizontal, borderRadius: metrics.triggerRadius, alignItems: 'center', justifyContent: 'center' },
+  pill: { height: metrics.triggerHeight, minWidth: metrics.triggerMinWidth, paddingHorizontal: metrics.triggerPaddingHorizontal, alignItems: 'center', justifyContent: 'center' },
   label: { fontSize: metrics.triggerFontSize, fontWeight: metrics.triggerFontWeight, letterSpacing: metrics.triggerTracking },
-  ask: { backgroundColor: colors.askSurface },
-  auto: { backgroundColor: colors.autoSurface },
 });

@@ -28,7 +28,7 @@ function Home() {
   return <TextInput accessibilityLabel="Draft" />;
 }
 
-const replayLabel = 'Xem lại hướng dẫn làm quen, Giới thiệu nhanh cách dùng NestScout và Kael';
+const replayLabel = 'Xem lại hướng dẫn làm quen, Giới thiệu NestScout và Kael';
 
 function mount() {
   return renderRouter({ index: Home, section: SectionRoute }, { initialUrl: '/' });

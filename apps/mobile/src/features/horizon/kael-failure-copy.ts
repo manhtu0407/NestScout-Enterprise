@@ -13,7 +13,7 @@ const vi: Record<KaelFailureCode, string> = {
   approval_invalid: 'Xác nhận đã hết hiệu lực. Chưa có thay đổi nào được thực hiện.',
   consent_required: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý gửi nội dung này đến dịch vụ AI bên ngoài.',
   cancelled: 'Yêu cầu đã được dừng.',
-  internal: 'Kael gặp trục trặc nên chưa xác nhận được kết quả. Hãy kiểm tra yêu cầu, báo giá hoặc công việc liên quan trước khi thử lại.',
+  internal: 'Kael chưa xác nhận được kết quả. Hãy kiểm tra yêu cầu, báo giá hoặc công việc trước khi thử lại.',
 };
 
 const en: Record<KaelFailureCode, string> = {

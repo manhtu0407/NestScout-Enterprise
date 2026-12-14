@@ -1,6 +1,6 @@
 import { randomUUID } from 'expo-crypto';
 import { useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, StyleSheet, Text, TextInput, View, type TextStyle } from 'react-native';
 
 import { GuidePlayer, journeyGuideIds, journeyGuides, type GuideCapabilities, type JourneyGuideId, type OnboardingRole } from '@/features/onboarding';
 import { Icon, PressScale } from '@/features/shared';
@@ -9,6 +9,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { helpContent } from './content';
+import { helpContactArt, helpGuideArt, helpIntroArt } from './help-art';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 
 const metrics = horizonLayout.supportScreens;
@@ -34,27 +35,27 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
   const actionsEnabled = guides !== undefined && playing !== null && (playing === 'kael' || playing === guides.role);
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  const [subject, setSubject] = useState('');
-  const [message, setMessage] = useState('');
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedback, setFeedback] = useState('');
   const [outcome, setOutcome] = useState<SupportOutcome>('idle');
   const submissionKey = useRef<string | null>(null);
-  const canSend = subject.trim().length > 0 && message.trim().length > 0 && outcome !== 'sending';
+  const feedbackSubject = localize("Phản hồi từ ứng dụng", "App feedback");
+  const canSend = feedback.trim().length > 0 && outcome !== 'sending';
   const send = async () => {
     if (!onSubmitSupport || !canSend) return;
     submissionKey.current ??= randomUUID();
     setOutcome('sending');
     try {
-      await onSubmitSupport(submissionKey.current, subject.trim(), message.trim());
+      await onSubmitSupport(submissionKey.current, feedbackSubject, feedback.trim());
       submissionKey.current = null;
-      setSubject('');
-      setMessage('');
+      setFeedback('');
       setOutcome('sent');
     } catch {
       setOutcome('failed');
     }
   };
-  const edit = (setter: (value: string) => void) => (value: string) => {
-    setter(value);
+  const edit = (value: string) => {
+    setFeedback(value);
     if (outcome !== 'sending') setOutcome('idle');
     if (value !== '') submissionKey.current = null;
   };
@@ -77,22 +78,22 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
           returnKeyType="search"
         />
       </View>
-      <SupportSection title={localize("Liên hệ", "Contact")}>
+      <SupportSection>
         <View style={styles.contacts}>
           {contacts.map(contact => {
-            const available = contact.id === 'kael';
+            const available = contact.id === 'kael' || (contact.id === 'feedback' && onSubmitSupport !== undefined);
             return (
               <PressScale
                 key={contact.id}
                 accessibilityRole="button"
                 accessibilityLabel={`${contact.label}, ${contact.detail}`}
-                accessibilityState={{ disabled: !available }}
+                accessibilityState={{ disabled: !available, expanded: contact.id === 'feedback' ? feedbackOpen : undefined }}
                 disabled={!available}
-                onPress={onAskKael}
+                onPress={contact.id === 'feedback' ? () => setFeedbackOpen(open => !open) : onAskKael}
                 style={[styles.contact, !available && styles.contactIdle]}
                 wrapperStyle={styles.contactWrapper}
               >
-                <Icon name={contact.icon} size={metrics.contactIconSize} />
+                <Image accessibilityIgnoresInvertColors source={helpContactArt[contact.id]} style={styles.contactArt} />
                 <View style={styles.contactCopy}>
                   <Text style={styles.contactLabel}>{contact.label}</Text>
                   <Text style={styles.contactDetail}>{contact.detail}</Text>
@@ -101,6 +102,16 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
             );
           })}
         </View>
+        {feedbackOpen && onSubmitSupport ? (
+          <View style={styles.form}>
+            <TextInput accessibilityLabel={localize("Nội dung phản hồi", "Feedback message")} style={[styles.feedbackInput, webInputStyle]} value={feedback} onChangeText={edit} placeholder={localize("Bạn muốn góp ý điều gì?", "What would you like to tell us?")} placeholderTextColor={colors.searchPlaceholder} multiline maxLength={4000} textAlignVertical="top" />
+            {outcome === 'sent' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Đã gửi phản hồi. Cảm ơn bạn!", "Thanks, your feedback was sent.")}</Text> : null}
+            {outcome === 'failed' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Chưa gửi được. Nội dung vẫn được giữ, hãy thử lại.", "Could not send. Your message is still here, try again.")}</Text> : null}
+            <PressScale accessibilityRole="button" accessibilityLabel={localize("Gửi phản hồi", "Send feedback")} accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={() => void send()} style={[supportStyles.primary, !canSend && styles.contactIdle]}>
+              <Text style={supportStyles.primaryLabel}>{outcome === 'sending' ? localize('Đang gửi…', "Sending…") : localize('Gửi', "Send")}</Text>
+            </PressScale>
+          </View>
+        ) : null}
       </SupportSection>
       {guides ? (
         <SupportSection title={guideStrings[language].section}>
@@ -109,7 +120,7 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
               const guide = journeyGuides[id];
               const locked = id === 'worker' && !guides.workerAccess;
               const detail = locked ? `${guide.summary[language]} · ${guideStrings[language].needsAccess}` : guide.summary[language];
-              return <SupportRow key={id} icon={id === 'kael' ? 'chat' : id === 'worker' ? 'briefcase' : 'requests'} title={guide.title[language]} detail={detail} onPress={() => setPlaying(id)} />;
+              return <SupportRow key={id} leading={<Image accessibilityIgnoresInvertColors source={helpGuideArt[id]} style={styles.guideArt} />} title={guide.title[language]} detail={detail} onPress={() => setPlaying(id)} />;
             })}
           </SupportCard>
         </SupportSection>
@@ -117,21 +128,8 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
       {onReplayTour ? (
         <SupportSection title={localize("Làm quen", "Getting started")}>
           <SupportCard>
-            <SupportRow icon="home" title={localize("Xem lại hướng dẫn làm quen", "Replay the introduction")} detail={localize("Giới thiệu nhanh cách dùng NestScout và Kael", "A quick guide to NestScout and Kael")} onPress={onReplayTour} />
+            <SupportRow leading={<Image accessibilityIgnoresInvertColors source={helpIntroArt} style={styles.guideArt} />} title={localize("Xem lại hướng dẫn làm quen", "Replay the introduction")} detail={localize("Giới thiệu NestScout và Kael", "Quick tour of NestScout and Kael")} onPress={onReplayTour} />
           </SupportCard>
-        </SupportSection>
-      ) : null}
-      {onSubmitSupport ? (
-        <SupportSection title={localize("Gửi yêu cầu hỗ trợ", "Send a support request")}>
-          <View style={styles.form}>
-            <TextInput accessibilityLabel={localize("Chủ đề hỗ trợ", "Support request subject")} style={[styles.formInput, webInputStyle]} value={subject} onChangeText={edit(setSubject)} placeholder={localize("Chủ đề", "Subject")} placeholderTextColor={colors.searchPlaceholder} maxLength={120} />
-            <TextInput accessibilityLabel={localize("Nội dung hỗ trợ", "Support request message")} style={[styles.formInput, styles.formBody, webInputStyle]} value={message} onChangeText={edit(setMessage)} placeholder={localize("Mô tả vấn đề bạn gặp", "Describe the problem")} placeholderTextColor={colors.searchPlaceholder} multiline maxLength={4000} textAlignVertical="top" />
-            {outcome === 'sent' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Đã gửi yêu cầu hỗ trợ. Chúng tôi sẽ phản hồi sớm.", "Your support request was sent. We will get back to you soon.")}</Text> : null}
-            {outcome === 'failed' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Chưa gửi được. Nhấn Gửi để thử lại, nội dung vẫn được giữ.", "Could not send your request. Your message is still here. Tap Send to try again.")}</Text> : null}
-            <PressScale accessibilityRole="button" accessibilityLabel={localize("Gửi yêu cầu hỗ trợ", "Send a support request")} accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={() => void send()} style={[supportStyles.primary, !canSend && styles.contactIdle]}>
-              <Text style={supportStyles.primaryLabel}>{outcome === 'sending' ? localize('Đang gửi…', "Sending…") : localize('Gửi', "Send")}</Text>
-            </PressScale>
-          </View>
         </SupportSection>
       ) : null}
       <SupportSection title={localize("Câu hỏi thường gặp", "Frequently asked questions")}>
@@ -167,16 +165,17 @@ const styles = StyleSheet.create({
   search: { height: metrics.searchHeight, borderRadius: metrics.searchRadius, paddingHorizontal: metrics.searchPaddingHorizontal, backgroundColor: colors.searchFill, flexDirection: 'row', alignItems: 'center', gap: metrics.searchGap, marginBottom: metrics.searchMarginBottom },
   searchInput: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: metrics.searchFontSize, height: metrics.searchHeight },
   contacts: { flexDirection: 'row', gap: metrics.contactGap },
-  form: { gap: metrics.supportFormGap },
-  formInput: { borderRadius: metrics.searchRadius, paddingHorizontal: metrics.searchPaddingHorizontal, backgroundColor: colors.searchFill, color: horizonColors.text, fontSize: metrics.searchFontSize, minHeight: metrics.searchHeight },
-  formBody: { minHeight: metrics.supportBodyMinHeight, paddingTop: metrics.supportFormGap },
+  form: { gap: metrics.supportFormGap, marginTop: metrics.feedbackGap },
+  feedbackInput: { minHeight: metrics.feedbackMinHeight, borderRadius: metrics.contactRadius, padding: metrics.contactPadding, backgroundColor: colors.searchFill, color: horizonColors.text, fontSize: metrics.searchFontSize, lineHeight: metrics.feedbackLineHeight, textAlignVertical: 'top' },
   formStatus: { color: horizonColors.muted, fontSize: metrics.contactDetailSize },
   contactWrapper: { flex: 1 },
-  contact: { minHeight: metrics.contactMinHeight, borderRadius: metrics.contactRadius, padding: metrics.contactPadding, backgroundColor: colors.cardFill, alignItems: 'center', justifyContent: 'center', gap: metrics.contactInnerGap },
+  contact: { flex: 1, minHeight: metrics.contactMinHeight, borderRadius: metrics.contactRadius, padding: metrics.contactPadding, backgroundColor: colors.cardFill, alignItems: 'center', justifyContent: 'center', gap: metrics.contactInnerGap },
   contactCopy: { alignItems: 'center' },
   contactIdle: { opacity: metrics.contactIdleOpacity },
+  contactArt: { width: metrics.contactArtSize, height: metrics.contactArtSize },
+  guideArt: { width: metrics.guideArtSize, height: metrics.guideArtSize },
   contactLabel: { textAlign: 'center', color: horizonColors.text, fontSize: metrics.contactLabelSize, fontWeight: metrics.contactLabelWeight },
-  contactDetail: { textAlign: 'center', color: horizonColors.muted, fontSize: metrics.contactDetailSize },
+  contactDetail: { textAlign: 'center', color: horizonColors.muted, fontSize: metrics.contactDetailSize, overflowWrap: 'anywhere' } as TextStyle,
   chevronOpen: { transform: [{ rotate: metrics.faqChevronRotation }] },
   answer: { color: horizonColors.muted, fontSize: metrics.faqAnswerSize, lineHeight: metrics.faqAnswerLineHeight, paddingLeft: metrics.faqAnswerInset, paddingRight: metrics.rowPaddingHorizontal, paddingBottom: metrics.faqAnswerPaddingBottom },
 });

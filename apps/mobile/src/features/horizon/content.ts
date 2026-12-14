@@ -74,26 +74,28 @@ export const sampleNotifications: readonly NotificationItem[] = [
   { id: 'n-5', icon: 'requests', title: 'Yêu cầu đã được gửi', body: 'Yêu cầu “Lắp bóng đèn phòng khách” đã được gửi. Kael sẽ báo khi có báo giá.', time: 'Thứ Hai', unread: false, today: false },
 ];
 
-export const helpContacts: readonly { id: string; icon: IconName; label: string; detail: string }[] = [
-  { id: 'kael', icon: 'chat', label: 'Hỏi Kael', detail: 'Trò chuyện' },
-  { id: 'call', icon: 'phone', label: 'Gọi trực tiếp', detail: 'Sắp có' },
-  { id: 'email', icon: 'send', label: 'Gửi email', detail: 'Sắp có' },
+export type HelpContactId = 'kael' | 'feedback' | 'email';
+
+export const helpContacts: readonly { id: HelpContactId; label: string; detail: string }[] = [
+  { id: 'kael', label: 'Hỏi Kael', detail: 'Trò chuyện' },
+  { id: 'feedback', label: 'Gửi phản hồi', detail: 'Góp ý cho NestScout' },
+  { id: 'email', label: 'Gửi email', detail: 'nestscoutservices@gmail.com' },
 ];
 
 export const helpTopics: readonly { id: string; question: string; answer: string }[] = [
-  { id: 'create', question: 'Làm sao để tạo yêu cầu sửa chữa?', answer: 'Mở cuộc trò chuyện với Kael, mô tả việc cần làm và gửi kèm ảnh nếu có. Kael sẽ giúp bạn hoàn thiện yêu cầu và gửi tới thợ phù hợp.' },
-  { id: 'quote', question: 'Báo giá được tính như thế nào?', answer: 'Báo giá ghi rõ phạm vi công việc, số tiền và thời hạn hiệu lực. Bạn xem kỹ rồi mới chấp nhận hoặc từ chối trong mục Báo giá. Chấp nhận báo giá chưa phải là thanh toán.' },
-  { id: 'role', question: 'Tôi có thể dùng cả hai vai trò không?', answer: 'Có. Bạn có thể đổi giữa Khách hàng và Thợ trong mục Đổi vai trò. Tài khoản Thợ cần được xác minh trước khi nhận việc.' },
-  { id: 'otp', question: 'Tôi không nhận được mã xác thực', answer: 'Kiểm tra lại số điện thoại, chờ hết thời gian đếm ngược rồi bấm Gửi lại mã. Nếu vẫn chưa nhận được, hãy thử số khác hoặc liên hệ hỗ trợ.' },
-  { id: 'privacy', question: 'Thông tin của tôi được bảo vệ ra sao?', answer: 'Chi tiết về cách NestScout thu thập và sử dụng thông tin của bạn có trong Chính sách quyền riêng tư, mục Cài đặt.' },
+  { id: 'create', question: 'Làm sao để tạo yêu cầu sửa chữa?', answer: 'Mô tả việc cần làm với Kael, kèm ảnh nếu có. Kael sẽ gửi yêu cầu tới thợ phù hợp.' },
+  { id: 'quote', question: 'Báo giá được tính như thế nào?', answer: 'Báo giá ghi rõ phạm vi, số tiền và thời hạn. Chấp nhận báo giá chưa phải là thanh toán.' },
+  { id: 'role', question: 'Tôi có thể dùng cả hai vai trò không?', answer: 'Có, trong mục Đổi vai trò. Thợ cần được xác minh trước khi nhận việc.' },
+  { id: 'otp', question: 'Tôi không nhận được mã xác thực', answer: 'Đợi hết đếm ngược rồi bấm Gửi lại mã. Vẫn không nhận được thì liên hệ hỗ trợ.' },
+  { id: 'privacy', question: 'Thông tin của tôi được bảo vệ ra sao?', answer: 'Xem Chính sách quyền riêng tư trong Cài đặt.' },
 ];
 
 const vietnameseHelp = { contacts: helpContacts, topics: helpTopics };
 const englishHelp: typeof vietnameseHelp = {
   contacts: [
-    { id: 'kael', icon: 'chat', label: 'Ask Kael', detail: 'Chat' },
-    { id: 'call', icon: 'phone', label: 'Call us', detail: 'Coming soon' },
-    { id: 'email', icon: 'send', label: 'Email us', detail: 'Coming soon' },
+    { id: 'kael', label: 'Ask Kael', detail: 'Chat' },
+    { id: 'feedback', label: 'Send feedback', detail: 'Tell us what to improve' },
+    { id: 'email', label: 'Email us', detail: 'Coming soon' },
   ],
   topics: [
     { id: 'create', question: 'How do I request a repair?', answer: 'Open a conversation with Kael, describe the work, and attach a photo if you have one. Kael will help you complete the request and send it to a suitable professional.' },

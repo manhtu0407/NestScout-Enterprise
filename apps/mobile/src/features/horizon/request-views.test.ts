@@ -1,6 +1,6 @@
 import type { CustomerActivity, CustomerJob, CustomerNotification, DispatchSummary, SavedWorkerRecord, ServiceQuote, ServiceRequest } from '@/features/shared';
 
-import { countActionableQuotes, countUnreadNotifications, deriveRequestProgress, relativeTimeLabel, requestTitle, toNotificationItems, toQuoteItems, toRequestViews, toSavedWorkers } from './request-views';
+import { countActionableQuotes, countUnreadNotifications, deriveRequestProgress, relativeTimeLabel, requestServiceCategory, requestTitle, toNotificationItems, toQuoteItems, toRequestViews, toSavedWorkers } from './request-views';
 
 const now = new Date('2026-11-02T10:00:00.000Z');
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
@@ -88,10 +88,16 @@ test('job stages map to active, review and done', () => {
   expect(deriveRequestProgress([], job('completed'), now)).toMatchObject({ step: 6, stage: 'done' });
 });
 
+test('a customer request shows the service of the work it asks for, air-conditioner cleaning before house cleaning', () => {
+  expect(requestServiceCategory('Vệ sinh máy lạnh treo tường 1.5 HP')).toBe('aircon');
+  expect(requestServiceCategory('Vệ sinh nhà cuối tuần')).toBe('house-cleaning');
+  expect(requestServiceCategory('Cần tư vấn chung')).toBe('other');
+});
+
 test('request views carry derived progress and omit unavailable fields', () => {
   const views = toRequestViews({ requests: [request], quotes: [quote()], activity: emptyActivity }, now);
   expect(views).toHaveLength(1);
-  expect(views[0]).toMatchObject({ id: 'r1', title: 'Sửa vòi nước bồn rửa', icon: 'drop', status: 'Có báo giá mới', quoteCount: 1, step: 1, createdLabel: '3 giờ trước', meta: 'Gửi 3 giờ trước' });
+  expect(views[0]).toMatchObject({ id: 'r1', title: 'Sửa vòi nước bồn rửa', service: 'plumbing', status: 'Có báo giá mới', quoteCount: 1, step: 1, createdLabel: '3 giờ trước', meta: 'Gửi 3 giờ trước' });
   expect(views[0]?.location).toBeUndefined();
   expect(views[0]?.photoCount).toBeUndefined();
   expect(views[0]?.worker).toBeUndefined();
@@ -266,7 +272,7 @@ test('Customer sees the held Worker before payment, without falsely showing an a
     scope: 'Thay vòi', amount_minor: 450000, currency: 'VND' as const, expires_at: hoursAhead(1) };
   const [view] = toRequestViews({ requests: [request], quotes: [quote({ accepted_at: hoursAgo(1) })], activity: emptyActivity, holds: [hold] }, now);
   expect(view).toMatchObject({ stage: 'waiting', status: 'Thợ đã đồng ý giữ lịch', step: 3 });
-  expect(view?.nextAction).toContain('Đơn chưa được xác nhận');
+  expect(view?.nextAction).toContain('Đơn chưa xác nhận');
   expect(view?.nextAction).not.toContain('Đã thanh toán');
   expect(view?.bookingHold).toEqual({ expiresAt: hoursAhead(1), agreedAmountMinor: 450000, currency: 'VND' });
 });

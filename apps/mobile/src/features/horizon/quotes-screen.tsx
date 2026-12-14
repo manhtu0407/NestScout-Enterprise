@@ -85,7 +85,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
   return (
     <SupportShell title={localize("Báo giá", "Quotes")} onBack={onBack}>
       {items.length === 0 ? (
-        <SupportEmpty icon="receipt" title={localize("Chưa có báo giá", "No quotes yet")} body={localize("Báo giá cho yêu cầu của bạn sẽ hiện ở đây để bạn xem kỹ trước khi quyết định.", "Quotes for your requests will appear here so you can review them before deciding.")} />
+        <SupportEmpty icon="receipt" title={localize("Chưa có báo giá", "No quotes yet")} body={localize("Báo giá sẽ hiện ở đây để bạn xem kỹ trước khi quyết định.", "Quotes for your requests will appear here so you can review them before deciding.")} />
       ) : (
         <>
           {waiting.length > 0 ? <SupportSection title={localize(`Chờ bạn quyết định · ${waiting.length}`, "Awaiting your decision · " + (waiting.length))}><View style={styles.list}>{waiting.map(render)}</View></SupportSection> : null}
@@ -144,7 +144,7 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
       {status === 'accepted' ? (
         <View style={styles.resultBlock}>
           <Badge label={localize("Đã chấp nhận", "Accepted")} tone="success" dot />
-          <Text style={styles.changeNote}>{localize("Chấp nhận báo giá chưa thu tiền. Xem trạng thái yêu cầu để biết bước ghép thợ tiếp theo.", "Accepting a quote does not charge you. Check the request to see the next matching step.")}</Text>
+          <Text style={styles.changeNote}>{localize("Chấp nhận báo giá chưa thu tiền. Xem trạng thái yêu cầu để biết bước tiếp theo.", "Accepting a quote does not charge you. Check the request to see the next matching step.")}</Text>
         </View>
       ) : null}
       {status === 'rejected' ? (
@@ -171,8 +171,8 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
           {verified ? (
             <>
               <Text style={styles.consentLine}>• Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
-              <Text style={styles.consentLine}>{localize("• Chấp nhận chưa thu tiền. Chỉ khoản thanh toán được hệ thống xác minh mới được ghi nhận.", "• Accepting does not charge you. Only verified payments are recorded.")}</Text>
-              <Text style={styles.consentLine}>{localize("• Chưa có thợ được giao. Việc ghép thợ phụ thuộc vào trạng thái điều phối của yêu cầu.", "• A professional has not been assigned yet. Check the request for matching updates.")}</Text>
+              <Text style={styles.consentLine}>{localize("• Chấp nhận chưa thu tiền. Chỉ khoản đã xác minh mới được ghi nhận.", "• Accepting does not charge you. Only verified payments are recorded.")}</Text>
+              <Text style={styles.consentLine}>{localize("• Chưa có thợ được giao. Việc ghép thợ theo trạng thái yêu cầu.", "• A professional has not been assigned yet. Check the request for matching updates.")}</Text>
               {canDecide ? <SlideToConfirm label={localize("Trượt để chấp nhận", "Slide to accept")} accessibilityLabel={localize(`Xác nhận chấp nhận báo giá ${amount}`, "Confirm acceptance of quote for " + (amount))} disabled={busy} onConfirm={() => onDecide(quote.id, 'accepted')} /> : null}
             </>
           ) : <AcceptanceLock reason={acceptanceUnavailableMessage(quote.basis)} />}
@@ -200,7 +200,7 @@ function AcceptanceLock({ reason }: { reason: string }) {
 
 function acceptanceUnavailableMessage(basis: string): string {
   return isFixtureBasis(basis)
-    ? 'Đây là báo giá thử nên chưa thể chấp nhận. Bạn chỉ chấp nhận được khi có giá chính thức đã xác minh.'
+    ? 'Báo giá thử, chưa thể chấp nhận. Chỉ chấp nhận khi có giá chính thức đã xác minh.'
     : 'Chưa thể chấp nhận vì giá này chưa được xác minh là giá chính thức.';
 }
 
