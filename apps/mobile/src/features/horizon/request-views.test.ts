@@ -28,6 +28,27 @@ test('relative labels move from minutes to dates', () => {
   expect(relativeTimeLabel('not a date', now)).toBe('');
 });
 
+test('English relative labels keep their wording without Intl.RelativeTimeFormat, which Hermes lacks', () => {
+  const reference = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+  const original = Intl.RelativeTimeFormat;
+  Reflect.deleteProperty(Intl, 'RelativeTimeFormat');
+  try {
+    jest.isolateModules(() => {
+      const views = jest.requireActual<typeof import('./request-views')>('./request-views');
+      const label = (minutes: number) => views.relativeTimeLabel(new Date(now.getTime() - minutes * 60_000).toISOString(), now, 'en');
+      expect(label(0)).toBe('Just now');
+      expect(label(1)).toBe(reference.format(-1, 'minute'));
+      expect(label(5)).toBe(reference.format(-5, 'minute'));
+      expect(label(60)).toBe(reference.format(-1, 'hour'));
+      expect(label(180)).toBe(reference.format(-3, 'hour'));
+      expect(label(24 * 60)).toBe(reference.format(-1, 'day'));
+      expect(label(4 * 24 * 60)).toBe(reference.format(-4, 'day'));
+    });
+  } finally {
+    Object.defineProperty(Intl, 'RelativeTimeFormat', { configurable: true, writable: true, value: original });
+  }
+});
+
 test('title is the first non-empty line and is truncated', () => {
   expect(requestTitle('\n  Sửa vòi nước  \nchi tiết')).toBe('Sửa vòi nước');
   const long = requestTitle('a'.repeat(80));

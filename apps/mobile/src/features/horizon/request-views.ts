@@ -44,7 +44,10 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-const englishRelativeTime = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+function englishAgo(count: number, unit: 'minute' | 'hour' | 'day'): string {
+  return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+}
+
 const englishDate = new Intl.DateTimeFormat('en-GB');
 
 export function relativeTimeLabel(iso: string, now: Date, language: Language = 'vi'): string {
@@ -53,9 +56,10 @@ export function relativeTimeLabel(iso: string, now: Date, language: Language = '
   if (Number.isNaN(elapsed)) return '';
   if (language === 'en') {
     if (elapsed < minuteMs) return 'Just now';
-    if (elapsed < hourMs) return englishRelativeTime.format(-Math.floor(elapsed / minuteMs), 'minute');
-    if (elapsed < dayMs) return englishRelativeTime.format(-Math.floor(elapsed / hourMs), 'hour');
-    if (elapsed < 7 * dayMs) return englishRelativeTime.format(-Math.floor(elapsed / dayMs), 'day');
+    if (elapsed < hourMs) return englishAgo(Math.floor(elapsed / minuteMs), 'minute');
+    if (elapsed < dayMs) return englishAgo(Math.floor(elapsed / hourMs), 'hour');
+    if (elapsed < 2 * dayMs) return 'yesterday';
+    if (elapsed < 7 * dayMs) return englishAgo(Math.floor(elapsed / dayMs), 'day');
     return englishDate.format(then);
   }
   if (elapsed < minuteMs) return 'Vừa xong';
