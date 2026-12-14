@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.12",
+      "date": "2026-12-14",
+      "commit": "12176d3d2e3736e2a0442d5a35b02bb183ec2129",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm mã mời cho thợ và khách hàng trong thanh bên Horizon. Khách nhập mã để nhận ưu đãi cho đơn đầu tiên."
+        }
+      ]
+    },
+    {
       "version": "0.2.11",
       "date": "2026-12-14",
       "commit": "7fb86b4347a757932f1e68510b1c068966103c87",
