@@ -1,11 +1,14 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { checkBuildEnvironment, checkCommittedProfile, checkReleaseEvidence, committedEnvErrors, hostedNativeProfiles, isHostedNativeProfile, nativeReleaseRequired, releaseEvidenceVariable, storeProfileErrors, type EasProfile, type Evidence } from './native-release-policy.ts';
+import { buildTimeEvidenceErrors, checkBuildEnvironment, checkCommittedProfile, committedEnvErrors, evidenceShapeErrors, hermesRuntime, hostedNativeProfiles, isHostedNativeProfile, nativeReleaseRequired, releaseEvidenceErrors, storeProfileErrors, type EasProfile, type EvidenceRecord } from './native-release-policy.ts';
 
 type Options = Readonly<Record<string, string | undefined>>;
 type EasConfig = { build: Record<string, EasProfile> };
+
+const repositoryRoot = path.resolve('..', '..');
 
 function parseOptions(argv: readonly string[]): Options {
   const options: Record<string, string | undefined> = {};
@@ -21,14 +24,6 @@ function parseOptions(argv: readonly string[]): Options {
 
 function readEasConfig(): EasConfig {
   return JSON.parse(readFileSync(path.resolve('eas.json'), 'utf8')) as EasConfig;
-}
-
-function parseEvidence(text: string, label: string): { evidence?: unknown; error?: string } {
-  try {
-    return { evidence: JSON.parse(text) as unknown };
-  } catch {
-    return { error: `${label} is not valid JSON` };
-  }
 }
 
 function finish(errors: readonly string[], success: string): void {
@@ -55,15 +50,24 @@ function runPreBuild(options: Options): void {
     finish(errors, `NOTE: ${profile} is a non-store profile; the native release gate does not apply.`);
     return;
   }
-  const errors = [...checkCommittedProfile(profile, config.build[profile]), ...checkBuildEnvironment(profile, process.env)];
-  let evidence: unknown;
-  if (process.env[releaseEvidenceVariable] !== undefined) {
-    const parsed = parseEvidence(process.env[releaseEvidenceVariable], 'NESTSCOUT_RELEASE_EVIDENCE');
-    if (parsed.error) errors.push(parsed.error);
-    evidence = parsed.evidence;
+  const errors = [
+    ...checkCommittedProfile(profile, config.build[profile]),
+    ...checkBuildEnvironment(profile, process.env),
+    ...buildTimeEvidenceErrors(process.env),
+  ];
+  finish(errors, `PASS: ${profile} build readiness is valid; native acceptance is checked by native:preflight --mode release before submission.`);
+}
+
+function git(args: readonly string[]): string {
+  return execFileSync('git', args, { cwd: repositoryRoot, encoding: 'utf8' }).trim();
+}
+
+function parseEvidence(text: string): { evidence?: unknown; error?: string } {
+  try {
+    return { evidence: JSON.parse(text) as unknown };
+  } catch {
+    return { error: 'the evidence file is not valid JSON' };
   }
-  errors.push(...checkReleaseEvidence(profile, evidence === undefined ? undefined : (evidence as Evidence[]), process.env.EAS_BUILD_GIT_COMMIT_HASH));
-  finish(errors, `PASS: ${profile} build configuration and release evidence are valid.`);
 }
 
 function runRelease(options: Options): void {
@@ -72,25 +76,40 @@ function runRelease(options: Options): void {
     console.error(`FAIL: --profile must be one of ${hostedNativeProfiles.join(', ')}`);
     process.exit(1);
   }
+  if (!options.evidence) {
+    console.error('FAIL: --evidence <file> is required; native acceptance is never read from the environment');
+    process.exit(1);
+  }
+  if (!options.artifact) {
+    console.error('FAIL: --artifact <file> is required; release evidence binds to the artifact file bytes');
+    process.exit(1);
+  }
   const config = readEasConfig();
   const errors = checkCommittedProfile(profile, config.build[profile]);
-  let evidence: Evidence[] | undefined;
-  if (options.evidence) {
-    const parsed = parseEvidence(readFileSync(path.resolve(options.evidence), 'utf8'), 'the evidence file');
-    if (parsed.error) errors.push(parsed.error);
-    else evidence = parsed.evidence as Evidence[];
+  const revision = git(['rev-parse', 'HEAD']);
+  if (git(['status', '--porcelain', '--untracked-files=no']) !== '') {
+    errors.push('the checkout has uncommitted changes; release evidence must bind to a clean committed revision');
   }
-  errors.push(...checkReleaseEvidence(profile, evidence, options.revision));
-  finish(errors, `PASS: ${profile} release evidence is complete for ${options.revision}.`);
+  let carriedRevision: string | undefined;
+  if (options.baseline) {
+    const baseline = git(['rev-parse', '--verify', `${options.baseline}^{commit}`]);
+    const changed = git(['diff', '--name-only', `${baseline}...HEAD`]).split('\n').filter((line) => line.length > 0);
+    const native = nativeReleaseRequired(changed);
+    console.log(`INFO: native impact since ${baseline}: ${native ? 'yes' : 'no'}`);
+    if (!native) carriedRevision = baseline;
+  }
+  const artifactSha256 = createHash('sha256').update(readFileSync(path.resolve(options.artifact))).digest('hex');
+  const parsed = parseEvidence(readFileSync(path.resolve(options.evidence), 'utf8'));
+  if (parsed.error) errors.push(parsed.error);
+  else {
+    const shape = evidenceShapeErrors(parsed.evidence);
+    if (shape.length > 0) errors.push(...shape);
+    else errors.push(...releaseEvidenceErrors(parsed.evidence as EvidenceRecord[], { profile, revision, artifactSha256, carriedRevision }));
+  }
+  finish(errors, `PASS: ${profile} native acceptance and release authorization bind to ${revision} and artifact ${artifactSha256}.`);
 }
 
-function changedPaths(base: string): string[] {
-  return execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], { cwd: path.resolve('..', '..'), encoding: 'utf8' })
-    .split('\n')
-    .filter((line) => line.length > 0);
-}
-
-async function runStatic(options: Options): Promise<void> {
+async function runStatic(): Promise<void> {
   const config = readEasConfig();
   const errors = [
     ...hostedNativeProfiles.flatMap((profile) => checkCommittedProfile(profile, config.build[profile])),
@@ -108,12 +127,8 @@ async function runStatic(options: Options): Promise<void> {
   const load = createRequire(path.resolve('package.json'));
   const reactNative = (load('react-native/package.json') as { version: string }).version;
   const hermesCompiler = (load('hermes-compiler/package.json') as { version: string }).version;
-  if (reactNative !== gate.hermesRuntime.reactNative) errors.push(`installed react-native ${reactNative} does not match the Hermes evidence ${gate.hermesRuntime.reactNative}`);
-  if (hermesCompiler !== gate.hermesRuntime.hermesCompiler) errors.push(`installed hermes-compiler ${hermesCompiler} does not match the Hermes evidence ${gate.hermesRuntime.hermesCompiler}`);
-  if (options.base) {
-    const native = nativeReleaseRequired(changedPaths(options.base));
-    console.log(`INFO: native-impact for ${options.base}...HEAD: ${native ? 'yes' : 'no'} (informational; app-store builds always require full evidence)`);
-  }
+  if (reactNative !== hermesRuntime.reactNative) errors.push(`installed react-native ${reactNative} does not match the Hermes evidence ${hermesRuntime.reactNative}`);
+  if (hermesCompiler !== hermesRuntime.hermesCompiler) errors.push(`installed hermes-compiler ${hermesCompiler} does not match the Hermes evidence ${hermesRuntime.hermesCompiler}`);
   finish(errors, 'PASS: committed profiles, Intl gate and installed Hermes package versions are valid.');
 }
 
@@ -121,9 +136,9 @@ async function main(): Promise<void> {
   const options = parseOptions(process.argv.slice(2));
   if (options.mode === 'pre-build') runPreBuild(options);
   else if (options.mode === 'release') runRelease(options);
-  else if (options.mode === 'static') await runStatic(options);
+  else if (options.mode === 'static') await runStatic();
   else {
-    console.error(`FAIL: unknown mode ${options.mode ?? '(none)'}; use pre-build, static or release`);
+    console.error(`FAIL: unknown mode ${options.mode ?? '(none)'}; use pre-build, release or static`);
     process.exit(2);
   }
 }
@@ -132,4 +147,3 @@ main().catch((error: unknown) => {
   console.error(`FAIL: ${error instanceof Error && error.name !== 'SyntaxError' ? error.message : 'the release gate could not complete'}`);
   process.exit(1);
 });
-

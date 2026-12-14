@@ -138,36 +138,57 @@ Dynamic Type, VoiceOver, Reduce Motion, touch geometry or Vietnamese wrapping.
 Verify those on a simulator or device against an owner-approved reference when one
 is available. Browser or static output is not native-device evidence.
 
-Native release readiness is tiered and each tier needs its own evidence bound to the
-exact revision: engineering checks, Web Preview, production bundling, simulator,
-physical-device acceptance and release authorization. Green CI, Jest, Web Preview
-or a Hermes export never establishes readiness alone. Native-affecting paths (root
+Native release decisions are separate. Green CI, Jest, Web Preview or a Hermes export
+never establishes native acceptance alone. The release gate is
+`apps/mobile/src/release/native-preflight.ts`, with three modes.
+
+- **Build readiness** (`pre-build`) runs from the `eas-build-pre-install` hook, which EAS
+  documents as running before dependencies install; that hook has not been executed on
+  EAS, but the mode is tested without installed dependencies. It checks the hosted
+  profile's target, production origin and publishable key format, and refuses any store
+  profile outside the two hosted names; a profile without a distribution field counts as
+  a store profile. It needs no evidence, so a TestFlight candidate can be created before
+  anyone holds the binary. Committed eas.json env for any profile may not carry a
+  credential-named key or `NESTSCOUT_RELEASE_EVIDENCE`, and acceptance supplied through
+  the build environment is refused.
+- **Native acceptance** (`release --profile app-store --artifact <file> --evidence <file>
+  [--baseline <rev>]`) is an operator-run check before submission. It reads the revision
+  from git HEAD and refuses an unclean checkout, hashes the artifact file, and requires
+  every record's `build.artifactSha256` to match it. It requires a `physical-device`
+  record whose verification method is `physical-device` and whose result is `pass`;
+  `simulator` records are accepted as data but can never satisfy this tier. Records must
+  name the Hermes runtime constants in `native-release-policy.ts`.
+- **Release authorization** is a separate `release-authorization` record carrying Founder
+  acceptance (`by: founder`, a valid time and a reference), bound to the release revision
+  and the same artifact. It is never carried from a baseline.
+
+Native-impact classification (`nativeReleaseRequired`) is consumed by release mode. With
+`--baseline <rev>`, when no native-impacting path changed since that baseline (root
 lockfile, mobile manifest, app.json, eas.json, iOS or Android projects, typeface
 registration, the startup gate, runtime target selection, the Build 17 startup path
-(request-views.ts and content.ts, where the RelativeTimeFormat launch crash fixed in PR #260
-was reached) and the production origin module) are classified as native-impacting when the static mode
-runs with `--base <sha>`; that report is informational, and the enforced requirement is
-the app-store evidence rule below. The Intl gate is a static check of the access patterns listed in `engine-support.test.ts`. It
-is a denylist, not a proof: a path through an arbitrary helper or an unlisted construct can
-evade it, and runtime capability on Hermes remains unverified.
+request-views.ts and content.ts, where the RelativeTimeFormat launch crash fixed in PR #260
+was reached, and the production origin module), the physical-device record may name the
+baseline revision, but only for the identical artifact. Backend and tooling changes
+therefore need no new native campaign while the shipped binary is unchanged.
 
-The release gate is `apps/mobile/src/release/native-preflight.ts`, with three modes.
-`pre-build` runs from the `eas-build-pre-install` hook, which EAS documents as running
-before dependencies install; it has not been executed on EAS. It refuses a hosted native
-build whose target, production origin or publishable key format is wrong, and refuses
-an App Store build unless `NESTSCOUT_RELEASE_EVIDENCE` holds a boolean-passed record for
-all six tiers bound to `EAS_BUILD_GIT_COMMIT_HASH`. TestFlight builds need configuration
-only, so device acceptance can follow them. Any store profile outside the two hosted
-names is refused, and a profile without a distribution field counts as a store profile.
-Committed eas.json env for any profile may not carry a credential-named key or
-NESTSCOUT_RELEASE_EVIDENCE. `static` runs in `npm run check`: committed profiles, the Hermes Intl
-gate, and the installed `react-native` and `hermes-compiler` package versions. It does
-not inspect the engine inside a shipped binary. `release --profile app-store` checks an
-evidence file before a Founder-run release. The native-impact classifier is
-informational; app-store builds always require full evidence regardless of the diff.
-The publishable key check is format-only and cannot confirm the key belongs to the
-approved project. No automated gate here runs a native build, a simulator or a device;
-those tiers stay NOT RUN until evidence exists.
+The trust model is ordinary shared-privilege acceptance, not tamper-proof enforcement.
+The gate validates structure, revision binding and the SHA-256 digest of the artifact
+file it is given. It does not authenticate who wrote the evidence file, and a party able
+to edit the checkout can edit the gate. Submission is a Founder-controlled step that must
+follow a passing release command.
+
+`static` runs in `npm run check`: committed profiles, the Intl gate, and the installed
+`react-native` and `hermes-compiler` versions. The Intl gate is an allowlist. It rejects
+any unshadowed reference to `Intl`, `eval`, `Function` or a global object (`globalThis`,
+`global`, `self`, `window`) unless the use is one of the permitted forms: a read of a
+supported Intl member (`DateTimeFormat`, `NumberFormat`), a `typeof` test, an equality or
+`in` test, a conditional test, or a literal-key `Reflect` read. Destructuring, conditional
+and logical expressions, indirect aliases and dynamic evaluation are covered by
+`engine-support.test.ts`. This is static enforcement only, not proof that arbitrary
+JavaScript is secure, and Hermes runtime support is unverified beyond the observed
+`DateTimeFormat` and `NumberFormat`. The publishable key check is format-only and cannot
+confirm the key belongs to the approved project. No automated gate here runs a native
+build, a simulator or a device; those stay NOT RUN until a recorded artifact exists.
 
 ## Versions
 
