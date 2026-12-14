@@ -13,6 +13,8 @@ export function AccessStack() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="requests" />
+      <Stack.Screen name="community" options={{ animation: 'none' }} />
+      <Stack.Screen name="me" options={{ animation: 'none' }} />
       <Stack.Screen name="section" />
       <Stack.Screen name="service" />
       <Stack.Protected guard={canEnterArea(access, 'guest')}>

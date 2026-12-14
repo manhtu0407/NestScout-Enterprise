@@ -3,11 +3,11 @@
   "features": [
     {
       "id": "AUTH",
-      "route": "/section?id=profile",
-      "route_owner": "apps/mobile/src/features/horizon/horizon-sections.tsx",
-      "route_token": "id === 'profile'",
+      "route": "/me",
+      "route_owner": "apps/mobile/src/app/me.tsx",
+      "route_token": "MeRoute",
       "owners": [
-        "apps/mobile/src/features/horizon/account-screen.tsx"
+        "apps/mobile/src/features/horizon/me-screen.tsx"
       ],
       "tests": [
         "scripts/playwright-guard.test.mjs"

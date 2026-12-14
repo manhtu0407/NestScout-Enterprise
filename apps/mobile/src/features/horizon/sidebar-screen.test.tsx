@@ -14,7 +14,7 @@ type Harness = { visible?: boolean; onClose?: () => void; onNavigate?: (screen: 
 
 function SearchableSidebar({ visible = true, onClose = jest.fn(), onNavigate = jest.fn(), onSelectService, onQuery = jest.fn(), mode = 'client', sessions = [] }: Harness) {
   const [query, setQuery] = useState('');
-  return <Sidebar visible={visible} onClose={onClose} onNavigate={onNavigate} onSelectService={onSelectService} mode={mode} modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} recentSessions={sessions} sessionQuery={query} onSessionQuery={value => { onQuery(value); setQuery(value); }} onToggleArchivedView={jest.fn()}/>;
+  return <Sidebar visible={visible} onClose={onClose} onNavigate={onNavigate} onSelectService={onSelectService} mode={mode} recentSessions={sessions} sessionQuery={query} onSessionQuery={value => { onQuery(value); setQuery(value); }} onToggleArchivedView={jest.fn()}/>;
 }
 
 function renderSidebar(props: Harness = {}) {
@@ -85,7 +85,7 @@ test('a conversation opened from search clears the query, so the menu reopens un
 test('pulling the menu down reloads conversations and settles again after the wordmark has written itself', async () => {
   jest.useFakeTimers();
   const onRefreshSessions = jest.fn();
-  await render(<SafeAreaProvider initialMetrics={initialMetrics}><Sidebar visible onClose={jest.fn()} onNavigate={jest.fn()} mode="client" modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} onRefreshSessions={onRefreshSessions}/></SafeAreaProvider>);
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><Sidebar visible onClose={jest.fn()} onNavigate={jest.fn()} mode="client" onRefreshSessions={onRefreshSessions}/></SafeAreaProvider>);
   const control = () => screen.getByTestId('sidebar-scroll').props.refreshControl;
   expect(control().props.refreshing).toBe(false);
   await act(async () => { control().props.onRefresh(); });
@@ -112,7 +112,7 @@ test('every pinned conversation is visible above the recent list', async () => {
 
 test('the worker menu opens each pinned and recent conversation directly', async () => {
   const onOpenSession = jest.fn();
-  await render(<SafeAreaProvider initialMetrics={initialMetrics}><Sidebar visible onClose={jest.fn()} onNavigate={jest.fn()} mode="worker" modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} recentSessions={mixed} onOpenSession={onOpenSession} onToggleArchivedView={jest.fn()}/></SafeAreaProvider>);
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><Sidebar visible onClose={jest.fn()} onNavigate={jest.fn()} mode="worker" recentSessions={mixed} onOpenSession={onOpenSession} onToggleArchivedView={jest.fn()}/></SafeAreaProvider>);
   expect(screen.getByText('Gần đây')).toBeTruthy();
   expect(screen.getByLabelText('Xem cuộc trò chuyện đã lưu trữ')).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByLabelText(/^Vệ sinh sofa, /)); });

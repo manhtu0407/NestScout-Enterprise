@@ -11,7 +11,7 @@ async function renderBody(workerProfile: WorkerSidebarState | undefined, onSetAc
   const onNavigate = jest.fn();
   await render(
     <SafeAreaProvider initialMetrics={initialMetrics}>
-      <WorkerSidebarBody onNavigate={onNavigate} onOpenAccount={jest.fn()} onChooseMode={jest.fn()} profileName="Minh Anh" accountLabel="Tài khoản" workerProfile={workerProfile} onSetAccepting={onSetAccepting} />
+      <WorkerSidebarBody onNavigate={onNavigate} onOpenAccount={jest.fn()} profileName="Minh Anh" accountLabel="Tài khoản" workerProfile={workerProfile} onSetAccepting={onSetAccepting} />
     </SafeAreaProvider>,
   );
   return onNavigate;

@@ -16,14 +16,6 @@ export const sidebarGroups: readonly { title: string; items: readonly SidebarIte
       { id: 'saved', title: 'Thợ đã lưu', icon: 'heart' },
     ],
   },
-  {
-    title: 'Hỗ trợ',
-    items: [
-      { id: 'notifications', title: 'Thông báo', icon: 'bell' },
-      { id: 'help', title: 'Trợ giúp', icon: 'help' },
-      { id: 'settings', title: 'Cài đặt', icon: 'gear' },
-    ],
-  },
 ];
 
 export const workerSidebarGroups: readonly { title: string; items: readonly SidebarItem[] }[] = [
@@ -51,15 +43,6 @@ export const workerSidebarGroups: readonly { title: string; items: readonly Side
       { id: 'worker-profile', title: 'Hồ sơ và chứng chỉ', icon: 'user' },
       { id: 'worker-areas', title: 'Khu vực và dịch vụ nhận', icon: 'grid' },
       { id: 'worker-reviews', title: 'Đánh giá của khách', icon: 'star' },
-    ],
-  },
-  {
-    title: 'Hỗ trợ',
-    items: [
-      { id: 'worker-notifications', title: 'Thông báo', icon: 'bell' },
-      { id: 'worker-kael', title: 'Trợ lý Kael', icon: 'chat' },
-      { id: 'help', title: 'Trợ giúp', icon: 'help' },
-      { id: 'settings', title: 'Cài đặt', icon: 'gear' },
     ],
   },
 ];

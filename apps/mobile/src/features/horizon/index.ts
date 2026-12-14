@@ -1,4 +1,4 @@
-export { HorizonRoute, RequestsRoute, SectionRoute } from './horizon-scoped-routes';
+export { HorizonRoute, RequestsRoute, SectionRoute, CommunityRoute, MeRoute } from './horizon-scoped-routes';
 export { ServiceIntakeRoute } from './service-intake-route';
 export { kaelPhaseEntries, kaelPhaseIssueNotes } from './kael-phase';
 export type { KaelPhase, KaelPhaseIssue } from './kael-phase';

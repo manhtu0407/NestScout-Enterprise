@@ -9,19 +9,19 @@ import type { IconName } from '@/features/shared';
 const metrics = horizonLayout.kaelTabBar;
 const colors = horizonColors.kaelTabBar;
 
-export type KaelNavTab = 'chat' | 'requests' | 'account';
+export type KaelNavTab = 'chat' | 'community' | 'me';
 
-type Props = { active: KaelNavTab; onRequests: () => void; onAccount: () => void };
+type Props = { active: KaelNavTab; onChat?: () => void; onCommunity: () => void; onMe: () => void };
 
 type Tab = { id: KaelNavTab; icon: IconName; label: string; onPress?: () => void };
 
-export function KaelTabBar({ active, onRequests, onAccount }: Props) {
+export function KaelTabBar({ active, onChat, onCommunity, onMe }: Props) {
   const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const tabs: readonly Tab[] = [
-    { id: 'chat', icon: 'chat', label: localize('Trò chuyện', 'Chat') },
-    { id: 'requests', icon: 'community', label: localize('Yêu cầu', 'Requests'), onPress: onRequests },
-    { id: 'account', icon: 'gear', label: localize('Tài khoản', 'Account'), onPress: onAccount },
+    { id: 'chat', icon: 'chat', label: localize('Trò chuyện', 'Chat'), onPress: onChat },
+    { id: 'community', icon: 'community', label: localize('Cộng đồng', 'Community'), onPress: onCommunity },
+    { id: 'me', icon: 'user', label: localize('Cá nhân', 'Me'), onPress: onMe },
   ];
   const index = tabs.findIndex(tab => tab.id === active);
   const [lens] = useState(() => new Animated.Value(index));
