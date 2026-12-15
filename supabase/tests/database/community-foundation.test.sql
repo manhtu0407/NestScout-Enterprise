@@ -257,5 +257,59 @@ select is((select item ->> 'topic_label' from jsonb_array_elements(public.commun
 select throws_ok($$select public.community_feed('crypto')$$, '22023', 'community_invalid', 'The feed refuses topics outside the catalog');
 reset role;
 
+insert into auth.sessions (id, user_id, created_at) values
+  ('00000000-0000-4000-8000-00000000c1c1', '00000000-0000-4000-8000-0000000000c1', now()),
+  ('00000000-0000-4000-8000-00000000c2c2', '00000000-0000-4000-8000-0000000000c2', now());
+insert into public.customer_profiles (user_id, display_name, avatar_path) values
+  ('00000000-0000-4000-8000-0000000000c1', 'Cư dân Một', '00000000-0000-4000-8000-0000000000c1/avatar'),
+  ('00000000-0000-4000-8000-0000000000c2', 'Cư dân Hai', '00000000-0000-4000-8000-0000000000c2/avatar'),
+  ('00000000-0000-4000-8000-0000000000c3', 'Cư dân Ba', '00000000-0000-4000-8000-0000000000c3/avatar'),
+  ('00000000-0000-4000-8000-0000000000c4', 'Cư dân Bốn', '00000000-0000-4000-8000-0000000000c4/avatar')
+on conflict (user_id) do update set display_name = excluded.display_name, avatar_path = excluded.avatar_path;
+insert into storage.objects (bucket_id, name) values
+  ('avatars', '00000000-0000-4000-8000-0000000000c1/avatar'),
+  ('avatars', '00000000-0000-4000-8000-0000000000c2/avatar'),
+  ('avatars', '00000000-0000-4000-8000-0000000000c3/avatar'),
+  ('avatars', '00000000-0000-4000-8000-0000000000c4/avatar');
+select is(nestscout_community.community_author_card('00000000-0000-4000-8000-0000000000e3', 'worker') ->> 'avatar_path', null, 'An author without a photo carries no avatar path');
+select is(nestscout_community.community_author_card('00000000-0000-4000-8000-0000000000c1', 'customer') ->> 'avatar_path', '00000000-0000-4000-8000-0000000000c1/avatar', 'The author card carries the avatar path that the profile stores');
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","session_id":"00000000-0000-4000-8000-00000000c2c2","role":"authenticated"}', true);
+select is((select item -> 'author' ->> 'avatar_path' from jsonb_array_elements(public.community_feed()) item where item -> 'author' ->> 'id' = '00000000-0000-4000-8000-0000000000c3' limit 1), '00000000-0000-4000-8000-0000000000c3/avatar', 'The feed carries the author''s avatar path');
+select ok((select item -> 'author' ->> 'avatar_version' from jsonb_array_elements(public.community_feed()) item where item -> 'author' ->> 'id' = '00000000-0000-4000-8000-0000000000c3' limit 1) is not null, 'The feed carries a version so changed photos reload');
+select is((select count(*)::integer from storage.objects where bucket_id = 'avatars' and name = '00000000-0000-4000-8000-0000000000c3/avatar'), 1, 'A signed-in customer reads the avatar of an author with a published post');
+select is((select count(*)::integer from storage.objects where bucket_id = 'avatars' and name = '00000000-0000-4000-8000-0000000000c4/avatar'), 0, 'A signed-in customer cannot read the avatar of an author with no published content');
+reset role;
+select ok(not has_function_privilege('anon', 'nestscout_community.community_avatar_visible(text)', 'execute'), 'Anonymous visitors cannot run the avatar visibility check');
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","session_id":"00000000-0000-4000-8000-00000000c1c1","role":"authenticated"}', true);
+select is((select count(*)::integer from storage.objects where bucket_id = 'avatars' and name = '00000000-0000-4000-8000-0000000000c2/avatar'), 1, 'A signed-in customer reads the avatar of an author with a published comment');
+reset role;
+
+insert into public.community_blocks (blocker_id, blocked_id) values ('00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-0000000000c1');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","session_id":"00000000-0000-4000-8000-00000000c2c2","role":"authenticated"}', true);
+select is((select count(*)::integer from storage.objects where bucket_id = 'avatars' and name = '00000000-0000-4000-8000-0000000000c1/avatar'), 0, 'A blocker cannot read the avatar of the author they blocked');
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","session_id":"00000000-0000-4000-8000-00000000c1c1","role":"authenticated"}', true);
+select is((select count(*)::integer from storage.objects where bucket_id = 'avatars' and name = '00000000-0000-4000-8000-0000000000c2/avatar'), 0, 'A user blocked by another cannot read that avatar either');
+reset role;
+delete from public.community_blocks where blocker_id = '00000000-0000-4000-8000-0000000000c2' and blocked_id = '00000000-0000-4000-8000-0000000000c1';
+
+update public.customer_profiles set avatar_path = '' where user_id = '00000000-0000-4000-8000-0000000000c3';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","session_id":"00000000-0000-4000-8000-00000000c2c2","role":"authenticated"}', true);
+select is((select count(*)::integer from storage.objects where bucket_id = 'avatars' and name = '00000000-0000-4000-8000-0000000000c3/avatar'), 0, 'A removed avatar is no longer readable by others');
+reset role;
+update public.customer_profiles set avatar_path = '00000000-0000-4000-8000-0000000000c3/avatar' where user_id = '00000000-0000-4000-8000-0000000000c3';
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","session_id":"00000000-0000-4000-8000-00000000c2c2","role":"authenticated","is_anonymous":true}', true);
+select is((select count(*)::integer from storage.objects where bucket_id = 'avatars' and name = '00000000-0000-4000-8000-0000000000c3/avatar'), 0, 'An anonymous session cannot read author avatars');
+reset role;
+
 select * from finish();
 rollback;
