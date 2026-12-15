@@ -21,14 +21,20 @@ async function sessionFor(userId: string, signal: AbortSignal | null | undefined
 
 export async function authenticatedRequest(userId: string, path: string, init: RequestInit = {}): Promise<Response> {
   const { session, config } = await sessionFor(userId, init.signal);
-  return fetch(`${config.supabaseUrl}/rest/v1/${path}`, {
+  const send = (accessToken: string) => fetch(`${config.supabaseUrl}/rest/v1/${path}`, {
     ...init,
     headers: {
       apikey: config.supabasePublishableKey,
-      Authorization: `Bearer ${session.access_token}`,
+      Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
   });
+  const first = await send(session.access_token);
+  if (first.status !== 401) return first;
+  await first.body?.cancel();
+  const { data, error } = await getSupabaseClient().auth.refreshSession();
+  if (init.signal?.aborted || error || !data.session || data.session.user.id !== userId) throw new AuthSessionError();
+  return send(data.session.access_token);
 }
 
 export type FunctionFetch = (url: string, init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<Response>;

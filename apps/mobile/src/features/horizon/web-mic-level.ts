@@ -29,7 +29,11 @@ function isPhoneBrowser(userAgent: string, touchPoints: number): boolean {
   return phoneBrowser.test(userAgent) || (userAgent.includes('Macintosh') && touchPoints > 1);
 }
 
-export function startWebMicLevel(onLevel: (level: number) => void, host: MicHost = globalThis as unknown as MicHost): (() => void) | null {
+function browserMicHost(): MicHost {
+  return { navigator: globalThis.navigator, AudioContext: globalThis.AudioContext } as unknown as MicHost;
+}
+
+export function startWebMicLevel(onLevel: (level: number) => void, host: MicHost = browserMicHost()): (() => void) | null {
   const devices = host.navigator?.mediaDevices;
   const Context = host.AudioContext;
   if (!Context || !devices?.getUserMedia || isPhoneBrowser(host.navigator?.userAgent ?? '', host.navigator?.maxTouchPoints ?? 0)) return null;

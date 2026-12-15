@@ -33,8 +33,8 @@ export type KaelOpening = { id: string; failed: boolean };
 
 const idleState: KaelConversationState = { messages: [], activity: null, tasks: [], approvals: [], notice: null, running: false, conversationId: null, processingTaskId: null, receipt: null, question: null, suggestion: null, consentRequired: false };
 const interruptedNotice = 'Kết nối bị gián đoạn trước khi Kael trả lời xong. Nội dung phía trên có thể chưa đầy đủ.';
-const unverifiedNotice = 'Kết nối bị gián đoạn và chưa tải lại được cuộc trò chuyện để xác minh. Nội dung phía trên có thể chưa đầy đủ.';
-const unconfirmedNotice = 'Đã tải lại cuộc trò chuyện nhưng chưa xác nhận được Kael đã trả lời xong tin nhắn bị gián đoạn. Nội dung phía trên có thể chưa đầy đủ.';
+const unverifiedNotice = 'Mất kết nối và chưa tải lại được cuộc trò chuyện. Nội dung phía trên có thể chưa đầy đủ.';
+const unconfirmedNotice = 'Đã tải lại nhưng chưa xác nhận Kael trả lời xong tin nhắn bị gián đoạn. Nội dung có thể chưa đầy đủ.';
 const restoreFailedNotice = 'Chưa tải lại được cuộc trò chuyện trước đó. Bạn vẫn có thể tiếp tục trò chuyện với Kael.';
 const stillRunningNotice = 'Kael vẫn đang xử lý tin nhắn trước trong cuộc trò chuyện này. Vui lòng mở lại sau ít phút.';
 const busyLabel = 'Kael đang xử lý';

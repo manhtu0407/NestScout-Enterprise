@@ -12,7 +12,7 @@ export type ServiceEntryPlan =
 
 export const guestSendNotice = 'Đăng nhập để trò chuyện với Kael. Tin nhắn của bạn chưa được gửi.';
 
-export const serviceEntryKeptNotice = 'Bạn đang có tin nhắn chưa gửi nên Kael giữ nguyên nội dung đó. Gửi hoặc xoá tin nhắn rồi chọn lại dịch vụ.';
+export const serviceEntryKeptNotice = 'Bạn còn tin nhắn chưa gửi, Kael giữ nguyên nội dung. Gửi hoặc xoá rồi chọn lại dịch vụ.';
 
 export function isServiceOpening(text: string): boolean {
   const trimmed = text.trim();

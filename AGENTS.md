@@ -83,6 +83,36 @@ revision and diff, environment, command and result. Report PASS, FAIL, BLOCKED o
 NOT RUN and material limits. Refresh affected evidence after changes. Local tests,
 Preview, hosted CI and native acceptance each need their own evidence.
 
+Required product acceptance uses the authorized external mission contract and
+`npm run verify:product`; engineering success cannot replace required journeys.
+Lock actor, surface, environment, actions, assertions and evidence before execution.
+Agents cannot approve or weaken their own contract. Missing, stale, substituted or
+invalid evidence fails closed. Keep engineering, functional governance, independent
+execution, active protection, runtime discovery and release permission separate.
+Release remains Founder-controlled; an exception changes permission only, never
+the observed verdict. Tooling missions verify their actual tooling and any approved
+product smoke without widening into paid provider or native campaigns.
+
+The shared `qa-playwright` skill owns understand, launch, doctor, drive, explore,
+debug, evidence, cleanup and
+helpers. `scripts/product-feature-map.json` links routes, expectations and runners;
+maintain affected entries when routes or owners change. Diagnose documentation
+drift, harness defects and product regressions separately. Never adjust approved
+expectations to hide a regression. Independently replay representative journeys
+against the exact candidate in a fresh context when required by the current mission;
+this does not add a second-agent requirement for every trivial edit. Inspect actual
+screenshots, accessibility/DOM observations, interaction recovery and relevant
+business state. Choose safe exploratory probes without changing locked required
+expectations. Reproduce, diagnose and repair demonstrated in-scope defects, then
+retest. Label controlled disposable App faults separately from real product bugs.
+Context separation does not imply privilege separation. Local contracts, receipts
+and deterministic checks support ordinary acceptance under the documented shared
+privilege threat model; they are not protected enforcement. External security
+infrastructure and Claude live discovery are deferred for the amended autonomous
+verification mission, never PASS. They do not block its local product gate. Retain
+the shared Claude adapter and historical original-scope BLOCKED results. Do not use
+the GitHub App or alter settings, credentials or access rights for this mission.
+
 ## Hygiene and references
 
 - Follow `.editorconfig` and `.gitattributes`. Source and executable configuration

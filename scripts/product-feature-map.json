@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "features": [
+    {
+      "id": "AUTH",
+      "route": "/section?id=profile",
+      "route_owner": "apps/mobile/src/features/horizon/horizon-sections.tsx",
+      "route_token": "id === 'profile'",
+      "owners": [
+        "apps/mobile/src/features/horizon/account-screen.tsx"
+      ],
+      "tests": [
+        "scripts/playwright-guard.test.mjs"
+      ],
+      "prerequisites": [
+        "Guest or owned synthetic Customer"
+      ],
+      "surface": "Canary web Preview; native unsupported",
+      "observable": "Guest sign-in; Customer identity then logout to Guest",
+      "evidence": [
+        "runner-action-trace",
+        "screenshot",
+        "actual-assertions",
+        "origin-observation"
+      ],
+      "runner": "npm run verify:product -- run",
+      "scenario_ids": [
+        "M07",
+        "M08"
+      ]
+    },
+    {
+      "id": "ROLE",
+      "route": "/section?id=operator-escalations",
+      "route_owner": "apps/mobile/src/features/horizon/horizon-sections.tsx",
+      "route_token": "'operator-escalations'",
+      "owners": [
+        "apps/mobile/src/features/horizon/operator-escalations-screen.tsx"
+      ],
+      "tests": [
+        "apps/mobile/src/features/horizon/horizon-sections.test.tsx"
+      ],
+      "prerequisites": [
+        "Guest without grant"
+      ],
+      "surface": "Canary web Preview; native unsupported",
+      "observable": "Guest sees sign-in required and no protected request",
+      "evidence": [
+        "runner-action-trace",
+        "screenshot",
+        "actual-assertions",
+        "origin-observation"
+      ],
+      "runner": "npm run verify:product -- run",
+      "scenario_ids": [
+        "M09"
+      ]
+    },
+    {
+      "id": "QUAL",
+      "route": "/section?id=worker-profile",
+      "route_owner": "apps/mobile/src/features/horizon/content.ts",
+      "route_token": "'worker-profile'",
+      "owners": [
+        "apps/mobile/src/features/horizon/worker-sections.tsx"
+      ],
+      "tests": [
+        "apps/mobile/src/features/horizon/worker-sections.test.tsx"
+      ],
+      "prerequisites": [
+        "Synthetic Worker and qualification consent"
+      ],
+      "surface": "Canary web Preview; native unsupported",
+      "observable": "Missing qualification items block readiness",
+      "evidence": [
+        "runner-action-trace",
+        "screenshot",
+        "actual-assertions",
+        "origin-observation"
+      ],
+      "runner": "UNSUPPORTED: qualification outside pilot",
+      "scenario_ids": []
+    },
+    {
+      "id": "KAEL",
+      "route": "/",
+      "route_owner": "apps/mobile/src/app/index.tsx",
+      "route_token": "HorizonRoute",
+      "owners": [
+        "apps/mobile/src/features/horizon/horizon-entry.tsx"
+      ],
+      "tests": [
+        "scripts/kael-core.test.mjs"
+      ],
+      "prerequisites": [
+        "Provider submission forbidden"
+      ],
+      "surface": "Canary web Preview; native unsupported",
+      "observable": "Composer appears; live AI unverified",
+      "evidence": [
+        "runner-action-trace",
+        "screenshot",
+        "actual-assertions",
+        "origin-observation"
+      ],
+      "runner": "npm run verify:product -- run (entry only)",
+      "scenario_ids": [
+        "M07"
+      ]
+    },
+    {
+      "id": "QUOTE",
+      "route": "/section?id=quotes",
+      "route_owner": "apps/mobile/src/features/horizon/customer-sections.tsx",
+      "route_token": "'quotes'",
+      "owners": [
+        "apps/mobile/src/features/horizon/quotes-screen.tsx"
+      ],
+      "tests": [
+        "apps/mobile/src/features/horizon/customer-sections.test.tsx"
+      ],
+      "prerequisites": [
+        "Synthetic Customer with owned quotes"
+      ],
+      "surface": "Canary web Preview; native unsupported",
+      "observable": "Customer sees owned quote states",
+      "evidence": [
+        "runner-action-trace",
+        "screenshot",
+        "actual-assertions",
+        "origin-observation"
+      ],
+      "runner": "UNSUPPORTED: quote workflow outside pilot",
+      "scenario_ids": []
+    },
+    {
+      "id": "ORDER",
+      "route": "/requests",
+      "route_owner": "apps/mobile/src/app/requests.tsx",
+      "route_token": "RequestsRoute",
+      "owners": [
+        "apps/mobile/src/features/horizon/requests-screen.tsx"
+      ],
+      "tests": [
+        "apps/mobile/src/features/horizon/customer-sections.test.tsx"
+      ],
+      "prerequisites": [
+        "Synthetic Customer with owned requests"
+      ],
+      "surface": "Canary web Preview; native unsupported",
+      "observable": "Customer sees owned requests and job states",
+      "evidence": [
+        "runner-action-trace",
+        "screenshot",
+        "actual-assertions",
+        "origin-observation"
+      ],
+      "runner": "UNSUPPORTED: commercial workflow outside pilot",
+      "scenario_ids": []
+    },
+    {
+      "id": "FIN",
+      "route": "/section?id=worker-earnings",
+      "route_owner": "apps/mobile/src/features/horizon/content.ts",
+      "route_token": "'worker-earnings'",
+      "owners": [
+        "apps/mobile/src/features/horizon/worker-payout-section.tsx"
+      ],
+      "tests": [
+        "apps/mobile/src/features/horizon/worker-sections.test.tsx"
+      ],
+      "prerequisites": [
+        "Synthetic Worker and finance capability; no payments"
+      ],
+      "surface": "Canary web Preview; native unsupported",
+      "observable": "Earnings and payout require capability and authorization",
+      "evidence": [
+        "runner-action-trace",
+        "screenshot",
+        "actual-assertions",
+        "origin-observation"
+      ],
+      "runner": "UNSUPPORTED: finance outside pilot",
+      "scenario_ids": []
+    },
+    {
+      "id": "ADMIN",
+      "route": "/",
+      "route_owner": "apps/admin/src/app/page.tsx",
+      "route_token": "Admin",
+      "owners": [
+        "apps/admin/src/lib/admin-access.ts"
+      ],
+      "tests": [
+        "apps/admin/src/lib/admin-access.test.ts"
+      ],
+      "prerequisites": [
+        "Designated Admin and separate approval"
+      ],
+      "surface": "Canary web Preview; native unsupported",
+      "observable": "Dashboard requires authorized identity",
+      "evidence": [
+        "runner-action-trace",
+        "screenshot",
+        "actual-assertions",
+        "origin-observation"
+      ],
+      "runner": "UNSUPPORTED: mobile pilot cannot prove Admin acceptance",
+      "scenario_ids": []
+    }
+  ]
+}

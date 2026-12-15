@@ -59,7 +59,7 @@ export function ServiceIntakeScreen({ category, userId, onBack, onOpenRequests, 
           <Text style={styles.cardTitle}>{localize(`Yêu cầu ${title} đã được gửi`, `Your request for ${title.toLowerCase()} was sent`)}</Text>
           <Text style={styles.cardBody}>{localize(`Mã yêu cầu: ${requestId.slice(0, 8).toUpperCase()}`, "Request ID: " + (requestId.slice(0, 8).toUpperCase()))}</Text>
           <Text style={styles.cardBody}>{localize("Trạng thái: đã gửi, đang chờ báo giá.", "Status: submitted and waiting for quotes.")}</Text>
-          <Text style={styles.cardBody}>{localize("Hiện chưa có thợ, giá, lịch hẹn hay thanh toán nào được xác nhận. Khi có báo giá, bạn sẽ thấy trong mục Báo giá và Yêu cầu của tôi.", "A professional, price, appointment, and payment have yet to be confirmed. Quotes will appear under Quotes and My requests.")}</Text>
+          <Text style={styles.cardBody}>{localize("Chưa có thợ, giá, lịch hẹn hay thanh toán được xác nhận. Khi có báo giá, xem ở mục Báo giá.", "A professional, price, appointment, and payment have yet to be confirmed. Quotes will appear under Quotes and My requests.")}</Text>
         </View>
         <Action label={localize("Xem trong Yêu cầu của tôi", "View in My requests")} onPress={() => onOpenRequests(requestId)} />
         <Action secondary label={localize("Gửi yêu cầu khác", "Send another request")} onPress={intake.startAnother} />
@@ -72,7 +72,7 @@ export function ServiceIntakeScreen({ category, userId, onBack, onOpenRequests, 
       <SupportShell title={title} onBack={onBack}>
         <View accessibilityLiveRegion="polite" style={styles.card}>
           <Text style={styles.cardTitle}>{localize("Chưa đọc được bản nháp chưa gửi", "Could not open your unsent draft")}</Text>
-          <Text style={styles.cardBody}>{localize("Không đọc được bản nháp trên thiết bị này. Hãy thử đọc lại trước. Nếu bỏ bản nháp, NestScout có thể không xác định được yêu cầu cũ đã gửi hay chưa. Kiểm tra mục Yêu cầu của tôi trước khi gửi lại.", "This device could not read the draft. Try opening it again first. If you discard it, check My requests before resending to avoid a duplicate request.")}</Text>
+          <Text style={styles.cardBody}>{localize("Không đọc được bản nháp. Kiểm tra Yêu cầu của tôi trước khi gửi lại để tránh gửi trùng.", "This device could not read the draft. Try opening it again first. If you discard it, check My requests before resending to avoid a duplicate request.")}</Text>
         </View>
         <Action label={localize("Thử đọc lại bản nháp", "Try opening the draft again")} onPress={intake.retryStorage} />
         <Action secondary label={localize("Bỏ bản nháp chưa gửi", "Discard unsent draft")} onPress={intake.discardUnreadable} />
@@ -109,7 +109,7 @@ export function ServiceIntakeScreen({ category, userId, onBack, onOpenRequests, 
           ))}
         </SupportCard>
         {safety ? <View style={styles.card}><Text style={styles.cardBody}>{safety}</Text></View> : null}
-        <Text style={styles.note}>{localize("Bấm Xác nhận gửi để tạo yêu cầu. Gửi yêu cầu chưa có nghĩa là đã có thợ, giá hay lịch hẹn được xác nhận.", "Confirm to send your request. The professional, price, and appointment are still pending.")}</Text>
+        <Text style={styles.note}>{localize("Bấm Xác nhận gửi để tạo yêu cầu. Gửi chưa có nghĩa là đã có thợ, giá hay lịch hẹn.", "Confirm to send your request. The professional, price, and appointment are still pending.")}</Text>
         {intake.message ? <Text accessibilityLiveRegion="polite" style={styles.error}>{intake.message}</Text> : null}
         <Action label={submitting ? localize('Đang gửi…', "Sending…") : localize('Xác nhận gửi yêu cầu', "Confirm and send request")} disabled={submitting} onPress={() => void intake.submit()} />
         <Action secondary label={localize("Chỉnh sửa", "Edit")} disabled={submitting} onPress={intake.edit} />
@@ -123,10 +123,10 @@ export function ServiceIntakeScreen({ category, userId, onBack, onOpenRequests, 
         <IntakeFieldInput key={field.id} field={field} value={intake.answers[field.id] ?? ''} error={intake.errors[field.id]} onChange={value => intake.setAnswer(field.id, value)} />
       ))}
       {safety ? <View accessibilityLiveRegion="polite" style={styles.card}><Text style={styles.cardBody}>{safety}</Text></View> : null}
-      <Text style={styles.note}>{localize("Chưa đính kèm ảnh ở bước này. Hãy mô tả bằng chữ; Kael không phân tích ảnh trong luồng này.", "Describe the work in writing. This form does not accept photos.")}</Text>
+      <Text style={styles.note}>{localize("Chưa đính kèm ảnh ở bước này. Hãy mô tả bằng chữ.", "Describe the work in writing. This form does not accept photos.")}</Text>
       {intake.message ? <Text accessibilityLiveRegion="polite" style={styles.error}>{intake.message}</Text> : null}
       <Action label={localize("Xem lại yêu cầu", "Review request")} disabled={intake.storage !== 'ready'} onPress={intake.review} />
-      <Text style={styles.note}>{localize("Kael tư vấn trong cuộc trò chuyện mới và không tự điền hay gửi biểu mẫu này. Những gì bạn đã nhập được giữ lại để quay lại điền tiếp.", "You can ask Kael in a new conversation. Your draft stays here so you can return and finish it.")}</Text>
+      <Text style={styles.note}>{localize("Kael không tự điền hay gửi biểu mẫu này. Nội dung bạn đã nhập vẫn được giữ lại.", "You can ask Kael in a new conversation. Your draft stays here so you can return and finish it.")}</Text>
       <Action secondary label={localize("Trao đổi với Kael", "Ask Kael")} onPress={() => onAskKael(kaelIntakePrompt(category, intake.answers))} />
     </SupportShell>
   );

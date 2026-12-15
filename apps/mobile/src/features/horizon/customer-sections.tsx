@@ -217,7 +217,6 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     accountDeletion={compliance?.accountDeletion}
     aiConsent={aiConsent}
     dataExport={dataExport}
-    referralUserId={finance === 'enabled' ? userId : undefined}
     financeFailed={finance === 'failed'}
   />;
 }

@@ -4,9 +4,9 @@ import { horizonColors } from '@/theme/palette';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import * as Haptics from 'expo-haptics';
-import { Animated, Dimensions, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Dimensions, Easing, Keyboard, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { composerImageLimit, useComposerMedia, type ComposerImage } from './composer-media';
-import { GlassSurface, GlassTouch, Icon, PressScale, useGlassAccessibility, usePressFeedback } from '@/features/shared';
+import { GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
 import { AttachmentStrip } from './attachment-strip';
 import { AutonomyPicker, useAutonomyFeedback } from './autonomy-picker';
@@ -41,6 +41,7 @@ const metrics = horizonLayout.chatComposer;
 const menu = horizonLayout.composerMenu;
 const colors = horizonColors.chatComposer;
 const webScrollbarStyle = { outlineStyle: 'solid', outlineWidth: 0, scrollbarWidth: 'none' } as const;
+const actionWidth = horizonLayout.glass.controlSize + horizonLayout.glass.controlSize + metrics.actionGap;
 
 export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false, suggestion = null }: Props) {
   const localize = useLocalizedCopy();
@@ -108,9 +109,8 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
   const readyLevel = canSend ? 1 : 0;
   const ringOpacity = reduceMotion ? (focused ? 1 : 0) : focus;
   const fillOpacity = reduceMotion ? readyLevel : ready.interpolate({ ...metrics.sendRevealFadeIn, inputRange: [...metrics.sendRevealFadeIn.inputRange], outputRange: [...metrics.sendRevealFadeIn.outputRange] });
-  const idleOpacity = reduceMotion ? 1 - readyLevel : ready.interpolate({ ...metrics.sendRevealFadeOut, inputRange: [...metrics.sendRevealFadeOut.inputRange], outputRange: [...metrics.sendRevealFadeOut.outputRange] });
   const readyScale = reduceMotion ? 1 : ready.interpolate({ inputRange: [0, 1], outputRange: [metrics.sendRevealScale, 1] });
-  const micFeedback = usePressFeedback(reduceMotion);
+  const micShift = reduceMotion ? -(horizonLayout.glass.controlSize + metrics.actionGap) * readyLevel : ready.interpolate({ inputRange: [0, 1], outputRange: [0, -(horizonLayout.glass.controlSize + metrics.actionGap)] });
   const valueRef = useRef(value);
   useEffect(() => { valueRef.current = value; });
   const voice = useLiquidVoice(text => onChange(appendTranscript(valueRef.current, text)), setVoiceNotice);
@@ -132,8 +132,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
       <Text accessibilityLiveRegion="polite" style={styles.error}>{retainedError}</Text>
     </Presence>
     <View {...composerTarget}>
-    <GlassTouch testID="composer-glass">{glow => <GlassSurface testID="composer-frame" variant="control" radius={metrics.frameRadius} interactive style={styles.frame}>
-    {glow}
+    <GlassSurface testID="composer-frame" variant="control" radius={metrics.frameRadius} style={styles.frame}>
     <Animated.View testID="composer-focus-ring" pointerEvents="none" style={[styles.focusRing, { opacity: ringOpacity }]}/>
     <AttachmentStrip files={media.images.map((item, index) => ({ id: String(index), name: localize(`Ảnh ${index + 1}`, "Photo " + (index + 1)), kind: 'image', progress: undefined, uri: item.uri, removeLabel: localize(`Xóa ảnh ${index + 1}`, "Remove photo " + (index + 1)) }))} onRemove={id => { media.remove(Number(id)); onMediaChange?.(); }}/>
     <View style={styles.controls}>
@@ -169,67 +168,61 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     </View>
     <View testID="composer-row" pointerEvents="box-none" onStartShouldSetResponderCapture={noteControlTouch} style={styles.row}>
     <View ref={trigger} collapsable={false}>
-      <PressScale accessibilityRole="button" accessibilityLabel={localize("Đính kèm", "Attach")} accessibilityState={{ expanded: menuAnchor !== null }} onPress={openMenu} style={styles.media}>
-        <Icon name="plus" size={metrics.mediaIconSize} strokeWidth={metrics.mediaIconStroke} color={colors.mediaIcon} />
+      <PressScale accessibilityRole="button" accessibilityLabel={localize("Đính kèm", "Attach")} accessibilityState={{ expanded: menuAnchor !== null }} onPress={openMenu} style={styles.action}>
+        <Icon name="plus" size={horizonLayout.glass.iconSize}/>
       </PressScale>
     </View>
     {menuAnchor && <ComposerMenu anchor={menuAnchor} items={menuItems} onClose={closeMenu}/>}
-    {expanded && autonomy && <View {...autonomyTarget}>
-      <AutonomyPicker value={autonomy.value} onChange={next => { modeFeedback.announce(); autonomy.onChange(next); }} disabled={locked || autonomy.busy}/>
-    </View>}
+    <Presence visible={expanded && autonomy !== undefined} style={styles.autonomySlot}>
+      {autonomy && <View {...autonomyTarget}>
+        <AutonomyPicker value={autonomy.value} onChange={next => { modeFeedback.announce(); autonomy.onChange(next); }} disabled={locked || autonomy.busy}/>
+      </View>}
+    </Presence>
     <View pointerEvents="none" style={styles.rowSpacer}/>
-    <Animated.View style={{ transform: [{ scale: micFeedback.scale }] }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={localize("Nói với Kael", "Talk to Kael")}
-        accessibilityHint={localize("Nhấn để bắt đầu nói với Kael", "Tap to start speaking to Kael")}
-        disabled={locked}
-        onPress={startVoice}
-        onPressIn={micFeedback.pressIn}
-        onPressOut={micFeedback.pressOut}
-        style={styles.media}
-      >
-        <Icon name="mic" size={metrics.mediaIconSize} strokeWidth={metrics.mediaIconStroke} color={colors.voiceIcon} />
-      </Pressable>
-    </Animated.View>
-    <View style={styles.sendSlot}>
-      <PressScale accessibilityRole="button" accessibilityLabel={localize("Gửi", "Send")} accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={submit} style={styles.send}>
-        <Animated.View testID="composer-send-fill" pointerEvents="none" style={[styles.sendFill, { opacity: fillOpacity, transform: [{ scale: readyScale }] }]}/>
-        <Animated.View style={{ opacity: idleOpacity }}>
-          <Icon name="arrowUp" color={colors.idleSendIcon} size={metrics.sendIconSize} strokeWidth={metrics.sendIconStroke} />
-        </Animated.View>
-        <Animated.View style={[styles.sendGlyph, { opacity: fillOpacity, transform: [{ scale: readyScale }] }]}>
-          <Icon name="arrowUp" color={colors.activeSendIcon} size={metrics.sendIconSize} strokeWidth={metrics.sendIconStroke} />
-        </Animated.View>
-      </PressScale>
+    <View style={styles.actions}>
+      <Animated.View testID="composer-send-slot" pointerEvents={canSend ? 'auto' : 'none'} accessibilityElementsHidden={!canSend} importantForAccessibility={canSend ? 'auto' : 'no-hide-descendants'} style={[styles.send, { opacity: fillOpacity, transform: [{ scale: readyScale }] }]}>
+        <PressScale accessibilityRole="button" accessibilityLabel={localize("Gửi", "Send")} disabled={!canSend} onPress={submit} style={styles.action}>
+          <Animated.View testID="composer-send-fill" pointerEvents="none" style={styles.sendFill}/>
+          <View pointerEvents="none" style={styles.sendGlyph}>
+            <Icon name="arrowUp" color={colors.activeSendIcon} size={metrics.sendIconSize}/>
+          </View>
+        </PressScale>
+      </Animated.View>
+      <Animated.View testID="composer-mic-slot" style={[styles.mic, { transform: [{ translateX: micShift }] }]}>
+        <PressScale accessibilityRole="button" accessibilityLabel={localize("Nói với Kael", "Talk to Kael")} accessibilityHint={localize("Nhấn để bắt đầu nói với Kael", "Tap to start speaking to Kael")} disabled={locked} onPress={startVoice} style={styles.action}>
+          <Icon name="mic" size={horizonLayout.glass.iconSize}/>
+        </PressScale>
+      </Animated.View>
     </View>
     </View>
     {voice.recording && <View style={styles.voiceLayer}><LiquidVoiceCapsule meter={voice.meter} onCancel={voice.cancel} onSend={voice.finish}/></View>}
     </View>
-    </GlassSurface>}</GlassTouch>
+    </GlassSurface>
     </View>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  frame: { minHeight: metrics.frameMinHeight, padding: metrics.framePadding, borderWidth: metrics.frameBorderWidth, borderColor: colors.surfaceBorder },
+  frame: { minHeight: metrics.frameMinHeight, padding: metrics.framePadding },
   controls: { gap: metrics.controlGap },
   row: { flexDirection: 'row', alignItems: 'center', gap: metrics.controlGap },
   rowSpacer: { flex: 1 },
-  inputCollapsed: { position: 'absolute', left: metrics.mediaSize + metrics.controlGap, right: metrics.mediaSize + metrics.sendSlotSize + metrics.controlGap + metrics.controlGap, bottom: 0 },
+  action: { width: horizonLayout.glass.controlSize, height: horizonLayout.glass.controlSize, alignItems: 'center', justifyContent: 'center' },
+  actions: { width: actionWidth, height: horizonLayout.glass.controlSize },
+  send: { position: 'absolute', top: 0, right: 0, width: horizonLayout.glass.controlSize, height: horizonLayout.glass.controlSize },
+  mic: { position: 'absolute', top: 0, right: 0, width: horizonLayout.glass.controlSize, height: horizonLayout.glass.controlSize },
+  autonomySlot: { marginLeft: metrics.autonomyGap },
+  inputCollapsed: { position: 'absolute', left: horizonLayout.glass.controlSize + metrics.controlGap, right: metrics.inputTrailing, bottom: 0 },
   inputExpanded: { paddingHorizontal: metrics.expandedInputInset },
   placeholderExpanded: { left: metrics.inputPaddingHorizontal + metrics.expandedInputInset },
   errorSlot: { position: 'absolute', left: metrics.errorInsetLeft, right: 0, bottom: metrics.errorBottom, marginBottom: metrics.errorGap },
   error: { color: colors.noticeText, fontSize: metrics.errorSize, lineHeight: metrics.errorLineHeight, textAlign: 'right' },
-  media: { height: metrics.mediaSize, width: metrics.mediaSize, borderRadius: metrics.mediaRadius, alignItems: 'center', justifyContent: 'center' },
   input: { alignSelf: 'stretch', minWidth: 0, minHeight: metrics.inputMinHeight, maxHeight: metrics.inputMaxHeight, fontSize: metrics.inputFontSize, lineHeight: metrics.inputLineHeight, paddingHorizontal: metrics.inputPaddingHorizontal, paddingVertical: metrics.inputPaddingVertical, color: colors.inputText, textAlignVertical: 'top', outlineWidth: 0, outlineColor: 'transparent' },
   inputSlot: { minWidth: 0, justifyContent: 'flex-end' },
   emptyInput: { height: metrics.inputMinHeight },
   placeholder: { position: 'absolute', left: metrics.inputPaddingHorizontal, right: metrics.inputPaddingHorizontal, bottom: metrics.inputPaddingVertical, fontSize: metrics.inputFontSize, lineHeight: metrics.inputLineHeight, color: colors.placeholder },
   voiceLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, flexDirection: 'row' },
-  sendSlot: { height: metrics.sendSlotSize, width: metrics.sendSlotSize, alignItems: 'center', justifyContent: 'center' },
-  send: { height: metrics.sendSize, width: metrics.sendSize, borderRadius: metrics.sendRadius, borderWidth: metrics.sendBorderWidth, borderColor: colors.idleSendBorder, backgroundColor: colors.idleSendSurface, alignItems: 'center', justifyContent: 'center' },
-  sendFill: { position: 'absolute', top: -metrics.sendBorderWidth, right: -metrics.sendBorderWidth, bottom: -metrics.sendBorderWidth, left: -metrics.sendBorderWidth, borderRadius: metrics.sendRadius, backgroundColor: colors.activeSendSurface },
+  sendFill: { position: 'absolute', top: metrics.sendInset, right: metrics.sendInset, bottom: metrics.sendInset, left: metrics.sendInset, borderRadius: metrics.sendRadius, backgroundColor: colors.activeSendSurface },
   sendGlyph: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
   focusRing: { position: 'absolute', top: -metrics.frameBorderWidth, right: -metrics.frameBorderWidth, bottom: -metrics.frameBorderWidth, left: -metrics.frameBorderWidth, borderRadius: metrics.frameRadius, borderWidth: metrics.frameBorderWidth, borderColor: colors.focusedBorder },
 });

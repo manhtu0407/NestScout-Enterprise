@@ -62,6 +62,10 @@ async function mount(stage: shared.Job['stage'] = 'working', userId: string | nu
   return view;
 }
 
+function workerProfile(displayName: string): shared.WorkerProfileRecord {
+  return { profile_id: 'profile-1', display_name: displayName, trade: 'Điện', area: 'Quận 1', experience_years: 3, skills: [], about: '', radius_km: 5, accepting_jobs: true, service_ids: [], listed: true, certificates: [], review_count: 0, rating_average: 0, completed_jobs: 0, strengths: [], reviews: [], documents: [], missing_items: [] };
+}
+
 beforeEach(() => jest.clearAllMocks());
 
 test('without a signed-in worker nothing is loaded', async () => {
@@ -69,6 +73,19 @@ test('without a signed-in worker nothing is loaded', async () => {
   expect(view.result.current.status).toBe('idle');
   expect(shared.readWorkerSnapshot).not.toHaveBeenCalled();
   await expect(view.result.current.perform('job-1', { type: 'resume' })).rejects.toMatchObject({ failure: 'forbidden' });
+});
+
+test('a worker profile saved in one view refreshes another view of the same worker', async () => {
+  const sidebar = await mount();
+  const section = await renderHook(() => useWorkerData('worker-1'));
+  await waitFor(() => expect(section.result.current.loaded).toBe(true));
+  expect(sidebar.result.current.data.profile).toBeNull();
+  jest.mocked(shared.readWorkerProfile).mockResolvedValue(workerProfile('Tu mới'));
+  await act(async () => {
+    await section.result.current.performProfile({ type: 'save', draft: { name: 'Tu mới', trade: 'Điện', area: 'Quận 1', experienceYears: 3, about: '', skills: [] } });
+  });
+  await waitFor(() => expect(sidebar.result.current.data.profile?.display_name).toBe('Tu mới'));
+  expect(shared.saveWorkerProfile).toHaveBeenCalledWith('worker-1', expect.objectContaining({ display_name: 'Tu mới' }), expect.any(AbortSignal));
 });
 
 test('an unavailable jobs snapshot does not hide independent worker data and refresh recovers it', async () => {

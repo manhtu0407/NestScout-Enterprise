@@ -6,7 +6,8 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "types": ["expo/types", "jest", "node"],
-    "paths": { "@/*": ["./src/*"] }
+    "paths": { "@/*": ["./src/*"] },
+    "allowImportingTsExtensions": true
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

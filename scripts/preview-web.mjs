@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,6 +33,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (process.argv.length > 4) throw new Error('Use preview-web.mjs hosted-canary [port].');
   const port = previewPort(process.argv[3]);
   const env = previewEnvironment(process.argv[2] ?? 'hosted-canary', process.env);
+  env.EXPO_PUBLIC_VERIFICATION_HEAD = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', env: previewProcessEnvironment(process.env) }).trim();
   await assertPreviewPortAvailable(port);
   const health = await fetch(assertCanaryUrl(canary.origin + '/auth/v1/health', '/auth/v1/health'), {
     redirect: 'error', signal: AbortSignal.timeout(15000), headers: { apikey: env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY },

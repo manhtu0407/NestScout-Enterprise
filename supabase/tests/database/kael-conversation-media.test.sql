@@ -16,13 +16,16 @@ select ok(not has_table_privilege('authenticated', 'public.kael_media', 'insert'
 select ok(not has_function_privilege('authenticated', 'public.kael_media_reserve(uuid,uuid,uuid,text,text,integer)', 'execute'), 'Only the server reserves uploads');
 select ok(not has_function_privilege('authenticated', 'public.kael_media_cleanup_queue(integer)', 'execute'), 'Clients cannot inspect the cleanup queue');
 
+insert into auth.sessions (id, user_id, created_at) values
+  ('00000000-0000-4000-8000-00000000a1a1', '00000000-0000-4000-8000-0000000000a1', now()),
+  ('00000000-0000-4000-8000-00000000b2b2', '00000000-0000-4000-8000-0000000000b2', now());
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select is(public.kael_media_reserve('00000000-0000-4000-8000-0000000000a1', '20000000-0000-4000-8000-000000000001', null, 'client', repeat('a', 64), 100) ->> 'status',
   'consent_required', 'A media reservation requires AI sharing consent');
 reset role;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-00000000a1a1","role":"authenticated"}', true);
 select isnt(public.set_consent('ai_sharing', true, '2026-11-09'), null, 'Customer consents to AI sharing');
 select throws_ok($$insert into storage.objects (bucket_id, name) values ('kael-media', '00000000-0000-4000-8000-0000000000a1/raw.png')$$,
   '42501', null, 'A client cannot upload unvalidated bytes directly');
@@ -50,14 +53,21 @@ select is(public.kael_media_uploaded('00000000-0000-4000-8000-0000000000b2', (cu
 select is(public.kael_media_uploaded('00000000-0000-4000-8000-0000000000a1', (current_setting('test.media')::jsonb ->> 'id')::uuid), true, 'The matching stored object can be marked uploaded');
 reset role;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-00000000a1a1","role":"authenticated"}', true);
 select is((select count(*)::integer from public.kael_media), 1, 'The owner can inspect the media record');
 select is((select count(*)::integer from storage.objects where bucket_id = 'kael-media'), 1, 'The owner can read their private image');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+reset role;
+update auth.sessions set not_after = now() - interval '1 second' where id = '00000000-0000-4000-8000-00000000a1a1';
+set local role authenticated;
+select is_empty($$select name from storage.objects where bucket_id = 'kael-media'$$, 'A revoked session cannot read the private image');
+reset role;
+update auth.sessions set not_after = null where id = '00000000-0000-4000-8000-00000000a1a1';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","session_id":"00000000-0000-4000-8000-00000000b2b2","role":"authenticated"}', true);
 select is_empty($$select id from public.kael_media$$, 'Another account cannot see the record');
 select is_empty($$select name from storage.objects where bucket_id = 'kael-media'$$, 'Another account cannot read the object');
 select is(public.kael_media_discard((current_setting('test.media')::jsonb ->> 'id')::uuid), false, 'Another account cannot discard it');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-00000000a1a1","role":"authenticated"}', true);
 select is(public.kael_media_discard((current_setting('test.media')::jsonb ->> 'id')::uuid), true, 'The owner can discard an unbound image');
 select is_empty($$select name from storage.objects where bucket_id = 'kael-media'$$, 'Discard immediately revokes image access');
 reset role;

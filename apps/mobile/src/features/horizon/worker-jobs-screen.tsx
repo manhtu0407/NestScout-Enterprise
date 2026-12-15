@@ -469,7 +469,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
   return (
     <View style={styles.card}>
       <View style={styles.cardTop}>
-        <View style={styles.tile}>
+        <View style={styles.iconSlot}>
           <Icon name={job.icon} size={card.tileIconSize} />
         </View>
         <View style={styles.cardCopy}>
@@ -534,7 +534,7 @@ const styles = StyleSheet.create({
   noticeText: { flex: 1, minWidth: 0, color: colors.noticeText, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight, fontWeight: card.stepCaptionWeight },
   card: { padding: card.cardPadding, gap: card.cardGap, borderRadius: card.cardRadius, backgroundColor: cardColors.cardFill },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: card.cardGap },
-  tile: { width: card.tileSize, height: card.tileSize, borderRadius: card.tileRadius, backgroundColor: cardColors.tileFill, alignItems: 'center', justifyContent: 'center' },
+  iconSlot: { width: card.tileSize, height: card.tileSize, alignItems: 'center', justifyContent: 'center' },
   cardCopy: { flex: 1, minWidth: 0 },
   cardTitle: { color: horizonColors.text, fontSize: card.cardTitleSize, fontWeight: card.cardTitleWeight },
   cardMeta: { color: horizonColors.muted, fontSize: card.metaSize, marginTop: card.metaGap },

@@ -47,7 +47,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
     id: 'electric',
     title: 'Sửa điện',
     icon: 'bolt',
-    intro: 'Cho Kael và thợ biết thiết bị nào gặp vấn đề và có dấu hiệu nguy hiểm hay không.',
+    intro: 'Cho Kael và thợ biết thiết bị nào lỗi và có nguy hiểm không.',
     descriptionLabel: 'Mô tả sự cố',
     descriptionPlaceholder: 'Ví dụ: ổ cắm phòng khách không có điện từ sáng nay',
     fields: [
@@ -57,7 +57,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
     ],
     safety: {
       when: { field: 'danger', values: ['Mùi khét hoặc tia lửa', 'Bị giật điện', 'Nóng bất thường'] },
-      text: 'Nếu có cháy, khói hoặc người bị giật điện: ngắt nguồn điện nếu an toàn và gọi 114 ngay. NestScout không phải dịch vụ cấp cứu và chưa cam kết thời gian có thợ.',
+      text: 'Cháy, khói hoặc giật điện: ngắt nguồn nếu an toàn và gọi 114. NestScout không phải dịch vụ cấp cứu.',
     },
     kaelOpening: 'Kael ơi, mình đang gặp vấn đề về điện ở nhà. Bạn giúp mình nhé.',
   },
@@ -75,7 +75,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
     ],
     safety: {
       when: { field: 'urgency', values: ['Nước đang chảy mạnh'] },
-      text: 'Nếu nước đang chảy mạnh, hãy khóa van tổng và tránh xa ổ cắm điện nếu an toàn. Việc gửi yêu cầu không đảm bảo thợ đến ngay.',
+      text: 'Nước chảy mạnh: khóa van tổng và tránh xa ổ điện nếu an toàn. Gửi yêu cầu không đảm bảo thợ đến ngay.',
     },
     kaelOpening: 'Kael ơi, mình đang gặp vấn đề về nước ở nhà. Bạn giúp mình nhé.',
   },
@@ -138,7 +138,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
     id: 'other',
     title: 'Dịch vụ khác',
     icon: 'helping',
-    intro: 'Tự mô tả việc bạn cần. NestScout ghi nhận đúng nội dung này; chưa đảm bảo có thợ phù hợp với loại việc ngoài sáu nhóm chính.',
+    intro: 'Tự mô tả việc cần làm. Chưa đảm bảo có thợ cho việc ngoài sáu nhóm chính.',
     descriptionLabel: 'Bạn cần giúp việc gì?',
     descriptionPlaceholder: 'Mô tả việc cần làm, kích thước hoặc số lượng nếu có',
     fields: [],

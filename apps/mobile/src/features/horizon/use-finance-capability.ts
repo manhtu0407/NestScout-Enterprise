@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import { loadConfig } from '@/lib/config';
 
-type FinanceCapability = 'disabled' | 'enabled' | 'failed';
+type FinanceCapability = 'loading' | 'disabled' | 'enabled' | 'failed';
 
 export function useFinanceCapability(userId: string | null, audience: 'customer' | 'worker'): FinanceCapability {
   const [result, setResult] = useState<{ key: string; state: FinanceCapability }>();
@@ -41,5 +41,6 @@ export function useFinanceCapability(userId: string | null, audience: 'customer'
       setResult(previous => previous?.key === key ? undefined : previous);
     };
   }, [audience, key, userId]);
-  return key !== null && result?.key === key ? result.state : 'disabled';
+  if (key === null) return 'disabled';
+  return result?.key === key ? result.state : 'loading';
 }

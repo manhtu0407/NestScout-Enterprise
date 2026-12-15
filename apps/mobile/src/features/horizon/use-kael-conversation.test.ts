@@ -176,7 +176,7 @@ test('a thrown stream failure is visible and releases the conversation for anoth
   const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.running).toBe(false);
-  expect(result.current.notice).toMatch(/chưa xác nhận được Kael đã trả lời xong/);
+  expect(result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
   await act(async () => { result.current.send('Thử lại'); });
   expect(streamer).toHaveBeenCalledTimes(2);
   expect(result.current.running).toBe(false);
@@ -454,7 +454,7 @@ test('a failed save after a confirmed effect keeps the result uncertain and the 
   const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
   await act(async () => { result.current.decide(approval, true); });
   expect(result.current.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Yêu cầu đã được ghi nhận.', incomplete: true }));
-  expect(result.current.notice).toBe('Kael gặp trục trặc nên chưa xác nhận được kết quả. Hãy kiểm tra yêu cầu, báo giá hoặc công việc liên quan trước khi thử lại.');
+  expect(result.current.notice).toBe('Kael chưa xác nhận được kết quả. Hãy kiểm tra yêu cầu, báo giá hoặc công việc trước khi thử lại.');
 });
 
 test('while an approval executes only the transient task marker is set, and task state is never rewritten by the client', async () => {
@@ -504,7 +504,7 @@ describe('recovery evidence is tied to the interrupted run, not to an earlier co
   test('the earlier completed reply does not clear the warning when the interrupted run was never stored', async () => {
     const { result, streamer } = await secondRun('Câu hỏi thứ hai', async () => firstSnapshot);
     expect(result.current.messages.at(-1)?.role).toBe('assistant');
-    expect(result.current.notice).toMatch(/chưa xác nhận được/);
+    expect(result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
     expect(streamer).toHaveBeenCalledTimes(1);
   });
 
@@ -547,13 +547,13 @@ describe('recovery evidence is tied to the interrupted run, not to an earlier co
     snapshot = { ...firstSnapshot, busy: false };
     await act(async () => { result.current.refresh(); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
-    expect(result.current.notice).toMatch(/chưa xác nhận được/);
+    expect(result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
   });
 
   test('identical user messages in successive runs are told apart by position', async () => {
     const same = 'Câu hỏi đầu tiên';
     const missing = await secondRun(same, async () => firstSnapshot);
-    expect(missing.result.current.notice).toMatch(/chưa xác nhận được/);
+    expect(missing.result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
     const stored2 = await secondRun(same, async () => withSecond(stored(4, 'assistant', 'Trả lời lần hai.'), same));
     expect(stored2.result.current.notice).toBeNull();
     const partial = await secondRun(same, async () => withSecond(stored(4, 'assistant', 'Dở', true), same));
@@ -621,7 +621,7 @@ describe('interruption recovery across the persisted 60-message window', () => {
     const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader));
     await act(async () => { await Promise.resolve(); });
     await act(async () => { result.current.send(text); await Promise.resolve(); });
-    expect(result.current.notice).toMatch(/chưa xác nhận được/);
+    expect(result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
   });
 });
 
@@ -643,8 +643,8 @@ describe('first turn interrupted before run_started', () => {
   }
 
   const interruptedText = /trước khi Kael trả lời xong/;
-  const unconfirmedText = /chưa xác nhận được/;
-  const unverifiedText = /chưa tải lại được cuộc trò chuyện để xác minh/;
+  const unconfirmedText = /chưa xác nhận Kael trả lời xong/;
+  const unverifiedText = /Mất kết nối và chưa tải lại được cuộc trò chuyện/;
 
   test('a backend-persisted first turn is rehydrated when the connection fails before response headers', async () => {
     let snapshot: KaelConversationSnapshot = empty;

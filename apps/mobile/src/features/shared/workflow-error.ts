@@ -1,4 +1,4 @@
-export type WorkflowFailure = 'forbidden' | 'stale' | 'expired' | 'unavailable' | 'capacity' | 'early' | 'invalid' | 'rejected' | 'unknown';
+export type WorkflowFailure = 'forbidden' | 'phone_required' | 'stale' | 'expired' | 'unavailable' | 'capacity' | 'early' | 'invalid' | 'rejected' | 'unknown';
 
 export class WorkflowError extends Error {
   readonly failure: WorkflowFailure;
@@ -37,11 +37,12 @@ const byDomainMessage: Record<string, WorkflowFailure> = {
   'hold unavailable': 'unavailable',
   'deposit intent unavailable': 'unavailable',
   'request unavailable': 'unavailable',
+  'verified phone required': 'phone_required',
 };
 
 function classify(code: unknown, message: unknown): WorkflowFailure {
   const domain = typeof message === 'string' && Object.hasOwn(byDomainMessage, message) ? byDomainMessage[message] : undefined;
-  if (code === '42501') return 'forbidden';
+  if (code === '42501') return domain === 'phone_required' ? 'phone_required' : 'forbidden';
   if (code === '40001') return domain === 'unavailable' || domain === 'capacity' ? domain : 'stale';
   if (code === '22023') return domain === 'expired' || domain === 'unavailable' || domain === 'invalid' || domain === 'early' ? domain : 'rejected';
   return 'unknown';
@@ -65,6 +66,7 @@ export async function workflowErrorFrom(response: Response): Promise<WorkflowErr
 
 const definitive: Record<Exclude<WorkflowFailure, 'unknown'>, string> = {
   forbidden: 'This action is not available for your account or this item.',
+  phone_required: 'Verify your phone number before doing this.',
   stale: 'This item changed after it was loaded. Refresh and review it before trying again.',
   expired: 'This agreement has expired. Refresh to see whether a new one is available.',
   unavailable: 'This offer is no longer available. Refresh to see the current offers.',

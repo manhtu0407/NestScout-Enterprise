@@ -38,7 +38,7 @@
     "scan:secrets": "node scripts/check-tools.mjs secrets",
     "check": "npm run check:reserved && npm run check:hygiene && npm run check:comments && npm run check:format && npm run check:languages && npm run check:metadata && npm run lint:markdown && npm run lint:yaml && npm run lint:workflows && npm run scan:secrets && npm run verify:supabase && npm run typecheck:db && npm run typecheck:kael && npm run check:test-selection && npm run check:capabilities && npm run check:lessons && npm run verify:foundation && npm run check:skills && npm run check:mobile && npm run check:admin",
     "check:skills": "node scripts/check-skills.mjs",
-    "check:mobile": "npm run typecheck:mobile && npm run lint:mobile && npm run test:mobile",
+    "check:mobile": "npm run typecheck:mobile && npm run lint:mobile && npm run test:mobile && npm run native:preflight --workspace apps/mobile",
     "typecheck:mobile": "npm run typecheck --workspace apps/mobile",
     "lint:mobile": "npm run lint --workspace apps/mobile",
     "test:mobile": "npm run test --workspace apps/mobile",
@@ -89,7 +89,8 @@
     "typecheck:admin": "npm run typecheck --workspace apps/admin",
     "lint:admin": "npm run lint --workspace apps/admin",
     "test:admin": "npm run test --workspace apps/admin",
-    "check:admin": "npm run typecheck:admin && npm run lint:admin && npm run test:admin && npm run build:admin"
+    "check:admin": "npm run typecheck:admin && npm run lint:admin && npm run test:admin && npm run build:admin",
+    "verify:product": "node scripts/playwright-canary-smoke.mjs verification"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -103,6 +104,10 @@
     "yaml": "2.9.1"
   },
   "overrides": {
+    "react-native": "0.88.2",
+    "react-native-svg": {
+      "css-select": "7.0.0"
+    },
     "katex": "0.18.2",
     "re2js": "2.8.7",
     "react": "19.3.0"

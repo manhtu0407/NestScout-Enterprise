@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -206,4 +207,28 @@ test('feature styles use theme values for guarded visual properties', () => {
     return literals(readFileSync(file, 'utf8'), relative, approvedExceptions).map((value) => `features/${relative}: ${value}`);
   });
   expect(violations).toEqual([]);
+});
+
+const iconArtDirectories = ['sidebar-icons', 'help-art', 'settings-art'];
+
+test('app icon art files are pairwise distinct images', () => {
+  const assets = path.resolve(__dirname, '../../assets');
+  const owners = new Map<string, string[]>();
+  for (const directory of iconArtDirectories) {
+    for (const name of readdirSync(path.join(assets, directory))) {
+      const digest = createHash('sha256').update(readFileSync(path.join(assets, directory, name))).digest('hex');
+      owners.set(digest, [...(owners.get(digest) ?? []), `${directory}/${name}`]);
+    }
+  }
+  expect([...owners.values()].filter((group) => group.length > 1)).toEqual([]);
+});
+
+test('settings icon art files are exactly the files the settings art map references', () => {
+  const assets = path.resolve(__dirname, '../../assets');
+  const mapFile = path.resolve(__dirname, '../features/horizon/settings-art.ts');
+  const referenced = [...readFileSync(mapFile, 'utf8').matchAll(/require\('([^']+)'\)/g)]
+    .map((match) => path.resolve(path.dirname(mapFile), match[1] ?? ''))
+    .sort();
+  const onDisk = readdirSync(path.join(assets, 'settings-art')).map((name) => path.join(assets, 'settings-art', name)).sort();
+  expect(referenced).toEqual(onDisk);
 });

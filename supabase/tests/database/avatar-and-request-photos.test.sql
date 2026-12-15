@@ -5,6 +5,9 @@ select no_plan();
 insert into auth.users (id, aud, role) values
   ('00000000-0000-4000-8000-0000000000a1', 'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-0000000000b2', 'authenticated', 'authenticated');
+insert into auth.sessions (id, user_id, created_at) values
+  ('00000000-0000-4000-8000-00000000a1a1', '00000000-0000-4000-8000-0000000000a1', now()),
+  ('00000000-0000-4000-8000-00000000b2b2', '00000000-0000-4000-8000-0000000000b2', now());
 insert into public.service_requests (id, owner_id, submission_key, description) values
   ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a1', '20000000-0000-4000-8000-000000000001', 'Sửa vòi nước'),
   ('10000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-0000000000b2', '20000000-0000-4000-8000-000000000002', 'Yêu cầu của người khác');
@@ -51,7 +54,7 @@ select is((select object_count from nestscout_private.storage_upload_counters wh
   'Removing a valid orphaned legacy path releases its counter');
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-00000000a1a1","role":"authenticated"}', true);
 
 select throws_ok($$select public.set_customer_avatar(true)$$, '22023', 'avatar not uploaded', 'An avatar cannot be set before the image exists');
 select lives_ok($$insert into storage.objects (bucket_id, name) values ('avatars', '00000000-0000-4000-8000-0000000000a1/avatar')$$, 'The owner uploads their avatar');
@@ -62,6 +65,17 @@ select is((select avatar_path from public.customer_profiles), '00000000-0000-400
 select lives_ok($$select public.save_customer_profile('Tú', '', '')$$, 'Saving the profile text keeps the avatar');
 select is((select avatar_path from public.customer_profiles), '00000000-0000-4000-8000-0000000000a1/avatar', 'The avatar survives a text change');
 select is((select count(*)::integer from storage.objects where bucket_id = 'avatars'), 1, 'The owner reads their own avatar');
+reset role;
+delete from auth.sessions where id = '00000000-0000-4000-8000-00000000a1a1';
+set local role authenticated;
+select is_empty($$select 1 from storage.objects where bucket_id = 'avatars'$$, 'A revoked session cannot read the avatar');
+select throws_ok($$insert into storage.objects (bucket_id, name) values ('avatars', '00000000-0000-4000-8000-0000000000a1/avatar')$$, '42501', null, 'A revoked session cannot upload');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select is_empty($$select 1 from storage.objects where bucket_id = 'avatars'$$, 'A token without a session identifier cannot read the avatar');
+reset role;
+insert into auth.sessions (id, user_id, created_at) values ('00000000-0000-4000-8000-00000000a1a1', '00000000-0000-4000-8000-0000000000a1', now());
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-00000000a1a1","role":"authenticated"}', true);
 select throws_ok($$delete from storage.objects where bucket_id = 'avatars' and name = '00000000-0000-4000-8000-0000000000a1/avatar'$$, '42501', null, 'Files are removed through the Storage API, never by direct SQL');
 select is(public.set_customer_avatar(false), '00000000-0000-4000-8000-0000000000a1'::uuid, 'The avatar is cleared from the profile');
 select is((select avatar_path from public.customer_profiles), '', 'The profile no longer points at an avatar');
@@ -91,18 +105,18 @@ select lives_ok($$insert into storage.objects (bucket_id, name) values ('request
 select is((select object_count from nestscout_private.storage_upload_counters where bucket_id = 'request-photos' and owner_id = '00000000-0000-4000-8000-0000000000a1' and scope = '10000000-0000-4000-8000-000000000099'), 1,
   'An orphaned Storage object retains a valid cleanup counter');
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-00000000a1a1","role":"authenticated"}', true);
 select throws_ok($$insert into storage.objects (bucket_id, name) values ('request-photos', '00000000-0000-4000-8000-0000000000a1/10000000-0000-4000-8000-000000000001/p13.jpg')$$, '42501', null, 'A thirteenth raw upload for one request is refused');
 reset role;
 select is((select object_count from nestscout_private.storage_upload_counters where bucket_id = 'request-photos' and owner_id = '00000000-0000-4000-8000-0000000000a1' and scope = '10000000-0000-4000-8000-000000000001'), 12, 'A refused photo upload consumes no quota');
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","session_id":"00000000-0000-4000-8000-00000000b2b2","role":"authenticated"}', true);
 select is_empty($$select 1 from public.request_photos$$, 'Another customer does not see the photo rows');
 select is_empty($$select 1 from storage.objects where bucket_id = 'request-photos'$$, 'Another customer does not see the photo files');
 select throws_ok($$select public.add_request_photo('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000b2/10000000-0000-4000-8000-000000000001/x.jpg')$$, '42501', 'request unavailable', 'Another customer cannot attach to the request');
 
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated","is_anonymous":true}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-00000000a1a1","role":"authenticated","is_anonymous":true}', true);
 select throws_ok($$select public.set_customer_avatar(false)$$, '42501', 'authentication required', 'An anonymous session cannot set an avatar');
 select throws_ok($$select public.add_request_photo('10000000-0000-4000-8000-000000000001', 'x')$$, '42501', 'authentication required', 'An anonymous session cannot attach a photo');
 select throws_ok($$insert into storage.objects (bucket_id, name) values ('avatars', '00000000-0000-4000-8000-0000000000a1/avatar')$$, '42501', null, 'An anonymous session cannot upload an avatar');

@@ -1,11 +1,12 @@
 import { useLocalizedCopy } from '@/lib/preferences-provider';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import type { RecentSession } from './recent-session';
+import { archiveIconImage } from './sidebar-icon-assets';
 import { SkeletonReveal } from './skeleton';
 import { RecentSkeleton } from './skeleton-layouts';
 
@@ -48,7 +49,9 @@ export function RecentSessions({ sessions, status, loading = false, archivedView
   const showRecent = archivedView || listed.length > 0 || pinned.length === 0 || status === 'error';
   const archiveToggle = onToggleArchivedView && (
     <Pressable accessibilityRole="button" accessibilityState={{ selected: archivedView }} accessibilityLabel={archivedView ? localize('Quay lại cuộc trò chuyện gần đây', 'Back to recent conversations') : localize('Xem cuộc trò chuyện đã lưu trữ', 'View archived conversations')} onPress={onToggleArchivedView} style={styles.archiveToggle}>
-      <Icon name={archivedView ? 'back' : 'archive'} size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
+      {archivedView
+        ? <Icon name="back" size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
+        : <Image source={archiveIconImage} resizeMode="contain" style={styles.archiveIcon}/>}
     </Pressable>
   );
   return <View style={styles.group}>
@@ -88,6 +91,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: metrics.rowPadding, marginBottom: metrics.groupTitleMarginBottom },
   title: { color: horizonColors.sidebarList.groupTitle, fontSize: metrics.groupTitleFontSize, fontWeight: metrics.groupTitleFontWeight, paddingHorizontal: metrics.rowPadding },
   archiveToggle: { width: horizonLayout.supportScreens.notificationActionHeight, height: horizonLayout.supportScreens.notificationActionHeight, alignItems: 'center', justifyContent: 'center' },
+  archiveIcon: { width: horizonLayout.supportScreens.archiveIconSize, height: horizonLayout.supportScreens.archiveIconSize },
   retry: { minHeight: horizonLayout.supportScreens.notificationActionHeight, justifyContent: 'center', paddingHorizontal: metrics.rowPadding },
   retryLabel: { color: horizonColors.supportScreens.actionLabel, fontSize: horizonLayout.supportScreens.notificationActionSize, fontWeight: horizonLayout.supportScreens.notificationActionWeight },
   emptyText: { color: horizonColors.mutedSecondary, fontSize: horizonLayout.sidebar.searchTextFontSize, paddingHorizontal: metrics.rowPadding, paddingVertical: horizonLayout.sidebar.sectionTitlePaddingVertical },

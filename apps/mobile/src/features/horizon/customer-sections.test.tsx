@@ -158,19 +158,19 @@ test('a discarded profile draft is not saved and does not return', async () => {
   expect(screen.getByLabelText('Họ và tên').props.value).toBe('Minh');
 });
 
-test('help sends the support request with a retry-stable key', async () => {
+test('help sends feedback with a retry-stable key', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller());
   jest.mocked(submitSupportRequest).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('s1');
   await render(<CustomerSection id="help" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.changeText(screen.getByLabelText('Chủ đề hỗ trợ'), 'Không nhận được mã');
-  await fireEvent.changeText(screen.getByLabelText('Nội dung hỗ trợ'), 'Tôi chưa nhận được mã.');
-  await fireEvent.press(screen.getByRole('button', { name: 'Gửi yêu cầu hỗ trợ' }));
+  await fireEvent.press(screen.getByLabelText('Gửi phản hồi, Góp ý cho NestScout'));
+  await fireEvent.changeText(screen.getByLabelText('Nội dung phản hồi'), 'Tôi chưa nhận được mã.');
+  await fireEvent.press(screen.getByLabelText('Gửi phản hồi'));
   await screen.findByText(/Chưa gửi được/);
-  await fireEvent.press(screen.getByRole('button', { name: 'Gửi yêu cầu hỗ trợ' }));
-  await screen.findByText(/Đã gửi yêu cầu hỗ trợ/);
+  await fireEvent.press(screen.getByLabelText('Gửi phản hồi'));
+  await screen.findByText(/Đã gửi phản hồi/);
   const keys = jest.mocked(submitSupportRequest).mock.calls.map(call => call[1]);
   expect(keys[0]).toBe(keys[1]);
-  expect(submitSupportRequest).toHaveBeenCalledWith('user-1', keys[0], 'Không nhận được mã', 'Tôi chưa nhận được mã.', expect.anything());
+  expect(submitSupportRequest).toHaveBeenCalledWith('user-1', keys[0], 'Phản hồi từ ứng dụng', 'Tôi chưa nhận được mã.', expect.anything());
 });
 
 const savedWorker = {
@@ -314,10 +314,10 @@ test('a request nobody accepted retries through the owner command and reports wh
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   expect(screen.getByText('Chưa có thợ nhận việc')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
-  expect(await screen.findByText('Hiện chưa có thợ phù hợp để mời. Bạn có thể thử lại sau ít phút hoặc hủy yêu cầu.')).toBeTruthy();
+  expect(await screen.findByText('Chưa có thợ phù hợp. Thử lại sau ít phút hoặc hủy yêu cầu.')).toBeTruthy();
   expect(retryDispatch).toHaveBeenCalledWith('r1');
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
-  expect(await screen.findByText('Đã mời thêm thợ. Chưa có thợ nhận việc; yêu cầu chỉ được giao khi một thợ xác nhận.')).toBeTruthy();
+  expect(await screen.findByText('Đã mời thêm thợ. Yêu cầu chỉ được giao khi có thợ xác nhận.')).toBeTruthy();
 });
 
 test('a refused retry and an uncertain retry each keep their classified message and are not retried automatically', async () => {
@@ -350,7 +350,7 @@ test('a fixture quote remains reviewable but cannot call the acceptance RPC', as
   await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} onAskKael={askKael} />);
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
   expect(screen.getByText('Chấp nhận đang khoá')).toBeTruthy();
-  expect(screen.getByText(/Đây là báo giá thử nên chưa thể chấp nhận/)).toBeTruthy();
+  expect(screen.getByText(/Báo giá thử, chưa thể chấp nhận/)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Hỏi Kael về giá chính thức của báo giá này'));
   expect(askKael).toHaveBeenCalledTimes(1);
   expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá|Giá báo 250/)).toBeNull();

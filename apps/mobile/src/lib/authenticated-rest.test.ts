@@ -1,4 +1,4 @@
-import { AuthSessionError, authenticatedFunctionRequest, authenticatedImageFunctionRequest, authenticatedStorageRequest, type FunctionFetch } from './authenticated-rest';
+import { AuthSessionError, authenticatedFunctionRequest, authenticatedImageFunctionRequest, authenticatedRequest, authenticatedStorageRequest, type FunctionFetch } from './authenticated-rest';
 
 const mockGetSession = jest.fn();
 const mockRefreshSession = jest.fn();
@@ -72,6 +72,29 @@ test('a non-401 response is returned without refreshing', async () => {
   const response = await authenticatedFunctionRequest(user, 'kael', {}, new AbortController().signal, fetcher);
   expect(response.status).toBe(503);
   expect(mockRefreshSession).not.toHaveBeenCalled();
+});
+
+test('a REST call retries once with a refreshed session after a 401', async () => {
+  mockGetSession.mockResolvedValue({ data: { session: sessionOf('expired') }, error: null });
+  mockRefreshSession.mockResolvedValue({ data: { session: sessionOf('fresh') }, error: null });
+  const fetcher = jest.spyOn(global, 'fetch').mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+  try {
+    const response = await authenticatedRequest(user, 'rpc/finance_participant_capability', { method: 'POST', body: '{"p_audience":"worker"}', signal: new AbortController().signal });
+    expect(response.status).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ headers: { Authorization: 'Bearer expired' } });
+    expect(fetcher.mock.calls[1]![1]).toMatchObject({ headers: { Authorization: 'Bearer fresh' }, body: '{"p_audience":"worker"}' });
+  } finally { fetcher.mockRestore(); }
+});
+
+test('a REST call whose refresh fails surfaces as an auth session error instead of a generic failure', async () => {
+  mockGetSession.mockResolvedValue({ data: { session: sessionOf('expired') }, error: null });
+  mockRefreshSession.mockResolvedValueOnce({ data: { session: null }, error: new Error('refresh_token_not_found') });
+  const fetcher = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 401 }));
+  try {
+    await expect(authenticatedRequest(user, 'rpc/finance_referral', { method: 'POST', body: '{}', signal: new AbortController().signal })).rejects.toBeInstanceOf(AuthSessionError);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally { fetcher.mockRestore(); }
 });
 
 test('Storage removal uses the bucket endpoint and names only the requested object', async () => {

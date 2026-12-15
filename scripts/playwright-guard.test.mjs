@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, realpathSync, lstatSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { canary } from './canary-environment.mjs';
 import { allowedBrowserOrigins, assertAppUrl, assertServedBackend, browserLaunchArgs, canarySecrets, guardContext, isAllowedRequest, playwrightEnvironment, sessionName, verifyPreviewBackend } from './playwright-guard.mjs';
 import { assertNoGlobalOverride, parseInteraction, runInteraction } from './playwright-session.mjs';
-import { assertProductionRejected, awaitPreviewReady, productionProbe, redact, runCanarySmoke } from './playwright-canary-smoke.mjs';
+import { assertProductionRejected, awaitPreviewReady, driveApplication, observeOwnedSession, productionProbe, redact, runCanarySmoke, runProductVerification } from './playwright-canary-smoke.mjs';
+import { createChunkedStorage } from '../apps/mobile/src/lib/chunked-storage.ts';
 import { root } from './tool-path.mjs';
 
 const production = 'https://axpdymbusiwxfzurfclg.supabase.co';
@@ -477,4 +480,160 @@ test('a rejected readiness stops the smoke before verification or browsing and s
   };
   await assert.rejects(runCanarySmoke({ mode: 'guest', port }, overrides), /unsafe redirect.*STOPPED_AND_PORT_RELEASED/);
   assert.deepEqual(events, ['stop']);
+});
+
+
+test('product collection removes owned accounts and Preview even when evidence serialization fails', async () => temporary(async directory => {
+  const calls = [];
+  const identity = { head: 'a'.repeat(40), dirty: false };
+  const contract = { mission_id: 'isolated-lifecycle-fixture', scenarios: [{ id: 'M08', actor: 'customer', surface: 'actual-web-preview-ui', environment: 'hosted-canary' }] };
+  const options = { head: identity.head, mode: 'self', session: 'fixture', context: 'fixture', output: path.join(directory, 'output'), registry: path.join(directory, 'registry'), port: '8097' };
+  const overrides = {
+    load: () => ({ contract, approval: { source: 'isolated-fixture' }, contractDigest: 'f'.repeat(64) }),
+    runtime: () => ({}), identity: () => identity, portAvailable: async () => {},
+    preview: async () => ({ ready: async () => {}, stop: async () => { calls.push('stop'); } }),
+    doctor: async () => ({}), secrets: () => ({}),
+    accounts: async action => {
+      calls.push(action);
+      if (action === 'create') return { run: '11111111-1111-4111-8111-111111111111' };
+      if (action === 'list') return { accounts: [{ role: 'customer', present: true, userId: 'owned-customer' }] };
+      return { alreadyAbsent: true, accounts: [] };
+    },
+    drive: async () => ({ screenshots: [] }),
+    write: () => { throw new Error('injected evidence write failure'); },
+  };
+  await assert.rejects(runProductVerification(options, overrides), /injected evidence write failure/);
+  assert.deepEqual(calls, ['create', 'provision', 'list', 'cleanup', 'cleanup', 'stop']);
+  calls.length = 0;
+  let identityReads = 0;
+  overrides.identity = () => ++identityReads === 1 ? identity : { ...identity, head: 'b'.repeat(40) };
+  overrides.write = (directory, file, value) => writeFileSync(path.join(directory, file), JSON.stringify(value));
+  const staleOptions = { ...options, output: path.join(directory, 'stale-output'), registry: path.join(directory, 'stale-registry') };
+  const stale = await runProductVerification(staleOptions, overrides);
+  assert.equal(stale.status, 'STALE');
+  assert.equal(JSON.parse(readFileSync(path.join(staleOptions.output, 'manifest.json'))).identity.head, identity.head);
+  assert.equal(JSON.parse(readFileSync(path.join(staleOptions.output, 'verdict.json'))).status, 'STALE');
+  assert.deepEqual(calls, ['create', 'provision', 'list', 'cleanup', 'cleanup', 'stop']);
+  identityReads = 0;
+  calls.length = 0;
+  overrides.drive = async ({ observation }) => { observation.action('open-app'); throw new Error('injected observed failure'); };
+  const failingOptions = { ...options, output: path.join(directory, 'failing-output'), registry: path.join(directory, 'failing-registry') };
+  const failed = await runProductVerification(failingOptions, overrides);
+  assert.equal(failed.status, 'FAIL');
+  assert.equal(failed.scenarios[0].status, 'FAIL');
+  assert.equal(JSON.parse(readFileSync(path.join(failingOptions.output, 'M08-runner-action-trace.json'))).error, 'injected observed failure');
+  assert.deepEqual(calls, ['create', 'provision', 'list', 'cleanup', 'cleanup', 'stop']);
+  identityReads = 0;
+  overrides.drive = async () => ({ screenshots: [] });
+  const accountOperation = overrides.accounts;
+  overrides.accounts = async action => {
+    if (action === 'cleanup') throw new Error('injected cleanup failure');
+    return accountOperation(action);
+  };
+  const cleanupOptions = { ...options, output: path.join(directory, 'cleanup-output'), registry: path.join(directory, 'cleanup-registry') };
+  const cleanupFailed = await runProductVerification(cleanupOptions, overrides);
+  assert.equal(cleanupFailed.status, 'FAIL');
+  assert.equal(cleanupFailed.cleanup.syntheticAccounts, 'FAILED');
+  calls.length = 0;
+  identityReads = 0;
+  contract.scenarios.push({ ...contract.scenarios[0], id: 'SECOND_CUSTOMER' });
+  overrides.accounts = accountOperation;
+  overrides.drive = async () => ({ screenshots: [] });
+  const multipleOptions = { ...options, output: path.join(directory, 'multiple-output'), registry: path.join(directory, 'multiple-registry') };
+  const multiple = await runProductVerification(multipleOptions, overrides);
+  assert.equal(multiple.status, 'STALE');
+  assert.deepEqual(calls, ['create', 'provision', 'list', 'list', 'cleanup', 'cleanup', 'stop']);
+  assert.equal(JSON.parse(readFileSync(path.join(multipleOptions.output, 'manifest.json'))).cleanup.ownedRuns.length, 1);
+}));
+
+test('browser cleanup retains every close failure across scenarios and accepts all confirmed closes', async () => temporary(async directory => {
+  const require = createRequire(import.meta.url);
+  const { chromium } = require('playwright-core');
+  const launch = chromium.launch;
+  async function check(failIndex) {
+    let count = 0;
+    let reads = 0;
+    const calls = [];
+    chromium.launch = async () => {
+      const index = count++;
+      return {
+        newContext: async () => { throw new Error('controlled pre-page setup failure'); },
+        close: async () => { calls.push(index); if (index === failIndex) throw new Error('controlled browser.close rejection'); },
+      };
+    };
+    const identity = { head: 'a'.repeat(40), dirty: false };
+    const contract = { schema_version: 2, mission_id: 'isolated-browser-cleanup', scenarios: ['FIRST', 'SECOND'].map(id => ({ id, actor: 'guest', surface: 'actual-web-preview-ui', environment: 'hosted-canary' })) };
+    const options = { head: identity.head, mode: 'self', session: 'fixture', context: 'fixture', output: path.join(directory, `output-${failIndex}`), registry: path.join(directory, `registry-${failIndex}`), port: '8097' };
+    await runProductVerification(options, {
+      load: () => ({ contract, approval: { source: 'isolated controlled fixture' }, contractDigest: 'f'.repeat(64) }),
+      runtime: () => ({}), identity: () => ++reads === 1 ? identity : { ...identity, head: 'b'.repeat(40) },
+      portAvailable: async () => {}, preview: async () => ({ ready: async () => {}, stop: async () => {} }),
+      doctor: async () => ({}), drive: driveApplication,
+    });
+    const cleanup = JSON.parse(readFileSync(path.join(options.output, 'manifest.json'))).cleanup;
+    assert.deepEqual(calls, [0, 1]);
+    assert.equal(cleanup.browser, failIndex < 0 ? 'CLOSED' : 'FAILED');
+    assert.deepEqual(cleanup.browserLifecycles.map(item => item.state), [0, 1].map(index => index === failIndex ? 'FAILED' : 'CLOSED'));
+  }
+  try { await check(1); await check(0); await check(-1); }
+  finally { chromium.launch = launch; }
+}));
+
+test('owned-session rechecks the persisted actor and live session and rejects logout, revocation and read races', async () => {
+  const expected = { userId: '44444444-4444-4444-8444-444444444444', accountRun: '55555555-5555-4555-8555-555555555555', browserContext: '66666666-6666-4666-8666-666666666666', role: 'customer', port: '8097' };
+  const sessionId = '77777777-7777-4777-8777-777777777777';
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const token = 'e30.' + Buffer.from(JSON.stringify({ sub: expected.userId, session_id: sessionId, exp })).toString('base64url') + '.controlled-test-signature';
+  const user = { id: expected.userId, app_metadata: { test_role: expected.role, test_run: expected.accountRun } };
+  const values = new Map();
+  const storage = createChunkedStorage({ getItemAsync: async key => values.get(key) ?? null, setItemAsync: async (key, value) => { values.set(key, value); }, deleteItemAsync: async key => { values.delete(key); } });
+  const key = `sb-${canary.ref}-auth-token`;
+  const session = { access_token: token, expires_at: exp, user };
+  let currentUser = user;
+  let responseStatus = 200;
+  const credentialsUsed = [];
+  const queries = [];
+  const page = { url: () => 'http://localhost:8097/section?id=profile', evaluate: (fn, input) => runInNewContext(`(${fn.toString()})(input)`, {
+    input, window: { localStorage: { getItem: key => values.get(key) ?? null } }, AbortSignal,
+    fetch: async (url, options) => {
+      assert.equal(url, `${canary.origin}/auth/v1/user`);
+      assert.equal(options.redirect, 'error');
+      credentialsUsed.push(options.headers.Authorization);
+      return { ok: responseStatus === 200, status: responseStatus, json: async () => currentUser };
+    },
+  }) };
+  const options = { publishable: 'sb_publishable_fixture', query: async sql => { queries.push(sql); return [{ count: 1 }]; } };
+  await storage.setItem(key, JSON.stringify(session));
+  const first = await observeOwnedSession(page, expected, options);
+  assert.equal(first.actorProof.ownedRun, expected.accountRun);
+  assert.equal(first.source, 'current-browser-storage-canary-user-and-session');
+  assert.match(queries[0], /auth\.sessions[\s\S]*not_after/);
+  await storage.setItem(key, JSON.stringify({ ...session, access_token: token + '-refreshed' }));
+  await observeOwnedSession(page, expected, options);
+  assert.deepEqual(credentialsUsed, [`Bearer ${token}`, `Bearer ${token}-refreshed`]);
+  await storage.removeItem(key);
+  await assert.rejects(observeOwnedSession(page, expected, options), /Actual current owned actor\/session/);
+  assert.equal(credentialsUsed.length, 2);
+  await storage.setItem(key, JSON.stringify(session));
+  await assert.rejects(observeOwnedSession(page, expected, { ...options, query: async () => [{ count: 0 }] }), /Actual current owned actor\/session/);
+  await assert.rejects(observeOwnedSession(page, expected, { ...options, query: async () => [] }), /Actual current owned actor\/session/);
+  await assert.rejects(observeOwnedSession(page, expected, { ...options, query: async () => [{ count: 1 }, { count: 1 }] }), /Actual current owned actor\/session/);
+  await assert.rejects(observeOwnedSession(page, expected, { ...options, query: async () => '1' }), /Actual current owned actor\/session/);
+  currentUser = { ...user, id: '88888888-8888-4888-8888-888888888888' };
+  await assert.rejects(observeOwnedSession(page, expected, options), /Actual current owned actor\/session/);
+  currentUser = { ...user, app_metadata: { ...user.app_metadata, test_role: 'worker' } };
+  await assert.rejects(observeOwnedSession(page, expected, options), /Actual current owned actor\/session/);
+  currentUser = user;
+  responseStatus = 401;
+  await assert.rejects(observeOwnedSession(page, expected, options), /Actual current owned actor\/session/);
+  responseStatus = 200;
+  const now = Date.now;
+  try {
+    await assert.rejects(observeOwnedSession(page, expected, { ...options, query: async () => { Date.now = () => exp * 1000; return [{ count: 1 }]; } }), /Actual current owned actor\/session/);
+  } finally { Date.now = now; }
+  await assert.rejects(observeOwnedSession(page, expected, { ...options, query: async () => { await storage.removeItem(key); return [{ count: 1 }]; } }), /Actual current owned actor\/session/);
+  await storage.setItem(key, JSON.stringify({ ...session, expires_at: 1 }));
+  await assert.rejects(observeOwnedSession(page, expected, options), /Actual current owned actor\/session/);
+  await storage.setItem(key, 'not-valid-session-' + token);
+  await assert.rejects(observeOwnedSession(page, expected, options), error => !error.message.includes(token) && /Actual current owned actor\/session/.test(error.message));
 });

@@ -31,7 +31,7 @@ test('a pending confirmation is gray and scopes its unsent status to that reques
 test('an uncertain submission asks for the check of the same request and outranks everything else', () => {
   const attention = deriveKaelAttention(input({ approvals: [confirm, reconcile], receipt: 'call-1' }));
   expect(attention).toMatchObject({ kind: 'verify', tone: 'warn', actionLabel: null });
-  expect(attention?.body).toContain('không tạo yêu cầu mới');
+  expect(attention?.body).toContain('đừng tạo yêu cầu mới');
 });
 
 test('a task still waiting for approval without a live approval is reported without claiming why it lapsed', () => {
@@ -44,7 +44,7 @@ test('a task still waiting for approval without a live approval is reported with
 test('a receipt appears only for verified evidence, says it is not a booking, and stays dismissed', () => {
   const attention = deriveKaelAttention(input({ receipt: 'call-1' }));
   expect(attention).toMatchObject({ kind: 'receipt', tone: 'ok', title: 'Đã gửi yêu cầu', actionLabel: 'Đóng', receiptId: 'call-1' });
-  expect(attention?.body).toContain('Chưa có thợ hay lịch hẹn nào được xác nhận');
+  expect(attention?.body).toContain('Chưa có thợ hay lịch hẹn được xác nhận');
   expect(deriveKaelAttention(input({ receipt: 'call-1', dismissedReceipt: 'call-1' }))).toBeNull();
   expect(deriveKaelAttention(input({ receipt: 'call-2', dismissedReceipt: 'call-1' }))).toMatchObject({ kind: 'receipt', receiptId: 'call-2' });
 });
