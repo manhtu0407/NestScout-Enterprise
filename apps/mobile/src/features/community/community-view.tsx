@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { AppMode } from '@/features/access';
-import { useAccountIdentity } from '@/features/horizon/account-identity';
+import { useAccountIdentity } from '@/features/horizon';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonColors } from '@/theme/palette';
 
@@ -196,7 +196,7 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
       </View>
       {showFeed ? <View style={styles.tabs}>{tabBar}</View> : null}
       {userId !== null ? (
-        <ComposeSheet visible={composing && canWrite} userId={userId} localize={localize} onClose={() => setComposing(false)} onPublished={onPublished} />
+        <ComposeSheet visible={composing && canWrite} userId={userId} localize={localize} profileName={identity.name} avatarUri={identity.avatar?.uri} avatarHeaders={identity.avatar?.headers} onClose={() => setComposing(false)} onPublished={onPublished} />
       ) : null}
       <ChoiceSheet
         visible={gateOpen && gate !== 'open'}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import { CommunityError, createPost, readPost, requestModeration } from './community-api';
 import { ComposeSheet } from './community-compose';
@@ -44,6 +44,19 @@ describe('ComposeSheet', () => {
     await renderSheet();
     await fireEvent.press(screen.getByLabelText('Đăng'));
     expect(createPostMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the signed-in account's photo in the writing circle", async () => {
+    const headers = { apikey: 'key', Authorization: 'Bearer token' };
+    await render(<ComposeSheet visible userId="user-1" localize={localize} profileName="Minh" avatarUri="https://example.test/avatar" avatarHeaders={headers} onClose={jest.fn()} onPublished={jest.fn()} />);
+
+    expect(within(screen.getByTestId('composer-avatar')).getByLabelText('Ảnh đại diện').props.source).toEqual({ uri: 'https://example.test/avatar', headers });
+  });
+
+  it("shows the account's initial in the writing circle when it has no photo", async () => {
+    await render(<ComposeSheet visible userId="user-1" localize={localize} profileName="Minh" onClose={jest.fn()} onPublished={jest.fn()} />);
+
+    expect(within(screen.getByTestId('composer-avatar')).getByText('M')).toBeTruthy();
   });
 
   it('publishes the trimmed body with its topic and reports the verdict', async () => {

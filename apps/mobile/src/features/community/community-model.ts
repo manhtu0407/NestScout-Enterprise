@@ -81,6 +81,8 @@ export type CommunityAuthor = {
   trade: string | null;
   area: string | null;
   verified: boolean;
+  avatarPath: string | null;
+  avatarVersion: string | null;
 };
 
 export type CommunityPost = {
@@ -173,6 +175,8 @@ export function parseAuthor(value: unknown): CommunityAuthor | null {
     trade: text(row.trade),
     area: text(row.area),
     verified: row.verified,
+    avatarPath: text(row.avatar_path) || null,
+    avatarVersion: text(row.avatar_version) || null,
   };
 }
 

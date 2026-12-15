@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
+import { readAvatarSource } from '@/features/shared';
+
 import { CommunityError, readFeed, setHelpful } from './community-api';
 import { myPostsIconImage } from './community-art';
 import { CommunityFeed } from './community-feed';
@@ -11,8 +13,14 @@ jest.mock('./community-api', () => ({
   setHelpful: jest.fn(),
 }));
 
+jest.mock('@/features/shared', () => ({
+  ...jest.requireActual('@/features/shared'),
+  readAvatarSource: jest.fn(),
+}));
+
 const readFeedMock = readFeed as jest.Mock;
 const setHelpfulMock = setHelpful as jest.Mock;
+const readAvatarSourceMock = readAvatarSource as jest.Mock;
 
 const localize = (vi: string) => vi;
 
@@ -29,7 +37,7 @@ const post: CommunityPost = {
   commentCount: 0,
   viewerHelpful: false,
   createdAt: '2026-12-14T10:00:00Z',
-  author: { id: 'worker-1', role: 'worker', displayName: 'Minh', trade: 'Điện', area: 'Q7', verified: true },
+  author: { id: 'worker-1', role: 'worker', displayName: 'Minh', trade: 'Điện', area: 'Q7', verified: true, avatarPath: null, avatarVersion: null },
 };
 
 async function renderFeed(overrides: Partial<React.ComponentProps<typeof CommunityFeed>> = {}) {
@@ -106,6 +114,51 @@ describe('CommunityFeed composer avatar', () => {
     await renderFeed({ userId: 'worker-1', gate: 'open', canWrite: true, profileName: 'Minh' });
 
     expect(within(await screen.findByTestId('composer-avatar')).getByText('M')).toBeTruthy();
+  });
+});
+
+describe('CommunityFeed author avatars', () => {
+  const photoUri = 'https://example.test/storage/v1/object/authenticated/avatars/worker-1/avatar?v=2026-12-14T09%3A00%3A00Z';
+  const photoHeaders = { apikey: 'key', Authorization: 'Bearer token' };
+  const photoPost: CommunityPost = { ...post, author: { ...post.author, avatarPath: 'worker-1/avatar', avatarVersion: '2026-12-14T09:00:00Z' } };
+
+  beforeEach(() => {
+    readAvatarSourceMock.mockReset();
+  });
+
+  it("shows the author's own account photo to a signed-in viewer", async () => {
+    readFeedMock.mockResolvedValue([photoPost]);
+    readAvatarSourceMock.mockResolvedValue({ uri: photoUri, headers: photoHeaders });
+    await renderFeed({ userId: 'viewer-1', gate: 'open', canWrite: true });
+
+    const photo = await screen.findByLabelText('Ảnh đại diện');
+    expect(readAvatarSourceMock).toHaveBeenCalledWith('viewer-1', 'worker-1/avatar', '2026-12-14T09:00:00Z', expect.any(AbortSignal));
+    expect(photo.props.source).toEqual({ uri: photoUri, headers: photoHeaders });
+  });
+
+  it('shows the initial to guests, who have no session to load a photo with', async () => {
+    readFeedMock.mockResolvedValue([photoPost]);
+    await renderFeed();
+
+    expect(await screen.findByText('M')).toBeTruthy();
+    expect(readAvatarSourceMock).not.toHaveBeenCalled();
+  });
+
+  it('shows the initial when the author has not set a photo', async () => {
+    readFeedMock.mockResolvedValue([post]);
+    await renderFeed({ userId: 'viewer-1', gate: 'open', canWrite: true });
+
+    expect(await screen.findByText('M')).toBeTruthy();
+    expect(readAvatarSourceMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the initial when the photo cannot be loaded', async () => {
+    readFeedMock.mockResolvedValue([photoPost]);
+    readAvatarSourceMock.mockRejectedValue(new Error('network'));
+    await renderFeed({ userId: 'viewer-1', gate: 'open', canWrite: true });
+
+    expect(await screen.findByText('M')).toBeTruthy();
+    expect(screen.queryByLabelText('Ảnh đại diện')).toBeNull();
   });
 });
 

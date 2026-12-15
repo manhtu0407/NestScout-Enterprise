@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Animated, FlatList, Image, StyleSheet, Text, View } from 'react-native';
 
-import { AvatarImage } from '@/features/horizon/avatar-image';
 import { GlassCapsuleButton, Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { readFeed, setHelpful, type CommunityErrorCode } from './community-api';
 import { myPostsIconImage } from './community-art';
+import { ComposerAvatar } from './community-composer-avatar';
 import type { CommunityPost, WriteGate } from './community-model';
 import { PostCard, PostSkeleton } from './community-post-card';
 import { Notice, PrimaryButton, errorText, errorCode, type Localize } from './community-ui';
@@ -15,24 +15,10 @@ import { Notice, PrimaryButton, errorText, errorCode, type Localize } from './co
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
 const colors = horizonColors.supportScreens;
-const account = horizonLayout.sidebarList;
-const accountColors = horizonColors.sidebarComponent;
 const pageSize = 20;
 
 type FeedStatus = 'loading' | 'ready' | 'error';
 type Headers = Readonly<Record<string, string>>;
-
-function ComposerAvatar({ name, uri, headers }: { name?: string; uri?: string; headers?: Headers }) {
-  const initial = name?.trim().charAt(0).toLocaleUpperCase('vi');
-  const placeholder = initial
-    ? <Text style={styles.initial}>{initial}</Text>
-    : <Icon name="user" size={account.accountAvatarIconSize} color={accountColors.avatarForeground} />;
-  return (
-    <View testID="composer-avatar" style={styles.disc}>
-      {uri ? <AvatarImage uri={uri} headers={headers} fallback={placeholder} /> : placeholder}
-    </View>
-  );
-}
 
 export function CommunityFeed({ userId, gate, canWrite, localize, profileName, avatarUri, avatarHeaders, onCompose, onMine, onOpenPost, onAuthor, onWriteBlocked, onMenu, onGateAction }: {
   userId: string | null;
@@ -216,8 +202,6 @@ const styles = StyleSheet.create({
   reveal: { flex: 1 },
   content: { paddingTop: metrics.contentPaddingTop, paddingBottom: community.space140 },
   capsule: { marginHorizontal: metrics.paddingHorizontal, marginTop: community.space8, flexDirection: 'row', alignItems: 'center', gap: community.space12, paddingHorizontal: community.space14, paddingVertical: community.space12 },
-  disc: { width: account.accountAvatarSize, height: account.accountAvatarSize, borderRadius: account.accountAvatarRadius, backgroundColor: accountColors.avatarFill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  initial: { color: accountColors.avatarForeground, fontSize: account.accountAvatarInitialSize, fontWeight: account.avatarFontWeight },
   mineIcon: { width: community.size36, height: community.size36 },
   composerText: { flex: 1, color: horizonColors.muted, fontSize: metrics.rowTitleSize },
   mineText: { flex: 1, color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },

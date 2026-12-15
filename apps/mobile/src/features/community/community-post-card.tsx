@@ -6,8 +6,9 @@ import { storageSource, type StorageSource } from '@/lib/authenticated-rest';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { AuthorAvatar } from './community-author-avatar';
 import { ageOf, type CommunityAuthor, type CommunityPost, type PostAge } from './community-model';
-import { ActionButton, Initials, type Localize } from './community-ui';
+import { ActionButton, type Localize } from './community-ui';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -88,7 +89,7 @@ export function PostCard({ post, userId, localize, now, onOpen, onAuthor, onHelp
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.highlight, { opacity: press.press }]} />
       <View style={styles.inner}>
         <PressScale accessibilityRole="button" accessibilityLabel={post.author.displayName} onPress={onAuthor}>
-          <Initials name={post.author.displayName} size={community.size36} />
+          <AuthorAvatar author={post.author} viewerId={userId} size={community.size36} />
         </PressScale>
         <View style={styles.main}>
           <View style={styles.header}>

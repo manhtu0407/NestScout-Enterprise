@@ -125,6 +125,16 @@ describe('parsePost', () => {
     expect(parsePost(postRow)?.topic).toBe('electric');
   });
 
+  it('keeps the author photo path and version the server sends', () => {
+    const parsed = parsePost({ ...postRow, author: { ...author, avatar_path: 'user-1/avatar', avatar_version: '2026-12-14T09:00:00Z' } });
+    expect(parsed?.author).toMatchObject({ avatarPath: 'user-1/avatar', avatarVersion: '2026-12-14T09:00:00Z' });
+  });
+
+  it('treats a missing or empty author photo as no photo', () => {
+    expect(parsePost(postRow)?.author).toMatchObject({ avatarPath: null, avatarVersion: null });
+    expect(parsePost({ ...postRow, author: { ...author, avatar_path: '', avatar_version: '' } })?.author).toMatchObject({ avatarPath: null, avatarVersion: null });
+  });
+
   it('rejects a topic outside the catalog instead of rendering it', () => {
     expect(parsePost({ ...postRow, topic: 'crypto' })).toBeNull();
   });

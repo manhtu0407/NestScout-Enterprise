@@ -9,6 +9,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { createPost, readPost, requestModeration, type ModerationOutcome, type PickedImage } from './community-api';
+import { ComposerAvatar } from './community-composer-avatar';
 import { communityLimits, communityTopics, customTopicId, draftProblems, moderationReasonCopy, suggestTopicLabels, type CommunityTopic, type DraftProblem } from './community-model';
 import { Chip, ChipRow, errorCode, errorText, type Localize } from './community-ui';
 
@@ -38,10 +39,13 @@ function rejectionText(reasonCode: string | null, localize: Localize): string {
 
 const webInputStyle = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 
-export function ComposeSheet({ visible, userId, localize, onClose, onPublished }: {
+export function ComposeSheet({ visible, userId, localize, profileName, avatarUri, avatarHeaders, onClose, onPublished }: {
   visible: boolean;
   userId: string;
   localize: Localize;
+  profileName?: string;
+  avatarUri?: string;
+  avatarHeaders?: Readonly<Record<string, string>>;
   onClose: () => void;
   onPublished: (as: PublishedAs) => void;
 }) {
@@ -120,9 +124,7 @@ export function ComposeSheet({ visible, userId, localize, onClose, onPublished }
               </PressScale>
             </View>
             <View style={styles.compose}>
-              <View style={styles.avatar}>
-                <Icon name="user" size={community.iconSize20} color={horizonColors.muted} />
-              </View>
+              <ComposerAvatar name={profileName} uri={avatarUri} headers={avatarHeaders} />
               <View style={styles.composeMain}>
                 <TextInput
                   accessibilityLabel={localize('Nội dung bài viết', 'Post text')}
@@ -212,7 +214,6 @@ const styles = StyleSheet.create({
   disabledLabel: { opacity: community.opacity40 },
   headerTitle: { color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
   compose: { flexDirection: 'row', gap: community.space12, paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8 },
-  avatar: { width: community.size36, height: community.size36, borderRadius: community.radius20, backgroundColor: colors.tileFill, alignItems: 'center', justifyContent: 'center' },
   composeMain: { flex: 1, minWidth: community.size0, gap: community.space10 },
   input: { minHeight: community.size60, maxHeight: community.size150, paddingTop: community.space6, color: horizonColors.text, fontSize: metrics.rowTitleSize, lineHeight: community.bodyLineHeight },
   thumbnails: { gap: community.space8 },

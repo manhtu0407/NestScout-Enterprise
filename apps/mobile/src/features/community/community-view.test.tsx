@@ -39,7 +39,7 @@ const post: CommunityPost = {
   commentCount: 3,
   viewerHelpful: false,
   createdAt: '2026-12-14T10:00:00Z',
-  author: { id: 'worker-1', role: 'worker', displayName: 'Anh Nam', trade: 'Thợ điện', area: 'Quận 7', verified: true },
+  author: { id: 'worker-1', role: 'worker', displayName: 'Anh Nam', trade: 'Thợ điện', area: 'Quận 7', verified: true, avatarPath: null, avatarVersion: null },
 };
 
 const comment: CommunityComment = {
@@ -50,7 +50,7 @@ const comment: CommunityComment = {
   helpfulCount: 1,
   viewerHelpful: false,
   createdAt: '2026-12-14T10:05:00Z',
-  author: { id: 'customer-1', role: 'customer', displayName: 'Lan', trade: null, area: null, verified: false },
+  author: { id: 'customer-1', role: 'customer', displayName: 'Lan', trade: null, area: null, verified: false, avatarPath: null, avatarVersion: null },
 };
 
 const noop = () => undefined;

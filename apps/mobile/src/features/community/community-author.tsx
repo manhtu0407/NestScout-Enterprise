@@ -7,9 +7,10 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { readProfile, setFollow, type CommunityErrorCode } from './community-api';
+import { AuthorAvatar } from './community-author-avatar';
 import type { CommunityProfile } from './community-model';
 import { authorLine } from './community-post-card';
-import { Initials, Notice, PrimaryButton, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
+import { Notice, PrimaryButton, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -83,7 +84,7 @@ export function AuthorProfile({ userId, localize, authorId, canWrite, onBack, on
       {header}
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          <Initials name={author.displayName} />
+          <AuthorAvatar author={author} viewerId={userId} />
           <Text accessibilityRole="header" style={styles.name}>{author.displayName}</Text>
           <Text style={styles.meta}>{authorLine(author, localize)}</Text>
         </View>

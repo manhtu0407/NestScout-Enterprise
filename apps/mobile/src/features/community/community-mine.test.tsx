@@ -27,7 +27,7 @@ function post(overrides: Partial<CommunityPost>): CommunityPost {
     commentCount: 0,
     viewerHelpful: false,
     createdAt: '2026-12-14T10:00:00Z',
-    author: { id: 'user-1', role: 'customer', displayName: 'Lan', trade: null, area: null, verified: false },
+    author: { id: 'user-1', role: 'customer', displayName: 'Lan', trade: null, area: null, verified: false, avatarPath: null, avatarVersion: null },
     ...overrides,
   };
 }

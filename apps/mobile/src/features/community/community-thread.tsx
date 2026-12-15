@@ -3,16 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Dimensions, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ComposerMenu, type ComposerMenuAnchor, type ComposerMenuItem } from '@/features/horizon/composer-menu';
-import { usePopoverAnchor } from '@/features/horizon/popover-anchor';
+import { ComposerMenu, usePopoverAnchor, type ComposerMenuAnchor, type ComposerMenuItem } from '@/features/horizon';
 import { GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { createComment, readComments, readPost, requestModeration, setHelpful, type CommunityErrorCode, type ModerationOutcome } from './community-api';
+import { AuthorAvatar } from './community-author-avatar';
 import { ageLabel, authorLine, PostCard, PostSkeleton } from './community-post-card';
 import { ageOf, buildThreads, replyProblems, type CommunityComment, type CommunityPost } from './community-model';
-import { ActionButton, Arrival, Initials, Notice, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
+import { ActionButton, Arrival, Notice, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -38,8 +38,9 @@ function commentRejection(localize: Localize): string {
   return localize('Bình luận chưa đạt kiểm duyệt. Sửa rồi gửi lại.', 'The comment did not pass review. Edit it and send again.');
 }
 
-function CommentRow({ comment, localize, now, hasNext, onAuthor, onHelpful, onReply, onReport }: {
+function CommentRow({ comment, viewerId, localize, now, hasNext, onAuthor, onHelpful, onReply, onReport }: {
   comment: CommunityComment;
+  viewerId: string | null;
   localize: Localize;
   now: number;
   hasNext: boolean;
@@ -53,7 +54,7 @@ function CommentRow({ comment, localize, now, hasNext, onAuthor, onHelpful, onRe
     <View style={styles.commentRow}>
       <View style={styles.rail}>
         <PressScale accessibilityRole="button" accessibilityLabel={comment.author.displayName} onPress={onAuthor}>
-          <Initials name={comment.author.displayName} size={community.size36} />
+          <AuthorAvatar author={comment.author} viewerId={viewerId} size={community.size36} />
         </PressScale>
         {hasNext ? <View style={styles.connector} /> : null}
       </View>
@@ -351,6 +352,7 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
             <View key={thread.comment.id}>
               <CommentRow
                 comment={thread.comment}
+                viewerId={userId}
                 localize={localize}
                 now={now}
                 hasNext={thread.replies.length > 0}
@@ -363,6 +365,7 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
                 <Arrival key={reply.id} arrive={reply.id === arrivedId}>
                   <CommentRow
                     comment={reply}
+                    viewerId={userId}
                     localize={localize}
                     now={now}
                     hasNext={index < thread.replies.length - 1}
