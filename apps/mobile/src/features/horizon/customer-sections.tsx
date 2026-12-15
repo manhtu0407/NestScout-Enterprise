@@ -101,7 +101,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (userId === null) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="user" title={localize("Cần đăng nhập", "Sign-in required")} body={localize("Đăng nhập bằng số điện thoại để xem mục này.", "Sign in with your phone number to view this section.")} />
+      <SupportEmpty icon="user" title={localize("Cần đăng nhập", "Sign-in required")} body={localize("Đăng nhập để xem mục này.", "Sign in to view this section.")} />
     </StateShell>;
   }
 

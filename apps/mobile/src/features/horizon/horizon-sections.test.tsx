@@ -41,4 +41,6 @@ test('a customer section asks a guest to sign in instead of showing data', async
   await act(() => router.push({ pathname: '/section', params: { id: 'quotes' } }));
   expect(screen.getByText('Báo giá')).toBeTruthy();
   expect(screen.getByText('Cần đăng nhập')).toBeTruthy();
+  expect(screen.getByText('Đăng nhập để xem mục này.')).toBeTruthy();
+  expect(screen.queryByText(/số điện thoại/)).toBeNull();
 });
