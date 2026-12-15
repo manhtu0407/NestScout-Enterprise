@@ -296,6 +296,17 @@ pub fn ai_decision(classification: &Classification, media: usize) -> Decision {
     }
 }
 
+pub fn rules_only_decision(media: usize) -> Decision {
+    if media > 0 {
+        Decision::Hold {
+            reason: "media_review",
+            labels: Vec::new(),
+        }
+    } else {
+        Decision::Publish
+    }
+}
+
 pub fn parse_classification(raw: &str) -> Result<Classification, &'static str> {
     let value: Value = serde_json::from_str(raw).map_err(|_| "invalid_classification")?;
     let flag = |name: &str| value.get(name).and_then(Value::as_bool).ok_or("invalid_classification");
@@ -355,6 +366,7 @@ pub fn classify(provider: &ProviderConfig, text: &str) -> Result<Classification,
         .json(&body);
     let response = send(&request, None).map_err(|_| "transport")?;
     if !(200..300).contains(&response.status) {
+        eprintln!("{}", json!({"event": "community_classifier_status", "status": response.status}));
         return Err("provider_status");
     }
     let text = response.text().map_err(|_| "transport")?;
@@ -430,10 +442,22 @@ fn decide(runtime: &Runtime, item: &Item, age_seconds: i64) -> Option<Verdict> {
             model: None,
         });
     }
+    if !runtime.config.community_ai_review {
+        let decision = rules_only_decision(item.media);
+        let decided_by = if matches!(decision, Decision::Hold { .. }) { "system" } else { "rule" };
+        return Some(Verdict {
+            decision,
+            decided_by,
+            model: None,
+        });
+    }
     let unavailable = || {
         if age_seconds >= PENDING_TIMEOUT_SECONDS { Some(timeout_hold()) } else { None }
     };
-    let Some(provider) = runtime.config.deepseek.as_ref() else { return unavailable() };
+    let Some(provider) = runtime.config.deepseek.as_ref() else {
+        eprintln!("{}", json!({"event": "community_classifier_skipped", "reason": "provider_missing"}));
+        return unavailable();
+    };
     match classify(provider, &item.body) {
         Ok(classification) => {
             let decision = ai_decision(&classification, item.media);
@@ -448,7 +472,10 @@ fn decide(runtime: &Runtime, item: &Item, age_seconds: i64) -> Option<Verdict> {
                 model: Some(MODERATION_MODEL),
             })
         }
-        Err(_) => unavailable(),
+        Err(reason) => {
+            eprintln!("{}", json!({"event": "community_classifier_skipped", "reason": reason}));
+            unavailable()
+        }
     }
 }
 
@@ -653,6 +680,18 @@ mod tests {
         assert_eq!(ai_decision(&clean(), 0), Decision::Publish);
         assert_eq!(
             ai_decision(&clean(), 2),
+            Decision::Hold {
+                reason: "media_review",
+                labels: Vec::new()
+            }
+        );
+    }
+
+    #[test]
+    fn without_ai_review_clean_text_publishes_and_media_waits_for_an_operator() {
+        assert_eq!(rules_only_decision(0), Decision::Publish);
+        assert_eq!(
+            rules_only_decision(1),
             Decision::Hold {
                 reason: "media_review",
                 labels: Vec::new()
