@@ -6,6 +6,7 @@ import { Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { PopBadge } from './motion-count';
+import { nativeDriver } from '@/lib/native-driver';
 
 type Props = {
   title: string;
@@ -30,7 +31,7 @@ export function CollapsibleGroup({ title, expanded, onToggle, first, badge = 0, 
       toValue: expanded ? 1 : 0,
       duration: reduceMotion ? metrics.groupReducedDuration : expanded ? metrics.groupRevealDuration : metrics.groupHideDuration,
       easing: revealEasing,
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     });
     animation.start(({ finished }) => { if (finished && !expanded) setHidden(true); });
     return () => animation.stop();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Animated, BackHandler, Easing, Keyboard, PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, type HostInstance, type ViewStyle } from 'react-native';
 
 import { useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import type { Language } from '@/lib/preferences';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -35,7 +36,7 @@ type Props = {
 type Shown = { index: number; box: SpotlightBox | null };
 
 function timing(value: Animated.Value, toValue: number, duration: number, easing: (input: number) => number, native: boolean) {
-  return Animated.timing(value, { toValue, duration, easing, useNativeDriver: native });
+  return Animated.timing(value, { toValue, duration, easing, useNativeDriver: native && nativeDriver });
 }
 
 function cardStyle(placement: CardPlacement, width: number): ViewStyle {

@@ -7,6 +7,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { TriggerFrame } from './popover-anchor';
 import type { SessionMenuTrigger } from './recent-session';
+import { nativeDriver } from '@/lib/native-driver';
 
 export type SessionActionResult = { ok: true } | { ok: false; failure: KaelSessionFailure };
 
@@ -88,8 +89,8 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
     alive.current = true;
     if (!placed || leaving.current) return () => { alive.current = false; };
     const entrance = reduceMotion
-      ? Animated.timing(progress, { toValue: 1, duration: glass.reducedDuration, useNativeDriver: true })
-      : Animated.spring(progress, { toValue: 1, ...glass.menuSpring, useNativeDriver: true });
+      ? Animated.timing(progress, { toValue: 1, duration: glass.reducedDuration, useNativeDriver: nativeDriver })
+      : Animated.spring(progress, { toValue: 1, ...glass.menuSpring, useNativeDriver: nativeDriver });
     animation.current = entrance;
     entrance.start();
     return () => { alive.current = false; entrance.stop(); };
@@ -99,7 +100,7 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
     if (leaving.current) return;
     leaving.current = true;
     animation.current?.stop();
-    const exit = Animated.timing(progress, { toValue: 0, duration: reduceMotion ? glass.reducedDuration : glass.exitDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    const exit = Animated.timing(progress, { toValue: 0, duration: reduceMotion ? glass.reducedDuration : glass.exitDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: nativeDriver });
     animation.current = exit;
     exit.start(({ finished }) => { if (finished && alive.current) onClose(); });
   };

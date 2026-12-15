@@ -4,6 +4,7 @@ import type { ColorValue, StyleProp, ViewStyle } from 'react-native';
 import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.appMotion;
 const idle = horizonColors.appMotion.heartIdle;
@@ -30,10 +31,10 @@ export function HeartGlyph({ saved, iconSize, idleColor = idle }: { saved: boole
       fill.setValue(saved ? 1 : 0);
       return;
     }
-    const swap = Animated.timing(fill, { toValue: saved ? 1 : 0, duration: metrics.heartSwapDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: true });
+    const swap = Animated.timing(fill, { toValue: saved ? 1 : 0, duration: metrics.heartSwapDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: nativeDriver });
     const bounce = Animated.sequence([
-      Animated.timing(pop, { toValue: saved ? metrics.heartPopScale : 1 / metrics.heartPopScale, duration: metrics.heartPopDuration, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-      Animated.timing(pop, { toValue: 1, duration: metrics.heartSettleDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      Animated.timing(pop, { toValue: saved ? metrics.heartPopScale : 1 / metrics.heartPopScale, duration: metrics.heartPopDuration, easing: Easing.out(Easing.ease), useNativeDriver: nativeDriver }),
+      Animated.timing(pop, { toValue: 1, duration: metrics.heartSettleDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: nativeDriver }),
     ]);
     const motion = Animated.parallel([swap, bounce]);
     motion.start();

@@ -9,6 +9,7 @@ import { horizonColors } from '@/theme/palette';
 
 import { CommunityError, type CommunityErrorCode } from './community-api';
 import { moderationReasonCopy, type CommunityStatus } from './community-model';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -183,7 +184,7 @@ export function Arrival({ arrive, children }: { arrive: boolean; children: React
       progress.setValue(1);
       return;
     }
-    const animation = Animated.timing(progress, { toValue: 1, duration: community.revealDuration, useNativeDriver: true });
+    const animation = Animated.timing(progress, { toValue: 1, duration: community.revealDuration, useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [arrive, reduceMotion, progress]);

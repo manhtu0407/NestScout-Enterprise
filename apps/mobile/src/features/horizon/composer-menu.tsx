@@ -4,6 +4,7 @@ import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View, useWindowDi
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { GlassSurface, Icon, type IconName, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.composerMenu;
 const sheet = horizonLayout.conversationMenu;
@@ -35,8 +36,8 @@ export function ComposerMenu({ anchor, items, onClose }: Props) {
   useEffect(() => {
     alive.current = true;
     const entrance = reduceMotion
-      ? Animated.timing(progress, { toValue: 1, duration: glass.reducedDuration, useNativeDriver: true })
-      : Animated.spring(progress, { toValue: 1, ...glass.menuSpring, useNativeDriver: true });
+      ? Animated.timing(progress, { toValue: 1, duration: glass.reducedDuration, useNativeDriver: nativeDriver })
+      : Animated.spring(progress, { toValue: 1, ...glass.menuSpring, useNativeDriver: nativeDriver });
     animation.current = entrance;
     entrance.start();
     return () => { alive.current = false; entrance.stop(); };
@@ -46,7 +47,7 @@ export function ComposerMenu({ anchor, items, onClose }: Props) {
     if (leaving.current) return;
     leaving.current = true;
     animation.current?.stop();
-    const exit = Animated.timing(progress, { toValue: 0, duration: reduceMotion ? glass.reducedDuration : glass.exitDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    const exit = Animated.timing(progress, { toValue: 0, duration: reduceMotion ? glass.reducedDuration : glass.exitDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: nativeDriver });
     animation.current = exit;
     exit.start(({ finished }) => { if (finished && alive.current) { onClose(); action?.(); } });
   };

@@ -6,6 +6,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { passwordRules, scorePassword, type PasswordLevel } from '../auth/password-strength';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.passwordStrength;
 const colors = horizonColors.passwordStrength;
@@ -68,7 +69,7 @@ function Word({ text, color }: { text: string; color: ColorValue }) {
       return undefined;
     }
     progress.setValue(0);
-    const motion = Animated.timing(progress, { toValue: 1, duration: metrics.wordDuration, easing: easeOut, useNativeDriver: true });
+    const motion = Animated.timing(progress, { toValue: 1, duration: metrics.wordDuration, easing: easeOut, useNativeDriver: nativeDriver });
     motion.start();
     return () => motion.stop();
   }, [text, progress, reduceMotion]);
@@ -84,7 +85,7 @@ function Rule({ label, met }: { label: string; met: boolean }) {
       state.setValue(met ? 1 : 0);
       return undefined;
     }
-    const motion = Animated.timing(state, { toValue: met ? 1 : 0, duration: metrics.ruleDuration, easing: easeOut, useNativeDriver: true });
+    const motion = Animated.timing(state, { toValue: met ? 1 : 0, duration: metrics.ruleDuration, easing: easeOut, useNativeDriver: nativeDriver });
     motion.start();
     return () => motion.stop();
   }, [met, state, reduceMotion]);

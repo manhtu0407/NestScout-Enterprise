@@ -4,6 +4,7 @@ import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet } from 'reac
 import { usePreferences } from '@/lib/preferences-provider';
 import { layout } from '@/theme/layout';
 import { usePalette } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 export function IconButton({ label, hint, children, onPress, disabled = false, selected = false }: { label: string; hint?: string; children: ReactNode; onPress: () => void; disabled?: boolean; selected?: boolean }) {
   const palette = usePalette();
@@ -30,7 +31,7 @@ export function IconButton({ label, hint, children, onPress, disabled = false, s
     return () => { active = false; subscription.remove(); };
   }, []);
   useEffect(() => {
-    const animation = Animated.timing(opacity, { toValue: pressed && !disabled ? layout.opacity.pressed : 1, duration: reduceMotion ? layout.motion.instant : layout.motion.quick, easing: Easing.out(Easing.ease), useNativeDriver: true });
+    const animation = Animated.timing(opacity, { toValue: pressed && !disabled ? layout.opacity.pressed : 1, duration: reduceMotion ? layout.motion.instant : layout.motion.quick, easing: Easing.out(Easing.ease), useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [disabled, opacity, pressed, reduceMotion]);

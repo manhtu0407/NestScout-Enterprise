@@ -11,6 +11,7 @@ import { ComposerAvatar } from './community-composer-avatar';
 import type { CommunityPost, WriteGate } from './community-model';
 import { PostCard, PostSkeleton } from './community-post-card';
 import { Notice, PrimaryButton, errorText, errorCode, type Localize } from './community-ui';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -53,7 +54,7 @@ export function CommunityFeed({ userId, gate, canWrite, localize, profileName, a
       return;
     }
     reveal.setValue(0);
-    Animated.timing(reveal, { toValue: 1, duration: community.revealDuration, useNativeDriver: true }).start();
+    Animated.timing(reveal, { toValue: 1, duration: community.revealDuration, useNativeDriver: nativeDriver }).start();
   }, [status, reduceMotion, reveal]);
 
   const toggleHelpful = (target: CommunityPost) => {

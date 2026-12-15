@@ -4,6 +4,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
 import { KaelShimmerText } from './kael-shimmer-text';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelMotion;
 const colors = horizonColors.kaelMotion;
@@ -28,10 +29,10 @@ export function KaelThinkingStatus({ label, active = true }: Props) {
     exit.setValue(0);
     enter.setValue(0);
     const swap = Animated.parallel([
-      Animated.timing(exit, { toValue: 1, duration: metrics.swapDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      Animated.timing(exit, { toValue: 1, duration: metrics.swapDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: nativeDriver }),
       Animated.sequence([
         Animated.delay(metrics.swapGap),
-        Animated.timing(enter, { toValue: 1, duration: metrics.swapDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(enter, { toValue: 1, duration: metrics.swapDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: nativeDriver }),
       ]),
     ]);
     swap.start(({ finished }) => { if (finished) setLeaving(null); });

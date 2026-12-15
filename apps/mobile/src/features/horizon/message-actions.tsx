@@ -7,6 +7,7 @@ import type { LucideIcon } from 'lucide-react-native';
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.affectLab;
 const colors = horizonColors.affectLab;
@@ -57,7 +58,7 @@ function ActionButton({ label, onPress, pressed = false, locked = false, childre
     onPress();
     if (reduceMotion) return;
     pop.setValue(metrics.actionPop);
-    Animated.spring(pop, { toValue: 1, speed: 24, bounciness: 8, useNativeDriver: true }).start();
+    Animated.spring(pop, { toValue: 1, speed: 24, bounciness: 8, useNativeDriver: nativeDriver }).start();
   };
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: pressed, disabled: locked }} disabled={locked} onPress={press} style={({ hovered }: { hovered?: boolean }) => [styles.action, (hovered || pressed) && styles.actionActive, locked && styles.actionLocked]}>
     <Animated.View style={{ transform: [{ scale: pop }] }}>{children}</Animated.View>
@@ -83,8 +84,8 @@ function Equalizer() {
   useEffect(() => {
     if (reduceMotion) return;
     const loops = bars.map((bar, index) => Animated.loop(Animated.sequence([
-      Animated.timing(bar, { toValue: 1, duration: 280 + index * 90, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      Animated.timing(bar, { toValue: 0.3, duration: 280 + index * 90, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      Animated.timing(bar, { toValue: 1, duration: 280 + index * 90, easing: Easing.inOut(Easing.quad), useNativeDriver: nativeDriver }),
+      Animated.timing(bar, { toValue: 0.3, duration: 280 + index * 90, easing: Easing.inOut(Easing.quad), useNativeDriver: nativeDriver }),
     ])));
     loops.forEach(loop => loop.start());
     return () => loops.forEach(loop => loop.stop());
@@ -98,7 +99,7 @@ function Spinning({ spinning, children }: { spinning: boolean; children: ReactNo
   useEffect(() => {
     if (!spinning || reduceMotion) return;
     angle.setValue(0);
-    const loop = Animated.loop(Animated.timing(angle, { toValue: 1, duration: metrics.spinDuration, easing: Easing.linear, useNativeDriver: true }));
+    const loop = Animated.loop(Animated.timing(angle, { toValue: 1, duration: metrics.spinDuration, easing: Easing.linear, useNativeDriver: nativeDriver }));
     loop.start();
     return () => loop.stop();
   }, [spinning, angle, reduceMotion]);

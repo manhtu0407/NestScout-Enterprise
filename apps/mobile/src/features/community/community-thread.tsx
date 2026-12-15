@@ -13,6 +13,7 @@ import { AuthorAvatar } from './community-author-avatar';
 import { ageLabel, authorLine, PostCard, PostSkeleton } from './community-post-card';
 import { ageOf, buildThreads, replyProblems, type CommunityComment, type CommunityPost } from './community-model';
 import { ActionButton, Arrival, Notice, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -117,7 +118,7 @@ function ReplyComposer({ text, mention, autoFocus, canSend, notice, localize, on
   ];
 
   useEffect(() => {
-    const animation = Animated.timing(progress, { toValue: 1, duration: reduceMotion ? 0 : community.revealDuration, useNativeDriver: true });
+    const animation = Animated.timing(progress, { toValue: 1, duration: reduceMotion ? 0 : community.revealDuration, useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [progress, reduceMotion]);

@@ -6,6 +6,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { readinessSteps, workerReadiness, type ReadinessStep } from './worker-profile';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.profileKit;
 const colors = horizonColors.profileKit;
@@ -20,7 +21,7 @@ function ProgressBar({ fraction, ready }: { fraction: number; ready: boolean }) 
   const [value] = useState(() => new Animated.Value(fraction));
   useEffect(() => {
     if (reduceMotion) { value.setValue(fraction); return; }
-    const motion = Animated.timing(value, { toValue: fraction, duration: metrics.progressDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    const motion = Animated.timing(value, { toValue: fraction, duration: metrics.progressDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: nativeDriver });
     motion.start();
     return () => motion.stop();
   }, [fraction, reduceMotion, value]);

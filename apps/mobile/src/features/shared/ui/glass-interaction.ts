@@ -4,6 +4,7 @@ import type { RefObject } from 'react';
 import type { GestureResponderEvent, LayoutChangeEvent, ViewInstance } from 'react-native';
 import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.glass;
 
@@ -124,7 +125,7 @@ export function useGlassLift(node: RefObject<ViewInstance | null>, reduceMotion:
   const settle = (targets: readonly (readonly [Animated.Value, number])[], spring: { damping: number; stiffness: number; mass: number }) => {
     targets.forEach(([value, toValue]) => {
       if (reduceMotion) { value.setValue(toValue); return; }
-      Animated.spring(value, { toValue, ...spring, useNativeDriver: true }).start();
+      Animated.spring(value, { toValue, ...spring, useNativeDriver: nativeDriver }).start();
     });
   };
 
@@ -169,7 +170,7 @@ export function usePressFeedback(reduceMotion: boolean) {
   useEffect(() => () => press.stopAnimation(), [press]);
   const move = (toValue: number) => {
     if (reduceMotion) { press.setValue(toValue); return; }
-    Animated.spring(press, { toValue, ...metrics.pressSpring, useNativeDriver: true }).start();
+    Animated.spring(press, { toValue, ...metrics.pressSpring, useNativeDriver: nativeDriver }).start();
   };
   const scale = reduceMotion ? 1 : press.interpolate({ inputRange: [0, 1], outputRange: [1, metrics.pressScale] });
   return { press, scale, pressIn: () => move(1), pressOut: () => move(0) };

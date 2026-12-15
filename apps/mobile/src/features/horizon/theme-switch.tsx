@@ -6,6 +6,7 @@ import { Animated, StyleSheet, Text, View } from 'react-native';
 import { PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.themeSwitch;
 const colors = horizonColors.themeSwitch;
@@ -30,7 +31,7 @@ export function ThemeSwitch({ theme, onThemeChange, label, accessibilityLabel, d
       progress.setValue(dark ? 1 : 0);
       return undefined;
     }
-    const motion = Animated.spring(progress, { toValue: dark ? 1 : 0, damping: metrics.damping, stiffness: metrics.stiffness, mass: 1, useNativeDriver: true });
+    const motion = Animated.spring(progress, { toValue: dark ? 1 : 0, damping: metrics.damping, stiffness: metrics.stiffness, mass: 1, useNativeDriver: nativeDriver });
     motion.start();
     return () => motion.stop();
   }, [dark, progress, reduceMotion]);

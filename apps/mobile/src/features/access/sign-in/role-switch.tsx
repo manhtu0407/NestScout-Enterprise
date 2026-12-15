@@ -9,6 +9,7 @@ import { horizonColors } from '@/theme/palette';
 
 import { authCopy } from '../auth/auth-messages';
 import { signInRoles, type SignInRole } from './sign-in-types';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.signIn;
 const colors = horizonColors.signIn;
@@ -29,7 +30,7 @@ export function RoleSwitch({ role, onChange, disabled = false }: Props) {
       position.setValue(target);
       return;
     }
-    const spring = Animated.spring(position, { toValue: target, ...metrics.switchSpring, useNativeDriver: true });
+    const spring = Animated.spring(position, { toValue: target, ...metrics.switchSpring, useNativeDriver: nativeDriver });
     spring.start();
     return () => spring.stop();
   }, [position, reduceMotion, role]);

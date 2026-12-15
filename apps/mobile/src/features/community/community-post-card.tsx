@@ -9,6 +9,7 @@ import { horizonColors } from '@/theme/palette';
 import { AuthorAvatar } from './community-author-avatar';
 import { ageOf, type CommunityAuthor, type CommunityPost, type PostAge } from './community-model';
 import { ActionButton, type Localize } from './community-ui';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -142,8 +143,8 @@ export function PostSkeleton() {
       return;
     }
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: community.pulseFloor, duration: community.pulseDuration, useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 1, duration: community.pulseDuration, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: community.pulseFloor, duration: community.pulseDuration, useNativeDriver: nativeDriver }),
+      Animated.timing(pulse, { toValue: 1, duration: community.pulseDuration, useNativeDriver: nativeDriver }),
     ]));
     loop.start();
     return () => loop.stop();

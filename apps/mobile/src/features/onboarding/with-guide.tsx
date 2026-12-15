@@ -13,6 +13,7 @@ import { guideActionTargets, guideChrome, defaultCapabilities, type GuideActionK
 import type { OnboardingOutcome } from './onboarding-record';
 import { OnboardingTargetsProvider } from './onboarding-targets';
 import { useOnboarding } from './use-onboarding';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.onboarding;
 const guideMetrics = horizonLayout.onboardingGuide;
@@ -79,7 +80,7 @@ function GuidedScreen({ guide, ready, capabilities = defaultCapabilities, onOpen
 
   useEffect(() => {
     const duration = reduceMotion ? metrics.reducedDuration : visible ? metrics.cardDuration : metrics.exitDuration;
-    const animation = Animated.timing(motion, { toValue: visible ? 1 : 0, duration, easing: easeOut, useNativeDriver: true });
+    const animation = Animated.timing(motion, { toValue: visible ? 1 : 0, duration, easing: easeOut, useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [motion, reduceMotion, visible]);
@@ -92,7 +93,7 @@ function GuidedScreen({ guide, ready, capabilities = defaultCapabilities, onOpen
     if (closing) return;
     setClosing(true);
     const duration = reduceMotion ? metrics.reducedDuration : metrics.exitDuration;
-    Animated.timing(motion, { toValue: 0, duration, easing: easeOut, useNativeDriver: true }).start(() => conclude(outcome));
+    Animated.timing(motion, { toValue: 0, duration, easing: easeOut, useNativeDriver: nativeDriver }).start(() => conclude(outcome));
   }, [closing, conclude, motion, reduceMotion]);
 
   const open = useCallback((kind: GuideActionKind) => onOpenSection(guideActionTargets[kind]), [onOpenSection]);

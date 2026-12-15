@@ -6,6 +6,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors, useHorizonPalette } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.skeleton;
 const colors = horizonColors.skeleton;
@@ -19,7 +20,7 @@ export function Skeleton({ label, style, children }: SkeletonProps) {
   const [sweep] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (reduceMotion) return;
-    const loop = Animated.loop(Animated.timing(sweep, { toValue: 1, duration: metrics.shimmerDuration, easing: Easing.linear, useNativeDriver: true }));
+    const loop = Animated.loop(Animated.timing(sweep, { toValue: 1, duration: metrics.shimmerDuration, easing: Easing.linear, useNativeDriver: nativeDriver }));
     loop.start();
     return () => { loop.stop(); sweep.setValue(0); };
   }, [reduceMotion, sweep]);
@@ -72,7 +73,7 @@ export function SkeletonReveal({ loading, skeleton, children, style }: RevealPro
       return undefined;
     }
     if (stage === 'done') return undefined;
-    const reveal = Animated.timing(progress, { toValue: 1, duration: reduceMotion ? 0 : metrics.revealDuration, easing: Easing.out(Easing.ease), useNativeDriver: true });
+    const reveal = Animated.timing(progress, { toValue: 1, duration: reduceMotion ? 0 : metrics.revealDuration, easing: Easing.out(Easing.ease), useNativeDriver: nativeDriver });
     reveal.start(({ finished }) => { if (finished) setStage('done'); });
     return () => reveal.stop();
   }, [stage, progress, reduceMotion]);

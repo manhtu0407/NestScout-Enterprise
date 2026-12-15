@@ -13,6 +13,7 @@ import type { BannerNotice } from './notification-banner-model';
 import { NotificationGlyph } from './notification-glyph';
 import { hapticForTone, lookFor } from './notification-look';
 import type { GlyphTone } from './notification-look';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.notificationBanner;
 const colors = horizonColors.notificationBanner;
@@ -57,17 +58,17 @@ export function NotificationBanner({ notice, onOpen, onDismiss, onHold }: Props)
     if (live.reduceMotion) {
       y.setValue(0);
       fade.setValue(0);
-      Animated.timing(fade, { toValue: 1, duration: metrics.reducedDuration, useNativeDriver: true }).start();
+      Animated.timing(fade, { toValue: 1, duration: metrics.reducedDuration, useNativeDriver: nativeDriver }).start();
       return;
     }
     y.setValue(live.hidden);
-    Animated.spring(y, { toValue: 0, ...metrics.arrivalSpring, useNativeDriver: true }).start();
+    Animated.spring(y, { toValue: 0, ...metrics.arrivalSpring, useNativeDriver: nativeDriver }).start();
   }, [fade, live, y]);
 
   const leave = useCallback((velocity: number, done: () => void) => {
     const animation = live.reduceMotion
-      ? Animated.timing(fade, { toValue: 0, duration: metrics.reducedDuration, useNativeDriver: true })
-      : Animated.spring(y, { toValue: live.hidden, velocity, ...metrics.settleSpring, useNativeDriver: true });
+      ? Animated.timing(fade, { toValue: 0, duration: metrics.reducedDuration, useNativeDriver: nativeDriver })
+      : Animated.spring(y, { toValue: live.hidden, velocity, ...metrics.settleSpring, useNativeDriver: nativeDriver });
     animation.start(({ finished }) => { if (finished) done(); });
   }, [fade, live, y]);
 
@@ -102,8 +103,8 @@ export function NotificationBanner({ notice, onOpen, onDismiss, onHold }: Props)
     AccessibilityInfo.announceForAccessibility(`${shown.title}. ${shown.body}`);
   }, [shown, arrive, grow]);
 
-  const settle = (velocity: number) => Animated.spring(y, { toValue: 0, velocity, ...metrics.settleSpring, useNativeDriver: true }).start();
-  const pressTo = (toValue: number) => Animated.spring(press, { toValue, ...metrics.pressSpring, useNativeDriver: true }).start();
+  const settle = (velocity: number) => Animated.spring(y, { toValue: 0, velocity, ...metrics.settleSpring, useNativeDriver: nativeDriver }).start();
+  const pressTo = (toValue: number) => Animated.spring(press, { toValue, ...metrics.pressSpring, useNativeDriver: nativeDriver }).start();
   const growTo = (toValue: number) => Animated.spring(grow, { toValue, ...metrics.expandSpring, useNativeDriver: false }).start();
 
   const dismissNow = (velocity: number) => {

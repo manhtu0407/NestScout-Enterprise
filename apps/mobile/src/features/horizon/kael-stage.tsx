@@ -5,6 +5,7 @@ import { useGlassAccessibility } from '@/features/shared';
 import { kaelExpressionImages, kaelPlushImage } from './kael-assets';
 import { landingTransform, reactionTransform } from './kael-motion';
 import type { KaelExpression } from './kael-phase';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelCompanion;
 const expressions = Object.keys(kaelExpressionImages) as KaelExpression[];
@@ -41,13 +42,13 @@ export function KaelStage({ progress, landing, reaction, expression, nod, seatHe
 
   useEffect(() => {
     const target = expression ?? 'plush';
-    const animations = Object.entries(layerOpacity).map(([key, value]) => Animated.timing(value, { toValue: key === target ? 1 : 0, duration: metrics.expressionFadeDuration, useNativeDriver: true }));
+    const animations = Object.entries(layerOpacity).map(([key, value]) => Animated.timing(value, { toValue: key === target ? 1 : 0, duration: metrics.expressionFadeDuration, useNativeDriver: nativeDriver }));
     Animated.parallel(animations).start();
     return () => { for (const animation of animations) animation.stop(); };
   }, [expression, layerOpacity]);
 
   useEffect(() => {
-    const fade = Animated.timing(presence, { toValue: hidden ? 0 : 1, duration: reduceMotion ? 0 : metrics.expressionFadeDuration, useNativeDriver: true });
+    const fade = Animated.timing(presence, { toValue: hidden ? 0 : 1, duration: reduceMotion ? 0 : metrics.expressionFadeDuration, useNativeDriver: nativeDriver });
     fade.start();
     return () => fade.stop();
   }, [hidden, presence, reduceMotion]);

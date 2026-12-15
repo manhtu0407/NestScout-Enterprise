@@ -6,6 +6,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { Icon, PressScale } from '@/features/shared';
 import { AvatarImage } from './avatar-image';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.modePicker;
 const colors = horizonColors.modePicker;
@@ -33,7 +34,7 @@ export function AccountSheet({ profileName, avatarUri, avatarHeaders, modeLabel,
   useEffect(() => {
     if (leaving.current) return;
     if (reduceMotion) { progress.setValue(1); return; }
-    const entrance = Animated.timing(progress, { toValue: 1, duration: horizonLayout.accountMotion.enterDuration, easing: Easing.bezier(0.22, 1, 0.36, 1), useNativeDriver: true });
+    const entrance = Animated.timing(progress, { toValue: 1, duration: horizonLayout.accountMotion.enterDuration, easing: Easing.bezier(0.22, 1, 0.36, 1), useNativeDriver: nativeDriver });
     animation.current = entrance;
     entrance.start();
     return () => entrance.stop();
@@ -44,7 +45,7 @@ export function AccountSheet({ profileName, avatarUri, avatarHeaders, modeLabel,
     setExiting(true);
     animation.current?.stop();
     if (reduceMotion) { progress.setValue(0); action(); return; }
-    const exit = Animated.timing(progress, { toValue: 0, duration: horizonLayout.accountMotion.exitDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    const exit = Animated.timing(progress, { toValue: 0, duration: horizonLayout.accountMotion.exitDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: nativeDriver });
     animation.current = exit;
     exit.start(({ finished }) => { if (finished && alive.current) action(); });
   }, [progress, reduceMotion]);

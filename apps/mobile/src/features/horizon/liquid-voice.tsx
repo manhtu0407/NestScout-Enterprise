@@ -8,6 +8,7 @@ import { horizonColors } from '@/theme/palette';
 
 import { startVoiceInput, voiceFailureNotice, type VoiceSession } from './voice-input';
 import { createVoiceMeter, runVoiceWave, voiceBarCountFor, voiceBarEdgeOpacity, voiceBarPitch, type VoiceMeter } from './voice-wave';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.chatComposer;
 const colors = horizonColors.chatComposer;
@@ -114,7 +115,7 @@ export function LiquidVoiceCapsule({ meter, onCancel, onSend }: CapsuleProps) {
       progress.setValue(1);
       return undefined;
     }
-    const animation = Animated.spring(progress, { toValue: 1, ...metrics.voiceSpring, useNativeDriver: true });
+    const animation = Animated.spring(progress, { toValue: 1, ...metrics.voiceSpring, useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [progress, reduceMotion]);

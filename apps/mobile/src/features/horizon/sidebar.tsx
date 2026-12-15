@@ -26,6 +26,7 @@ import { matchingItems } from './sidebar-search';
 import { NestScoutLockup } from './nestscout-lockup';
 import { sidebarIconImageFor } from './sidebar-icon-assets';
 import { CustomerInviteRow } from './invite-rows';
+import { nativeDriver } from '@/lib/native-driver';
 
 export type SessionHandlers = {
   rename: (id: string, title: string | null) => Promise<SessionActionResult>;
@@ -136,7 +137,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
       toValue: visible ? 1 : 0,
       duration: reduceMotion ? motion.reducedDuration : visible ? motion.enterDuration : motion.exitDuration,
       easing: drawerEasing,
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     });
     animation.start(({ finished }) => { if (finished && !visible) setMounted(false); });
     return () => animation.stop();

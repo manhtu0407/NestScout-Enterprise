@@ -3,6 +3,7 @@ import { Animated, PanResponder, useWindowDimensions } from 'react-native';
 import type { PanResponderInstance } from 'react-native';
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.sidebarDrag;
 
@@ -52,7 +53,7 @@ function createDrawerGesture(open: boolean) {
       progress.setValue(1);
       return;
     }
-    Animated.spring(progress, { toValue: 1, velocity: velocityPerMs / Math.max(1, inputs.width), useNativeDriver: true, stiffness: metrics.springStiffness, damping: metrics.springDamping, mass: metrics.springMass }).start();
+    Animated.spring(progress, { toValue: 1, velocity: velocityPerMs / Math.max(1, inputs.width), useNativeDriver: nativeDriver, stiffness: metrics.springStiffness, damping: metrics.springDamping, mass: metrics.springMass }).start();
   };
   const responder = (direction: 1 | -1) => PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_, state) => (direction === 1 ? !inputs.open : inputs.open) && drawerDragStarts(direction, state.dx, state.dy),

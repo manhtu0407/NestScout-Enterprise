@@ -4,6 +4,7 @@ import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { useGlassAccessibility } from '@/features/shared';
 import { useRetained } from './motion-presence';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.appMotion;
 
@@ -27,10 +28,10 @@ export function RollingNumber({ value, style }: RollingProps) {
     exit.setValue(0);
     enter.setValue(0);
     const roll = Animated.parallel([
-      Animated.timing(exit, { toValue: 1, duration: metrics.rollDuration, easing: Easing.out(Easing.ease), useNativeDriver: true }),
+      Animated.timing(exit, { toValue: 1, duration: metrics.rollDuration, easing: Easing.out(Easing.ease), useNativeDriver: nativeDriver }),
       Animated.sequence([
         Animated.delay(metrics.rollGap),
-        Animated.timing(enter, { toValue: 1, duration: metrics.rollDuration, easing: Easing.out(Easing.ease), useNativeDriver: true }),
+        Animated.timing(enter, { toValue: 1, duration: metrics.rollDuration, easing: Easing.out(Easing.ease), useNativeDriver: nativeDriver }),
       ]),
     ]);
     roll.start(({ finished }) => { if (finished) setLeaving(null); });
@@ -71,7 +72,7 @@ export function PopBadge({ count, visible = true, style, textStyle }: BadgeProps
       toValue: shown ? 1 : 0,
       duration: reduceMotion ? metrics.presenceReducedDuration : shown ? metrics.badgePopDuration : metrics.presenceExitDuration,
       easing: shown ? Easing.out(Easing.back(2)) : Easing.in(Easing.ease),
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     });
     animation.start(({ finished }) => { if (finished && !shown) setMounted(false); });
     return () => animation.stop();
@@ -83,8 +84,8 @@ export function PopBadge({ count, visible = true, style, textStyle }: BadgeProps
     if (reduceMotion || !shown || previous <= 0 || previous === count) return;
     bump.setValue(1);
     const pulse = Animated.sequence([
-      Animated.timing(bump, { toValue: metrics.badgeBumpScale, duration: metrics.badgeBumpDuration, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-      Animated.timing(bump, { toValue: 1, duration: metrics.badgeBumpDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      Animated.timing(bump, { toValue: metrics.badgeBumpScale, duration: metrics.badgeBumpDuration, easing: Easing.out(Easing.ease), useNativeDriver: nativeDriver }),
+      Animated.timing(bump, { toValue: 1, duration: metrics.badgeBumpDuration, easing: Easing.inOut(Easing.ease), useNativeDriver: nativeDriver }),
     ]);
     pulse.start();
     return () => {

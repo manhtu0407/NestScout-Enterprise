@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Animated, Easing } from 'react-native';
 
 import { useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 
 export const kaelTransition = { duration: 740, delay: 735, easing: Easing.bezier(0.22, 1, 0.36, 1) } as const;
 export const kaelLanding = { duration: 690 } as const;
@@ -39,7 +40,7 @@ export function useKaelMotion(chatActive: boolean, reduceMotion: boolean) {
   const reaction = useState(() => new Animated.Value(1))[0];
 
   useEffect(() => {
-    const transition = Animated.timing(progress, { toValue: chatActive ? 1 : 0, duration: reduceMotion ? 0 : kaelTransition.duration, easing: kaelTransition.easing, useNativeDriver: true });
+    const transition = Animated.timing(progress, { toValue: chatActive ? 1 : 0, duration: reduceMotion ? 0 : kaelTransition.duration, easing: kaelTransition.easing, useNativeDriver: nativeDriver });
     transition.start();
     return () => transition.stop();
   }, [chatActive, progress, reduceMotion]);
@@ -52,7 +53,7 @@ export function useKaelMotion(chatActive: boolean, reduceMotion: boolean) {
     landing.setValue(0);
     let landingAnimation: Animated.CompositeAnimation | undefined;
     const timer = setTimeout(() => {
-      landingAnimation = Animated.timing(landing, { toValue: 1, duration: kaelLanding.duration, easing: Easing.linear, useNativeDriver: true });
+      landingAnimation = Animated.timing(landing, { toValue: 1, duration: kaelLanding.duration, easing: Easing.linear, useNativeDriver: nativeDriver });
       landingAnimation.start();
     }, kaelTransition.delay);
     return () => {
@@ -64,7 +65,7 @@ export function useKaelMotion(chatActive: boolean, reduceMotion: boolean) {
   const react = useCallback(() => {
     if (reduceMotion) return;
     reaction.setValue(0);
-    Animated.timing(reaction, { toValue: 1, duration: kaelReaction.duration, easing: Easing.linear, useNativeDriver: true }).start();
+    Animated.timing(reaction, { toValue: 1, duration: kaelReaction.duration, easing: Easing.linear, useNativeDriver: nativeDriver }).start();
   }, [reaction, reduceMotion]);
 
   return { progress, landing, reaction, react };

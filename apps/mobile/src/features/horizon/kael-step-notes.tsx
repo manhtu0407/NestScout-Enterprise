@@ -3,6 +3,7 @@ import { Animated, Easing, StyleSheet, Text } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelMotion;
 const colors = horizonColors.kaelMotion;
@@ -19,7 +20,7 @@ export function KaelStepNotes({ lines }: Props) {
       return;
     }
     enter.setValue(0);
-    const animation = Animated.timing(enter, { toValue: 1, duration: metrics.noteEnterDuration, easing: Easing.bezier(0.22, 1, 0.36, 1), useNativeDriver: true });
+    const animation = Animated.timing(enter, { toValue: 1, duration: metrics.noteEnterDuration, easing: Easing.bezier(0.22, 1, 0.36, 1), useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [enter, reduceMotion]);

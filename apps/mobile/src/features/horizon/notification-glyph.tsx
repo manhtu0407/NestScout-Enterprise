@@ -8,6 +8,7 @@ import { horizonColors } from '@/theme/palette';
 import { kaelExpressionImages } from './kael-assets';
 import { glyphMotions } from './notification-look';
 import type { NotificationLook } from './notification-look';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.notificationGlyph;
 const colors = horizonColors.notificationGlyph;
@@ -40,7 +41,7 @@ export function NotificationGlyph({ look, still = false }: { look: NotificationL
         appear.setValue(1);
         return undefined;
       }
-      const fade = Animated.timing(appear, { toValue: 1, duration: metrics.reducedDuration, useNativeDriver: true });
+      const fade = Animated.timing(appear, { toValue: 1, duration: metrics.reducedDuration, useNativeDriver: nativeDriver });
       fade.start();
       return () => fade.stop();
     }
@@ -49,15 +50,15 @@ export function NotificationGlyph({ look, still = false }: { look: NotificationL
     turn.setValue(motion.turn ?? 0);
     grow.setValue(motion.scale ?? 1);
     badge.setValue(0);
-    const settle = (value: Animated.Value, toValue: number) => Animated.spring(value, { toValue, ...metrics.springs[motion.spring], useNativeDriver: true });
+    const settle = (value: Animated.Value, toValue: number) => Animated.spring(value, { toValue, ...metrics.springs[motion.spring], useNativeDriver: nativeDriver });
     const run = Animated.parallel([
       settle(x, 0),
       settle(y, 0),
       settle(turn, 0),
       settle(grow, 1),
-      Animated.timing(appear, { toValue: 1, duration: metrics.fade, easing: arrive, useNativeDriver: true }),
-      Animated.sequence([Animated.delay(metrics.badge.delay), Animated.spring(badge, { toValue: 1, ...metrics.springs.lively, useNativeDriver: true })]),
-      ...(motion.ring === undefined ? [] : [Animated.sequence([Animated.delay(motion.ring), Animated.timing(ring, { toValue: 1, duration: metrics.ring.duration, easing: arrive, useNativeDriver: true })])]),
+      Animated.timing(appear, { toValue: 1, duration: metrics.fade, easing: arrive, useNativeDriver: nativeDriver }),
+      Animated.sequence([Animated.delay(metrics.badge.delay), Animated.spring(badge, { toValue: 1, ...metrics.springs.lively, useNativeDriver: nativeDriver })]),
+      ...(motion.ring === undefined ? [] : [Animated.sequence([Animated.delay(motion.ring), Animated.timing(ring, { toValue: 1, duration: metrics.ring.duration, easing: arrive, useNativeDriver: nativeDriver })])]),
     ]);
     const timer = setTimeout(() => run.start(), metrics.delay);
     return () => {

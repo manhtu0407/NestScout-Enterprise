@@ -5,6 +5,7 @@ import { horizonColors } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
 import { matrixStops } from './kael-orb-stops';
 import type { KaelPhase } from './kael-phase';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelMotion;
 const colors = horizonColors.kaelMotion;
@@ -43,7 +44,7 @@ export function KaelThinkingOrb({ mode, paused = false, label }: Props) {
     if (still) return undefined;
     cycle.setValue(0);
     const duration = mode === 'searching' ? metrics.orbSearchCycle : metrics.orbCycle;
-    const loop = Animated.loop(Animated.timing(cycle, { toValue: 1, duration, easing: Easing.linear, useNativeDriver: true }));
+    const loop = Animated.loop(Animated.timing(cycle, { toValue: 1, duration, easing: Easing.linear, useNativeDriver: nativeDriver }));
     loop.start();
     return () => loop.stop();
   }, [cycle, mode, still]);
