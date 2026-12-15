@@ -123,9 +123,10 @@ waives only the untagged, fixture-row and finance-row conditions, and every Work
 and every other identity condition still applies. The run takes the tag as its ID and records
 the waivers and the evidence. The finance identity guard also refuses any new account that
 joins a tag with a finance policy, so the Operator of such a run is created without the run tag,
-with only the `operator` test role, and is identified by its exact run-derived address; `preflight`
-rejects an Operator that carries the tag. `preflight` accepts fixture eligibility for such a run, fails if
-any other account carries the tag, and never treats the fixture row as qualification.
+with only the `operator` test role, and is identified by its exact run-derived address. Such a
+run cannot exercise finance-sandbox administrator actions as its Operator. `preflight` accepts
+fixture eligibility for such a run, rejects an Operator that carries the tag, fails if any other
+account carries the tag, and never treats the fixture row as qualification.
 `cleanup` and `expire` deactivate the accounts and delete the Operator but leave the tag in
 place, because it predates the campaign and the guard forbids removing it. The tag admits its
 holders to the paid Kael route only while the `KAEL_SYNC_*` gate names it, so the gate must be

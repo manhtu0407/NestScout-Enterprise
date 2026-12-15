@@ -223,7 +223,7 @@ function genuineUser(role, overrides = {}) {
 
 function foreignHolders(sql, list, foreign = 0) {
   const tag = /raw_app_meta_data->>'test_run'='([0-9a-f-]{36})'/u.exec(sql.split("'foreign_tag_holders'")[1] ?? '')?.[1];
-  const own = new Set([...Object.values(adoptedEmails), `test-${tag}-operator@example.invalid`]);
+  const own = new Set(Object.values(adoptedEmails));
   return tag ? list.filter(user => user.tag_run === tag && !own.has(user.email)).length + foreign : null;
 }
 
@@ -682,6 +682,7 @@ test('a reused-tag run is provisioned, resumed and released without ever changin
     assert.equal(h.log.api.length, 1);
     h.extra[0].tag_run = legacyTag;
     await assert.rejects(h.run('provision', adopted.run), /ownership mismatch/);
+    await assert.rejects(h.run('adopt-acceptance', 'aircon,water', [...h.emails, legacyTag]), /foreign_tag_holders:1/);
     h.extra[0].tag_run = undefined;
     const again = await h.run('adopt-acceptance', 'aircon,water', [...h.emails, legacyTag]);
     assert.equal(again.reused, true);
@@ -690,6 +691,11 @@ test('a reused-tag run is provisioned, resumed and released without ever changin
     await assert.rejects(h.run('adopt-acceptance', 'aircon,water', [...h.emails, legacyTag]), /foreign_tag_holders:1/);
     h.extra.pop();
     const outcome = await h.run('cleanup', adopted.run);
+    const deactivation = h.log.queries.find(query => query.includes('revoke_sessions'));
+    assert.match(deactivation, /targets\(id, role, owner\)/u);
+    assert.match(deactivation, /raw_app_meta_data->>'test_run' is not distinct from t\.owner/u);
+    assert.equal(deactivation.split('null::text').length - 1, 1);
+    assert.equal(deactivation.split(`'${legacyTag}'`).length - 1, 3);
     assert.deepEqual(outcome.accounts.filter(account => account.adopted).map(account => account.released), [false, false, false]);
     assert.ok(h.users.every(user => user.tag_run === legacyTag && user.tagged === true));
     assert.equal(h.log.api.filter(([method]) => method === 'PUT').length, 0);
@@ -701,6 +707,8 @@ test('a reused-tag run is provisioned, resumed and released without ever changin
     assert.equal(h.log.api.filter(([method]) => method === 'PUT').length, 0);
     rmSync(path.join(h.directory, `${adopted.run}.json.closed`));
     await assert.rejects(h.run('cleanup', adopted.run), /Run record is missing while test accounts remain/);
+    const census = h.log.queries.findLast(query => query.includes('select count(*) from auth.users where raw_app_meta_data'));
+    assert.ok(census.includes(`test-${adopted.run}-operator@example.invalid`));
   } finally { h.finish(); }
 });
 

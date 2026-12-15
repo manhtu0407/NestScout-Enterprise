@@ -18,7 +18,7 @@ const adverseDecisions = ['rejected', 'correction_requested', 'suspended', 'inva
 export const scenarioServices = ['aircon', 'water'];
 const serviceSkills = { aircon: 'Vệ sinh máy lạnh', water: 'Sửa vòi nước' };
 export const authRole = role => (role === 'worker_replacement' ? 'worker' : role);
-export const ownerRun = (run, account) => (run.reusedTag === true && account?.adopted !== true ? null : run.id);
+const ownerRun = (run, account) => (run.reusedTag === true && account?.adopted !== true ? null : run.id);
 
 export async function withAccountLock(operation, directory = root) {
   const deadline = Date.now() + 120000;
@@ -220,7 +220,7 @@ export function adoptionSnapshot(database, emails, tagRun = null) {
   const decisions = 'nestscout_private.worker_qualification_decisions';
   requireLocal(tagRun === null || uuid.test(tagRun), 'Invalid reused tag.');
   const holders = tagRun === null ? 'null' : `(select count(*) from auth.users m where m.raw_app_meta_data->>'test_run'=${sqlLiteral(tagRun)}
-      and lower(m.email) not in (${emails.map(sqlLiteral).join(',')}) and m.email is distinct from ${sqlLiteral(`test-${tagRun}-operator@example.invalid`)})`;
+      and lower(m.email) not in (${emails.map(sqlLiteral).join(',')}))`;
   return JSON.parse(database.query(`select json_build_object('foreign_tag_holders', ${holders},
     'users', (select coalesce(json_agg(json_build_object(
     'id',u.id,'email',u.email,'created_at',u.created_at,'anonymous',coalesce(u.is_anonymous,false),'confirmed',u.email_confirmed_at is not null,
@@ -548,7 +548,7 @@ export async function testAccounts(action, id, environment = 'local', onProgress
       requireLocal(database.identity === identity.id, 'Database does not match the verified Auth environment.');
       if (action === 'cleanup' && !existsSync(runPath(id, directory)) && existsSync(`${runPath(id, directory)}.closed`)) return { run: id, environment, alreadyAbsent: true, accounts: [] };
       if (action === 'cleanup' && !existsSync(runPath(id, directory))) {
-        const remaining = database.query(`select count(*) from auth.users where raw_app_meta_data->>'test_run'=${sqlLiteral(id)};`).trim();
+        const remaining = database.query(`select count(*) from auth.users where raw_app_meta_data->>'test_run'=${sqlLiteral(id)} or email=${sqlLiteral(`test-${id}-operator@example.invalid`)};`).trim();
         requireLocal(remaining === '0', 'Run record is missing while test accounts remain; recover the owned run before cleanup.');
         return { run: id, environment, alreadyAbsent: true, accounts: [] };
       }
