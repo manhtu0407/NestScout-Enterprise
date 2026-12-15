@@ -265,5 +265,21 @@ select throws_ok($$select public.admin_journeys_with_references('all', 0, p_refe
 reset role;
 select is((select count(*)::integer from public.service_jobs where request_id = '95100000-0000-4000-8000-000000000009'), 1,
   'Legacy job row is created exactly once with V3 OFF');
+alter table public.service_jobs disable trigger service_jobs_set_order_reference;
+update public.service_jobs set order_reference = null where id = current_setting('test.order_job')::uuid;
+alter table public.service_jobs enable trigger service_jobs_set_order_reference;
+select is(nestscout_private.backfill_order_references(), 1, 'A job that predates references is backfilled once');
+select is((select order_reference from public.service_jobs where id = current_setting('test.order_job')::uuid), current_setting('test.order_reference'),
+  'The backfill restores the reference already reserved for the request');
+select is(nestscout_private.backfill_order_references(), 0, 'A second backfill changes nothing');
+alter table public.service_jobs disable trigger service_jobs_set_order_reference;
+update public.service_jobs set order_reference = null where id = current_setting('test.order_job')::uuid;
+alter table public.service_jobs enable trigger service_jobs_set_order_reference;
+delete from nestscout_private.service_order_references where request_id = (select request_id from public.service_jobs where id = current_setting('test.order_job')::uuid);
+select is(nestscout_private.backfill_order_references(), 1, 'A job with no reserved reference receives a new one');
+select matches((select order_reference from public.service_jobs where id = current_setting('test.order_job')::uuid), '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$',
+  'The backfilled reference is formatted');
+select is((select count(distinct order_reference)::integer from public.service_jobs where order_reference is not null), (select count(*)::integer from public.service_jobs where order_reference is not null),
+  'Backfilled references stay distinct');
 select * from finish();
 rollback;

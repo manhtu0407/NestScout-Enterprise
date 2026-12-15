@@ -1,4 +1,4 @@
-drop function nestscout_private.consume_acceptance_preflight(uuid[], integer, integer, bigint);
+drop function if exists nestscout_private.consume_acceptance_preflight(uuid[], integer, integer, bigint);
 
 create function nestscout_private.consume_acceptance_preflight(p_source_sha text, p_actors uuid[], p_max_calls integer, p_search_max_attempts integer, p_cap_micro_usd bigint)
 returns void
@@ -35,6 +35,8 @@ begin
   end if;
   if tg_op = 'UPDATE' and old.enabled and not old.halted and new.stack_id = old.stack_id and new.actors = old.actors
     and new.source_sha = old.source_sha
+    and new.search_attempts_used >= old.search_attempts_used and new.native_models_used >= old.native_models_used
+    and new.native_vision_used >= old.native_vision_used
     and new.expires_at <= old.expires_at and new.max_calls <= old.max_calls and new.search_max_attempts <= old.search_max_attempts
     and new.cap_micro_usd <= old.cap_micro_usd and new.native_model_limit <= old.native_model_limit
     and new.native_vision_limit <= old.native_vision_limit and new.input_rate >= old.input_rate and new.cached_rate >= old.cached_rate

@@ -144,5 +144,12 @@ select is((select count(*) from nestscout_private.service_quote_reviewer_handoff
 select is((select count(*) from public.service_jobs where request_id='10000000-0000-4000-8000-000000006308'),0::bigint,'No job or invitation exists after every Worker lapsed or declined');
 select is((select count(*) from public.service_invitations where request_id='10000000-0000-4000-8000-000000006308' and state='open'),0::bigint,'No open invitation remains');
 select is((select reference from nestscout_private.service_order_references where request_id='10000000-0000-4000-8000-000000006308'),current_setting('test.first_reference'),'The Order Reference is unchanged after repeated handoffs');
+insert into nestscout_private.service_quote_reviewer_handoffs (quote_id, request_id, from_worker_id, to_worker_id, reason, expires_at)
+  values ('10000000-0000-4000-8000-000000006311', '10000000-0000-4000-8000-000000006308', '10000000-0000-4000-8000-000000006305', '10000000-0000-4000-8000-000000006304', 'expired', clock_timestamp() - interval '1 minute');
+update nestscout_private.booking_v3_settings set enabled = true;
+select ok(nestscout_private.sweep_expired_invitations(10) >= 1, 'The sweeper handles a lapsed replacement offer even while dispatch is disabled');
+select is((select count(*) from nestscout_private.service_quote_reviewer_handoffs where request_id = '10000000-0000-4000-8000-000000006308' and state = 'pending'), 0::bigint,
+  'A lapsed replacement offer never stays pending when dispatch is disabled');
+select is(nestscout_private.sweep_expired_invitations(10), 0, 'The next sweep has nothing left to retry');
 select * from finish();
 rollback;

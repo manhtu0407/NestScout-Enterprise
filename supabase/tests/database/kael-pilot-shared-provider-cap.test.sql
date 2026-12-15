@@ -337,6 +337,22 @@ begin
   update nestscout_private.kael_pilot_budgets set enabled = true where id = v_window;
   if not exists (select 1 from nestscout_private.kael_acceptance_preflights where head_sha = repeat('a',40) and consumed_at is not null)
     then raise exception 'The matching window did not consume its preflight'; end if;
+  update nestscout_private.kael_pilot_budgets set search_attempts_used = 3, native_models_used = 2, native_vision_used = 1 where id = v_window;
+  begin
+    update nestscout_private.kael_pilot_budgets set search_attempts_used = 0 where id = v_window;
+    raise exception 'An open window had its Search counter reset without a preflight';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update nestscout_private.kael_pilot_budgets set native_models_used = 0, native_vision_used = 0 where id = v_window;
+    raise exception 'An open window had its native counters reset without a preflight';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update nestscout_private.kael_pilot_budgets set source_sha = repeat('c',40) where id = v_window;
+    raise exception 'An open window changed its source revision without a preflight';
+  exception when insufficient_privilege then null;
+  end;
 end
 $test$;
 
