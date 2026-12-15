@@ -11,7 +11,7 @@ const uri = 'https://example.test/storage/v1/object/authenticated/avatars/u1/ava
 function renderSidebar(avatar: { uri?: string; headers?: Record<string, string> }, mode: 'client' | 'worker' = 'client') {
   return render(
     <SafeAreaProvider initialMetrics={initialMetrics}>
-      <Sidebar visible onClose={jest.fn()} onNavigate={jest.fn()} mode={mode} profileName="Nguyễn Minh" profileAvatarUri={avatar.uri} profileAvatarHeaders={avatar.headers} />
+      <Sidebar visible onClose={jest.fn()} onNavigate={jest.fn()} mode={mode} modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()} profileName="Nguyễn Minh" profileAvatarUri={avatar.uri} profileAvatarHeaders={avatar.headers} />
     </SafeAreaProvider>,
   );
 }
