@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
+import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { CommunityError, createComment, readComments, readPost, requestModeration, setHelpful } from './community-api';
@@ -120,6 +121,27 @@ describe('PostThread replies', () => {
     await fireEvent.changeText(screen.getByLabelText('Viết bình luận'), '@Lan Xin chào');
 
     expect(screen.getByLabelText('Viết bình luận').props.selection).toBeUndefined();
+  });
+
+  it('sets the reply field in the same type size and line height as the app chat composer', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+
+    expect(StyleSheet.flatten(screen.getByLabelText('Viết bình luận').props.style)).toMatchObject({
+      fontSize: horizonLayout.chatComposer.inputFontSize,
+      lineHeight: horizonLayout.chatComposer.inputLineHeight,
+    });
+  });
+
+  it('opens the attachment menu from the plus button and explains that photos are not supported yet', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+    await fireEvent.press(screen.getByLabelText('Đính kèm'));
+    await fireEvent.press(screen.getByRole('menuitem', { name: 'Thêm ảnh' }));
+
+    expect(await screen.findByText('Ảnh, sticker và GIF trong bình luận chưa được hỗ trợ.')).toBeTruthy();
   });
 
   it('shows the mention in the link colour so it reads apart from the typed reply', async () => {

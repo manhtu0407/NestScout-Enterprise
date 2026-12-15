@@ -1,8 +1,10 @@
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { Animated, Dimensions, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ComposerMenu, type ComposerMenuAnchor, type ComposerMenuItem } from '@/features/horizon/composer-menu';
+import { usePopoverAnchor } from '@/features/horizon/popover-anchor';
 import { GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -14,6 +16,8 @@ import { ActionButton, Arrival, Initials, Notice, ScreenHeader, errorCode, error
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
+const chatInput = horizonLayout.chatComposer;
+const composerMenu = horizonLayout.composerMenu;
 const colors = horizonColors.supportScreens;
 
 type Draft = { commentId: string; idempotencyKey: string; fingerprint: string };
@@ -102,6 +106,14 @@ function ReplyComposer({ text, mention, autoFocus, canSend, notice, localize, on
   const [expanded, setExpanded] = useState(false);
   const scroller = useRef<ScrollViewInstance>(null);
   const [caret, setCaret] = useState<{ start: number; end: number } | undefined>(() => (autoFocus ? { start: mention.length, end: mention.length } : undefined));
+  const { trigger, anchor: attachAnchor, open: openAttach, close: closeAttach } = usePopoverAnchor<ComposerMenuAnchor>(frame => frame === null
+    ? { x: composerMenu.fallbackX, bottom: composerMenu.fallbackBottom }
+    : { x: frame.x, bottom: Dimensions.get('window').height - frame.y + composerMenu.anchorGap });
+  const attachItems: readonly ComposerMenuItem[] = [
+    { id: 'photos', label: localize('Thêm ảnh', 'Add image'), icon: 'image', onPress: onUnsupported },
+    { id: 'sticker', label: localize('Thêm sticker', 'Add sticker'), icon: 'smile', onPress: onUnsupported },
+    { id: 'expand', label: localize('Mở rộng ô nhập', 'Expand the field'), icon: 'expand', onPress: () => setExpanded(current => !current) },
+  ];
 
   useEffect(() => {
     const animation = Animated.timing(progress, { toValue: 1, duration: reduceMotion ? 0 : community.revealDuration, useNativeDriver: true });
@@ -115,9 +127,11 @@ function ReplyComposer({ text, mention, autoFocus, canSend, notice, localize, on
     <Animated.View style={[styles.composer, { opacity: progress, transform: [{ translateY }] }]}>
       <GlassSurface variant="control" radius={community.radius26} style={styles.glass}>
         <View style={styles.composerRow}>
-          <PressScale accessibilityRole="button" accessibilityLabel={localize('Mở rộng ô nhập', 'Expand the field')} accessibilityState={{ expanded }} onPress={() => setExpanded(current => !current)} style={styles.plus}>
-            <Icon name="plus" size={community.iconSize20} color={horizonColors.muted} />
-          </PressScale>
+          <View ref={trigger} collapsable={false}>
+            <PressScale accessibilityRole="button" accessibilityLabel={localize('Đính kèm', 'Attach')} accessibilityState={{ expanded: attachAnchor !== null }} onPress={openAttach} style={styles.plus}>
+              <Icon name="plus" size={community.iconSize20} color={horizonColors.muted} />
+            </PressScale>
+          </View>
           <View style={styles.field}>
             <ScrollView ref={scroller} style={[styles.inputScroll, expanded && styles.inputScrollExpanded]} keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
               <View>
@@ -166,6 +180,7 @@ function ReplyComposer({ text, mention, autoFocus, canSend, notice, localize, on
         </View>
         {notice && notice.text !== '' ? <Notice tone={notice.tone} text={notice.text} /> : null}
       </GlassSurface>
+      {attachAnchor && <ComposerMenu anchor={attachAnchor} items={attachItems} onClose={closeAttach} />}
     </Animated.View>
   );
 }
@@ -414,7 +429,7 @@ const styles = StyleSheet.create({
   field: { flex: 1, minWidth: community.size0, minHeight: community.size40, flexDirection: 'row', alignItems: 'flex-start', paddingLeft: community.space14, paddingRight: community.space4 },
   inputScroll: { flex: 1, minWidth: community.size0, maxHeight: community.size120 },
   inputScrollExpanded: { maxHeight: community.size150 },
-  input: { minWidth: community.size0, paddingVertical: community.space8, color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: community.bodyLineHeight },
+  input: { minWidth: community.size0, paddingVertical: community.space8, color: horizonColors.text, fontSize: chatInput.inputFontSize, lineHeight: chatInput.inputLineHeight },
   entry: { color: 'transparent' },
   entryField: { position: 'absolute', top: community.size0, right: community.size0, bottom: community.size0, left: community.size0 },
   mention: { color: colors.mention },
