@@ -115,6 +115,19 @@ created for an adopted run.
 Adopted accounts count as genuine Account V2 acceptance; fixture Workers never do. The provider
 ceilings, the window validator and the single-use, revision-bound attestation are unchanged.
 
+A fifth argument, the run ID the three identities already carry, selects the Founder-approved
+reused-tag exception for accounts the finance identity guard has made immutable. It changes no
+tag. The command requires all three identities to carry exactly that tag with the matching
+role, no other account to carry it, and no run record for it in the local run directory; it
+waives only the untagged, fixture-row and finance-row conditions, and every Worker condition
+and every other identity condition still applies. The run takes the tag as its ID and records
+the waivers and the evidence. `preflight` accepts fixture eligibility for such a run, fails if
+any other account carries the tag, and never treats the fixture row as qualification.
+`cleanup` and `expire` deactivate the accounts and delete the Operator but leave the tag in
+place, because it predates the campaign and the guard forbids removing it. The tag admits its
+holders to the paid Kael route only while the `KAEL_SYNC_*` gate names it, so the gate must be
+closed after the window. Evidence for such a run is labeled as carrying fixture eligibility.
+
 ## Shared agent setup and verification
 
 Codex reads root `AGENTS.md` and the canonical `.agents/skills/` library.

@@ -221,14 +221,20 @@ function genuineUser(role, overrides = {}) {
     ...overrides };
 }
 
+function tagMembers(sql, list, foreign = 0) {
+  const tag = /raw_app_meta_data->>'test_run'='([0-9a-f-]{36})'\)?\}?/u.exec(sql.split("'tag_members'")[1] ?? '')?.[1];
+  return tag ? list.filter(user => user.tag_run === tag).length + foreign : null;
+}
+
 function adoptionDatabase(users) {
   const queries = [];
-  return { queries, users, identity: canary.ref, query(sql) {
+  const database = { queries, users, foreignMembers: 0, identity: canary.ref, query(sql) {
     queries.push(sql);
-    if (sql.includes("'programmatic_sessions'")) return JSON.stringify({ users: users.filter(user => sql.includes(`'${user.email}'`)) });
+    if (sql.includes("'programmatic_sessions'")) return JSON.stringify({ tag_members: tagMembers(sql, users, database.foreignMembers), users: users.filter(user => sql.includes(`'${user.email}'`)) });
     const user = users.find(item => sql.includes(`email='${item.email}'`) || sql.includes(`id='${item.id}'`));
     return JSON.stringify(user ? [{ id: user.id, owner: user.tag_run, role: user.tag_role }] : []);
   } };
+  return database;
 }
 
 function adoptionHarness(overrides = {}) {
@@ -467,7 +473,7 @@ function hostedHarness(overrides = {}) {
   const all = () => [...users, ...extra];
   const database = { identity: canary.ref, query(sql) {
     log.queries.push(sql);
-    if (sql.includes("'programmatic_sessions'")) return JSON.stringify({ users: users.filter(user => sql.includes(`'${user.email}'`)) });
+    if (sql.includes("'programmatic_sessions'")) return JSON.stringify({ tag_members: tagMembers(sql, all()), users: users.filter(user => sql.includes(`'${user.email}'`)) });
     if (sql.includes('revoke_sessions')) return JSON.stringify({ matched: (sql.match(/::uuid/gu) ?? []).length, sessions_revoked: 1, workers_paused: 1 });
     const found = all().find(user => sql.includes(`where email='${user.email}'`) || sql.includes(`where id='${user.id}'`));
     if (found) return JSON.stringify(found.tag_run ? [{ id: found.id, owner: found.tag_run, role: found.tag_role }] : [{ id: found.id, owner: null, role: null }]);
@@ -602,4 +608,88 @@ test('a rollback never removes a tag that belongs to another run', async () => {
   } }), /Auth unavailable|membership remains/);
   assert.ok(!calls.untag.includes(users.worker_replacement.id));
   assert.equal(users.worker_replacement.tag_run, foreign);
+});
+
+const legacyTag = randomUUID();
+const legacyHolders = (extra = {}) => Object.fromEntries(['customer', 'worker', 'worker_replacement'].map(role => [role,
+  { tagged: true, tag_run: legacyTag, tag_role: role === 'customer' ? 'customer' : 'worker', fixture_rows: role === 'customer' ? 0 : 1, finance_rows: role === 'worker_replacement' ? 0 : 2, ...extra[role] }]));
+
+test('reusing the tag the three identities already carry records the exception and writes nothing to Auth or business state', async () => {
+  const { database, calls, options } = adoptionHarness(legacyHolders());
+  const outcome = await adoptAcceptance({ ...options, reusedTag: legacyTag });
+  assert.equal(outcome.run.id, legacyTag);
+  assert.equal(outcome.run.reusedTag, true);
+  assert.deepEqual(outcome.run.provenance.exception.waived, ['campaign_untagged', 'no_fixture', 'no_finance_rows']);
+  assert.equal(outcome.run.provenance.evidence.filter(user => user.fixture_rows > 0).length, 2);
+  assert.equal(validateRun(outcome.run, canaryIdentity), outcome.run);
+  assert.equal(calls.tag.length + calls.untag.length, 0);
+  assert.equal(calls.written.length, 1);
+  assert.doesNotMatch(database.queries.join('\n'), /insert into|update\s+\w|delete from/i);
+  assert.throws(() => validateRun({ ...outcome.run, adopted: undefined, workers: undefined }, canaryIdentity), /Invalid adopted run|Invalid run accounts/);
+});
+
+test('reusing a tag still refuses a foreign tag, a wrong role, a foreign member, an unqualified Worker and a tag that has its own record', async () => {
+  const cases = [
+    [/customer:campaign_untagged/, legacyHolders({ customer: { tagged: false, tag_run: null, tag_role: null } })],
+    [/worker:campaign_untagged/, legacyHolders({ worker: { tag_run: randomUUID() } })],
+    [/worker_replacement:campaign_untagged/, legacyHolders({ worker_replacement: { tag_role: 'customer' } })],
+    [/worker:qualification_approved/, legacyHolders({ worker: { qualification: { status: 'incomplete', reviewed: false, decided_by: null, profile_version: 9 } } })],
+    [/worker_replacement:approved_by_admin/, legacyHolders({ worker_replacement: { approved_by_admin: false } })],
+    [/customer:client_session/, legacyHolders({ customer: { programmatic_sessions: 1 } })],
+    [/worker:not_admin/, legacyHolders({ worker: { admin_identity: true } })],
+  ];
+  for (const [pattern, overrides] of cases) {
+    const { calls, options } = adoptionHarness(overrides);
+    await assert.rejects(adoptAcceptance({ ...options, reusedTag: legacyTag }), pattern);
+    assert.equal(calls.tag.length + calls.written.length, 0);
+  }
+  const foreign = adoptionHarness(legacyHolders());
+  foreign.database.foreignMembers = 1;
+  await assert.rejects(adoptAcceptance({ ...foreign.options, reusedTag: legacyTag }), /tag_members:4/);
+  assert.equal(foreign.calls.written.length, 0);
+  const owned = adoptionHarness(legacyHolders());
+  await assert.rejects(adoptAcceptance({ ...owned.options, reusedTag: legacyTag, runs: [{ id: legacyTag, accounts: [] }] }), /reused tag belongs to another run record/);
+  assert.equal(owned.calls.written.length, 0);
+});
+
+test('a reused-tag run is provisioned, resumed and released without ever changing the tags the identities carried', async () => {
+  const h = hostedHarness(legacyHolders());
+  try {
+    const adopted = await h.run('adopt-acceptance', 'aircon,water', [...h.emails, legacyTag]);
+    assert.equal(adopted.run, legacyTag);
+    assert.equal(h.log.api.length, 0);
+    await h.run('provision', adopted.run);
+    assert.deepEqual(h.log.api.map(([method]) => method), ['POST']);
+    assert.equal(h.extra[0].tag_run, legacyTag);
+    const again = await h.run('adopt-acceptance', 'aircon,water', [...h.emails, legacyTag]);
+    assert.equal(again.reused, true);
+    await assert.rejects(h.run('adopt-acceptance', 'aircon,water', h.emails), /different membership mode/);
+    h.extra.push({ ...genuineUser('customer'), id: randomUUID(), tag_run: legacyTag, tag_role: 'customer' });
+    await assert.rejects(h.run('adopt-acceptance', 'aircon,water', [...h.emails, legacyTag]), /tag_members:5/);
+    h.extra.pop();
+    const outcome = await h.run('cleanup', adopted.run);
+    assert.deepEqual(outcome.accounts.filter(account => account.adopted).map(account => account.released), [false, false, false]);
+    assert.ok(h.users.every(user => user.tag_run === legacyTag && user.tagged === true));
+    assert.equal(h.log.api.filter(([method]) => method === 'PUT').length, 0);
+    assert.equal(h.log.api.filter(([method]) => method === 'DELETE').length, 1);
+    assert.equal(h.extra.length, 0);
+    assert.equal(existsSync(path.join(h.directory, `${adopted.run}.json`)), false);
+  } finally { h.finish(); }
+});
+
+test('preflight for a reused-tag run tolerates fixture and finance rows but not a foreign tag member or an unapproved Worker', () => {
+  const ready = (overrides = {}, members = 4) => {
+    const value = adoptedPreflight({ worker: { fixture_rows: 1, finance_rows: 2 }, customer: { finance_rows: 1 }, snapshot_worker: { fixture_eligible: true }, ...overrides });
+    value.run.reusedTag = true;
+    value.snapshot.adoption.tag_members = members;
+    return value;
+  };
+  const evaluate = value => evaluatePreflight(value.snapshot, value.reviewers, value.run, acceptancePlan, acceptanceRepository);
+  assert.equal(evaluate(ready()).status, 'PASS');
+  assert.ok(failedChecks(evaluate(ready({}, 5))).includes('reused_tag_members'));
+  assert.ok(failedChecks(evaluate(ready({ worker: { fixture_rows: 1, approved_by_admin: false } }))).includes('worker:worker'));
+  assert.ok(failedChecks(evaluate(ready({ worker_replacement: { tag_run: randomUUID() } }))).includes('worker:worker_replacement'));
+  const plain = adoptedPreflight({ worker: { fixture_rows: 1 } });
+  assert.ok(failedChecks(evaluate(plain)).includes('worker:worker'));
+  assert.ok(failedChecks(evaluate({ ...ready(), run: { ...ready().run, reusedTag: undefined } })).includes('customer'));
 });
