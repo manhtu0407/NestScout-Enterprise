@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.13",
+      "date": "2026-12-15",
+      "commit": "0c58f690da1be38983e7579b6f2c11ca8bf8ab17",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Cộng đồng dùng dữ liệu thật và hiển thị ảnh đại diện tài khoản; bỏ yêu cầu xác minh số điện thoại khi đăng bài."
+        }
+      ]
+    },
+    {
       "version": "0.2.12",
       "date": "2026-12-14",
       "commit": "12176d3d2e3736e2a0442d5a35b02bb183ec2129",

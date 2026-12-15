@@ -1,5 +1,6 @@
 pub mod approval;
 pub mod backend;
+pub mod community_moderation;
 pub mod config;
 pub mod context;
 pub mod domain;

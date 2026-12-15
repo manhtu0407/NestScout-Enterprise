@@ -1,5 +1,8 @@
-export { HorizonRoute, RequestsRoute, SectionRoute } from './horizon-scoped-routes';
+export { HorizonRoute, RequestsRoute, SectionRoute, CommunityRoute, MeRoute } from './horizon-scoped-routes';
 export { ServiceIntakeRoute } from './service-intake-route';
+export { AvatarImage } from './avatar-image';
+export { useAccountIdentity } from './account-identity';
+export { usePopoverAnchor } from './popover-anchor';
 export { kaelPhaseEntries, kaelPhaseIssueNotes } from './kael-phase';
 export type { KaelPhase, KaelPhaseIssue } from './kael-phase';
 export { KaelProgressSheet } from './kael-progress-sheet';
@@ -8,7 +11,7 @@ export { KaelSpinnerCheck } from './kael-progress-motion';
 export { KaelShimmerText } from './kael-shimmer-text';
 export { KaelStreamingText } from './kael-streaming-text';
 export { KaelThinkingRow, isKaelThinking } from './kael-thinking-row';
-export { HeartToggle } from './motion-heart';
+export { HeartGlyph, HeartToggle } from './motion-heart';
 export { PopBadge, RollingNumber } from './motion-count';
 export { Presence, useRetained } from './motion-presence';
 export { ChatComposer } from './chat-composer';

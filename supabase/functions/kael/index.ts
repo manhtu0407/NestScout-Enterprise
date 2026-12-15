@@ -138,6 +138,27 @@ async function runMediaCleanup({ supabaseUrl, supabaseServiceKey }: NonNullable<
   }
 }
 
+async function communityModerate(request: Request): Promise<Response> {
+  const fail = (status: number, reason: string) => Response.json({ reason }, { status, headers: { 'cache-control': 'no-store' } });
+  const moderation = env.KAEL_COMMUNITY_MODERATION_URL?.trim().replace(/\/+$/, '') ?? '';
+  if (!moderation.startsWith('https://')) return fail(503, 'provider_unavailable');
+  if (request.method !== 'POST') return fail(405, 'invalid_request');
+  const authorization = request.headers.get('authorization') ?? '';
+  if (!/^Bearer [A-Za-z0-9._-]{20,4096}$/.test(authorization)) return fail(401, 'unauthenticated');
+  const raw = await request.text().catch(() => '');
+  if (!raw || raw.length > 512) return fail(400, 'invalid_request');
+  const headers: Record<string, string> = { authorization, 'content-type': 'application/json' };
+  if (env.KAEL_COMMUNITY_MODERATION_GATEWAY_KEY) headers['x-kael-native-gateway'] = env.KAEL_COMMUNITY_MODERATION_GATEWAY_KEY;
+  try {
+    const response = await fetch(moderation + '/v1/community/moderate', {
+      method: 'POST', redirect: 'error', headers, body: raw, signal: AbortSignal.timeout(20000),
+    });
+    return new Response(await response.text(), { status: response.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  } catch {
+    return fail(503, 'provider_unavailable');
+  }
+}
+
 async function durableResearch(request: Request): Promise<Response> {
   const config = standardConfig;
   const provider = readPerplexityConfig(env);
@@ -270,6 +291,7 @@ Deno.serve(request => {
   }
   if (/^\/(?:functions\/v1\/)?kael(?:\/|$)/.test(path)) {
     if (request.headers.get('x-kael-operation') === 'durable-research') return durableResearch(request);
+    if (request.headers.get('x-kael-operation') === 'community-moderate') return communityModerate(request);
     return standard(request);
   }
   return Promise.resolve(new Response(null, { status: 404 }));

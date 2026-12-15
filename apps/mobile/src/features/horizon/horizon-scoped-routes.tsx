@@ -1,6 +1,8 @@
 import { ConfirmationGestureScope } from './confirmation-gesture-scope';
 import { HorizonRoute as Entry } from './horizon-entry';
 import { RequestsRoute as Requests, SectionRoute as Section } from './horizon-sections';
+import { CommunityRoute as Community } from './community-route';
+import { MeRoute as Me } from './me-route';
 
 export function HorizonRoute() {
   return <ConfirmationGestureScope><Entry /></ConfirmationGestureScope>;
@@ -12,4 +14,12 @@ export function RequestsRoute() {
 
 export function SectionRoute() {
   return <ConfirmationGestureScope><Section /></ConfirmationGestureScope>;
+}
+
+export function CommunityRoute() {
+  return <ConfirmationGestureScope><Community /></ConfirmationGestureScope>;
+}
+
+export function MeRoute() {
+  return <ConfirmationGestureScope><Me /></ConfirmationGestureScope>;
 }

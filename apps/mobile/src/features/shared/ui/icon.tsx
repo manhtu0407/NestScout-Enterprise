@@ -1,10 +1,10 @@
 import type { LucideIcon } from 'lucide-react-native';
 import type { ColorValue } from 'react-native';
-import { AirVent, Archive, ArrowRight, ArrowUp, Bell, Brain, Briefcase, Calendar, Camera, Check, ChevronLeft, ChevronRight, ChevronsUpDown, CircleQuestionMark, Clock, ClipboardList, Droplet, Ellipsis, Eye, Globe, HandHelping, History, Heart, House, Image, LayoutGrid, Lock, LogIn, Mic, MessageSquare, Paperclip, PaintRoller, Pin, Plus, Receipt, Search, Send, Settings, Share, Sofa, SquarePen, Star, TextAlignStart, Trash, User, Users, Wallet, Wrench, X, Zap } from 'lucide-react-native';
+import { AirVent, Archive, ArrowRight, ArrowUp, Bell, Brain, Briefcase, Calendar, Camera, Check, ChevronLeft, ChevronRight, ChevronsUpDown, CircleQuestionMark, Clock, ClipboardList, Droplet, Ellipsis, Eye, Globe, HandHelping, History, Heart, House, Image, LayoutGrid, Lock, LogIn, Maximize2, Mic, MessageSquare, Paperclip, PaintRoller, Pin, Plus, Receipt, Search, Send, Settings, Share, Smile, Sofa, SquarePen, Star, TextAlignStart, Trash, User, Users, Wallet, Wrench, X, Zap } from 'lucide-react-native';
 import { horizonColors } from '@/theme/palette';
 import { HouseClean, SofaClean } from './cleaning-icons';
 
-export type IconName = 'login' | 'eye' | 'attach' | 'image' | 'globe' | 'camera' | 'menu' | 'plus' | 'arrowUp' | 'arrowRight' | 'chevron' | 'close' | 'mic' | 'search' | 'chat' | 'home' | 'briefcase' | 'clock' | 'heart' | 'wrench' | 'drop' | 'sofa' | 'paint' | 'grid' | 'gear' | 'bolt' | 'user' | 'help' | 'bell' | 'requests' | 'community' | 'receipt' | 'compose' | 'history' | 'back' | 'check' | 'send' | 'more' | 'share' | 'pin' | 'archive' | 'trash' | 'wallet' | 'star' | 'calendar' | 'aircon' | 'memory' | 'houseClean' | 'sofaClean' | 'helping' | 'chevronsUpDown' | 'lock';
+export type IconName = 'login' | 'eye' | 'attach' | 'image' | 'globe' | 'camera' | 'menu' | 'plus' | 'arrowUp' | 'arrowRight' | 'chevron' | 'close' | 'mic' | 'search' | 'chat' | 'home' | 'briefcase' | 'clock' | 'heart' | 'wrench' | 'drop' | 'sofa' | 'paint' | 'grid' | 'gear' | 'bolt' | 'user' | 'help' | 'bell' | 'requests' | 'community' | 'receipt' | 'compose' | 'history' | 'back' | 'check' | 'send' | 'more' | 'share' | 'pin' | 'archive' | 'trash' | 'wallet' | 'star' | 'calendar' | 'aircon' | 'memory' | 'houseClean' | 'sofaClean' | 'helping' | 'chevronsUpDown' | 'lock' | 'smile' | 'expand';
 
 type Props = {
   name: IconName;
@@ -67,6 +67,8 @@ const glyphs: Record<IconName, LucideIcon> = {
   wallet: Wallet,
   star: Star,
   calendar: Calendar,
+  smile: Smile,
+  expand: Maximize2,
 };
 
 export function Icon({ name, size = 22, color = horizonColors.label, strokeWidth = 2, fill = 'none' }: Props) {

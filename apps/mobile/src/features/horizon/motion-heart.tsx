@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet } from 'react-native';
-import type { StyleProp, ViewStyle } from 'react-native';
+import type { ColorValue, StyleProp, ViewStyle } from 'react-native';
 import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -17,7 +17,7 @@ type Props = {
   style?: StyleProp<ViewStyle>;
 };
 
-export function HeartToggle({ saved, onPress, accessibilityLabel, iconSize, style }: Props) {
+export function HeartGlyph({ saved, iconSize, idleColor = idle }: { saved: boolean; iconSize: number; idleColor?: ColorValue }) {
   const { reduceMotion } = useGlassAccessibility();
   const [fill] = useState(() => new Animated.Value(saved ? 1 : 0));
   const [pop] = useState(() => new Animated.Value(1));
@@ -45,15 +45,19 @@ export function HeartToggle({ saved, onPress, accessibilityLabel, iconSize, styl
   }, [saved, reduceMotion, fill, pop]);
 
   const outline = fill.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
-  return <PressScale accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ selected: saved }} onPress={onPress} style={style}>
-    <Animated.View style={{ transform: [{ scale: pop }] }}>
-      <Animated.View style={{ opacity: outline }}>
-        <Icon name="heart" size={iconSize} color={idle}/>
-      </Animated.View>
-      <Animated.View pointerEvents="none" style={[styles.filled, { opacity: fill }]}>
-        <Icon name="heart" size={iconSize} color={filled} fill={filled}/>
-      </Animated.View>
+  return <Animated.View style={{ transform: [{ scale: pop }] }}>
+    <Animated.View style={{ opacity: outline }}>
+      <Icon name="heart" size={iconSize} color={idleColor}/>
     </Animated.View>
+    <Animated.View pointerEvents="none" style={[styles.filled, { opacity: fill }]}>
+      <Icon name="heart" size={iconSize} color={filled} fill={filled}/>
+    </Animated.View>
+  </Animated.View>;
+}
+
+export function HeartToggle({ saved, onPress, accessibilityLabel, iconSize, style }: Props) {
+  return <PressScale accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ selected: saved }} onPress={onPress} style={style}>
+    <HeartGlyph saved={saved} iconSize={iconSize}/>
   </PressScale>;
 }
 

@@ -36,34 +36,34 @@ test('options button opens the conversation menu', async () => {
   expect(StyleSheet.flatten(screen.getByTestId('kael-home-layout').props.style).zIndex ?? 0).toBeLessThan(horizonLayout.kaelAttention.layer);
 });
 
-test('the tab bar under the composer marks Chat as selected and routes Requests and Account', async () => {
+test('the tab bar under the composer marks Chat as selected and routes Community and Me', async () => {
   jest.useFakeTimers();
-  const onRequests = jest.fn();
-  const onAccount = jest.fn();
-  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} onRequests={onRequests} onAccount={onAccount}/></SafeAreaProvider>);
+  const onCommunity = jest.fn();
+  const onMe = jest.fn();
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} onCommunity={onCommunity} onMe={onMe}/></SafeAreaProvider>);
   await enterAfterIntro();
   jest.useRealTimers();
   expect(screen.getByLabelText('Trò chuyện').props.accessibilityState).toEqual({ selected: true });
-  expect(screen.getByLabelText('Yêu cầu').props.accessibilityState).toEqual({ selected: false });
-  await fireEvent.press(screen.getByLabelText('Yêu cầu'));
-  await fireEvent.press(screen.getByLabelText('Tài khoản'));
-  expect(onRequests).toHaveBeenCalledTimes(1);
-  expect(onAccount).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Cộng đồng').props.accessibilityState).toEqual({ selected: false });
+  await fireEvent.press(screen.getByLabelText('Cộng đồng'));
+  await fireEvent.press(screen.getByLabelText('Cá nhân'));
+  expect(onCommunity).toHaveBeenCalledTimes(1);
+  expect(onMe).toHaveBeenCalledTimes(1);
 });
 
 test('the tab bar selection follows the active tab', async () => {
   jest.useFakeTimers();
-  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} onRequests={jest.fn()} onAccount={jest.fn()} navTab="requests"/></SafeAreaProvider>);
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} onCommunity={jest.fn()} onMe={jest.fn()} navTab="community"/></SafeAreaProvider>);
   await enterAfterIntro();
   jest.useRealTimers();
-  expect(screen.getByLabelText('Yêu cầu').props.accessibilityState).toEqual({ selected: true });
+  expect(screen.getByLabelText('Cộng đồng').props.accessibilityState).toEqual({ selected: true });
   expect(screen.getByLabelText('Trò chuyện').props.accessibilityState).toEqual({ selected: false });
 });
 
 test('the tab bar leaves the screen while the keyboard is open', async () => {
   jest.useFakeTimers();
   captureKeyboard();
-  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} onRequests={jest.fn()} onAccount={jest.fn()}/></SafeAreaProvider>);
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} onCommunity={jest.fn()} onMe={jest.fn()}/></SafeAreaProvider>);
   await enterAfterIntro();
   jest.useRealTimers();
   expect(screen.getByTestId('kael-tab-bar')).toBeTruthy();

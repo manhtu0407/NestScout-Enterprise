@@ -136,6 +136,16 @@ impl Backend {
         Self::execute(&format!("rpc/{name}"), request, None)
     }
 
+    pub fn service_get(&self, path: &str) -> Result<Reply, String> {
+        let mut request = Request::new("GET", format!("{}/rest/v1/{path}", self.url))
+            .header("apikey", self.service_key.clone())
+            .timeout(Some(Duration::from_secs(10)));
+        if !self.service_key.starts_with("sb_secret_") {
+            request = request.header("authorization", format!("Bearer {}", self.service_key));
+        }
+        Self::execute(path.split('?').next().unwrap_or(path), request, None)
+    }
+
     pub fn market_research(&self, actor: &str, pilot: &str, run: &str, query: &str, lease: &Lease) -> Result<Reply, String> {
         if self.url != crate::config::CANARY_SUPABASE_URL || self.service_key.starts_with("sb_secret_") {
             return Err("Canary search transport requires a Canary service-role JWT".to_owned());

@@ -631,6 +631,18 @@ export const horizonLayout = {
   ratingStyle: { wordTextFontWeight: '600', wordEmptyFontWeight: '500' },
   earningsSegmentsStyle: { segmentTextFontWeight: '600' },
   workerProfileScreenStyle: { heroTagsMarginTop: 4, statusTextFontWeight: '600', blockTitleFontSize: 18, blockTitleFontWeight: '600' },
+  communityStyle: {
+    space2: 2, space4: 4, space5: 5, space6: 6, space8: 8, space10: 10, space12: 12, space14: 14, space16: 16, space18: 18, space20: 20, space22: 22, space24: 24, space32: 32, space36: 36, space40: 40, space140: 140,
+    size0: 0, size22: 22, size24: 24, size28: 28, size32: 32, size34: 34, size36: 36, size40: 40, size44: 44, size52: 52, size60: 60, size96: 96, size120: 120, size150: 150,
+    mediaTileWidth: '48.5%', fullWidth: '100%', mediaSingleAspect: 4 / 3, mediaLockedHeight: 160, sheetMaxHeight: '70%', avatarRadiusRatio: 0.5,
+    skeletonNameWidth: '40%', skeletonMetaWidth: '28%', skeletonBodyWidth: '92%', skeletonShortWidth: '64%', skeletonLineHeight: 12, skeletonBodyHeight: 14,
+    border1: 1, border2: 2,
+    radius6: 6, radius11: 11, radius12: 12, radius17: 17, radius20: 20, radius22: 22, radius26: 26,
+    opacity40: 0.4, opacity45: 0.45, opacity60: 0.6,
+    weightBold: '700', weightSemibold: '600',
+    metaSize: 12, bodyLineHeight: 22, railWidth: 2, iconSize16: 16, iconSize18: 18, iconSize20: 20, timelineDot: 10, timelineDotRadius: 5,
+    revealDuration: 220, pulseDuration: 900, pulseFloor: 0.45, popScale: 1.25, popDuration: 90, popSpring: { damping: 9, stiffness: 320, mass: 1 },
+  },
 } as const;
 
 export const layout = {

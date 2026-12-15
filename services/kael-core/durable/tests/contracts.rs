@@ -428,6 +428,13 @@ fn the_estimate_preview_stays_disabled_and_the_unsupported_mode_is_refused() {
 }
 
 #[test]
+fn community_ai_review_is_off_unless_explicitly_enabled() {
+    assert!(!config(&[]).community_ai_review);
+    assert!(config(&[("KAEL_COMMUNITY_AI_REVIEW", "enabled")]).community_ai_review);
+    assert!(!config(&[("KAEL_COMMUNITY_AI_REVIEW", "on")]).community_ai_review);
+}
+
+#[test]
 fn provider_settings_cover_thinking_and_the_server_side_fallback() {
     let plain = config(&[]);
     assert!(!plain.deepseek_thinking && plain.anthropic_fallback_models.is_empty());

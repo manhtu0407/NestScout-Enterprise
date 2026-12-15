@@ -162,6 +162,7 @@ pub fn tick(runtime: &Arc<Runtime>) {
     }
     adopt_orphans(runtime);
     purge_journals(runtime);
+    crate::community_moderation::sweep(runtime);
 }
 
 pub fn purge_media(runtime: &Runtime) -> usize {
