@@ -467,7 +467,7 @@ function hostedHarnessFailure(h, failAt) {
   };
 }
 
-function hostedHarness(overrides = {}) {
+function hostedHarness(overrides = {}, guardedRun = null) {
   const users = ['customer', 'worker', 'worker_replacement'].map(role => genuineUser(role, overrides[role]));
   const extra = [];
   const log = { queries: [], api: [], authenticate: [] };
@@ -477,7 +477,7 @@ function hostedHarness(overrides = {}) {
     if (sql.includes("'programmatic_sessions'")) return JSON.stringify({ foreign_tag_holders: foreignHolders(sql, all()), users: users.filter(user => sql.includes(`'${user.email}'`)) });
     if (sql.includes('revoke_sessions')) return JSON.stringify({ matched: (sql.match(/::uuid/gu) ?? []).length, sessions_revoked: 1, workers_paused: 1 });
     const found = all().find(user => sql.includes(`where email='${user.email}'`) || sql.includes(`where id='${user.id}'`));
-    if (found) return JSON.stringify(found.tag_run ? [{ id: found.id, owner: found.tag_run, role: found.tag_role }] : [{ id: found.id, owner: null, role: null }]);
+    if (found) return JSON.stringify([{ id: found.id, owner: found.tag_run ?? null, role: found.tag_role ?? null }]);
     if (sql.includes('from auth.users where email=') || sql.includes('from auth.users where id=')) return '[]';
     if (sql.includes('from storage.objects') && sql.includes('json_agg')) return '[]';
     if (sql.includes('from storage.objects')) return '0';
@@ -486,6 +486,7 @@ function hostedHarness(overrides = {}) {
   const api = async (runtime, identity, method, route, body) => {
     log.api.push([method, route, body]);
     const id = route.slice(1);
+    if (method === 'POST' && guardedRun !== null && body.app_metadata.test_run === guardedRun) throw new Error('Local Auth operation failed (500).');
     if (method === 'POST') { const created = { ...genuineUser('customer'), email: body.email, id: randomUUID(), tag_run: body.app_metadata.test_run, tag_role: body.app_metadata.test_role }; extra.push(created); return { id: created.id }; }
     const user = all().find(item => item.id === id);
     if (method === 'DELETE') { extra.splice(extra.indexOf(user), 1); return {}; }
@@ -666,7 +667,7 @@ test('reusing a tag still refuses a foreign tag, a wrong role, a foreign member,
 });
 
 test('a reused-tag run is provisioned, resumed and released without ever changing the tags the identities carried', async () => {
-  const h = hostedHarness(legacyHolders());
+  const h = hostedHarness(legacyHolders(), legacyTag);
   try {
     const adopted = await h.run('adopt-acceptance', 'aircon,water', [...h.emails, legacyTag]);
     assert.equal(adopted.run, legacyTag);
@@ -674,7 +675,14 @@ test('a reused-tag run is provisioned, resumed and released without ever changin
     assert.equal(h.log.api.length, 0);
     await h.run('provision', adopted.run);
     assert.deepEqual(h.log.api.map(([method]) => method), ['POST']);
-    assert.equal(h.extra[0].tag_run, legacyTag);
+    assert.equal(h.log.api[0][2].app_metadata.test_run, undefined);
+    assert.equal(h.extra[0].tag_run, undefined);
+    assert.equal(h.extra[0].tag_role, 'operator');
+    await h.run('provision', adopted.run);
+    assert.equal(h.log.api.length, 1);
+    h.extra[0].tag_run = legacyTag;
+    await assert.rejects(h.run('provision', adopted.run), /ownership mismatch/);
+    h.extra[0].tag_run = undefined;
     const again = await h.run('adopt-acceptance', 'aircon,water', [...h.emails, legacyTag]);
     assert.equal(again.reused, true);
     await assert.rejects(h.run('adopt-acceptance', 'aircon,water', h.emails), /different membership mode/);
@@ -700,11 +708,15 @@ test('preflight for a reused-tag run tolerates fixture and finance rows but not 
   const ready = (overrides = {}, foreign = 0) => {
     const value = adoptedPreflight({ worker: { fixture_rows: 1, finance_rows: 2 }, customer: { finance_rows: 1 }, snapshot_worker: { fixture_eligible: true }, ...overrides });
     value.run.reusedTag = true;
+    value.snapshot.users.find(user => user.role === 'operator').run = null;
     value.snapshot.adoption.foreign_tag_holders = foreign;
     return value;
   };
   const evaluate = value => evaluatePreflight(value.snapshot, value.reviewers, value.run, acceptancePlan, acceptanceRepository);
   assert.equal(evaluate(ready()).status, 'PASS');
+  const tagged = ready();
+  tagged.snapshot.users.find(user => user.role === 'operator').run = tagged.run.id;
+  assert.ok(failedChecks(evaluate(tagged)).includes('admin_identity'));
   assert.ok(failedChecks(evaluate(ready({}, 1))).includes('reused_tag_members'));
   assert.match(evaluate(ready()).checks.find(check => check.name === 'reused_tag_members').detail, /Founder/);
   assert.ok(failedChecks(evaluate(ready({ worker: { fixture_rows: 1, approved_by_admin: false } }))).includes('worker:worker'));

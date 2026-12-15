@@ -121,7 +121,10 @@ tag. The command requires all three identities to carry exactly that tag with th
 role, no other account to carry it, and no run record for it in the local run directory; it
 waives only the untagged, fixture-row and finance-row conditions, and every Worker condition
 and every other identity condition still applies. The run takes the tag as its ID and records
-the waivers and the evidence. `preflight` accepts fixture eligibility for such a run, fails if
+the waivers and the evidence. The finance identity guard also refuses any new account that
+joins a tag with a finance policy, so the Operator of such a run is created without the run tag,
+with only the `operator` test role, and is identified by its exact run-derived address; `preflight`
+rejects an Operator that carries the tag. `preflight` accepts fixture eligibility for such a run, fails if
 any other account carries the tag, and never treats the fixture row as qualification.
 `cleanup` and `expire` deactivate the accounts and delete the Operator but leave the tag in
 place, because it predates the campaign and the guard forbids removing it. The tag admits its

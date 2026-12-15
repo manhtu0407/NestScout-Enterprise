@@ -18,6 +18,7 @@ const adverseDecisions = ['rejected', 'correction_requested', 'suspended', 'inva
 export const scenarioServices = ['aircon', 'water'];
 const serviceSkills = { aircon: 'Vệ sinh máy lạnh', water: 'Sửa vòi nước' };
 export const authRole = role => (role === 'worker_replacement' ? 'worker' : role);
+export const ownerRun = (run, account) => (run.reusedTag === true && account?.adopted !== true ? null : run.id);
 
 export async function withAccountLock(operation, directory = root) {
   const deadline = Date.now() + 120000;
@@ -132,7 +133,7 @@ export function findUser(database, run, account) {
   const rows = database.query(`select coalesce(json_agg(json_build_object('id',id,'owner',raw_app_meta_data->>'test_run','role',raw_app_meta_data->>'test_role')), '[]'::json) from auth.users where ${key};`).trim();
   const users = JSON.parse(rows);
   if (adopted && users.length === 1 && !users[0].owner && !users[0].role) return undefined;
-  requireLocal(users.length <= 1 && users.every(user => uuid.test(user.id) && user.owner === run.id && user.role === authRole(account.role)
+  requireLocal(users.length <= 1 && users.every(user => uuid.test(user.id) && (user.owner ?? null) === ownerRun(run, account) && user.role === authRole(account.role)
     && (account.userId === undefined || user.id === account.userId)), 'Synthetic identity ownership mismatch.');
   return users[0]?.id;
 }
@@ -140,13 +141,13 @@ export function findUser(database, run, account) {
 export function deactivateRunAccounts(database, run) {
   const owned = run.accounts.flatMap(account => {
     const id = findUser(database, run, account);
-    return id ? [{ id, role: account.role }] : [];
+    return id ? [{ id, role: account.role, owner: ownerRun(run, account) }] : [];
   });
   if (!owned.length) return { sessions_revoked: 0, workers_paused: 0 };
-  const targets = owned.map(({ id, role }) => `(${sqlLiteral(id)}::uuid,${sqlLiteral(authRole(role))})`).join(',');
-  const result = database.query(`with targets(id, role) as (values ${targets}), matching as (
+  const targets = owned.map(({ id, role, owner }) => `(${sqlLiteral(id)}::uuid,${sqlLiteral(authRole(role))},${owner === null ? 'null::text' : sqlLiteral(owner)})`).join(',');
+  const result = database.query(`with targets(id, role, owner) as (values ${targets}), matching as (
     select t.id, t.role from targets t join auth.users u on u.id=t.id
-    where u.raw_app_meta_data->>'test_run'=${sqlLiteral(run.id)} and u.raw_app_meta_data->>'test_role'=t.role
+    where u.raw_app_meta_data->>'test_run' is not distinct from t.owner and u.raw_app_meta_data->>'test_role'=t.role
   ), revoke_sessions as (
     delete from auth.sessions s using matching m where s.user_id=m.id and (select count(*) from matching)=${owned.length} returning s.id
   ), pause_workers as (
@@ -350,7 +351,7 @@ export function evaluatePreflight(snapshot, reviewers, run, plan, repository, no
   'Reviewer selection picks the primary or replacement, then the other after a decline.');
   add('admin', Date.parse(user('operator')?.operator_until ?? '') > now + 5400000, 'Admin grant stays valid beyond the window.');
   const operator = user('operator');
-  add('admin_identity', Boolean(operator) && operator.run === run.id && operator.role === 'operator', 'Operator account belongs to this run.');
+  add('admin_identity', Boolean(operator) && (operator.run ?? null) === ownerRun(run, run.accounts.find(account => account.role === 'operator')) && operator.role === 'operator', 'Operator account belongs to this run.');
   add('candidate', repository?.clean === true && /^[0-9a-f]{40}$/u.test(repository?.head ?? '') && snapshot?.functions?.reviewer === true
     && snapshot.functions.preflights === true && snapshot.functions.recovery === true, 'Working tree is clean and the Canary database carries the candidate functions.');
   add('provider_window', Number(snapshot?.open_windows) === 0, 'No other paid window is open.');
@@ -583,7 +584,7 @@ export async function testAccounts(action, id, environment = 'local', onProgress
         }
         if (action === 'provision' && !user) {
           const created = await call(runtime, identity, 'POST', '', { email: account.email, password: account.password,
-            email_confirm: true, app_metadata: { test_run: run.id, test_role: authRole(account.role) } });
+            email_confirm: true, app_metadata: { ...(ownerRun(run, account) === null ? {} : { test_run: run.id }), test_role: authRole(account.role) } });
           user = findUser(database, run, account);
           requireLocal(user && user === created.id, 'Created user identity did not match the local database.');
         }
