@@ -15,3 +15,4 @@ export { AccessProvider, useAccess, type AccessServices } from './state/access-p
 export { AppUsageTracker } from './state/app-usage-tracker';
 export { authMessages, signInCopy } from './auth/auth-messages';
 export { formatNational, toNationalDigits } from './sign-in/phone-format';
+export type { AppMode } from './mode/app-mode';

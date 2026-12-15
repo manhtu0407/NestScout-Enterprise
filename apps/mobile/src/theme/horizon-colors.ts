@@ -203,13 +203,13 @@ export const horizonLight = {
   },
   supportScreens: {
     cardFill: '#F5F6F8', tileFill: '#FFFFFF', separator: 'rgba(60,60,67,0.10)',
-    sectionTitle: '#6B7683', chevron: '#9AA0AB', unreadDot: '#0E9E8E', unreadIcon: '#0A6F64',
+    sectionTitle: '#6B7683', chevron: '#9AA0AB', unreadDot: '#0E9E8E', unreadTile: 'rgba(14,158,142,0.14)', unreadIcon: '#0A6F64',
     danger: '#D4322C', valid: '#1E7B3C', switchOn: '#0E9E8E', switchOff: '#D9DCE1', switchThumb: '#FFFFFF',
     searchFill: 'rgba(118,118,128,0.12)', searchPlaceholder: '#8A8A90', searchIcon: '#5B6672',
     heroFill: '#F5F6F8', avatarFill: '#ECEEF1', avatarInitial: '#11161C', chipFill: 'rgba(118,118,128,0.12)', chipText: '#3C4650',
     primaryFill: '#0B0F14', primaryLabel: '#FFFFFF', secondaryFill: 'rgba(118,118,128,0.12)', secondaryLabel: '#11161C',
-    actionLabel: '#0B7C70', quoteAccepted: '#0B7C70', quoteAcceptedFill: 'rgba(14,158,142,0.12)', quoteDeclined: '#B3261E', quoteDeclinedFill: 'rgba(212,50,44,0.10)', heartFilled: '#D4322C', emptyIcon: '#8A8A90',
-    switchThumbShadow: '0 3px 8px rgba(0,0,0,0.15), 0 1px 1px rgba(0,0,0,0.16)', ratingStar: '#E8A317', strengthTrack: 'rgba(118,118,128,0.16)', strengthBar: '#0E9E8E', skillChipFill: 'rgba(14,158,142,0.10)', skillChipText: '#0A6F64',
+    actionLabel: '#0B7C70', mention: '#2F6BFF', quoteAccepted: '#0B7C70', quoteAcceptedFill: 'rgba(14,158,142,0.12)', quoteDeclined: '#B3261E', quoteDeclinedFill: 'rgba(212,50,44,0.10)', heartFilled: '#D4322C', emptyIcon: '#8A8A90',
+    switchThumbShadow: '0 3px 8px rgba(0,0,0,0.15), 0 1px 1px rgba(0,0,0,0.16)', ratingStar: '#E8A317', mediaScrim: 'rgba(0,0,0,0.55)', mediaIcon: '#FFFFFF', strengthTrack: 'rgba(118,118,128,0.16)', strengthBar: '#0E9E8E', skillChipFill: 'rgba(14,158,142,0.10)', skillChipText: '#0A6F64',
   },
   accountSheet: {
     handle: 'rgba(60,60,67,0.22)', closeFill: 'rgba(118,118,128,0.12)', closeFocus: 'rgba(118,118,128,0.24)',
@@ -545,13 +545,13 @@ export const horizonDark: Variant<typeof horizonLight> = {
   },
   supportScreens: {
     cardFill: elevated, tileFill: elevatedSecond, separator: hairline,
-    sectionTitle: secondaryLabel, chevron: tertiaryLabel, unreadDot: mint, unreadIcon: mintText,
+    sectionTitle: secondaryLabel, chevron: tertiaryLabel, unreadDot: mint, unreadTile: mintSoft, unreadIcon: mintText,
     danger: redText, valid: green, switchOn: '#1FB8A6', switchOff: '#39393D', switchThumb: '#FFFFFF',
     searchFill: fill, searchPlaceholder: secondaryLabel, searchIcon: secondaryLabel,
     heroFill: elevated, avatarFill: elevatedSecond, avatarInitial: label, chipFill: fill, chipText: label,
     primaryFill: label, primaryLabel: ink, secondaryFill: fill, secondaryLabel: label,
-    actionLabel: mintText, quoteAccepted: mintText, quoteAcceptedFill: mintSoft, quoteDeclined: redText, quoteDeclinedFill: redSoft, heartFilled: red, emptyIcon: tertiaryLabel,
-    switchThumbShadow: '0 3px 8px rgba(0,0,0,0.15), 0 1px 1px rgba(0,0,0,0.16)', ratingStar: amber, strengthTrack: fill, strengthBar: mint, skillChipFill: 'rgba(47,212,191,0.16)', skillChipText: mintText,
+    actionLabel: mintText, mention: blue, quoteAccepted: mintText, quoteAcceptedFill: mintSoft, quoteDeclined: redText, quoteDeclinedFill: redSoft, heartFilled: red, emptyIcon: tertiaryLabel,
+    switchThumbShadow: '0 3px 8px rgba(0,0,0,0.15), 0 1px 1px rgba(0,0,0,0.16)', ratingStar: amber, mediaScrim: 'rgba(0,0,0,0.55)', mediaIcon: '#FFFFFF', strengthTrack: fill, strengthBar: mint, skillChipFill: 'rgba(47,212,191,0.16)', skillChipText: mintText,
   },
   accountSheet: {
     handle: tertiaryLabel, closeFill: fill, closeFocus: 'rgba(118,118,128,0.40)',

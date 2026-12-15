@@ -2052,6 +2052,29 @@ test('the Edge environment loader hands the durable address to the gateway in ho
   assert.equal(unset.KAEL_DURABLE_URL, undefined);
 });
 
+test('community moderation settings are read for hosted Edge and never route chat turns to durable', async () => {
+  const moderationUrl = 'https://moderation.example.test';
+  const moderationKey = 'cd'.repeat(32);
+  const hosted = {
+    SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: 'sb_publishable_fixture' }),
+    SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'sb_secret_fixture' }),
+    SUPABASE_URL: 'https://fixture.supabase.co',
+    DENO_DEPLOYMENT_ID: 'fixture',
+    KAEL_COMMUNITY_MODERATION_URL: moderationUrl,
+    KAEL_COMMUNITY_MODERATION_GATEWAY_KEY: moderationKey,
+  };
+  const environment = readKaelEdgeEnvironment(name => hosted[name]);
+  assert.equal(environment.KAEL_COMMUNITY_MODERATION_URL, moderationUrl);
+  assert.equal(environment.KAEL_COMMUNITY_MODERATION_GATEWAY_KEY, moderationKey);
+  assert.equal(environment.KAEL_DURABLE_URL, undefined);
+  assert.equal(environment.KAEL_NATIVE_GATEWAY_KEY, undefined);
+  const { fetcher, urls } = routingFetcher(async () => { throw new Error('the durable service must not receive chat turns'); });
+  const response = await createKaelHandler({ env: { ...baseEnv, KAEL_COMMUNITY_MODERATION_URL: moderationUrl, KAEL_COMMUNITY_MODERATION_GATEWAY_KEY: moderationKey }, fetcher, log: () => {} })(durableRoutingRequest());
+  assert.equal(response.status, 401);
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /\/auth\/v1\/user$/);
+});
+
 test('an unreachable durable service falls back to the legacy runtime before admission', async () => {
   const logs = [];
   const { fetcher, urls } = routingFetcher(async () => { throw new TypeError('connection refused'); });

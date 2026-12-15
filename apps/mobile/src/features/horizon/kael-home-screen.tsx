@@ -74,8 +74,8 @@ type Props = {
   topInset?: number;
   processingTaskId?: string | null;
   suggestion?: string | null;
-  onRequests?: () => void;
-  onAccount?: () => void;
+  onCommunity?: () => void;
+  onMe?: () => void;
   navTab?: KaelNavTab;
 };
 
@@ -91,7 +91,7 @@ function sameQuestions(before: readonly ChatHistoryEntry[], after: readonly Chat
 const noTasks: readonly KaelTask[] = [];
 const noApprovals: readonly KaelApproval[] = [];
 
-export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, onRequests, onAccount, navTab = 'chat' }: Props) {
+export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, onCommunity, onMe, navTab = 'chat' }: Props) {
   const localize = useLocalizedCopy();
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
@@ -326,7 +326,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     </View>}
     <View ref={footerRef} testID="kael-footer-layout" style={[styles.footer, { paddingBottom: footerBottom }]} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
       <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} onMediaChange={mediaChanged} initialImages={draftImages} autonomy={autonomy} holdOpen={composerOpen} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked} suggestion={busy || question !== null || approvals.length > 0 ? null : suggestion}/>
-      {!keyboardShown && onRequests && onAccount && <KaelTabBar active={navTab} onRequests={onRequests} onAccount={onAccount}/>}
+      {!keyboardShown && onCommunity && onMe && <KaelTabBar active={navTab} onCommunity={onCommunity} onMe={onMe}/>}
     </View>
     {chatActive && <SteadyNav title={title} onMenu={onMenu} onOptions={toggleMenu}/>}
     <KaelProgressSheet open={timelineOpen} progress={requestProgress ?? null} bottomOffset={footerHeight + metrics.progressBottomInset} onClose={() => setTimelineOpen(false)}/>

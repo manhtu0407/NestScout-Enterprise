@@ -1,6 +1,6 @@
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { StatusBar } from 'expo-status-bar';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,7 +9,6 @@ import { Icon } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { AccountSection } from './account-section';
 import { navigationTitle } from './content';
 import { CustomerSection, isCustomerSection, type CustomerSectionId } from './customer-sections';
 import { WorkerSection, isWorkerSection } from './worker-sections';
@@ -69,14 +68,7 @@ export function SectionRoute() {
   const askKael = useAskKael();
   const replayTour = useReplayOnboarding();
   const title = id ? navigationTitle(id, language) : '';
-  if (id === 'profile') {
-    return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="auto" />
-        <AccountSection onBack={() => router.back()} />
-      </SafeAreaView>
-    );
-  }
+  if (id === 'profile') return <Redirect href="/me" />;
   if (isCustomerSection(id)) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>

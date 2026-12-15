@@ -496,9 +496,8 @@ export async function driveApplication({ mode, port, credentials, observation })
       try { await page.getByRole('button', { name: 'Mở menu', exact: true }).click({ timeout: 1500 }); }
       catch (error) { if (!await closeMenu.isVisible()) throw error; }
     }
-    if (!await page.getByRole('button', { name: 'Tài khoản và đăng nhập', exact: true }).isVisible()) await press('Hỗ trợ');
-    await press('Tài khoản và đăng nhập');
-    await expect(page).toHaveURL(/\/section\?id=profile$/);
+    await page.getByRole('tab', { name: 'Cá nhân', exact: true }).click();
+    await expect(page).toHaveURL(/\/me$/);
     if (record) action('open-account');
   }
   async function driveSteps(context) {
