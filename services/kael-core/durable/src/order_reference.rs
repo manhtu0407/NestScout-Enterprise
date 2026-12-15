@@ -8,16 +8,20 @@ pub(crate) const INSTRUCTION: &str = "Mã đơn is the public reference for a co
 static CANONICAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\ANS(?:-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}\z").expect("order reference format")
 });
-const OTHER: &str = r"\p{Pd}−_.,/·\p{Cf}\u{34F}\u{FE00}-\u{FE0F}";
-const SHAPE_TEMPLATE: &str = r"NS(?:[\s@OTHER@:|#]{0,3}[A-Z0-9]{4}){2}[\s@OTHER@:|#]{0,3}[A-Z0-9]{4,}";
+const OTHER: &str = r"\p{Pd}−_.,/·";
+const INVISIBLE: &str = r"\p{Cf}\u{34F}\u{FE00}-\u{FE0F}";
+const EXTRA: &str = r"*+()\[\]{}<>~=;&!?\\";
+const SHAPE_TEMPLATE: &str = r"[N\u{FF2E}\u{39D}][S\u{FF33}\u{405}](?:[\s@OTHER@@EXTRA@:|#]{0,3}@UNIT@{4}){2}[\s@OTHER@@EXTRA@:|#]{0,3}@UNIT@{4,}";
+const UNIT: &str = r"(?:[A-Z0-9\u{FF21}-\u{FF3A}\u{FF10}-\u{FF19}][@INVISIBLE@]*)";
 const PARTIAL_TEMPLATE: &str = r"|\bNS\s{0,3}[\p{Pd}−_]\s{0,3}[A-Z0-9]+(?:\s{0,3}[@OTHER@]\s{0,3}[A-Z0-9]+){0,2}|\b(?P<bare>[A-Z0-9]{4}(?:[\s@OTHER@]{1,3}[A-Z0-9]{4}){2})\b";
-fn shape() -> String {
-    SHAPE_TEMPLATE.replace("@OTHER@", OTHER)
+fn expand(template: &str) -> String {
+    template.replace("@UNIT@", UNIT).replace("@OTHER@", &format!("{OTHER}{INVISIBLE}")).replace("@INVISIBLE@", INVISIBLE).replace("@EXTRA@", EXTRA)
 }
 static CANDIDATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!("(?i){}{}", shape(), PARTIAL_TEMPLATE.replace("@OTHER@", OTHER))).expect("order reference candidate")
+    Regex::new(&format!("(?i){}{}", expand(SHAPE_TEMPLATE), expand(PARTIAL_TEMPLATE))).expect("order reference candidate")
 });
-static FULL: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)\A{}\z", shape())).expect("full order reference"));
+static FULL: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)\A{}\z", expand(SHAPE_TEMPLATE))).expect("full order reference"));
+static DASHED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A(?:\p{Pd}|[−_])").expect("dash after prefix"));
 static URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)\b(?:[a-z][a-z0-9+.\-]*://|www\.)[^\s<>()\[\]"'`]+"#).expect("url span")
 });
@@ -54,11 +58,25 @@ fn exempt(text: &str, start: usize, end: usize, bare: bool) -> bool {
     !coded || attached(before.next(), before.next()) || attached(after.next(), after.next())
 }
 
+fn ordinary_word_tail(tail: &str) -> bool {
+    let groups: Vec<&str> = tail.split(|value: char| !value.is_ascii_alphanumeric()).filter(|group| !group.is_empty()).collect();
+    let digits = groups.iter().all(|group| group.chars().all(|value| value.is_ascii_digit()));
+    let years = digits && groups.iter().all(|group| group.len() == 4 && group.parse::<u16>().is_ok_and(|year| (1900..=2100).contains(&year)));
+    let coded = groups.iter().all(|group| group.chars().all(|value| ALPHABET.contains(value.to_ascii_uppercase())))
+        && groups.iter().any(|group| group.chars().any(|value| value.is_ascii_digit()))
+        && groups.iter().any(|group| group.chars().filter(char::is_ascii_alphabetic).count() > 1);
+    !coded && (years || !digits)
+}
+
 pub(crate) fn redact(text: &str, allowed: &[&str]) -> String {
     CANDIDATE.replace_all(text, |found: &regex::Captures<'_>| {
         let (start, end) = found.get(0).map_or((0, 0), |whole| (whole.start(), whole.end()));
         let reference = &text[start..end];
-        if allowed.contains(&reference) || exempt(text, start, end, found.name("bare").is_some()) {
+        let rest = reference.char_indices().nth(2).map_or("", |(index, _)| &reference[index..]);
+        let inside_word = found.name("bare").is_none() && !reference.starts_with("NS") && !DASHED.is_match(rest) && ordinary_word_tail(rest)
+            && (text[..start].chars().next_back().is_some_and(|value| value.is_ascii_alphanumeric())
+                || URL.find_iter(text).any(|url| url.start() <= start && start < url.end()));
+        if allowed.contains(&reference) || inside_word || exempt(text, start, end, found.name("bare").is_some()) {
             reference.to_owned()
         } else {
             "…".to_owned()
@@ -87,6 +105,11 @@ impl Stream {
                 let guard = self.pending[found.end()..].char_indices().nth(2).map_or(self.pending.len(), |(index, _)| found.end() + index);
                 if found.start() < cut && cut <= guard {
                     cut = found.start();
+                }
+            }
+            for url in URL.find_iter(&self.pending) {
+                if url.start() < cut && cut <= url.end() {
+                    cut = url.start();
                 }
             }
             if cut == settled {
@@ -149,6 +172,15 @@ mod tests {
         assert_eq!(redact(&format!("_NS-5555-6666-7777_ 1NS-5555-6666-7777 đơnNS-5555-6666-7777 _{first}_"), &evidence), format!("_…_ 1… đơn… _{first}_"));
         assert_eq!(redact("NS\u{ad}5555\u{ad}6666\u{ad}7777 NS\u{2062}5555\u{2062}6666\u{2062}7777 NS\u{fe0f}5555\u{34f}6666\u{180e}7777", &evidence), "… … …");
         assert_eq!(redact("https://nestscout.vn/don/7K4M-9Q2D-3C5G và https://nestscout.vn/don/ns-1234/gia", &[]), "https://nestscout.vn/don/… và https://nestscout.vn/don/ns-1234/gia");
+        assert_eq!(redact("**NS**-5555-6666-7777 NS (5555-6666-7777) NS+5555+6666+7777 NS5555\u{200b}66\u{200b}66\u{200b}7777 \u{ff2e}\u{ff33}\u{ff0d}\u{ff15}\u{ff15}\u{ff15}\u{ff15}\u{ff0d}6666-7777 N\u{405}-5555-6666-7777 đơnns-5555-6666-7777", &evidence),
+            "**… …) … … … … đơn…");
+        let ordinary = "Seasons 2023 2024 2025, unconstitutionally, https://x.vn/plans/2024-2025-2026, https://x.vn/a?q=ns8f3k2j1h4g5d6s9a";
+        assert_eq!(redact(ordinary, &[]), ordinary);
+        let glued = "Conditions: 7K4M-9Q2D-3C5F | Options 7K4M 9Q2D 3C5F | plans 7K4M-9Q2D-3C5G xong | đơnns 5555 6666 7777 | đơnns:5555:6666:7777 | đơnns.7k4m.9q2d.3c5g | xemNs 5555 6666 7777 | abcns\u{200b}5555 6666 7777 | https://x.vn/?ref=ns5555-6666-7777 | https://x.vn/don/ns.5555.6666.7777";
+        let hidden = redact(glued, &[]);
+        for leaked in ["7K4M", "9Q2D", "3C5F", "3C5G", "5555", "6666", "7777", "7k4m"] {
+            assert!(!hidden.contains(leaked), "{leaked} in {hidden}");
+        }
         assert_eq!(redact("NS:5555:6666:7777 NS−5555−6666−7777 NS-5555 là", &evidence), "… … … là");
         assert_eq!(redact(&format!("https://nestscout.vn/don/NS-5555-6666-7777?ref=NS-5555-6666-7777 và https://nestscout.vn/don/{first}"), &evidence),
             format!("https://nestscout.vn/don/…?ref=… và https://nestscout.vn/don/{first}"));
@@ -169,7 +201,7 @@ mod tests {
         shown.push_str(&stream.finish(&[first]));
         assert_eq!(shown, format!("Mã đơn của bạn là … và {first} cùng … xong {} NS-", "đ".repeat(60)));
         let filler = "lorem ipsum dolor sit amet consectetur ".repeat(3);
-        for sample in ["Reference 7K4M-9Q2D-3C5F xong", "SKU-ABCD-2345-EFGH xong", "mã 7K4M 9Q2D 3C5F hoặc NS-5555-6666-7777.", "NS   -5555  -6666 -7777 xong"] {
+        for sample in ["Reference 7K4M-9Q2D-3C5F xong", "SKU-ABCD-2345-EFGH xong", "mã 7K4M 9Q2D 3C5F hoặc NS-5555-6666-7777.", "NS   -5555  -6666 -7777 xong", "link https://x.vn/a/b?q=ns8f3k2j1h4g5d6s9a&r=NS-5555-6666-7777 và https://x.vn/plans/2024-2025-2026 xong"] {
             let text = format!("{filler}{sample} {filler}");
             let characters: Vec<char> = text.chars().collect();
             for size in 1..9 {

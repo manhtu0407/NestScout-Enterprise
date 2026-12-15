@@ -84,6 +84,37 @@ the database refuses to enable or widen a Canary provider window without one fre
 unconsumed attestation covering the actors and limits, and each attestation is single use.
 The deployed Edge Function identity remains operator-attested.
 
+`adopt-acceptance SERVICES CUSTOMER_EMAIL WORKER_EMAIL REPLACEMENT_EMAIL` (Canary only) lets
+UI-registered, Admin-approved Synthetic accounts join a run in place of the fixture-provisioned
+Customer and Workers. The Founder supplies the three exact lowercase addresses; there is no
+wildcard, listing or bulk mode, and addresses in the `example.invalid` namespace are refused.
+Adoption reads backend records and refuses unless every identity is a confirmed, non-anonymous,
+email-only, untagged, non-Admin account with no finance rows and only client sessions (a browser
+or native app; any scripted or HTTP-library user agent refuses). Each Worker must also have an
+approved, reviewed qualification that the Worker submitted and the designated Admin approved at
+the current profile version with no later adverse decision (a reinstated Worker is refused), an
+active access grant, operational eligibility, a listed accepting profile covering the scenario
+services, and no `worker_dispatch_eligibility` row of any basis. Creation through the interface
+is established by the Founder's attestation of the three addresses plus these checks; the hosted
+Auth audit log is empty, so a service-role-created account that later signs in with a browser
+user agent cannot be told apart by this command.
+
+Adoption then writes only the campaign isolation metadata (`test_run`, `test_role`) through the
+Auth administration API and records the run with its evidence. It never creates or changes a
+qualification, identity verification, access grant, dispatch eligibility, profile, budget or
+preflight. It is idempotent for the same addresses and services while the run is live, resumes a
+partially tagged run, and rolls membership back on failure (a run whose membership cannot be
+released is kept for `cleanup`). `provision` creates only the Operator, `preflight` re-verifies
+the same evidence for adopted runs and fails on any fixture row, and the fixture arm is
+unchanged for runs created by `create-acceptance`. `cleanup` and `expire` revoke sessions, pause
+the Workers, remove the campaign tag and delete only the Operator; adopted accounts and their
+data are never deleted. While tagged, an account has no live finance policy unless someone creates a sandbox policy
+for the run, and the finance identity guard refuses tag changes once finance rows or such a
+policy exist, so adoption refuses accounts with finance rows and a sandbox policy must not be
+created for an adopted run.
+Adopted accounts count as genuine Account V2 acceptance; fixture Workers never do. The provider
+ceilings, the window validator and the single-use, revision-bound attestation are unchanged.
+
 ## Shared agent setup and verification
 
 Codex reads root `AGENTS.md` and the canonical `.agents/skills/` library.
