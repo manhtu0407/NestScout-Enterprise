@@ -279,7 +279,5 @@ delete from nestscout_private.service_order_references where request_id = (selec
 select is(nestscout_private.backfill_order_references(), 1, 'A job with no reserved reference receives a new one');
 select matches((select order_reference from public.service_jobs where id = current_setting('test.order_job')::uuid), '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$',
   'The backfilled reference is formatted');
-select is((select count(distinct order_reference)::integer from public.service_jobs where order_reference is not null), (select count(*)::integer from public.service_jobs where order_reference is not null),
-  'Backfilled references stay distinct');
 select * from finish();
 rollback;

@@ -8,15 +8,16 @@ pub(crate) const INSTRUCTION: &str = "Mã đơn is the public reference for a co
 static CANONICAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\ANS(?:-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}\z").expect("order reference format")
 });
-const SHAPE: &str = r"NS(?:[\s\p{Pd}−_.,/·\u{200B}-\u{200D}\u{2060}\u{FEFF}:|#]{0,3}[A-Z0-9]{4}){2}[\s\p{Pd}−_.,/·\u{200B}-\u{200D}\u{2060}\u{FEFF}:|#]{0,3}[A-Z0-9]{4,}";
+const OTHER: &str = r"\p{Pd}−_.,/·\p{Cf}\u{34F}\u{FE00}-\u{FE0F}";
+const SHAPE_TEMPLATE: &str = r"NS(?:[\s@OTHER@:|#]{0,3}[A-Z0-9]{4}){2}[\s@OTHER@:|#]{0,3}[A-Z0-9]{4,}";
+const PARTIAL_TEMPLATE: &str = r"|\bNS\s{0,3}[\p{Pd}−_]\s{0,3}[A-Z0-9]+(?:\s{0,3}[@OTHER@]\s{0,3}[A-Z0-9]+){0,2}|\b(?P<bare>[A-Z0-9]{4}(?:[\s@OTHER@]{1,3}[A-Z0-9]{4}){2})\b";
+fn shape() -> String {
+    SHAPE_TEMPLATE.replace("@OTHER@", OTHER)
+}
 static CANDIDATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&[
-        format!(r"(?i)\b{SHAPE}"),
-        r"|\bNS\s{0,3}[\p{Pd}−_]\s{0,3}[A-Z0-9]+(?:\s{0,3}[\p{Pd}−_.,/·\u{200B}-\u{200D}\u{2060}\u{FEFF}]\s{0,3}[A-Z0-9]+){0,2}".to_owned(),
-        r"|\b(?P<bare>[A-Z0-9]{4}(?:[\s\p{Pd}−_.,/·\u{200B}-\u{200D}\u{2060}\u{FEFF}]{1,3}[A-Z0-9]{4}){2})\b".to_owned(),
-    ].concat()).expect("order reference candidate")
+    Regex::new(&format!("(?i){}{}", shape(), PARTIAL_TEMPLATE.replace("@OTHER@", OTHER))).expect("order reference candidate")
 });
-static FULL: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)\A{SHAPE}\z")).expect("full order reference"));
+static FULL: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)\A{}\z", shape())).expect("full order reference"));
 static URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)\b(?:[a-z][a-z0-9+.\-]*://|www\.)[^\s<>()\[\]"'`]+"#).expect("url span")
 });
@@ -37,11 +38,8 @@ pub(crate) fn verified<'a>(mode: &str, projections: impl IntoIterator<Item = &'a
 }
 
 fn exempt(text: &str, start: usize, end: usize, bare: bool) -> bool {
-    if !FULL.is_match(&text[start..end]) && URL.find_iter(text).any(|url| url.start() <= start && start < url.end()) {
-        return true;
-    }
     if !bare {
-        return false;
+        return !FULL.is_match(&text[start..end]) && URL.find_iter(text).any(|url| url.start() <= start && start < url.end());
     }
     let groups: Vec<&str> = text[start..end].split(|value: char| !value.is_ascii_alphanumeric())
         .filter(|group| !group.is_empty()).collect();
@@ -148,6 +146,9 @@ mod tests {
         assert_eq!(redact("Mã đơn [NS-5555-6666-7777](https://nestscout.vn/don), NS-5555-6666-7777,https://x.vn", &evidence),
             "Mã đơn […](https://nestscout.vn/don), …,https://x.vn");
         assert_eq!(redact("NS-5555\u{200b}-6666-\u{200d}7777 NS\u{2060}-5555-6666-7777", &evidence), "… …");
+        assert_eq!(redact(&format!("_NS-5555-6666-7777_ 1NS-5555-6666-7777 đơnNS-5555-6666-7777 _{first}_"), &evidence), format!("_…_ 1… đơn… _{first}_"));
+        assert_eq!(redact("NS\u{ad}5555\u{ad}6666\u{ad}7777 NS\u{2062}5555\u{2062}6666\u{2062}7777 NS\u{fe0f}5555\u{34f}6666\u{180e}7777", &evidence), "… … …");
+        assert_eq!(redact("https://nestscout.vn/don/7K4M-9Q2D-3C5G và https://nestscout.vn/don/ns-1234/gia", &[]), "https://nestscout.vn/don/… và https://nestscout.vn/don/ns-1234/gia");
         assert_eq!(redact("NS:5555:6666:7777 NS−5555−6666−7777 NS-5555 là", &evidence), "… … … là");
         assert_eq!(redact(&format!("https://nestscout.vn/don/NS-5555-6666-7777?ref=NS-5555-6666-7777 và https://nestscout.vn/don/{first}"), &evidence),
             format!("https://nestscout.vn/don/…?ref=… và https://nestscout.vn/don/{first}"));
