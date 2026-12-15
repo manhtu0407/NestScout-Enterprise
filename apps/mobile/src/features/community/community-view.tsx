@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { AppMode } from '@/features/access';
+import { useAccountIdentity } from '@/features/horizon/account-identity';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonColors } from '@/theme/palette';
 
@@ -44,6 +45,7 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
   onAskKael: (prompt: string) => void;
 }) {
   const localize = useLocalizedCopy();
+  const identity = useAccountIdentity(userId);
   const [screen, setScreen] = useState<Screen>({ kind: 'feed' });
   const [revision, setRevision] = useState(0);
   const [access, setAccess] = useState<{ userId: string; state: CommunityState | null } | null>(null);
@@ -163,6 +165,9 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
         gate={gate}
         canWrite={canWrite}
         localize={localize}
+        profileName={identity.name}
+        avatarUri={identity.avatar?.uri}
+        avatarHeaders={identity.avatar?.headers}
         onOpenPost={post => setScreen({ kind: 'thread', id: post.id })}
         onAuthor={post => setScreen({ kind: 'author', id: post.author.id })}
         onWriteBlocked={onWriteBlocked}

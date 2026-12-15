@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import { CommunityError, readFeed, setHelpful } from './community-api';
+import { myPostsIconImage } from './community-art';
 import { CommunityFeed } from './community-feed';
 import type { CommunityPost } from './community-model';
 
@@ -89,6 +90,25 @@ describe('CommunityFeed for a worker who is not yet eligible', () => {
   });
 });
 
+describe('CommunityFeed composer avatar', () => {
+  const avatarUri = 'https://example.test/storage/v1/object/authenticated/avatars/worker-1/avatar?v=1';
+  const avatarHeaders = { apikey: 'key', Authorization: 'Bearer token' };
+
+  it('shows the signed-in account avatar with its request headers in the composer circle', async () => {
+    readFeedMock.mockResolvedValue([post]);
+    await renderFeed({ userId: 'worker-1', gate: 'open', canWrite: true, profileName: 'Minh', avatarUri, avatarHeaders });
+
+    expect(within(await screen.findByTestId('composer-avatar')).getByLabelText('Ảnh đại diện').props.source).toEqual({ uri: avatarUri, headers: avatarHeaders });
+  });
+
+  it('falls back to the initial of the account name when the account has no photo', async () => {
+    readFeedMock.mockResolvedValue([post]);
+    await renderFeed({ userId: 'worker-1', gate: 'open', canWrite: true, profileName: 'Minh' });
+
+    expect(within(await screen.findByTestId('composer-avatar')).getByText('M')).toBeTruthy();
+  });
+});
+
 describe('CommunityFeed "My posts" entry', () => {
   it('is not offered to guests', async () => {
     readFeedMock.mockResolvedValue([post]);
@@ -96,6 +116,13 @@ describe('CommunityFeed "My posts" entry', () => {
 
     expect(await screen.findByText(post.body)).toBeTruthy();
     expect(screen.queryByLabelText('Bài của tôi')).toBeNull();
+  });
+
+  it('shows the three-dimensional My posts icon in its row for a signed-in member', async () => {
+    readFeedMock.mockResolvedValue([post]);
+    await renderFeed({ userId: 'worker-1', gate: 'open', canWrite: true });
+
+    expect((await screen.findByTestId('my-posts-icon')).props.source).toBe(myPostsIconImage);
   });
 
   it('opens the list of own posts for a signed-in member', async () => {

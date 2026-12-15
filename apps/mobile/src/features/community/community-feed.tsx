@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Animated, FlatList, StyleSheet, Text, View } from 'react-native';
+import { Animated, FlatList, Image, StyleSheet, Text, View } from 'react-native';
 
+import { AvatarImage } from '@/features/horizon/avatar-image';
 import { GlassCapsuleButton, Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { readFeed, setHelpful, type CommunityErrorCode } from './community-api';
+import { myPostsIconImage } from './community-art';
 import type { CommunityPost, WriteGate } from './community-model';
 import { PostCard, PostSkeleton } from './community-post-card';
 import { Notice, PrimaryButton, errorText, errorCode, type Localize } from './community-ui';
@@ -13,15 +15,33 @@ import { Notice, PrimaryButton, errorText, errorCode, type Localize } from './co
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
 const colors = horizonColors.supportScreens;
+const account = horizonLayout.sidebarList;
+const accountColors = horizonColors.sidebarComponent;
 const pageSize = 20;
 
 type FeedStatus = 'loading' | 'ready' | 'error';
+type Headers = Readonly<Record<string, string>>;
 
-export function CommunityFeed({ userId, gate, canWrite, localize, onCompose, onMine, onOpenPost, onAuthor, onWriteBlocked, onMenu, onGateAction }: {
+function ComposerAvatar({ name, uri, headers }: { name?: string; uri?: string; headers?: Headers }) {
+  const initial = name?.trim().charAt(0).toLocaleUpperCase('vi');
+  const placeholder = initial
+    ? <Text style={styles.initial}>{initial}</Text>
+    : <Icon name="user" size={account.accountAvatarIconSize} color={accountColors.avatarForeground} />;
+  return (
+    <View testID="composer-avatar" style={styles.disc}>
+      {uri ? <AvatarImage uri={uri} headers={headers} fallback={placeholder} /> : placeholder}
+    </View>
+  );
+}
+
+export function CommunityFeed({ userId, gate, canWrite, localize, profileName, avatarUri, avatarHeaders, onCompose, onMine, onOpenPost, onAuthor, onWriteBlocked, onMenu, onGateAction }: {
   userId: string | null;
   gate: WriteGate;
   canWrite: boolean;
   localize: Localize;
+  profileName?: string;
+  avatarUri?: string;
+  avatarHeaders?: Headers;
   onCompose: () => void;
   onMine: () => void;
   onOpenPost: (post: CommunityPost) => void;
@@ -129,18 +149,14 @@ export function CommunityFeed({ userId, gate, canWrite, localize, onCompose, onM
 
   const composer = (
     <GlassCapsuleButton label={localize('Viết bài mới', 'Write a new post')} onPress={onCompose} radius={community.radius26} style={styles.capsule}>
-      <View style={styles.composerAvatar}>
-        <Icon name="user" size={community.iconSize20} color={horizonColors.muted} />
-      </View>
+      <ComposerAvatar name={profileName} uri={avatarUri} headers={avatarHeaders} />
       <Text style={styles.composerText} numberOfLines={1}>{localize('Bạn đang cần hỏi gì về nhà cửa?', 'What home question do you have?')}</Text>
     </GlassCapsuleButton>
   );
 
   const mine = userId === null ? null : (
     <GlassCapsuleButton label={localize('Bài của tôi', 'My posts')} onPress={onMine} radius={community.radius26} style={styles.capsule}>
-      <View style={styles.composerAvatar}>
-        <Icon name="history" size={community.iconSize20} color={horizonColors.muted} />
-      </View>
+      <Image accessibilityIgnoresInvertColors testID="my-posts-icon" source={myPostsIconImage} resizeMode="contain" style={styles.mineIcon} />
       <Text style={styles.mineText}>{localize('Bài của tôi', 'My posts')}</Text>
       <Icon name="chevron" size={community.iconSize18} color={colors.chevron} />
     </GlassCapsuleButton>
@@ -200,7 +216,9 @@ const styles = StyleSheet.create({
   reveal: { flex: 1 },
   content: { paddingTop: metrics.contentPaddingTop, paddingBottom: community.space140 },
   capsule: { marginHorizontal: metrics.paddingHorizontal, marginTop: community.space8, flexDirection: 'row', alignItems: 'center', gap: community.space12, paddingHorizontal: community.space14, paddingVertical: community.space12 },
-  composerAvatar: { width: community.size36, height: community.size36, borderRadius: community.radius20, backgroundColor: colors.cardFill, alignItems: 'center', justifyContent: 'center' },
+  disc: { width: account.accountAvatarSize, height: account.accountAvatarSize, borderRadius: account.accountAvatarRadius, backgroundColor: accountColors.avatarFill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  initial: { color: accountColors.avatarForeground, fontSize: account.accountAvatarInitialSize, fontWeight: account.avatarFontWeight },
+  mineIcon: { width: community.size36, height: community.size36 },
   composerText: { flex: 1, color: horizonColors.muted, fontSize: metrics.rowTitleSize },
   mineText: { flex: 1, color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
   gate: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space14 },
