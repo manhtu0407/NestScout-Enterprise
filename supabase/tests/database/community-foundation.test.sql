@@ -52,8 +52,8 @@ reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000d1","role":"authenticated"}', true);
-select is((select public.community_access() ->> 'state'), 'unverified', 'An account without a confirmed phone is unverified');
-select throws_ok($$select public.community_create_post('90000000-0000-4000-8000-0000000000d1', '91000000-0000-4000-8000-0000000000d1', 'electric', 'Ổ cắm nóng')$$, '42501', 'community_unverified', 'An unverified account cannot post');
+select is((select public.community_access() ->> 'state'), 'customer', 'An account without a confirmed phone joins as a customer');
+select lives_ok($$select public.community_create_post('90000000-0000-4000-8000-0000000000d1', '91000000-0000-4000-8000-0000000000d1', 'electric', 'Ổ cắm nóng')$$, 'An account without a confirmed phone can post');
 reset role;
 
 set local role authenticated;
