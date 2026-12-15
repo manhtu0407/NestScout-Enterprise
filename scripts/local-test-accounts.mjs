@@ -80,7 +80,7 @@ export function validateRun(value, identity, allowExpired = false, now = Date.no
   requireLocal(Number.isFinite(Date.parse(value.expires)) && (allowExpired || Date.parse(value.expires) > now), 'Run has expired.');
   const adopted = value.adopted === true;
   requireLocal(value.adopted === undefined || (adopted && value.workers !== undefined), 'Invalid adopted run.');
-  requireLocal(value.reusedTag === undefined || (value.reusedTag === true && adopted), 'Invalid adopted run.');
+  requireLocal(value.reusedTag === undefined || (value.reusedTag === true && adopted && value.provenance?.exception?.reusedTag === value.id), 'Invalid adopted run.');
   const expected = value.workers === undefined ? roles : acceptanceRoles;
   if (value.workers !== undefined) validateWorkers(value.workers);
   requireLocal(Array.isArray(value.accounts) && value.accounts.length === expected.length
@@ -218,7 +218,9 @@ export function adoptionSnapshot(database, emails, tagRun = null) {
   requireLocal(Array.isArray(emails) && emails.length === adoptedRoles.length && emails.every(adoptedIdentity), 'Invalid adoption identities.');
   const decisions = 'nestscout_private.worker_qualification_decisions';
   requireLocal(tagRun === null || uuid.test(tagRun), 'Invalid reused tag.');
-  return JSON.parse(database.query(`select json_build_object('tag_members', ${tagRun === null ? 'null' : `(select count(*) from auth.users m where m.raw_app_meta_data->>'test_run'=${sqlLiteral(tagRun)})`},
+  const holders = tagRun === null ? 'null' : `(select count(*) from auth.users m where m.raw_app_meta_data->>'test_run'=${sqlLiteral(tagRun)}
+      and lower(m.email) not in (${emails.map(sqlLiteral).join(',')}) and m.email is distinct from ${sqlLiteral(`test-${tagRun}-operator@example.invalid`)})`;
+  return JSON.parse(database.query(`select json_build_object('foreign_tag_holders', ${holders},
     'users', (select coalesce(json_agg(json_build_object(
     'id',u.id,'email',u.email,'created_at',u.created_at,'anonymous',coalesce(u.is_anonymous,false),'confirmed',u.email_confirmed_at is not null,
     'banned',coalesce(u.banned_until>now(),false),'deleted',u.deleted_at is not null,
@@ -264,7 +266,7 @@ export async function adoptAcceptance({ database, identity, workers, emails, run
   requireLocal(users.length === adoptedRoles.length && new Set(users.map(user => user.id)).size === users.length, 'Adoption needs exactly three existing identities.');
   const failures = adoptedRoles.flatMap(role => adoptionFailures(users.find(user => user.email === emails[role]), role, workers[role], legacy ? reusedTag : prior?.id ?? null, !legacy,
     prior?.accounts.find(account => account.role === role).userId ?? null, legacy).map(name => `${role}:${name}`));
-  if (legacy && !(Number(snapshot.tag_members) === adoptedRoles.length || (prior && Number(snapshot.tag_members) === adoptedRoles.length + 1))) failures.push(`tag_members:${snapshot.tag_members}`);
+  if (legacy && Number(snapshot.foreign_tag_holders) !== 0) failures.push(`foreign_tag_holders:${snapshot.foreign_tag_holders}`);
   requireLocal(failures.length === 0, `Adoption refused (${failures.join(', ')}).`);
   const id = prior?.id ?? (legacy ? reusedTag : newId());
   const run = prior ?? { id, root, stack: identity.id, branch: identity.branch, origin: identity.endpoints['rest.http'].url,
@@ -336,7 +338,8 @@ export function evaluatePreflight(snapshot, reviewers, run, plan, repository, no
       && worker.profile.listed === true && worker.profile.accepting_jobs === true,
     rejected.length ? `Adopted Worker identity failed: ${rejected.join(', ')}.` : 'Worker is granted, eligible, listed, accepting and covers every scenario service.');
   }
-  if (run.reusedTag === true) add('reused_tag_members', Number(snapshot?.adoption?.tag_members) === run.accounts.length, 'Only this run identities carry the reused campaign tag.');
+  if (run.reusedTag === true) add('reused_tag_members', Number(snapshot?.adoption?.foreign_tag_holders) === 0,
+    'Reused-tag exception approved by the Founder: adopted identities may carry fixture eligibility and finance rows, and no other account carries the tag.');
   add('distinct_workers', Boolean(user('worker')?.id) && user('worker').id !== user('worker_replacement')?.id, 'Primary and replacement Workers differ.');
   const wanted = scenario?.worker?.services ?? [];
   add('service_compatibility', wanted.length > 0 && wanted.every(service => (snapshot?.case_families ?? []).includes(caseFamily[service]))
@@ -536,11 +539,13 @@ export async function testAccounts(action, id, environment = 'local', onProgress
         writeRun: run => writeFileSync(runPath(run.id, directory), JSON.stringify(run), { flag: 'wx', mode: 0o600 }),
         removeRun: runId => unlinkSync(runPath(runId, directory)) });
       return { run: outcome.run.id, expires: outcome.run.expires, reused: outcome.reused, environment, credentials_file: runPath(outcome.run.id, directory),
+        exception: outcome.run.provenance?.exception ?? null,
         accounts: outcome.run.accounts.map(account => ({ role: account.role, adopted: account.adopted === true, userId: account.userId ?? null })) };
     }
     async function runAction(action, id) {
       const database = hosted?.database ?? localKnowledgeDatabase();
       requireLocal(database.identity === identity.id, 'Database does not match the verified Auth environment.');
+      if (action === 'cleanup' && !existsSync(runPath(id, directory)) && existsSync(`${runPath(id, directory)}.closed`)) return { run: id, environment, alreadyAbsent: true, accounts: [] };
       if (action === 'cleanup' && !existsSync(runPath(id, directory))) {
         const remaining = database.query(`select count(*) from auth.users where raw_app_meta_data->>'test_run'=${sqlLiteral(id)};`).trim();
         requireLocal(remaining === '0', 'Run record is missing while test accounts remain; recover the owned run before cleanup.');
@@ -619,6 +624,7 @@ export async function testAccounts(action, id, environment = 'local', onProgress
         await onProgress({ action, run: id, environment, ...accounts.at(-1), phase: 'completed', timestamp: new Date().toISOString() });
       }
       if (['cleanup', 'expire'].includes(action)) {
+        if (run.reusedTag === true) writeFileSync(`${runPath(id, directory)}.closed`, new Date().toISOString(), { mode: 0o600 });
         unlinkSync(runPath(id, directory));
       }
       return { run: id, environment, accounts, expires: run.expires };
