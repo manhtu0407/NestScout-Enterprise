@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(6);
+select plan(7);
 
 insert into auth.users (id,aud,role) values ('10000000-0000-4000-8000-000000006301','authenticated','authenticated');
 
@@ -236,7 +236,7 @@ begin
     if sqlerrm <> 'acceptance preflight required' then raise; end if;
   end;
   insert into nestscout_private.kael_acceptance_preflights (head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
-    values (repeat('b',40),array[v_actor],80,12,100000,'[{"name":"fixture","status":"PASS"}]'::jsonb);
+    values (repeat('a',40),array[v_actor],80,12,100000,'[{"name":"fixture","status":"PASS"}]'::jsonb);
   begin
     insert into nestscout_private.kael_pilot_budgets
       (id,enabled,actors,expires_at,cap_micro_usd,max_calls,input_rate,cached_rate,output_rate,rate_source,rates_checked_at,source_sha,stack_id)
@@ -305,6 +305,41 @@ begin
 end
 $test$;
 
+create function pg_temp.check_preflight_source_binding()
+returns void language plpgsql as $test$
+declare
+  v_actor uuid := '10000000-0000-4000-8000-000000006301';
+  v_window uuid := gen_random_uuid();
+begin
+  update nestscout_private.kael_acceptance_preflights set consumed_at = clock_timestamp() where consumed_at is null;
+  insert into nestscout_private.kael_acceptance_preflights (head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
+    values (repeat('a',40),array[v_actor],20,8,100000,'[{"name":"fixture","status":"PASS"}]'::jsonb);
+  begin
+    insert into nestscout_private.kael_pilot_budgets
+      (id,enabled,actors,expires_at,cap_micro_usd,max_calls,input_rate,cached_rate,output_rate,rate_source,rates_checked_at,source_sha,stack_id)
+    values (v_window,true,array[v_actor],clock_timestamp()+interval '3 minutes',100000,20,1,1,1,
+      'https://api-docs.deepseek.com/quick_start/pricing/',clock_timestamp(),repeat('b',40),'hosted-canary:enrnsldktcgccgsqewqv');
+    raise exception 'A window built from another revision consumed the preflight';
+  exception when insufficient_privilege then null;
+  end;
+  if not exists (select 1 from nestscout_private.kael_acceptance_preflights where head_sha = repeat('a',40) and consumed_at is null)
+    then raise exception 'A rejected window consumed the preflight'; end if;
+  insert into nestscout_private.kael_pilot_budgets
+    (id,enabled,actors,expires_at,cap_micro_usd,max_calls,input_rate,cached_rate,output_rate,rate_source,rates_checked_at,source_sha,stack_id)
+  values (v_window,false,array[v_actor],clock_timestamp()+interval '3 minutes',100000,20,1,1,1,
+    'https://api-docs.deepseek.com/quick_start/pricing/',clock_timestamp(),repeat('b',40),'hosted-canary:enrnsldktcgccgsqewqv');
+  begin
+    update nestscout_private.kael_pilot_budgets set enabled = true where id = v_window;
+    raise exception 'A window from another revision was enabled by a stale preflight';
+  exception when insufficient_privilege then null;
+  end;
+  update nestscout_private.kael_pilot_budgets set source_sha = repeat('a',40) where id = v_window;
+  update nestscout_private.kael_pilot_budgets set enabled = true where id = v_window;
+  if not exists (select 1 from nestscout_private.kael_acceptance_preflights where head_sha = repeat('a',40) and consumed_at is not null)
+    then raise exception 'The matching window did not consume its preflight'; end if;
+end
+$test$;
+
 create function pg_temp.check_evidence_reviewer_selection()
 returns void language plpgsql as $test$
 declare
@@ -345,6 +380,7 @@ $test$;
 
 select lives_ok('select pg_temp.check_search_followups()', 'A run may follow its search at most twice within the shared authorized budget');
 select lives_ok('select pg_temp.check_acceptance_preflight_gate()', 'A Canary paid window opens only against one fresh preflight covering its actors and limits');
+select lives_ok('select pg_temp.check_preflight_source_binding()', 'A preflight opens only a window built from the revision it attested');
 select lives_ok('select pg_temp.check_evidence_reviewer_selection()', 'Evidence reviewer selection honors service, eligibility, availability, test run and exclusion');
 select * from finish();
 rollback;
