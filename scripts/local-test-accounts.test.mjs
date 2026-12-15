@@ -441,6 +441,8 @@ test('adopted preflight attestation writes only the single-use window attestatio
   assert.equal(outcome.attested, true);
   assert.equal(writes.length, 1);
   assert.match(writes[0], /insert into nestscout_private\.kael_acceptance_preflights\(head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks\)/);
+  assert.match(writes[0], /^with closed as \(update nestscout_private\.kael_acceptance_preflights set consumed_at=clock_timestamp\(\) where consumed_at is null returning id\)/u);
+  assert.equal(writes[0].replace(/'(?:[^']|'')*'/gu, "''").trim().replace(/;$/u, '').includes(';'), false);
   assert.match(writes[0], new RegExp(`'${acceptanceRepository.head}',array\\[[^\\]]+\\]::uuid\\[\\],80,12,200000,`));
   assert.doesNotMatch(writes[0], /kael_pilot_budgets|worker_dispatch_eligibility|worker_access_grants|worker_qualification|auth\.users|app_metadata/);
   const dry = runPreflight(database, ready.run, acceptancePlan, false, acceptanceRepository);

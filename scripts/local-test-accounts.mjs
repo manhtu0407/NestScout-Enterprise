@@ -406,7 +406,7 @@ export function runPreflight(database, run, plan, attest, repository = repositor
   const outcome = evaluatePreflight(snapshot, preflightReviewers(database, run, snapshot), run, plan, repository, now);
   if (attest && outcome.status === 'PASS') {
     const actors = ['customer', 'worker', 'worker_replacement'].map(role => snapshot.users.find(item => item.email === run.accounts.find(account => account.role === role).email).id);
-    database.query(`update nestscout_private.kael_acceptance_preflights set consumed_at=clock_timestamp() where consumed_at is null;
+    database.query(`with closed as (update nestscout_private.kael_acceptance_preflights set consumed_at=clock_timestamp() where consumed_at is null returning id)
       insert into nestscout_private.kael_acceptance_preflights(head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
       values (${sqlLiteral(outcome.head)},array[${actors.map(sqlLiteral).join(',')}]::uuid[],${plan.maxCalls},${plan.searches},${plan.capMicroUsd},${sqlLiteral(JSON.stringify(outcome.checks))}::jsonb);`);
     return { ...outcome, attested: true };
