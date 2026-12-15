@@ -14,7 +14,7 @@ import { CommunityFeed } from './community-feed';
 import { MyPostHistory } from './community-history';
 import { MyPosts } from './community-mine';
 import { communityReportReasons, writeGate, type CommunityPost, type CommunityReportReason, type CommunityState, type WriteGate } from './community-model';
-import { ChoiceSheet, Notice, type ChoiceOption, type Localize } from './community-ui';
+import { ChoiceSheet, Toast, type ChoiceOption, type Localize } from './community-ui';
 import { PostThread } from './community-thread';
 
 type Screen =
@@ -29,7 +29,6 @@ type Target = { kind: 'post' | 'comment'; id: string };
 function gateTitle(gate: WriteGate, localize: Localize): string {
   switch (gate) {
     case 'sign_in': return localize('Đăng nhập để tham gia Cộng đồng', 'Sign in to join the community');
-    case 'verify_phone': return localize('Xác minh số điện thoại để tham gia', 'Verify your phone number to join');
     case 'complete_profile': return localize('Hoàn thiện hồ sơ thợ để tham gia', 'Complete your worker profile to join');
     case 'muted': return localize('Tài khoản đang tạm bị hạn chế', 'Your account is temporarily restricted');
     case 'loading': return localize('Đang kiểm tra quyền tham gia. Thử lại sau nếu chưa xong.', 'Checking your access. Try again shortly if this does not clear.');
@@ -191,8 +190,8 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
       <View style={styles.body}>
-        {banner ? <Notice tone={banner.tone} text={banner.text} action={{ label: localize('Đóng', 'Dismiss'), onPress: () => setBanner(null) }} /> : null}
         {content}
+        {banner ? <Toast tone={banner.tone} text={banner.text} dismissLabel={localize('Đóng', 'Dismiss')} onDismiss={() => setBanner(null)} /> : null}
       </View>
       {showFeed ? <View style={styles.tabs}>{tabBar}</View> : null}
       {userId !== null ? (

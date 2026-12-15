@@ -57,7 +57,7 @@ export function topicName(topic: CommunityTopic, topicLabel: string | null, pick
   return entry ? pick(entry.vi, entry.en) : topic;
 }
 
-export const communityStates = ['guest', 'unverified', 'worker_incomplete', 'muted', 'customer', 'worker'] as const;
+export const communityStates = ['guest', 'worker_incomplete', 'muted', 'customer', 'worker'] as const;
 export type CommunityState = (typeof communityStates)[number];
 
 export const communityStatuses = ['pending', 'published', 'rejected', 'held', 'removed'] as const;
@@ -123,13 +123,12 @@ export type CommunityProfile = {
 
 export type CommunityThread = { comment: CommunityComment; replies: CommunityComment[] };
 
-export type WriteGate = 'loading' | 'open' | 'sign_in' | 'verify_phone' | 'complete_profile' | 'muted';
+export type WriteGate = 'loading' | 'open' | 'sign_in' | 'complete_profile' | 'muted';
 
 export function writeGate(state: CommunityState | null): WriteGate {
   if (state === null) return 'loading';
   if (state === 'customer' || state === 'worker') return 'open';
   if (state === 'guest') return 'sign_in';
-  if (state === 'unverified') return 'verify_phone';
   if (state === 'worker_incomplete') return 'complete_profile';
   return 'muted';
 }

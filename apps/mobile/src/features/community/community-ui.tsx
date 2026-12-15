@@ -23,7 +23,6 @@ export function errorCode(caught: unknown): CommunityErrorCode {
 export function errorText(code: CommunityErrorCode | null, localize: Localize): string {
   switch (code) {
     case 'unavailable': return localize('Tính năng này chưa khả dụng với tài khoản hiện tại.', 'This is not available for your account yet.');
-    case 'unverified': return localize('Xác minh số điện thoại để tham gia Cộng đồng.', 'Verify your phone number to join the community.');
     case 'worker_incomplete': return localize('Hoàn thiện hồ sơ thợ để xem và tham gia Cộng đồng.', 'Complete your worker profile to read and join the community.');
     case 'muted': return localize('Tài khoản đang tạm bị hạn chế tham gia Cộng đồng.', 'Your account is temporarily restricted from the community.');
     case 'invalid': return localize('Nội dung chưa hợp lệ. Kiểm tra chủ đề, nội dung và ảnh.', 'The content is not valid. Check the topic, text and images.');
@@ -205,6 +204,18 @@ export function Notice({ text, tone = 'info', action }: { text: string; tone?: '
   );
 }
 
+export function Toast({ text, tone = 'info', dismissLabel, onDismiss }: { text: string; tone?: 'info' | 'danger'; dismissLabel: string; onDismiss: () => void }) {
+  return (
+    <View accessibilityLiveRegion="polite" style={styles.toast}>
+      <View style={[styles.toastDot, tone === 'danger' && styles.toastDotDanger]} />
+      <Text style={styles.toastText}>{text}</Text>
+      <PressScale accessibilityRole="button" accessibilityLabel={dismissLabel} onPress={onDismiss} style={styles.toastClose}>
+        <Icon name="close" size={community.iconSize18} color={colors.chevron} />
+      </PressScale>
+    </View>
+  );
+}
+
 export function PrimaryButton({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
     <PressScale accessibilityRole="button" accessibilityState={{ disabled }} accessibilityLabel={label} disabled={disabled} onPress={onPress} style={[styles.primary, disabled && styles.disabled]}>
@@ -253,10 +264,15 @@ const styles = StyleSheet.create({
   chipLabel: { color: horizonColors.text, fontSize: metrics.rowDetailSize, fontWeight: community.weightSemibold },
   avatar: { width: community.size40, height: community.size40, borderRadius: community.radius20, backgroundColor: colors.unreadTile, alignItems: 'center', justifyContent: 'center' },
   avatarLabel: { color: colors.unreadIcon, fontSize: metrics.rowTitleSize, fontWeight: community.weightBold },
-  notice: { borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, padding: community.space14, gap: community.space10, marginBottom: metrics.sectionGap },
-  noticeText: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: community.space12, borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, paddingLeft: community.space14, paddingRight: community.space4, paddingVertical: community.space8, marginBottom: metrics.sectionGap },
+  noticeText: { flex: 1, color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
   noticeTextDanger: { color: colors.danger },
-  noticeAction: { alignSelf: 'flex-start', minHeight: community.size32, justifyContent: 'center' },
+  noticeAction: { minHeight: community.size44, paddingHorizontal: community.space10, justifyContent: 'center' },
+  toast: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, flexDirection: 'row', alignItems: 'center', gap: community.space10, marginHorizontal: metrics.paddingHorizontal, marginTop: community.space8, paddingLeft: community.space14, paddingRight: community.space4, paddingVertical: community.space4, borderRadius: metrics.cardRadius, backgroundColor: colors.tileFill, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
+  toastDot: { width: community.space8, height: community.space8, borderRadius: community.space4, backgroundColor: colors.unreadDot },
+  toastDotDanger: { backgroundColor: colors.danger },
+  toastText: { flex: 1, color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight, paddingVertical: community.space8 },
+  toastClose: { width: community.size44, height: community.size44, alignItems: 'center', justifyContent: 'center' },
   noticeActionLabel: { color: colors.unreadIcon, fontSize: metrics.rowDetailSize, fontWeight: community.weightBold },
   primary: { minHeight: metrics.primaryHeight, borderRadius: metrics.primaryRadius, backgroundColor: colors.primaryFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: community.space16 },
   primaryLabel: { color: colors.primaryLabel, fontSize: metrics.primarySize, fontWeight: metrics.primaryWeight },

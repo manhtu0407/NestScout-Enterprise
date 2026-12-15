@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Animated, FlatList, Image, StyleSheet, Text, View } from 'react-native';
 
-import { GlassCapsuleButton, Icon, useGlassAccessibility } from '@/features/shared';
+import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -115,9 +115,7 @@ export function CommunityFeed({ userId, gate, canWrite, localize, profileName, a
 
   const gateNotice = gate === 'sign_in'
     ? <Notice text={localize('Đăng nhập để đăng bài, bình luận và hữu ích.', 'Sign in to post, comment and mark posts helpful.')} action={{ label: localize('Đăng nhập', 'Sign in'), onPress: () => onGateAction('sign_in') }} />
-    : gate === 'verify_phone'
-      ? <Notice text={localize('Xác minh số điện thoại để đăng bài và bình luận.', 'Verify your phone number to post and comment.')} />
-      : gate === 'complete_profile'
+    : gate === 'complete_profile'
         ? <Notice text={localize('Hoàn thiện hồ sơ thợ để đăng bài và bình luận.', 'Complete your worker profile to post and comment.')} action={{ label: localize('Hoàn thiện hồ sơ', 'Complete profile'), onPress: () => onGateAction('complete_profile') }} />
         : gate === 'muted'
           ? <Notice tone="danger" text={localize('Tài khoản đang tạm bị hạn chế đăng bài và bình luận.', 'Your account is temporarily restricted from posting and commenting.')} />
@@ -134,24 +132,28 @@ export function CommunityFeed({ userId, gate, canWrite, localize, profileName, a
   }
 
   const composer = (
-    <GlassCapsuleButton label={localize('Viết bài mới', 'Write a new post')} onPress={onCompose} radius={community.radius26} style={styles.capsule}>
+    <PressScale accessibilityRole="button" accessibilityLabel={localize('Viết bài mới', 'Write a new post')} onPress={onCompose} style={styles.composeRow}>
       <ComposerAvatar name={profileName} uri={avatarUri} headers={avatarHeaders} />
       <Text style={styles.composerText} numberOfLines={1}>{localize('Bạn đang cần hỏi gì về nhà cửa?', 'What home question do you have?')}</Text>
-    </GlassCapsuleButton>
+    </PressScale>
   );
 
   const mine = userId === null ? null : (
-    <GlassCapsuleButton label={localize('Bài của tôi', 'My posts')} onPress={onMine} radius={community.radius26} style={styles.capsule}>
-      <Image accessibilityIgnoresInvertColors testID="my-posts-icon" source={myPostsIconImage} resizeMode="contain" style={styles.mineIcon} />
-      <Text style={styles.mineText}>{localize('Bài của tôi', 'My posts')}</Text>
+    <PressScale accessibilityRole="button" accessibilityLabel={localize('Bài của tôi', 'My posts')} onPress={onMine} style={styles.row}>
+      <Image accessibilityIgnoresInvertColors testID="my-posts-icon" source={myPostsIconImage} resizeMode="contain" style={styles.rowIcon} />
+      <Text style={styles.rowLabel}>{localize('Bài của tôi', 'My posts')}</Text>
       <Icon name="chevron" size={community.iconSize18} color={colors.chevron} />
-    </GlassCapsuleButton>
+    </PressScale>
   );
 
   const header = (
     <View>
-      {composer}
-      {mine}
+      <Text accessibilityRole="header" style={styles.title}>{localize('Cộng đồng', 'Community')}</Text>
+      <View style={styles.group}>
+        {composer}
+        {mine ? <View style={styles.divider} /> : null}
+        {mine}
+      </View>
       {gateNotice ? <View style={styles.gate}>{gateNotice}</View> : null}
     </View>
   );
@@ -201,11 +203,15 @@ export function CommunityFeed({ userId, gate, canWrite, localize, profileName, a
 const styles = StyleSheet.create({
   reveal: { flex: 1 },
   content: { paddingTop: metrics.contentPaddingTop, paddingBottom: community.space140 },
-  capsule: { marginHorizontal: metrics.paddingHorizontal, marginTop: community.space8, flexDirection: 'row', alignItems: 'center', gap: community.space12, paddingHorizontal: community.space14, paddingVertical: community.space12 },
-  mineIcon: { width: community.size36, height: community.size36 },
+  title: { color: horizonColors.text, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight, paddingHorizontal: metrics.paddingHorizontal },
+  group: { marginHorizontal: metrics.paddingHorizontal, marginTop: community.space14, borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, overflow: 'hidden' },
+  composeRow: { flexDirection: 'row', alignItems: 'center', gap: community.space12, minHeight: community.size52, paddingHorizontal: community.space14, paddingVertical: community.space12 },
   composerText: { flex: 1, color: horizonColors.muted, fontSize: metrics.rowTitleSize },
-  mineText: { flex: 1, color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator },
+  row: { flexDirection: 'row', alignItems: 'center', gap: community.space12, minHeight: community.size52, paddingHorizontal: community.space14, paddingVertical: community.space8 },
+  rowIcon: { width: community.size36, height: community.size36 },
+  rowLabel: { flex: 1, color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
   gate: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space14 },
   blocked: { flex: 1, paddingHorizontal: metrics.paddingHorizontal, paddingTop: metrics.contentPaddingTop },
-  empty: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, textAlign: 'center', marginTop: community.space40, paddingHorizontal: metrics.paddingHorizontal },
+  empty: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, marginTop: community.space24, paddingHorizontal: metrics.paddingHorizontal },
 });

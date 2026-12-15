@@ -102,7 +102,6 @@ describe('writeGate', () => {
   it.each([
     [null, 'loading'],
     ['guest', 'sign_in'],
-    ['unverified', 'verify_phone'],
     ['worker_incomplete', 'complete_profile'],
     ['muted', 'muted'],
     ['customer', 'open'],

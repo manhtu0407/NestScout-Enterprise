@@ -15,7 +15,7 @@ import {
   type CommunityState,
   type CommunityTopic,
 } from './community-model';
-export type CommunityErrorCode = 'unavailable' | 'unverified' | 'worker_incomplete' | 'muted' | 'invalid' | 'rate_limited' | 'duplicate' | 'upload' | 'network' | 'unknown';
+export type CommunityErrorCode = 'unavailable' | 'worker_incomplete' | 'muted' | 'invalid' | 'rate_limited' | 'duplicate' | 'upload' | 'network' | 'unknown';
 
 export class CommunityError extends Error {
   readonly code: CommunityErrorCode;
@@ -29,7 +29,6 @@ export class CommunityError extends Error {
 
 const serverCodes = new Map<string, CommunityErrorCode>([
   ['community_unavailable', 'unavailable'],
-  ['community_unverified', 'unverified'],
   ['community_worker_incomplete', 'worker_incomplete'],
   ['community_muted', 'muted'],
   ['community_invalid', 'invalid'],
