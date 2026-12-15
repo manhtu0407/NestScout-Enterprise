@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { passwordRules, scorePassword, type PasswordLevel } from '../auth/password-strength';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.passwordStrength;
 const colors = horizonColors.passwordStrength;

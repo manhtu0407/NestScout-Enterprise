@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -6,7 +7,6 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { Icon, PressScale } from '@/features/shared';
 import { AvatarImage } from './avatar-image';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.modePicker;
 const colors = horizonColors.modePicker;

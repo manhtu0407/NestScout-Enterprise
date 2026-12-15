@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -17,7 +18,6 @@ import { LiquidVoiceCapsule, useLiquidVoice } from './liquid-voice';
 import { appendTranscript } from './voice-input';
 import { usePopoverAnchor } from './popover-anchor';
 import type { ComposerMenuAnchor, ComposerMenuItem } from './composer-menu';
-import { nativeDriver } from '@/lib/native-driver';
 
 export type ComposerAutonomy = { value: KaelAutonomy; onChange: (value: KaelAutonomy) => void; failed?: boolean; busy?: boolean };
 

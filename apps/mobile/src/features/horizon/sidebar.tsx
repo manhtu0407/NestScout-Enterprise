@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonEasing, horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,7 +27,6 @@ import { matchingItems } from './sidebar-search';
 import { NestScoutLockup } from './nestscout-lockup';
 import { sidebarIconImageFor } from './sidebar-icon-assets';
 import { CustomerInviteRow } from './invite-rows';
-import { nativeDriver } from '@/lib/native-driver';
 
 export type SessionHandlers = {
   rename: (id: string, title: string | null) => Promise<SessionActionResult>;

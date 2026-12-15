@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
@@ -7,7 +8,6 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { TriggerFrame } from './popover-anchor';
 import type { SessionMenuTrigger } from './recent-session';
-import { nativeDriver } from '@/lib/native-driver';
 
 export type SessionActionResult = { ok: true } | { ok: false; failure: KaelSessionFailure };
 

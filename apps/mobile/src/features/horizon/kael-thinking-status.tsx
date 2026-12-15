@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
 import { KaelShimmerText } from './kael-shimmer-text';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelMotion;
 const colors = horizonColors.kaelMotion;

@@ -6,10 +6,10 @@ import type { LucideIcon } from 'lucide-react-native';
 import { KaelShimmerText } from './kael-shimmer-text';
 import { SourceStack, useGlassAccessibility } from '@/features/shared';
 import type { SearchSource } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors, useHorizonPalette } from '@/theme/palette';
 import { AgentThinking } from './agent-thinking';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.designKit;
 const colors = horizonColors.designKit;

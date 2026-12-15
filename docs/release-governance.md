@@ -126,7 +126,8 @@ joins a tag with a finance policy, so the Operator of such a run is created with
 with only the `operator` test role, and is identified by its exact run-derived address. Such a
 run cannot exercise finance-sandbox administrator actions as its Operator. `preflight` accepts
 fixture eligibility for such a run, rejects an Operator that carries the tag, fails if any other
-account carries the tag, and never treats the fixture row as qualification.
+account carries the tag, and never treats the fixture row as qualification. Because the adopted accounts
+keep the tag, `cleanup` without the run record never reports such a run absent; recover the run record first.
 `cleanup` and `expire` deactivate the accounts and delete the Operator but leave the tag in
 place, because it predates the campaign and the guard forbids removing it. The tag admits its
 holders to the paid Kael route only while the `KAEL_SYNC_*` gate names it, so the gate must be

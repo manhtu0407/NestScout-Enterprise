@@ -222,9 +222,15 @@ function genuineUser(role, overrides = {}) {
 }
 
 function foreignHolders(sql, list, foreign = 0) {
-  const tag = /raw_app_meta_data->>'test_run'='([0-9a-f-]{36})'/u.exec(sql.split("'foreign_tag_holders'")[1] ?? '')?.[1];
-  const own = new Set(Object.values(adoptedEmails));
-  return tag ? list.filter(user => user.tag_run === tag && !own.has(user.email)).length + foreign : null;
+  const holders = sql.split("'foreign_tag_holders'")[1] ?? '';
+  const tag = /raw_app_meta_data->>'test_run'='([0-9a-f-]{36})'/u.exec(holders)?.[1];
+  if (!tag) return null;
+  const subquery = holders.slice(0, holders.indexOf("'users'"));
+  const excluded = /lower\(m\.email\) not in \(([^)]*)\)/u.exec(holders)?.[1].split(',').map(item => item.trim().replace(/^'|'$/gu, '')).sort();
+  const expected = Object.values(adoptedEmails).map(email => email.toLowerCase()).sort();
+  assert.deepEqual(excluded, expected);
+  assert.deepEqual([...new Set(subquery.match(/'[^']*@[^']*'/gu) ?? [])].map(item => item.slice(1, -1).toLowerCase()).sort(), expected);
+  return list.filter(user => user.tag_run === tag && !excluded.includes(user.email.toLowerCase())).length + foreign;
 }
 
 function adoptionDatabase(users) {
@@ -476,6 +482,11 @@ function hostedHarness(overrides = {}, guardedRun = null) {
     log.queries.push(sql);
     if (sql.includes("'programmatic_sessions'")) return JSON.stringify({ foreign_tag_holders: foreignHolders(sql, all()), users: users.filter(user => sql.includes(`'${user.email}'`)) });
     if (sql.includes('revoke_sessions')) return JSON.stringify({ matched: (sql.match(/::uuid/gu) ?? []).length, sessions_revoked: 1, workers_paused: 1 });
+    if (sql.includes('select count(*) from auth.users where raw_app_meta_data')) {
+      const tag = /->>'test_run'='([0-9a-f-]{36})'/u.exec(sql)?.[1];
+      const operator = /email='([^']+)'/u.exec(sql)?.[1];
+      return String(all().filter(user => user.tag_run === tag || (operator !== undefined && user.email === operator)).length);
+    }
     const found = all().find(user => sql.includes(`where email='${user.email}'`) || sql.includes(`where id='${user.id}'`));
     if (found) return JSON.stringify([{ id: found.id, owner: found.tag_run ?? null, role: found.tag_role ?? null }]);
     if (sql.includes('from auth.users where email=') || sql.includes('from auth.users where id=')) return '[]';
@@ -707,8 +718,11 @@ test('a reused-tag run is provisioned, resumed and released without ever changin
     assert.equal(h.log.api.filter(([method]) => method === 'PUT').length, 0);
     rmSync(path.join(h.directory, `${adopted.run}.json.closed`));
     await assert.rejects(h.run('cleanup', adopted.run), /Run record is missing while test accounts remain/);
-    const census = h.log.queries.findLast(query => query.includes('select count(*) from auth.users where raw_app_meta_data'));
-    assert.ok(census.includes(`test-${adopted.run}-operator@example.invalid`));
+    for (const user of h.users) { user.tag_run = null; user.tagged = false; }
+    h.extra.push({ id: randomUUID(), email: `test-${adopted.run}-operator@example.invalid`, tag_run: null, tag_role: 'operator' });
+    await assert.rejects(h.run('cleanup', adopted.run), /Run record is missing while test accounts remain/);
+    h.extra.length = 0;
+    assert.equal((await h.run('cleanup', adopted.run)).alreadyAbsent, true);
   } finally { h.finish(); }
 });
 

@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, Image, StyleSheet, View } from 'react-native';
 
 import { useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { kaelExpressionImages } from './kael-assets';
 import { glyphMotions } from './notification-look';
 import type { NotificationLook } from './notification-look';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.notificationGlyph;
 const colors = horizonColors.notificationGlyph;

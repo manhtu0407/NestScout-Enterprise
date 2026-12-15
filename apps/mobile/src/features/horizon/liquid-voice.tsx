@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { startVoiceInput, voiceFailureNotice, type VoiceSession } from './voice-input';
 import { createVoiceMeter, runVoiceWave, voiceBarCountFor, voiceBarEdgeOpacity, voiceBarPitch, type VoiceMeter } from './voice-wave';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.chatComposer;
 const colors = horizonColors.chatComposer;

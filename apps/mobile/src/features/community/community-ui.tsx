@@ -3,13 +3,13 @@ import { Animated, Modal, Platform, ScrollView, StyleSheet, Text, View, type Col
 
 import { HeartGlyph, RollingNumber } from '@/features/horizon';
 import { GlassIconButton, GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { CommunityError, type CommunityErrorCode } from './community-api';
 import { moderationReasonCopy, type CommunityStatus } from './community-model';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;

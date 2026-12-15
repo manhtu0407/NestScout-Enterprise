@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet } from 'react-native';
 import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { useGlassAccessibility } from '@/features/shared';
 import { useRetained } from './motion-presence';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.appMotion;
 

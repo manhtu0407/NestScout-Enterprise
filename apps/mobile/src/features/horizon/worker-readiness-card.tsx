@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, PressScale, useGlassAccessibility, type WorkerMissingItem } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { readinessSteps, workerReadiness, type ReadinessStep } from './worker-profile';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.profileKit;
 const colors = horizonColors.profileKit;

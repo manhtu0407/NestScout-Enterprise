@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -8,7 +9,6 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { displayProgress, isLanded } from './use-upload-queue';
 import type { AttachmentKind, UploadFile } from './use-upload-queue';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.designKit;
 const colors = horizonColors.designKit;

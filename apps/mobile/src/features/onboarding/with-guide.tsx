@@ -3,6 +3,7 @@ import { AccessibilityInfo, Animated, Easing, Keyboard, ScrollView, StyleSheet, 
 
 import { useAccess } from '@/features/access';
 import { useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 
@@ -13,7 +14,6 @@ import { guideActionTargets, guideChrome, defaultCapabilities, type GuideActionK
 import type { OnboardingOutcome } from './onboarding-record';
 import { OnboardingTargetsProvider } from './onboarding-targets';
 import { useOnboarding } from './use-onboarding';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.onboarding;
 const guideMetrics = horizonLayout.onboardingGuide;

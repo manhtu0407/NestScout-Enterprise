@@ -122,8 +122,8 @@ describe('module ownership', () => {
   });
 
   test('animation calls take the platform-aware driver instead of a literal or unguarded value', () => {
-    const guarded = /useNativeDriver:\s*(false\b|nativeDriver\b|native && nativeDriver\b)/;
-    const offenders = files.filter((file) => readFileSync(file, 'utf8').split('\n').some((line) => /useNativeDriver:/.test(line) && !guarded.test(line)));
+    const guarded = /\buseNativeDriver\s*:\s*(?:false|nativeDriver|native && nativeDriver)\s*(?:[,}]|$)/;
+    const offenders = files.filter((file) => readFileSync(file, 'utf8').split('\n').some((line) => /\buseNativeDriver\b/.test(line) && !guarded.test(line)));
     expect(offenders.map((file) => path.relative(src, file).split(path.sep).join('/'))).toEqual([]);
   });
 });

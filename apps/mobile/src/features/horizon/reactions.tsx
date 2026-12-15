@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useGlassAccessibility, type ReviewReactionCount, type ReviewReactionId } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { RollingNumber } from './motion-count';
 import { Presence } from './motion-presence';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.reactions;
 const colors = horizonColors.reactions;

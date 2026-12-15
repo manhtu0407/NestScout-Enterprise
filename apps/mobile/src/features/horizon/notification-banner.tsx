@@ -5,6 +5,7 @@ import type { LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassSurface, PressScale, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -13,7 +14,6 @@ import type { BannerNotice } from './notification-banner-model';
 import { NotificationGlyph } from './notification-glyph';
 import { hapticForTone, lookFor } from './notification-look';
 import type { GlyphTone } from './notification-look';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.notificationBanner;
 const colors = horizonColors.notificationBanner;

@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { usePreferences } from '@/lib/preferences-provider';
 import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -9,7 +10,6 @@ import { horizonColors } from '@/theme/palette';
 
 import { authCopy } from '../auth/auth-messages';
 import { signInRoles, type SignInRole } from './sign-in-types';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.signIn;
 const colors = horizonColors.signIn;

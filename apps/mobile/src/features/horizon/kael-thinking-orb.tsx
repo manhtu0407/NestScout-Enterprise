@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
 import { matrixStops } from './kael-orb-stops';
 import type { KaelPhase } from './kael-phase';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelMotion;
 const colors = horizonColors.kaelMotion;

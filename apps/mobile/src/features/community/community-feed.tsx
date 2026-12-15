@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Animated, FlatList, Image, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -11,7 +12,6 @@ import { ComposerAvatar } from './community-composer-avatar';
 import type { CommunityPost, WriteGate } from './community-model';
 import { PostCard, PostSkeleton } from './community-post-card';
 import { Notice, PrimaryButton, errorText, errorCode, type Localize } from './community-ui';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;

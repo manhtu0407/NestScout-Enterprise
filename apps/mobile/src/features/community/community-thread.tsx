@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ComposerMenu, usePopoverAnchor, type ComposerMenuAnchor, type ComposerMenuItem } from '@/features/horizon';
 import { GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -13,7 +14,6 @@ import { AuthorAvatar } from './community-author-avatar';
 import { ageLabel, authorLine, PostCard, PostSkeleton } from './community-post-card';
 import { ageOf, buildThreads, replyProblems, type CommunityComment, type CommunityPost } from './community-model';
 import { ActionButton, Arrival, Notice, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;

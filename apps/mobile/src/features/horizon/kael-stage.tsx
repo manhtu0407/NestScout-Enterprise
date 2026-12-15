@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Animated, StyleSheet } from 'react-native';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { useGlassAccessibility } from '@/features/shared';
 import { kaelExpressionImages, kaelPlushImage } from './kael-assets';
 import { landingTransform, reactionTransform } from './kael-motion';
 import type { KaelExpression } from './kael-phase';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelCompanion;
 const expressions = Object.keys(kaelExpressionImages) as KaelExpression[];

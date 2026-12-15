@@ -3,13 +3,13 @@ import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native
 
 import { Icon, PressScale, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { storageSource, type StorageSource } from '@/lib/authenticated-rest';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { AuthorAvatar } from './community-author-avatar';
 import { ageOf, type CommunityAuthor, type CommunityPost, type PostAge } from './community-model';
 import { ActionButton, type Localize } from './community-ui';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;

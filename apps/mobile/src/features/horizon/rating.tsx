@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { FadeIn } from './earnings-motion';
-import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.rating;
 const colors = horizonColors.rating;
