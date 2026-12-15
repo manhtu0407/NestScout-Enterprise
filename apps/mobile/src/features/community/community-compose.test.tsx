@@ -107,4 +107,53 @@ describe('ComposeSheet', () => {
     expect(second.postId).not.toBe(first.postId);
     expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
   });
+
+  it('posts a typed topic name with the custom topic, picking a suggestion for it', async () => {
+    createPostMock.mockResolvedValue(undefined);
+    requestModerationMock.mockResolvedValue('published');
+    const { onPublished } = await renderSheet();
+
+    await fireEvent.press(screen.getByLabelText('Khác'));
+    await fireEvent.changeText(screen.getByLabelText('Tên chủ đề'), 'Thuê');
+    await fireEvent.press(screen.getByLabelText('Thuê và cho thuê nhà'));
+    await fireEvent.changeText(screen.getByLabelText('Nội dung bài viết'), 'Hợp đồng thuê nhà cần lưu ý gì?');
+    await fireEvent.press(screen.getByLabelText('Đăng'));
+
+    await waitFor(() => expect(onPublished).toHaveBeenCalledWith('published'));
+    expect(createPostMock).toHaveBeenCalledWith('user-1', expect.objectContaining({ topic: 'other', topicLabel: 'Thuê và cho thuê nhà' }), expect.anything());
+  });
+
+  it('suggests home-life topics without accents while a name is typed', async () => {
+    await renderSheet();
+    await fireEvent.press(screen.getByLabelText('Khác'));
+    await fireEvent.changeText(screen.getByLabelText('Tên chủ đề'), 'phong');
+    expect(screen.getByLabelText('Phong thủy')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Phong thủy'));
+    expect(screen.getByLabelText('Tên chủ đề').props.value).toBe('Phong thủy');
+  });
+
+  it('keeps Đăng disabled until the custom topic has a usable name', async () => {
+    await renderSheet();
+    await fireEvent.press(screen.getByLabelText('Khác'));
+    await fireEvent.changeText(screen.getByLabelText('Nội dung bài viết'), 'Hỏi về nhà');
+    await fireEvent.changeText(screen.getByLabelText('Tên chủ đề'), 'Gọi 0909');
+    expect(screen.getByLabelText('Đăng').props.accessibilityState).toEqual({ disabled: true });
+    expect(createPostMock).not.toHaveBeenCalled();
+  });
+
+  it('names the first missing item while Đăng stays disabled', async () => {
+    await renderSheet();
+    await fireEvent.changeText(screen.getByLabelText('Nội dung bài viết'), 'Điều hòa kêu to');
+    expect(screen.getByText('Chọn chủ đề trước khi đăng.')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Khác'));
+    await fireEvent.changeText(screen.getByLabelText('Tên chủ đề'), 'Gọi 0909');
+    expect(screen.getByText('Tên chủ đề dài 2 đến 40 ký tự, không gồm số hay ký hiệu.')).toBeTruthy();
+    expect(screen.getByLabelText('Đăng').props.accessibilityState).toEqual({ disabled: true });
+  });
+
+  it('shows no reason on an untouched draft', async () => {
+    await renderSheet();
+    expect(screen.queryByText('Chọn chủ đề trước khi đăng.')).toBeNull();
+    expect(screen.queryByText('Nhập nội dung trước khi đăng.')).toBeNull();
+  });
 });

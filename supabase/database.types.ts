@@ -109,14 +109,14 @@ isOneToOne: false
                   ]
                 },"community_posts": {
                   Row: {
-                    "author_id": string,"author_role": string,"body": string,"body_hash": string,"comment_count": number,"created_at": string,"helpful_count": number,"id": string,"idempotency_key": string,"media_count": number,"published_at": string | null,"reason_code": string | null,"status": string,"topic": string
+                    "author_id": string,"author_role": string,"body": string,"body_hash": string,"comment_count": number,"created_at": string,"helpful_count": number,"id": string,"idempotency_key": string,"media_count": number,"published_at": string | null,"reason_code": string | null,"status": string,"topic": string,"topic_label": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "author_id": string,"author_role": string,"body": string,"body_hash": string,"comment_count"?: number,"created_at"?: string,"helpful_count"?: number,"id": string,"idempotency_key": string,"media_count"?: number,"published_at"?: string | null,"reason_code"?: string | null,"status"?: string,"topic": string
+                    "author_id": string,"author_role": string,"body": string,"body_hash": string,"comment_count"?: number,"created_at"?: string,"helpful_count"?: number,"id": string,"idempotency_key": string,"media_count"?: number,"published_at"?: string | null,"reason_code"?: string | null,"status"?: string,"topic": string,"topic_label"?: string | null
                   }
                   Update: {
-                    "author_id"?: string,"author_role"?: string,"body"?: string,"body_hash"?: string,"comment_count"?: number,"created_at"?: string,"helpful_count"?: number,"id"?: string,"idempotency_key"?: string,"media_count"?: number,"published_at"?: string | null,"reason_code"?: string | null,"status"?: string,"topic"?: string
+                    "author_id"?: string,"author_role"?: string,"body"?: string,"body_hash"?: string,"comment_count"?: number,"created_at"?: string,"helpful_count"?: number,"id"?: string,"idempotency_key"?: string,"media_count"?: number,"published_at"?: string | null,"reason_code"?: string | null,"status"?: string,"topic"?: string,"topic_label"?: string | null
                   }
                   Relationships: [
 
@@ -1184,13 +1184,21 @@ isOneToOne: false
 { Args: { "p_body": string,"p_comment_id": string,"p_idempotency_key": string,"p_parent_id": string,"p_post_id": string }; Returns: string
                            },
 "community_create_post":
-{ Args: { "p_body": string,"p_idempotency_key": string,"p_media_paths"?: (string)[],"p_post_id": string,"p_topic": string }; Returns: string
+{ Args: { "p_body": string,"p_idempotency_key": string,"p_media_paths"?: (string)[],"p_post_id": string,"p_topic": string,"p_topic_label"?: string }; Returns: string
                            },
 "community_feed":
 { Args: { "p_before"?: string,"p_following_only"?: boolean,"p_limit"?: number,"p_topic"?: string }; Returns: Json
                            },
+"community_my_post_history":
+{ Args: { "p_post_id": string }; Returns: Json
+                           },
 "community_my_posts":
 { Args: { "p_limit"?: number }; Returns: Json
+                           },
+"community_pending_for_moderation":
+{ Args: { "p_limit"?: number }; Returns: {
+              "age_seconds": number,"author_id": string,"created_at": string,"id": string,"kind": string
+            }[]
                            },
 "community_post_comments":
 { Args: { "p_limit"?: number,"p_post_id": string }; Returns: Json

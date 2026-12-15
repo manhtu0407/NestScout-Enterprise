@@ -3,25 +3,25 @@ import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { AppMode } from '@/features/access';
-import { Icon, PressScale } from '@/features/shared';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
-import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { reportItem, readAccess, setBlock } from './community-api';
 import { AuthorProfile } from './community-author';
 import { ComposeSheet, type PublishedAs } from './community-compose';
 import { CommunityFeed } from './community-feed';
+import { MyPostHistory } from './community-history';
 import { MyPosts } from './community-mine';
-import { communityReportReasons, writeGate, type CommunityPost, type CommunityReportReason, type CommunityState, type CommunityTopic, type WriteGate } from './community-model';
+import { communityReportReasons, writeGate, type CommunityPost, type CommunityReportReason, type CommunityState, type WriteGate } from './community-model';
 import { ChoiceSheet, Notice, type ChoiceOption, type Localize } from './community-ui';
 import { PostThread } from './community-thread';
 
-const metrics = horizonLayout.supportScreens;
-const community = horizonLayout.communityStyle;
-const colors = horizonColors.supportScreens;
-
-type Screen = { kind: 'feed' } | { kind: 'thread'; id: string } | { kind: 'author'; id: string } | { kind: 'mine' };
+type Screen =
+  | { kind: 'feed' }
+  | { kind: 'thread'; id: string; from?: 'history' }
+  | { kind: 'author'; id: string }
+  | { kind: 'mine' }
+  | { kind: 'history'; id: string };
 type Banner = { text: string; tone: 'info' | 'danger' };
 type Target = { kind: 'post' | 'comment'; id: string };
 
@@ -45,8 +45,6 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
 }) {
   const localize = useLocalizedCopy();
   const [screen, setScreen] = useState<Screen>({ kind: 'feed' });
-  const [topic, setTopic] = useState<CommunityTopic | null>(null);
-  const [followingOnly, setFollowingOnly] = useState(false);
   const [revision, setRevision] = useState(0);
   const [access, setAccess] = useState<{ userId: string; state: CommunityState | null } | null>(null);
   const [composing, setComposing] = useState(false);
@@ -102,7 +100,7 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
       ? [{ label: localize('Hoàn thiện hồ sơ', 'Complete profile'), onPress: onCompleteProfile }]
       : [];
 
-  const feedKey = `${userId ?? 'guest'}:${topic ?? 'all'}:${followingOnly}:${revision}`;
+  const feedKey = `${userId ?? 'guest'}:${revision}`;
 
   const onPublished = (as: PublishedAs) => {
     setComposing(false);
@@ -115,7 +113,7 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
   };
 
   let content: ReactNode;
-  if (screen.kind === 'thread' && userId !== null) {
+  if (screen.kind === 'thread') {
     content = (
       <PostThread
         key={screen.id}
@@ -123,10 +121,10 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
         localize={localize}
         postId={screen.id}
         canWrite={canWrite}
-        onBack={() => setScreen({ kind: 'feed' })}
+        onBack={() => setScreen(screen.from === 'history' ? { kind: 'history', id: screen.id } : { kind: 'feed' })}
         onAuthor={authorId => setScreen({ kind: 'author', id: authorId })}
         onPostMenu={post => setMenuPost(post)}
-        onCommentReport={commentId => setReport({ kind: 'comment', id: commentId })}
+        onCommentReport={commentId => (canWrite ? setReport({ kind: 'comment', id: commentId }) : onWriteBlocked())}
         onWriteBlocked={onWriteBlocked}
       />
     );
@@ -145,7 +143,18 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
       />
     );
   } else if (screen.kind === 'mine' && userId !== null) {
-    content = <MyPosts userId={userId} localize={localize} onBack={() => setScreen({ kind: 'feed' })} onOpenPost={post => setScreen({ kind: 'thread', id: post.id })} />;
+    content = <MyPosts userId={userId} localize={localize} onBack={() => setScreen({ kind: 'feed' })} onOpenHistory={post => setScreen({ kind: 'history', id: post.id })} />;
+  } else if (screen.kind === 'history' && userId !== null) {
+    content = (
+      <MyPostHistory
+        key={screen.id}
+        userId={userId}
+        postId={screen.id}
+        localize={localize}
+        onBack={() => setScreen({ kind: 'mine' })}
+        onOpenPost={id => setScreen({ kind: 'thread', id, from: 'history' })}
+      />
+    );
   } else {
     content = (
       <CommunityFeed
@@ -154,13 +163,10 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
         gate={gate}
         canWrite={canWrite}
         localize={localize}
-        topic={topic}
-        followingOnly={followingOnly}
-        onTopic={setTopic}
-        onFollowingOnly={setFollowingOnly}
         onOpenPost={post => setScreen({ kind: 'thread', id: post.id })}
         onAuthor={post => setScreen({ kind: 'author', id: post.author.id })}
         onWriteBlocked={onWriteBlocked}
+        onCompose={openCompose}
         onMine={() => setScreen({ kind: 'mine' })}
         onMenu={post => setMenuPost(post)}
         onGateAction={action => (action === 'sign_in' ? setGateOpen(true) : onCompleteProfile())}
@@ -170,8 +176,8 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
 
   const menuOptions: ChoiceOption[] = menuPost && menuPost.author.id !== userId
     ? [
-      { label: localize('Báo cáo bài viết', 'Report post'), onPress: () => setReport({ kind: 'post', id: menuPost.id }) },
-      { label: localize('Chặn tác giả', 'Block author'), danger: true, onPress: () => setBlockTarget(menuPost.author.id) },
+      { label: localize('Báo cáo bài viết', 'Report post'), onPress: () => (canWrite ? setReport({ kind: 'post', id: menuPost.id }) : onWriteBlocked()) },
+      { label: localize('Chặn tác giả', 'Block author'), danger: true, onPress: () => (userId === null ? onWriteBlocked() : setBlockTarget(menuPost.author.id)) },
     ]
     : [];
 
@@ -183,13 +189,6 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
         {banner ? <Notice tone={banner.tone} text={banner.text} action={{ label: localize('Đóng', 'Dismiss'), onPress: () => setBanner(null) }} /> : null}
         {content}
       </View>
-      {showFeed ? (
-        <View style={styles.compose}>
-          <PressScale accessibilityRole="button" accessibilityLabel={localize('Viết bài mới', 'Write a new post')} onPress={openCompose} style={styles.fab}>
-            <Icon name="compose" size={18} color={colors.primaryLabel} />
-          </PressScale>
-        </View>
-      ) : null}
       {showFeed ? <View style={styles.tabs}>{tabBar}</View> : null}
       {userId !== null ? (
         <ComposeSheet visible={composing && canWrite} userId={userId} localize={localize} onClose={() => setComposing(false)} onPublished={onPublished} />
@@ -243,7 +242,5 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: horizonColors.bg },
   body: { flex: 1 },
-  compose: { alignItems: 'flex-end', paddingHorizontal: metrics.paddingHorizontal, paddingBottom: community.space10 },
-  fab: { width: community.size52, height: community.size52, borderRadius: community.radius26, backgroundColor: colors.primaryFill, alignItems: 'center', justifyContent: 'center' },
   tabs: { alignItems: 'center' },
 });

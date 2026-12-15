@@ -18,6 +18,7 @@ const localize = (vi: string) => vi;
 const post: CommunityPost = {
   id: 'post-1',
   topic: 'electric',
+  topicLabel: null,
   body: 'Ổ cắm bị nóng khi bật máy lạnh',
   status: 'published',
   reasonCode: null,
@@ -36,14 +37,11 @@ async function renderFeed(overrides: Partial<React.ComponentProps<typeof Communi
     gate: 'sign_in' as const,
     canWrite: false,
     localize,
-    topic: null,
-    followingOnly: false,
-    onTopic: jest.fn(),
-    onFollowingOnly: jest.fn(),
+    onCompose: jest.fn(),
+    onMine: jest.fn(),
     onOpenPost: jest.fn(),
     onAuthor: jest.fn(),
     onWriteBlocked: jest.fn(),
-    onMine: jest.fn(),
     onMenu: jest.fn(),
     onGateAction: jest.fn(),
     ...overrides,
@@ -88,5 +86,24 @@ describe('CommunityFeed for a worker who is not yet eligible', () => {
 
     await waitFor(() => expect(props.onGateAction).toHaveBeenCalledWith('complete_profile'));
     expect(screen.queryByText(post.body)).toBeNull();
+  });
+});
+
+describe('CommunityFeed "My posts" entry', () => {
+  it('is not offered to guests', async () => {
+    readFeedMock.mockResolvedValue([post]);
+    await renderFeed();
+
+    expect(await screen.findByText(post.body)).toBeTruthy();
+    expect(screen.queryByLabelText('Bài của tôi')).toBeNull();
+  });
+
+  it('opens the list of own posts for a signed-in member', async () => {
+    readFeedMock.mockResolvedValue([post]);
+    const props = await renderFeed({ userId: 'worker-1', gate: 'open', canWrite: true });
+
+    await fireEvent.press(await screen.findByLabelText('Bài của tôi'));
+
+    expect(props.onMine).toHaveBeenCalledTimes(1);
   });
 });

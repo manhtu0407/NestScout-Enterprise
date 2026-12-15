@@ -2,13 +2,19 @@ import {
   ageOf,
   buildThreads,
   draftProblems,
+  historySteps,
+  isTopicLabel,
   parseComment,
   parsePost,
+  parsePostHistory,
   parseProfile,
   parseState,
   replyProblems,
+  suggestTopicLabels,
+  topicName,
   writeGate,
   type CommunityComment,
+  type CommunityPostHistory,
 } from './community-model';
 
 const author = { id: 'user-1', role: 'customer', display_name: 'Lan', trade: null, area: null, verified: false };
@@ -46,6 +52,52 @@ function comment(id: string, parentId: string | null): CommunityComment {
   return parsed;
 }
 
+const decisionRow = { verdict: 'reject', reason_code: 'contact_or_offplatform', decided_by: 'rule', created_at: '2026-12-14T10:01:00Z' };
+
+function historyOf(value: unknown): CommunityPostHistory {
+  const parsed = parsePostHistory(value);
+  if (parsed === null) throw new Error('fixture invalid');
+  return parsed;
+}
+
+describe('parsePostHistory', () => {
+  it('keeps the decisions in server order with camel-cased fields', () => {
+    const history = historyOf({ post: { ...postRow, status: 'rejected', reason_code: 'contact_or_offplatform' }, decisions: [decisionRow] });
+
+    expect(history.decisions).toEqual([{ verdict: 'reject', reasonCode: 'contact_or_offplatform', decidedBy: 'rule', createdAt: '2026-12-14T10:01:00Z' }]);
+  });
+
+  it('rejects a decision with an unknown verdict or decider instead of rendering it', () => {
+    expect(parsePostHistory({ post: postRow, decisions: [{ ...decisionRow, verdict: 'approve' }] })).toBeNull();
+    expect(parsePostHistory({ post: postRow, decisions: [{ ...decisionRow, decided_by: 'admin' }] })).toBeNull();
+  });
+
+  it('rejects a payload without a decisions list or with an invalid post', () => {
+    expect(parsePostHistory({ post: postRow })).toBeNull();
+    expect(parsePostHistory({ post: { ...postRow, topic: 'crypto' }, decisions: [] })).toBeNull();
+  });
+});
+
+describe('historySteps', () => {
+  it('shows a pending post as submitted and still under review', () => {
+    const history = historyOf({ post: { ...postRow, status: 'pending' }, decisions: [] });
+
+    expect(historySteps(history).map(step => step.kind)).toEqual(['submitted', 'reviewing']);
+  });
+
+  it('drops the review step once a decision is final and keeps the decisions in order', () => {
+    const history = historyOf({
+      post: { ...postRow, status: 'published' },
+      decisions: [
+        { ...decisionRow, verdict: 'held', reason_code: 'reports', decided_by: 'system' },
+        { ...decisionRow, verdict: 'publish', reason_code: null, decided_by: 'operator' },
+      ],
+    });
+
+    expect(historySteps(history).map(step => (step.kind === 'decision' ? step.decision.verdict : step.kind))).toEqual(['submitted', 'held', 'publish']);
+  });
+});
+
 describe('writeGate', () => {
   it.each([
     [null, 'loading'],
@@ -75,6 +127,15 @@ describe('parsePost', () => {
 
   it('rejects a topic outside the catalog instead of rendering it', () => {
     expect(parsePost({ ...postRow, topic: 'crypto' })).toBeNull();
+  });
+
+  it('keeps the typed name only for the custom topic', () => {
+    expect(parsePost({ ...postRow, topic: 'other', topic_label: 'Thuê nhà' })?.topicLabel).toBe('Thuê nhà');
+    expect(parsePost({ ...postRow, topic_label: 'Thuê nhà' })?.topicLabel).toBeNull();
+  });
+
+  it('rejects a custom topic row that has no typed name', () => {
+    expect(parsePost({ ...postRow, topic: 'other', topic_label: null })).toBeNull();
   });
 
   it('rejects a negative or fractional count instead of showing it', () => {
@@ -125,16 +186,59 @@ describe('buildThreads', () => {
 
 describe('draftProblems', () => {
   it('requires a topic and a non-empty body', () => {
-    expect(draftProblems({ topic: null, body: '   ', imageCount: 0 })).toEqual(['topic', 'body_empty']);
+    expect(draftProblems({ topic: null, topicLabel: '', body: '   ', imageCount: 0 })).toEqual(['topic', 'body_empty']);
   });
 
   it('counts the body in characters, so a 2000-character Vietnamese post is allowed', () => {
-    expect(draftProblems({ topic: 'water', body: 'ệ'.repeat(2000), imageCount: 0 })).toEqual([]);
-    expect(draftProblems({ topic: 'water', body: 'ệ'.repeat(2001), imageCount: 0 })).toEqual(['body_long']);
+    expect(draftProblems({ topic: 'water', topicLabel: '', body: 'ệ'.repeat(2000), imageCount: 0 })).toEqual([]);
+    expect(draftProblems({ topic: 'water', topicLabel: '', body: 'ệ'.repeat(2001), imageCount: 0 })).toEqual(['body_long']);
   });
 
   it('caps the image count at four', () => {
-    expect(draftProblems({ topic: 'water', body: 'ok', imageCount: 5 })).toEqual(['images']);
+    expect(draftProblems({ topic: 'water', topicLabel: '', body: 'ok', imageCount: 5 })).toEqual(['images']);
+  });
+
+  it('requires a usable name when the custom topic is chosen', () => {
+    expect(draftProblems({ topic: 'other', topicLabel: '', body: 'ok', imageCount: 0 })).toEqual(['topic_label']);
+    expect(draftProblems({ topic: 'other', topicLabel: 'Thuê nhà', body: 'ok', imageCount: 0 })).toEqual([]);
+  });
+
+  it('ignores a typed name when a catalog topic is chosen', () => {
+    expect(draftProblems({ topic: 'water', topicLabel: '0909', body: 'ok', imageCount: 0 })).toEqual([]);
+  });
+});
+
+describe('custom topic names', () => {
+  it('accepts a short typed name in letters and spaces', () => {
+    expect(isTopicLabel('Thuê nhà')).toBe(true);
+    expect(isTopicLabel('Phong thủy')).toBe(true);
+  });
+
+  it('refuses names that are too short, too long or carry numbers, symbols or contact channels', () => {
+    expect(isTopicLabel('A')).toBe(false);
+    expect(isTopicLabel('a'.repeat(41))).toBe(false);
+    expect(isTopicLabel('Gọi 0909 123')).toBe(false);
+    expect(isTopicLabel('Nhắn qua Zalo')).toBe(false);
+    expect(isTopicLabel('inbox@mail')).toBe(false);
+    expect(isTopicLabel('https://example')).toBe(false);
+  });
+
+  it('suggests home-life topics that go beyond the service trades, matching without accents', () => {
+    const pick = (vi: string) => vi;
+    expect(suggestTopicLabels('thue', pick)).toContain('Thuê và cho thuê nhà');
+    expect(suggestTopicLabels('phong', pick)).toContain('Phong thủy');
+    expect(suggestTopicLabels('', pick).length).toBeLessThanOrEqual(8);
+    expect(suggestTopicLabels('', pick).length).toBeGreaterThan(0);
+  });
+
+  it('does not suggest the exact text that is already typed', () => {
+    expect(suggestTopicLabels('Phong thủy', value => value)).not.toContain('Phong thủy');
+  });
+
+  it('names a post by its catalog label, or by the typed name for the custom topic', () => {
+    const pick = (vi: string) => vi;
+    expect(topicName('water', null, pick)).toBe('Nước');
+    expect(topicName('other', 'Thuê nhà', pick)).toBe('Thuê nhà');
   });
 });
 

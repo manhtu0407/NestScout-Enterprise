@@ -1,7 +1,10 @@
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { CommunityError, createComment, readComments, readPost, requestModeration } from './community-api';
-import type { CommunityPost } from './community-model';
+import { horizonColors } from '@/theme/palette';
+
+import { CommunityError, createComment, readComments, readPost, requestModeration, setHelpful } from './community-api';
+import type { CommunityComment, CommunityPost } from './community-model';
 import { PostThread } from './community-thread';
 
 jest.mock('./community-api', () => ({
@@ -20,25 +23,38 @@ const createCommentMock = createComment as jest.Mock;
 const readCommentsMock = readComments as jest.Mock;
 const readPostMock = readPost as jest.Mock;
 const requestModerationMock = requestModeration as jest.Mock;
+const setHelpfulMock = setHelpful as jest.Mock;
 
 const localize = (vi: string) => vi;
 
 const post: CommunityPost = {
   id: 'post-1',
   topic: 'electric',
+  topicLabel: null,
   body: 'Ổ cắm bị nóng khi bật máy lạnh',
   status: 'published',
   reasonCode: null,
   mediaPaths: [],
   mediaCount: 0,
   helpfulCount: 2,
-  commentCount: 0,
+  commentCount: 1,
   viewerHelpful: false,
   createdAt: '2026-12-14T10:00:00Z',
   author: { id: 'worker-1', role: 'worker', displayName: 'Minh', trade: 'Điện', area: 'Q7', verified: true },
 };
 
-async function renderThread() {
+const comment: CommunityComment = {
+  id: 'comment-1',
+  parentId: null,
+  body: 'Tắt cầu dao trước nhé',
+  status: 'published',
+  helpfulCount: 1,
+  viewerHelpful: false,
+  createdAt: '2026-12-14T10:05:00Z',
+  author: { id: 'customer-1', role: 'customer', displayName: 'Lan', trade: null, area: null, verified: false },
+};
+
+async function renderThread(overrides: Partial<React.ComponentProps<typeof PostThread>> = {}) {
   const props = {
     userId: 'user-1',
     localize,
@@ -49,6 +65,7 @@ async function renderThread() {
     onPostMenu: jest.fn(),
     onCommentReport: jest.fn(),
     onWriteBlocked: jest.fn(),
+    ...overrides,
   };
   await render(<PostThread {...props} />);
   return props;
@@ -57,16 +74,93 @@ async function renderThread() {
 beforeEach(() => {
   jest.clearAllMocks();
   readPostMock.mockResolvedValue(post);
-  readCommentsMock.mockResolvedValue([]);
+  readCommentsMock.mockResolvedValue([comment]);
 });
 
-describe('PostThread comment sending', () => {
-  it('gives an edited comment new identifiers so a retry cannot return the earlier text', async () => {
+describe('PostThread replies', () => {
+  it('keeps the composer hidden until someone taps reply', async () => {
+    await renderThread();
+
+    expect(await screen.findByText(comment.body)).toBeTruthy();
+    expect(screen.queryByLabelText('Viết bình luận')).toBeNull();
+    expect(screen.queryByLabelText('Gửi')).toBeNull();
+  });
+
+  it('opens the reply with the author mention in the field and no separate reply header', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+
+    expect(screen.getByLabelText('Viết bình luận').props.value).toBe('@Lan ');
+    expect(screen.getByText('@Lan')).toBeTruthy();
+    expect(screen.queryByText('Trả lời Lan')).toBeNull();
+    expect(screen.queryByText('Đang trả lời Lan')).toBeNull();
+  });
+
+  it('shows the mention in the link colour so it reads apart from the typed reply', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+
+    expect(StyleSheet.flatten(screen.getByText('@Lan').props.style).color).toBe(horizonColors.supportScreens.mention);
+  });
+
+  it('closes the open reply when the same comment is tapped again', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+    expect(screen.getByLabelText('Viết bình luận')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Trả lời'));
+
+    expect(screen.queryByLabelText('Viết bình luận')).toBeNull();
+  });
+
+  it('explains that images, stickers and GIFs are not supported in comments', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+    await fireEvent.press(screen.getByLabelText('Thêm ảnh'));
+
+    expect(screen.getByText('Ảnh, sticker và GIF trong bình luận chưa được hỗ trợ.')).toBeTruthy();
+    expect(createCommentMock).not.toHaveBeenCalled();
+  });
+
+  it('shows the media tools instead of send while the reply body is empty', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+
+    expect(screen.getByLabelText('Thêm ảnh')).toBeTruthy();
+    expect(screen.queryByLabelText('Gửi')).toBeNull();
+  });
+
+  it('keeps the mention in the field when the typed reply is cleared', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+    await fireEvent.changeText(screen.getByLabelText('Viết bình luận'), 'Đã thử');
+    await fireEvent.changeText(screen.getByLabelText('Viết bình luận'), '');
+
+    expect(screen.getByLabelText('Viết bình luận').props.value).toBe('@Lan ');
+    expect(screen.getByLabelText('Thêm ảnh')).toBeTruthy();
+  });
+
+  it('keeps the send button disabled when the typed reply is only spaces', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+    await fireEvent.changeText(screen.getByLabelText('Viết bình luận'), '   ');
+
+    expect(screen.getByLabelText('Gửi').props.accessibilityState).toEqual({ disabled: true });
+  });
+
+  it('gives an edited reply new identifiers so a retry cannot return the earlier text', async () => {
     createCommentMock.mockRejectedValueOnce(new CommunityError('network')).mockResolvedValueOnce(undefined);
     requestModerationMock.mockResolvedValue('published');
     await renderThread();
 
-    await fireEvent.changeText(await screen.findByLabelText('Viết bình luận'), 'Đã thử thay pin');
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+    await fireEvent.changeText(screen.getByLabelText('Viết bình luận'), 'Đã thử thay pin');
     await fireEvent.press(screen.getByLabelText('Gửi'));
     await screen.findByText('Mất kết nối. Thử lại sau.');
     await fireEvent.changeText(screen.getByLabelText('Viết bình luận'), 'Đã thử thay pin và kiểm tra');
@@ -75,21 +169,53 @@ describe('PostThread comment sending', () => {
     await waitFor(() => expect(createCommentMock).toHaveBeenCalledTimes(2));
     const first = createCommentMock.mock.calls[0]?.[1];
     const second = createCommentMock.mock.calls[1]?.[1];
-    expect(second.body).toBe('Đã thử thay pin và kiểm tra');
+    expect(second.parentId).toBe('comment-1');
+    expect(second.body).toBe('@Lan Đã thử thay pin và kiểm tra');
     expect(second.commentId).not.toBe(first.commentId);
     expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
   });
 
-  it('reports a saved comment as sent when only the refresh fails', async () => {
+  it('reports a saved reply as sent when only the refresh fails', async () => {
     createCommentMock.mockResolvedValue(undefined);
     requestModerationMock.mockResolvedValue('published');
     await renderThread();
 
-    await fireEvent.changeText(await screen.findByLabelText('Viết bình luận'), 'Đã thay pin');
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+    await fireEvent.changeText(screen.getByLabelText('Viết bình luận'), 'Đã thay pin');
     readPostMock.mockRejectedValueOnce(new CommunityError('network'));
     await fireEvent.press(screen.getByLabelText('Gửi'));
 
     expect(await screen.findByText('Đã gửi bình luận. Mở lại bài viết để xem.')).toBeTruthy();
     expect(screen.queryByText('Mất kết nối. Thử lại sau.')).toBeNull();
+  });
+
+  it('asks a guest to sign in instead of opening a reply', async () => {
+    const props = await renderThread({ userId: null, canWrite: false });
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+
+    expect(props.onWriteBlocked).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Viết bình luận')).toBeNull();
+    expect(createCommentMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PostThread helpful marks', () => {
+  it('marks a comment helpful for a signed-in member', async () => {
+    setHelpfulMock.mockResolvedValue(undefined);
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Hữu ích, 1'));
+
+    expect(setHelpfulMock).toHaveBeenCalledWith('user-1', 'comment', 'comment-1', true, expect.anything());
+  });
+
+  it('asks a guest to sign in instead of marking a comment helpful', async () => {
+    const props = await renderThread({ userId: null, canWrite: false });
+
+    await fireEvent.press(await screen.findByLabelText('Hữu ích, 1'));
+
+    expect(props.onWriteBlocked).toHaveBeenCalledTimes(1);
+    expect(setHelpfulMock).not.toHaveBeenCalled();
   });
 });

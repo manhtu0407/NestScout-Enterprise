@@ -1,63 +1,166 @@
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Icon, PressScale } from '@/features/shared';
+import { GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { createComment, readComments, readPost, requestModeration, setHelpful, type CommunityErrorCode, type ModerationOutcome } from './community-api';
-import { ageLabel, authorLine, PostCard } from './community-post-card';
-import { ageOf, buildThreads, communityLimits, replyProblems, type CommunityComment, type CommunityPost } from './community-model';
-import { Initials, Notice, PrimaryButton, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
+import { ageLabel, authorLine, PostCard, PostSkeleton } from './community-post-card';
+import { ageOf, buildThreads, replyProblems, type CommunityComment, type CommunityPost } from './community-model';
+import { ActionButton, Arrival, Initials, Notice, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
 const colors = horizonColors.supportScreens;
 
 type Draft = { commentId: string; idempotencyKey: string; fingerprint: string };
+type ReplyTarget = { commentId: string; parentId: string; authorName: string };
+type NoticeState = { text: string; tone: 'info' | 'danger' };
+
+function mentionOf(name: string): string {
+  return `@${name} `;
+}
+
+function bodyOf(next: string, mention: string): string {
+  if (next.startsWith(mention)) return next.slice(mention.length);
+  if (mention.startsWith(next)) return '';
+  return next;
+}
 
 function commentRejection(localize: Localize): string {
   return localize('Bình luận chưa đạt kiểm duyệt. Sửa rồi gửi lại.', 'The comment did not pass review. Edit it and send again.');
 }
 
-function CommentRow({ comment, localize, now, reply, onAuthor, onHelpful, onReply, onReport }: {
+function CommentRow({ comment, localize, now, hasNext, onAuthor, onHelpful, onReply, onReport }: {
   comment: CommunityComment;
   localize: Localize;
   now: number;
-  reply: boolean;
+  hasNext: boolean;
   onAuthor: () => void;
   onHelpful: () => void;
-  onReply?: () => void;
+  onReply: () => void;
   onReport: () => void;
 }) {
   const age = ageLabel(ageOf(comment.createdAt, now), localize);
   return (
-    <View style={[styles.comment, reply && styles.reply]}>
-      <PressScale accessibilityRole="button" accessibilityLabel={comment.author.displayName} onPress={onAuthor} style={styles.commentHeader}>
-        <Initials name={comment.author.displayName} />
-        <View style={styles.commentCopy}>
-          <Text style={styles.name} numberOfLines={1}>{comment.author.displayName}</Text>
-          <Text style={styles.meta} numberOfLines={1}>{`${authorLine(comment.author, localize)} · ${age}`}</Text>
-        </View>
-      </PressScale>
-      <Text style={styles.body}>{comment.body}</Text>
-      <View style={styles.actions}>
-        <PressScale accessibilityRole="button" accessibilityState={{ selected: comment.viewerHelpful }} accessibilityLabel={localize(`Hữu ích, ${comment.helpfulCount}`, `Helpful, ${comment.helpfulCount}`)} onPress={onHelpful} style={styles.action}>
-          <Icon name="heart" size={16} color={comment.viewerHelpful ? colors.unreadIcon : horizonColors.muted} fill={comment.viewerHelpful ? colors.unreadIcon : 'none'} />
-          <Text style={[styles.actionLabel, comment.viewerHelpful && styles.actionLabelActive]}>{`${comment.helpfulCount}`}</Text>
+    <View style={styles.commentRow}>
+      <View style={styles.rail}>
+        <PressScale accessibilityRole="button" accessibilityLabel={comment.author.displayName} onPress={onAuthor}>
+          <Initials name={comment.author.displayName} size={community.size36} />
         </PressScale>
-        {onReply ? (
-          <PressScale accessibilityRole="button" accessibilityLabel={localize('Trả lời', 'Reply')} onPress={onReply} style={styles.action}>
-            <Text style={styles.actionLabel}>{localize('Trả lời', 'Reply')}</Text>
+        {hasNext ? <View style={styles.connector} /> : null}
+      </View>
+      <View style={styles.commentMain}>
+        <View style={styles.header}>
+          <Text style={styles.title} numberOfLines={1}>
+            <Text style={styles.name}>{comment.author.displayName}</Text>
+            <Text style={styles.age}>{` ${age}`}</Text>
+          </Text>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize('Báo cáo bình luận', 'Report comment')} onPress={onReport} style={styles.more}>
+            <Icon name="more" size={community.iconSize16} color={horizonColors.muted} />
           </PressScale>
-        ) : null}
-        <PressScale accessibilityRole="button" accessibilityLabel={localize('Báo cáo bình luận', 'Report comment')} onPress={onReport} style={styles.action}>
-          <Text style={styles.actionLabel}>{localize('Báo cáo', 'Report')}</Text>
-        </PressScale>
+        </View>
+        <Text style={styles.meta} numberOfLines={1}>{authorLine(comment.author, localize)}</Text>
+        <Text style={styles.body}>{comment.body}</Text>
+        <View style={styles.actions}>
+          <ActionButton
+            name="heart"
+            label={localize(`Hữu ích, ${comment.helpfulCount}`, `Helpful, ${comment.helpfulCount}`)}
+            count={comment.helpfulCount}
+            active={comment.viewerHelpful}
+            activeColor={colors.danger}
+            onPress={onHelpful}
+            iconSize={community.iconSize18}
+          />
+          <PressScale accessibilityRole="button" accessibilityLabel={localize('Trả lời', 'Reply')} onPress={onReply} style={styles.replyAction}>
+            <Text style={styles.replyLabel}>{localize('Trả lời', 'Reply')}</Text>
+          </PressScale>
+        </View>
       </View>
     </View>
+  );
+}
+
+const webInputStyle = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0, caretColor: horizonColors.text } as const, default: undefined });
+
+function ReplyComposer({ text, mention, canSend, notice, localize, onChangeText, onSend, onUnsupported }: {
+  text: string;
+  mention: string;
+  canSend: boolean;
+  notice: NoticeState | null;
+  localize: Localize;
+  onChangeText: (value: string) => void;
+  onSend: () => void;
+  onUnsupported: () => void;
+}) {
+  const { reduceMotion } = useGlassAccessibility();
+  const [progress] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
+  const [expanded, setExpanded] = useState(false);
+  const scroller = useRef<ScrollViewInstance>(null);
+
+  useEffect(() => {
+    const animation = Animated.timing(progress, { toValue: 1, duration: reduceMotion ? 0 : community.revealDuration, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [progress, reduceMotion]);
+
+  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [community.size96, 0] });
+
+  return (
+    <Animated.View style={[styles.composer, { opacity: progress, transform: [{ translateY }] }]}>
+      <GlassSurface variant="control" radius={community.radius26} style={styles.glass}>
+        <View style={styles.composerRow}>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize('Mở rộng ô nhập', 'Expand the field')} accessibilityState={{ expanded }} onPress={() => setExpanded(current => !current)} style={styles.plus}>
+            <Icon name="plus" size={community.iconSize20} color={horizonColors.muted} />
+          </PressScale>
+          <View style={styles.field}>
+            <ScrollView ref={scroller} style={[styles.inputScroll, expanded && styles.inputScrollExpanded]} keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
+              <View>
+                <Text style={styles.input}>
+                  {mention ? <Text style={styles.mention}>{mention}</Text> : null}
+                  {text.length > 0 ? text : <Text style={styles.placeholder}>{localize('Trả lời…', 'Reply…')}</Text>}
+                </Text>
+                <TextInput
+                  accessibilityLabel={localize('Viết bình luận', 'Write a comment')}
+                  autoFocus
+                  multiline
+                  value={`${mention}${text}`}
+                  onChangeText={next => onChangeText(bodyOf(next, mention))}
+                  selectionColor={horizonColors.text}
+                  style={[styles.input, styles.entry, styles.entryField, webInputStyle]}
+                />
+              </View>
+            </ScrollView>
+            <View style={styles.tools}>
+              {text.length === 0 ? (
+                <>
+                  <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm ảnh', 'Add image')} onPress={onUnsupported} style={styles.tool}>
+                    <Icon name="image" size={community.iconSize18} color={horizonColors.muted} />
+                  </PressScale>
+                  <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm sticker', 'Add sticker')} onPress={onUnsupported} style={styles.tool}>
+                    <Icon name="smile" size={community.iconSize18} color={horizonColors.muted} />
+                  </PressScale>
+                  <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm GIF', 'Add GIF')} onPress={onUnsupported} style={styles.tool}>
+                    <Text style={styles.gif}>GIF</Text>
+                  </PressScale>
+                  <PressScale accessibilityRole="button" accessibilityLabel={localize('Mở rộng ô nhập', 'Expand the field')} accessibilityState={{ expanded }} onPress={() => setExpanded(current => !current)} style={styles.tool}>
+                    <Icon name="expand" size={community.iconSize18} color={horizonColors.muted} />
+                  </PressScale>
+                </>
+              ) : (
+                <PressScale accessibilityRole="button" accessibilityLabel={localize('Gửi', 'Send')} accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={onSend} style={[styles.send, !canSend && styles.sendDisabled]}>
+                  <Icon name="send" size={community.iconSize18} color={canSend ? colors.primaryLabel : horizonColors.muted} />
+                </PressScale>
+              )}
+            </View>
+          </View>
+        </View>
+        {notice && notice.text !== '' ? <Notice tone={notice.tone} text={notice.text} /> : null}
+      </GlassSurface>
+    </Animated.View>
   );
 }
 
@@ -76,10 +179,12 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
   const [comments, setComments] = useState<CommunityComment[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [failure, setFailure] = useState<CommunityErrorCode | null>(null);
-  const [replyTo, setReplyTo] = useState<CommunityComment | null>(null);
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const [text, setText] = useState('');
+  const [replyNotice, setReplyNotice] = useState<NoticeState | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'danger' } | null>(null);
+  const [arrivedId, setArrivedId] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
   const draft = useRef<Draft | null>(null);
 
@@ -122,38 +227,58 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
     });
   };
 
+  const startReply = (target: ReplyTarget) => {
+    if (userId === null || !canWrite) {
+      onWriteBlocked();
+      return;
+    }
+    if (replyTo?.commentId === target.commentId) {
+      cancelReply();
+      return;
+    }
+    setReplyTo(target);
+    setReplyNotice(null);
+  };
+
+  const cancelReply = () => {
+    setReplyTo(null);
+    setText('');
+    setReplyNotice(null);
+    draft.current = null;
+  };
+
+  const mention = replyTo ? mentionOf(replyTo.authorName) : '';
+  const replyBody = `${mention}${text}`.trim();
+  const canSend = replyTo !== null && !busy && text.trim().length > 0 && replyProblems(replyBody).length === 0;
+  const showUnsupported = () => setReplyNotice({ text: localize('Ảnh, sticker và GIF trong bình luận chưa được hỗ trợ.', 'Images, stickers and GIFs are not supported in comments yet.'), tone: 'info' });
+
   const send = async () => {
     if (userId === null || !canWrite) {
       onWriteBlocked();
       return;
     }
-    const problems = replyProblems(text);
-    if (problems.length > 0) {
-      setNotice({ text: localize(`Nhập nội dung từ 1 đến ${communityLimits.replyMax} ký tự.`, `Write 1 to ${communityLimits.replyMax} characters.`), tone: 'danger' });
-      return;
-    }
+    if (replyTo === null || !canSend) return;
     setBusy(true);
-    setNotice(null);
-    const trimmed = text.trim();
-    const parentId = replyTo?.id ?? null;
-    const fingerprint = JSON.stringify([postId, parentId, trimmed]);
+    setReplyNotice(null);
+    const fingerprint = JSON.stringify([postId, replyTo.parentId, replyBody]);
     const current = draft.current?.fingerprint === fingerprint ? draft.current : { commentId: randomUUID(), idempotencyKey: randomUUID(), fingerprint };
     draft.current = current;
     const controller = new AbortController();
     try {
-      await createComment(userId, { commentId: current.commentId, idempotencyKey: current.idempotencyKey, postId, parentId, body: trimmed }, controller.signal);
+      await createComment(userId, { commentId: current.commentId, idempotencyKey: current.idempotencyKey, postId, parentId: replyTo.parentId, body: replyBody }, controller.signal);
       const outcome: ModerationOutcome = await requestModeration(userId, 'comment', current.commentId, controller.signal).catch((): ModerationOutcome => 'pending');
       draft.current = null;
       if (outcome === 'rejected') {
-        setNotice({ text: commentRejection(localize), tone: 'danger' });
+        setReplyNotice({ text: commentRejection(localize), tone: 'danger' });
         return;
       }
       setText('');
       setReplyTo(null);
+      setArrivedId(current.commentId);
       await reload().catch(() => setNotice({ text: localize('Đã gửi bình luận. Mở lại bài viết để xem.', 'Comment sent. Reopen the post to see it.'), tone: 'info' }));
     } catch (caught) {
       if (errorCode(caught) !== 'network') draft.current = null;
-      setNotice({ text: errorText(errorCode(caught), localize), tone: 'danger' });
+      setReplyNotice({ text: errorText(errorCode(caught), localize), tone: 'danger' });
     } finally {
       setBusy(false);
     }
@@ -163,7 +288,7 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <ScreenHeader title={localize('Bài viết', 'Post')} onBack={onBack} />
-        <Text style={styles.empty}>{localize('Đang tải…', 'Loading…')}</Text>
+        <PostSkeleton />
       </SafeAreaView>
     );
   }
@@ -172,7 +297,7 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <ScreenHeader title={localize('Bài viết', 'Post')} onBack={onBack} />
-        <View style={styles.padded}>
+        <View style={styles.notice}>
           <Notice tone="danger" text={status === 'error' ? errorText(failure, localize) : localize('Bài viết này không còn hiển thị.', 'This post is no longer available.')} />
         </View>
       </SafeAreaView>
@@ -184,93 +309,103 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <ScreenHeader title={localize('Bài viết', 'Post')} onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <PostCard
-          post={post}
-          userId={userId}
-          localize={localize}
-          now={now}
-          onAuthor={() => onAuthor(post.author.id)}
-          onHelpful={() => toggleHelpful(post, 'post')}
-          onMenu={post.author.id === userId ? undefined : () => onPostMenu(post)}
-        />
-        <Text style={styles.sectionTitle}>{localize(`Bình luận (${comments.length})`, `Comments (${comments.length})`)}</Text>
-        {threads.length === 0 ? <Text style={styles.empty}>{localize('Chưa có bình luận.', 'No comments yet.')}</Text> : null}
-        {threads.map(thread => (
-          <View key={thread.comment.id} style={styles.thread}>
-            <CommentRow
-              comment={thread.comment}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <View style={styles.mainPost}>
+            <PostCard
+              post={post}
+              userId={userId}
               localize={localize}
               now={now}
-              reply={false}
-              onAuthor={() => onAuthor(thread.comment.author.id)}
-              onHelpful={() => toggleHelpful(thread.comment, 'comment')}
-              onReply={() => setReplyTo(thread.comment)}
-              onReport={() => onCommentReport(thread.comment.id)}
+              onAuthor={() => onAuthor(post.author.id)}
+              onHelpful={() => toggleHelpful(post, 'post')}
+              onMenu={post.author.id === userId ? undefined : () => onPostMenu(post)}
             />
-            {thread.replies.map(reply => (
+          </View>
+          {threads.length === 0 ? <Text style={styles.empty}>{localize('Chưa có bình luận.', 'No comments yet.')}</Text> : null}
+          {threads.map(thread => (
+            <View key={thread.comment.id}>
               <CommentRow
-                key={reply.id}
-                comment={reply}
+                comment={thread.comment}
                 localize={localize}
                 now={now}
-                reply
-                onAuthor={() => onAuthor(reply.author.id)}
-                onHelpful={() => toggleHelpful(reply, 'comment')}
-                onReport={() => onCommentReport(reply.id)}
+                hasNext={thread.replies.length > 0}
+                onAuthor={() => onAuthor(thread.comment.author.id)}
+                onHelpful={() => toggleHelpful(thread.comment, 'comment')}
+                onReply={() => startReply({ commentId: thread.comment.id, parentId: thread.comment.id, authorName: thread.comment.author.displayName })}
+                onReport={() => onCommentReport(thread.comment.id)}
               />
-            ))}
-          </View>
-        ))}
-        {notice && notice.text !== '' ? <Notice tone={notice.tone} text={notice.text} /> : null}
-      </ScrollView>
-      <View style={styles.composer}>
+              {thread.replies.map((reply, index) => (
+                <Arrival key={reply.id} arrive={reply.id === arrivedId}>
+                  <CommentRow
+                    comment={reply}
+                    localize={localize}
+                    now={now}
+                    hasNext={index < thread.replies.length - 1}
+                    onAuthor={() => onAuthor(reply.author.id)}
+                    onHelpful={() => toggleHelpful(reply, 'comment')}
+                    onReply={() => startReply({ commentId: reply.id, parentId: thread.comment.id, authorName: reply.author.displayName })}
+                    onReport={() => onCommentReport(reply.id)}
+                  />
+                </Arrival>
+              ))}
+            </View>
+          ))}
+          {notice && notice.text !== '' ? <View style={styles.notice}><Notice tone={notice.tone} text={notice.text} /></View> : null}
+        </ScrollView>
         {replyTo ? (
-          <View style={styles.replyingTo}>
-            <Text style={styles.replyingLabel} numberOfLines={1}>{localize(`Trả lời ${replyTo.author.displayName}`, `Replying to ${replyTo.author.displayName}`)}</Text>
-            <PressScale accessibilityRole="button" accessibilityLabel={localize('Hủy trả lời', 'Cancel reply')} onPress={() => setReplyTo(null)}>
-              <Icon name="close" size={16} color={horizonColors.muted} />
-            </PressScale>
-          </View>
-        ) : null}
-        <View style={styles.inputRow}>
-          <TextInput
-            accessibilityLabel={localize('Viết bình luận', 'Write a comment')}
-            value={text}
+          <ReplyComposer
+            text={text}
+            mention={mention}
+            canSend={canSend}
+            notice={replyNotice}
+            localize={localize}
             onChangeText={setText}
-            multiline
-            placeholder={localize('Viết bình luận…', 'Write a comment…')}
-            placeholderTextColor={horizonColors.muted}
-            style={styles.input}
+            onSend={send}
+            onUnsupported={showUnsupported}
           />
-          <PrimaryButton label={busy ? localize('Đang gửi…', 'Sending…') : localize('Gửi', 'Send')} disabled={busy || replyProblems(text).length > 0} onPress={send} />
-        </View>
-      </View>
+        ) : null}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: horizonColors.bg },
-  content: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8, paddingBottom: community.space24 },
-  padded: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space16 },
-  sectionTitle: { color: colors.sectionTitle, fontSize: metrics.sectionTitleSize, fontWeight: metrics.sectionTitleWeight, marginBottom: community.space10 },
-  empty: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, textAlign: 'center', marginTop: community.space20 },
-  thread: { borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, padding: community.space12, marginBottom: community.space10 },
-  comment: { gap: community.space8 },
-  reply: { marginLeft: community.space36, marginTop: community.space10, paddingLeft: community.space12, borderLeftWidth: community.border2, borderLeftColor: colors.separator },
-  commentHeader: { flexDirection: 'row', alignItems: 'center', gap: community.space10 },
-  commentCopy: { flex: 1, minWidth: community.size0 },
+  flex: { flex: 1 },
+  content: { paddingTop: community.space8, paddingBottom: community.space24 },
+  mainPost: { marginBottom: community.space8, paddingBottom: community.space4, borderBottomWidth: community.border1, borderBottomColor: colors.separator },
+  empty: { paddingHorizontal: metrics.paddingHorizontal, marginTop: community.space20, color: horizonColors.muted, fontSize: metrics.rowDetailSize, textAlign: 'center' },
+  notice: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space12 },
+  commentRow: { flexDirection: 'row', gap: community.space12, paddingHorizontal: metrics.paddingHorizontal },
+  rail: { width: community.size36, alignItems: 'center' },
+  connector: { flex: 1, width: community.railWidth, marginTop: community.space4, borderRadius: community.railWidth, backgroundColor: colors.separator },
+  commentMain: { flex: 1, minWidth: community.size0, gap: community.space4, paddingBottom: community.space16 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: community.space8 },
+  title: { flex: 1, minWidth: community.size0, color: horizonColors.text, fontSize: metrics.rowDetailSize },
   name: { color: horizonColors.text, fontSize: metrics.rowDetailSize, fontWeight: community.weightBold },
-  meta: { color: horizonColors.muted, fontSize: community.metaSize, marginTop: community.space2 },
+  age: { color: horizonColors.muted, fontSize: metrics.rowDetailSize },
+  more: { padding: community.space4 },
+  meta: { color: horizonColors.muted, fontSize: community.metaSize },
   body: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
-  actions: { flexDirection: 'row', gap: community.space18 },
-  action: { flexDirection: 'row', alignItems: 'center', gap: community.space5, minHeight: community.size28 },
-  actionLabel: { color: horizonColors.muted, fontSize: community.metaSize, fontWeight: community.weightSemibold },
-  actionLabelActive: { color: colors.unreadIcon },
-  composer: { borderTopWidth: community.border1, borderTopColor: colors.separator, paddingHorizontal: metrics.paddingHorizontal, paddingVertical: community.space10, gap: community.space8, backgroundColor: horizonColors.bg },
-  replyingTo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  replyingLabel: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, flex: 1 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: community.space10 },
-  input: { flex: 1, maxHeight: community.size120, minHeight: community.size44, borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, paddingHorizontal: community.space12, paddingVertical: community.space10, color: horizonColors.text, fontSize: metrics.rowDetailSize },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: community.space20 },
+  replyAction: { minHeight: community.size28, justifyContent: 'center' },
+  replyLabel: { color: horizonColors.muted, fontSize: community.metaSize, fontWeight: community.weightSemibold },
+  composer: { paddingHorizontal: metrics.paddingHorizontal, paddingVertical: community.space10 },
+  glass: { padding: community.space8, gap: community.space8 },
+  composerRow: { flexDirection: 'row', alignItems: 'center', gap: community.space8 },
+  plus: { width: community.size36, height: community.size36, alignItems: 'center', justifyContent: 'center' },
+  field: { flex: 1, minWidth: community.size0, minHeight: community.size40, flexDirection: 'row', alignItems: 'flex-start', paddingLeft: community.space14, paddingRight: community.space4 },
+  inputScroll: { flex: 1, minWidth: community.size0, maxHeight: community.size120 },
+  inputScrollExpanded: { maxHeight: community.size150 },
+  input: { minWidth: community.size0, paddingVertical: community.space8, color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: community.bodyLineHeight },
+  entry: { color: 'transparent' },
+  entryField: { position: 'absolute', top: community.size0, right: community.size0, bottom: community.size0, left: community.size0 },
+  mention: { color: colors.mention },
+  placeholder: { color: horizonColors.muted },
+  tools: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', justifyContent: 'center', gap: community.space4 },
+  tool: { width: community.size28, height: community.size28, alignItems: 'center', justifyContent: 'center' },
+  gif: { color: horizonColors.muted, fontSize: community.metaSize, fontWeight: community.weightBold, borderWidth: community.border1, borderColor: horizonColors.muted, borderRadius: community.radius6, paddingHorizontal: community.space4, paddingVertical: community.space2 },
+  send: { width: community.size36, height: community.size36, borderRadius: community.radius20, backgroundColor: colors.primaryFill, alignItems: 'center', justifyContent: 'center' },
+  sendDisabled: { backgroundColor: colors.tileFill },
 });

@@ -68,6 +68,8 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
   star: { motion: 'fill', label: 'Đánh giá: rỗng → đầy' },
   calendar: { motion: 'swap', alt: CalendarCheck, label: 'Lịch ↔ Đã đặt' },
   lock: { motion: 'swap', alt: LockOpen, label: 'Khoá ↔ Mở khoá' },
+  smile: { motion: 'pop', label: 'Nảy khi chọn sticker' },
+  expand: { motion: 'pop', label: 'Nảy khi mở rộng' },
 };
 
 export const morphNames = Object.keys(iconMorphs) as readonly IconName[];

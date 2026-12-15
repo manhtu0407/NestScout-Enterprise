@@ -1,11 +1,14 @@
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, Modal, Platform, ScrollView, StyleSheet, Text, View, type ColorValue, type ScrollViewInstance } from 'react-native';
 
-import { GlassIconButton, Icon, PressScale } from '@/features/shared';
+import { HeartGlyph, RollingNumber } from '@/features/horizon';
+import { GlassIconButton, GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { CommunityError, type CommunityErrorCode } from './community-api';
+import { moderationReasonCopy, type CommunityStatus } from './community-model';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -33,6 +36,51 @@ export function errorText(code: CommunityErrorCode | null, localize: Localize): 
   }
 }
 
+export function statusLabel(status: CommunityStatus, localize: Localize): string {
+  switch (status) {
+    case 'pending': return localize('Đang kiểm duyệt', 'Under review');
+    case 'published': return localize('Đã đăng', 'Published');
+    case 'rejected': return localize('Chưa được đăng', 'Not published');
+    case 'held': return localize('Đang chờ duyệt', 'Awaiting review');
+    case 'removed': return localize('Đã gỡ', 'Removed');
+  }
+}
+
+export function reasonCopy(reasonCode: string | null, localize: Localize): string | null {
+  const copy = reasonCode === null ? undefined : moderationReasonCopy.get(reasonCode);
+  return copy === undefined ? null : localize(copy[0], copy[1]);
+}
+
+export function statusReason(status: CommunityStatus, reasonCode: string | null, localize: Localize): string | null {
+  const copy = reasonCopy(reasonCode, localize);
+  if (copy !== null) return copy;
+  switch (status) {
+    case 'held': return localize('Bài đang chờ quản trị viên xem xét trước khi hiển thị.', 'The post is waiting for a moderator before it appears.');
+    case 'rejected': return localize('Bài chưa đạt tiêu chuẩn Cộng đồng nên chưa được đăng.', 'The post did not meet the community standards, so it was not published.');
+    case 'removed': return localize('Bài đã được gỡ khỏi Cộng đồng.', 'The post was removed from the community.');
+    case 'pending':
+    case 'published': return null;
+  }
+}
+
+function statusInk(status: CommunityStatus): ColorValue {
+  switch (status) {
+    case 'published': return colors.unreadIcon;
+    case 'rejected':
+    case 'removed': return colors.danger;
+    case 'pending':
+    case 'held': return horizonColors.muted;
+  }
+}
+
+export function StatusPill({ status, localize }: { status: CommunityStatus; localize: Localize }) {
+  return (
+    <GlassSurface variant="control" radius={community.radius11} tone={status === 'published' ? 'accent' : 'neutral'} style={styles.pill}>
+      <Text style={[styles.pillLabel, { color: statusInk(status) }]}>{statusLabel(status, localize)}</Text>
+    </GlassSurface>
+  );
+}
+
 export function ScreenHeader({ title, onBack }: { title: string; onBack: () => void }) {
   const localize = useLocalizedCopy();
   return (
@@ -47,19 +95,101 @@ export function ScreenHeader({ title, onBack }: { title: string; onBack: () => v
 
 export function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
-    <PressScale accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={label} onPress={onPress} style={[styles.chip, active && styles.chipActive]}>
-      <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>{label}</Text>
+    <PressScale accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={label} onPress={onPress}>
+      <GlassSurface variant="control" radius={community.radius17} tone={active ? 'accent' : 'neutral'} style={styles.chip}>
+        <Text style={styles.chipLabel}>{label}</Text>
+      </GlassSurface>
     </PressScale>
   );
 }
 
-export function Initials({ name }: { name: string }) {
+const dragThreshold = 4;
+
+export function ChipRow({ children }: { children: ReactNode }) {
+  const scroller = useRef<ScrollViewInstance>(null);
+  useEffect(() => (Platform.OS === 'web' ? attachMouseDrag(scroller.current) : undefined), []);
+  return (
+    <ScrollView ref={scroller} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} style={[styles.chipScroll, webChipScroll]}>
+      {children}
+    </ScrollView>
+  );
+}
+
+function attachMouseDrag(view: ScrollViewInstance | null): (() => void) | undefined {
+  const node = view?.getScrollableNode() as HTMLElement | null | undefined;
+  if (!node) return undefined;
+  let grab: { pointer: number; scroll: number } | null = null;
+  let moved = false;
+  const press = (event: MouseEvent) => {
+    if (event.button !== 0) return;
+    grab = { pointer: event.clientX, scroll: node.scrollLeft };
+    moved = false;
+  };
+  const drag = (event: MouseEvent) => {
+    if (grab === null) return;
+    const offset = event.clientX - grab.pointer;
+    if (Math.abs(offset) > dragThreshold) moved = true;
+    if (moved) node.scrollLeft = grab.scroll - offset;
+  };
+  const release = () => {
+    grab = null;
+  };
+  const swallowClick = (event: MouseEvent) => {
+    if (!moved) return;
+    moved = false;
+    event.stopPropagation();
+    event.preventDefault();
+  };
+  node.addEventListener('mousedown', press);
+  window.addEventListener('mousemove', drag);
+  window.addEventListener('mouseup', release);
+  node.addEventListener('click', swallowClick, true);
+  return () => {
+    node.removeEventListener('mousedown', press);
+    window.removeEventListener('mousemove', drag);
+    window.removeEventListener('mouseup', release);
+    node.removeEventListener('click', swallowClick, true);
+  };
+}
+
+export function Initials({ name, size = community.size40 }: { name: string; size?: number }) {
   const letter = [...name.trim()][0] ?? '?';
   return (
-    <View style={styles.avatar} accessible={false}>
+    <View style={[styles.avatar, { width: size, height: size }]} accessible={false}>
       <Text style={styles.avatarLabel}>{letter.toUpperCase()}</Text>
     </View>
   );
+}
+
+export function ActionButton({ name, label, count, active, activeColor, onPress, iconSize }: { name: 'heart' | 'chat'; label: string; count: number; active: boolean; activeColor?: ColorValue; onPress: () => void; iconSize: number }) {
+  const tint = active && activeColor ? activeColor : horizonColors.muted;
+  return (
+    <PressScale accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={label} onPress={onPress} style={styles.action}>
+      {name === 'heart' ? (
+        <HeartGlyph saved={active} iconSize={iconSize} idleColor={horizonColors.muted} />
+      ) : (
+        <Icon name={name} size={iconSize} color={tint} fill={active && activeColor ? activeColor : 'none'} />
+      )}
+      {count > 0 ? <RollingNumber value={count} style={[styles.actionLabel, { color: tint }]} /> : null}
+    </PressScale>
+  );
+}
+
+export function Arrival({ arrive, children }: { arrive: boolean; children: ReactNode }) {
+  const { reduceMotion } = useGlassAccessibility();
+  const [progress] = useState(() => new Animated.Value(arrive && !reduceMotion ? 0 : 1));
+  useEffect(() => {
+    if (!arrive) return;
+    if (reduceMotion) {
+      progress.setValue(1);
+      return;
+    }
+    const animation = Animated.timing(progress, { toValue: 1, duration: community.revealDuration, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [arrive, reduceMotion, progress]);
+  const lift = progress.interpolate({ inputRange: [0, 1], outputRange: [-horizonLayout.appMotion.presenceOffset, 0] });
+  return <Animated.View style={{ opacity: progress, transform: [{ translateY: lift }] }}>{children}</Animated.View>;
 }
 
 export function Notice({ text, tone = 'info', action }: { text: string; tone?: 'info' | 'danger'; action?: { label: string; onPress: () => void } }) {
@@ -89,7 +219,7 @@ export function ChoiceSheet({ visible, title, options, onClose, closeLabel }: { 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.scrim}>
-        <View style={styles.sheet}>
+        <GlassSurface variant="sheet" radius={metrics.cardRadius} style={styles.sheet}>
           <Text accessibilityRole="header" style={styles.sheetTitle}>{title}</Text>
           <ScrollView>
             {options.map(option => (
@@ -101,20 +231,26 @@ export function ChoiceSheet({ visible, title, options, onClose, closeLabel }: { 
           <PressScale accessibilityRole="button" accessibilityLabel={closeLabel} onPress={onClose} style={styles.option}>
             <Text style={styles.optionLabel}>{closeLabel}</Text>
           </PressScale>
-        </View>
+        </GlassSurface>
       </View>
     </Modal>
   );
 }
 
+const webChipScroll = Platform.select({ web: { cursor: 'grab', userSelect: 'none' } as const, default: undefined });
+
 const styles = StyleSheet.create({
-  chip: { minHeight: community.size34, paddingHorizontal: community.space14, borderRadius: community.radius17, backgroundColor: colors.tileFill, alignItems: 'center', justifyContent: 'center' },
-  topBar: { flexDirection: 'row', alignItems: 'center', gap: metrics.headerGap, marginTop: metrics.backMarginTop },
+  chipScroll: { flexGrow: community.size0, flexShrink: community.size0 },
+  chipRow: { gap: community.space8, paddingBottom: community.space4 },
+  pill: { alignSelf: 'flex-start', borderRadius: community.radius11, paddingHorizontal: community.space8, paddingVertical: community.space4 },
+  pillLabel: { fontSize: community.metaSize, fontWeight: community.weightSemibold },
+  action: { flexDirection: 'row', alignItems: 'center', gap: community.space6, minHeight: community.size44 },
+  actionLabel: { fontSize: metrics.rowDetailSize, fontWeight: community.weightSemibold },
+  chip: { minHeight: community.size34, paddingHorizontal: community.space14, alignItems: 'center', justifyContent: 'center' },
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: metrics.headerGap, marginTop: metrics.backMarginTop, paddingHorizontal: metrics.paddingHorizontal },
   back: { marginLeft: metrics.backMarginLeft },
   title: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight },
-  chipActive: { backgroundColor: colors.primaryFill },
   chipLabel: { color: horizonColors.text, fontSize: metrics.rowDetailSize, fontWeight: community.weightSemibold },
-  chipLabelActive: { color: colors.primaryLabel },
   avatar: { width: community.size40, height: community.size40, borderRadius: community.radius20, backgroundColor: colors.unreadTile, alignItems: 'center', justifyContent: 'center' },
   avatarLabel: { color: colors.unreadIcon, fontSize: metrics.rowTitleSize, fontWeight: community.weightBold },
   notice: { borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, padding: community.space14, gap: community.space10, marginBottom: metrics.sectionGap },
@@ -126,7 +262,7 @@ const styles = StyleSheet.create({
   primaryLabel: { color: colors.primaryLabel, fontSize: metrics.primarySize, fontWeight: metrics.primaryWeight },
   disabled: { opacity: community.opacity45 },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: horizonColors.editSheet.scrim },
-  sheet: { maxHeight: community.sheetMaxHeight, borderTopLeftRadius: metrics.cardRadius, borderTopRightRadius: metrics.cardRadius, backgroundColor: colors.cardFill, paddingBottom: community.space24, paddingTop: community.space12 },
+  sheet: { maxHeight: community.sheetMaxHeight, borderTopLeftRadius: metrics.cardRadius, borderTopRightRadius: metrics.cardRadius, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: community.space24, paddingTop: community.space12 },
   sheetTitle: { color: colors.sectionTitle, fontSize: metrics.sectionTitleSize, fontWeight: metrics.sectionTitleWeight, paddingHorizontal: community.space20, paddingBottom: community.space8 },
   option: { minHeight: community.size52, justifyContent: 'center', paddingHorizontal: community.space20 },
   optionLabel: { color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },

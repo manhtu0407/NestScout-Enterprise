@@ -8,9 +8,54 @@ export const communityTopics = [
   { id: 'home-qa', vi: 'Hỏi đáp nhà cửa', en: 'Home Q&A' },
 ] as const;
 
-export type CommunityTopic = (typeof communityTopics)[number]['id'];
+export const customTopicId = 'other' as const;
 
-export const communityLimits = { bodyMax: 2000, replyMax: 1000, imagesMax: 4 } as const;
+export type CommunityTopic = (typeof communityTopics)[number]['id'] | typeof customTopicId;
+
+export const communityLimits = { bodyMax: 2000, replyMax: 1000, imagesMax: 4, topicLabelMin: 2, topicLabelMax: 40 } as const;
+
+export const topicSuggestions = [
+  { vi: 'Thuê và cho thuê nhà', en: 'Renting a home' },
+  { vi: 'Nội thất', en: 'Furniture' },
+  { vi: 'Trang trí nhà', en: 'Home decor' },
+  { vi: 'Phong thủy', en: 'Feng shui' },
+  { vi: 'Chống thấm', en: 'Waterproofing' },
+  { vi: 'Cây cảnh sân vườn', en: 'Garden and plants' },
+  { vi: 'Bảo hiểm nhà', en: 'Home insurance' },
+  { vi: 'Giấy phép xây dựng', en: 'Building permits' },
+  { vi: 'Vật liệu xây dựng', en: 'Building materials' },
+  { vi: 'Tiết kiệm năng lượng', en: 'Saving energy' },
+  { vi: 'An ninh gia đình', en: 'Home security' },
+  { vi: 'Bảo trì định kỳ', en: 'Routine maintenance' },
+  { vi: 'Chuyển nhà', en: 'Moving house' },
+  { vi: 'Cải tạo nhà', en: 'Home renovation' },
+] as const;
+
+const topicLabelBlocked = new RegExp('[0-9@/:.+#_]|https?|www|zalo|facebook|telegram|messenger', 'i');
+
+export function foldTopicText(value: string): string {
+  return value.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'd').toLowerCase().trim();
+}
+
+export function isTopicLabel(value: string): boolean {
+  const label = value.trim();
+  const length = [...label].length;
+  return length >= communityLimits.topicLabelMin && length <= communityLimits.topicLabelMax && !topicLabelBlocked.test(label);
+}
+
+export function suggestTopicLabels(query: string, pick: (vi: string, en: string) => string): string[] {
+  const typed = foldTopicText(query);
+  return topicSuggestions
+    .map(entry => pick(entry.vi, entry.en))
+    .filter(label => foldTopicText(label).includes(typed) && foldTopicText(label) !== typed)
+    .slice(0, 8);
+}
+
+export function topicName(topic: CommunityTopic, topicLabel: string | null, pick: (vi: string, en: string) => string): string {
+  if (topic === customTopicId) return topicLabel ?? pick('Chủ đề khác', 'Other topic');
+  const entry = communityTopics.find(candidate => candidate.id === topic);
+  return entry ? pick(entry.vi, entry.en) : topic;
+}
 
 export const communityStates = ['guest', 'unverified', 'worker_incomplete', 'muted', 'customer', 'worker'] as const;
 export type CommunityState = (typeof communityStates)[number];
@@ -41,6 +86,7 @@ export type CommunityAuthor = {
 export type CommunityPost = {
   id: string;
   topic: CommunityTopic;
+  topicLabel: string | null;
   body: string;
   status: CommunityStatus;
   reasonCode: string | null;
@@ -105,6 +151,7 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 function topicOf(value: unknown): CommunityTopic | null {
+  if (value === customTopicId) return customTopicId;
   return communityTopics.find(topic => topic.id === value)?.id ?? null;
 }
 
@@ -142,10 +189,12 @@ export function parsePost(value: unknown): CommunityPost | null {
   const body = text(row.body);
   const createdAt = text(row.created_at);
   const media = Array.isArray(row.media) && row.media.every(item => typeof item === 'string') ? (row.media as string[]) : null;
-  if (!id || !topic || !status || !author || body === null || createdAt === null || helpfulCount === null || commentCount === null || mediaCount === null || media === null || typeof row.viewer_helpful !== 'boolean') return null;
+  const topicLabel = text(row.topic_label);
+  if (!id || !topic || (topic === customTopicId && topicLabel === null) || !status || !author || body === null || createdAt === null || helpfulCount === null || commentCount === null || mediaCount === null || media === null || typeof row.viewer_helpful !== 'boolean') return null;
   return {
     id,
     topic,
+    topicLabel: topic === customTopicId ? topicLabel : null,
     body,
     status,
     reasonCode: text(row.reason_code),
@@ -184,6 +233,49 @@ export function parseProfile(value: unknown): CommunityProfile | null {
   return { author, followers, following, postCount, isFollowing: row.is_following, isSelf: row.is_self };
 }
 
+export const communityDecisionVerdicts = ['publish', 'reject', 'held'] as const;
+export type CommunityDecisionVerdict = (typeof communityDecisionVerdicts)[number];
+
+export const communityDecisionSources = ['rule', 'ai', 'operator', 'system', 'timeout'] as const;
+export type CommunityDecisionSource = (typeof communityDecisionSources)[number];
+
+export type CommunityDecision = { verdict: CommunityDecisionVerdict; reasonCode: string | null; decidedBy: CommunityDecisionSource; createdAt: string };
+
+export type CommunityPostHistory = { post: CommunityPost; decisions: CommunityDecision[] };
+
+export type HistoryStep = { kind: 'submitted'; at: string } | { kind: 'decision'; decision: CommunityDecision } | { kind: 'reviewing' };
+
+function decisionOf(value: unknown): CommunityDecision | null {
+  const row = record(value);
+  if (!row) return null;
+  const verdict = communityDecisionVerdicts.find(candidate => candidate === row.verdict);
+  const decidedBy = communityDecisionSources.find(candidate => candidate === row.decided_by);
+  const createdAt = text(row.created_at);
+  if (!verdict || !decidedBy || createdAt === null) return null;
+  return { verdict, reasonCode: text(row.reason_code), decidedBy, createdAt };
+}
+
+export function parsePostHistory(value: unknown): CommunityPostHistory | null {
+  const row = record(value);
+  if (!row || !Array.isArray(row.decisions)) return null;
+  const post = parsePost(row.post);
+  if (post === null) return null;
+  const decisions: CommunityDecision[] = [];
+  for (const entry of row.decisions) {
+    const decision = decisionOf(entry);
+    if (decision === null) return null;
+    decisions.push(decision);
+  }
+  return { post, decisions };
+}
+
+export function historySteps(history: CommunityPostHistory): HistoryStep[] {
+  const steps: HistoryStep[] = [{ kind: 'submitted', at: history.post.createdAt }];
+  for (const decision of history.decisions) steps.push({ kind: 'decision', decision });
+  if (history.post.status === 'pending') steps.push({ kind: 'reviewing' });
+  return steps;
+}
+
 export function buildThreads(comments: readonly CommunityComment[]): CommunityThread[] {
   const roots = comments.filter(comment => comment.parentId === null);
   const known = new Set(roots.map(comment => comment.id));
@@ -194,11 +286,12 @@ export function buildThreads(comments: readonly CommunityComment[]): CommunityTh
   }));
 }
 
-export type DraftProblem = 'topic' | 'body_empty' | 'body_long' | 'images';
+export type DraftProblem = 'topic' | 'topic_label' | 'body_empty' | 'body_long' | 'images';
 
-export function draftProblems(input: { topic: CommunityTopic | null; body: string; imageCount: number }): DraftProblem[] {
+export function draftProblems(input: { topic: CommunityTopic | null; topicLabel: string; body: string; imageCount: number }): DraftProblem[] {
   const problems: DraftProblem[] = [];
   if (input.topic === null) problems.push('topic');
+  else if (input.topic === customTopicId && !isTopicLabel(input.topicLabel)) problems.push('topic_label');
   const length = [...input.body.trim()].length;
   if (length === 0) problems.push('body_empty');
   if (length > communityLimits.bodyMax) problems.push('body_long');
@@ -234,6 +327,8 @@ export const moderationReasonCopy = new Map<string, [string, string]>([
   ['political', ['Nội dung chính trị, không thuộc chủ đề nhà cửa.', 'The post is political and outside home services.']],
   ['off_topic', ['Nội dung không liên quan đến nhà cửa và dịch vụ.', 'The post is not about home services.']],
   ['media_review', ['Ảnh đang chờ kiểm duyệt thủ công trước khi hiển thị.', 'The images are waiting for manual review before they appear.']],
+  ['reports', ['Nhiều người dùng đã báo cáo bài này nên bài được tạm ẩn để xem xét.', 'Several people reported this post, so it is hidden for review.']],
+  ['review_timeout', ['Kiểm duyệt tự động chưa xong đúng hạn nên bài đang chờ xem xét thủ công.', 'Automatic review did not finish in time, so the post is waiting for manual review.']],
 ]);
 
 export function replyProblems(body: string): DraftProblem[] {

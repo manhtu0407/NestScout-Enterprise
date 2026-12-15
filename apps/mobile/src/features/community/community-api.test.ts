@@ -1,6 +1,6 @@
 import { authenticatedFunctionRequest, authenticatedRequest, authenticatedStorageRequest } from '@/lib/authenticated-rest';
 
-import { createComment, createPost, readAccess, requestModeration } from './community-api';
+import { createComment, createPost, readAccess, readMyPostHistory, requestModeration } from './community-api';
 
 jest.mock('@/lib/authenticated-rest', () => ({
   authenticatedRequest: jest.fn(),
@@ -22,7 +22,7 @@ function reply(status: number, body: unknown): Response {
 
 const signal = new AbortController().signal;
 
-const newPost = { postId: 'post-1', idempotencyKey: 'key-1', topic: 'water' as const, body: 'Nước yếu', images: [] };
+const newPost = { postId: 'post-1', idempotencyKey: 'key-1', topic: 'water' as const, topicLabel: null, body: 'Nước yếu', images: [] };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -89,6 +89,46 @@ describe('createPost', () => {
     await expect(createPost('user-1', { ...newPost, images: [{ uri: 'file:///a.jpg', mimeType: 'image/jpeg' }] }, signal))
       .rejects.toMatchObject({ code: 'upload' });
     expect(rest).not.toHaveBeenCalled();
+  });
+});
+
+const historyPost = {
+  id: 'post-1',
+  topic: 'water',
+  body: 'Nước yếu',
+  status: 'rejected',
+  reason_code: 'contact_or_offplatform',
+  media_count: 0,
+  media: [],
+  helpful_count: 0,
+  comment_count: 0,
+  viewer_helpful: false,
+  created_at: '2026-12-14T10:00:00Z',
+  published_at: null,
+  author: { id: 'user-1', role: 'customer', display_name: 'Lan', trade: null, area: null, verified: false },
+};
+
+describe('readMyPostHistory', () => {
+  it('reads one owned post through the signed-in RPC with the post id only', async () => {
+    rest.mockResolvedValue(reply(200, { post: historyPost, decisions: [{ verdict: 'reject', reason_code: 'contact_or_offplatform', decided_by: 'rule', created_at: '2026-12-14T10:01:00Z' }] }));
+
+    const history = await readMyPostHistory('user-1', 'post-1', signal);
+
+    expect(history?.decisions).toHaveLength(1);
+    expect(history?.post.id).toBe('post-1');
+    expect(rest).toHaveBeenCalledWith('user-1', 'rpc/community_my_post_history', expect.objectContaining({ method: 'POST', body: JSON.stringify({ p_post_id: 'post-1' }) }));
+  });
+
+  it('returns null when the server does not hand back a post this account owns', async () => {
+    rest.mockResolvedValue(reply(200, null));
+
+    await expect(readMyPostHistory('user-1', 'post-2', signal)).resolves.toBeNull();
+  });
+
+  it('fails closed when the history payload does not match the model', async () => {
+    rest.mockResolvedValue(reply(200, { post: historyPost, decisions: 'none' }));
+
+    await expect(readMyPostHistory('user-1', 'post-1', signal)).rejects.toMatchObject({ code: 'unknown' });
   });
 });
 

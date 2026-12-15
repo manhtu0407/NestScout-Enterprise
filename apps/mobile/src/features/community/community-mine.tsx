@@ -7,29 +7,19 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { readMyPosts, type CommunityErrorCode } from './community-api';
-import { ageOf, communityTopics, type CommunityPost, type CommunityStatus } from './community-model';
+import { ageOf, topicName, type CommunityPost } from './community-model';
 import { ageLabel } from './community-post-card';
-import { Notice, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
+import { Notice, ScreenHeader, StatusPill, errorCode, errorText, statusLabel, statusReason, type Localize } from './community-ui';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
 const colors = horizonColors.supportScreens;
 
-function statusLabel(status: CommunityStatus, localize: Localize): string {
-  switch (status) {
-    case 'pending': return localize('Đang kiểm duyệt', 'Under review');
-    case 'published': return localize('Đã đăng', 'Published');
-    case 'rejected': return localize('Chưa được đăng', 'Not published');
-    case 'held': return localize('Đang chờ duyệt', 'Awaiting review');
-    case 'removed': return localize('Đã gỡ', 'Removed');
-  }
-}
-
-export function MyPosts({ userId, localize, onBack, onOpenPost }: {
+export function MyPosts({ userId, localize, onBack, onOpenHistory }: {
   userId: string;
   localize: Localize;
   onBack: () => void;
-  onOpenPost: (post: CommunityPost) => void;
+  onOpenHistory: (post: CommunityPost) => void;
 }) {
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -67,14 +57,16 @@ export function MyPosts({ userId, localize, onBack, onOpenPost }: {
               : <Text style={styles.empty}>{localize('Bạn chưa có bài viết nào.', 'You have no posts yet.')}</Text>
         }
         renderItem={({ item }) => {
-          const topic = communityTopics.find(entry => entry.id === item.topic);
+          const reason = statusReason(item.status, item.reasonCode, localize);
           return (
-            <PressScale accessibilityRole="button" accessibilityLabel={item.body} onPress={() => onOpenPost(item)} style={styles.row}>
-              <View style={styles.rowCopy}>
-                <Text style={styles.rowTopic}>{topic ? localize(topic.vi, topic.en) : item.topic}</Text>
-                <Text style={styles.rowBody} numberOfLines={2}>{item.body}</Text>
-                <Text style={styles.rowMeta}>{`${statusLabel(item.status, localize)} · ${ageLabel(ageOf(item.createdAt, now), localize)}`}</Text>
+            <PressScale accessibilityRole="button" accessibilityLabel={`${statusLabel(item.status, localize)}: ${item.body}`} onPress={() => onOpenHistory(item)} style={styles.row}>
+              <View style={styles.rowHead}>
+                <Text style={styles.rowTopic}>{topicName(item.topic, item.topicLabel, localize)}</Text>
+                <StatusPill status={item.status} localize={localize} />
               </View>
+              <Text style={styles.rowBody} numberOfLines={2}>{item.body}</Text>
+              {reason ? <Text style={styles.rowReason} numberOfLines={2}>{reason}</Text> : null}
+              <Text style={styles.rowMeta}>{ageLabel(ageOf(item.createdAt, now), localize)}</Text>
             </PressScale>
           );
         }}
@@ -85,11 +77,12 @@ export function MyPosts({ userId, localize, onBack, onOpenPost }: {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: horizonColors.bg },
-  content: { paddingHorizontal: metrics.paddingHorizontal, paddingBottom: community.space32, gap: community.space10 },
+  content: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space12, paddingBottom: community.space32, gap: community.space10 },
   empty: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, textAlign: 'center', marginTop: community.space40 },
-  row: { borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, padding: community.space14 },
-  rowCopy: { gap: community.space4 },
-  rowTopic: { color: colors.unreadIcon, fontSize: metrics.rowDetailSize, fontWeight: community.weightBold },
+  row: { borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, padding: community.space14, gap: community.space8 },
+  rowHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: community.space8 },
+  rowTopic: { flexShrink: 1, color: colors.unreadIcon, fontSize: metrics.rowDetailSize, fontWeight: community.weightBold },
   rowBody: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
+  rowReason: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
   rowMeta: { color: horizonColors.muted, fontSize: community.metaSize },
 });

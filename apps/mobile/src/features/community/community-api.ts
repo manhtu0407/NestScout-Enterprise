@@ -4,15 +4,18 @@ import { loadConfig } from '@/lib/config';
 import {
   parseComment,
   parsePost,
+  parsePostHistory,
   parseProfile,
   parseState,
   type CommunityComment,
   type CommunityPost,
+  type CommunityPostHistory,
   type CommunityProfile,
   type CommunityReportReason,
   type CommunityState,
   type CommunityTopic,
 } from './community-model';
+import { communityMockEnabled, mockRpc } from './community-mock';
 
 export type CommunityErrorCode = 'unavailable' | 'unverified' | 'worker_incomplete' | 'muted' | 'invalid' | 'rate_limited' | 'duplicate' | 'upload' | 'network' | 'unknown';
 
@@ -70,7 +73,15 @@ async function send(userId: string | null, name: string, args: Record<string, un
   }
 }
 
+async function callMock(userId: string | null, name: string, args: Record<string, unknown>): Promise<unknown> {
+  await new Promise(resolve => setTimeout(resolve, 250));
+  const outcome = mockRpc(userId, name, args);
+  if (outcome.ok) return outcome.value;
+  throw new CommunityError(serverCodes.get(outcome.message) ?? 'unknown');
+}
+
 async function call(userId: string | null, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  if (communityMockEnabled) return callMock(userId, name, args);
   const response = await send(userId, name, args, signal);
   if (!response.ok) throw await rejection(response);
   return response.json();
@@ -125,11 +136,20 @@ export async function readMyPosts(userId: string, signal: AbortSignal): Promise<
   return rows(await call(userId, 'community_my_posts', { p_limit: 50 }, signal), parsePost);
 }
 
+export async function readMyPostHistory(userId: string, postId: string, signal: AbortSignal): Promise<CommunityPostHistory | null> {
+  const value = await call(userId, 'community_my_post_history', { p_post_id: postId }, signal);
+  if (value === null) return null;
+  const history = parsePostHistory(value);
+  if (history === null) throw new CommunityError('unknown');
+  return history;
+}
+
 async function uploadImage(userId: string, postId: string, index: number, image: PickedImage, signal: AbortSignal): Promise<string> {
   const mimeType = image.mimeType ?? 'image/jpeg';
   const extension = imageTypes.get(mimeType);
   if (extension === undefined) throw new CommunityError('invalid');
   const path = `${userId}/${postId}/${index}.${extension}`;
+  if (communityMockEnabled) return path;
   const source = await fetch(image.uri, { signal });
   if (!source.ok) throw new CommunityError('upload');
   const body = await source.blob();
@@ -138,7 +158,7 @@ async function uploadImage(userId: string, postId: string, index: number, image:
   return path;
 }
 
-export type NewPost = { postId: string; idempotencyKey: string; topic: CommunityTopic; body: string; images: readonly PickedImage[] };
+export type NewPost = { postId: string; idempotencyKey: string; topic: CommunityTopic; topicLabel: string | null; body: string; images: readonly PickedImage[] };
 
 export async function createPost(userId: string, post: NewPost, signal: AbortSignal): Promise<void> {
   const mediaPaths: string[] = [];
@@ -149,6 +169,7 @@ export async function createPost(userId: string, post: NewPost, signal: AbortSig
     p_post_id: post.postId,
     p_idempotency_key: post.idempotencyKey,
     p_topic: post.topic,
+    p_topic_label: post.topicLabel,
     p_body: post.body,
     p_media_paths: mediaPaths,
   }, signal);
@@ -185,6 +206,7 @@ export async function reportItem(userId: string, kind: 'post' | 'comment', targe
 export type ModerationOutcome = 'pending' | 'published' | 'rejected' | 'held';
 
 export async function requestModeration(userId: string, kind: 'post' | 'comment', id: string, signal: AbortSignal): Promise<ModerationOutcome> {
+  if (communityMockEnabled) return 'published';
   const response = await authenticatedFunctionRequest(userId, 'kael', { kind, id }, signal, (url, init) => fetch(url, {
     ...init,
     headers: { ...init.headers, 'x-kael-operation': 'community-moderate' },

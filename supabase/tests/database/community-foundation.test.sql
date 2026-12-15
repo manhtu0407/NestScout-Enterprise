@@ -31,9 +31,10 @@ select ok(not has_table_privilege('authenticated', 'public.community_posts', 'se
   and not has_table_privilege('anon', 'public.community_posts', 'select'), 'Clients cannot read community posts directly');
 select ok(not has_table_privilege('authenticated', 'public.community_sanctions', 'select')
   and not has_table_privilege('authenticated', 'public.community_moderation_decisions', 'select'), 'Clients cannot read sanctions or moderation decisions');
-select ok(not has_function_privilege('anon', 'public.community_create_post(uuid,uuid,text,text,text[])', 'execute'), 'Anonymous role cannot create a post');
+select ok(not has_function_privilege('anon', 'public.community_create_post(uuid,uuid,text,text,text[],text)', 'execute'), 'Anonymous role cannot create a post');
 select ok(not has_function_privilege('authenticated', 'public.community_apply_verdict(text,uuid,text,text,jsonb,text,integer,bigint,text,text)', 'execute'), 'Clients cannot apply a moderation verdict');
 select ok(has_function_privilege('service_role', 'public.community_apply_verdict(text,uuid,text,text,jsonb,text,integer,bigint,text,text)', 'execute'), 'Only the moderation service applies verdicts');
+select ok(not has_function_privilege('anon', 'public.community_my_post_history(uuid)', 'execute'), 'Anonymous visitors cannot read post history');
 
 select set_config('request.jwt.claims', '', true);
 set local role anon;
@@ -103,6 +104,10 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","role":"authenticated"}', true);
 select throws_ok($$select public.community_apply_verdict('post', '90000000-0000-4000-8000-0000000000a1', 'publish', null, '{}', null, null, 0, 'ai', 'forged')$$, '42501', null, 'A client cannot forge a verdict');
 select is((select jsonb_array_length(public.community_my_posts())), 2, 'The author sees every own post including rejected ones');
+select is((select jsonb_array_length(public.community_my_post_history('90000000-0000-4000-8000-0000000000a4')->'decisions')), 1, 'The author sees the moderation decision on an own rejected post');
+select is((select public.community_my_post_history('90000000-0000-4000-8000-0000000000a4')->'decisions'->0->>'reason_code'), 'off_topic', 'The author sees why an own post was not published');
+select ok(not ((public.community_my_post_history('90000000-0000-4000-8000-0000000000a4')->'decisions'->0) ? 'model_id'), 'Post history omits model details');
+select is(public.community_my_post_history('90000000-0000-4000-8000-000000000fff'), null::jsonb, 'Post history for a missing post is empty');
 reset role;
 
 select set_config('request.jwt.claims', '', true);
@@ -113,6 +118,7 @@ reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","role":"authenticated"}', true);
+select is(public.community_my_post_history('90000000-0000-4000-8000-0000000000a4'), null::jsonb, 'Another customer cannot read someone else post history');
 select is(public.community_set_follow('00000000-0000-4000-8000-0000000000c1', true), true, 'A customer follows another customer');
 select is(public.community_set_helpful('post', '90000000-0000-4000-8000-0000000000a1', true), true, 'A customer marks a post helpful');
 select is(public.community_set_helpful('post', '90000000-0000-4000-8000-0000000000a1', true), true, 'Marking the same post helpful again is harmless');
@@ -224,6 +230,31 @@ select is((select count(*)::integer from public.community_pending_for_moderation
 reset role;
 set local role authenticated;
 select throws_ok($$select * from public.community_pending_for_moderation(5)$$, '42501', null, 'Clients cannot read the moderation queue');
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","role":"authenticated"}', true);
+select throws_ok($$select public.community_create_post('90000000-0000-4000-8000-0000000000f1', '91000000-0000-4000-8000-0000000000f1', 'other', 'Thuê nhà', array[]::text[], null)$$, '22023', 'community_invalid', 'A custom topic needs a name');
+select throws_ok($$select public.community_create_post('90000000-0000-4000-8000-0000000000f2', '91000000-0000-4000-8000-0000000000f2', 'other', 'Hỏi về bảo hành', array[]::text[], 'Gọi 0909123456')$$, '22023', 'community_invalid', 'A custom topic cannot carry a phone number');
+select throws_ok($$select public.community_create_post('90000000-0000-4000-8000-0000000000f3', '91000000-0000-4000-8000-0000000000f3', 'other', 'Hỏi về bảo hành', array[]::text[], 'Zalo việc làm')$$, '22023', 'community_invalid', 'A custom topic cannot carry a contact channel');
+select throws_ok($$select public.community_create_post('90000000-0000-4000-8000-0000000000f4', '91000000-0000-4000-8000-0000000000f4', 'other', 'Hỏi về bảo hành', array[]::text[], 'Chủ đề dài hơn bốn mươi ký tự để kiểm tra giới hạn')$$, '22023', 'community_invalid', 'A custom topic stays within forty characters');
+select throws_ok($$select public.community_create_post('90000000-0000-4000-8000-0000000000f5', '91000000-0000-4000-8000-0000000000f5', 'crypto', 'Tiền ảo có lợi không', array[]::text[], 'Tiền ảo')$$, '22023', 'community_invalid', 'A topic outside the catalog is still refused');
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c3","role":"authenticated"}', true);
+select is(public.community_create_post('90000000-0000-4000-8000-0000000000f6', '91000000-0000-4000-8000-0000000000f6', 'other', 'Thuê nhà trọ có ban công', array[]::text[], 'Thuê nhà trọ'), '90000000-0000-4000-8000-0000000000f6'::uuid, 'A customer posts under a typed topic');
+select is((select item ->> 'topic_label' from jsonb_array_elements(public.community_my_posts()) item where item ->> 'id' = '90000000-0000-4000-8000-0000000000f6'), 'Thuê nhà trọ', 'The author sees the typed topic name');
+reset role;
+select throws_ok($$insert into public.community_posts (id, author_id, author_role, topic, topic_label, body, body_hash, idempotency_key)
+  values ('90000000-0000-4000-8000-0000000000f7', '00000000-0000-4000-8000-0000000000c1', 'customer', 'electric', 'Điện', 'Ổ cắm bị nóng', repeat('b', 64), '91000000-0000-4000-8000-0000000000f7')$$,
+  '23514', null, 'A typed topic name is stored only with the other topic');
+set local role service_role;
+select is(public.community_apply_verdict('post', '90000000-0000-4000-8000-0000000000f6', 'publish', null, '{}', null, null, 0, 'ai', 'verdict:f6:1'), true, 'The moderation service publishes the typed-topic post');
+reset role;
+set local role anon;
+select is((select jsonb_array_length(public.community_feed('other'))), 1, 'The custom topic filter returns only custom topic posts');
+select is((select item ->> 'topic_label' from jsonb_array_elements(public.community_feed('other')) item where item ->> 'id' = '90000000-0000-4000-8000-0000000000f6'), 'Thuê nhà trọ', 'The public feed shows the typed topic name');
+select throws_ok($$select public.community_feed('crypto')$$, '22023', 'community_invalid', 'The feed refuses topics outside the catalog');
 reset role;
 
 select * from finish();

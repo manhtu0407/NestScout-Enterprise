@@ -1,33 +1,32 @@
 import { useEffect, useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, FlatList, StyleSheet, Text, View } from 'react-native';
 
+import { GlassCapsuleButton, Icon, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { readFeed, setHelpful, type CommunityErrorCode } from './community-api';
-import { communityTopics, type CommunityPost, type CommunityTopic, type WriteGate } from './community-model';
-import { PostCard } from './community-post-card';
-import { Chip, Notice, PrimaryButton, errorText, errorCode, type Localize } from './community-ui';
+import type { CommunityPost, WriteGate } from './community-model';
+import { PostCard, PostSkeleton } from './community-post-card';
+import { Notice, PrimaryButton, errorText, errorCode, type Localize } from './community-ui';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
+const colors = horizonColors.supportScreens;
 const pageSize = 20;
 
 type FeedStatus = 'loading' | 'ready' | 'error';
 
-export function CommunityFeed({ userId, gate, canWrite, localize, topic, followingOnly, onTopic, onFollowingOnly, onOpenPost, onAuthor, onWriteBlocked, onMine, onMenu, onGateAction }: {
+export function CommunityFeed({ userId, gate, canWrite, localize, onCompose, onMine, onOpenPost, onAuthor, onWriteBlocked, onMenu, onGateAction }: {
   userId: string | null;
   gate: WriteGate;
   canWrite: boolean;
   localize: Localize;
-  topic: CommunityTopic | null;
-  followingOnly: boolean;
-  onTopic: (topic: CommunityTopic | null) => void;
-  onFollowingOnly: (on: boolean) => void;
+  onCompose: () => void;
+  onMine: () => void;
   onOpenPost: (post: CommunityPost) => void;
   onAuthor: (post: CommunityPost) => void;
   onWriteBlocked: () => void;
-  onMine: () => void;
   onMenu: (post: CommunityPost) => void;
   onGateAction: (action: 'sign_in' | 'complete_profile') => void;
 }) {
@@ -38,6 +37,18 @@ export function CommunityFeed({ userId, gate, canWrite, localize, topic, followi
   const [refreshing, setRefreshing] = useState(false);
   const [paging, setPaging] = useState(false);
   const [now] = useState(() => Date.now());
+  const { reduceMotion } = useGlassAccessibility();
+  const [reveal] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (status === 'loading') return;
+    if (reduceMotion) {
+      reveal.setValue(1);
+      return;
+    }
+    reveal.setValue(0);
+    Animated.timing(reveal, { toValue: 1, duration: community.revealDuration, useNativeDriver: true }).start();
+  }, [status, reduceMotion, reveal]);
 
   const toggleHelpful = (target: CommunityPost) => {
     if (userId === null || !canWrite) {
@@ -52,7 +63,7 @@ export function CommunityFeed({ userId, gate, canWrite, localize, topic, followi
 
   useEffect(() => {
     const controller = new AbortController();
-    readFeed(userId, { topic, followingOnly, before: null, limit: pageSize }, controller.signal)
+    readFeed(userId, { topic: null, followingOnly: false, before: null, limit: pageSize }, controller.signal)
       .then(page => {
         setPosts(page);
         setHasMore(page.length === pageSize);
@@ -65,11 +76,11 @@ export function CommunityFeed({ userId, gate, canWrite, localize, topic, followi
         setStatus('error');
       });
     return () => controller.abort();
-  }, [userId, topic, followingOnly]);
+  }, [userId]);
 
   const refresh = () => {
     setRefreshing(true);
-    readFeed(userId, { topic, followingOnly, before: null, limit: pageSize }, new AbortController().signal)
+    readFeed(userId, { topic: null, followingOnly: false, before: null, limit: pageSize }, new AbortController().signal)
       .then(page => {
         setPosts(page);
         setHasMore(page.length === pageSize);
@@ -87,7 +98,7 @@ export function CommunityFeed({ userId, gate, canWrite, localize, topic, followi
     const last = posts[posts.length - 1];
     if (paging || !hasMore || last === undefined) return;
     setPaging(true);
-    readFeed(userId, { topic, followingOnly, before: last.createdAt, limit: pageSize }, new AbortController().signal)
+    readFeed(userId, { topic: null, followingOnly: false, before: last.createdAt, limit: pageSize }, new AbortController().signal)
       .then(page => {
         setPosts(current => [...current, ...page.filter(item => !current.some(existing => existing.id === item.id))]);
         setHasMore(page.length === pageSize);
@@ -106,86 +117,93 @@ export function CommunityFeed({ userId, gate, canWrite, localize, topic, followi
           ? <Notice tone="danger" text={localize('Tài khoản đang tạm bị hạn chế đăng bài và bình luận.', 'Your account is temporarily restricted from posting and commenting.')} />
           : null;
 
-  const top = (
-    <View>
-      <Text accessibilityRole="header" style={styles.title}>{localize('Cộng đồng', 'Community')}</Text>
-      <Text style={styles.subtitle}>{localize('Hỏi đáp và chia sẻ kinh nghiệm về nhà cửa và dịch vụ tại nhà.', 'Ask and share about home and home services.')}</Text>
-      <View style={styles.segment}>
-        <Chip label={localize('Dành cho bạn', 'For you')} active={!followingOnly} onPress={() => onFollowingOnly(false)} />
-        {userId !== null ? <Chip label={localize('Đang theo dõi', 'Following')} active={followingOnly} onPress={() => onFollowingOnly(true)} /> : null}
-        {userId !== null ? <Chip label={localize('Bài của tôi', 'My posts')} active={false} onPress={onMine} /> : null}
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.topics}>
-        <Chip label={localize('Tất cả', 'All')} active={topic === null} onPress={() => onTopic(null)} />
-        {communityTopics.map(entry => (
-          <Chip key={entry.id} label={localize(entry.vi, entry.en)} active={topic === entry.id} onPress={() => onTopic(entry.id)} />
-        ))}
-      </ScrollView>
-    </View>
-  );
-
   if (status === 'error' && failure === 'worker_incomplete') {
     return (
-      <View style={styles.blocked}>
-        {top}
-        <Notice text={errorText(failure, localize)} action={{ label: localize('Hoàn thiện hồ sơ', 'Complete profile'), onPress: () => onGateAction('complete_profile') }} />
-      </View>
+      <Animated.View style={[styles.reveal, { opacity: reveal }]}>
+        <View style={styles.blocked}>
+          <Notice text={errorText(failure, localize)} action={{ label: localize('Hoàn thiện hồ sơ', 'Complete profile'), onPress: () => onGateAction('complete_profile') }} />
+        </View>
+      </Animated.View>
     );
   }
 
+  const composer = (
+    <GlassCapsuleButton label={localize('Viết bài mới', 'Write a new post')} onPress={onCompose} radius={community.radius26} style={styles.capsule}>
+      <View style={styles.composerAvatar}>
+        <Icon name="user" size={community.iconSize20} color={horizonColors.muted} />
+      </View>
+      <Text style={styles.composerText} numberOfLines={1}>{localize('Bạn đang cần hỏi gì về nhà cửa?', 'What home question do you have?')}</Text>
+    </GlassCapsuleButton>
+  );
+
+  const mine = userId === null ? null : (
+    <GlassCapsuleButton label={localize('Bài của tôi', 'My posts')} onPress={onMine} radius={community.radius26} style={styles.capsule}>
+      <View style={styles.composerAvatar}>
+        <Icon name="history" size={community.iconSize20} color={horizonColors.muted} />
+      </View>
+      <Text style={styles.mineText}>{localize('Bài của tôi', 'My posts')}</Text>
+      <Icon name="chevron" size={community.iconSize18} color={colors.chevron} />
+    </GlassCapsuleButton>
+  );
+
   const header = (
     <View>
-      {top}
-      {gateNotice}
+      {composer}
+      {mine}
+      {gateNotice ? <View style={styles.gate}>{gateNotice}</View> : null}
     </View>
   );
 
   return (
-    <FlatList
-      data={posts}
-      keyExtractor={post => post.id}
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={styles.content}
-      ListHeaderComponent={header}
-      refreshing={refreshing}
-      onRefresh={refresh}
-      onEndReached={loadMore}
-      onEndReachedThreshold={0.4}
-      renderItem={({ item }) => (
-        <PostCard
-          post={item}
-          userId={userId}
-          localize={localize}
-          now={now}
-          onOpen={() => onOpenPost(item)}
-          onAuthor={() => onAuthor(item)}
-          onHelpful={() => toggleHelpful(item)}
-          onComment={() => onOpenPost(item)}
-          onMenu={item.author.id === userId ? undefined : () => onMenu(item)}
-        />
-      )}
-      ListEmptyComponent={
-        status === 'loading'
-          ? <Text style={styles.empty}>{localize('Đang tải…', 'Loading…')}</Text>
-          : status === 'error'
-            ? (
-              <View>
-                <Notice tone="danger" text={errorText(failure, localize)} />
-                <PrimaryButton label={localize('Thử lại', 'Try again')} onPress={refresh} />
-              </View>
-            )
-            : <Text style={styles.empty}>{localize('Chưa có bài nào trong mục này.', 'No posts here yet.')}</Text>
-      }
-    />
+    <Animated.View style={[styles.reveal, { opacity: reveal }]}>
+      <FlatList
+        data={posts}
+        keyExtractor={post => post.id}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={header}
+        refreshing={refreshing}
+        onRefresh={refresh}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.4}
+        renderItem={({ item }) => (
+          <PostCard
+            post={item}
+            userId={userId}
+            localize={localize}
+            now={now}
+            onOpen={() => onOpenPost(item)}
+            onAuthor={() => onAuthor(item)}
+            onHelpful={() => toggleHelpful(item)}
+            onComment={() => onOpenPost(item)}
+            onMenu={item.author.id === userId ? undefined : () => onMenu(item)}
+          />
+        )}
+        ListEmptyComponent={
+          status === 'loading'
+            ? <View>{[0, 1, 2, 3].map(index => <PostSkeleton key={index} />)}</View>
+            : status === 'error'
+              ? (
+                <View style={styles.gate}>
+                  <Notice tone="danger" text={errorText(failure, localize)} />
+                  <PrimaryButton label={localize('Thử lại', 'Try again')} onPress={refresh} />
+                </View>
+              )
+              : <Text style={styles.empty}>{localize('Chưa có bài nào trong mục này.', 'No posts here yet.')}</Text>
+        }
+      />
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { color: horizonColors.text, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight },
-  subtitle: { color: horizonColors.muted, fontSize: metrics.subtitleSize, lineHeight: metrics.subtitleLineHeight, marginTop: community.space6, marginBottom: community.space14 },
-  segment: { flexDirection: 'row', gap: community.space8, marginBottom: community.space10 },
-  topics: { gap: community.space8, paddingBottom: community.space14 },
-  content: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: metrics.contentPaddingTop, paddingBottom: community.space140 },
+  reveal: { flex: 1 },
+  content: { paddingTop: metrics.contentPaddingTop, paddingBottom: community.space140 },
+  capsule: { marginHorizontal: metrics.paddingHorizontal, marginTop: community.space8, flexDirection: 'row', alignItems: 'center', gap: community.space12, paddingHorizontal: community.space14, paddingVertical: community.space12 },
+  composerAvatar: { width: community.size36, height: community.size36, borderRadius: community.radius20, backgroundColor: colors.cardFill, alignItems: 'center', justifyContent: 'center' },
+  composerText: { flex: 1, color: horizonColors.muted, fontSize: metrics.rowTitleSize },
+  mineText: { flex: 1, color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
+  gate: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space14 },
   blocked: { flex: 1, paddingHorizontal: metrics.paddingHorizontal, paddingTop: metrics.contentPaddingTop },
-  empty: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, textAlign: 'center', marginTop: community.space40 },
+  empty: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, textAlign: 'center', marginTop: community.space40, paddingHorizontal: metrics.paddingHorizontal },
 });

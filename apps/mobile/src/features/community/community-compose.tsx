@@ -1,16 +1,16 @@
 import * as ImagePicker from 'expo-image-picker';
 import { randomUUID } from 'expo-crypto';
 import { useRef, useState } from 'react';
-import { Image, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Icon, PressScale } from '@/features/shared';
+import { GlassSurface, Icon, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { createPost, readPost, requestModeration, type ModerationOutcome, type PickedImage } from './community-api';
-import { communityLimits, communityTopics, draftProblems, moderationReasonCopy, type CommunityTopic, type DraftProblem } from './community-model';
-import { Chip, Notice, errorCode, errorText, type Localize } from './community-ui';
+import { communityLimits, communityTopics, customTopicId, draftProblems, moderationReasonCopy, suggestTopicLabels, type CommunityTopic, type DraftProblem } from './community-model';
+import { Chip, ChipRow, errorCode, errorText, type Localize } from './community-ui';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -23,6 +23,7 @@ type Draft = { postId: string; idempotencyKey: string; fingerprint: string };
 function problemText(problem: DraftProblem, localize: Localize): string {
   switch (problem) {
     case 'topic': return localize('Chọn chủ đề trước khi đăng.', 'Choose a topic before posting.');
+    case 'topic_label': return localize('Tên chủ đề dài 2 đến 40 ký tự, không gồm số hay ký hiệu.', 'The topic name must be 2 to 40 characters, without numbers or symbols.');
     case 'body_empty': return localize('Nhập nội dung trước khi đăng.', 'Write something before posting.');
     case 'body_long': return localize(`Nội dung tối đa ${communityLimits.bodyMax} ký tự.`, `The post can be up to ${communityLimits.bodyMax} characters.`);
     case 'images': return localize(`Tối đa ${communityLimits.imagesMax} ảnh.`, `Up to ${communityLimits.imagesMax} images.`);
@@ -35,6 +36,8 @@ function rejectionText(reasonCode: string | null, localize: Localize): string {
   return `${reason} ${localize('Sửa nội dung rồi đăng lại.', 'Edit the post and post again.')}`;
 }
 
+const webInputStyle = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
+
 export function ComposeSheet({ visible, userId, localize, onClose, onPublished }: {
   visible: boolean;
   userId: string;
@@ -43,6 +46,7 @@ export function ComposeSheet({ visible, userId, localize, onClose, onPublished }
   onPublished: (as: PublishedAs) => void;
 }) {
   const [topic, setTopic] = useState<CommunityTopic | null>(null);
+  const [topicLabel, setTopicLabel] = useState('');
   const [body, setBody] = useState('');
   const [images, setImages] = useState<PickedImage[]>([]);
   const [busy, setBusy] = useState(false);
@@ -50,8 +54,12 @@ export function ComposeSheet({ visible, userId, localize, onClose, onPublished }
   const draft = useRef<Draft | null>(null);
 
   const length = [...body.trim()].length;
-  const problems = draftProblems({ topic, body, imageCount: images.length });
+  const problems = draftProblems({ topic, topicLabel, body, imageCount: images.length });
   const canSubmit = problems.length === 0 && !busy;
+  const suggestions = topic === customTopicId ? suggestTopicLabels(topicLabel, localize) : [];
+  const firstProblem = problems[0];
+  const started = body.trim() !== '' || topic !== null || topicLabel !== '';
+  const hint = firstProblem && started ? problemText(firstProblem, localize) : null;
 
   const pick = async () => {
     const remaining = communityLimits.imagesMax - images.length;
@@ -62,21 +70,20 @@ export function ComposeSheet({ visible, userId, localize, onClose, onPublished }
     setImages(current => [...current, ...picked].slice(0, communityLimits.imagesMax));
   };
 
+  const showUnsupported = () => setNotice({ text: localize('Sticker và GIF chưa được hỗ trợ trong bài viết.', 'Stickers and GIFs are not supported in posts yet.'), tone: 'info' });
+
   const submit = async () => {
-    if (topic === null || problems.length > 0) {
-      const first = problems[0];
-      setNotice({ text: first ? problemText(first, localize) : '', tone: 'danger' });
-      return;
-    }
+    if (topic === null || problems.length > 0) return;
     setBusy(true);
     setNotice(null);
     const trimmed = body.trim();
-    const fingerprint = JSON.stringify([topic, trimmed, images.map(image => image.uri)]);
+    const label = topic === customTopicId ? topicLabel.trim() : null;
+    const fingerprint = JSON.stringify([topic, label, trimmed, images.map(image => image.uri)]);
     const current = draft.current?.fingerprint === fingerprint ? draft.current : { postId: randomUUID(), idempotencyKey: randomUUID(), fingerprint };
     draft.current = current;
     const controller = new AbortController();
     try {
-      await createPost(userId, { postId: current.postId, idempotencyKey: current.idempotencyKey, topic, body: trimmed, images }, controller.signal);
+      await createPost(userId, { postId: current.postId, idempotencyKey: current.idempotencyKey, topic, topicLabel: label, body: trimmed, images }, controller.signal);
       const outcome: ModerationOutcome = await requestModeration(userId, 'post', current.postId, controller.signal).catch((): ModerationOutcome => 'pending');
       draft.current = null;
       if (outcome === 'rejected') {
@@ -87,6 +94,7 @@ export function ComposeSheet({ visible, userId, localize, onClose, onPublished }
       setBody('');
       setImages([]);
       setTopic(null);
+      setTopicLabel('');
       onPublished(outcome === 'published' ? 'published' : outcome === 'held' ? 'held' : 'pending');
     } catch (caught) {
       if (errorCode(caught) !== 'network') draft.current = null;
@@ -97,77 +105,130 @@ export function ComposeSheet({ visible, userId, localize, onClose, onPublished }
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <View style={styles.header}>
-          <PressScale accessibilityRole="button" accessibilityLabel={localize('Hủy', 'Cancel')} onPress={onClose} style={styles.headerAction}>
-            <Text style={styles.headerActionLabel}>{localize('Hủy', 'Cancel')}</Text>
-          </PressScale>
-          <Text accessibilityRole="header" style={styles.headerTitle}>{localize('Viết bài', 'New post')}</Text>
-          <PressScale accessibilityRole="button" accessibilityState={{ disabled: !canSubmit }} accessibilityLabel={localize('Đăng', 'Post')} disabled={!canSubmit} onPress={submit} style={styles.headerAction}>
-            <Text style={[styles.headerActionLabel, styles.headerPrimary, !canSubmit && styles.disabledLabel]}>{busy ? localize('Đang đăng…', 'Posting…') : localize('Đăng', 'Post')}</Text>
-          </PressScale>
-        </View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-          <Text style={styles.label}>{localize('Chủ đề (bắt buộc)', 'Topic (required)')}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.topics}>
-            {communityTopics.map(entry => (
-              <Chip key={entry.id} label={localize(entry.vi, entry.en)} active={topic === entry.id} onPress={() => setTopic(entry.id)} />
-            ))}
-          </ScrollView>
-          <TextInput
-            accessibilityLabel={localize('Nội dung bài viết', 'Post text')}
-            multiline
-            value={body}
-            onChangeText={setBody}
-            placeholder={localize('Bạn đang gặp chuyện gì về nhà cửa?', 'What is happening with your home?')}
-            placeholderTextColor={horizonColors.muted}
-            style={styles.input}
-            textAlignVertical="top"
-          />
-          <Text style={[styles.counter, length > communityLimits.bodyMax && styles.counterOver]}>{`${length}/${communityLimits.bodyMax}`}</Text>
-          <View style={styles.images}>
-            {images.map((image, index) => (
-              <View key={`${image.uri}-${index}`} style={styles.imageWrap}>
-                <Image accessibilityLabel={localize(`Ảnh ${index + 1}`, `Image ${index + 1}`)} source={{ uri: image.uri }} style={styles.image} />
-                <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xóa ảnh ${index + 1}`, `Remove image ${index + 1}`)} onPress={() => setImages(current => current.filter((_, position) => position !== index))} style={styles.remove}>
-                  <Icon name="close" size={14} color={colors.mediaIcon} />
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.scrim}>
+        <GlassSurface variant="sheet" radius={metrics.cardRadius} style={styles.sheet}>
+          <SafeAreaView edges={['bottom']}>
+            <View style={styles.grabber} />
+            <View style={styles.header}>
+              <PressScale accessibilityRole="button" accessibilityLabel={localize('Hủy', 'Cancel')} onPress={onClose} style={styles.headerAction}>
+                <Text style={styles.headerActionLabel}>{localize('Hủy', 'Cancel')}</Text>
+              </PressScale>
+              <Text accessibilityRole="header" style={styles.headerTitle}>{localize('Viết bài', 'New post')}</Text>
+              <PressScale accessibilityRole="button" accessibilityState={{ disabled: !canSubmit }} accessibilityLabel={localize('Đăng', 'Post')} disabled={!canSubmit} onPress={submit} style={styles.headerAction}>
+                <Text style={[styles.headerActionLabel, styles.headerPrimary, !canSubmit && styles.disabledLabel]}>{busy ? localize('Đang đăng…', 'Posting…') : localize('Đăng', 'Post')}</Text>
+              </PressScale>
+            </View>
+            <View style={styles.compose}>
+              <View style={styles.avatar}>
+                <Icon name="user" size={community.iconSize20} color={horizonColors.muted} />
+              </View>
+              <View style={styles.composeMain}>
+                <TextInput
+                  accessibilityLabel={localize('Nội dung bài viết', 'Post text')}
+                  autoFocus
+                  multiline
+                  value={body}
+                  onChangeText={setBody}
+                  placeholder={localize('Bạn đang cần hỏi gì về nhà cửa?', 'What home question do you have?')}
+                  placeholderTextColor={horizonColors.muted}
+                  style={[styles.input, webInputStyle]}
+                  textAlignVertical="top"
+                />
+                {images.length > 0 ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbnails}>
+                    {images.map((image, index) => (
+                      <View key={`${image.uri}-${index}`} style={styles.imageWrap}>
+                        <Image accessibilityLabel={localize(`Ảnh ${index + 1}`, `Image ${index + 1}`)} source={{ uri: image.uri }} style={styles.image} />
+                        <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xóa ảnh ${index + 1}`, `Remove image ${index + 1}`)} onPress={() => setImages(current => current.filter((_, position) => position !== index))} style={styles.remove}>
+                          <Icon name="close" size={community.iconSize16} color={colors.mediaIcon} />
+                        </PressScale>
+                      </View>
+                    ))}
+                  </ScrollView>
+                ) : null}
+                <ChipRow>
+                  {communityTopics.map(entry => (
+                    <Chip key={entry.id} label={localize(entry.vi, entry.en)} active={topic === entry.id} onPress={() => setTopic(entry.id)} />
+                  ))}
+                  <Chip label={localize('Khác', 'Other')} active={topic === customTopicId} onPress={() => setTopic(customTopicId)} />
+                </ChipRow>
+                {topic === customTopicId ? (
+                  <View style={styles.custom}>
+                    <TextInput
+                      accessibilityLabel={localize('Tên chủ đề', 'Topic name')}
+                      maxLength={communityLimits.topicLabelMax}
+                      value={topicLabel}
+                      onChangeText={setTopicLabel}
+                      placeholder={localize('Gõ chủ đề, ví dụ: Thuê nhà', 'Type a topic, for example: Renting a home')}
+                      placeholderTextColor={horizonColors.muted}
+                      style={[styles.topicInput, webInputStyle]}
+                    />
+                    {suggestions.length > 0 ? (
+                      <ChipRow>
+                        {suggestions.map(label => (
+                          <Chip key={label} label={label} active={topicLabel === label} onPress={() => setTopicLabel(label)} />
+                        ))}
+                      </ChipRow>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            </View>
+            {notice && notice.text !== '' ? <Text style={[styles.notice, notice.tone === 'danger' && styles.noticeDanger]}>{notice.text}</Text> : null}
+            {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+            <View style={styles.toolbar}>
+              <View style={styles.tools}>
+                {images.length < communityLimits.imagesMax ? (
+                  <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm ảnh', 'Add image')} onPress={pick} style={styles.attach}>
+                    <Icon name="image" size={community.iconSize20} color={colors.unreadIcon} />
+                  </PressScale>
+                ) : <View style={styles.attach} />}
+                <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm sticker', 'Add sticker')} onPress={showUnsupported} style={styles.attach}>
+                  <Icon name="smile" size={community.iconSize20} color={horizonColors.muted} />
+                </PressScale>
+                <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm GIF', 'Add GIF')} onPress={showUnsupported} style={styles.attach}>
+                  <Text style={styles.gif}>GIF</Text>
                 </PressScale>
               </View>
-            ))}
-            {images.length < communityLimits.imagesMax ? (
-              <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm ảnh', 'Add image')} onPress={pick} style={styles.addImage}>
-                <Icon name="image" size={24} color={horizonColors.muted} />
-                <Text style={styles.addImageLabel}>{`${images.length}/${communityLimits.imagesMax}`}</Text>
-              </PressScale>
-            ) : null}
-          </View>
-          <Notice text={localize('Không chia sẻ SĐT/Zalo. Cần thợ? Kael sẽ kết nối giúp bạn.', 'Do not share phone numbers or Zalo. Need a worker? Kael will connect you.')} />
-          {notice && notice.text !== '' ? <Notice tone={notice.tone} text={notice.text} /> : null}
-        </ScrollView>
-      </SafeAreaView>
+              <Text style={[styles.counter, length > communityLimits.bodyMax && styles.counterOver]}>{`${images.length}/${communityLimits.imagesMax} · ${length}/${communityLimits.bodyMax}`}</Text>
+            </View>
+            <Text style={styles.caption}>{localize('Lưu ý: để an toàn cho cả khách và thợ, vui lòng không đăng SĐT hay Zalo. Cần thợ? Nhờ Kael kết nối giúp bạn.', 'Note: to keep customers and workers safe, please do not post phone numbers or Zalo. Need a worker? Let Kael connect you.')}</Text>
+          </SafeAreaView>
+        </GlassSurface>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: horizonColors.bg },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: metrics.paddingHorizontal, paddingVertical: community.space12 },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: horizonColors.editSheet.scrim },
+  sheet: { maxHeight: community.sheetMaxHeight, borderTopLeftRadius: metrics.cardRadius, borderTopRightRadius: metrics.cardRadius, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingTop: community.space8 },
+  grabber: { alignSelf: 'center', width: community.size36, height: community.space4, borderRadius: community.radius6, backgroundColor: horizonColors.muted, opacity: community.opacity40 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: metrics.paddingHorizontal, paddingVertical: community.space8 },
   headerAction: { minHeight: community.size44, justifyContent: 'center', minWidth: community.size60 },
   headerActionLabel: { color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
   headerPrimary: { color: colors.unreadIcon, textAlign: 'right' },
   disabledLabel: { opacity: community.opacity40 },
   headerTitle: { color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
-  content: { paddingHorizontal: metrics.paddingHorizontal, paddingBottom: community.space40, gap: community.space12 },
-  label: { color: colors.sectionTitle, fontSize: metrics.sectionTitleSize, fontWeight: metrics.sectionTitleWeight },
-  topics: { gap: community.space8 },
-  input: { minHeight: community.size150, borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, padding: community.space14, color: horizonColors.text, fontSize: metrics.rowTitleSize, lineHeight: community.bodyLineHeight },
-  counter: { alignSelf: 'flex-end', color: horizonColors.muted, fontSize: metrics.rowDetailSize },
+  compose: { flexDirection: 'row', gap: community.space12, paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8 },
+  avatar: { width: community.size36, height: community.size36, borderRadius: community.radius20, backgroundColor: colors.tileFill, alignItems: 'center', justifyContent: 'center' },
+  composeMain: { flex: 1, minWidth: community.size0, gap: community.space10 },
+  input: { minHeight: community.size60, maxHeight: community.size150, paddingTop: community.space6, color: horizonColors.text, fontSize: metrics.rowTitleSize, lineHeight: community.bodyLineHeight },
+  thumbnails: { gap: community.space8 },
+  imageWrap: { width: community.size60, height: community.size60 },
+  image: { width: community.size60, height: community.size60, borderRadius: community.radius12, backgroundColor: colors.tileFill },
+  remove: { position: 'absolute', top: community.space4, right: community.space4, width: community.size22, height: community.size22, borderRadius: community.radius11, backgroundColor: colors.mediaScrim, alignItems: 'center', justifyContent: 'center' },
+  custom: { gap: community.space8 },
+  topicInput: { minHeight: community.size40, paddingVertical: community.space8, borderBottomWidth: community.border1, borderBottomColor: horizonColors.muted, color: horizonColors.text, fontSize: metrics.rowTitleSize },
+  notice: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8, color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
+  noticeDanger: { color: colors.danger },
+  hint: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8, color: horizonColors.muted, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
+  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space12 },
+  tools: { flexDirection: 'row', alignItems: 'center', gap: community.space8 },
+  attach: { width: community.size40, height: community.size40, alignItems: 'center', justifyContent: 'center' },
+  gif: { color: horizonColors.muted, fontSize: community.metaSize, fontWeight: community.weightBold, borderWidth: community.border1, borderColor: horizonColors.muted, borderRadius: community.radius6, paddingHorizontal: community.space4, paddingVertical: community.space2 },
+  counter: { color: horizonColors.muted, fontSize: metrics.rowDetailSize },
   counterOver: { color: colors.danger },
-  images: { flexDirection: 'row', flexWrap: 'wrap', gap: community.space8 },
-  imageWrap: { width: community.size96, height: community.size96 },
-  image: { width: community.size96, height: community.size96, borderRadius: metrics.tileRadius, backgroundColor: colors.tileFill },
-  remove: { position: 'absolute', top: community.space6, right: community.space6, width: community.size24, height: community.size24, borderRadius: community.radius12, backgroundColor: colors.mediaScrim, alignItems: 'center', justifyContent: 'center' },
-  addImage: { width: community.size96, height: community.size96, borderRadius: metrics.tileRadius, backgroundColor: colors.tileFill, alignItems: 'center', justifyContent: 'center', gap: community.space4 },
-  addImageLabel: { color: horizonColors.muted, fontSize: metrics.rowDetailSize },
+  caption: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8, paddingBottom: community.space16, color: horizonColors.muted, fontSize: community.metaSize },
 });
