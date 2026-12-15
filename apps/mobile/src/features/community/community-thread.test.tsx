@@ -78,12 +78,26 @@ beforeEach(() => {
 });
 
 describe('PostThread replies', () => {
-  it('keeps the composer hidden until someone taps reply', async () => {
+  it('offers an empty top-level comment field before anyone is replied to', async () => {
     await renderThread();
 
     expect(await screen.findByText(comment.body)).toBeTruthy();
-    expect(screen.queryByLabelText('Viết bình luận')).toBeNull();
+    expect(screen.getByLabelText('Viết bình luận').props.value).toBe('');
     expect(screen.queryByLabelText('Gửi')).toBeNull();
+  });
+
+  it('lets a member comment on a post that has no comments yet', async () => {
+    readCommentsMock.mockResolvedValueOnce([]);
+    createCommentMock.mockResolvedValueOnce(undefined);
+    requestModerationMock.mockResolvedValueOnce('published');
+    await renderThread();
+
+    expect(await screen.findByText('Chưa có bình luận.')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Viết bình luận'), 'Mình cũng gặp lỗi này');
+    await fireEvent.press(screen.getByLabelText('Gửi'));
+
+    await waitFor(() => expect(createCommentMock).toHaveBeenCalledTimes(1));
+    expect(createCommentMock.mock.calls[0]?.[1]).toMatchObject({ postId: 'post-1', parentId: null, body: 'Mình cũng gặp lỗi này' });
   });
 
   it('opens the reply with the author mention in the field and no separate reply header', async () => {
@@ -97,6 +111,17 @@ describe('PostThread replies', () => {
     expect(screen.queryByText('Đang trả lời Lan')).toBeNull();
   });
 
+  it('puts the caret after the mention so the first typed letters follow it', async () => {
+    await renderThread();
+
+    await fireEvent.press(await screen.findByLabelText('Trả lời'));
+    expect(screen.getByLabelText('Viết bình luận').props.selection).toEqual({ start: 5, end: 5 });
+
+    await fireEvent.changeText(screen.getByLabelText('Viết bình luận'), '@Lan Xin chào');
+
+    expect(screen.getByLabelText('Viết bình luận').props.selection).toBeUndefined();
+  });
+
   it('shows the mention in the link colour so it reads apart from the typed reply', async () => {
     await renderThread();
 
@@ -105,14 +130,15 @@ describe('PostThread replies', () => {
     expect(StyleSheet.flatten(screen.getByText('@Lan').props.style).color).toBe(horizonColors.supportScreens.mention);
   });
 
-  it('closes the open reply when the same comment is tapped again', async () => {
+  it('clears the mention when the same comment is tapped again', async () => {
     await renderThread();
 
     await fireEvent.press(await screen.findByLabelText('Trả lời'));
-    expect(screen.getByLabelText('Viết bình luận')).toBeTruthy();
+    expect(screen.getByLabelText('Viết bình luận').props.value).toBe('@Lan ');
     await fireEvent.press(screen.getByLabelText('Trả lời'));
 
-    expect(screen.queryByLabelText('Viết bình luận')).toBeNull();
+    expect(screen.getByLabelText('Viết bình luận').props.value).toBe('');
+    expect(screen.queryByText('@Lan')).toBeNull();
   });
 
   it('explains that images, stickers and GIFs are not supported in comments', async () => {
@@ -197,6 +223,16 @@ describe('PostThread replies', () => {
     expect(props.onWriteBlocked).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Viết bình luận')).toBeNull();
     expect(createCommentMock).not.toHaveBeenCalled();
+  });
+
+  it('shows a guest a sign-in bar in place of the comment field on a post with no comments', async () => {
+    readCommentsMock.mockResolvedValueOnce([]);
+    const props = await renderThread({ userId: null, canWrite: false });
+
+    await fireEvent.press(await screen.findByLabelText('Đăng nhập để bình luận'));
+
+    expect(props.onWriteBlocked).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Viết bình luận')).toBeNull();
   });
 });
 

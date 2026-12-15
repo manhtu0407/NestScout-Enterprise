@@ -86,9 +86,10 @@ function CommentRow({ comment, localize, now, hasNext, onAuthor, onHelpful, onRe
 
 const webInputStyle = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0, caretColor: horizonColors.text } as const, default: undefined });
 
-function ReplyComposer({ text, mention, canSend, notice, localize, onChangeText, onSend, onUnsupported }: {
+function ReplyComposer({ text, mention, autoFocus, canSend, notice, localize, onChangeText, onSend, onUnsupported }: {
   text: string;
   mention: string;
+  autoFocus: boolean;
   canSend: boolean;
   notice: NoticeState | null;
   localize: Localize;
@@ -100,6 +101,7 @@ function ReplyComposer({ text, mention, canSend, notice, localize, onChangeText,
   const [progress] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
   const [expanded, setExpanded] = useState(false);
   const scroller = useRef<ScrollViewInstance>(null);
+  const [caret, setCaret] = useState<{ start: number; end: number } | undefined>(() => (autoFocus ? { start: mention.length, end: mention.length } : undefined));
 
   useEffect(() => {
     const animation = Animated.timing(progress, { toValue: 1, duration: reduceMotion ? 0 : community.revealDuration, useNativeDriver: true });
@@ -121,14 +123,18 @@ function ReplyComposer({ text, mention, canSend, notice, localize, onChangeText,
               <View>
                 <Text style={styles.input}>
                   {mention ? <Text style={styles.mention}>{mention}</Text> : null}
-                  {text.length > 0 ? text : <Text style={styles.placeholder}>{localize('Trả lời…', 'Reply…')}</Text>}
+                  {text.length > 0 ? text : <Text style={styles.placeholder}>{mention ? localize('Trả lời…', 'Reply…') : localize('Viết bình luận…', 'Write a comment…')}</Text>}
                 </Text>
                 <TextInput
                   accessibilityLabel={localize('Viết bình luận', 'Write a comment')}
-                  autoFocus
+                  autoFocus={autoFocus}
                   multiline
                   value={`${mention}${text}`}
-                  onChangeText={next => onChangeText(bodyOf(next, mention))}
+                  selection={caret}
+                  onChangeText={next => {
+                    setCaret(undefined);
+                    onChangeText(bodyOf(next, mention));
+                  }}
                   selectionColor={horizonColors.text}
                   style={[styles.input, styles.entry, styles.entryField, webInputStyle]}
                 />
@@ -249,7 +255,9 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
 
   const mention = replyTo ? mentionOf(replyTo.authorName) : '';
   const replyBody = `${mention}${text}`.trim();
-  const canSend = replyTo !== null && !busy && text.trim().length > 0 && replyProblems(replyBody).length === 0;
+  const canSend = !busy && text.trim().length > 0 && replyProblems(replyBody).length === 0;
+  const canCompose = userId !== null && canWrite;
+  const blockedLabel = userId === null ? localize('Đăng nhập để bình luận', 'Sign in to comment') : localize('Xem vì sao chưa thể bình luận', 'See why you cannot comment yet');
   const showUnsupported = () => setReplyNotice({ text: localize('Ảnh, sticker và GIF trong bình luận chưa được hỗ trợ.', 'Images, stickers and GIFs are not supported in comments yet.'), tone: 'info' });
 
   const send = async () => {
@@ -257,15 +265,16 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
       onWriteBlocked();
       return;
     }
-    if (replyTo === null || !canSend) return;
+    if (!canSend) return;
+    const parentId = replyTo?.parentId ?? null;
     setBusy(true);
     setReplyNotice(null);
-    const fingerprint = JSON.stringify([postId, replyTo.parentId, replyBody]);
+    const fingerprint = JSON.stringify([postId, parentId, replyBody]);
     const current = draft.current?.fingerprint === fingerprint ? draft.current : { commentId: randomUUID(), idempotencyKey: randomUUID(), fingerprint };
     draft.current = current;
     const controller = new AbortController();
     try {
-      await createComment(userId, { commentId: current.commentId, idempotencyKey: current.idempotencyKey, postId, parentId: replyTo.parentId, body: replyBody }, controller.signal);
+      await createComment(userId, { commentId: current.commentId, idempotencyKey: current.idempotencyKey, postId, parentId, body: replyBody }, controller.signal);
       const outcome: ModerationOutcome = await requestModeration(userId, 'comment', current.commentId, controller.signal).catch((): ModerationOutcome => 'pending');
       draft.current = null;
       if (outcome === 'rejected') {
@@ -353,10 +362,12 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
           ))}
           {notice && notice.text !== '' ? <View style={styles.notice}><Notice tone={notice.tone} text={notice.text} /></View> : null}
         </ScrollView>
-        {replyTo ? (
+        {canCompose ? (
           <ReplyComposer
+            key={replyTo?.commentId ?? 'top-level'}
             text={text}
             mention={mention}
+            autoFocus={replyTo !== null}
             canSend={canSend}
             notice={replyNotice}
             localize={localize}
@@ -364,7 +375,11 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
             onSend={send}
             onUnsupported={showUnsupported}
           />
-        ) : null}
+        ) : (
+          <PressScale accessibilityRole="button" accessibilityLabel={blockedLabel} onPress={onWriteBlocked} style={styles.lock}>
+            <Text style={styles.placeholder}>{blockedLabel}</Text>
+          </PressScale>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -392,6 +407,7 @@ const styles = StyleSheet.create({
   replyAction: { minHeight: community.size28, justifyContent: 'center' },
   replyLabel: { color: horizonColors.muted, fontSize: community.metaSize, fontWeight: community.weightSemibold },
   composer: { paddingHorizontal: metrics.paddingHorizontal, paddingVertical: community.space10 },
+  lock: { alignItems: 'center', paddingHorizontal: metrics.paddingHorizontal, paddingVertical: community.space10 },
   glass: { padding: community.space8, gap: community.space8 },
   composerRow: { flexDirection: 'row', alignItems: 'center', gap: community.space8 },
   plus: { width: community.size36, height: community.size36, alignItems: 'center', justifyContent: 'center' },
