@@ -151,25 +151,29 @@ never establishes native acceptance alone. The release gate is
   anyone holds the binary. Committed eas.json env for any profile may not carry a
   credential-named key or `NESTSCOUT_RELEASE_EVIDENCE`, and acceptance supplied through
   the build environment is refused.
-- **Native acceptance** (`release --profile app-store --artifact <file> --evidence <file>
-  [--baseline <rev>]`) is an operator-run check before submission. It reads the revision
-  from git HEAD and refuses an unclean checkout, hashes the artifact file, and requires
-  every record's `build.artifactSha256` to match it. It requires a `physical-device`
-  record whose verification method is `physical-device` and whose result is `pass`;
-  `simulator` records are accepted as data but can never satisfy this tier. Records must
-  name the Hermes runtime constants in `native-release-policy.ts`.
-- **Release authorization** is a separate `release-authorization` record carrying Founder
-  acceptance (`by: founder`, a valid time and a reference), bound to the release revision
-  and the same artifact. It is never carried from a baseline.
+- **Internal TestFlight submission** (`release --profile testflight --artifact <file>
+  --evidence <file>`) is an operator-run check after Founder approval and before upload
+  to the configured internal TestFlight group. It reads the revision from git HEAD and
+  refuses an unclean checkout, hashes the artifact file, and requires the approval record
+  to match the TestFlight profile, revision, runtime and artifact. This first internal
+  upload does not require a prior physical-device record; testers install the build from
+  TestFlight to perform that check. The submit profile must name at least one internal
+  group in `eas.json`.
+- **App Store release acceptance** (`release --profile app-store --artifact <file>
+  --evidence <file> [--baseline <rev>]`) remains stricter. It requires a passing
+  `physical-device` record and a separate `release-authorization` record carrying Founder
+  acceptance (`by: founder`, a valid time and a reference). Both records must bind to the
+  App Store profile, revision, Hermes runtime and exact artifact. A simulator record can
+  never satisfy physical-device acceptance. Neither record is carried from a baseline.
 
 Native-impact classification (`nativeReleaseRequired`) is consumed by release mode. With
 `--baseline <rev>`, when no native-impacting path changed since that baseline (root
 lockfile, mobile manifest, app.json, eas.json, iOS or Android projects, typeface
 registration, the startup gate, runtime target selection, the Build 17 startup path
 request-views.ts and content.ts, where the RelativeTimeFormat launch crash fixed in PR #260
-was reached, and the production origin module), the physical-device record may name the
-baseline revision, but only for the identical artifact. Backend and tooling changes
-therefore need no new native campaign while the shipped binary is unchanged.
+was reached, and the production origin module), the App Store physical-device record may
+name the baseline revision, but only for the identical artifact. Backend and tooling
+changes therefore need no new native campaign while the shipped binary is unchanged.
 
 The trust model is ordinary shared-privilege acceptance, not tamper-proof enforcement.
 The gate validates structure, revision binding and the SHA-256 digest of the artifact

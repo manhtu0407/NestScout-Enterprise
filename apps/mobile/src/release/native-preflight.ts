@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { buildTimeEvidenceErrors, checkBuildEnvironment, checkCommittedProfile, committedEnvErrors, evidenceShapeErrors, hermesRuntime, hostedNativeProfiles, isHostedNativeProfile, nativeReleaseRequired, releaseEvidenceErrors, storeProfileErrors, type EasProfile, type EvidenceRecord } from './native-release-policy.ts';
+import { buildTimeEvidenceErrors, checkBuildEnvironment, checkCommittedProfile, committedEnvErrors, evidenceShapeErrors, hermesRuntime, hostedNativeProfiles, isHostedNativeProfile, nativeReleaseRequired, releaseEvidenceErrors, storeProfileErrors, testflightGroupErrors, type EasProfile, type EasSubmitProfile, type EvidenceRecord } from './native-release-policy.ts';
 
 type Options = Readonly<Record<string, string | undefined>>;
-type EasConfig = { build: Record<string, EasProfile> };
+type EasConfig = { build: Record<string, EasProfile>; submit?: Record<string, EasSubmitProfile> };
 
 const repositoryRoot = path.resolve('..', '..');
 
@@ -110,7 +110,10 @@ function runRelease(options: Options): void {
     process.exit(1);
   }
   const config = readEasConfig();
-  const errors = checkCommittedProfile(profile, config.build[profile]);
+  const errors = [
+    ...checkCommittedProfile(profile, config.build[profile]),
+    ...(profile === 'testflight' ? testflightGroupErrors(config.submit?.testflight) : []),
+  ];
   const revision = git(['rev-parse', 'HEAD']);
   if (git(['status', '--porcelain', '--untracked-files=all']) !== '') {
     errors.push('the checkout has uncommitted or untracked changes; release evidence must bind to a clean committed revision');
@@ -141,13 +144,17 @@ function runRelease(options: Options): void {
     if (shape.length > 0) errors.push(...shape);
     else errors.push(...releaseEvidenceErrors(parsed.evidence as EvidenceRecord[], { profile, revision, artifactSha256, carriedRevision }));
   }
-  finish(errors, `PASS: ${profile} native acceptance and release authorization bind to ${revision} and artifact ${artifactSha256}.`);
+  const success = profile === 'testflight'
+    ? `PASS: ${profile} internal submission authorization binds to ${revision} and artifact ${artifactSha256}.`
+    : `PASS: ${profile} physical-device acceptance and release authorization bind to ${revision} and artifact ${artifactSha256}.`;
+  finish(errors, success);
 }
 
 async function runStatic(): Promise<void> {
   const config = readEasConfig();
   const errors = [
     ...hostedNativeProfiles.flatMap((profile) => checkCommittedProfile(profile, config.build[profile])),
+    ...testflightGroupErrors(config.submit?.testflight),
     ...storeProfileErrors(config.build),
     ...Object.entries(config.build).flatMap(([name, profile]) => committedEnvErrors(name, profile)),
   ];
