@@ -154,7 +154,7 @@ export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: Cust
     return { step: 3, stage: 'waiting', quoteCount: 0, dispatch, ...dispatchProgress(summary) };
   }
   const latest = latestQuote(quotes);
-  if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Báo giá sẽ hiện ở mục Báo giá khi có.' };
+  if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Chưa có báo giá nào. Nếu chưa có thợ được mời, hãy nhờ Kael đề xuất giá để gửi yêu cầu cho thợ.' };
   if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: 'Chờ báo giá mới.' };
   if (isExpired(latest, now)) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Báo giá đã hết hạn', nextAction: 'Chờ báo giá mới.' };
   if (latest.basis === 'kael_evidence' && latest.productionPriceVerified !== true) {

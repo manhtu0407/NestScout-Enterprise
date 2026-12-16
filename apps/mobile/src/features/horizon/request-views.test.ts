@@ -57,7 +57,7 @@ test('title is the first non-empty line and is truncated', () => {
 });
 
 test('a request without quotes waits for a quote', () => {
-  expect(deriveRequestProgress([], undefined, now)).toMatchObject({ step: 0, stage: 'waiting', quoteCount: 0, status: 'Đang chờ báo giá' });
+  expect(deriveRequestProgress([], undefined, now)).toMatchObject({ step: 0, stage: 'waiting', quoteCount: 0, status: 'Đang chờ báo giá', nextAction: expect.stringContaining('nhờ Kael đề xuất giá') });
 });
 
 test('an unsigned Kael proposal keeps the submitted milestone until the Worker agrees', () => {
