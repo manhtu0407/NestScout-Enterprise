@@ -133,6 +133,25 @@ const outcome = await runAgentTurn({
 assert.equal(workerReads, 2);
 assert.equal(outcome.text, `Mã đơn ${ownCode}, …, ….`);
 assert.deepEqual(events.filter(event => event.type === 'message_delta').map(event => event.text), [outcome.text]);
+const recheckStore = memoryStore(createDb(), users.worker.id);
+const recheckStarted = await recheckStore.startRun(crypto.randomUUID(), null, 'worker', 'Mã đơn của công việc là gì?');
+let recheckReads = 0;
+const recheck = await runAgentTurn({
+  actor: { mode: 'worker', userId: users.worker.id, capabilities: new Set(['worker']), autonomy: 'ask' },
+  config: readKaelConfig(baseEnv), store: recheckStore,
+  rest: async path => {
+    if (path !== 'rpc/worker_jobs_with_references') return Response.json([]);
+    recheckReads += 1;
+    return recheckReads === 1 ? Response.json([{ job_id: activeJob, stage: 'assigned', order_reference: ownCode }]) : new Response('unavailable', { status: 503 });
+  },
+  sovereign: { ...domain.agent, review: scriptedProvider('deepseek', [{ text: ['{"scope":"service"}'] }, { text: ['allow'] }]) },
+  providers: [scriptedProvider('deepseek', [{ tools: [{ id: 'worker-read', name: 'worker_jobs', input: {} }] }, { text: ['Mã đơn ', ownCode, ', ', inventedCode, '.'] }])],
+  runId: recheckStarted.run_id, conversationId: recheckStarted.conversation_id, emit: () => {}, signal: new AbortController().signal,
+  fetcher: async () => assert.fail('No provider or network requests'), today: '2026-12-05',
+});
+assert.equal(recheckReads, 2);
+assert.equal(recheck.status, 'completed');
+assert.equal(recheck.text, 'Mã đơn …, ….');
 const legacyStore = memoryStore(createDb(), users.worker.id);
 const legacyStarted = await legacyStore.startRun(crypto.randomUUID(), null, 'worker', `Mã đơn của công việc là gì? Có phải ${inventedCode}?`);
 const legacyEvents = [];

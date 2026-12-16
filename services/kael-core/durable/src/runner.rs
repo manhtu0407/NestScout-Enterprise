@@ -870,7 +870,6 @@ impl Runtime {
             outcome.status = forced_status.to_owned();
         }
         let mut stored = outcome.clone();
-        stored.text = order_reference::redact(&stored.text, &[]);
         if outcome.status == "completed" {
             let reads = lock(&ctx.executed).clone();
             let observed = order_reference::verified(&ctx.actor.mode, reads.values()
@@ -886,8 +885,8 @@ impl Runtime {
             let verified = order_reference::current(observed, &current);
             outcome.text = order_reference::redact(&outcome.text, &verified);
             outcome.suggestion = outcome.suggestion.map(|text| order_reference::redact(&text, &[]));
-            stored.text.clone_from(&outcome.text);
         }
+        stored.text = order_reference::stored(&stored.text, &outcome.text, outcome.status == "completed");
         let persisted = match ctx.store.finish_run(&ctx.run_id, &stored) {
             Ok(()) => true,
             Err(error) => {

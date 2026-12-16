@@ -130,6 +130,10 @@ pub(crate) fn current<'a>(observed: Vec<&'a str>, rows: &Value) -> Vec<&'a str> 
         .any(|row| row["order_reference"].as_str() == Some(*reference))).collect()
 }
 
+pub(crate) fn stored(raw: &str, shown: &str, completed: bool) -> String {
+    if completed { shown.to_owned() } else { redact(raw, &[]) }
+}
+
 pub(crate) fn redact_payload(value: &mut Value) {
     match value {
         Value::String(text) => *text = redact(text, &[]),
@@ -219,7 +223,17 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_reverification_read_masks_every_reference_in_the_persisted_text() {
+    fn the_stored_reply_keeps_only_what_a_completed_run_showed() {
+        let real = "NS-7K4M-9Q2D-3C5F";
+        let invented = "NS-5555-6666-7777";
+        let raw = format!("Mã đơn {real} hoặc {invented}.");
+        let shown = format!("Mã đơn {real} hoặc ….");
+        assert_eq!(stored(&raw, &shown, true), shown);
+        assert_eq!(stored(&raw, &shown, false), "Mã đơn … hoặc ….");
+    }
+
+    #[test]
+    fn a_failed_reverification_read_leaves_no_reference_allowed() {
         let real = "NS-7K4M-9Q2D-3C5F";
         let invented = "NS-5555-6666-7777";
         let reply = format!("Mã đơn của bạn là {real}, hoặc dùng tạm {invented}.");
