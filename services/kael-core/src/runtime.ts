@@ -69,7 +69,6 @@ export type RunInput = {
 export type RunOutcome = {
   status: 'completed' | 'failed' | 'cancelled';
   text: string;
-  persistedText?: string;
   complete: boolean;
   provider: ProviderId | null;
   model: string | null;
@@ -186,7 +185,6 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         const redact = (visible: unknown) => sovereign?.evaluate<string>({
           operation: 'order_reference_reply', mode: actor.mode, reads: bookingReads, current: visible, text: outcome.text,
         }) ?? sovereign?.clarify ?? '';
-        outcome.persistedText = redact([]);
         outcome.text = redact(current);
       }
       if (referenceGuard) {

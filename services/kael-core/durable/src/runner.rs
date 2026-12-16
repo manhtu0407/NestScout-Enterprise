@@ -886,6 +886,7 @@ impl Runtime {
             let verified = order_reference::current(observed, &current);
             outcome.text = order_reference::redact(&outcome.text, &verified);
             outcome.suggestion = outcome.suggestion.map(|text| order_reference::redact(&text, &[]));
+            stored.text.clone_from(&outcome.text);
         }
         let persisted = match ctx.store.finish_run(&ctx.run_id, &stored) {
             Ok(()) => true,

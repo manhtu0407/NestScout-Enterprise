@@ -132,7 +132,6 @@ const outcome = await runAgentTurn({
 });
 assert.equal(workerReads, 2);
 assert.equal(outcome.text, `Mã đơn ${ownCode}, …, ….`);
-assert.equal(outcome.persistedText, 'Mã đơn …, …, ….');
 assert.deepEqual(events.filter(event => event.type === 'message_delta').map(event => event.text), [outcome.text]);
 const legacyStore = memoryStore(createDb(), users.worker.id);
 const legacyStarted = await legacyStore.startRun(crypto.randomUUID(), null, 'worker', `Mã đơn của công việc là gì? Có phải ${inventedCode}?`);

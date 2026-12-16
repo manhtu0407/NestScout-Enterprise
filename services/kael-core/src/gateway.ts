@@ -984,7 +984,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         ? 'completed' : signal.aborted ? 'interrupted' : result.status;
       try {
         await store.finishRun({
-          runId, status, text: result.persistedText ?? result.text, complete: result.complete, provider: result.provider, model: result.model,
+          runId, status, text: result.text, complete: result.complete, provider: result.provider, model: result.model,
           inputTokens: result.inputTokens, outputTokens: result.outputTokens, steps: result.steps, error: result.error,
         });
         persisted = true;

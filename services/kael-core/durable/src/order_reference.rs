@@ -217,4 +217,22 @@ mod tests {
         assert_eq!(current(evidence, &json!([{"order_reference":second}])), [second]);
         assert!(verified("worker", [&json!({"jobs":[]})]).is_empty());
     }
+
+    #[test]
+    fn a_failed_reverification_read_masks_every_reference_in_the_persisted_text() {
+        let real = "NS-7K4M-9Q2D-3C5F";
+        let invented = "NS-5555-6666-7777";
+        let reply = format!("Mã đơn của bạn là {real}, hoặc dùng tạm {invented}.");
+        let rows = json!({"requests":[{"job":{"job_id":"one","order_reference":real}}]});
+        let observed = verified("client", [&rows]);
+        assert_eq!(observed, [real]);
+        for failed_read in [Value::Null, json!({"code":"PGRST301","message":"JWT expired"}), json!([]), json!([{"order_reference":invented}])] {
+            let allowed = current(observed.clone(), &failed_read);
+            assert!(allowed.is_empty(), "{failed_read}");
+            let persisted = redact(&reply, &allowed);
+            assert_eq!(persisted, "Mã đơn của bạn là …, hoặc dùng tạm ….");
+        }
+        let healthy = current(observed.clone(), &json!([{"order_reference":real}]));
+        assert_eq!(redact(&reply, &healthy), format!("Mã đơn của bạn là {real}, hoặc dùng tạm …."));
+    }
 }
