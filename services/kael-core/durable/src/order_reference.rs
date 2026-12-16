@@ -130,8 +130,8 @@ pub(crate) fn current<'a>(observed: Vec<&'a str>, rows: &Value) -> Vec<&'a str> 
         .any(|row| row["order_reference"].as_str() == Some(*reference))).collect()
 }
 
-pub(crate) fn stored(raw: &str, shown: &str, completed: bool) -> String {
-    if completed { shown.to_owned() } else { redact(raw, &[]) }
+pub(crate) fn stored(raw: &str, verified: Option<&str>) -> String {
+    verified.map_or_else(|| redact(raw, &[]), str::to_owned)
 }
 
 pub(crate) fn redact_payload(value: &mut Value) {
@@ -228,8 +228,8 @@ mod tests {
         let invented = "NS-5555-6666-7777";
         let raw = format!("Mã đơn {real} hoặc {invented}.");
         let shown = format!("Mã đơn {real} hoặc ….");
-        assert_eq!(stored(&raw, &shown, true), shown);
-        assert_eq!(stored(&raw, &shown, false), "Mã đơn … hoặc ….");
+        assert_eq!(stored(&raw, Some(&shown)), shown);
+        assert_eq!(stored(&raw, None), "Mã đơn … hoặc ….");
     }
 
     #[test]

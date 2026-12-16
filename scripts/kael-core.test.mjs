@@ -510,7 +510,7 @@ test('the stored reply is the guarded text and a failing reference guard stores 
   const failing = await stored(fields => fields.operation === 'order_reference_event' ? fields.event : null);
   assert.equal(failing.finished.length, 1);
   assert.equal(failing.finished[0].text, '');
-  assert.notEqual(failing.finished[0].status, 'completed');
+  assert.equal(failing.finished[0].status, 'failed');
 });
 
 test('Anthropic receives the current saved language as policy and leaves explicit overrides in the latest request', async () => {

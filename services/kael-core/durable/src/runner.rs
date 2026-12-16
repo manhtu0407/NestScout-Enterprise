@@ -886,7 +886,7 @@ impl Runtime {
             outcome.text = order_reference::redact(&outcome.text, &verified);
             outcome.suggestion = outcome.suggestion.map(|text| order_reference::redact(&text, &[]));
         }
-        stored.text = order_reference::stored(&stored.text, &outcome.text, outcome.status == "completed");
+        stored.text = order_reference::stored(&stored.text, (outcome.status == "completed").then_some(outcome.text.as_str()));
         let persisted = match ctx.store.finish_run(&ctx.run_id, &stored) {
             Ok(()) => true,
             Err(error) => {
