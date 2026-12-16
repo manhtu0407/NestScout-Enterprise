@@ -21,6 +21,9 @@ export type ToolContext = {
   emit: KaelEmitter;
   fetcher: Fetcher;
   signal: AbortSignal;
+  orderReferences?: boolean;
+  reviseDraftArtifact?: (artifact: TaskArtifact, draft: NonNullable<TaskArtifact['draft']>) => TaskArtifact | null;
+  submissionPriceSummary?: (artifact: TaskArtifact) => string | null;
 };
 
 export type ToolExecution = {
@@ -152,7 +155,8 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
   if (requests.length === 0) return ok({ requests: [], notice: dataNotice });
   const ids = requests.map(row => String(row.id)).join(',');
   const quotes = await getJson(ctx, `service_quotes?select=id,request_id,version,scope,amount_minor,currency,expires_at,basis,accepted_at,rejected_at&request_id=in.(${ids})&order=version.desc`) as Record<string, unknown>[];
-  const jobs = await getJson(ctx, `service_jobs?select=id,request_id,stage,version&request_id=in.(${ids})`) as Record<string, unknown>[];
+  const jobFields = ctx.orderReferences ? 'id,request_id,stage,version,order_reference' : 'id,request_id,stage,version';
+  const jobs = await getJson(ctx, `service_jobs?select=${jobFields}&request_id=in.(${ids})`) as Record<string, unknown>[];
   const jobIds = jobs.map(row => String(row.id)).join(',');
   const submissions = jobIds ? await getJson(ctx, `service_submissions?select=id,job_id,evidence,decision&job_id=in.(${jobIds})`) as Record<string, unknown>[] : [];
   const dispatch = await getJson(ctx, 'rpc/get_dispatch_summary', { method: 'POST', body: { p_request_ids: requests.map(row => String(row.id)) } }) as Record<string, unknown>[];
@@ -196,7 +200,8 @@ async function customerRequests(ctx: ToolContext, limit: number): Promise<ToolEx
           can_retry: summary.can_retry, can_cancel: summary.can_cancel, can_reclassify: summary.can_reclassify,
           next_retry_at: summary.next_retry_at ?? null, retries_left: summary.retries_left, last_outcome: summary.last_outcome ?? null,
         } : null,
-        job: job ? { job_id: job.id, stage: job.stage, version: job.version, work_accepted: jobSubmissions.some(row => row.decision === 'accepted') } : null,
+        job: job ? { job_id: job.id, stage: job.stage, version: job.version, work_accepted: jobSubmissions.some(row => row.decision === 'accepted'),
+          ...(ctx.orderReferences ? { order_reference: job.order_reference ?? null } : {}) } : null,
         pending_submission: submission ? { submission_id: submission.id, evidence: clip(submission.evidence, 300) } : null,
         ...(job && changes.some(row => row.job_id === job.id) ? { job_change: jobChangeView(changes.find(row => row.job_id === job.id) as Record<string, unknown>, ctx.actor.userId) } : {}),
         ...(job && scopes.some(row => row.job_id === job.id) ? { scope_proposal: scopeProposalView(scopes.find(row => row.job_id === job.id) as Record<string, unknown>) } : {}),
@@ -242,7 +247,7 @@ async function workerJobs(ctx: ToolContext): Promise<ToolExecution> {
   const [cards, offers, jobs, holds, settlements] = await Promise.all([
     getJson(ctx, 'rpc/worker_job_cards', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_offers', { method: 'POST', body: {} }),
-    getJson(ctx, 'rpc/worker_jobs', { method: 'POST', body: {} }),
+    getJson(ctx, ctx.orderReferences ? 'rpc/worker_jobs_with_references' : 'rpc/worker_jobs', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_booking_status', { method: 'POST', body: {} }),
     getJson(ctx, 'rpc/worker_settlement_status', { method: 'POST', body: {} }),
   ]) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]];
@@ -265,6 +270,7 @@ async function workerJobs(ctx: ToolContext): Promise<ToolExecution> {
     jobs: jobs.slice(0, 20).map(row => ({
       job_change: changes.some(change => change.job_id === row.job_id) ? jobChangeView(changes.find(change => change.job_id === row.job_id) as Record<string, unknown>, ctx.actor.userId) : null,
       job_id: row.job_id, stage: row.stage, version: row.version, scope: clip(row.scope, 300),
+      ...(ctx.orderReferences ? { order_reference: row.order_reference ?? null } : {}),
       title: clip(card('job', row.job_id)?.title, 80), location: clip(card('job', row.job_id)?.location, 200),
       customer_label: clip(card('job', row.job_id)?.customer_label, 40), preferred_visit_at: card('job', row.job_id)?.preferred_visit_at ?? null,
     })),
@@ -606,17 +612,21 @@ async function webSearch(ctx: ToolContext, query: string): Promise<ToolExecution
 async function draftServiceRequest(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolExecution> {
   const task = knownTask(ctx, args.task_id);
   if (!task) return failed('unknown_task');
+  if (task.artifact.pricing_recovery) return failed('submitted_scope_is_locked', task.id, 'denied');
   if (task.kind !== 'service_request' || isTerminal(task.status)) return failed('task_not_open_service_request', task.id);
   const missing = (args.missing as string[]).filter(item => item !== 'description' || String(args.description).trim() === '');
   const draft = { description: String(args.description).trim(), location: String(args.location).trim(), preferred_time: String(args.preferred_time).trim(), service_id: String(args.service_id ?? '').trim(), missing };
   const status: KaelTaskStatus = missing.length > 0 ? 'waiting_for_input' : 'running';
   const summary = missing.length > 0 ? `Bản nháp còn thiếu: ${missing.join(', ')}` : 'Bản nháp đã đủ thông tin, chưa gửi';
-  return await saveTask(ctx, task, { title: task.title, kind: task.kind, status, summary, artifact: { ...task.artifact, draft }, event: 'draft_prepared' });
+  const artifact = ctx.reviseDraftArtifact ? ctx.reviseDraftArtifact(task.artifact, draft) : { ...task.artifact, draft };
+  if (!artifact) return failed('pricing_draft_validation_unavailable', task.id, 'unavailable');
+  return await saveTask(ctx, task, { title: task.title, kind: task.kind, status, summary, artifact, event: 'draft_prepared' });
 }
 
 async function requestSubmitApproval(ctx: ToolContext, args: Record<string, unknown>, tool: string): Promise<ToolExecution> {
   const task = knownTask(ctx, args.task_id);
   if (!task) return failed('unknown_task');
+  if (task.artifact.pricing_recovery) return failed('service_request_already_submitted', task.id, 'denied');
   const draft = task.artifact.draft;
   if (task.kind !== 'service_request' || !draft || draft.missing.length > 0 || draft.description === '') return failed('draft_incomplete', task.id);
   const approvalArgs = { task_id: task.id, description: draft.description, location: draft.location, preferred_time: draft.preferred_time, service_id: draft.service_id ?? '' };
@@ -627,9 +637,10 @@ async function requestSubmitApproval(ctx: ToolContext, args: Record<string, unkn
     'Địa điểm': draft.location || 'Chưa cung cấp',
     'Thời gian mong muốn': draft.preferred_time || 'Chưa cung cấp',
   };
+  const price = ctx.submissionPriceSummary?.(task.artifact);
   const result = await ctx.store.requestApproval({
     runId: ctx.runId, taskId: task.id, expectedVersion: task.version, tool, args: approvalArgs, fingerprint: bound,
-    summary: 'Gửi yêu cầu dịch vụ', details, ttlSeconds: ctx.config.limits.approvalTtlSeconds,
+    summary: 'Gửi yêu cầu dịch vụ', details: price ? { ...details, 'Báo giá': price } : details, ttlSeconds: ctx.config.limits.approvalTtlSeconds,
   });
   if (result.status === 'unresolved') {
     return {

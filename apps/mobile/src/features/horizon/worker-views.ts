@@ -64,6 +64,7 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
   const stamped = card?.updated_at ? relativeTimeLabel(card.updated_at, now) : '';
   const base = {
     id: job.job_id,
+    orderReference: job.order_reference,
     title: card?.title || job.scope,
     icon: requestIcon(description),
     area: card?.location ?? '',

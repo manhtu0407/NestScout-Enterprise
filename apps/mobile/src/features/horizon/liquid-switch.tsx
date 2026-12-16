@@ -5,6 +5,7 @@ import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
@@ -23,12 +24,12 @@ export function LiquidSwitchTrack({ value, pressed }: { value: boolean; pressed:
     const toValue = value ? 1 : 0;
     const animation = reduceMotion
       ? Animated.parallel([
-        Animated.timing(lead, { toValue, duration: metrics.switchReducedDuration, useNativeDriver: true }),
-        Animated.timing(trail, { toValue, duration: metrics.switchReducedDuration, useNativeDriver: true }),
+        Animated.timing(lead, { toValue, duration: metrics.switchReducedDuration, useNativeDriver: nativeDriver }),
+        Animated.timing(trail, { toValue, duration: metrics.switchReducedDuration, useNativeDriver: nativeDriver }),
       ])
       : Animated.parallel([
-        Animated.spring(lead, { toValue, ...metrics.switchLeadSpring, useNativeDriver: true }),
-        Animated.spring(trail, { toValue, ...metrics.switchTrailSpring, useNativeDriver: true }),
+        Animated.spring(lead, { toValue, ...metrics.switchLeadSpring, useNativeDriver: nativeDriver }),
+        Animated.spring(trail, { toValue, ...metrics.switchTrailSpring, useNativeDriver: nativeDriver }),
       ]);
     animation.start();
     return () => animation.stop();
@@ -36,7 +37,7 @@ export function LiquidSwitchTrack({ value, pressed }: { value: boolean; pressed:
 
   useEffect(() => {
     if (reduceMotion) return undefined;
-    const animation = Animated.spring(press, { toValue: pressed ? 1 : 0, ...metrics.switchSpring, useNativeDriver: true });
+    const animation = Animated.spring(press, { toValue: pressed ? 1 : 0, ...metrics.switchSpring, useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [press, pressed, reduceMotion]);

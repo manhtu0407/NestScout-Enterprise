@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -30,7 +31,7 @@ export function CollapsibleGroup({ title, expanded, onToggle, first, badge = 0, 
       toValue: expanded ? 1 : 0,
       duration: reduceMotion ? metrics.groupReducedDuration : expanded ? metrics.groupRevealDuration : metrics.groupHideDuration,
       easing: revealEasing,
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     });
     animation.start(({ finished }) => { if (finished && !expanded) setHidden(true); });
     return () => animation.stop();

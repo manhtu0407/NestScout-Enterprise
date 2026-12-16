@@ -68,6 +68,71 @@ TLS hostname verification with the pinned public CA. These credentials never ent
 Preview. The local account command remains available for an owned local CLI stack.
 Clean up each run after use; do not copy Production data or credentials.
 
+## Acceptance preflight
+
+Use `create-acceptance SERVICES` (for example `aircon,water`) to create a run with a
+Customer, a primary Worker, a replacement Worker and an Operator. Both Workers are
+provisioned with the scenario services, a listed profile, accepting jobs and the
+`local_fixture` qualification; the Founder's personal Worker profile is never used or
+modified. Before any paid provider window, run
+`npm run test:accounts:canary -- preflight RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD`.
+It verifies every role, session, consent, Worker qualification and service coverage, the
+reviewer selection path for the primary and replacement Workers, Operator access beyond
+the window, a clean candidate working tree with the candidate database functions, and no
+other open window. `preflight-attest` records a passing result in the Canary database;
+the database refuses to enable or widen a Canary provider window without one fresh,
+unconsumed attestation covering the actors and limits, and each attestation is single use.
+The deployed Edge Function identity remains operator-attested.
+
+`adopt-acceptance SERVICES CUSTOMER_EMAIL WORKER_EMAIL REPLACEMENT_EMAIL` (Canary only) lets
+UI-registered, Admin-approved Synthetic accounts join a run in place of the fixture-provisioned
+Customer and Workers. The Founder supplies the three exact lowercase addresses; there is no
+wildcard, listing or bulk mode, and addresses in the `example.invalid` namespace are refused.
+Adoption reads backend records and refuses unless every identity is a confirmed, non-anonymous,
+email-only, untagged, non-Admin account with no finance rows and only client sessions (a browser
+or native app; any scripted or HTTP-library user agent refuses). Each Worker must also have an
+approved, reviewed qualification that the Worker submitted and the designated Admin approved at
+the current profile version with no later adverse decision (a reinstated Worker is refused), an
+active access grant, operational eligibility, a listed accepting profile covering the scenario
+services, and no `worker_dispatch_eligibility` row of any basis. Creation through the interface
+is established by the Founder's attestation of the three addresses plus these checks; the hosted
+Auth audit log is empty, so a service-role-created account that later signs in with a browser
+user agent cannot be told apart by this command.
+
+Adoption then writes only the campaign isolation metadata (`test_run`, `test_role`) through the
+Auth administration API and records the run with its evidence. It never creates or changes a
+qualification, identity verification, access grant, dispatch eligibility, profile, budget or
+preflight. It is idempotent for the same addresses and services while the run is live, resumes a
+partially tagged run, and rolls membership back on failure (a run whose membership cannot be
+released is kept for `cleanup`). `provision` creates only the Operator, `preflight` re-verifies
+the same evidence for adopted runs and fails on any fixture row, and the fixture arm is
+unchanged for runs created by `create-acceptance`. `cleanup` and `expire` revoke sessions, pause
+the Workers, remove the campaign tag and delete only the Operator; adopted accounts and their
+data are never deleted. While tagged, an account has no live finance policy unless someone creates a sandbox policy
+for the run, and the finance identity guard refuses tag changes once finance rows or such a
+policy exist, so adoption refuses accounts with finance rows and a sandbox policy must not be
+created for an adopted run.
+Adopted accounts count as genuine Account V2 acceptance; fixture Workers never do. The provider
+ceilings, the window validator and the single-use, revision-bound attestation are unchanged.
+
+A fifth argument, the run ID the three identities already carry, selects the Founder-approved
+reused-tag exception for accounts the finance identity guard has made immutable. It changes no
+tag. The command requires all three identities to carry exactly that tag with the matching
+role, no other account to carry it, and no run record for it in the local run directory; it
+waives only the untagged, fixture-row and finance-row conditions, and every Worker condition
+and every other identity condition still applies. The run takes the tag as its ID and records
+the waivers and the evidence. The finance identity guard also refuses any new account that
+joins a tag with a finance policy, so the Operator of such a run is created without the run tag,
+with only the `operator` test role, and is identified by its exact run-derived address. Such a
+run cannot exercise finance-sandbox administrator actions as its Operator. `preflight` accepts
+fixture eligibility for such a run, rejects an Operator that carries the tag, fails if any other
+account carries the tag, and never treats the fixture row as qualification. Because the adopted accounts
+keep the tag, `cleanup` without the run record never reports such a run absent; recover the run record first.
+`cleanup` and `expire` deactivate the accounts and delete the Operator but leave the tag in
+place, because it predates the campaign and the guard forbids removing it. The tag admits its
+holders to the paid Kael route only while the `KAEL_SYNC_*` gate names it, so the gate must be
+closed after the window. Evidence for such a run is labeled as carrying fixture eligibility.
+
 ## Shared agent setup and verification
 
 Codex reads root `AGENTS.md` and the canonical `.agents/skills/` library.
@@ -164,3 +229,23 @@ Check the actual gateway and Rust routes before accepting the candidate.
 Exercise both signed-in roles in Canary. Verify persisted provider evidence,
 source attribution, application behavior and guard rejections against the
 same deployed source. Preserve the current pricing and booking authorities.
+
+## Kael commercial component acceptance
+
+Hosted Canary uses the synthetic campaign adapter for Kael evidence quotes
+and pricing recovery. Standard Production Edge can admit ordinary-account
+market research under its own metering policy. That research is nonbinding.
+The approved Production pricing gates remain closed.
+
+For acceptance of the Canary commercial changes, fetch `origin/main` and
+run `npm run health:review-diff -- --require-acceptance --reviewer <tag> --acceptance-evidence <directory> --run check --run verify:negative`
+with the existing independent signed review. The signed acceptance metadata
+binds the head, main, Canary runtime version and WASM digest, test evidence,
+direct Preview evidence, cleanup and all mandatory component criteria.
+The verifier checks the signature, fingerprints of the four evidence reports,
+the recorded environment and runtime identities, and the timestamps.
+The evidence directory contains `local.json`, `hosted_ci.json`,
+`direct_preview.json` and `cleanup.json`.
+The reviewer still verifies actual evidence and provenance, including
+whether screenshots came from direct interactive Preview and which agent
+and browser captured them.

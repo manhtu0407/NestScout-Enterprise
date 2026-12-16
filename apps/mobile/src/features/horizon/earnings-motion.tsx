@@ -3,6 +3,7 @@ import { Animated, Easing, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.workerEarnings;
 const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
@@ -17,7 +18,7 @@ export function FadeIn({ children, style, delay = 0 }: FadeInProps) {
       progress.setValue(1);
       return undefined;
     }
-    const motion = Animated.timing(progress, { toValue: 1, duration: metrics.fadeDuration, delay, easing: easeOut, useNativeDriver: true });
+    const motion = Animated.timing(progress, { toValue: 1, duration: metrics.fadeDuration, delay, easing: easeOut, useNativeDriver: nativeDriver });
     motion.start();
     return () => motion.stop();
   }, [delay, progress, reduceMotion]);
@@ -35,7 +36,7 @@ export function GrowUp({ children, style, index }: GrowProps) {
       progress.setValue(1);
       return undefined;
     }
-    const motion = Animated.timing(progress, { toValue: 1, duration: metrics.growDuration, delay: index * metrics.growStagger, easing: easeOut, useNativeDriver: true });
+    const motion = Animated.timing(progress, { toValue: 1, duration: metrics.growDuration, delay: index * metrics.growStagger, easing: easeOut, useNativeDriver: nativeDriver });
     motion.start();
     return () => motion.stop();
   }, [index, progress, reduceMotion]);

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useGlassAccessibility, type ReviewReactionCount, type ReviewReactionId } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -88,15 +89,15 @@ function Pill({ option, count, reacted, disabled, onPress }: PillProps) {
   const [kick] = useState(() => new Animated.Value(1));
   useEffect(() => {
     if (reduceMotion) return undefined;
-    const motion = Animated.timing(scale, { toValue: 1, duration: metrics.enterDuration, easing: easeOut, useNativeDriver: true });
+    const motion = Animated.timing(scale, { toValue: 1, duration: metrics.enterDuration, easing: easeOut, useNativeDriver: nativeDriver });
     motion.start();
     return () => motion.stop();
   }, [reduceMotion, scale]);
   useEffect(() => {
     if (reduceMotion || !reacted) return;
     Animated.sequence([
-      Animated.timing(kick, { toValue: metrics.kickScale, duration: metrics.kickDuration, easing: easeOut, useNativeDriver: true }),
-      Animated.timing(kick, { toValue: 1, duration: metrics.kickDuration, easing: easeOut, useNativeDriver: true }),
+      Animated.timing(kick, { toValue: metrics.kickScale, duration: metrics.kickDuration, easing: easeOut, useNativeDriver: nativeDriver }),
+      Animated.timing(kick, { toValue: 1, duration: metrics.kickDuration, easing: easeOut, useNativeDriver: nativeDriver }),
     ]).start();
   }, [reacted, reduceMotion, kick]);
   const Glyph = option.icon;

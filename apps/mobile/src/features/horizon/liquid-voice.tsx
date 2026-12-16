@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -114,7 +115,7 @@ export function LiquidVoiceCapsule({ meter, onCancel, onSend }: CapsuleProps) {
       progress.setValue(1);
       return undefined;
     }
-    const animation = Animated.spring(progress, { toValue: 1, ...metrics.voiceSpring, useNativeDriver: true });
+    const animation = Animated.spring(progress, { toValue: 1, ...metrics.voiceSpring, useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [progress, reduceMotion]);

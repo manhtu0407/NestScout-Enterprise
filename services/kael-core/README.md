@@ -189,7 +189,7 @@ evaluation suite checks every emitted event against it.
 
 ## Limits
 
-Six model calls, eight tool calls, 4,096 output tokens per call and 60 seconds per
+Six model calls in the Edge runtime (eight in the Rust durable runtime; an Edge sovereign run allows ten with one reserved for the scope review), eight tool calls, 4,096 output tokens per call and 60 seconds per
 run; a 16-message, 24,000-character history window; 12 runs per minute and 300 per
 day per account; fifteen-minute approvals. Approval waits are durable database
 state, not open connections.

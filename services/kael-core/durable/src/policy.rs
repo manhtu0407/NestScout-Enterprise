@@ -312,7 +312,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "price_proposal_prepare",
-            description: "Prepare a nonbinding Kael price proposal on the current draft after real market research. Supply a specific total only when two or more selected comparables support it for the same scope, quantity, standard complexity and exclusions; choose it inside one supported_totals interval from the market result and cite that interval's comparable_urls. Explain why those sources support the total. Otherwise retain the market range and ask for clarification or Worker assessment.",
+            description: "Prepare a nonbinding Kael price proposal on the current draft or pricing recovery task after real market research. Supply a specific total only when two or more selected comparables support it for the same scope, quantity, standard complexity and exclusions; choose it inside one supported_totals interval and cite that interval's comparable_urls. Otherwise retain the market range and ask for clarification or Worker assessment. A validated recovery proposal goes to the Worker for review on the existing request.",
             schema: schema(vec![
                 ("task_id", uuid()),
                 ("amount_minor", json!({"type":"integer","minimum":10000,"maximum":100000000})),
@@ -322,6 +322,20 @@ pub fn registry() -> Vec<Tool> {
             ]),
             side_effect: "prepare", class: Class::Prepare, requires: Some("customer"), modes: CLIENT, effect: None, needs_web: false,
             label: "Đang chuẩn bị mức giá đề xuất",
+        }),
+        tool(Spec {
+            id: "pricing_recovery_start",
+            description: "At the customer's explicit request for pricing on a submitted unpriced assessment, start or resume pricing for its original completed task. Never create or submit a new service request. Use the returned recovery task ID in price_estimate_preview with freshly retrieved knowledge, then price_proposal_prepare when the new evidence supports a price. A pricing attempt does not book anything.",
+            schema: schema(vec![("task_id", uuid())]),
+            side_effect: "prepare", class: Class::Prepare, requires: Some("customer"), modes: CLIENT,
+            effect: Some("service_quote_decision"), needs_web: false, label: "Đang mở lại bước tra giá",
+        }),
+        tool(Spec {
+            id: "pricing_recovery_issue",
+            description: "At the customer's request to continue an interrupted pricing recovery, send its already prepared, still-valid proposal for Worker review on the original request. Use the recovery task ID. Never accept or confirm a quote or booking on the customer's behalf.",
+            schema: schema(vec![("task_id", uuid())]),
+            side_effect: "prepare", class: Class::Prepare, requires: Some("customer"), modes: CLIENT,
+            effect: Some("service_quote_decision"), needs_web: false, label: "Đang kiểm tra đề xuất giá đã lưu",
         }),
         tool(Spec {
             id: "price_counter_read",
@@ -390,7 +404,7 @@ fn permitted(tool: &Tool, actor: &Actor, config: &Config) -> Option<&'static str
     if matches!(tool.id, "knowledge_search" | "price_estimate_preview") && !config.knowledge_enabled {
         return Some("not_offered");
     }
-    if matches!(tool.id, "price_proposal_prepare" | "price_counter_read" | "price_counter_evaluate")
+    if matches!(tool.id, "price_proposal_prepare" | "price_counter_read" | "price_counter_evaluate" | "pricing_recovery_start" | "pricing_recovery_issue")
         && (!config.sovereignty_enabled || config.research_pilot.is_none() || !config.knowledge_enabled) {
         return Some("not_offered");
     }

@@ -5,6 +5,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import type { IconName } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelTabBar;
 const colors = horizonColors.kaelTabBar;
@@ -30,7 +31,7 @@ export function KaelTabBar({ active, onChat, onCommunity, onMe }: Props) {
       lens.setValue(index);
       return;
     }
-    Animated.spring(lens, { toValue: index, useNativeDriver: true, stiffness: metrics.lensStiffness, damping: metrics.lensDamping, mass: metrics.lensMass }).start();
+    Animated.spring(lens, { toValue: index, useNativeDriver: nativeDriver, stiffness: metrics.lensStiffness, damping: metrics.lensDamping, mass: metrics.lensMass }).start();
   }, [index, lens, reduceMotion]);
   const translateX = lens.interpolate({ inputRange: tabs.map((_, position) => position), outputRange: tabs.map((_, position) => position * metrics.itemWidth) });
   return <View testID="kael-tab-bar" style={styles.wrap}>

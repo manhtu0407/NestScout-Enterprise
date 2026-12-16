@@ -120,4 +120,10 @@ describe('module ownership', () => {
     const offenders = bundled.filter((file) => /service_role|SERVICE_ROLE|sb_secret_/.test(readFileSync(file, 'utf8')));
     expect(offenders.map((file) => path.relative(src, file).split(path.sep).join('/'))).toEqual(['lib/config.ts']);
   });
+
+  test('animation calls take the platform-aware driver instead of a literal or unguarded value', () => {
+    const guarded = /\buseNativeDriver\s*:\s*(?:false|nativeDriver|native && nativeDriver)\s*(?:[,}]|$)/;
+    const offenders = files.filter((file) => readFileSync(file, 'utf8').split('\n').some((line) => /\buseNativeDriver\b/.test(line) && !guarded.test(line)));
+    expect(offenders.map((file) => path.relative(src, file).split(path.sep).join('/'))).toEqual([]);
+  });
 });

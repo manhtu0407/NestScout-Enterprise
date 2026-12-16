@@ -6,6 +6,7 @@ import { dayLabel, Icon, useGlassAccessibility } from '@/features/shared';
 import { appUsageClock } from '@/lib/app-usage';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.avatarPanel;
 const motion = horizonLayout.composerMenu;
@@ -85,8 +86,8 @@ export function AvatarPanel({ profileName, closeRequest, onClose, onOpenAccount,
   useEffect(() => {
     if (leaving.current) return;
     const entrance = reduceMotion
-      ? Animated.parallel(parts.map(part => Animated.timing(pops[part], { toValue: 1, duration: glass.reducedDuration, useNativeDriver: true })))
-      : Animated.stagger(motion.stagger, parts.map(part => Animated.spring(pops[part], { toValue: 1, ...motion.spring, useNativeDriver: true })));
+      ? Animated.parallel(parts.map(part => Animated.timing(pops[part], { toValue: 1, duration: glass.reducedDuration, useNativeDriver: nativeDriver })))
+      : Animated.stagger(motion.stagger, parts.map(part => Animated.spring(pops[part], { toValue: 1, ...motion.spring, useNativeDriver: nativeDriver })));
     animation.current = entrance;
     entrance.start();
     return () => entrance.stop();
@@ -97,7 +98,7 @@ export function AvatarPanel({ profileName, closeRequest, onClose, onOpenAccount,
     leaving.current = true;
     setExiting(true);
     animation.current?.stop();
-    const exit = Animated.parallel(parts.map(part => Animated.timing(pops[part], { toValue: 0, duration: reduceMotion ? glass.reducedDuration : motion.exitDuration, easing: leave, useNativeDriver: true })));
+    const exit = Animated.parallel(parts.map(part => Animated.timing(pops[part], { toValue: 0, duration: reduceMotion ? glass.reducedDuration : motion.exitDuration, easing: leave, useNativeDriver: nativeDriver })));
     animation.current = exit;
     exit.start(({ finished }) => {
       if (!finished || !alive.current) return;

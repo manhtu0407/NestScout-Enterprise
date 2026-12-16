@@ -78,6 +78,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
   sandbox: boolean;
 }) {
   const [status, setStatus] = useState(section === 'tho' ? 'active' : 'all');
+  const [reference, setReference] = useState('');
   const [dates, setDates] = useState<DateRange>({ from: '', to: '' });
   const [dateError, setDateError] = useState(false);
   const [page, setPage] = useState(0);
@@ -92,12 +93,12 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
           .then(([overview, support]) => ({ overview, support }));
       case 'tho': return loadWorkers(client, status, search, page, signal).then(workers => ({ workers }));
       case 'ho-tro': return loadSupport(client, status, page, signal, dates).then(support => ({ support }));
-      case 'quy-trinh': return loadJourneys(client, status, request, page, signal, dates).then(journeys => ({ journeys }));
+      case 'quy-trinh': return loadJourneys(client, status, request, page, signal, dates, reference).then(journeys => ({ journeys }));
       default: return Promise.resolve({});
     }
-  }, [client, dates, page, request, sandbox, search, section, status]);
+  }, [client, dates, page, reference, request, sandbox, search, section, status]);
 
-  const state = useRead([section, sandbox, page, request, search, status, dates.from, dates.to, revision].join('|'), loader, deny);
+  const state = useRead([section, sandbox, page, reference, request, search, status, dates.from, dates.to, revision].join('|'), loader, deny);
   const data = state?.value;
   const inactiveFinance = !sandbox && (section === 'hoa-hong' ? financeUnavailable.commission
     : section === 'rut-tien' ? financeUnavailable.withdrawals : null);
@@ -105,6 +106,13 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
 
   function changeFilter(value: string) {
     setStatus(value);
+    setPage(0);
+    setSelected(undefined);
+  }
+
+  function submitReference(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setReference(String(new FormData(event.currentTarget).get('reference') ?? '').trim());
     setPage(0);
     setSelected(undefined);
   }
@@ -178,6 +186,10 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
                   </select></label>}
             </div>
           </div>
+          {!request && section === 'quy-trinh' && <form className="flex flex-wrap items-end gap-2" onSubmit={submitReference}>
+            <label className="grid gap-1 text-xs text-muted-foreground">Mã đơn <Input name="reference" maxLength={64} autoComplete="off" /></label>
+            <Button variant="outline" type="submit">Tìm mã đơn</Button>
+          </form>}
           {!request && (section === 'ho-tro' || section === 'quy-trinh') && <form className="flex flex-wrap items-end gap-2" onSubmit={submitDates}>
             <label className="grid gap-1 text-xs text-muted-foreground">Từ ngày <Input name="from" type="date" min="2000-01-01" max="9999-12-31" /></label>
             <label className="grid gap-1 text-xs text-muted-foreground">Đến ngày <Input name="to" type="date" min="2000-01-01" max="9999-12-31" /></label>

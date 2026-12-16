@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Animated } from 'react-native';
 
 import { useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 
 type SwapMotion = { swapSpring: { stiffness: number; damping: number; mass: number }; swapShift: number; swapScale: number };
 
@@ -17,7 +18,7 @@ export function useContentSwap(value: string, motion: SwapMotion) {
       return undefined;
     }
     progress.setValue(0);
-    const animation = Animated.spring(progress, { toValue: 1, ...motion.swapSpring, useNativeDriver: true });
+    const animation = Animated.spring(progress, { toValue: 1, ...motion.swapSpring, useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [value, motion, reduceMotion, progress]);

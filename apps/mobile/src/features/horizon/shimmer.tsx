@@ -6,6 +6,7 @@ import { KaelShimmerText } from './kael-shimmer-text';
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors, useHorizonPalette } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.affectLab;
 const colors = horizonColors.affectLab;
@@ -17,7 +18,7 @@ export function ShimmerGroup({ label, children }: { label: string; children: Rea
   const [sweep] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (reduceMotion) return;
-    const loop = Animated.loop(Animated.timing(sweep, { toValue: 1, duration: metrics.sweepDuration, easing: Easing.linear, useNativeDriver: true }));
+    const loop = Animated.loop(Animated.timing(sweep, { toValue: 1, duration: metrics.sweepDuration, easing: Easing.linear, useNativeDriver: nativeDriver }));
     loop.start();
     return () => loop.stop();
   }, [sweep, reduceMotion]);

@@ -7,6 +7,7 @@ import { useGlassAccessibility } from './glass-interaction';
 import type { IconName } from './icon';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.designKit;
 const colors = horizonColors.designKit;
@@ -85,10 +86,10 @@ export function MorphIcon({ name, active, size = metrics.morphIcon, color = colo
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     if (reduceMotion) { progress.setValue(active ? 1 : 0); return; }
-    const move = Animated.timing(progress, { toValue: active ? 1 : 0, duration: metrics.morphDuration, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    const move = Animated.timing(progress, { toValue: active ? 1 : 0, duration: metrics.morphDuration, easing: Easing.out(Easing.cubic), useNativeDriver: nativeDriver });
     move.start();
     pulse.setValue(0);
-    const kick = Animated.timing(pulse, { toValue: 1, duration: metrics.morphDuration * 2, easing: Easing.out(Easing.quad), useNativeDriver: true });
+    const kick = Animated.timing(pulse, { toValue: 1, duration: metrics.morphDuration * 2, easing: Easing.out(Easing.quad), useNativeDriver: nativeDriver });
     kick.start();
     return () => { move.stop(); kick.stop(); };
   }, [active, progress, pulse, reduceMotion]);

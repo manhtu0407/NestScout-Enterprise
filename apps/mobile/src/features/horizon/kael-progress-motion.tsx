@@ -6,6 +6,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelMotion;
 const colors = horizonColors.kaelMotion;
@@ -25,7 +26,7 @@ export function KaelPopIn({ enabled, index, style, children }: PopInProps) {
       return;
     }
     pop.setValue(0);
-    const animation = Animated.timing(pop, { toValue: 1, duration: metrics.markerPopDuration, delay: index * metrics.markerPopStagger, easing: bounce, useNativeDriver: true });
+    const animation = Animated.timing(pop, { toValue: 1, duration: metrics.markerPopDuration, delay: index * metrics.markerPopStagger, easing: bounce, useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [enabled, index, pop, reduceMotion]);
@@ -47,7 +48,7 @@ export function KaelSpinnerCheck({ done, label }: SpinnerProps) {
   useEffect(() => {
     if (done || reduceMotion) return;
     spin.setValue(0);
-    const loop = Animated.loop(Animated.timing(spin, { toValue: 1, duration: metrics.spinnerSpinDuration, easing: Easing.linear, useNativeDriver: true }));
+    const loop = Animated.loop(Animated.timing(spin, { toValue: 1, duration: metrics.spinnerSpinDuration, easing: Easing.linear, useNativeDriver: nativeDriver }));
     loop.start();
     return () => loop.stop();
   }, [done, reduceMotion, spin]);
@@ -59,8 +60,8 @@ export function KaelSpinnerCheck({ done, label }: SpinnerProps) {
       return;
     }
     const animation = Animated.parallel([
-      Animated.timing(pop, { toValue: 1, duration: metrics.spinnerCheckDuration, easing: bounce, useNativeDriver: true }),
-      Animated.timing(draw, { toValue: 1, duration: metrics.spinnerCheckDuration, delay: metrics.spinnerCheckDelay, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(pop, { toValue: 1, duration: metrics.spinnerCheckDuration, easing: bounce, useNativeDriver: nativeDriver }),
+      Animated.timing(draw, { toValue: 1, duration: metrics.spinnerCheckDuration, delay: metrics.spinnerCheckDelay, easing: Easing.out(Easing.cubic), useNativeDriver: nativeDriver }),
     ]);
     animation.start();
     return () => animation.stop();

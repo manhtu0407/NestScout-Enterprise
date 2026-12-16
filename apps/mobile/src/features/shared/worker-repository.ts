@@ -29,6 +29,7 @@ export type QuoteScopeProposal = {
 
 export type Job = {
   job_id: string;
+  order_reference?: string | null;
   stage: 'assigned' | 'en_route' | 'arrived' | 'working' | 'paused' | 'submitted' | 'completed';
   version: number;
   scope: string;
@@ -140,7 +141,7 @@ export async function readWorkerJobCards(userId: string, signal: AbortSignal): P
 }
 
 export async function readJobs(userId: string, signal: AbortSignal): Promise<Job[]> {
-  const result = await rpc(userId, 'worker_jobs', {}, signal);
+  const result = await rpc(userId, 'worker_jobs_with_references', {}, signal);
   if (!Array.isArray(result) || !result.every((value: unknown) => {
     if (typeof value !== 'object' || value === null) return false;
     const row = value as Record<string, unknown>;

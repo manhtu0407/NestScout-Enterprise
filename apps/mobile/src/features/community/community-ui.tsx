@@ -3,6 +3,7 @@ import { Animated, Modal, Platform, ScrollView, StyleSheet, Text, View, type Col
 
 import { HeartGlyph, RollingNumber } from '@/features/horizon';
 import { GlassIconButton, GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -183,7 +184,7 @@ export function Arrival({ arrive, children }: { arrive: boolean; children: React
       progress.setValue(1);
       return;
     }
-    const animation = Animated.timing(progress, { toValue: 1, duration: community.revealDuration, useNativeDriver: true });
+    const animation = Animated.timing(progress, { toValue: 1, duration: community.revealDuration, useNativeDriver: nativeDriver });
     animation.start();
     return () => animation.stop();
   }, [arrive, reduceMotion, progress]);

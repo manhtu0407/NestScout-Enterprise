@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -93,8 +94,8 @@ function StarCell({ position, value, star, interactive, allowHalf, max, onChoose
     if (rising && fraction === 1) {
       Animated.sequence([
         Animated.delay(delay),
-        Animated.timing(pop, { toValue: metrics.popScale, duration: metrics.popDuration, easing: easeOut, useNativeDriver: true }),
-        Animated.timing(pop, { toValue: 1, duration: metrics.popDuration, easing: easeOut, useNativeDriver: true }),
+        Animated.timing(pop, { toValue: metrics.popScale, duration: metrics.popDuration, easing: easeOut, useNativeDriver: nativeDriver }),
+        Animated.timing(pop, { toValue: 1, duration: metrics.popDuration, easing: easeOut, useNativeDriver: nativeDriver }),
       ]).start();
     }
     return () => sweep.stop();
@@ -102,7 +103,7 @@ function StarCell({ position, value, star, interactive, allowHalf, max, onChoose
 
   const pressTo = (toValue: number) => {
     if (reduceMotion) return;
-    Animated.timing(press, { toValue, duration: metrics.pressDuration, easing: easeOut, useNativeDriver: true }).start();
+    Animated.timing(press, { toValue, duration: metrics.pressDuration, easing: easeOut, useNativeDriver: nativeDriver }).start();
   };
 
   const width = starFill(fill, star);

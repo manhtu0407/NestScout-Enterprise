@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { useGlassAccessibility } from '@/features/shared';
@@ -43,7 +44,7 @@ export function KaelThinkingOrb({ mode, paused = false, label }: Props) {
     if (still) return undefined;
     cycle.setValue(0);
     const duration = mode === 'searching' ? metrics.orbSearchCycle : metrics.orbCycle;
-    const loop = Animated.loop(Animated.timing(cycle, { toValue: 1, duration, easing: Easing.linear, useNativeDriver: true }));
+    const loop = Animated.loop(Animated.timing(cycle, { toValue: 1, duration, easing: Easing.linear, useNativeDriver: nativeDriver }));
     loop.start();
     return () => loop.stop();
   }, [cycle, mode, still]);

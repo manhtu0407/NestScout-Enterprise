@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { anthropicEndpoint, anthropicRequestBody, anthropicVersion, createAnthropicProvider } from '../services/kael-core/src/anthropic.ts';
-import { configurationReport, consequentialEffects, defaultLimits, readKaelConfig, readKaelEdgeEnvironment } from '../services/kael-core/src/config.ts';
+import { configurationReport, consequentialEffects, defaultLimits, readKaelConfig, readKaelEdgeEnvironment, sovereignMaxModelCalls } from '../services/kael-core/src/config.ts';
+import { runAgentTurn } from '../services/kael-core/src/runtime.ts';
 import { buildSystemPrompt, buildTranscript } from '../services/kael-core/src/context.ts';
 import { createDeepSeekProvider, deepseekEndpoint } from '../services/kael-core/src/deepseek.ts';
 import { completeWithFallback, ProviderError } from '../services/kael-core/src/model.ts';
@@ -537,6 +538,29 @@ test('every Auth-verified user can use DeepSeek and the configured Anthropic fal
   assert.equal(primaryTurn.events.at(-1).text, 'DeepSeek primary reply.');
   assert.equal(primary.requests.length, 3);
   assert.equal(fallback.requests.length, 1);
+});
+
+test('the sovereign model-call bound is ten and leaves every other run limit unchanged', () => {
+  assert.equal(sovereignMaxModelCalls, 10);
+  assert.deepEqual({ ...defaultLimits }, { ...defaultLimits, maxModelCalls: 6, maxToolCalls: 8, maxOutputTokens: 4096, runDeadlineMs: 60_000 });
+});
+
+test('a run stops with budget_exhausted after exactly the configured number of model calls', async () => {
+  const limit = sovereignMaxModelCalls;
+  const looping = Array.from({ length: limit + 4 }, () => ({ tools: [{ id: crypto.randomUUID(), name: 'customer_requests', input: {} }] }));
+  const provider = scriptedProvider('deepseek', looping);
+  const store = memoryStore(createDb(), users.customer.id);
+  const started = await store.startRun(crypto.randomUUID(), null, 'client', 'Cho tôi xem các yêu cầu của tôi.');
+  const events = [];
+  const outcome = await runAgentTurn({
+    actor: { mode: 'client', userId: users.customer.id, capabilities: new Set(['customer']), autonomy: 'ask' },
+    config: { ...readKaelConfig(baseEnv), limits: { ...defaultLimits, maxModelCalls: limit, maxToolCalls: 99 } }, store,
+    rest: async () => Response.json([]), providers: [provider], runId: started.run_id, conversationId: started.conversation_id,
+    emit: event => events.push(event), signal: new AbortController().signal, fetcher: async () => assert.fail('No network'), today: '2026-12-05',
+  });
+  assert.equal(provider.requests.length, limit);
+  assert.equal(outcome.status, 'failed');
+  assert.equal(outcome.error, 'budget_exhausted');
 });
 
 test('a mismatched opening is withheld, retried, and never persisted', async () => {

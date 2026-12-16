@@ -43,12 +43,22 @@ async function call(userId: string, name: string, body: Record<string, unknown>,
   return response.json();
 }
 
+function plainPreview(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/^\s*(#{1,6}\s+|>\s+)/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function parseSession(value: unknown): KaelSession | null {
   if (typeof value !== 'object' || value === null) return null;
   const item = value as Record<string, unknown>;
   if (typeof item.id !== 'string' || !idPattern.test(item.id) || typeof item.title !== 'string' || typeof item.preview !== 'string'
     || typeof item.updated_at !== 'string' || Number.isNaN(Date.parse(item.updated_at)) || typeof item.pinned !== 'boolean' || typeof item.archived !== 'boolean') return null;
-  return { id: item.id, title: item.title, preview: item.preview, updatedAt: item.updated_at, pinned: item.pinned, archived: item.archived };
+  return { id: item.id, title: item.title, preview: plainPreview(item.preview), updatedAt: item.updated_at, pinned: item.pinned, archived: item.archived };
 }
 
 export async function listKaelSessions(userId: string, mode: KaelMode, query: KaelSessionQuery, signal: AbortSignal, request: KaelRestRequest = authenticatedRequest): Promise<KaelSession[]> {

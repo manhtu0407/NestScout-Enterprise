@@ -2,8 +2,8 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
-use crate::market_evidence::{counter_arguments, market_public, prepare_offer_artifact, proposal, quote_arguments, research_artifact, research_intent};
-use crate::runctx::{Execution, RunContext, lock, succeeded};
+use crate::market_evidence::{counter_arguments, market_public, prepare_offer_artifact, proposal, quote_arguments, recovery_http_status, recovery_outcome, research_artifact, research_intent};
+use crate::runctx::{Execution, RunContext, failed_with, lock, succeeded};
 use crate::util::now_ms;
 
 pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Execution) -> Execution {
@@ -54,18 +54,31 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
 
 pub fn prepare_offer(ctx: &RunContext, args: &Value) -> Execution {
     let Some(task) = ctx.known_task(&args["task_id"]) else {
-        return succeeded(json!({"kind":"insufficient","reason":"current_draft_required"}), None);
+        return failed_with("current_service_task_required", None, "denied");
     };
+    if task["artifact"]["pricing_recovery"].is_object() && !ctx.config.enabled_effects.contains("service_quote_decision") {
+        return failed_with("effect_disabled", task["id"].as_str().map(str::to_owned), "denied");
+    }
     let readiness = &task["artifact"]["diagnostic_readiness"];
-    let market = lock(&ctx.executed).values()
-        .find(|entry| entry.content["kind"] == "market_estimate"
-            && entry.content["perplexity_id"] == readiness["provider_request_id"]
-            && entry.content["knowledge_ref"] == readiness["knowledge_ref"])
+    let current_market = lock(&ctx.executed).values()
+        .find(|entry| entry.content["perplexity_id"].is_string()
+            && entry.content["perplexity_id"] == readiness["provider_request_id"])
         .map(|entry| entry.content.clone());
-    let Some(artifact) = market.and_then(|market| prepare_offer_artifact(&task, &market, args, &ctx.conversation_id, &ctx.run_id)) else {
-        return succeeded(json!({"kind":"insufficient","reason":"exact_price_lacks_comparable_support","binding":false}), None);
+    let recovered = if current_market.is_none() && task["artifact"]["pricing_recovery"].is_object() {
+        recovery_rpc(ctx, &task, "evidence").unwrap_or(Value::Null)
+    } else { Value::Null };
+    if current_market.is_none() && task["artifact"]["pricing_recovery"].is_object() && recovered["status"] != "ready" {
+        let classified = recovery_outcome("evidence", recovered["status"].as_str().unwrap_or(""));
+        return Execution { outcome: classified["outcome"].as_str().unwrap_or("unavailable").into(),
+            content: classified["content"].clone(), task_id: task["id"].as_str().map(str::to_owned) };
+    }
+    let market = current_market.as_ref().unwrap_or(&recovered["evidence"]);
+    let research_run = recovered["research_run_id"].as_str().unwrap_or(&ctx.run_id);
+    let artifact = match prepare_offer_artifact(&task, market, args, &ctx.conversation_id, research_run) {
+        Ok(artifact) => artifact,
+        Err(reason) => return failed_with(reason, task["id"].as_str().map(str::to_owned), "denied"),
     };
-    let offer = artifact["price_offer"].clone();
+    let mut offer = artifact["price_offer"].clone();
     let saved = crate::tools::save_task(ctx, Some(&task), json!({
         "p_title": task["title"], "p_kind": task["kind"], "p_status": task["status"], "p_summary": task["summary"],
         "p_artifact": artifact, "p_event": "price_proposal_prepared",
@@ -73,7 +86,61 @@ pub fn prepare_offer(ctx: &RunContext, args: &Value) -> Execution {
     if saved.outcome != "succeeded" {
         return saved;
     }
+    if recovered["status"] == "ready" { offer["recovered_market"] = market_public(market); }
+    if task["artifact"]["pricing_recovery"].is_object()
+        && let Some(updated) = ctx.known_task(&task["id"]) {
+        let mut issued = recover(ctx, &updated, "issue");
+        offer["pricing_recovery_status"] = issued.content["status"].clone();
+        offer["proposal_saved"] = json!(true);
+        if let (Some(offer), Some(fields)) = (offer.as_object_mut(), issued.content.as_object()) {
+            offer.extend(fields.clone());
+        }
+        issued.content = offer;
+        return issued;
+    }
     succeeded(offer, saved.task_id)
+}
+
+pub(crate) fn recovery_tool(ctx: &RunContext, args: &Value, action: &str) -> Execution {
+    let Some(task) = ctx.known_task(&args["task_id"]) else {
+        return failed_with("current_service_task_required", None, "denied");
+    };
+    recover(ctx, &task, action)
+}
+
+fn recover(ctx: &RunContext, task: &Value, action: &str) -> Execution {
+    let result = recovery_rpc(ctx, task, action).unwrap_or(Value::Null);
+    let classified = recovery_outcome(action, result["status"].as_str().unwrap_or(""));
+    let outcome = classified["outcome"].as_str().unwrap_or("uncertain");
+    let saved = &result["task"];
+    if outcome == "succeeded" && saved.is_object() { ctx.remember_task(saved); }
+    let id = saved["id"].as_str().or_else(|| task["id"].as_str());
+    let mut content = classified["content"].clone();
+    content["task_id"] = json!(id);
+    content["attempt_version"] = saved["artifact"]["pricing_recovery"]["attempt_version"].clone();
+    content["booking_created"] = json!(false);
+    Execution { outcome: outcome.into(), content, task_id: id.map(str::to_owned) }
+}
+
+fn recovery_rpc(ctx: &RunContext, task: &Value, action: &str) -> Option<Value> {
+    if ctx.lease_lost.load(Ordering::SeqCst) { return Some(json!({"status":"interrupted"})); }
+    match ctx.store.call("kael_pricing_recovery", json!({
+        "p_run_id": ctx.run_id, "p_task_id": task["id"], "p_action": action, "p_expected_version": task["version"],
+    })) {
+        Ok(result) => {
+            let missing_proof = match (action, result["status"].as_str()) {
+                ("start", Some("ready")) => !result["task"]["id"].is_string(),
+                ("issue", Some("proposed")) => !result["quote_id"].is_string() || !result["task"]["id"].is_string(),
+                ("evidence", Some("ready")) => !result["research_run_id"].is_string() || !result["evidence"].is_object(),
+                _ => false,
+            };
+            (!missing_proof).then_some(result)
+        }
+        Err(error) => {
+            ctx.note_store_error(&error);
+            Some(json!({"status":recovery_http_status(error.status.into())}))
+        }
+    }
 }
 
 pub fn issue_offer(ctx: &RunContext, task: &Value, resource: &str) -> bool {
@@ -127,16 +194,19 @@ pub fn evaluate_counter(ctx: &RunContext, args: &Value) -> Execution {
 
 pub fn verified_review_amounts(ctx: &RunContext) -> Vec<u64> {
     let results = lock(&ctx.executed);
-    let Some(estimate) = results.values().find(|entry| entry.content["research_attempt"] == true) else { return Vec::new() };
     let offer = results.values().find(|entry| entry.content["kind"] == "kael_price_proposal").map_or(Value::Null, |entry| entry.content.clone());
-    crate::market_evidence::verified_amounts(&estimate.content, &offer)
+    let market = results.values().find(|entry| entry.content["research_attempt"] == true)
+        .map_or(&offer["recovered_market"], |entry| &entry.content);
+    crate::market_evidence::verified_amounts(market, &offer)
 }
 
 pub fn customer_summary(ctx: &RunContext) -> Option<String> {
     let results = lock(&ctx.executed);
-    let estimate = &results.values().find(|entry| entry.content["research_attempt"] == true)?.content;
+    let offer = results.values().find(|entry| entry.content["kind"] == "kael_price_proposal");
+    let estimate = results.values().find(|entry| entry.content["research_attempt"] == true)
+        .map(|entry| &entry.content).or_else(|| offer.and_then(|entry| entry.content.get("recovered_market")))?;
     let mut summary = crate::market_evidence::render_market_estimate(estimate)?;
-    if let Some(offer) = results.values().find(|entry| entry.content["kind"] == "kael_price_proposal")
+    if let Some(offer) = offer
         && let Some(line) = crate::market_evidence::render_offer(estimate, &offer.content) {
         summary.push_str(&format!("\n\n{line}"));
     }

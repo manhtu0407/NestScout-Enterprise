@@ -7,9 +7,31 @@ import { after, test } from 'node:test';
 import { git } from './repository-files.mjs';
 import { classifyRisk, exportedNames, FAIL, INSUFFICIENT, PASS, reviewDiff } from './review-diff.mjs';
 import { resolveModule } from './review-modules.mjs';
+import { acceptanceEvidenceIssues } from './review-attestation.mjs';
 import { root } from './tool-path.mjs';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-review-diff-'));
+
+test('signed acceptance metadata must be current, complete and scoped to the observed Canary runtime', () => {
+  const identity = { headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40),
+    committedAt: Date.parse('2026-12-05T02:00:00Z'), now: Date.parse('2026-12-05T05:00:00Z') };
+  const observedAt = '2026-12-05T03:00:00Z';
+  const artifactSha256 = 'c'.repeat(64);
+  const record = category => ({ category, status: 'PASS', observedAt, artifactSha256 });
+  const packet = { head: identity.headSha, main: identity.baseSha, environment: 'enrnsldktcgccgsqewqv',
+    runtime: { function: 'kael-sync-candidate', version: 19, wasmSha256: artifactSha256, observedAt },
+    local: record('local'), hosted_ci: record('hosted_ci'), direct_preview: record('direct_preview'), cleanup: record('cleanup'),
+    blockers: [], criteria: Array.from({ length: 12 }, (_, i) => ({ id: i + 1, status: 'PASS', artifactSha256 })) };
+  identity.artifactDigests = Object.fromEntries(['local', 'hosted_ci', 'direct_preview', 'cleanup'].map(category => [category, artifactSha256]));
+  assert.deepEqual(acceptanceEvidenceIssues(packet, identity), []);
+  assert.match(acceptanceEvidenceIssues(packet, { ...identity, artifactDigests: {} }).join(' '), /mismatched/);
+  for (const invalid of [
+    { main: 'd'.repeat(40) }, { head: 'd'.repeat(40) }, { environment: 'axpdymbusiwxfzurfclg' },
+    { runtime: { ...packet.runtime, version: 0 } }, { direct_preview: record('playwright') },
+    { direct_preview: { ...packet.direct_preview, observedAt: '2026-12-05T02:30:00Z' } },
+    { cleanup: { ...packet.cleanup, status: 'BLOCKED' } }, { criteria: packet.criteria.slice(1) }, { blockers: ['Pricing initiation'] },
+  ]) assert.notEqual(acceptanceEvidenceIssues({ ...packet, ...invalid }, identity).length, 0);
+});
 after(() => {
   assert.equal(path.dirname(realpathSync(directory)), realpathSync(tmpdir()));
   rmSync(directory, { recursive: true });

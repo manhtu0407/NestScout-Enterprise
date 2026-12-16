@@ -977,3 +977,19 @@ test('the hint is gone as soon as the next message is on its way', async () => {
   expect(result.current.suggestion).toBeNull();
   await act(async () => { finish(); });
 });
+
+test('refreshing the cards drops a confirmation that was decided elsewhere and keeps one that is still open', async () => {
+  const waiting = { id: taskId, title: 'Sửa máy lạnh', kind: 'service_request' as const, status: 'waiting_for_approval' as const, version: 3, summary: '' };
+  const open: KaelConversationSnapshot = { ...empty, conversationId: conversation, tasks: [waiting], approvals: [approval] };
+  const decidedElsewhere: KaelConversationSnapshot = { ...empty, conversationId: conversation, tasks: [{ ...waiting, status: 'completed', version: 4 }], approvals: [] };
+  const loader = jest.fn(async () => open);
+  const { streamer } = scriptedStreamer([]);
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader));
+  expect(result.current.approvals).toHaveLength(1);
+  await act(async () => { result.current.refreshCards(); });
+  expect(result.current.approvals).toHaveLength(1);
+  loader.mockImplementation(async () => decidedElsewhere);
+  await act(async () => { result.current.refreshCards(); });
+  expect(result.current.approvals).toHaveLength(0);
+  expect(result.current.tasks[0]?.status).toBe('completed');
+});

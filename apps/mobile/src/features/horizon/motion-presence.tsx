@@ -4,6 +4,7 @@ import { Animated, Easing } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { horizonEasing, horizonLayout } from '@/theme/layout';
 import { useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.appMotion;
 const presenceEasing = Easing.bezier(...horizonEasing.standard);
@@ -39,7 +40,7 @@ export function Presence({ visible, children, style, offset = -metrics.presenceO
       toValue: visible ? 1 : 0,
       duration: reduceMotion ? metrics.presenceReducedDuration : visible ? metrics.presenceEnterDuration : metrics.presenceExitDuration,
       easing: presenceEasing,
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     });
     animation.start(({ finished }) => {
       if (!finished || visible) return;

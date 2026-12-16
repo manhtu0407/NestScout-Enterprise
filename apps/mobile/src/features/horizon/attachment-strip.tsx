@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -34,10 +35,10 @@ export function AttachmentTile({ file, onRemove }: TileProps) {
   const [entry] = useState(() => new Animated.Value(0));
   const [settle] = useState(() => new Animated.Value(landed ? metrics.hair : 0));
   useEffect(() => {
-    Animated.timing(entry, { toValue: metrics.hair, duration: metrics.attachFade, useNativeDriver: true }).start();
+    Animated.timing(entry, { toValue: metrics.hair, duration: metrics.attachFade, useNativeDriver: nativeDriver }).start();
   }, [entry]);
   useEffect(() => {
-    Animated.timing(settle, { toValue: landed ? metrics.hair : 0, duration: metrics.attachFade, useNativeDriver: true }).start();
+    Animated.timing(settle, { toValue: landed ? metrics.hair : 0, duration: metrics.attachFade, useNativeDriver: nativeDriver }).start();
   }, [landed, settle]);
   const Glyph = kindIcons[file.kind];
   const scale = entry.interpolate({ inputRange: [0, metrics.hair], outputRange: [metrics.attachScaleFrom, metrics.hair] });

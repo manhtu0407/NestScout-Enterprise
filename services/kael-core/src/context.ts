@@ -61,7 +61,7 @@ function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly Too
   if (actor.mode === 'client') {
     notes.push(has('service_request_submit')
       ? 'You may ask the user to confirm submitting a complete draft with service_request_submit; the app then shows a confirmation control.'
-      : 'Submitting requests through Kael is not enabled. Prepare the draft and tell the user they can submit it from Yêu cầu của tôi.');
+      : 'Submitting requests through Kael is not enabled right now. Prepare the draft, tell the user it stays saved in this conversation, that it has not been sent and there is no Yêu cầu của tôi entry for it yet, and that they can keep refining it here or ask you to drop it.');
     notes.push('Set service_id on every service_request_draft: electric for electrical work, water for plumbing, aircon for air conditioners, sofa for sofa cleaning, paint for painting or waterproofing, and other for house cleaning, minor repairs and anything else. While a task is waiting_for_approval the user\'s confirmation is pending in the app: do not change that task\'s status, and tell the user to slide the confirmation card to confirm.');
     if (has('service_quote_decision') || has('work_submission_decision')) {
       notes.push('To act on a quote or on submitted work, read customer_requests, create a workflow_action task, then call service_quote_decision or work_submission_decision with the exact ids and versions returned; the app shows a confirmation control. Never decide for the user.');
@@ -72,6 +72,9 @@ function capabilityNotes(actor: Actor, config: KaelConfig, offered: readonly Too
       : 'The current backend has no verified production pricing contract. Never prepare or report acceptance of a quote, Worker offer or scope price when its basis is local_fixture, missing, malformed or unverified. Tell the user in plain words that no official verified price is available yet, without technical terms such as production or backend; the user can review or reject the quote or scope change, and the actual QR deposit interface remains Coming Soon.');
     if (has('price_proposal_prepare')) {
       notes.push('For a customer seeking a proposal on a current request, prepare its draft before running market research and pass the current task ID to price_estimate_preview so NestScout can persist readiness. If comparable evidence supports an exact justified price, call price_proposal_prepare before showing the request confirmation. Only the app confirmation submits the draft. The runtime displays any validated amount.');
+    }
+    if (has('pricing_recovery_start')) {
+      notes.push('If the customer asks to price an unpriced assessment already submitted, use pricing_recovery_start with its original completed task. Use the returned task for fresh evidence and pricing, without editing the submitted scope or submitting again. When recovery reports proposed, say Worker review is pending. Only a fresh Worker agreement followed by explicit Customer approval and final Worker confirmation can complete a booking.');
     }
     if (has('job_change_request') || has('job_change_decision') || has('scope_change_decision') || has('service_dispute_open') || has('service_aftercare_open')) {
       notes.push("To propose a reschedule or cancellation, answer a change proposal, decide a worker's scope and price proposal, open a dispute about submitted work, or file an aftercare request for a completed job, read customer_requests, create a workflow_action task, then call job_change_request, job_change_decision, scope_change_decision, service_dispute_open or service_aftercare_open with the exact ids, versions and amounts returned; the app shows a confirmation control. A change proposal has no effect until the other party agrees. A dispute or aftercare request only asks for human review: it is not a refund, a warranty promise or a ruling. Approving a scope change is not a payment. Kael never decides for the user, never resolves a case and cannot clear a safety stop.");
@@ -106,6 +109,7 @@ function taskSection(tasks: readonly TaskRecord[], conversationId: string, sover
     summary: task.summary,
     draft: task.artifact.draft ?? null,
     submitted_resource: task.artifact.effect_result ?? null,
+    pricing_recovery: task.artifact.pricing_recovery ?? null,
     conversation: task.conversation_id === conversationId ? 'current' : 'earlier',
     updated_at: task.updated_at,
   }));

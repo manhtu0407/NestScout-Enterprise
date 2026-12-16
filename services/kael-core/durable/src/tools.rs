@@ -177,7 +177,8 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
     let quotes = rows(ctx.get(&format!(
         "service_quotes?select=id,request_id,version,scope,amount_minor,currency,expires_at,basis,accepted_at,rejected_at&request_id=in.({ids})&order=version.desc"
     ))?);
-    let jobs = rows(ctx.get(&format!("service_jobs?select=id,request_id,stage,version&request_id=in.({ids})"))?);
+    let job_fields = if ctx.config.sovereignty_enabled { "id,request_id,stage,version,order_reference" } else { "id,request_id,stage,version" };
+    let jobs = rows(ctx.get(&format!("service_jobs?select={job_fields}&request_id=in.({ids})"))?);
     let job_ids = jobs.iter().map(|row| text_of(&row["id"])).collect::<Vec<_>>().join(",");
     let submissions = if job_ids.is_empty() {
         Vec::new()
@@ -226,7 +227,7 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
                     "quote_id": row["id"], "version": row["version"], "scope": clip(&row["scope"], 300),
                     "amount_minor": row["amount_minor"], "currency": row["currency"], "expires_at": row["expires_at"], "basis": row["basis"],
                 })),
-                "job": job.map(|row| json!({"job_id": row["id"], "stage": row["stage"], "version": row["version"]})),
+                "job": job.map(|row| json!({"job_id": row["id"], "stage": row["stage"], "version": row["version"], "order_reference": row["order_reference"]})),
                 "pending_submission": submission.map(|row| json!({"submission_id": row["id"], "evidence": clip(&row["evidence"], 300)})),
                 "dispatch": summary.map(|row| json!({
                     "state": row["state"], "open_invites": row["open_invites"],
@@ -270,7 +271,8 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
 fn worker_jobs(ctx: &RunContext) -> Result<Execution, Fail> {
     let cards = rows(ctx.post("rpc/worker_job_cards", &json!({}))?);
     let offers = rows(ctx.post("rpc/worker_offers", &json!({}))?);
-    let jobs = rows(ctx.post("rpc/worker_jobs", &json!({}))?);
+    let job_path = if ctx.config.sovereignty_enabled { "rpc/worker_jobs_with_references" } else { "rpc/worker_jobs" };
+    let jobs = rows(ctx.post(job_path, &json!({}))?);
     let holds = rows(ctx.post("rpc/worker_booking_status", &json!({}))?);
     let settlements = rows(ctx.post("rpc/worker_settlement_status", &json!({}))?);
     let worker_job_ids = jobs.iter().map(|row| text_of(&row["job_id"])).collect::<Vec<_>>().join(",");
@@ -308,6 +310,7 @@ fn worker_jobs(ctx: &RunContext) -> Result<Execution, Fail> {
             let matched = card("job", &row["job_id"]);
             json!({
                 "job_id": row["job_id"], "stage": row["stage"], "version": row["version"], "scope": clip(&row["scope"], 300),
+                "order_reference": row["order_reference"],
                 "title": clip(&matched["title"], 80), "location": clip(&matched["location"], 200),
                 "customer_label": clip(&matched["customer_label"], 40),
                 "preferred_visit_at": matched.get("preferred_visit_at").cloned().unwrap_or(Value::Null),
@@ -567,6 +570,9 @@ fn draft_service_request(ctx: &RunContext, args: &Value) -> Execution {
         return failed("unknown_task", None);
     };
     let task_id = task["id"].as_str().map(str::to_owned);
+    if task["artifact"]["pricing_recovery"].is_object() {
+        return failed_with("submitted_scope_is_locked", task_id, "denied");
+    }
     if task["kind"] != "service_request" || is_terminal(task["status"].as_str().unwrap_or("")) {
         return failed("task_not_open_service_request", task_id);
     }
@@ -589,16 +595,7 @@ fn draft_service_request(ctx: &RunContext, args: &Value) -> Execution {
     } else {
         format!("Bản nháp còn thiếu: {}", names.join(", "))
     };
-    let mut artifact = task["artifact"].clone();
-    if !artifact.is_object() {
-        artifact = json!({});
-    }
-    if artifact["draft"] != draft {
-        let fields = artifact.as_object_mut().expect("draft artifact is an object");
-        fields.remove("diagnostic_readiness");
-        fields.remove("price_offer");
-    }
-    artifact["draft"] = draft;
+    let artifact = crate::market_evidence::revise_draft_artifact(&task["artifact"], &draft);
     save_task(
         ctx,
         Some(&task),
@@ -630,6 +627,9 @@ fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execut
         return failed("unknown_task", None);
     };
     let task_id = task["id"].as_str().map(str::to_owned);
+    if task["artifact"]["pricing_recovery"].is_object() {
+        return failed_with("service_request_already_submitted", task_id, "denied");
+    }
     let draft = &task["artifact"]["draft"];
     let incomplete = draft.is_null()
         || draft["missing"].as_array().is_none_or(|missing| !missing.is_empty())
@@ -646,6 +646,7 @@ fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execut
     let details = json!({
         "Mô tả": draft["description"], "Danh mục dịch vụ": service_category_label(&draft["service_id"]),
         "Địa điểm": none_given(&draft["location"]), "Thời gian mong muốn": none_given(&draft["preferred_time"]),
+        "Báo giá": crate::market_evidence::submission_price_summary(&task["artifact"]),
     });
     let result = match ctx.store.call(
         "kael_request_approval",
@@ -1239,6 +1240,8 @@ pub fn execute_tool(ctx: &RunContext, tool: &Tool, args: &Value) -> Execution {
         "web_search" => web_search(ctx, &text_of(&args["query"]), false),
         "knowledge_search" => knowledge_search(ctx, &text_of(&args["query"])),
         "price_proposal_prepare" => crate::pricing::prepare_offer(ctx, args),
+        "pricing_recovery_start" => crate::pricing::recovery_tool(ctx, args, "start"),
+        "pricing_recovery_issue" => crate::pricing::recovery_tool(ctx, args, "issue"),
         "price_counter_read" => crate::pricing::read_counter(ctx, args),
         "price_counter_evaluate" => crate::pricing::evaluate_counter(ctx, args),
         "price_estimate_preview" if ctx.config.sovereignty_enabled =>

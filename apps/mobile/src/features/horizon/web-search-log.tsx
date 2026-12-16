@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react-native';
 import { KaelShimmerText } from './kael-shimmer-text';
 import { SourceStack, useGlassAccessibility } from '@/features/shared';
 import type { SearchSource } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors, useHorizonPalette } from '@/theme/palette';
 import { AgentThinking } from './agent-thinking';
@@ -41,7 +42,7 @@ export function rowDelay(row: SearchRow): number {
 function Reveal({ children, still }: { children: ReactNode; still: boolean }) {
   const [progress] = useState(() => new Animated.Value(still ? metrics.hair : 0));
   useEffect(() => {
-    Animated.timing(progress, { toValue: metrics.hair, duration: metrics.searchRevealMs, useNativeDriver: true }).start();
+    Animated.timing(progress, { toValue: metrics.hair, duration: metrics.searchRevealMs, useNativeDriver: nativeDriver }).start();
   }, [progress]);
   const lift = progress.interpolate({ inputRange: [0, metrics.hair], outputRange: [metrics.rowGap, 0] });
   return <Animated.View style={{ opacity: progress, transform: [{ translateY: lift }] }}>{children}</Animated.View>;
