@@ -48,6 +48,7 @@ function acceptanceTimeIsValid(value: string): boolean {
 }
 
 export type EasProfile = { distribution?: string; environment?: string; env?: Record<string, string> };
+export type EasSubmitProfile = { ios?: { groups?: unknown } };
 
 export type EvidenceRecord = {
   tier: AcceptanceTier;
@@ -64,6 +65,14 @@ export type ReleaseContext = {
   artifactSha256: string | undefined;
   carriedRevision?: string;
 };
+
+export function testflightGroupErrors(profile: EasSubmitProfile | undefined): string[] {
+  const groups = profile?.ios?.groups;
+  if (!Array.isArray(groups) || groups.length === 0 || groups.some((group: unknown) => typeof group !== 'string' || group.trim().length === 0)) {
+    return ['testflight: candidate submission requires at least one configured internal TestFlight group'];
+  }
+  return [];
+}
 
 export function normalizeRepositoryPath(file: string): string {
   return file.split('\\').join('/');
@@ -203,9 +212,10 @@ export function releaseEvidenceErrors(records: readonly EvidenceRecord[], contex
   if (new Set(records.map((record) => record.build.id)).size > 1) {
     return [`${profile}: release evidence names more than one build id; every record must come from the same build`];
   }
+  const requiredTiers: readonly AcceptanceTier[] = profile === 'testflight' ? ['release-authorization'] : acceptanceTiers;
   return acceptanceTiers.flatMap((tier) => {
     const matching = records.filter((record) => record.tier === tier);
-    if (matching.length === 0) return [`${profile}: release evidence for tier ${tier} is missing`];
+    if (matching.length === 0) return requiredTiers.includes(tier) ? [`${profile}: release evidence for tier ${tier} is missing`] : [];
     return matching.flatMap((record) => recordErrors(record, tier, context, revision, artifactSha256));
   });
 }

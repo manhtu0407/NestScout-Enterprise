@@ -2,10 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkBuildEnvironment, checkCommittedProfile, committedEnvErrors, evidenceShapeErrors, hermesRuntime, nativeReleaseRequired, releaseEvidenceErrors, storeProfileErrors, type EasProfile, type EvidenceRecord } from '../release/native-release-policy.ts';
+import { checkBuildEnvironment, checkCommittedProfile, committedEnvErrors, evidenceShapeErrors, hermesRuntime, nativeReleaseRequired, releaseEvidenceErrors, storeProfileErrors, testflightGroupErrors, type EasProfile, type EasSubmitProfile, type EvidenceRecord } from '../release/native-release-policy.ts';
 
 const appRoot = path.resolve(__dirname, '../..');
-const easConfig = JSON.parse(readFileSync(path.join(appRoot, 'eas.json'), 'utf8')) as { build: Record<string, EasProfile> };
+const easConfig = JSON.parse(readFileSync(path.join(appRoot, 'eas.json'), 'utf8')) as { build: Record<string, EasProfile>; submit?: Record<string, EasSubmitProfile> };
 const revision = 'a'.repeat(40);
 const baseline = 'b'.repeat(40);
 const artifactSha256 = 'c'.repeat(64);
@@ -48,6 +48,7 @@ function appStoreEnv(extra: Record<string, string> = {}): Record<string, string>
 }
 
 const build = { profile: 'app-store', id: 'build-1', artifactSha256 };
+const testflightBuild = { ...build, profile: 'testflight' };
 
 function physicalRecord(overrides: Partial<EvidenceRecord> = {}): EvidenceRecord {
   return { tier: 'physical-device', revision, build, runtime, verification: { method: 'physical-device', result: 'pass', reportSha256 }, ...overrides };
@@ -57,7 +58,12 @@ function authorizationRecord(overrides: Partial<EvidenceRecord> = {}): EvidenceR
   return { tier: 'release-authorization', revision, build, runtime, acceptance: { by: 'founder', at: '2026-12-01T10:00:00Z', reference: 'owner-approval-1' }, ...overrides };
 }
 
+function testflightAuthorizationRecord(overrides: Partial<EvidenceRecord> = {}): EvidenceRecord {
+  return authorizationRecord({ build: testflightBuild, ...overrides });
+}
+
 const context = { profile: 'app-store' as const, revision, artifactSha256 };
+const testflightContext = { profile: 'testflight' as const, revision, artifactSha256 };
 const completeRecords = (): EvidenceRecord[] => [physicalRecord(), authorizationRecord()];
 
 describe('native release impact classification', () => {
@@ -166,6 +172,28 @@ describe('release evidence binds acceptance to the revision, the artifact and th
   });
 });
 
+describe('TestFlight internal submission keeps Founder approval and artifact binding', () => {
+  test('a Founder approval for the exact TestFlight artifact permits internal submission without prior device evidence', () => {
+    expect(releaseEvidenceErrors([testflightAuthorizationRecord()], testflightContext)).toEqual([]);
+  });
+
+  test('TestFlight submission still requires Founder authorization', () => {
+    expect(releaseEvidenceErrors([], testflightContext)).toEqual(['testflight: release evidence for tier release-authorization is missing']);
+  });
+
+  test('TestFlight approval for another profile or artifact is refused', () => {
+    const wrongProfile = testflightAuthorizationRecord({ build });
+    const wrongArtifact = testflightAuthorizationRecord({ build: { ...testflightBuild, artifactSha256: 'f'.repeat(64) } });
+    expect(releaseEvidenceErrors([wrongProfile], testflightContext).some((error) => error.includes('another profile'))).toBe(true);
+    expect(releaseEvidenceErrors([wrongArtifact], testflightContext).some((error) => error.includes('does not match the release artifact'))).toBe(true);
+  });
+
+  test('optional physical-device evidence is still validated when supplied', () => {
+    const staleDeviceRecord = { ...physicalRecord({ build: testflightBuild }), revision: baseline };
+    expect(releaseEvidenceErrors([staleDeviceRecord, testflightAuthorizationRecord()], testflightContext).some((error) => error.includes('stale'))).toBe(true);
+  });
+});
+
 describe('evidence shape rejects malformed and legacy records', () => {
   test('legacy self-declared records are malformed', () => {
     const legacy = [{ tier: 'physical-device', revision, passed: true }];
@@ -190,6 +218,14 @@ describe('committed and build-time configuration', () => {
   test('committed hosted profiles satisfy the policy', () => {
     expect(checkCommittedProfile('testflight', easConfig.build.testflight)).toEqual([]);
     expect(checkCommittedProfile('app-store', easConfig.build['app-store'])).toEqual([]);
+  });
+
+  test('the TestFlight submit profile names an internal testing group', () => {
+    expect(testflightGroupErrors(easConfig.submit?.testflight)).toEqual([]);
+  });
+
+  test.each([undefined, {}, { ios: { groups: [] } }, { ios: { groups: ['  '] } }, { ios: { groups: ['Team (Expo)', 7] } }])('a missing or invalid internal TestFlight group is refused: %j', (profile) => {
+    expect(testflightGroupErrors(profile)).toEqual(['testflight: candidate submission requires at least one configured internal TestFlight group']);
   });
 
   test('a missing publishable key is reported by variable name only', () => {
