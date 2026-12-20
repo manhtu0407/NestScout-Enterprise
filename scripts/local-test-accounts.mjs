@@ -414,6 +414,53 @@ export function runPreflight(database, run, plan, attest, repository = repositor
   return { ...outcome, attested: false };
 }
 
+const chatLimits = { maxCalls: 10, capMicroUsd: 100000 };
+
+export function parseChatPlan(values) {
+  requireLocal(Array.isArray(values) && values.length === 2 && values.every(value => /^[0-9]{1,6}$/u.test(value ?? '')), 'Use chat-preflight CUSTOMER_ID MAX_CALLS CAP_MICRO_USD.');
+  const [maxCalls, capMicroUsd] = values.map(Number);
+  requireLocal(maxCalls >= 1 && maxCalls <= chatLimits.maxCalls && capMicroUsd >= 1 && capMicroUsd <= chatLimits.capMicroUsd,
+    'A single-Customer chat check is limited to 10 calls and 100000 micro USD.');
+  return { maxCalls, searches: 1, capMicroUsd };
+}
+
+export function evaluateChatPreflight(snapshot, plan, repository) {
+  const checks = [];
+  const add = (name, pass, detail) => checks.push({ name, status: pass ? 'PASS' : 'FAIL', detail });
+  const user = snapshot?.user;
+  add('customer', Boolean(user) && uuid.test(user.id ?? '') && user.anonymous === false && user.confirmed === true && user.banned === false
+    && user.deleted === false && user.admin_identity === false && user.consent === true,
+  'A confirmed human Customer, not the Admin identity, with Kael data-sharing consent.');
+  add('session', Number(user?.browser_sessions) >= 1 && Number(user?.programmatic_sessions) === 0, 'The Customer is signed in through a browser only.');
+  add('candidate', repository?.clean === true && /^[0-9a-f]{40}$/u.test(repository?.head ?? '') && snapshot?.preflights === true,
+    'Working tree is clean and the Canary database carries the preflight gate.');
+  add('provider_window', Number(snapshot?.open_windows) === 0, 'No other paid window is open.');
+  return { status: checks.every(check => check.status === 'PASS') ? 'PASS' : 'FAIL', scope: 'single-customer-chat', checks, head: repository?.head ?? null, plan };
+}
+
+export function runChatPreflight(database, user, plan, attest, repository = repositoryState()) {
+  requireLocal(uuid.test(user ?? ''), 'Invalid Customer identity.');
+  const browser = "'(mozilla|webkit|chrome|safari|firefox|edg|okhttp|cfnetwork|dalvik)'";
+  const tool = "'\\m(node|undici|curl|wget|python|axios|httpie|postman)'";
+  const snapshot = JSON.parse(database.query(`select json_build_object(
+    'user', (select json_build_object('id',u.id,'anonymous',coalesce(u.is_anonymous,false),'confirmed',u.email_confirmed_at is not null,
+      'banned',coalesce(u.banned_until>now(),false),'deleted',u.deleted_at is not null,
+      'admin_identity',exists(select 1 from nestscout_private.admin_access_identity a where a.user_id=u.id),
+      'consent',nestscout_private.has_consent(u.id,'ai_sharing'),
+      'browser_sessions',(select count(*) from auth.sessions s where s.user_id=u.id and s.user_agent ~* ${browser} and s.user_agent !~* ${tool}),
+      'programmatic_sessions',(select count(*) from auth.sessions s where s.user_id=u.id and (s.user_agent is null or s.user_agent !~* ${browser} or s.user_agent ~* ${tool})))
+      from auth.users u where u.id=${sqlLiteral(user)}::uuid),
+    'preflights', to_regclass('nestscout_private.kael_acceptance_preflights') is not null,
+    'open_windows', (select count(*) from nestscout_private.kael_pilot_budgets b where b.stack_id=${sqlLiteral(canaryStack)} and b.enabled and not b.halted and b.expires_at>now())
+  );`));
+  const outcome = evaluateChatPreflight(snapshot, plan, repository);
+  if (!attest || outcome.status !== 'PASS') return { ...outcome, attested: false };
+  database.query(`with closed as (update nestscout_private.kael_acceptance_preflights set consumed_at=clock_timestamp() where consumed_at is null returning id)
+    insert into nestscout_private.kael_acceptance_preflights(head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
+    values (${sqlLiteral(outcome.head)},array[${sqlLiteral(snapshot.user.id)}]::uuid[],${plan.maxCalls},${plan.searches},${plan.capMicroUsd},${sqlLiteral(JSON.stringify(outcome.checks))}::jsonb);`);
+  return { ...outcome, attested: true };
+}
+
 export function deleteOperatorEvents(database, user, run) {
   requireLocal(uuid.test(user ?? '') && uuid.test(run ?? ''), 'Invalid owned audit identity.');
   database.query(`delete from nestscout_private.operator_grant_events where user_id=${sqlLiteral(user)} and reference=${sqlLiteral(`test-${run}`)};`);
@@ -499,7 +546,9 @@ export async function testAccounts(action, id, environment = 'local', onProgress
   requireLocal(['local', 'hosted-canary'].includes(environment), 'Production testing is forbidden.');
   const directory = dependencies.directory ?? path.join(root, '.cache', environment === 'local' ? 'local-test-runs' : 'canary-test-runs');
   const call = dependencies.api ?? api;
-  requireLocal(['create', 'create-acceptance', 'adopt-acceptance', 'runs', 'sweep', 'provision', 'authenticate', 'list', 'cleanup', 'expire', 'preflight', 'preflight-attest'].includes(action), 'Use create, create-acceptance SERVICES, adopt-acceptance SERVICES CUSTOMER_EMAIL WORKER_EMAIL REPLACEMENT_EMAIL, runs, sweep, provision RUN_ID, authenticate RUN_ID, preflight RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD, preflight-attest RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD, list RUN_ID, cleanup RUN_ID or expire RUN_ID.');
+  requireLocal(['create', 'create-acceptance', 'adopt-acceptance', 'runs', 'sweep', 'provision', 'authenticate', 'list', 'cleanup', 'expire', 'preflight', 'preflight-attest', 'chat-preflight', 'chat-preflight-attest'].includes(action), 'Use create, create-acceptance SERVICES, adopt-acceptance SERVICES CUSTOMER_EMAIL WORKER_EMAIL REPLACEMENT_EMAIL, runs, sweep, provision RUN_ID, authenticate RUN_ID, preflight RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD, preflight-attest RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD, list RUN_ID, cleanup RUN_ID, expire RUN_ID, chat-preflight CUSTOMER_ID MAX_CALLS CAP_MICRO_USD or chat-preflight-attest CUSTOMER_ID MAX_CALLS CAP_MICRO_USD.');
+  const chat = ['chat-preflight', 'chat-preflight-attest'].includes(action) ? parseChatPlan(plan) : undefined;
+  requireLocal(!chat || environment === 'hosted-canary', 'The chat preflight is only for the hosted Canary.');
   const preflight = ['preflight', 'preflight-attest'].includes(action) ? parseAcceptancePlan(plan) : undefined;
   requireLocal(!preflight || environment === 'hosted-canary', 'The acceptance preflight is only for the hosted Canary.');
   const scenario = ['create-acceptance', 'adopt-acceptance'].includes(action);
@@ -512,6 +561,7 @@ export async function testAccounts(action, id, environment = 'local', onProgress
     const runtime = hosted?.runtime ?? localRuntime();
     const identity = runtime.verify();
     prepareDirectory(directory);
+    if (chat) return { environment, ...runChatPreflight(hosted.database, id, chat, action === 'chat-preflight-attest') };
     if (action === 'runs') {
       return readdirSync(directory).filter(file => uuid.test(file.slice(0, -5)) && file.endsWith('.json')).map(file => {
         const run = readRun(file.slice(0, -5), identity, true, directory);
@@ -649,7 +699,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const hosted = process.argv[2] === 'hosted-canary';
     const [action, id, ...plan] = process.argv.slice(hosted ? 3 : 2);
-    if (plan.length > 4 || (plan.length > 0 && !String(action).startsWith('preflight') && action !== 'adopt-acceptance')) throw new Error('Unexpected test-account arguments.');
+    if (plan.length > 4 || (plan.length > 0 && !String(action).includes('preflight') && action !== 'adopt-acceptance')) throw new Error('Unexpected test-account arguments.');
     console.log(JSON.stringify(await testAccounts(action, id, hosted ? 'hosted-canary' : 'local', event => console.log(JSON.stringify(event)), plan)));
   }
   catch (error) { console.error(`BLOCKED: ${safeDiagnostic(error)}`); process.exitCode = 1; }

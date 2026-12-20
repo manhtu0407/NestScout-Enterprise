@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { adoptAcceptance, adoptionFailures, deactivateRunAccounts, evaluatePreflight, parseAdoptionEmails, runPreflight, expiredRuns, findUser, parseAcceptancePlan, parseScenarioServices, retainedRequestAudit, validateRun, testAccounts, withAccountLock, workerProfileSql, workerReadinessSql } from './local-test-accounts.mjs';
+import { adoptAcceptance, parseChatPlan, runChatPreflight, adoptionFailures, deactivateRunAccounts, evaluatePreflight, parseAdoptionEmails, runPreflight, expiredRuns, findUser, parseAcceptancePlan, parseScenarioServices, retainedRequestAudit, validateRun, testAccounts, withAccountLock, workerProfileSql, workerReadinessSql } from './local-test-accounts.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -194,6 +194,25 @@ test('acceptance preflight fails when reviewer selection, case knowledge, candid
   assert.deepEqual(failedChecks(evaluate({ ...snapshot, open_windows: 1 }, reviewers)), ['provider_window']);
   assert.ok(failedChecks(evaluate(snapshot, reviewers, acceptanceRepository, { ...run, workers: undefined })).includes('run_scenario'));
   assert.ok(failedChecks(evaluate(snapshot, reviewers, acceptanceRepository, { ...run, expires: new Date(Date.now() + 60000).toISOString() })).includes('run_scenario'));
+});
+
+test('the single-Customer chat preflight attests exactly that Customer within low limits and refuses anything else', () => {
+  const user = { id: randomUUID(), anonymous: false, confirmed: true, banned: false, deleted: false, admin_identity: false, consent: true, browser_sessions: 1, programmatic_sessions: 0 };
+  const plan = parseChatPlan(['8', '100000']);
+  const attempt = (change = {}, repository = acceptanceRepository) => {
+    const statements = [];
+    const database = { query: sql => { statements.push(sql); return JSON.stringify({ user: { ...user, ...change.user }, preflights: true, open_windows: change.open_windows ?? 0 }); } };
+    return { outcome: runChatPreflight(database, user.id, plan, true, repository), inserts: statements.filter(sql => sql.includes('insert into')) };
+  };
+  const ready = attempt();
+  assert.equal(ready.outcome.attested, true);
+  assert.equal(ready.inserts.length, 1);
+  assert.ok(ready.inserts[0].includes(`array['${user.id}']::uuid[],8,1,100000`));
+  const refusals = [attempt({ user: { admin_identity: true } }), attempt({ user: { consent: false } }), attempt({ user: { browser_sessions: 0 } }),
+    attempt({ user: { programmatic_sessions: 1 } }), attempt({ open_windows: 1 }), attempt({}, { head: 'a'.repeat(40), clean: false })];
+  assert.deepEqual(refusals.map(result => [result.outcome.attested, result.inserts.length]), refusals.map(() => [false, 0]));
+  assert.throws(() => parseChatPlan(['11', '100000']));
+  assert.throws(() => parseChatPlan(['8', '100001']));
 });
 
 test('Worker scenario SQL saves the profile and checks readiness in a separate statement', () => {
