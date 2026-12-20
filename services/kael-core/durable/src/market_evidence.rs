@@ -970,13 +970,21 @@ fn recovery_scope(task: &Value) -> Result<(&'static Scope, u64), &'static str> {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+fn price_refused(request: &str) -> bool {
+    static REFUSAL: OnceLock<Regex> = OnceLock::new();
+    REFUSAL.get_or_init(|| Regex::new(
+        r"(?x)\b(?:khong|chua|dung|khoi)(?:\x20+(?:can|muon|phai|nen|voi|duoc|ban|em|kael))*
+        (?:\x20+(?:bao|tra\x20+cuu|tra|tim|tinh|xem))?(?:\x20+lai)?\x20+(?:gia|chi\x20+phi|tien\x20+cong|uoc\x20+tinh)\b
+        |\b(?:gia|chi\x20+phi|tien\x20+cong)(?:\x20+(?:thi|nua))*\x20+khong\x20+(?:can|muon)\b"
+    ).expect("price refusal words")).is_match(request)
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) -> Value {
     let skip = |reason: &str| json!({"route":"none","reason":reason});
     let request = normalize(latest);
-    let words: Vec<&str> = request.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
     let explicit = ["bao gia", "tra gia", "tim lai gia", "tra lai gia", "gia cong", "tien cong", "chi phi", "uoc tinh"].iter().any(|phrase| request.contains(phrase));
-    let negated = words.iter().any(|word| ["khong", "chua", "dung"].contains(word));
-    if !explicit || negated || !price_requested(&request) { return skip("price_intent_absent"); }
+    if !explicit || price_refused(&request) || !price_requested(&request) { return skip("price_intent_absent"); }
     let mine = || tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation);
     let sources: Vec<&Value> = mine().filter(|task| recovery_source(task)).collect();
     let active: Vec<&Value> = mine().filter(|task| task["artifact"]["pricing_recovery"].is_object()
@@ -1034,17 +1042,23 @@ pub(crate) fn unsupported_claim(text: &str, facts: &Value) -> Option<&'static st
     const PAYMENT: [&str; 8] = ["da thanh toan", "thanh toan thanh cong", "da thu tien", "da tru tien", "payment received", "payment successful", "has been paid", "da hoan tien"];
     const WORKER: [&str; 6] = ["tho da nhan", "tho da dong y", "tho da chap nhan", "tho da xac nhan", "worker accepted", "worker has accepted"];
     const PRICE: [&str; 5] = ["gia chinh thuc", "gia da duoc chot", "da chot gia", "gia cuoi cung la", "final price is"];
-    const QUALIFIERS: [&str; 17] = ["chua", "khong", "neu", "sau khi", "truoc khi", "khi nao", "can phai", "se", "cho den", "khi tho", "if", "once", "after", "not", "until", "before", "cannot"];
+    const CONDITIONS: [&str; 11] = ["neu", "sau khi", "truoc khi", "khi nao", "cho den", "khi tho", "if", "once", "after", "until", "before"];
+    const HEDGES: [&str; 6] = ["chua", "khong", "can phai", "se", "not", "cannot"];
     let state = facts["job_state_read"] == true;
     let submitted = facts["request_submitted"] == true;
-    for sentence in normalize(text).split(['.', '!', '?', '\n', ';']) {
-        let padded = format!(" {} ", sentence.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "));
-        if QUALIFIERS.iter().any(|word| padded.contains(&format!(" {word} "))) { continue; }
-        let hit = |words: &[&str]| words.iter().any(|word| sentence.contains(word));
-        if hit(&PAYMENT) { return Some("commitment"); }
-        if hit(&PRICE) { return Some("price"); }
-        let booking = BOOKING.iter().any(|word| sentence.contains(word) && !(submitted && ["da tao don", "don da duoc tao"].contains(word)));
-        if !state && (booking || hit(&WORKER)) { return Some("commitment"); }
+    for sentence in normalize(&text.replace(" nhưng ", ", ")).split(['.', '!', '?', '\n', ';']) {
+        let mut conditional = false;
+        for clause in sentence.split([',', ':', '—', '–']) {
+            let padded = format!(" {} ", clause.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "));
+            let carries = |words: &[&str]| words.iter().any(|word| padded.contains(&format!(" {word} ")));
+            conditional |= carries(&CONDITIONS);
+            if conditional || carries(&HEDGES) { continue; }
+            let hit = |words: &[&str]| words.iter().any(|word| clause.contains(word));
+            if hit(&PAYMENT) { return Some("commitment"); }
+            if hit(&PRICE) { return Some("price"); }
+            let booking = BOOKING.iter().any(|word| clause.contains(word) && !(submitted && ["da tao don", "don da duoc tao"].contains(word)));
+            if !state && (booking || hit(&WORKER)) { return Some("commitment"); }
+        }
     }
     None
 }
@@ -1419,8 +1433,12 @@ mod tests {
         assert_eq!(routed["task_id"], "task-1");
         assert_eq!(route(json!([tap.clone()]), "Cảm ơn Kael")["reason"], "price_intent_absent");
         assert_eq!(route(json!([tap.clone()]), "Đừng tra giá giùm mình")["reason"], "price_intent_absent");
-        for latest in ["Mất bao nhiêu lâu thì thợ đến?", "Nhà gia đình mình ở Quận 7", "Đánh giá thợ thế nào?", "Giá bitcoin hôm nay?", "Mình chưa cần báo giá lúc này"] {
+        for latest in ["Mất bao nhiêu lâu thì thợ đến?", "Nhà gia đình mình ở Quận 7", "Đánh giá thợ thế nào?", "Giá bitcoin hôm nay?", "Mình chưa cần báo giá lúc này",
+            "Khỏi cần tra lại giá nhé", "Đừng báo giá vội", "Báo giá thì không cần đâu"] {
             assert_eq!(route(json!([tap.clone()]), latest)["reason"], "price_intent_absent", "{latest}");
+        }
+        for latest in ["Đúng, báo giá giúp tôi", "Chưa có báo giá, tra lại giá giúp tôi", "Không biết giá bao nhiêu, báo giá giúp mình"] {
+            assert_eq!(route(json!([tap.clone()]), latest)["route"], "recovery", "{latest}");
         }
         let mut drafting = submitted("task-9", "aircon", "Vệ sinh 1 máy lạnh");
         drafting["status"] = json!("waiting_for_input");
@@ -1534,6 +1552,10 @@ mod tests {
             "Kael chưa đặt lịch hay thanh toán.", "Đề xuất giá này không phải giá chính thức.", "Hãy mô tả vòi bị rò ở đâu."] {
             assert_eq!(unsupported_claim(text, &none), None, "{text}");
         }
+        for text in ["Bạn chưa cần lo, lịch đã được xác nhận rồi.", "Không sao đâu: thợ đã nhận việc.", "Bạn chưa cần lo nhưng lịch đã được xác nhận."] {
+            assert_eq!(unsupported_claim(text, &none), Some("commitment"), "{text}");
+        }
+        assert_eq!(unsupported_claim("Sau khi thợ đồng ý, lịch đã được xác nhận mới hiện ở đây.", &none), None);
     }
 
     #[test]
