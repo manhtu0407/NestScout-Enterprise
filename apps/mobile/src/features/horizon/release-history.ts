@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.14",
+      "date": "2026-12-20",
+      "commit": "d0694f78aafc434ab7b2923e656e4b5682840966",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm mã đơn công khai bền vững và giúp Kael luôn trích đúng mã đơn khi báo giá."
+        }
+      ]
+    },
+    {
       "version": "0.2.13",
       "date": "2026-12-15",
       "commit": "0c58f690da1be38983e7579b6f2c11ca8bf8ab17",
