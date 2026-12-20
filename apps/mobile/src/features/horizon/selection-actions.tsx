@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react-native';
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.designKit;
 const colors = horizonColors.designKit;
@@ -56,7 +57,7 @@ export function SelectionActions({ text, onAction }: Props) {
       show.setValue(visible ? 1 : 0);
       return;
     }
-    const run = Animated.timing(show, { toValue: visible ? 1 : 0, duration: metrics.selectionEnter, useNativeDriver: true });
+    const run = Animated.timing(show, { toValue: visible ? 1 : 0, duration: metrics.selectionEnter, useNativeDriver: nativeDriver });
     run.start();
     return () => run.stop();
   }, [reduceMotion, show, visible]);

@@ -99,7 +99,7 @@ fn a_killed_process_resumes_the_run_without_repeating_effects() {
     let stack = Stack::from_env();
     let model = MockModel::start(vec![
         Step::Tool { name: "task_create", arguments: json!({"title": "Dọn nhà cuối tuần", "kind": "general", "status": "running", "note": ""}) },
-        Step::TextThenHang("Đang xử lý"),
+        Step::TextThenHang("Đang xử lý đđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđ"),
         Step::Text("Mình đã ghi nhận việc cần làm."),
     ]);
     let data = scratch("kill");
@@ -110,7 +110,7 @@ fn a_killed_process_resumes_the_run_without_repeating_effects() {
     let mut reply = first.turn(&user, &turn_body(&request_id, "Tạo việc dọn nhà cuối tuần giúp mình"));
     assert_eq!(reply.status, 200);
     let run_id = run_id_of(&reply);
-    let before = reply.until(Duration::from_secs(60), |event| event["type"] == "message_delta" && event["text"] == "Đang xử lý");
+    let before = reply.until(Duration::from_secs(60), |event| event["type"] == "message_delta" && event["text"] == "Đang xử lý ");
     assert!(types(&before).iter().any(|kind| kind == "tool_completed"), "the effect completed before the crash: {before:?}");
     first.kill();
     drop(reply);
@@ -136,7 +136,7 @@ fn a_killed_process_resumes_the_run_without_repeating_effects() {
     assert_eq!(events.iter().filter(|event| event["type"] == "run_completed").count(), 1);
     assert_eq!(events.iter().filter(|event| event["type"] == "tool_completed").count(), 1);
     let streamed: String = events.iter().filter(|event| event["type"] == "message_delta").filter_map(|event| event["text"].as_str()).collect();
-    assert_eq!(streamed, "Đang xử lý", "text streamed after the takeover must not be appended to the interrupted partial reply: {events:?}");
+    assert_eq!(streamed, "Đang xử lý ", "text streamed after the takeover must not be appended to the interrupted partial reply: {events:?}");
 
     let tasks = stack.rows(&user, "kael_tasks?select=id,title");
     assert_eq!(tasks.len(), 1, "the resumed run must not create the task again");
@@ -400,7 +400,7 @@ fn an_approval_survives_a_restart_and_applies_exactly_once() {
 #[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
 fn a_stalled_instance_is_fenced_out_after_another_takes_the_run() {
     let stack = Stack::from_env();
-    let model = MockModel::start(vec![Step::TextThenHang("Bản nháp của máy A"), Step::Text("Câu trả lời cuối từ máy B")]);
+    let model = MockModel::start(vec![Step::TextThenHang("Bản nháp của máy A đđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđđ"), Step::Text("Câu trả lời cuối từ máy B")]);
     let data = scratch("fencing");
     let first = Service::spawn(&stack, &data, "holder-stalled", model.port, 120);
     let user = stack.signup();
@@ -574,7 +574,7 @@ fn an_events_reader_on_another_instance_keeps_following_the_live_log() {
 #[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
 fn deleting_a_session_waits_for_the_run_then_purges_its_files_and_refuses_new_turns() {
     let stack = Stack::from_env();
-    let model = MockModel::start(vec![Step::Paced("một hai ba bốn năm sáu bảy tám chín mười")]);
+    let model = MockModel::start(vec![Step::Paced("một hai ba bốn năm sáu bảy tám chín mười mười-một mười-hai mười-ba mười-bốn mười-lăm mười-sáu mười-bảy mười-tám")]);
     let data = scratch("session-delete");
     let service = Service::spawn(&stack, &data, "holder-delete", model.port, 1);
     let user = stack.signup();
@@ -820,6 +820,51 @@ fn a_confirmed_aftercare_request_is_keyed_by_the_approval_and_leaves_the_complet
     assert_eq!(rows.len(), 1, "exactly one aftercare case exists");
     assert_eq!(rows[0]["operation_key"], approval["id"], "the case is keyed by the approval");
     assert_eq!(job_state(), before, "the completed job is immutable");
+}
+
+const SOVEREIGN: [(&str, &str); 1] = [("KAEL_SOVEREIGNTY", "enabled")];
+const INVENTED_REFERENCE: &str = "NS-5555-6666-7777";
+
+fn stated_reference(request: &Value) -> Step {
+    let shown = support::tool_payloads(request).into_iter().find(|payload| payload["requests"].is_array()).expect("customer_requests result")["requests"][0]["job"]["order_reference"]
+        .as_str().expect("order reference in the tool result").to_owned();
+    Step::Text(Box::leak(format!("Mã đơn là {shown} hoặc {INVENTED_REFERENCE}.").into_boxed_str()))
+}
+
+fn terminal_text(events: &[Value]) -> String {
+    events.last().expect("terminal event")["text"].as_str().expect("terminal text").to_owned()
+}
+
+fn stored_reply(stack: &Stack, user: &support::User, events: &[Value]) -> String {
+    let conversation_id = events[0]["conversation_id"].as_str().expect("conversation id").to_owned();
+    let messages = stack.rows(user, &format!("kael_messages?select=role,content&conversation_id=eq.{conversation_id}&order=created_at.asc"));
+    messages.iter().rev().find(|row| row["role"] == "assistant").expect("assistant message")["content"].as_str().expect("content").to_owned()
+}
+
+#[test]
+#[ignore = "needs the live Supabase fixture stack (KAEL_TEST_GATEWAY, KAEL_TEST_ANON, KAEL_TEST_SERVICE)"]
+fn only_a_reference_the_actors_own_tools_showed_survives_in_the_reply_and_in_storage() {
+    let stack = Stack::from_env();
+    let (customer, worker, stranger) = (stack.signup(), stack.signup(), stack.signup());
+    let job = stack.closed_job(&customer, &worker);
+    let real = stack.rows(&customer, &format!("service_jobs?select=order_reference&id=eq.{}", job.job_id))[0]["order_reference"].as_str().expect("reference").to_owned();
+
+    let shown = MockModel::start(vec![Step::Text("service"), Step::Tool { name: "customer_requests", arguments: json!({"limit": 5}) }, Step::Compute(stated_reference), Step::Text("allow")]);
+    let service = Service::spawn_with(&stack, &scratch("reference-shown"), "holder-reference-shown", shown.port, 120, &SOVEREIGN);
+    let mut reply = service.turn(&customer, &turn_body(&kael_durable::util::random_uuid(), "Mã đơn của việc vừa xong là gì?"));
+    let events = reply.drain(Duration::from_secs(60));
+    assert_eq!(types(&events).last().map(String::as_str), Some("run_completed"), "{:?}", events.last());
+    let expected = format!("Mã đơn là {real} hoặc ….");
+    assert_eq!(terminal_text(&events), expected, "the shown reference stays and the invented one is masked");
+    assert_eq!(stored_reply(&stack, &customer, &events), expected, "storage keeps exactly what the customer saw");
+
+    let unseen = MockModel::start(vec![Step::Text("service"), Step::Text(Box::leak(format!("Mã đơn là {real}.").into_boxed_str())), Step::Text("allow")]);
+    let service = Service::spawn_with(&stack, &scratch("reference-unseen"), "holder-reference-unseen", unseen.port, 120, &SOVEREIGN);
+    let mut reply = service.turn(&stranger, &turn_body(&kael_durable::util::random_uuid(), "Cho mình mã đơn của người khác"));
+    let events = reply.drain(Duration::from_secs(60));
+    assert_eq!(types(&events).last().map(String::as_str), Some("run_completed"));
+    assert_eq!(terminal_text(&events), "Mã đơn là ….", "a real code no tool of this actor showed is masked");
+    assert_eq!(stored_reply(&stack, &stranger, &events), "Mã đơn là ….");
 }
 
 #[cfg(feature = "dispatch-fixture")]

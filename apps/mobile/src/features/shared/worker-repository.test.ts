@@ -27,7 +27,7 @@ beforeEach(() => {
 test('revocation while projections load discards the previous Worker job', async () => {
   let jobsRead = 0;
   jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => {
-    const value = path === 'rpc/worker_jobs' && jobsRead++ === 0 ? [job] : [];
+    const value = path === 'rpc/worker_jobs_with_references' && jobsRead++ === 0 ? [job] : [];
     return { ok: true, json: async () => value } as Response;
   });
   await expect(readWorkerSnapshot('worker-a', new AbortController().signal)).rejects.toThrow('Worker activity changed during refresh');
@@ -35,7 +35,7 @@ test('revocation while projections load discards the previous Worker job', async
 
 test('matching scoped projections are returned', async () => {
   jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => ({
-    ok: true, json: async () => path === 'rpc/worker_jobs' ? [job] : [],
+    ok: true, json: async () => path === 'rpc/worker_jobs_with_references' ? [job] : [],
   } as Response));
   const result = await readWorkerSnapshot('worker-a', new AbortController().signal);
   expect(result.jobs).toEqual([job]);
@@ -45,7 +45,7 @@ test('matching scoped projections are returned', async () => {
 test('the snapshot carries the Customer correction request for the job', async () => {
   jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => ({
     ok: true,
-    json: async () => path === 'rpc/worker_jobs' ? [job]
+    json: async () => path === 'rpc/worker_jobs_with_references' ? [job]
       : path === 'rpc/worker_corrections' ? [{ job_id: job.job_id, submitted_from_version: 1, note: 'Reseal the joint' }] : [],
   } as Response));
   const result = await readWorkerSnapshot('worker-a', new AbortController().signal);
@@ -71,21 +71,21 @@ test.each(['offer', 'job', 'cancelled'] as const)('a %s read that changes or is 
   });
   let changed = false;
   jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => {
-    const data = path === 'rpc/worker_jobs' ? [{ ...job, version: changed && kind === 'job' ? 4 : job.version }]
+    const data = path === 'rpc/worker_jobs_with_references' ? [{ ...job, version: changed && kind === 'job' ? 4 : job.version }]
       : path === 'rpc/worker_offers' ? [{ ...fixtureOffer, quote_version: changed && kind === 'offer' ? 2 : fixtureOffer.quote_version }] : [];
     return { ok: true, json: async () => data } as Response;
   });
   const controller = new AbortController();
   const snapshot = readWorkerSnapshot('worker-a', controller.signal);
   await pendingReport;
-  expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_jobs')).toHaveLength(1);
+  expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_jobs_with_references')).toHaveLength(1);
   expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_offers')).toHaveLength(1);
   changed = true;
   if (kind === 'cancelled') controller.abort();
   finishReports([]);
   await expect(snapshot).rejects.toThrow(kind === 'cancelled' ? 'Worker refresh cancelled' : 'Worker activity changed during refresh');
   const expected = kind === 'cancelled' ? 1 : 2;
-  expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_jobs')).toHaveLength(expected);
+  expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_jobs_with_references')).toHaveLength(expected);
   expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/worker_offers')).toHaveLength(expected);
 });
 
@@ -186,7 +186,7 @@ test('a timeout and an abort are reported', async () => {
 test('a snapshot fails as a whole when the corrections cannot be verified', async () => {
   jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => {
     if (path === 'rpc/worker_corrections') return { ok: false, status: 500, json: async () => ({}) } as Response;
-    return { ok: true, json: async () => path === 'rpc/worker_jobs' ? [job] : [] } as Response;
+    return { ok: true, json: async () => path === 'rpc/worker_jobs_with_references' ? [job] : [] } as Response;
   });
   await expect(readWorkerSnapshot('worker-a', new AbortController().signal)).rejects.toBeInstanceOf(WorkflowError);
 });
@@ -280,7 +280,7 @@ test('a refused pause read is reported', async () => {
 
 test('the snapshot carries the open pauses', async () => {
   jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => ({
-    ok: true, json: async () => path === 'rpc/worker_jobs' ? [{ ...pausedJob }] : path === 'rpc/worker_pauses' ? [pauseRow()] : [],
+    ok: true, json: async () => path === 'rpc/worker_jobs_with_references' ? [{ ...pausedJob }] : path === 'rpc/worker_pauses' ? [pauseRow()] : [],
   } as Response));
   const result = await readWorkerSnapshot('worker-a', new AbortController().signal);
   expect(result.pauses).toEqual([{ job_id: job.job_id, category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, safety_cleared: false }]);

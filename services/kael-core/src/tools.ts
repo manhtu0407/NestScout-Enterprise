@@ -184,13 +184,13 @@ export const toolRegistry: readonly ToolContract[] = [
   }),
   contract({
     id: 'customer_requests',
-    description: "Read the signed-in customer's own recent requests, including versioned quotes, Worker holds pending deposit, assigned jobs, and pending submissions. A booking_hold does not prove any payment or assignment.",
+    description: "Read the signed-in customer's own recent requests, including versioned quotes, Worker holds pending deposit, assigned jobs with their public order references when available, and pending submissions. A booking_hold does not prove any payment or assignment.",
     inputSchema: schema({ limit: { type: 'integer', minimum: 1, maximum: 10 } }),
     sideEffect: 'read', executionClass: 'authorized_read', resource: 'service_request', requires: 'customer', modes: ['client'], label: 'Đang xem yêu cầu của bạn',
   }),
   contract({
     id: 'worker_jobs',
-    description: "Read the signed-in worker's own open offers and assigned jobs with the ids, versions and stages needed for offer and progress decisions.",
+    description: "Read the signed-in worker's own open offers and assigned jobs with the ids, versions, stages, and public order references when available.",
     inputSchema: schema({}),
     sideEffect: 'read', executionClass: 'authorized_read', resource: 'worker_job', requires: 'worker', modes: ['worker'], label: 'Đang xem lịch việc của bạn',
   }),

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::config::Config;
 use crate::runctx::{RunContext, lock};
+use crate::order_reference::{self, Stream as ReferenceStream};
 use crate::suggestion::HintFilter;
 
 pub(crate) const TEXT_CAP: usize = 32_000;
@@ -185,9 +186,15 @@ fn publish_text(ctx: &RunContext, delta: &str, separated: &mut bool) {
     }
 }
 
-fn publish_visible(ctx: &RunContext, visible: &str, separated: &mut bool) {
-    if !visible.is_empty() {
-        publish_text(ctx, visible, separated);
+fn publish_visible(ctx: &RunContext, stream: &mut ReferenceStream, visible: &str, last: bool, separated: &mut bool) {
+    let reads = lock(&ctx.executed).clone();
+    let observed = order_reference::verified(&ctx.actor.mode, reads.values().filter(|entry| entry.outcome == "succeeded").map(|entry| &entry.content));
+    let mut safe = stream.push(visible, &observed);
+    if last {
+        safe.push_str(&stream.finish(&observed));
+    }
+    if !safe.is_empty() {
+        publish_text(ctx, &safe, separated);
     }
 }
 
@@ -336,12 +343,13 @@ impl Models for RunModels {
             let mut started = false;
             let mut separated = false;
             let mut hint = HintFilter::default();
+            let mut references = ReferenceStream::default();
             let mut switched = has_image && fallback.as_ref().is_some_and(|(provider, id)| *provider == model.provider && *id == model.id);
             while let Some(mut event) = stream.next_event() {
                 match &event {
                     AssistantMessageEvent::TextDelta { delta, .. } => {
                         started = true;
-                        publish_visible(&ctx, &hint.push(delta), &mut separated);
+                        publish_visible(&ctx, &mut references, &hint.push(delta), false, &mut separated);
                     }
                     AssistantMessageEvent::ToolcallStart { .. } => started = true,
                     AssistantMessageEvent::Done { message, .. } => {
@@ -377,14 +385,14 @@ impl Models for RunModels {
                 }
                 let terminal = matches!(event, AssistantMessageEvent::Done { .. } | AssistantMessageEvent::Error { .. });
                 if terminal {
-                    publish_visible(&ctx, &hint.finish(), &mut separated);
+                    publish_visible(&ctx, &mut references, &hint.finish(), true, &mut separated);
                 }
                 sink.push(event);
                 if terminal {
                     break;
                 }
             }
-            publish_visible(&ctx, &hint.finish(), &mut separated);
+            publish_visible(&ctx, &mut references, &hint.finish(), true, &mut separated);
             sink.end(None);
         });
         out

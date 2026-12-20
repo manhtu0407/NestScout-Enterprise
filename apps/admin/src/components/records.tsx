@@ -35,11 +35,29 @@ export const supportColumns: Column<SupportRow>[] = [
 export const journeyColumns: Column<JourneyRow>[] = [
   { name: 'Trạng thái', render: row => label(row.status) },
   { name: 'Mã yêu cầu', render: row => idCell(row.id) },
+  { name: 'Mã đơn', render: row => row.order_reference ?? '—' },
   { name: 'Khách hàng', render: row => idCell(row.customer_id) },
   { name: 'Báo giá', render: row => row.quote_version ?? '—' },
   { name: 'Công việc', render: row => row.job_id ? idCell(row.job_id) : '—' },
   { name: 'Ghi nhận lúc', render: row => formatDate(row.created_at) },
 ];
+
+function OrderReference({ reference }: { reference: string }) {
+  const [notice, setNotice] = useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(reference);
+      setNotice('Đã sao chép mã đơn.');
+    } catch {
+      setNotice('Hãy chọn mã đơn để sao chép.');
+    }
+  }
+  return <div className="flex flex-wrap items-center gap-2">
+    <span>{reference}</span>
+    <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>Sao chép mã đơn</Button>
+    <span role="status">{notice}</span>
+  </div>;
+}
 
 export function Records<T extends RecordRow>({ rows, columns, onSelect }: { rows: T[]; columns: Column<T>[]; onSelect: (row: T) => void }) {
   return (
@@ -112,6 +130,7 @@ export function RecordDetails({ row, close, client, deny }: { row: RecordRow | n
     ];
   } else if (row) {
     fields = [
+      ...(row.order_reference ? [['Mã đơn', <OrderReference key={row.order_reference} reference={row.order_reference} />] as [string, ReactNode]] : []),
       ['Mã yêu cầu', row.id], ['Mã khách hàng', row.customer_id], ['Dịch vụ', row.service_id],
       ['Trạng thái', label(row.status)], ['Ghi nhận lúc', formatDate(row.created_at)], ['Hủy lúc', formatDate(row.cancelled_at)],
       ['Mã báo giá', row.quote_id], ['Phiên bản báo giá', row.quote_version], ['Điều phối', label(row.dispatch_outcome)],

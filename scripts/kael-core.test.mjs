@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { anthropicEndpoint, anthropicRequestBody, anthropicVersion, createAnthropicProvider } from '../services/kael-core/src/anthropic.ts';
-import { configurationReport, consequentialEffects, defaultLimits, readKaelConfig, readKaelEdgeEnvironment } from '../services/kael-core/src/config.ts';
+import { configurationReport, consequentialEffects, defaultLimits, readKaelConfig, readKaelEdgeEnvironment, sovereignMaxModelCalls } from '../services/kael-core/src/config.ts';
+import { runAgentTurn } from '../services/kael-core/src/runtime.ts';
 import { buildSystemPrompt, buildTranscript } from '../services/kael-core/src/context.ts';
 import { createDeepSeekProvider, deepseekEndpoint } from '../services/kael-core/src/deepseek.ts';
 import { completeWithFallback, ProviderError } from '../services/kael-core/src/model.ts';
@@ -476,6 +477,42 @@ test('the official image handler authorizes Haiku while text stays on DeepSeek a
   assert.equal(finished.filter(run => run.provider === 'deepseek' && run.model === 'deepseek-flash').length, 1);
 });
 
+test('the stored reply is the guarded text and a failing reference guard stores no text', async () => {
+  const stored = async guard => {
+    const db = createDb();
+    const finished = [];
+    const handler = createKaelHandler({ env: { ...baseEnv, KAEL_MODEL_ROUTE: 'deepseek', DEEPSEEK_API_KEY: 'fixture-deepseek' },
+      fetcher: async (url, init = {}) => {
+        if (new URL(String(url)).pathname === '/auth/v1/user') return Response.json({ id: users.customer.id, is_anonymous: false });
+        assert.equal(String(url), deepseekEndpoint);
+        const frames = [
+          { model: 'deepseek-flash', choices: [{ delta: { content: 'Mã đơn là NS-5555-6666-7777, xong.' }, finish_reason: null }] },
+          { model: 'deepseek-flash', choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } },
+        ];
+        return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n');
+      },
+      log: () => {},
+      store: (_rest, actor) => {
+        const store = memoryStore(db, actor);
+        return { ...store, finishRun: async input => { finished.push(input); await store.finishRun(input); } };
+      },
+      edgeVision: { normalize: async () => null, inference: { checkedAt: 0, build: async () => null, domain: async () => ({ agent: { evaluate: guard } }) } } });
+    const answer = await handler(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` },
+      body: JSON.stringify({ request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Mã đơn của mình là gì?' } }) }));
+    const events = (await answer.text()).trim().split('\n').map(line => JSON.parse(line));
+    return { finished, events };
+  };
+  const masking = fields => fields.operation === 'order_reference_event' ? fields.event : fields.text.replace('NS-5555-6666-7777', '…');
+  const masked = await stored(masking);
+  assert.equal(masked.finished.length, 1);
+  assert.equal(masked.finished[0].text, 'Mã đơn là …, xong.');
+  assert.equal(masked.events.at(-1).text, masked.finished[0].text);
+  const failing = await stored(fields => fields.operation === 'order_reference_event' ? fields.event : null);
+  assert.equal(failing.finished.length, 1);
+  assert.equal(failing.finished[0].text, '');
+  assert.equal(failing.finished[0].status, 'failed');
+});
+
 test('Anthropic receives the current saved language as policy and leaves explicit overrides in the latest request', async () => {
   const owner = users.customer.id;
   const actor = { userId: owner, mode: 'client', capabilities: new Set(['customer']) };
@@ -537,6 +574,29 @@ test('every Auth-verified user can use DeepSeek and the configured Anthropic fal
   assert.equal(primaryTurn.events.at(-1).text, 'DeepSeek primary reply.');
   assert.equal(primary.requests.length, 3);
   assert.equal(fallback.requests.length, 1);
+});
+
+test('the sovereign model-call bound is ten and leaves every other run limit unchanged', () => {
+  assert.equal(sovereignMaxModelCalls, 10);
+  assert.deepEqual({ ...defaultLimits }, { ...defaultLimits, maxModelCalls: 6, maxToolCalls: 8, maxOutputTokens: 4096, runDeadlineMs: 60_000 });
+});
+
+test('a run stops with budget_exhausted after exactly the configured number of model calls', async () => {
+  const limit = sovereignMaxModelCalls;
+  const looping = Array.from({ length: limit + 4 }, () => ({ tools: [{ id: crypto.randomUUID(), name: 'customer_requests', input: {} }] }));
+  const provider = scriptedProvider('deepseek', looping);
+  const store = memoryStore(createDb(), users.customer.id);
+  const started = await store.startRun(crypto.randomUUID(), null, 'client', 'Cho tôi xem các yêu cầu của tôi.');
+  const events = [];
+  const outcome = await runAgentTurn({
+    actor: { mode: 'client', userId: users.customer.id, capabilities: new Set(['customer']), autonomy: 'ask' },
+    config: { ...readKaelConfig(baseEnv), limits: { ...defaultLimits, maxModelCalls: limit, maxToolCalls: 99 } }, store,
+    rest: async () => Response.json([]), providers: [provider], runId: started.run_id, conversationId: started.conversation_id,
+    emit: event => events.push(event), signal: new AbortController().signal, fetcher: async () => assert.fail('No network'), today: '2026-12-05',
+  });
+  assert.equal(provider.requests.length, limit);
+  assert.equal(outcome.status, 'failed');
+  assert.equal(outcome.error, 'budget_exhausted');
 });
 
 test('a mismatched opening is withheld, retried, and never persisted', async () => {

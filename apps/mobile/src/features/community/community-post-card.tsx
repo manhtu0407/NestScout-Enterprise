@@ -3,6 +3,7 @@ import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native
 
 import { Icon, PressScale, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { storageSource, type StorageSource } from '@/lib/authenticated-rest';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -142,8 +143,8 @@ export function PostSkeleton() {
       return;
     }
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: community.pulseFloor, duration: community.pulseDuration, useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 1, duration: community.pulseDuration, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: community.pulseFloor, duration: community.pulseDuration, useNativeDriver: nativeDriver }),
+      Animated.timing(pulse, { toValue: 1, duration: community.pulseDuration, useNativeDriver: nativeDriver }),
     ]));
     loop.start();
     return () => loop.stop();

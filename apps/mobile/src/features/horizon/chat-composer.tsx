@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -76,7 +77,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
   useEffect(() => {
     const target = canSend ? 1 : 0;
     if (reduceMotion) { ready.setValue(target); return undefined; }
-    const reveal = Animated.spring(ready, { toValue: target, ...metrics.sendRevealSpring, useNativeDriver: true });
+    const reveal = Animated.spring(ready, { toValue: target, ...metrics.sendRevealSpring, useNativeDriver: nativeDriver });
     reveal.start();
     return () => reveal.stop();
   }, [canSend, ready, reduceMotion]);
@@ -85,7 +86,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
   useEffect(() => {
     const target = focused ? 1 : 0;
     if (reduceMotion) { focus.setValue(target); return undefined; }
-    const fade = Animated.timing(focus, { toValue: target, duration: metrics.focusRingDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    const fade = Animated.timing(focus, { toValue: target, duration: metrics.focusRingDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: nativeDriver });
     fade.start();
     return () => fade.stop();
   }, [focused, focus, reduceMotion]);

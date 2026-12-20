@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { usePreferences } from '@/lib/preferences-provider';
 import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -29,7 +30,7 @@ export function RoleSwitch({ role, onChange, disabled = false }: Props) {
       position.setValue(target);
       return;
     }
-    const spring = Animated.spring(position, { toValue: target, ...metrics.switchSpring, useNativeDriver: true });
+    const spring = Animated.spring(position, { toValue: target, ...metrics.switchSpring, useNativeDriver: nativeDriver });
     spring.start();
     return () => spring.stop();
   }, [position, reduceMotion, role]);

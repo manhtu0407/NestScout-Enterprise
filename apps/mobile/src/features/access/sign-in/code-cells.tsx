@@ -1,3 +1,4 @@
+import { nativeDriver } from '@/lib/native-driver';
 import { usePreferences } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, TextInput } from 'react-native';
@@ -30,8 +31,8 @@ function Caret({ role }: { role: SignInRole }) {
     if (reduceMotion) return;
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(blink, { toValue: 0, duration: metrics.otpCaretBlink, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(blink, { toValue: 1, duration: metrics.otpCaretBlink, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(blink, { toValue: 0, duration: metrics.otpCaretBlink, easing: Easing.inOut(Easing.quad), useNativeDriver: nativeDriver }),
+        Animated.timing(blink, { toValue: 1, duration: metrics.otpCaretBlink, easing: Easing.inOut(Easing.quad), useNativeDriver: nativeDriver }),
       ]),
     );
     loop.start();
@@ -49,7 +50,7 @@ function Cell({ digit, active, role, invalid }: { digit: string; active: boolean
     previous.current = digit;
     if (!arrived || reduceMotion) return;
     pop.setValue(metrics.otpPop);
-    const spring = Animated.spring(pop, { toValue: 1, ...metrics.otpSpring, useNativeDriver: true });
+    const spring = Animated.spring(pop, { toValue: 1, ...metrics.otpSpring, useNativeDriver: nativeDriver });
     spring.start();
     return () => spring.stop();
   }, [digit, pop, reduceMotion]);
@@ -81,10 +82,10 @@ export function CodeCells({ code, length, onChange, role, invalid, disabled, sha
     const step = metrics.shakeStep;
     const distance = metrics.shakeDistance;
     const run = Animated.sequence([
-      Animated.timing(shake, { toValue: -distance, duration: step, useNativeDriver: true }),
-      Animated.timing(shake, { toValue: distance, duration: step, useNativeDriver: true }),
-      Animated.timing(shake, { toValue: -distance / length, duration: step, useNativeDriver: true }),
-      Animated.timing(shake, { toValue: 0, duration: step, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: -distance, duration: step, useNativeDriver: nativeDriver }),
+      Animated.timing(shake, { toValue: distance, duration: step, useNativeDriver: nativeDriver }),
+      Animated.timing(shake, { toValue: -distance / length, duration: step, useNativeDriver: nativeDriver }),
+      Animated.timing(shake, { toValue: 0, duration: step, useNativeDriver: nativeDriver }),
     ]);
     run.start();
     return () => run.stop();

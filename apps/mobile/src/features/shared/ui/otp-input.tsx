@@ -4,6 +4,7 @@ import { Check } from 'lucide-react-native';
 import { useGlassAccessibility } from './glass-interaction';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.affectLab;
 const colors = horizonColors.affectLab;
@@ -32,8 +33,8 @@ function Caret() {
   useEffect(() => {
     if (reduceMotion) return;
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(blink, { toValue: 0, duration: 520, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      Animated.timing(blink, { toValue: 1, duration: 520, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      Animated.timing(blink, { toValue: 0, duration: 520, easing: Easing.inOut(Easing.quad), useNativeDriver: nativeDriver }),
+      Animated.timing(blink, { toValue: 1, duration: 520, easing: Easing.inOut(Easing.quad), useNativeDriver: nativeDriver }),
     ]));
     loop.start();
     return () => loop.stop();
@@ -46,7 +47,7 @@ function Digit({ digit, tone }: { digit: string; tone: 'normal' | 'muted' | 'err
   const [pop] = useState(() => new Animated.Value(reduceMotion ? 1 : metrics.otpPopFrom));
   useEffect(() => {
     if (reduceMotion) return;
-    const spring = Animated.spring(pop, { toValue: 1, speed: 26, bounciness: 6, useNativeDriver: true });
+    const spring = Animated.spring(pop, { toValue: 1, speed: 26, bounciness: 6, useNativeDriver: nativeDriver });
     spring.start();
     return () => spring.stop();
   }, [pop, reduceMotion]);
@@ -73,7 +74,7 @@ export function OtpInput({ value, onChange, onComplete, status = 'idle', errorMe
 
   useEffect(() => {
     if (reduceMotion) { ring.setValue(positionOf(active)); return; }
-    const glide = Animated.timing(ring, { toValue: positionOf(active), duration: metrics.otpRingDuration, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    const glide = Animated.timing(ring, { toValue: positionOf(active), duration: metrics.otpRingDuration, easing: Easing.out(Easing.cubic), useNativeDriver: nativeDriver });
     glide.start();
     return () => glide.stop();
   });
@@ -84,7 +85,7 @@ export function OtpInput({ value, onChange, onComplete, status = 'idle', errorMe
     if (reduceMotion) return () => clearTimeout(timer);
     shake.setValue(0);
     const step = metrics.otpShakeDistance;
-    const animation = Animated.sequence([step, -step, step / 2, -step / 2, 0].map(toValue => Animated.timing(shake, { toValue, duration: metrics.otpShakeStep, useNativeDriver: true })));
+    const animation = Animated.sequence([step, -step, step / 2, -step / 2, 0].map(toValue => Animated.timing(shake, { toValue, duration: metrics.otpShakeStep, useNativeDriver: nativeDriver })));
     animation.start();
     return () => { animation.stop(); clearTimeout(timer); };
   }, [status, shake, reduceMotion, onChange]);
@@ -92,7 +93,7 @@ export function OtpInput({ value, onChange, onComplete, status = 'idle', errorMe
   useEffect(() => {
     if (status !== 'verifying' || reduceMotion) return;
     sweep.setValue(0);
-    const loop = Animated.loop(Animated.timing(sweep, { toValue: 1, duration: metrics.otpSweepDuration, easing: Easing.linear, useNativeDriver: true }));
+    const loop = Animated.loop(Animated.timing(sweep, { toValue: 1, duration: metrics.otpSweepDuration, easing: Easing.linear, useNativeDriver: nativeDriver }));
     loop.start();
     return () => loop.stop();
   }, [status, sweep, reduceMotion]);

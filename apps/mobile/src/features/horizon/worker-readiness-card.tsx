@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, PressScale, useGlassAccessibility, type WorkerMissingItem } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -20,7 +21,7 @@ function ProgressBar({ fraction, ready }: { fraction: number; ready: boolean }) 
   const [value] = useState(() => new Animated.Value(fraction));
   useEffect(() => {
     if (reduceMotion) { value.setValue(fraction); return; }
-    const motion = Animated.timing(value, { toValue: fraction, duration: metrics.progressDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    const motion = Animated.timing(value, { toValue: fraction, duration: metrics.progressDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: nativeDriver });
     motion.start();
     return () => motion.stop();
   }, [fraction, reduceMotion, value]);

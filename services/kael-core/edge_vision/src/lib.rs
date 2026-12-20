@@ -4,6 +4,9 @@ mod media;
 #[path = "../../durable/src/domain_contract.rs"]
 mod domain_contract;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/order_reference.rs"]
+mod order_reference;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/market_evidence.rs"]
 mod market_evidence;
 #[cfg(target_arch = "wasm32")]

@@ -30,6 +30,7 @@ use crate::domain::{CLARIFY, INPUT_POLICY, OUTPUT_POLICY, Scope};
 use crate::events::{EventLog, event_path};
 use crate::journal;
 use crate::models::{RunModels, TEXT_CAP, judge_scope, primary_ref};
+use crate::order_reference;
 use crate::policy::{Actor, Class, Decision, Tool, evaluate_call, harness_schema, registry, select_tools};
 use crate::request::{Action, TurnRequest, user_text_for};
 use crate::runctx::{Execution, RunContext, lock};
@@ -868,7 +869,25 @@ impl Runtime {
         if !forced_status.is_empty() {
             outcome.status = forced_status.to_owned();
         }
-        let persisted = match ctx.store.finish_run(&ctx.run_id, &outcome) {
+        let mut stored = outcome.clone();
+        if outcome.status == "completed" {
+            let reads = lock(&ctx.executed).clone();
+            let observed = order_reference::verified(&ctx.actor.mode, reads.values()
+                .filter(|entry| entry.outcome == "succeeded").map(|entry| &entry.content));
+            let current = if observed.is_empty() {
+                Value::Null
+            } else if ctx.actor.mode == "worker" {
+                ctx.post("rpc/worker_jobs_with_references", &json!({})).ok().unwrap_or(Value::Null)
+            } else {
+                ctx.get(&format!("service_jobs?select=order_reference&order_reference=in.({})", observed.join(",")))
+                    .ok().unwrap_or(Value::Null)
+            };
+            let verified = order_reference::current(observed, &current);
+            outcome.text = order_reference::redact(&outcome.text, &verified);
+            outcome.suggestion = outcome.suggestion.map(|text| order_reference::redact(&text, &[]));
+        }
+        stored.text = order_reference::stored(&stored.text, (outcome.status == "completed").then_some(outcome.text.as_str()));
+        let persisted = match ctx.store.finish_run(&ctx.run_id, &stored) {
             Ok(()) => true,
             Err(error) => {
                 ctx.note_store_error(&error);
@@ -903,5 +922,134 @@ impl Runtime {
 
     pub fn live_run_ids(&self) -> HashSet<String> {
         lock(&self.live).keys().cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{HashMap, HashSet};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+    use std::time::Duration;
+
+    use pi_durable::ai::event_stream::AssistantMessageEventStream;
+    use pi_durable::ai::models::{Models, ModelsError};
+    use pi_durable::ai::stream::error_stream;
+    use pi_durable::ai::types::{AssistantMessage, DeferredHandle, Model, SimpleStreamOptions, TranscriptContext};
+    use pi_durable::cancel::CancelToken;
+    use serde_json::{Value, json};
+
+    use super::{LiveRun, Runtime};
+    use crate::backend::{Backend, Lease};
+    use crate::config::Config;
+    use crate::events::EventLog;
+    use crate::policy::Actor;
+    use crate::runctx::{RunContext, lock, succeeded};
+    use crate::store::{Outcome, Store};
+
+    struct NoModels;
+
+    impl Models for NoModels {
+        fn get_model(&self, _: &str, _: &str) -> Option<Model> {
+            None
+        }
+        fn stream_simple(&self, model: &Model, _: TranscriptContext, _: SimpleStreamOptions) -> AssistantMessageEventStream {
+            error_stream(model, "not used".to_owned())
+        }
+        fn fetch_deferred(&self, _: &Model, _: &DeferredHandle, _: &CancelToken) -> Result<AssistantMessage, ModelsError> {
+            Err(ModelsError("not used".into()))
+        }
+        fn cancel_deferred(&self, _: &Model, _: &DeferredHandle, _: &CancelToken) -> Result<(), ModelsError> {
+            Err(ModelsError("not used".into()))
+        }
+    }
+
+    fn stored_text_after_conclude(status: &str, recheck_status: u16) -> String {
+        let real = "NS-7K4M-9Q2D-3C5F";
+        let invented = "NS-5555-6666-7777";
+        let owner = "00000000-0000-4000-8000-000000000001";
+        let run = "00000000-0000-4000-8000-000000000002";
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let address = listener.local_addr().expect("address");
+        let finished = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let done = Arc::new(AtomicBool::new(false));
+        let server = {
+            let (finished, done) = (Arc::clone(&finished), Arc::clone(&done));
+            thread::spawn(move || {
+                while !done.load(Ordering::SeqCst) {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    };
+                    stream.set_nonblocking(false).expect("blocking");
+                    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+                    let mut first = String::new();
+                    reader.read_line(&mut first).expect("request line");
+                    let mut length = 0usize;
+                    loop {
+                        let mut line = String::new();
+                        reader.read_line(&mut line).expect("header");
+                        if line == "\r\n" || line.is_empty() { break; }
+                        if let Some((name, value)) = line.split_once(':') && name.eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse().expect("length");
+                        }
+                    }
+                    let mut body = vec![0; length];
+                    reader.read_exact(&mut body).expect("body");
+                    let (code, reply) = if first.contains("/rest/v1/service_jobs") {
+                        (recheck_status, json!([{"order_reference": real}]))
+                    } else {
+                        if first.contains("/rpc/kael_finish_run") {
+                            finished.lock().expect("finished").push(serde_json::from_slice(&body).expect("finish body"));
+                        }
+                        (200, json!(true))
+                    };
+                    let reply = reply.to_string();
+                    write!(stream, "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}", reply.len()).expect("response");
+                }
+            })
+        };
+        let values = HashMap::from([
+            ("SUPABASE_URL", format!("http://{address}")), ("SUPABASE_ANON_KEY", "test-anon".into()),
+            ("SUPABASE_SERVICE_ROLE_KEY", "test-service".into()), ("KAEL_DURABLE_DATA_DIR", "/tmp/kael-test".into()),
+            ("KAEL_DURABLE_ALLOW_TEMP", "1".into()), ("DEEPSEEK_API_KEY", "test-key".into()),
+            ("KAEL_DEEPSEEK_MODEL", "deepseek-v4-pro".into()), ("ANTHROPIC_API_KEY", "test-key".into()),
+            ("KAEL_ANTHROPIC_MODEL", "claude-sonnet-5-5".into()),
+        ]);
+        let config = Arc::new(Config::from_env(|key| values.get(key).cloned()).expect("config"));
+        let backend = Backend::new(&config);
+        let ctx = Arc::new(RunContext {
+            config: Arc::clone(&config), backend: backend.clone(), store: Store::new(backend, owner, None),
+            catalog: Vec::new(), offered: Vec::new(), actor: Actor { user_id: owner.into(), capabilities: HashSet::new(), mode: "client".into() },
+            run_id: run.into(), conversation_id: owner.into(), media_id: None, context_media: Mutex::new(Vec::new()), log: Arc::new(EventLog::memory(run, Vec::new())),
+            token: Mutex::new(Some("user-token".into())), tasks: Mutex::new(HashMap::new()), tasks_loaded: AtomicBool::new(false), scope: Mutex::new(None), latest_text: Mutex::new(String::new()), research_started: AtomicBool::new(false), hold_text: AtomicBool::new(false),
+            executed: Mutex::new(HashMap::new()), tool_calls: AtomicU32::new(0), model_calls: AtomicU32::new(0), text_chars: AtomicUsize::new(0),
+            overflow: AtomicBool::new(false), budget_hit: AtomicBool::new(false), lease_lost: AtomicBool::new(false), input_tokens: AtomicUsize::new(0),
+            output_tokens: AtomicUsize::new(0), served: Mutex::new(None), web_sources: Mutex::default(),
+        });
+        lock(&ctx.executed).insert("read".into(), succeeded(json!({"requests": [{"job": {"job_id": "job-1", "order_reference": real}}]}), None));
+        let runtime = Runtime::new(config, Arc::new(NoModels));
+        let live = Arc::new(LiveRun { ctx, cancel: CancelToken::new(), stop: AtomicBool::new(false), lease: Lease { holder: "holder".into(), epoch: 1 } });
+        let outcome = Outcome {
+            status: status.into(), text: format!("Mã đơn {real} hoặc {invented}."), complete: true, provider: None, model: None,
+            input_tokens: 0, output_tokens: 0, steps: 1, error: None, suggestion: None,
+        };
+        runtime.conclude(&live, outcome, "");
+        done.store(true, Ordering::SeqCst);
+        server.join().expect("server");
+        let finished = finished.lock().expect("finished");
+        assert_eq!(finished.len(), 1);
+        finished[0]["p_text"].as_str().expect("stored text").to_owned()
+    }
+
+    #[test]
+    fn conclude_stores_only_references_that_were_re_verified() {
+        assert_eq!(stored_text_after_conclude("completed", 200), "Mã đơn NS-7K4M-9Q2D-3C5F hoặc ….");
+        assert_eq!(stored_text_after_conclude("completed", 503), "Mã đơn … hoặc ….");
+        assert_eq!(stored_text_after_conclude("failed", 200), "Mã đơn … hoặc ….");
     }
 }

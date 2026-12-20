@@ -3,6 +3,7 @@ import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.lockup;
 const colors = horizonColors.lockup;
@@ -19,7 +20,7 @@ export function NestScoutLockup({ label, replayKey }: Props) {
       return undefined;
     }
     reveal.setValue(0);
-    const entering = Animated.timing(reveal, { toValue: 1, duration: metrics.revealDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    const entering = Animated.timing(reveal, { toValue: 1, duration: metrics.revealDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: nativeDriver });
     entering.start();
     return () => entering.stop();
   }, [reveal, reduceMotion, replayKey]);

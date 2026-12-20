@@ -4,6 +4,7 @@ import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, T
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { Icon, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 
 export type HorizonMode = 'guest' | 'client' | 'worker';
 export type ModeNotice = 'worker_unverified' | null;
@@ -27,7 +28,7 @@ export function ModePicker({ mode, pending, notice, onSelect, onClose }: Props) 
   const [progress] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (reduceMotion) { progress.setValue(1); return; }
-    const entrance = Animated.timing(progress, { toValue: 1, duration: metrics.enterDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: true });
+    const entrance = Animated.timing(progress, { toValue: 1, duration: metrics.enterDuration, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: nativeDriver });
     entrance.start();
     return () => entrance.stop();
   }, [progress, reduceMotion]);

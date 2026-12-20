@@ -5,6 +5,7 @@ import { KaelShimmerText } from './kael-shimmer-text';
 import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors, useHorizonPalette } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.designKit;
 const colors = horizonColors.designKit;
@@ -21,7 +22,7 @@ function Star({ spot, index, still }: { spot: Spot; index: number; still: boolea
   const [phase] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (still) return;
-    const step = (toValue: number, duration: number) => Animated.timing(phase, { toValue, duration, easing: Easing.inOut(Easing.ease), useNativeDriver: true });
+    const step = (toValue: number, duration: number) => Animated.timing(phase, { toValue, duration, easing: Easing.inOut(Easing.ease), useNativeDriver: nativeDriver });
     const twinkle = Animated.loop(Animated.sequence([
       step(metrics.hair, metrics.starDuration * metrics.starPeak),
       step(metrics.starSettleScale, metrics.starDuration * (metrics.starSettle - metrics.starPeak)),

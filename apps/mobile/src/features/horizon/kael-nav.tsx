@@ -5,6 +5,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { GlassIconButton, GlassPill, GlassTouch, Icon, useGlassAccessibility } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
+import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.kaelCompanion;
 const colors = horizonColors.kaelNav;
@@ -27,7 +28,7 @@ export function KaelChatNav({ title, onMenu, onOptions }: ChatProps) {
       return undefined;
     }
     opacity.setValue(metrics.navTitleDimmed);
-    const fade = Animated.timing(opacity, { toValue: 1, duration: reduceMotion ? horizonLayout.glass.reducedDuration : metrics.navTitleFade, useNativeDriver: true });
+    const fade = Animated.timing(opacity, { toValue: 1, duration: reduceMotion ? horizonLayout.glass.reducedDuration : metrics.navTitleFade, useNativeDriver: nativeDriver });
     fade.start();
     return () => fade.stop();
   }, [opacity, reduceMotion, title]);

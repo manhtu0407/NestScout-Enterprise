@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Animated, FlatList, Image, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -53,7 +54,7 @@ export function CommunityFeed({ userId, gate, canWrite, localize, profileName, a
       return;
     }
     reveal.setValue(0);
-    Animated.timing(reveal, { toValue: 1, duration: community.revealDuration, useNativeDriver: true }).start();
+    Animated.timing(reveal, { toValue: 1, duration: community.revealDuration, useNativeDriver: nativeDriver }).start();
   }, [status, reduceMotion, reveal]);
 
   const toggleHelpful = (target: CommunityPost) => {
