@@ -414,13 +414,13 @@ export function runPreflight(database, run, plan, attest, repository = repositor
   return { ...outcome, attested: false };
 }
 
-const chatLimits = { maxCalls: 10, capMicroUsd: 100000 };
+const chatLimits = { maxCalls: 10, capMicroUsd: 400000 };
 
 export function parseChatPlan(values) {
   requireLocal(Array.isArray(values) && values.length === 2 && values.every(value => /^[0-9]{1,6}$/u.test(value ?? '')), 'Use chat-preflight CUSTOMER_ID MAX_CALLS CAP_MICRO_USD.');
   const [maxCalls, capMicroUsd] = values.map(Number);
   requireLocal(maxCalls >= 1 && maxCalls <= chatLimits.maxCalls && capMicroUsd >= 1 && capMicroUsd <= chatLimits.capMicroUsd,
-    'A single-Customer chat check is limited to 10 calls and 100000 micro USD.');
+    'A single-Customer chat check is limited to 10 calls and 400000 micro USD.');
   return { maxCalls, searches: 1, capMicroUsd };
 }
 

@@ -88,7 +88,7 @@ A check of Customer chat wording alone needs one account, not a run. The Founder
 `npm run test:accounts:canary -- chat-preflight CUSTOMER_ID MAX_CALLS CAP_MICRO_USD`
 verifies that one confirmed, consented, non-Admin Customer is signed in through a browser,
 the candidate tree is clean and no window is open. `chat-preflight-attest` records an
-attestation naming only that Customer, limited to 10 calls and 100000 micro USD. It is not
+attestation naming only that Customer, limited to 10 calls and 400000 micro USD. It is not
 acceptance evidence for Worker, Admin, dispatch, pricing or order journeys.
 
 `adopt-acceptance SERVICES CUSTOMER_EMAIL WORKER_EMAIL REPLACEMENT_EMAIL` (Canary only) lets
