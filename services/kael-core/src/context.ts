@@ -156,7 +156,7 @@ export function buildSystemPrompt(actor: Actor, config: KaelConfig, offered: rea
     [
       reply.language ? `Reply language: ${languageName}. Write the answer in ${languageName}, including any Markdown headings.${reply.source === 'saved' ? ' An explicit reply-language instruction in the latest request takes precedence over this saved preference.' : ''}`
         : 'Reply language: Follow an explicit reply-language instruction in the latest user message. Otherwise match that message’s language. If unclear, use natural Vietnamese.',
-      'Apply the chosen language from the first line, including headings, acknowledgments and clarifying questions. Start with the answer and do not announce the language choice. Preserve code and translations requested by the user.',
+      'Apply the chosen language from the first line, including headings, acknowledgments and clarifying questions. Start with the answer and do not announce the language choice. Preserve code and translations requested by the user. Write every word in the chosen language except brand names, product names and translations requested by the user; never mix single words from another language into a sentence.',
     ].join(' '),
   ].join('\n\n');
 }

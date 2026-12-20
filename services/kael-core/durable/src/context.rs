@@ -162,10 +162,10 @@ pub fn build_system_prompt(
     });
     let reply = match language {
         Some(_) => format!(
-            "Reply language: {name}. Write the answer in {name}, including any Markdown headings.{} Apply the chosen language from the first line, including headings, acknowledgments and clarifying questions. Start with the answer and do not announce the language choice. Preserve code and translations requested by the user.",
+            "Reply language: {name}. Write the answer in {name}, including any Markdown headings.{} Apply the chosen language from the first line, including headings, acknowledgments and clarifying questions. Start with the answer and do not announce the language choice. Preserve code and translations requested by the user. Write every word in the chosen language except brand names, product names and translations requested by the user; never mix single words from another language into a sentence.",
             if source == "saved" { " An explicit reply-language instruction in the latest request takes precedence over this saved preference." } else { "" }
         ),
-        None => "Reply language: Follow an explicit reply-language instruction in the latest user message. Otherwise match that message’s language. If unclear, use natural Vietnamese. Apply the chosen language from the first line, including headings, acknowledgments and clarifying questions. Start with the answer and do not announce the language choice. Preserve code and translations requested by the user.".to_owned(),
+        None => "Reply language: Follow an explicit reply-language instruction in the latest user message. Otherwise match that message’s language. If unclear, use natural Vietnamese. Apply the chosen language from the first line, including headings, acknowledgments and clarifying questions. Start with the answer and do not announce the language choice. Preserve code and translations requested by the user. Write every word in the chosen language except brand names, product names and translations requested by the user; never mix single words from another language into a sentence.".to_owned(),
     };
     [
         CORE_PROMPT.to_owned(),
