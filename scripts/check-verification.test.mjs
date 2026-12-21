@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync, rmSync, realpathSync, lstatSync, readdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -13,12 +13,16 @@ import { git } from './repository-files.mjs';
 import { checkHygiene } from './check-hygiene.mjs';
 import { checkYaml } from './check-yaml.mjs';
 import { checkWorkflows, checkWorkflowPolicy } from './check-tools.mjs';
-import { aggregateVerdict, assertEvidenceOutsideRepository, cancelActiveCommands, checkNewTestSuites, checkTestSelection, containsSecret, environmentVerification, executeSuites, extractCounts, impactedVerification, interpretLocalStack, localStackProbe, persistQualityResult, redactText, registryDigest, renderQualityView, requiredSuiteIds, runQuality, sealQualityResult, tailDiagnostics, targetBase, validateQualityResult, verifySuiteEvidence, withDependencies, writeSuiteEvidence, createStreamRedactor, declaredFullCheckCovers, fullCheckInvocations, proveFullCheckCoverage, readFeatureMap, readPackageScripts } from './check-test-selection.mjs';
+import { aggregateVerdict, assertEvidenceOutsideRepository, cancelActiveCommands, checkNewTestSuites, checkTestSelection, containsSecret, environmentVerification, executeSuites, extractCounts, impactedVerification, interpretLocalStack, localStackProbe, persistQualityResult, redactText, registryDigest, renderQualityView, requiredSuiteIds, runQuality, sealQualityResult, tailDiagnostics, targetBase, validateQualityResult, verifySuiteEvidence, withDependencies, writeSuiteEvidence, createStreamRedactor, installInterruptHandlers, interruptState, verifyExternalEvidence, declaredFullCheckCovers, fullCheckInvocations, proveFullCheckCoverage, readFeatureMap, readPackageScripts, verifyEvidencePackage, runNativeAcceptance, liveAuthorization, approvalReuse } from './check-test-selection.mjs';
+import { readStableFile } from './nqh-common.mjs';
 import { checkMessage } from './check-metadata.mjs';
 import { scanStaged, secretScanOptions, secretScanEnvironment } from './scan-staged.mjs';
 import { canonical, digest, validateContract, loadContract, readVerificationRuntime, validateProductEvidence, registerCollection, aggregateVerification, checkFeatureMap, safeEvidencePath, inspectScreenshot, verificationNetwork } from './playwright-canary-smoke.mjs';
 import { localStackNotStartedMessage } from './supabase-local.mjs';
 
+for (const name of Object.keys(process.env)) {
+  if (/^NESTSCOUT_(?:EVIDENCE_|TRUST_ANCHORS|PRODUCT_APPROVAL|APPROVAL_LEDGER|KAEL_LIVE)/.test(name)) delete process.env[name];
+}
 verifySuiteGitIsolation();
 
 test('hosted repository checks fail fast on language ownership before the aggregate gates', () => {
@@ -257,7 +261,7 @@ function syntheticSuite(id, command, overrides = {}) {
 }
 
 function withCommands(plan, script, overrides = {}) {
-  return { ...plan, suites: plan.suites.map(suite => (suite.command === null ? suite : { ...suite, command: `node "${overrides[suite.id] ?? script}"` })) };
+  return { ...plan, suites: plan.suites.map(suite => (suite.command === null || suite.lane ? suite : { ...suite, command: `node "${overrides[suite.id] ?? script}"` })) };
 }
 
 async function qualityFixture(operation) {
@@ -266,6 +270,9 @@ async function qualityFixture(operation) {
   try {
     git(repository, ['init', '--quiet']);
     writeFileSync(path.join(repository, 'README.md'), 'fixture\n');
+    writeFileSync(path.join(repository, 'package.json'), JSON.stringify({ scripts: { 'verify:product': 'node -e "process.exit(0)"' } }));
+    mkdirSync(path.join(repository, 'scripts'));
+    writeFileSync(path.join(repository, 'scripts', 'check-test-selection.mjs'), 'console.log(JSON.stringify({ status: "SMOKE", reason: "fixture host has no device acceptance" }));\nprocess.exit(4);\n');
     git(repository, ['add', '.']);
     git(repository, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '-m', 'chore: fixture']);
     const base = git(repository, ['rev-parse', 'HEAD']).trim();
@@ -311,6 +318,8 @@ test('an empty, deleted or unmapped selection widens to the complete requirement
     impactedVerification([], presentFile),
     impactedVerification([sourceFile], file => file !== sourceFile),
     impactedVerification(['scripts/check-example.mjs'], presentFile),
+    impactedVerification(['scripts/kael-edge.mjs'], presentFile),
+    impactedVerification(['scripts/kael-edge-imports.json'], presentFile),
   ];
   for (const plan of cases) {
     assert.equal(plan.mode, 'full', plan.reasons.join('; '));
@@ -537,7 +546,8 @@ test('a canonical result covers every required suite, validates, and maps each v
     assert.equal(blocked.suites.find(suite => suite.id === 'database-pgtap').status, 'NOT_RUN');
     const failed = await runQuality(withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass, { 'critical-admin': writeScript(scratch, 'failing', path.join(scratch, 'failing.log'), 1) }), { repository, base, probes: availableProbes });
     assert.equal(failed.verdict, 'FAIL');
-    const notRun = await runQuality(withCommands(impactedVerification([], presentFile, { mode: 'full' }), pass), { repository, base, probes: { ...availableProbes, 'product-inputs': () => ({ state: 'available', detail: 'supplied outside the checkout' }), 'macos-xcode': () => ({ state: 'available', detail: 'Xcode available' }) } });
+    const unrunnableNative = plan => ({ ...plan, suites: plan.suites.map(suite => (suite.id === 'native-ios-acceptance' ? { ...suite, command: null } : suite)) });
+    const notRun = await runQuality(unrunnableNative(withCommands(impactedVerification([], presentFile, { mode: 'full' }), pass)), { repository, base, probes: { ...availableProbes, 'product-inputs': () => ({ state: 'available', detail: 'supplied outside the checkout' }), 'macos-xcode': () => ({ state: 'available', detail: 'Xcode available' }) } });
     assert.equal(notRun.verdict, 'NOT_RUN');
     const codes = { PASS: [passed, 0], BLOCKED: [blocked, 2], FAIL: [failed, 1], NOT_RUN: [notRun, 3] };
     for (const [verdict, [result, code]] of Object.entries(codes)) {
@@ -1079,6 +1089,7 @@ test('test impact selects related tests with paths that resolve from the mobile 
     'npm run verify:supabase',
     'npm run typecheck:db',
     'npm run typecheck:kael',
+    'node scripts/run-tests.mjs scripts/kael-core.test.mjs scripts/kael-evaluation.test.mjs scripts/kael-knowledge.test.mjs scripts/kael-live-evaluation.test.mjs scripts/kael-security-evaluation.test.mjs && npm run kael:knowledge:validate',
     'npm run check:mobile',
     'npm run check:admin',
   ]);
@@ -1089,6 +1100,7 @@ test('test impact selects related tests with paths that resolve from the mobile 
     'npm run test:admin',
     'node scripts/run-tests.mjs scripts/kael-core.test.mjs scripts/playwright-guard.test.mjs',
     'npm run typecheck:kael',
+    'node scripts/run-tests.mjs scripts/kael-core.test.mjs scripts/kael-evaluation.test.mjs scripts/kael-knowledge.test.mjs scripts/kael-live-evaluation.test.mjs scripts/kael-security-evaluation.test.mjs && npm run kael:knowledge:validate',
     'npm run check:mobile',
     'npm run check:admin',
   ]);
@@ -1122,7 +1134,7 @@ test('a resealed result cannot pass a suite the registry leaves without a runner
     };
     const changeSuite = (id, change) => value => ({ ...value, suites: value.suites.map(suite => (suite.id === id ? { ...suite, ...change } : suite)) });
     const problemsOf = value => validateQualityResult(value).join('; ');
-    assert.match(problemsOf(resealed(changeSuite('native-ios-acceptance', { status: 'PASS', command: 'node forged.mjs', exit_status: 0, reason: null }))), /native-ios-acceptance command does not match its registry definition/);
+    assert.match(problemsOf(resealed(changeSuite('native-ios-acceptance', { status: 'PASS', command: 'node forged.mjs', exit_status: 0, reason: null }))), /native-ios-acceptance passed without signed external evidence provenance/);
     assert.match(problemsOf(resealed(changeSuite('native-ios-acceptance', { status: 'PASS', command: 'node forged.mjs', exit_status: 0, reason: null, reasons: ['required by the mode but absent from the selection'] }))), /native-ios-acceptance is not the placeholder for an unselected required suite/);
     assert.match(problemsOf(resealed(changeSuite('critical-mobile', { reasons: ['required by the mode but absent from the selection'] }))), /critical-mobile is not the placeholder/);
     assert.match(problemsOf(resealed(changeSuite('critical-mobile', { component: 'apps/admin' }))), /critical-mobile does not match its registry definition/);
@@ -1828,4 +1840,734 @@ test('a suite whose dependency did not pass is never probed, and its record says
   const second = records.find(record => record.id === 'second');
   assert.equal(second.status, 'NOT_RUN');
   assert.match(second.requires[0].detail, /not probed/);
+});
+
+test('every interrupt signal cancels the active commands and a second interrupt ends the parent', () => {
+  const handlers = new Map();
+  const exits = [];
+  let cancelled = 0;
+  const state = { requested: false };
+  installInterruptHandlers({ on: (signal, handler) => handlers.set(signal, handler), exit: code => exits.push(code) }, () => { cancelled += 1; }, state);
+  assert.equal(state.requested, false);
+  assert.deepEqual([...handlers.keys()].sort(), ['SIGHUP', 'SIGINT', 'SIGTERM']);
+  handlers.get('SIGTERM')();
+  assert.equal(cancelled, 1);
+  assert.equal(state.requested, true);
+  assert.deepEqual(exits, []);
+  handlers.get('SIGINT')();
+  assert.equal(cancelled, 2);
+  assert.deepEqual(exits, [130]);
+});
+
+test('cancelling a running suite terminates its whole process tree and records NOT_RUN', async () => {
+  const marker = path.join(mkdtempSync(path.join(tmpdir(), 'nestscout-tree-')), 'alive.txt');
+  const grandchild = `setInterval(() => require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(Date.now())), 50)`;
+  const parent = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'ignore' }); setInterval(() => {}, 1000)`;
+  const script = path.join(path.dirname(marker), 'tree.cjs');
+  writeFileSync(script, parent);
+  const running = executeSuites([syntheticSuite('tree', `node "${script}"`)], { probes: {}, timeoutMs: 60000 });
+  for (let attempt = 0; attempt < 100 && !existsSync(marker); attempt++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(existsSync(marker), 'the grandchild was running');
+  cancelActiveCommands();
+  const [record] = await running;
+  assert.equal(record.status, 'NOT_RUN');
+  const stamp = readFileSync(marker, 'utf8');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal(readFileSync(marker, 'utf8'), stamp, 'the grandchild stopped writing after cancellation');
+  rmSync(path.dirname(marker), { recursive: true, force: true });
+});
+
+test('a secret split anywhere across chunks never reaches a sink, even on a long line without a newline or a multibyte split', () => {
+  const key = ['sb', 'secret', 'abcdefghijklmnopqrstuvwx'].join('_');
+  for (const filler of [0, 1, 900, 1030, 1500, 4000, 16000, 16384, 17000, 40000]) {
+    for (const size of [1, 7, 50, 700, 5000]) {
+      let seen = '';
+      const redactor = createStreamRedactor(text => { seen += text; });
+      const text = `${'x'.repeat(filler)} ${key}`;
+      for (let index = 0; index < text.length; index += size) redactor.push(text.slice(index, index + size));
+      redactor.end();
+      assert.ok(!seen.includes('abcdefgh'), `filler ${filler} chunk ${size}`);
+    }
+  }
+  let multibyte = '';
+  const decoded = createStreamRedactor(text => { multibyte += text; });
+  const bytes = Buffer.from('chữ Việt ✓\n', 'utf8');
+  for (const byte of bytes) decoded.push(Buffer.from([byte]));
+  decoded.end();
+  assert.equal(multibyte, 'chữ Việt ✓\n');
+  let keyed = '';
+  const split = createStreamRedactor(text => { keyed += text; });
+  split.push('password=\n');
+  split.push('hunter2hunter2\n');
+  split.end();
+  assert.ok(!keyed.includes('hunter2'));
+});
+
+test('an interrupt received before the suites start still cancels them without probing', async () => {
+  const probed = [];
+  interruptState.requested = true;
+  try {
+    const records = await executeSuites([syntheticSuite('late', 'node -e "0"', { requires: ['spy'] })], { probes: { spy: () => { probed.push('spy'); return { state: 'available', detail: 'ok' }; } } });
+    assert.equal(records[0].status, 'NOT_RUN');
+    assert.deepEqual(probed, []);
+  } finally { interruptState.requested = false; }
+});
+
+const sortedForTest = value => (Array.isArray(value) ? value.map(sortedForTest) : value !== null && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sortedForTest(value[key])])) : value);
+const canonicalForTest = value => JSON.stringify(sortedForTest(value));
+const signForTest = (body, key) => ({ algorithm: 'ed25519', value: sign(null, Buffer.from(canonicalForTest(body)), key).toString('base64') });
+const defaultCandidate = { commit_sha: 'a'.repeat(40), diff_sha256: 'b'.repeat(64) };
+const candidateForTest = defaultCandidate;
+const sha256Of = buffer => createHash('sha256').update(buffer).digest('hex');
+const laneArtifacts = {
+  'native-ios-acceptance': ['build.log', 'test-results.json', 'runtime.json'],
+  'product-acceptance': ['journeys.json', 'assertions.json', 'screenshot-home.png'],
+  'kael-live-provider': ['evaluation-result.json', 'corpus.json', 'outputs.json'],
+};
+const laneEnvironment = { 'native-ios-acceptance': 'native-ios', 'product-acceptance': 'hosted-canary', 'kael-live-provider': 'live-provider' };
+const laneCommand = { 'native-ios-acceptance': 'node scripts/check-test-selection.mjs --native-acceptance', 'product-acceptance': 'npm run verify:product', 'kael-live-provider': 'node scripts/kael-live-evaluation.mjs --execute' };
+
+function evidenceWorld(suiteId = 'native-ios-acceptance', change = {}) {
+  const candidateForTest = change.candidate ?? defaultCandidate;
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-external-'));
+  const evidenceKey = generateKeyPairSync('ed25519');
+  const approvalKey = generateKeyPairSync('ed25519');
+  const now = Date.now();
+  const window = { not_before: new Date(now - 86_400_000).toISOString(), not_after: new Date(now + 86_400_000).toISOString(), revoked_at: null };
+  const pem = key => key.publicKey.export({ type: 'spki', format: 'pem' });
+  const issuers = [
+    { id: 'qa-runner', key_id: 'runner-1', public_key_pem: pem(evidenceKey), suites: [suiteId], environments: [laneEnvironment[suiteId]], roles: ['evidence'], approvers: [], ...window, ...(change.runner ?? {}) },
+    { id: 'founder-issuer', key_id: 'approver-1', public_key_pem: pem(approvalKey), suites: [suiteId], environments: [laneEnvironment[suiteId]], roles: ['approval'], approvers: ['founder'], ...window, ...(change.approver ?? {}) },
+  ];
+  const anchorsFile = path.join(directory, 'anchors.json');
+  writeFileSync(anchorsFile, JSON.stringify({ schema_version: 2, issuers }));
+  const packageDirectory = path.join(directory, 'package');
+  mkdirSync(packageDirectory);
+  const artifacts = (change.artifacts ?? laneArtifacts[suiteId]).map(name => {
+    const buffer = Buffer.from(`artifact ${name}\n`);
+    writeFileSync(path.join(packageDirectory, name), buffer);
+    return { name, sha256: sha256Of(buffer), bytes: buffer.length };
+  });
+  const product = suiteId === 'product-acceptance';
+  const contractSha = 'c'.repeat(64);
+  let approvalFile;
+  let approval = null;
+  if (product) {
+    const body = { schema_version: 2, kind: 'nqh-approval', approval_id: randomUUID(), issuer: { id: 'founder-issuer', key_id: 'approver-1' }, approver: 'founder', status: 'APPROVED', contract: { sha256: contractSha, version: '1' }, journeys: ['sign-in', 'booking'], subject: { suite_id: suiteId, environment: 'hosted-canary', ...candidateForTest }, scope: 'canary-acceptance', issued_at: new Date(now - 3_600_000).toISOString(), expires_at: new Date(now + 3_600_000).toISOString(), ...(change.approval ?? {}) };
+    const document = { ...body, signature: signForTest(body, change.approvalKey ?? approvalKey.privateKey) };
+    approvalFile = path.join(directory, 'approval.json');
+    const text = JSON.stringify(document);
+    writeFileSync(approvalFile, text);
+    approval = { approval_id: body.approval_id, approval_sha256: sha256Of(Buffer.from(text)) };
+  }
+  const started = new Date(now - 120_000).toISOString();
+  const body = {
+    schema_version: 2, kind: 'nqh-external-evidence', evidence_id: randomUUID(), issuer: { id: 'qa-runner', key_id: 'runner-1' },
+    subject: { suite_id: suiteId, environment: laneEnvironment[suiteId], ...candidateForTest },
+    execution: { started_at: started, completed_at: new Date(now - 60_000).toISOString(), command: laneCommand[suiteId], exit_status: 0, runtime: { tool: 'fixture', version: '1' } },
+    result: 'PASS', approval,
+    details: suiteId === 'kael-live-provider' ? { corpus_sha256: 'd'.repeat(64), scenarios_total: 10, scenarios_passed: 10, spend_usd_cents: 40 } : product ? { contract_sha256: contractSha, contract_version: '1', journeys: [{ id: 'sign-in', result: 'PASS' }, { id: 'booking', result: 'PASS' }] } : { device: { kind: 'simulator', name: 'iPhone 16', os: 'iOS 18.2' } },
+    artifacts, ...(change.body ?? {}),
+  };
+  const evidenceFile = path.join(packageDirectory, 'evidence.json');
+  writeFileSync(evidenceFile, JSON.stringify({ ...body, signature: signForTest(body, change.evidenceKey ?? evidenceKey.privateKey) }));
+  const options = { suiteId, environment: laneEnvironment[suiteId], candidate: candidateForTest, anchorsFile, lane: { 'native-ios-acceptance': { approval: false, details: 'native', artifacts: laneArtifacts['native-ios-acceptance'], screenshots: false }, 'product-acceptance': { approval: true, approvalScope: 'canary-acceptance', details: 'product', artifacts: ['journeys.json', 'assertions.json'], screenshots: true }, 'kael-live-provider': { approval: false, details: 'kael', acceptedCommands: ['node scripts/kael-live-evaluation.mjs --execute'], artifacts: laneArtifacts['kael-live-provider'], screenshots: false, spend: true } }[suiteId], approvalFile, registryCommand: suiteId === 'kael-live-provider' || suiteId === 'native-ios-acceptance' ? null : laneCommand[suiteId], spendLimitCents: 100 };
+  return { directory, evidenceFile, anchorsFile, approvalFile, options, packageDirectory, issuers, evidenceKey, approvalKey, clean: () => rmSync(directory, { recursive: true, force: true }) };
+}
+
+function rewriteJson(file, change) {
+  const value = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify(change(value) ?? value));
+}
+
+test('signed native and product evidence verifies only against an explicit trust anchor and binds every claim it makes', () => {
+  for (const suiteId of ['native-ios-acceptance', 'product-acceptance']) {
+    const world = evidenceWorld(suiteId);
+    try {
+      const verified = verifyExternalEvidence(world.evidenceFile, world.options);
+      assert.deepEqual(verified.problems, [], suiteId);
+      assert.equal(verified.ok, true);
+      assert.equal(verified.package.issuer.id, 'qa-runner');
+      assert.match(verified.fingerprint, /^[0-9a-f]{64}$/);
+      assert.equal(verified.files.length, laneArtifacts[suiteId].length);
+    } finally { world.clean(); }
+  }
+});
+
+test('external evidence is rejected for every tamper, trust, binding, freshness and artifact defect', () => {
+  const run = (suiteId, change, edit, expected) => {
+    const world = evidenceWorld(suiteId, change);
+    try {
+      if (edit) edit(world);
+      const result = verifyExternalEvidence(world.evidenceFile, { ...world.options, ...(change?.options ?? {}) });
+      assert.equal(result.ok, false, expected);
+      assert.match(result.problems.join('; '), expected);
+    } finally { world.clean(); }
+  };
+  const native = 'native-ios-acceptance';
+  const product = 'product-acceptance';
+  run(native, {}, world => rewriteJson(world.evidenceFile, value => ({ ...value, result: 'FAIL', execution: { ...value.execution, exit_status: 1 } })), /signature does not verify/);
+  run(native, {}, world => rewriteJson(world.evidenceFile, value => ({ ...value, signature: { ...value.signature, value: Buffer.alloc(64, 1).toString('base64') } })), /signature does not verify/);
+  run(native, { evidenceKey: generateKeyPairSync('ed25519').privateKey }, null, /signature does not verify/);
+  run(native, {}, world => writeFileSync(path.join(world.packageDirectory, 'build.log'), 'modified'), /build.log does not match its recorded hash/);
+  run(native, {}, world => rmSync(path.join(world.packageDirectory, 'runtime.json')), /artifact runtime.json is missing/);
+  run(native, { artifacts: ['build.log'] }, null, /required artifact test-results.json is missing/);
+  run(native, { artifacts: [] }, null, /required artifact build.log is missing/);
+  run(native, { runner: { not_after: new Date(Date.now() - 600_000).toISOString() } }, null, /outside its validity window/);
+  run(native, { runner: { revoked_at: new Date(Date.now() - 1000).toISOString() } }, null, /revoked/);
+  run(native, { runner: { suites: ['product-acceptance'] } }, null, /not authorized for this suite and environment/);
+  run(native, { runner: { environments: ['hosted-canary'] } }, null, /not authorized for this suite and environment/);
+  run(native, { runner: { roles: ['approval'] } }, null, /not authorized for the evidence role/);
+  run(native, { runner: { id: 'someone-else' } }, null, /not a trust anchor/);
+  run(native, { options: { candidate: { ...candidateForTest, commit_sha: 'd'.repeat(40) } } }, null, /different candidate commit or diff/);
+  run(native, { options: { candidate: { ...candidateForTest, diff_sha256: 'e'.repeat(64) } } }, null, /different candidate commit or diff/);
+  run(native, { options: { environment: 'hosted-canary' } }, null, /different environment/);
+  run(native, { options: { suiteId: 'product-acceptance' } }, null, /different suite/);
+  const wide = { not_before: new Date(Date.now() - 30 * 86_400_000).toISOString(), not_after: new Date(Date.now() + 30 * 86_400_000).toISOString() };
+  run(native, { runner: wide, options: { now: Date.now() + 8 * 86_400_000 } }, null, /evidence is stale/);
+  run(native, { runner: wide, options: { now: Date.now() - 2 * 86_400_000 } }, null, /evidence completes in the future/);
+  run(product, { options: { registryCommand: 'npm run other' } }, null, /not the registry command/);
+  run(native, { options: { anchorsFile: path.join(tmpdir(), 'nestscout-missing-anchors.json') } }, null, /trust anchor file does not exist/);
+  run(native, {}, world => writeFileSync(world.anchorsFile, JSON.stringify({ schema_version: 2, issuers: [] })), /not a trust anchor/);
+  run(native, {}, world => rewriteJson(world.evidenceFile, value => ({ ...value, extra: 1 })), /exactly the required fields/);
+  run(native, { body: { artifacts: [{ name: '..', sha256: 'a'.repeat(64), bytes: 1 }] } }, null, /artifact list is invalid/);
+  run(native, { body: { details: { device: { kind: 'simulator', name: '', os: 'iOS' } } } }, null, /device or simulator|identify the simulator/);
+  run(product, {}, world => rmSync(path.join(world.packageDirectory, 'screenshot-home.png')), /artifact screenshot-home.png is missing/);
+  run(product, { artifacts: ['journeys.json', 'assertions.json'] }, null, /screenshot/);
+  run(product, { approval: { status: 'REVOKED' } }, null, /approval status is not APPROVED/);
+  run(product, { approvalKey: generateKeyPairSync('ed25519').privateKey }, null, /approval signature does not verify/);
+  run(product, { approver: { approvers: ['someone'] } }, null, /approver is not authorized/);
+  run(product, { approval: { expires_at: new Date(Date.now() - 300_000).toISOString() } }, null, /approval is outside its validity window/);
+  run(product, { approval: { subject: { suite_id: 'product-acceptance', environment: 'hosted-canary', commit_sha: 'f'.repeat(40), diff_sha256: 'b'.repeat(64) } } }, null, /approval is bound to a different candidate/);
+  run(product, { approval: { journeys: ['sign-in', 'booking', 'refund'] } }, null, /required journeys are missing or not passing: refund/);
+  run(product, { approval: { contract: { sha256: 'd'.repeat(64), version: '1' } } }, null, /different contract than the approval names/);
+  run(product, {}, world => writeFileSync(world.approvalFile, readFileSync(world.approvalFile, 'utf8').replace('canary-acceptance', 'canary-acceptancx')), /approval signature does not verify/);
+  run(product, {}, world => { world.options.approvalFile = undefined; }, /approval file must be an absolute path/);
+});
+
+test('an own embedded key or a symlinked or in-checkout file never becomes trust', () => {
+  const world = evidenceWorld();
+  try {
+    const inside = path.join(root, '.cache', `nestscout-evidence-${randomUUID()}.json`);
+    mkdirSync(path.dirname(inside), { recursive: true });
+    writeFileSync(inside, readFileSync(world.evidenceFile));
+    try {
+      assert.match(verifyExternalEvidence(inside, world.options).problems.join(';'), /inside the checkout/);
+    } finally { rmSync(inside, { force: true }); }
+    const link = path.join(world.directory, 'linked.json');
+    try { symlinkSync(world.evidenceFile, link); } catch { return; }
+    assert.match(verifyExternalEvidence(link, world.options).problems.join(';'), /symbolic links are refused/);
+    assert.match(verifyExternalEvidence('relative.json', world.options).problems.join(';'), /absolute path/);
+  } finally { world.clean(); }
+});
+
+test('the single safe read path returns the exact bytes of a regular file and refuses directories, oversized files and links', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-stable-read-'));
+  try {
+    const file = path.join(directory, 'evidence.json');
+    writeFileSync(file, '{"exact":"bytes"}');
+    assert.equal(readStableFile(file, 100).buffer.toString('utf8'), '{"exact":"bytes"}');
+    assert.match(readStableFile(file, 5).defect, /larger than 5 bytes/);
+    assert.match(readStableFile(directory, 100).defect, /not a regular file/);
+    assert.match(readStableFile(path.join(directory, 'missing.json'), 100).defect, /could not be read/);
+    const link = path.join(directory, 'linked.json');
+    try { symlinkSync(file, link); } catch { return; }
+    assert.match(readStableFile(link, 100).defect, /symbolic links are refused/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+const macosUnavailable = { ...availableProbes, 'macos-xcode': () => ({ state: 'unavailable', detail: 'no macOS host', remedy: 'use a macOS host' }) };
+
+async function ingestionScenario(operation) {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const plan = withCommands(impactedVerification([], presentFile, { mode: 'full' }), pass);
+    const first = await runQuality(plan, { repository, base, probes: macosUnavailable, env: {} });
+    const candidate = { commit_sha: first.provenance.commit_sha, diff_sha256: first.provenance.diff_sha256 };
+    const kept = mkdtempSync(path.join(tmpdir(), 'nestscout-kept-'));
+    const world = evidenceWorld('native-ios-acceptance', { candidate });
+    try {
+      const env = { NESTSCOUT_EVIDENCE_NATIVE: world.evidenceFile, NESTSCOUT_TRUST_ANCHORS: world.anchorsFile };
+      const run = async (extraEnv = {}, evidenceDir = kept) => await runQuality(plan, { repository, base, probes: macosUnavailable, env: { ...env, ...extraEnv }, evidenceDir });
+      await operation({ world, run, kept, repository, plan, candidate });
+    } finally { world.clean(); rmSync(kept, { recursive: true, force: true }); }
+  });
+}
+
+test('an ingested native package is preserved, reported identically by all views, and verifies offline after the original directory is deleted', async () => {
+  await ingestionScenario(async ({ world, run, kept, repository }) => {
+    const result = await run();
+    const record = result.suites.find(suite => suite.id === 'native-ios-acceptance');
+    assert.equal(record.status, 'PASS');
+    assert.equal(result.verdict, 'PASS');
+    assert.deepEqual(validateQualityResult(result), []);
+    assert.equal(result.external_evidence.length, 1);
+    const entry = result.external_evidence[0];
+    assert.equal(entry.package_file, 'external/native-ios-acceptance/evidence.json');
+    assert.deepEqual(entry.artifacts.map(item => item.name).sort(), ['build.log', 'runtime.json', 'test-results.json']);
+    const resultFile = path.join(kept, 'result.json');
+    writeFileSync(resultFile, JSON.stringify(result));
+    assert.deepEqual(verifyEvidencePackage(resultFile, kept, world.anchorsFile, repository), []);
+    rmSync(world.packageDirectory, { recursive: true, force: true });
+    assert.deepEqual(verifyEvidencePackage(resultFile, kept, world.anchorsFile, repository), [], 'the original execution directory is no longer needed');
+    const founder = renderQualityView(result, 'founder');
+    const evidence = renderQualityView(result, 'evidence');
+    assert.match(founder, /Verdict: PASS/);
+    assert.match(founder, /Evidence authenticity: 1 external package\(s\) recorded for native-ios-acceptance; 1 preserved; recorded, not authenticated by this view/);
+    assert.ok(evidence.includes(entry.anchor_fingerprint) && evidence.includes(entry.package_sha256));
+    assert.match(renderQualityView(result, 'engineering'), /External evidence: 1 external package/);
+    assert.ok(!JSON.stringify(result).includes(path.basename(world.directory)), 'no original directory path is recorded');
+  });
+});
+
+test('offline verification rejects every modification of the preserved evidence, result, anchor and trust configuration', async () => {
+  await ingestionScenario(async ({ world, run, kept, repository }) => {
+    const result = await run();
+    const resultFile = path.join(kept, 'result.json');
+    writeFileSync(resultFile, JSON.stringify(result));
+    const externalDirectory = path.join(kept, result.execution_id, 'external', 'native-ios-acceptance');
+    const check = (expected, anchors = world.anchorsFile, file = resultFile) => assert.match(verifyEvidencePackage(file, kept, anchors, repository).join('; '), expected);
+    const guarded = (file, change, expected, anchors) => {
+      const original = readFileSync(file);
+      try { change(file); check(expected, anchors); } finally { writeFileSync(file, original); }
+    };
+    assert.deepEqual(verifyEvidencePackage(resultFile, kept, world.anchorsFile, repository), []);
+    guarded(path.join(externalDirectory, 'evidence.json'), file => rewriteJson(file, value => ({ ...value, execution: { ...value.execution, runtime: { tool: 'fixture', version: '2' } } })), /signature does not verify/);
+    guarded(path.join(externalDirectory, 'evidence.json'), file => rewriteJson(file, value => ({ ...value, signature: { ...value.signature, value: Buffer.alloc(64, 7).toString('base64') } })), /signature does not verify/);
+    guarded(path.join(externalDirectory, 'build.log'), file => writeFileSync(file, 'modified'), /does not match its recorded hash/);
+    const missing = readFileSync(path.join(externalDirectory, 'runtime.json'));
+    rmSync(path.join(externalDirectory, 'runtime.json'));
+    check(/artifact runtime.json is missing/);
+    writeFileSync(path.join(externalDirectory, 'runtime.json'), missing);
+    guarded(resultFile, file => rewriteJson(file, value => ({ ...value, verdict: 'FAIL' })), /result integrity digest does not match the content/);
+    guarded(path.join(kept, result.execution_id, 'suites', 'native-ios-acceptance.json'), file => rewriteJson(file, value => ({ ...value, reason: 'edited' })), /native-ios-acceptance evidence digest does not match its file/);
+    const anchors = JSON.parse(readFileSync(world.anchorsFile, 'utf8'));
+    const withRunner = change => path => writeFileSync(path, JSON.stringify({ ...anchors, issuers: anchors.issuers.map(item => (item.id === 'qa-runner' ? { ...item, ...change } : item)) }));
+    const variants = [
+      [{ revoked_at: new Date(Date.now() - 3_600_000).toISOString() }, /revoked/],
+      [{ not_after: new Date(Date.now() - 3_600_000).toISOString() }, /outside its validity window/],
+      [{ suites: ['product-acceptance'] }, /not authorized for this suite and environment/],
+      [{ environments: ['hosted-canary'] }, /not authorized for this suite and environment/],
+      [{ public_key_pem: generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }) }, /signature does not verify/],
+    ];
+    for (const [change, expected] of variants) {
+      const alternate = path.join(world.directory, `anchors-${randomUUID()}.json`);
+      withRunner(change)(alternate);
+      check(expected, alternate);
+    }
+    check(/trust anchor file does not exist/, path.join(world.directory, 'absent.json'));
+    const emptyAnchors = path.join(world.directory, 'empty-anchors.json');
+    writeFileSync(emptyAnchors, JSON.stringify({ schema_version: 2, issuers: [] }));
+    check(/not a trust anchor/, emptyAnchors);
+    const wrongFingerprint = path.join(world.directory, 'rotated.json');
+    const rotated = generateKeyPairSync('ed25519');
+    writeFileSync(wrongFingerprint, JSON.stringify({ ...anchors, issuers: anchors.issuers.map(item => (item.id === 'qa-runner' ? { ...item, key_id: 'runner-2', public_key_pem: rotated.publicKey.export({ type: 'spki', format: 'pem' }) } : item)) }));
+    check(/not a trust anchor/, wrongFingerprint);
+    rmSync(path.join(externalDirectory, 'evidence.json'));
+    check(/evidence package does not exist/);
+  });
+});
+
+test('a stale approval ledger entry refuses a second evidence package that reuses the same approval', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const plan = withCommands(impactedVerification([], presentFile, { mode: 'full' }), pass);
+    const first = await runQuality(plan, { repository, base, probes: macosUnavailable, env: {} });
+    const candidate = { commit_sha: first.provenance.commit_sha, diff_sha256: first.provenance.diff_sha256 };
+    const world = evidenceWorld('product-acceptance', { candidate });
+    const ledger = path.join(world.directory, 'ledger');
+    try {
+      const env = { NESTSCOUT_EVIDENCE_PRODUCT: world.evidenceFile, NESTSCOUT_TRUST_ANCHORS: world.anchorsFile, NESTSCOUT_PRODUCT_APPROVAL: world.approvalFile, NESTSCOUT_APPROVAL_LEDGER: ledger };
+      const accepted = await runQuality(plan, { repository, base, probes: macosUnavailable, env });
+      const product = accepted.suites.find(suite => suite.id === 'product-acceptance');
+      assert.equal(product.status, 'PASS');
+      assert.equal(accepted.external_evidence[0].approval.approval_id.length, 36);
+      const again = await runQuality(plan, { repository, base, probes: macosUnavailable, env });
+      assert.equal(again.suites.find(suite => suite.id === 'product-acceptance').status, 'PASS', 'the same evidence is idempotent');
+      const body = JSON.parse(readFileSync(world.evidenceFile, 'utf8'));
+      delete body.signature;
+      body.evidence_id = randomUUID();
+      const second = path.join(world.packageDirectory, 'evidence-second.json');
+      const withSignature = { ...body, signature: signForTest(body, world.evidenceKey.privateKey) };
+      writeFileSync(second, JSON.stringify(withSignature));
+      const reused = await runQuality(plan, { repository, base, probes: macosUnavailable, env: { ...env, NESTSCOUT_EVIDENCE_PRODUCT: second } });
+      const record = reused.suites.find(suite => suite.id === 'product-acceptance');
+      assert.equal(record.status, 'FAIL');
+      assert.match(record.reason, /approval was already used by evidence/);
+      assert.equal(reused.verdict, 'FAIL');
+      const missingApproval = await runQuality(plan, { repository, base, probes: macosUnavailable, env: { ...env, NESTSCOUT_PRODUCT_APPROVAL: undefined } });
+      assert.match(missingApproval.suites.find(suite => suite.id === 'product-acceptance').reason, /approval file must be an absolute path/);
+    } finally { world.clean(); }
+  });
+});
+
+test('the native acceptance adapter blocks on an unsupported host, fails on a failing step, and passes only after every supported step ran', () => {
+  const calls = [];
+  const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
+  const devices = JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-18-2': [{ name: 'iPhone 16' }] } });
+  const fake = overrides => (command, args) => {
+    calls.push(`${command} ${args.join(' ')}`);
+    const key = `${command} ${args[0]}`;
+    if (overrides[key]) return overrides[key];
+    if (command === 'xcodebuild') return ok('Xcode 16.2\nBuild version 16C5032a');
+    if (command === 'xcrun') return ok(devices);
+    return ok();
+  };
+  const withOutput = { makeOutput: () => 'unused', hasOutput: () => true };
+  const windows = runNativeAcceptance({ platform: 'win32', run: fake({}) });
+  assert.deepEqual([windows.status, windows.exit, calls.length], ['BLOCKED', 3, 0], 'no command may run on an unsupported host');
+  assert.match(windows.reason, /requires a macOS host/);
+  assert.equal(runNativeAcceptance({ platform: 'darwin', run: fake({ 'xcodebuild -version': { status: 1, stdout: '', stderr: '' } }), ...withOutput }).status, 'BLOCKED');
+  assert.equal(runNativeAcceptance({ platform: 'darwin', run: fake({ 'xcrun simctl': ok(JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-18-2': [] } })) }), ...withOutput }).status, 'BLOCKED');
+  assert.equal(runNativeAcceptance({ platform: 'darwin', run: fake({ 'xcrun simctl': ok('not json') }), ...withOutput }).status, 'BLOCKED');
+  const preflight = runNativeAcceptance({ platform: 'darwin', run: fake({ 'npm run': { status: 1, stdout: '', stderr: 'FAIL: profile' } }), ...withOutput });
+  assert.deepEqual([preflight.status, preflight.exit], ['FAIL', 1]);
+  const bundle = runNativeAcceptance({ platform: 'darwin', run: fake({ 'npm exec': { status: 2, stdout: '', stderr: 'bundle error' } }), ...withOutput });
+  assert.deepEqual([bundle.status, bundle.exit], ['FAIL', 1]);
+  const threeFromStep = runNativeAcceptance({ platform: 'darwin', run: fake({ 'npm run': { status: 3, stdout: '', stderr: 'step exited with 3' } }), ...withOutput });
+  assert.deepEqual([threeFromStep.status, threeFromStep.exit], ['FAIL', 1], 'a failing step that happens to exit 3 stays a failure, never a block');
+  assert.equal(runNativeAcceptance({ platform: 'darwin', run: fake({}), makeOutput: () => 'unused', hasOutput: () => false }).status, 'FAIL', 'an export that produced nothing is not a pass');
+  const passed = runNativeAcceptance({ platform: 'darwin', run: fake({}), ...withOutput });
+  assert.equal(passed.status, 'SMOKE', 'a local run proves build prerequisites only and is never acceptance');
+  assert.equal(passed.exit, 4);
+  assert.equal(passed.device.kind, 'simulator');
+  assert.deepEqual(passed.steps.map(step => step.name), ['xcodebuild -version', 'simulator discovery', 'native:preflight', 'expo export ios']);
+});
+
+test('live-provider evidence needs an authorized spend limit, and the paid lane is never selected without the explicit option', () => {
+  const world = evidenceWorld('kael-live-provider');
+  try {
+    assert.deepEqual(verifyExternalEvidence(world.evidenceFile, world.options).problems, []);
+    assert.match(verifyExternalEvidence(world.evidenceFile, { ...world.options, spendLimitCents: 39 }).problems.join(';'), /recorded spend exceeds the authorized limit/);
+    assert.match(verifyExternalEvidence(world.evidenceFile, { ...world.options, spendLimitCents: undefined }).problems.join(';'), /no authorization was supplied/);
+    rewriteJson(world.evidenceFile, value => ({ ...value, details: { ...value.details, scenarios_passed: 11 } }));
+    assert.match(verifyExternalEvidence(world.evidenceFile, world.options).problems.join(';'), /signature does not verify/);
+  } finally { world.clean(); }
+  for (const mode of ['targeted', 'extended', 'full']) {
+    const plan = impactedVerification([sourceFile], presentFile, { mode });
+    assert.ok(!plan.suites.some(suite => suite.id === 'kael-live-provider') && !plan.required.includes('kael-live-provider'), mode);
+    assert.ok(plan.excluded.some(item => item.id === 'kael-live-provider'), mode);
+  }
+  const live = impactedVerification([sourceFile], presentFile, { kaelLive: true });
+  assert.ok(live.suites.some(suite => suite.id === 'kael-live-provider' && suite.lane.spend === true));
+  assert.ok(!live.excluded.some(item => item.id === 'kael-live-provider'));
+  assert.ok(!live.required.includes('kael-live-provider'), 'opting in selects the suite without making it a mode requirement');
+});
+
+test('the paid live lane is BLOCKED without an authorization file and with an expired or unbounded one', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-live-'));
+  try {
+    const write = (name, value) => { const file = path.join(directory, name); writeFileSync(file, JSON.stringify(value)); return file; };
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    assert.match(liveAuthorization({}).problem, /was not supplied/);
+    assert.match(liveAuthorization({ NESTSCOUT_KAEL_LIVE_AUTHORIZATION: write('expired.json', { max_spend_usd_cents: 100, issued_at: new Date(Date.now() - 3_600_000).toISOString(), expires_at: new Date(Date.now() - 1000).toISOString() }) }).problem, /no positive spend limit or is expired/);
+    assert.match(liveAuthorization({ NESTSCOUT_KAEL_LIVE_AUTHORIZATION: write('zero.json', { max_spend_usd_cents: 0, issued_at: new Date(Date.now() - 3_600_000).toISOString(), expires_at: future }) }).problem, /no positive spend limit/);
+    assert.match(liveAuthorization({ NESTSCOUT_KAEL_LIVE_AUTHORIZATION: write('extra.json', { max_spend_usd_cents: 5, issued_at: new Date(Date.now() - 3_600_000).toISOString(), expires_at: future, note: 'x' }) }).problem, /no positive spend limit/);
+    const issued = Date.now() - 3_600_000;
+    assert.deepEqual(liveAuthorization({ NESTSCOUT_KAEL_LIVE_AUTHORIZATION: write('ok.json', { max_spend_usd_cents: 250, issued_at: new Date(issued).toISOString(), expires_at: future }) }), { limit: 250, issuedAt: issued });
+    assert.match(liveAuthorization({ NESTSCOUT_KAEL_LIVE_AUTHORIZATION: write('unissued.json', { max_spend_usd_cents: 250, expires_at: future }) }).problem, /no positive spend limit/);
+    assert.match(liveAuthorization({ NESTSCOUT_KAEL_LIVE_AUTHORIZATION: write('future.json', { max_spend_usd_cents: 250, issued_at: new Date(Date.now() + 600_000).toISOString(), expires_at: future }) }).problem, /no positive spend limit/);
+    await qualityFixture(async ({ repository, base, scratch }) => {
+      const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+      const plan = withCommands(impactedVerification([sourceFile], presentFile, { kaelLive: true }), pass);
+      const blocked = await runQuality(plan, { repository, base, probes: { ...availableProbes, 'live-spend-limit': () => ({ state: 'unavailable', detail: 'live-provider authorization was not supplied to this run', remedy: 'supply it' }) }, env: {} });
+      const record = blocked.suites.find(suite => suite.id === 'kael-live-provider');
+      assert.equal(record.status, 'BLOCKED');
+      assert.match(record.reason, /live-provider authorization was not supplied/);
+    });
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('a native adapter that reports a missing prerequisite is a recorded BLOCKED, and a blocking exit without a structured outcome is a FAIL', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const adapter = (name, body) => { const file = path.join(scratch, name); writeFileSync(file, body); return `node "${file}"`; };
+    const plan = (command) => {
+      const selected = withCommands(impactedVerification([], presentFile, { mode: 'full' }), pass);
+      return { ...selected, suites: selected.suites.map(suite => (suite.id === 'native-ios-acceptance' ? { ...suite, command } : suite)) };
+    };
+    const blocked = await runQuality(plan(adapter('blocked.mjs', 'console.log(JSON.stringify({ status: "BLOCKED", reason: "no available iOS simulator is installed" }));\nprocess.exit(3);\n')), { repository, base, probes: availableProbes, env: {} });
+    const record = blocked.suites.find(suite => suite.id === 'native-ios-acceptance');
+    assert.equal(record.status, 'BLOCKED');
+    assert.match(record.reason, /no available iOS simulator is installed/);
+    assert.equal(record.requires[0].state, 'unavailable');
+    assert.deepEqual(validateQualityResult(blocked), []);
+    const smoke = await runQuality(plan(adapter('smoke.mjs', 'console.log(JSON.stringify({ status: "SMOKE", reason: "no native test target" }));\nprocess.exit(4);\n')), { repository, base, probes: availableProbes, env: {} });
+    const smoked = smoke.suites.find(suite => suite.id === 'native-ios-acceptance');
+    assert.equal(smoked.status, 'BLOCKED');
+    assert.ok(smoked.requires.every(item => item.id === 'native-device-acceptance' ? item.state === 'unavailable' : item.state === 'available'), 'a passing Xcode probe stays available; only the missing device acceptance is unavailable');
+    assert.deepEqual(validateQualityResult(smoke), []);
+    const unstructured = await runQuality(plan(adapter('bare.mjs', 'process.exit(3);\n')), { repository, base, probes: availableProbes, env: {} });
+    const bare = unstructured.suites.find(suite => suite.id === 'native-ios-acceptance');
+    assert.equal(bare.status, 'FAIL');
+    assert.match(bare.reason, /did not report a structured outcome/);
+    assert.equal(unstructured.verdict, 'FAIL');
+  });
+});
+
+test('a locally passing native command is never acceptance: a resealed PASS without a signed package is rejected', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const result = await runQuality(withCommands(impactedVerification([], presentFile, { mode: 'full' }), pass), { repository, base, probes: availableProbes, env: {} });
+    const forged = structuredClone(result);
+    delete forged.integrity;
+    const native = forged.suites.find(suite => suite.id === 'native-ios-acceptance');
+    Object.assign(native, { status: 'PASS', exit_status: 0, reason: null, requires: native.requires.map(item => ({ ...item, state: 'available' })) });
+    assert.match(validateQualityResult(sealQualityResult(forged)).join('; '), /native-ios-acceptance passed without signed external evidence provenance/);
+  });
+});
+
+test('a long line with a secret at every offset around the flush cut never reaches the terminal unredacted', () => {
+  const secret = 'sb_secret_abcdefghijklmnopqrstuvwxyz0123456789ABCD';
+  for (const separator of [' ', '=', ': ']) {
+    for (let shift = 0; shift < 60; shift++) {
+      const filler = 'word '.repeat(Math.ceil((16384 - 4096) / 5) - 8) + 'x'.repeat(shift);
+      const text = `${filler}${separator === ' ' ? ' ' : ` key${separator}`}${secret} tail ${'y '.repeat(5000)}`;
+      const out = [];
+      const redactor = createStreamRedactor(chunk => out.push(chunk));
+      for (let index = 0; index < text.length; index += 7919) redactor.push(text.slice(index, index + 7919));
+      redactor.end();
+      assert.ok(!out.join('').includes('abcdefghijklmnop'), `leak at shift ${shift} with separator "${separator}"`);
+    }
+  }
+});
+
+test('an approval signed by the evidence issuer, a dry-run Kael command, or a corrupt ledger can never become acceptance', () => {
+  const same = evidenceWorld('product-acceptance');
+  try {
+    const anchors = JSON.parse(readFileSync(same.anchorsFile, 'utf8'));
+    writeFileSync(same.anchorsFile, JSON.stringify({ ...anchors, issuers: anchors.issuers.map(item => (item.id === 'qa-runner' ? { ...item, roles: ['evidence', 'approval'], approvers: ['founder'] } : item)) }));
+    const approval = JSON.parse(readFileSync(same.approvalFile, 'utf8'));
+    const { signature, ...approvalBody } = approval;
+    const selfApproved = { ...approvalBody, issuer: { id: 'qa-runner', key_id: 'runner-1' } };
+    const approvalText = JSON.stringify({ ...selfApproved, signature: signForTest(selfApproved, same.evidenceKey.privateKey) });
+    writeFileSync(same.approvalFile, approvalText);
+    rewriteJson(same.evidenceFile, value => {
+      const { signature: oldSignature, ...body } = value;
+      const next = { ...body, approval: { approval_id: body.approval.approval_id, approval_sha256: sha256Of(Buffer.from(approvalText)) } };
+      return { ...next, signature: signForTest(next, same.evidenceKey.privateKey) };
+    });
+    const result = verifyExternalEvidence(same.evidenceFile, same.options);
+    assert.equal(result.ok, false);
+    assert.match(result.problems.join('; '), /approval was signed by the evidence issuer/);
+  } finally { same.clean(); }
+  const kael = evidenceWorld('kael-live-provider', { body: { execution: { started_at: new Date(Date.now() - 120_000).toISOString(), completed_at: new Date(Date.now() - 60_000).toISOString(), command: 'node scripts/kael-live-evaluation.mjs --dry-run', exit_status: 0, runtime: { tool: 'fixture', version: '1' } } } });
+  try {
+    assert.match(verifyExternalEvidence(kael.evidenceFile, kael.options).problems.join('; '), /not an accepted command for this lane/);
+  } finally { kael.clean(); }
+  const partial = evidenceWorld('kael-live-provider', { body: { details: { corpus_sha256: 'd'.repeat(64), scenarios_total: 10, scenarios_passed: 0, spend_usd_cents: 1 } } });
+  try {
+    assert.match(verifyExternalEvidence(partial.evidenceFile, partial.options).problems.join('; '), /must pass every scenario/);
+  } finally { partial.clean(); }
+});
+
+test('offline verification checks the recorded signer, approval and limit field by field, and authenticates product and Kael packages', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const plan = withCommands(impactedVerification([], presentFile, { mode: 'full', kaelLive: true }), pass);
+    const first = await runQuality(plan, { repository, base, probes: macosUnavailable, env: {} });
+    const candidate = { commit_sha: first.provenance.commit_sha, diff_sha256: first.provenance.diff_sha256 };
+    const product = evidenceWorld('product-acceptance', { candidate });
+    const kael = evidenceWorld('kael-live-provider', { candidate });
+    const kept = mkdtempSync(path.join(tmpdir(), 'nestscout-kept-'));
+    try {
+      const merged = path.join(product.directory, 'merged-anchors.json');
+      const productAnchors = JSON.parse(readFileSync(product.anchorsFile, 'utf8'));
+      const kaelAnchors = JSON.parse(readFileSync(kael.anchorsFile, 'utf8'));
+      writeFileSync(merged, JSON.stringify({ schema_version: 2, issuers: [...productAnchors.issuers, ...kaelAnchors.issuers.filter(item => item.roles.includes('evidence')).map(item => ({ ...item, id: 'kael-runner', key_id: 'kael-1' }))] }));
+      rewriteJson(kael.evidenceFile, value => { const { signature, ...body } = value; const next = { ...body, issuer: { id: 'kael-runner', key_id: 'kael-1' } }; return { ...next, signature: signForTest(next, kael.evidenceKey.privateKey) }; });
+      const authorization = path.join(product.directory, 'live-authorization.json');
+      writeFileSync(authorization, JSON.stringify({ max_spend_usd_cents: 100, issued_at: new Date(Date.now() - 3_600_000).toISOString(), expires_at: new Date(Date.now() + 3_600_000).toISOString() }));
+      const env = { NESTSCOUT_EVIDENCE_PRODUCT: product.evidenceFile, NESTSCOUT_PRODUCT_APPROVAL: product.approvalFile, NESTSCOUT_EVIDENCE_KAEL: kael.evidenceFile, NESTSCOUT_KAEL_LIVE_AUTHORIZATION: authorization, NESTSCOUT_TRUST_ANCHORS: merged };
+      const result = await runQuality(plan, { repository, base, probes: macosUnavailable, env, evidenceDir: kept });
+      assert.deepEqual(result.external_evidence.map(entry => entry.suite_id).sort(), ['kael-live-provider', 'product-acceptance']);
+      assert.equal(result.external_evidence.find(entry => entry.suite_id === 'kael-live-provider').authorization_limit_cents, 100);
+      assert.equal(result.suites.find(suite => suite.id === 'kael-live-provider').status, 'PASS');
+      const resultFile = path.join(kept, 'result.json');
+      writeFileSync(resultFile, JSON.stringify(result));
+      assert.deepEqual(verifyEvidencePackage(resultFile, kept, merged, repository), []);
+      const resealed = change => {
+        const body = structuredClone(result);
+        delete body.integrity;
+        change(body);
+        writeFileSync(resultFile, JSON.stringify(sealQualityResult(body)));
+        return verifyEvidencePackage(resultFile, kept, merged, repository).join('; ');
+      };
+      assert.match(resealed(body => { body.external_evidence[0].issuer_id = 'someone'; }), /does not match the verified package/);
+      assert.match(resealed(body => { body.external_evidence.find(entry => entry.suite_id === 'product-acceptance').approval.approval_id = randomUUID(); }), /does not match the verified package/);
+      assert.match(resealed(body => { body.external_evidence.find(entry => entry.suite_id === 'kael-live-provider').authorization_limit_cents = 1; }), /recorded spend exceeds the authorized limit/);
+      assert.match(resealed(body => { body.external_evidence = body.external_evidence.filter(entry => entry.suite_id !== 'kael-live-provider'); }), /kael-live-provider.*(?:passed without signed external evidence provenance|PASS without external evidence)/);
+    } finally { product.clean(); kael.clean(); rmSync(kept, { recursive: true, force: true }); }
+  });
+});
+
+test('an approval ledger is atomic per approval, refuses a different holder, tolerates a repeat and does not crash on an occupied entry', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-ledger-'));
+  try {
+    const ledger = path.join(directory, 'ledger');
+    const approvalId = randomUUID();
+    const first = randomUUID();
+    assert.equal(approvalReuse(ledger, approvalId, first, root), null);
+    assert.equal(approvalReuse(ledger, approvalId, first, root), null, 'the same evidence may be ingested again');
+    assert.match(approvalReuse(ledger, approvalId, randomUUID(), root), /approval was already used by evidence/);
+    const occupied = randomUUID();
+    mkdirSync(path.join(ledger, occupied));
+    assert.match(approvalReuse(ledger, occupied, first, root), /ledger entry is unreadable/);
+    assert.match(approvalReuse(path.join(root, '.cache', 'ledger'), approvalId, first, root), /outside the checkout/);
+    assert.match(approvalReuse('relative-ledger', approvalId, first, root), /absolute directory outside the checkout/);
+    assert.equal(approvalReuse(undefined, approvalId, first, root), null);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('a keyed secret in one very long line is never split from its key at the flush cut', () => {
+  const forms = [
+    value => `"password": "${value}"`,
+    value => `Authorization: Bearer ${value}`,
+    value => `"apiKey":"${value}"`,
+    value => `secret = ${value}`,
+  ];
+  for (const form of forms) {
+    for (let tail = 4040; tail <= 4120; tail += 1) {
+      const text = `${'x '.repeat(9000)}${form('hunter2secretvalue')} ${'q'.repeat(tail)}`;
+      const out = [];
+      const redactor = createStreamRedactor(chunk => out.push(chunk));
+      redactor.push(Buffer.from(text));
+      redactor.end();
+      assert.ok(!out.join('').includes('hunter2secretvalue'), `leak with tail ${tail} for ${form('v')}`);
+    }
+  }
+});
+
+test('a trust-anchor file that lists a key twice cannot hide a revocation, and an approval issued after the run started is refused', () => {
+  const world = evidenceWorld();
+  try {
+    const anchors = JSON.parse(readFileSync(world.anchorsFile, 'utf8'));
+    const [runner] = anchors.issuers;
+    writeFileSync(world.anchorsFile, JSON.stringify({ ...anchors, issuers: [...anchors.issuers, { ...runner, revoked_at: new Date(Date.now() - 1000).toISOString() }] }));
+    assert.match(verifyExternalEvidence(world.evidenceFile, world.options).problems.join('; '), /lists an issuer, key or fingerprint twice/);
+    writeFileSync(world.anchorsFile, JSON.stringify({ ...anchors, issuers: [...anchors.issuers, { ...runner, id: 'qa-runner-copy', key_id: 'copy', revoked_at: new Date(Date.now() - 1000).toISOString() }] }));
+    assert.match(verifyExternalEvidence(world.evidenceFile, world.options).problems.join('; '), /lists an issuer, key or fingerprint twice/);
+  } finally { world.clean(); }
+  const late = evidenceWorld('product-acceptance', { approval: { issued_at: new Date(Date.now() - 90_000).toISOString() } });
+  try {
+    assert.match(verifyExternalEvidence(late.evidenceFile, late.options).problems.join('; '), /approval was issued after the execution started/);
+  } finally { late.clean(); }
+});
+
+test('Kael evidence needs an authorization that predates the paid run, and is BLOCKED when none was supplied', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const plan = withCommands(impactedVerification([], presentFile, { mode: 'full', kaelLive: true }), pass);
+    const first = await runQuality(plan, { repository, base, probes: macosUnavailable, env: {} });
+    const candidate = { commit_sha: first.provenance.commit_sha, diff_sha256: first.provenance.diff_sha256 };
+    const kael = evidenceWorld('kael-live-provider', { candidate });
+    try {
+      const started = Date.parse(JSON.parse(readFileSync(kael.evidenceFile, 'utf8')).execution.started_at);
+      const authorize = issuedAt => {
+        const file = path.join(kael.directory, `authorization-${issuedAt}.json`);
+        writeFileSync(file, JSON.stringify({ max_spend_usd_cents: 100, issued_at: new Date(issuedAt).toISOString(), expires_at: new Date(Date.now() + 3_600_000).toISOString() }));
+        return file;
+      };
+      const statusOf = async extra => {
+        const result = await runQuality(plan, { repository, base, probes: macosUnavailable, env: { NESTSCOUT_EVIDENCE_KAEL: kael.evidenceFile, NESTSCOUT_TRUST_ANCHORS: kael.anchorsFile, ...extra } });
+        return result.suites.find(suite => suite.id === 'kael-live-provider');
+      };
+      const unauthorized = await statusOf({});
+      assert.equal(unauthorized.status, 'BLOCKED');
+      assert.match(unauthorized.requires.map(item => item.detail).join(' '), /authorization was not supplied/);
+      const late = await statusOf({ NESTSCOUT_KAEL_LIVE_AUTHORIZATION: authorize(started + 1000) });
+      assert.equal(late.status, 'FAIL');
+      assert.match(late.reason, /authorization was issued after the paid run started/);
+      const timely = await statusOf({ NESTSCOUT_KAEL_LIVE_AUTHORIZATION: authorize(started - 60_000) });
+      assert.equal(timely.status, 'PASS');
+    } finally { kael.clean(); }
+  });
+});
+
+test('the stream redactor never splits a secret from its key across a line break, stays linear on separator-free output and masks across a forced cut', () => {
+  const run = chunks => {
+    const out = [];
+    const redactor = createStreamRedactor(chunk => out.push(chunk));
+    for (const chunk of chunks) redactor.push(Buffer.from(chunk));
+    redactor.end();
+    return out.join('');
+  };
+  assert.ok(!run(['Bearer\n', 'abcdefghijklmnopqrstuv\n']).includes('abcdefghijklmnopqrstuv'));
+  assert.ok(!run(['secret\n', '= hunter2hunter2hunter2\n']).includes('hunter2hunter2hunter2'));
+  assert.ok(!run(['Authorization: Bearer\n', 'tokenvalue1234567890abcd\n']).includes('tokenvalue1234567890abcd'));
+  const begun = Date.now();
+  const dots = Buffer.from('.'.repeat(64));
+  const slow = [];
+  const redactor = createStreamRedactor(chunk => slow.push(chunk));
+  for (let index = 0; index < 16000; index += 1) redactor.push(dots);
+  redactor.end();
+  assert.equal(slow.join('').length, 1_024_000);
+  assert.ok(Date.now() - begun < 3000, 'a separator-free megabyte must not be rescanned on every push');
+  const secret = `sk-${'Q'.repeat(40)}LEAKTAIL`;
+  const text = '.'.repeat(65_536 * 17 - 4096 - 20) + secret;
+  const chunks = [];
+  for (let offset = 0; offset < text.length; offset += 65_536) chunks.push(text.slice(offset, offset + 65_536));
+  assert.ok(!run(chunks).includes('LEAKTAIL'));
+  const total = 65_536 * 17;
+  const forcedCut = total - 4096;
+  for (const form of [value => ` Authorization: Bearer ${value} `, value => ` "apiKey": "${value}" `, value => ` sk-${value} `]) {
+    for (const offset of [-30, -7, 0, 21, 497, 520]) {
+      const injected = form('LEAKLEAKLEAKLEAK1234');
+      const base = '.'.repeat(total);
+      const placed = base.slice(0, forcedCut + offset) + injected + base.slice(forcedCut + offset + injected.length);
+      const pieces = [];
+      for (let start = 0; start < placed.length; start += 65_536) pieces.push(placed.slice(start, start + 65_536));
+      assert.ok(!run(pieces).includes('LEAKLEAK'), `forced cut leaked ${injected.trim().slice(0, 12)} at offset ${offset}`);
+    }
+  }
+  for (const secretToken of ['sk-LEAKLEAKLEAKLEAK1234', 'ghp_LEAKLEAKLEAKLEAKLEAKLEAK12']) {
+    for (const offset of [-40, -7, 0, 11, 300, 520]) {
+      const base = '.'.repeat(total);
+      const placed = base.slice(0, forcedCut + offset) + secretToken + base.slice(forcedCut + offset + secretToken.length);
+      const written = [];
+      const streaming = createStreamRedactor(piece => written.push(piece));
+      let produced = 0;
+      for (let start = 0; start < placed.length; start += 65_536) {
+        streaming.push(Buffer.from(placed.slice(start, start + 65_536)));
+        produced = written.join('').length;
+      }
+      assert.ok(produced > 0, 'a forced cut must release output before the stream ends');
+      streaming.end();
+      assert.ok(!written.join('').includes('LEAKLEAK'), `delimiter-free secret leaked at offset ${offset}`);
+    }
+  }
+  const tricky = 'x '.repeat(9000) + 'password=hunter(2SECRETTAIL' + 'q'.repeat(5000);
+  assert.ok(!run([tricky]).includes('2SECRETTAIL'));
+  const spaced = ['password:', ' '.repeat(300_000), 'hunter2SECRETVALUExyz\n'];
+  const begunSpaced = Date.now();
+  assert.ok(!run(spaced.map((piece, index) => (index === 1 ? piece : piece))).includes('hunter2SECRETVALUExyz'));
+  const spacedChunks = [];
+  for (let start = 0; start < spaced[1].length; start += 64) spacedChunks.push(spaced[1].slice(start, start + 64));
+  assert.ok(!run(['password:', ...spacedChunks, spaced[2]]).includes('hunter2SECRETVALUExyz'));
+  assert.ok(Date.now() - begunSpaced < 3000, 'a key followed by a huge whitespace run must stay linear and keep the value masked');
+  const wide = Array.from({ length: 17 }, () => ' '.repeat(65_536));
+  assert.ok(!run(['password:', ...wide, 'hunter2SECRETVALUExyz\n']).includes('hunter2SECRETVALUExyz'), 'a key followed by more than a megabyte of whitespace must still mask its value');
+  assert.ok(!run(['Authorization: Bearer ' + 'A'.repeat(1100) + ' token=' + '\n'.repeat(5000)]).includes('A'.repeat(50)), 'collapse must not release a key apart from its value');
+  assert.ok(!run(['password:' + ' '.repeat(5000) + 'mySECRETvalue' + ' '.repeat(5000), 'more\n']).includes('mySECRETvalue'));
+  const crawl = Date.now();
+  const singles = [];
+  const crawler = createStreamRedactor(piece => singles.push(piece));
+  crawler.push('hello ');
+  for (let index = 0; index < 20_000; index += 1) crawler.push(' ');
+  crawler.end();
+  assert.equal(singles.join('').length, 6 + 20_000);
+  assert.ok(Date.now() - crawl < 3000, 'a long whitespace run must not be re-walked on every push');
+  const prompt = [];
+  const latency = createStreamRedactor(piece => prompt.push(piece));
+  for (const line of ['Using token\n', 'export DATABASE_URL=\n', 'done\n', 'more\n']) latency.push(line);
+  assert.ok(prompt.join('').includes('done'), 'a clean newline cut must be released after an earlier unsafe one');
+  latency.end();
+  const stalled = Date.now();
+  const held = [];
+  const blocked = createStreamRedactor(chunk => held.push(chunk));
+  blocked.push('Result:\n');
+  for (let index = 0; index < 4096; index += 1) blocked.push(dots);
+  blocked.end();
+  assert.equal(held.join('').length, 'Result:\n'.length + 4096 * 64);
+  assert.ok(Date.now() - stalled < 3000, 'a line ending in a colon must not be retried on every push');
 });

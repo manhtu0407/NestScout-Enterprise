@@ -346,16 +346,16 @@ export async function withLocalLock(operation, directory = root) {
   }
 }
 
-async function main(action) {
+export async function main(action, injectedRuntime, lockDirectory = root) {
   const actions = ['start', 'status', 'reset', 'test', 'types', 'check-types', 'lint', 'drift', 'history', 'stop', 'serve-kael', 'lock-status'];
   requireLocal(actions.includes(action), `Use one of: ${actions.join(', ')}`);
   if (action === 'lock-status') {
-    const holder = localLockStatus();
+    const holder = localLockStatus(lockDirectory);
     console.log(JSON.stringify(holder));
     process.exitCode = holder.state === 'free' ? 0 : 1;
     return;
   }
-  const runtime = localRuntime();
+  const runtime = injectedRuntime ?? localRuntime();
   if (action === 'serve-kael') {
     await runtime.serveKael({}, () => console.log('Starting offline Kael Edge. Live provider secrets are available only to hosted Supabase Edge.'));
     return;
@@ -418,7 +418,7 @@ async function main(action) {
       console.log(`PASS: local ${action}.`);
     }
     requireLocal(runtime.verify().id === before.id, 'Stack identity changed during operation.');
-  });
+  }, lockDirectory);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

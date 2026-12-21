@@ -225,6 +225,54 @@
       "language": "javascript",
       "justification": "Development-only release tool that sets the app version and writes version history from feat and fix commits; it does not run in the app or on a server.",
       "approval": "Founder approved this exact development tooling path on 2026-11-30."
+    },
+    {
+      "path": "scripts/nqh-common.mjs",
+      "language": "javascript",
+      "justification": "Development-only quality harness module: Shared canonical JSON, digest, path-containment and safe-file primitives used by the quality harness modules.",
+      "approval": "Founder authorized these exact development tooling modules on 2026-12-22 to split the oversized quality harness check-test-selection.mjs."
+    },
+    {
+      "path": "scripts/nqh-redaction.mjs",
+      "language": "javascript",
+      "justification": "Development-only quality harness module: Streaming and whole-text secret redaction applied to every quality harness output path.",
+      "approval": "Founder authorized these exact development tooling modules on 2026-12-22 to split the oversized quality harness check-test-selection.mjs."
+    },
+    {
+      "path": "scripts/nqh-planner.mjs",
+      "language": "javascript",
+      "justification": "Development-only quality harness module: Suite registry, impact rules, full-check coverage proof and change-driven verification planning.",
+      "approval": "Founder authorized these exact development tooling modules on 2026-12-22 to split the oversized quality harness check-test-selection.mjs."
+    },
+    {
+      "path": "scripts/nqh-process.mjs",
+      "language": "javascript",
+      "justification": "Development-only quality harness module: Bounded child-process execution with timeout, tree termination, cancellation and output diagnostics.",
+      "approval": "Founder authorized these exact development tooling modules on 2026-12-22 to split the oversized quality harness check-test-selection.mjs."
+    },
+    {
+      "path": "scripts/nqh-environment.mjs",
+      "language": "javascript",
+      "justification": "Development-only quality harness module: Prerequisite probes and the thin native acceptance adapter that report the actual environment status.",
+      "approval": "Founder authorized these exact development tooling modules on 2026-12-22 to split the oversized quality harness check-test-selection.mjs."
+    },
+    {
+      "path": "scripts/nqh-evidence.mjs",
+      "language": "javascript",
+      "justification": "Development-only quality harness module: External signed-evidence verification, trust anchors, approval binding and offline evidence-package verification.",
+      "approval": "Founder authorized these exact development tooling modules on 2026-12-22 to split the oversized quality harness check-test-selection.mjs."
+    },
+    {
+      "path": "scripts/nqh-result.mjs",
+      "language": "javascript",
+      "justification": "Development-only quality harness module: Canonical quality result model, integrity seal, validation and the founder, engineering and evidence views.",
+      "approval": "Founder authorized these exact development tooling modules on 2026-12-22 to split the oversized quality harness check-test-selection.mjs."
+    },
+    {
+      "path": "scripts/nqh-runner.mjs",
+      "language": "javascript",
+      "justification": "Development-only quality harness module: Suite execution orchestration and the run lifecycle that produces the canonical quality result.",
+      "approval": "Founder authorized these exact development tooling modules on 2026-12-22 to split the oversized quality harness check-test-selection.mjs."
     }
   ],
   "legacyJavaScript": [
