@@ -149,7 +149,6 @@ export function CommunityFeed({ userId, gate, canWrite, localize, profileName, a
 
   const header = (
     <View>
-      <Text accessibilityRole="header" style={styles.title}>{localize('Cộng đồng', 'Community')}</Text>
       <View style={styles.group}>
         {composer}
         {mine ? <View style={styles.divider} /> : null}
@@ -204,7 +203,6 @@ export function CommunityFeed({ userId, gate, canWrite, localize, profileName, a
 const styles = StyleSheet.create({
   reveal: { flex: 1 },
   content: { paddingTop: metrics.contentPaddingTop, paddingBottom: community.space140 },
-  title: { color: horizonColors.text, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight, paddingHorizontal: metrics.paddingHorizontal },
   group: { marginHorizontal: metrics.paddingHorizontal, marginTop: community.space14, borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill, overflow: 'hidden' },
   composeRow: { flexDirection: 'row', alignItems: 'center', gap: community.space12, minHeight: community.size52, paddingHorizontal: community.space14, paddingVertical: community.space12 },
   composerText: { flex: 1, color: horizonColors.muted, fontSize: metrics.rowTitleSize },

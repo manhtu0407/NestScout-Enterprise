@@ -37,8 +37,6 @@ export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabe
   const identityName = profileName ?? (guest ? localize('Bạn đang dùng với tư cách khách', 'You are browsing as a guest') : localize('Tài khoản của bạn', 'Your account'));
   return (
     <ScrollView testID="me-scroll" style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Text accessibilityRole="header" style={styles.title}>{localize('Cá nhân', 'Me')}</Text>
-
       <View style={styles.identity}>
         <ProfileAvatar name={profileName} uri={avatarUri} headers={avatarHeaders} size={metrics.avatarSize} initialSize={metrics.avatarInitialSize} />
         <View style={styles.identityCopy}>
@@ -117,7 +115,6 @@ export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabe
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: horizonColors.bg },
   content: { paddingTop: metrics.contentPaddingTop, paddingBottom: metrics.contentPaddingTop, paddingHorizontal: metrics.rowPaddingHorizontal, gap: metrics.sectionGap },
-  title: { color: horizonColors.text, fontSize: metrics.heroNameSize, fontWeight: metrics.heroNameWeight },
   identity: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap },
   identityCopy: { flex: 1, minWidth: 0, gap: metrics.rowDetailGap },
   name: { color: horizonColors.text, fontSize: metrics.profileNameSize, fontWeight: metrics.rowTitleWeight },
