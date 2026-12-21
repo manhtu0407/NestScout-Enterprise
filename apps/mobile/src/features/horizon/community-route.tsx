@@ -5,7 +5,7 @@ import { CommunityView } from '@/features/community/community-view';
 
 import { handOffToKael } from './kael-handoff';
 import { kaelIntroSession } from './kael-intro-session';
-import { KaelTabBar } from './kael-tab-bar';
+import { handOffKaelTab, KaelTabBar } from './kael-tab-bar';
 
 export function CommunityRoute() {
   const access = useAccess();
@@ -14,8 +14,8 @@ export function CommunityRoute() {
     <CommunityView
       userId={access.userId}
       tabBar={<KaelTabBar active="community" onChat={() => router.dismissTo('/')} onCommunity={() => undefined} onMe={() => router.replace('/me')} />}
-      onSwipeToChat={() => router.dismissTo('/')}
-      onSwipeToMe={() => router.replace('/me')}
+      onSwipeToChat={() => { handOffKaelTab('community', 'chat'); router.dismissTo('/'); }}
+      onSwipeToMe={() => { handOffKaelTab('community', 'me'); router.replace('/me'); }}
       onSignIn={role => {
         kaelIntroSession.markPlayed();
         access.setIntent(role);

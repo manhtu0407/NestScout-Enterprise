@@ -8,7 +8,7 @@ import { useAccess } from '@/features/access';
 import { readOperatorAccess, kaelTabBarHostPadding, SwipeView } from '@/features/shared';
 import { horizonColors } from '@/theme/palette';
 
-import { KaelTabBar } from './kael-tab-bar';
+import { handOffKaelTab, KaelTabBar } from './kael-tab-bar';
 import { MeScreen, type MeMode } from './me-screen';
 import { ModePicker, type HorizonMode } from './mode-picker';
 import { kaelIntroSession } from './kael-intro-session';
@@ -56,7 +56,7 @@ export function MeRoute() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <SwipeView testID="me-pages" style={styles.page} onSwipeRight={() => router.replace('/community')}>
+      <SwipeView testID="me-pages" style={styles.page} onSwipeRight={() => { handOffKaelTab('me', 'community'); router.replace('/community'); }}>
       <MeScreen
         mode={mode}
         profileName={customer.data.profile?.display_name || undefined}
