@@ -31,6 +31,7 @@ import { KaelApprovalCard, KaelRunActivity, KaelTaskList } from './kael-run-pane
 import type { CitationResolver } from './citation-resolver';
 import { isKaelThinking, KaelThinkingRow } from './kael-thinking-row';
 import { KaelStage } from './kael-stage';
+import { kaelTabBarHostPadding } from './kael-tab-bar-inset';
 import { KaelTabBar, type KaelNavTab } from './kael-tab-bar';
 import { ScrollEdgeFade } from './scroll-edge-fade';
 import { contentChanged, dragBegan, initialAnchor, keyboardSettled, keyboardStarted, messageSent, scrolled, sessionRestored, viewportChanged } from './kael-scroll-anchor';
@@ -234,8 +235,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     const hiding = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardShown(false));
     return () => { showing.remove(); hiding.remove(); };
   }, []);
-  const tabBarInset = horizonLayout.kaelTabBar.gapBottom + horizonLayout.kaelTabBar.padding;
-  const footerBottom = keyboardShown ? metrics.footerBottomInset : Math.max(metrics.footerBottomInset, safeArea.bottom - tabBarInset);
+  const footerBottom = keyboardShown ? metrics.footerBottomInset : kaelTabBarHostPadding(safeArea.bottom);
 
   const seatTop =rootHeight > 0 && footerHeight > 0 ? Math.max(0, rootHeight - footerHeight) : null;
   const mascotDocked = seatTop === null || seatTop - metrics.navHeight - topInset - mascotClearance >= metrics.conversationMinHeight;

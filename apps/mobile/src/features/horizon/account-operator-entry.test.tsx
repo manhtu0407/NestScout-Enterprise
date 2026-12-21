@@ -1,9 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { readOperatorAccess } from '@/features/shared';
 
 import { MeRoute } from './me-route';
 import { MeScreen } from './me-screen';
+
+const safeAreaMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
+const renderInSafeArea = (ui: React.ReactElement) => render(<SafeAreaProvider initialMetrics={safeAreaMetrics}>{ui}</SafeAreaProvider>);
 
 const mockPush = jest.fn();
 let mockIdentity: { identity: string; userId?: string; phase: string } = { identity: 'verified', userId: 'operator-1', phase: 'client' };
@@ -41,7 +45,7 @@ test('an operator sees a persistent entry with the number of waiting cases, even
 
 test('the Me tab reads operator access and opens the queue from the entry', async () => {
   jest.mocked(readOperatorAccess).mockResolvedValue({ expiresAt: '2026-12-13T09:00:00.000Z', openCases: 2 });
-  await render(<MeRoute />);
+  await renderInSafeArea(<MeRoute />);
   expect(await screen.findByText('2 sự cố đang chờ')).toBeTruthy();
   expect(readOperatorAccess).toHaveBeenCalledWith('operator-1', expect.any(AbortSignal));
   await fireEvent.press(screen.getByText('Xử lý sự cố'));
@@ -50,20 +54,20 @@ test('the Me tab reads operator access and opens the queue from the entry', asyn
 
 test('an ordinary account is not offered the queue', async () => {
   jest.mocked(readOperatorAccess).mockResolvedValue(null);
-  await render(<MeRoute />);
+  await renderInSafeArea(<MeRoute />);
   await waitFor(() => expect(readOperatorAccess).toHaveBeenCalled());
   expect(screen.queryByText('Xử lý sự cố')).toBeNull();
 });
 
 test('a failed access check hides the entry instead of guessing', async () => {
   jest.mocked(readOperatorAccess).mockRejectedValue(new Error('offline'));
-  await render(<MeRoute />);
+  await renderInSafeArea(<MeRoute />);
   await waitFor(() => expect(readOperatorAccess).toHaveBeenCalled());
   expect(screen.queryByText('Xử lý sự cố')).toBeNull();
 });
 
 test('a guest session never probes operator access', async () => {
   mockIdentity = { identity: 'guest', phase: 'guest' };
-  await render(<MeRoute />);
+  await renderInSafeArea(<MeRoute />);
   expect(readOperatorAccess).not.toHaveBeenCalled();
 });

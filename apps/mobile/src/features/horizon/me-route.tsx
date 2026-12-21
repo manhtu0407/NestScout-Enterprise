@@ -2,12 +2,13 @@ import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAccess } from '@/features/access';
 import { readOperatorAccess } from '@/features/shared';
 import { horizonColors } from '@/theme/palette';
 
+import { kaelTabBarHostPadding } from './kael-tab-bar-inset';
 import { KaelTabBar } from './kael-tab-bar';
 import { MeScreen, type MeMode } from './me-screen';
 import { ModePicker, type HorizonMode } from './mode-picker';
@@ -20,6 +21,7 @@ export function MeRoute() {
   const localize = useLocalizedCopy();
   const router = useRouter();
   const access = useAccess();
+  const safeArea = useSafeAreaInsets();
   const [pickerOpen, setPickerOpen] = useState(false);
   const userId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const mode: MeMode = access.phase === 'worker' ? 'worker' : access.phase === 'client' ? 'client' : 'guest';
@@ -70,7 +72,7 @@ export function MeRoute() {
         onSignOut={() => { void access.signOut(); }}
         onOpenOperator={() => router.push({ pathname: '/section', params: { id: 'operator-escalations' } })}
       />
-      <View style={styles.tabs}>
+      <View style={[styles.tabs, { paddingBottom: kaelTabBarHostPadding(safeArea.bottom) }]}>
         <KaelTabBar active="me" onChat={() => router.dismissTo('/')} onCommunity={() => router.replace('/community')} onMe={() => undefined} />
       </View>
       {pickerOpen && (

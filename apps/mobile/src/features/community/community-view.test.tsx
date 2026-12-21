@@ -1,8 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { readAccess, readComments, readFeed, readMyPostHistory, readMyPosts, readPost } from './community-api';
 import type { CommunityComment, CommunityPost } from './community-model';
 import { CommunityView } from './community-view';
+
+const safeAreaMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
+const renderInSafeArea = (ui: React.ReactElement) => render(<SafeAreaProvider initialMetrics={safeAreaMetrics}>{ui}</SafeAreaProvider>);
 
 jest.mock('./community-api', () => ({
   ...jest.requireActual('./community-api'),
@@ -61,7 +65,7 @@ describe('guest reading', () => {
     readPostMock.mockResolvedValue(post);
     readCommentsMock.mockResolvedValue([]);
 
-    await render(<CommunityView userId={null} tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
+    await renderInSafeArea(<CommunityView userId={null} tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
     await fireEvent.press(await screen.findByLabelText('Bình luận, 3'));
 
     await waitFor(() => expect(readPostMock).toHaveBeenCalledWith(null, 'post-1', expect.anything()));
@@ -73,7 +77,7 @@ describe('guest actions', () => {
   it('asks a guest to sign in before reporting a post', async () => {
     readFeedMock.mockResolvedValue([post]);
 
-    await render(<CommunityView userId={null} tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
+    await renderInSafeArea(<CommunityView userId={null} tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
     await fireEvent.press(await screen.findByLabelText('Tùy chọn khác'));
     await fireEvent.press(await screen.findByText('Báo cáo bài viết'));
 
@@ -86,7 +90,7 @@ describe('guest actions', () => {
     readPostMock.mockResolvedValue(post);
     readCommentsMock.mockResolvedValue([comment]);
 
-    await render(<CommunityView userId={null} tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
+    await renderInSafeArea(<CommunityView userId={null} tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
     await fireEvent.press(await screen.findByLabelText('Bình luận, 3'));
     await fireEvent.press(await screen.findByLabelText('Báo cáo bình luận'));
 
@@ -104,7 +108,7 @@ describe('member history flow', () => {
     readPostMock.mockResolvedValue(post);
     readCommentsMock.mockResolvedValue([]);
 
-    await render(<CommunityView userId="customer-1" tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
+    await renderInSafeArea(<CommunityView userId="customer-1" tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
     await fireEvent.press(await screen.findByLabelText('Bài của tôi'));
     await fireEvent.press(await screen.findByLabelText('Đã đăng: Aptomat nhảy liên tục khi bật bếp'));
     expect(await screen.findByText('Lịch sử bài viết')).toBeTruthy();
