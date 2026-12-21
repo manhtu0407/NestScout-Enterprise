@@ -377,7 +377,81 @@ requested test file, so a run whose reporter never completed fails even if Node
 reported success. To run a subset while developing, call `node --test` directly;
 such a run is not verification evidence.
 
-The reporter keeps the normal spec output
+`npm run test:impact` selects the gates for a change against the comparison base and
+runs them in order. `--mode targeted` (default) always runs the governance gates and the
+mandatory invariant checks: the critical mobile and admin feature tests listed in
+`scripts/product-feature-map.json`, and the harness script tests. These checks are read-only
+and bounded. It adds the owning
+mobile gates for mobile source changes and the owning Supabase or admin gates for the paths they
+own. A shared foundation (migrations, Supabase functions, mobile or admin `src/lib`) raises the
+run to `extended`, which adds the mobile and admin checks and the Kael type check. The Rust suites
+are not part of extended. A
+path under `services/` (finance or Kael core) is outside the mobile, Supabase and admin
+gates, so it selects the full check, as AGENTS.md requires. `--mode full` adds `npm run check`, `npm run verify:negative`
+and the product and native iOS acceptance suites. A changed file that no rule owns, a
+deleted file or an empty selection selects the full set. Three registries are validated
+on their own: the product feature tests, the finance pgTAP files and the finance Rust
+manifest. An unusable registry records only its own suites as FAIL, so the run cannot
+pass, while the other registries still run. Full mode cannot reach PASS without the
+external product and native iOS evidence. Each `covers` declaration of `full-check` is
+proven against the real package scripts before full mode skips the suite it names; a
+declaration the scripts do not prove is recorded in the plan's reasons and not used.
+
+A change under `supabase/migrations`, `supabase/tests` or `supabase/functions` runs
+`npm run db:reset` and then `npm run db:test`. The reset and the pgTAP suite change local
+database state, and the Rust suites compile native
+code. These stateful suites run only when their own paths change, when a dependency selects them,
+or in full mode, so a mobile-only change runs no database reset and no Rust test. Full mode runs
+the finance pgTAP and finance Rust suites. Start the local stack with `npm run db:start` before a run that
+selects database suites; without it those suites are BLOCKED, never skipped.
+
+Each suite ends in one status. PASS means the command ran and exited 0. FAIL means an
+assertion failed, a command exited non-zero for any reason, or the 60-minute timeout
+expired (the process tree is terminated). BLOCKED means a verified external prerequisite
+is unavailable: Docker, the local stack, the cargo toolchain, the MSVC linker, approved
+product inputs or Xcode. The command is not run. NOT RUN means the suite was
+intentionally not executed: its dependency did not pass, the run was cancelled, or it has
+no runner. A failed suite does not stop independent suites; a dependent suite is NOT RUN.
+Suites run sequentially with zero retries. The run verdict takes the first of FAIL,
+BLOCKED, NOT RUN or PASS that applies. Exit codes: 0 PASS, 1 FAIL, 2 BLOCKED, 3 NOT RUN.
+The commit and the diff digest are captured before the first suite runs and are compared
+again after the last suite; the changed-file count is recorded but not compared. If the working tree changes, or cannot be
+re-read, in between, the result records `stable_during_run: false` and its verdict cannot be
+PASS. A change made and reverted between those two points is not detected. Stability compares
+the commit and a digest of tracked changes and untracked, non-ignored files; ignored files,
+nested repositories and branch changes are not compared.
+
+`--plan` prints the selection without running it. `--evidence <file>` writes the
+JSON result, and the file must lie outside the repository. `--evidence-dir <dir>`
+writes one redacted file per suite under `<dir>/<execution id>/suites/` and records each
+file's SHA-256 in that suite's `evidence_refs`; the sealed result is written as
+`result.json` beside them. Both paths must lie outside the repository, and the directory is
+created before any suite runs, so an unusable location stops the run first. `--validate <file>`
+checks a stored result. `--validate <file> --evidence-dir <dir>` also re-hashes each per-suite
+file and compares it with the sealed record, and fails if a file is missing, altered or does
+not match its suite. `--view founder|engineering|evidence <file>` renders a result without
+running any suite.
+
+Each result records `environment.verification`, where every fact is labelled VERIFIED
+(checked against an independent source in this run), DECLARED (stated by the harness
+policy, not isolated) or NOT_VERIFIED (not checked by this run). `local-stack-identity` is
+VERIFIED only when a live status call in this run reports an identity bound to this checkout
+and branch. Hosted backends are always NOT_VERIFIED here; the Canary smoke command owns those
+checks. `cost` records selected, blocked and not-run suite counts with durations.
+`executed_suites` counts suites whose process reported an exit status; a process stopped by a
+timeout or cancellation has none and is not counted, so that figure is a lower bound. AI token
+use is reported as NOT_MEASURED because this harness does not measure it.
+
+Deferred decisions:
+
+- Parallel suite execution is deferred. Why: suites share a local database and
+  process-level state, and no isolation has been measured. Revisit only after suite
+  resource isolation and shared-state safety are demonstrated and measured.
+- Retry classification is deferred. Why: there is no flakiness history to classify
+  against, and a retry could hide a critical failure. Revisit only after reliable
+  historical flakiness data exists and a retry cannot hide critical failures.
+
+The integrity reporter started by `scripts/run-tests.mjs` keeps the normal spec output
 but fails the run when a persistent test is skipped, marked todo, or its file executes
 no passing test, because `node --test` otherwise exits 0 for all three. A legitimate
 exception is a reviewed `repositoryHygiene.testExceptions` entry in `package.json`

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, lstatSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync, rmSync, realpathSync, lstatSync, readdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -12,10 +13,11 @@ import { git } from './repository-files.mjs';
 import { checkHygiene } from './check-hygiene.mjs';
 import { checkYaml } from './check-yaml.mjs';
 import { checkWorkflows, checkWorkflowPolicy } from './check-tools.mjs';
-import { checkNewTestSuites, checkTestSelection, impactedVerification, targetBase } from './check-test-selection.mjs';
+import { aggregateVerdict, assertEvidenceOutsideRepository, cancelActiveCommands, checkNewTestSuites, checkTestSelection, containsSecret, environmentVerification, executeSuites, extractCounts, impactedVerification, interpretLocalStack, localStackProbe, persistQualityResult, redactText, registryDigest, renderQualityView, requiredSuiteIds, runQuality, sealQualityResult, tailDiagnostics, targetBase, validateQualityResult, verifySuiteEvidence, withDependencies, writeSuiteEvidence, createStreamRedactor, declaredFullCheckCovers, fullCheckInvocations, proveFullCheckCoverage, readFeatureMap, readPackageScripts } from './check-test-selection.mjs';
 import { checkMessage } from './check-metadata.mjs';
 import { scanStaged, secretScanOptions, secretScanEnvironment } from './scan-staged.mjs';
 import { canonical, digest, validateContract, loadContract, readVerificationRuntime, validateProductEvidence, registerCollection, aggregateVerification, checkFeatureMap, safeEvidencePath, inspectScreenshot, verificationNetwork } from './playwright-canary-smoke.mjs';
+import { localStackNotStartedMessage } from './supabase-local.mjs';
 
 verifySuiteGitIsolation();
 
@@ -232,6 +234,819 @@ test('a new test file that fragments an owning suite is rejected while an unrela
   assert.throws(() => checkNewTestSuites(repository, 'HEAD'), /fragments/);
 }));
 
+const presentFile = () => true;
+const sourceFile = 'apps/mobile/src/features/horizon/pricing.ts';
+const migrationFile = 'supabase/migrations/20260101000000_base.sql';
+const availableProbes = {
+  docker: () => ({ state: 'available', detail: 'Docker daemon available' }),
+  'local-stack': () => ({ state: 'available', detail: 'local Supabase stack is running' }),
+  cargo: () => ({ state: 'available', detail: 'cargo 1.90.0 toolchain available' }),
+  linker: () => ({ state: 'available', detail: 'Microsoft linker (link.exe) available' }),
+  'product-inputs': () => ({ state: 'available', detail: 'approved contract and approval supplied outside the checkout' }),
+  'macos-xcode': () => ({ state: 'available', detail: 'Xcode available' }),
+};
+
+function writeScript(directory, name, log, code) {
+  const file = path.join(directory, `${name}.mjs`);
+  writeFileSync(file, `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(log)}, ${JSON.stringify(name)} + '\\n');\nprocess.exit(${code});\n`);
+  return file;
+}
+
+function syntheticSuite(id, command, overrides = {}) {
+  return { id, component: 'fixture', tier: 'critical', environment: 'local', command, requires: [], dependsOn: [], external: null, reasons: ['fixture'], ...overrides };
+}
+
+function withCommands(plan, script, overrides = {}) {
+  return { ...plan, suites: plan.suites.map(suite => (suite.command === null ? suite : { ...suite, command: `node "${overrides[suite.id] ?? script}"` })) };
+}
+
+async function qualityFixture(operation) {
+  const scratch = mkdtempSync(path.join(tmpdir(), 'nestscout-quality-scratch-'));
+  const repository = mkdtempSync(path.join(tmpdir(), 'nestscout-quality-repo-'));
+  try {
+    git(repository, ['init', '--quiet']);
+    writeFileSync(path.join(repository, 'README.md'), 'fixture\n');
+    git(repository, ['add', '.']);
+    git(repository, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '-m', 'chore: fixture']);
+    const base = git(repository, ['rev-parse', 'HEAD']).trim();
+    return await operation({ repository, base, scratch });
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+    rmSync(repository, { recursive: true, force: true });
+  }
+}
+
+test('migrations and pgTAP changes select the database reset and pgTAP suites, and the finance invariants run on database changes and in full mode', () => {
+  const migration = impactedVerification([migrationFile], presentFile);
+  const ids = migration.suites.map(suite => suite.id);
+  for (const id of ['database-reset', 'database-pgtap', 'database-types', 'supabase-verify']) assert.ok(ids.includes(id), id);
+  assert.ok(ids.indexOf('database-reset') < ids.indexOf('database-pgtap'), 'the migrated schema is reset before pgTAP reads it');
+  assert.ok(migration.commands.includes('npm run db:reset') && migration.commands.includes('npm run db:test'));
+  assert.equal(migration.mode, 'extended');
+  for (const mode of ['targeted', 'extended']) {
+    const plan = impactedVerification([sourceFile], presentFile, { mode });
+    assert.ok(!plan.required.includes('database-pgtap') && !plan.required.includes('finance-rust'), mode);
+    assert.ok(!plan.suites.some(suite => suite.id === 'database-pgtap'), mode);
+  }
+  const full = impactedVerification([sourceFile], presentFile, { mode: 'full' });
+  assert.ok(full.required.includes('database-pgtap') && full.required.includes('finance-rust'), 'full');
+  assert.ok(full.suites.some(suite => suite.id === 'database-pgtap' && suite.reasons.some(reason => reason.includes('finance-checkout.test.sql'))), 'full');
+});
+
+test('an unusable finance registry is a fail-closed placeholder, and the product critical suites still run beside it', () => {
+  const withoutWithdrawal = file => file !== 'supabase/tests/database/finance-withdrawal.test.sql';
+  const plan = impactedVerification([sourceFile], withoutWithdrawal);
+  assert.ok(plan.reasons.includes('finance-database registry unusable: finance invariant pgTAP files are missing: supabase/tests/database/finance-withdrawal.test.sql'));
+  assert.ok(!plan.reasons.some(reason => reason.startsWith('product registry unusable')), 'a finance file must not make the product registry unusable');
+  for (const id of ['database-pgtap', 'database-reset']) assert.ok(!plan.suites.some(suite => suite.id === id), id);
+  for (const id of ['critical-mobile', 'critical-scripts', 'critical-admin']) assert.ok(plan.suites.some(suite => suite.id === id && suite.command !== null), id);
+  assert.ok(plan.required.includes('database-pgtap'));
+  assert.ok(!plan.required.includes('finance-rust'), 'a usable finance Rust registry keeps its suite out of a mobile run');
+  const unrunnable = impactedVerification([sourceFile], presentFile, { featureMap: { schema_version: 1, features: [{ id: 'DOCS', tests: ['docs/unknown.test.ts'] }] } });
+  assert.ok(unrunnable.reasons.some(reason => reason.includes('critical tests have no runner')));
+});
+
+test('an empty, deleted or unmapped selection widens to the complete requirement set and never narrows silently', () => {
+  const cases = [
+    impactedVerification([], presentFile),
+    impactedVerification([sourceFile], file => file !== sourceFile),
+    impactedVerification(['scripts/check-example.mjs'], presentFile),
+  ];
+  for (const plan of cases) {
+    assert.equal(plan.mode, 'full', plan.reasons.join('; '));
+    assert.deepEqual(plan.required, requiredSuiteIds('full'));
+    assert.ok(plan.commands.includes('npm run check'));
+  }
+  assert.throws(() => impactedVerification([sourceFile], presentFile, { mode: 'quick' }), /Use one test impact mode/);
+});
+
+test('shared foundations elevate targeted selection to extended, and extended adds the complete mobile and admin suites', () => {
+  const targeted = impactedVerification([sourceFile], presentFile);
+  const extended = impactedVerification([sourceFile], presentFile, { mode: 'extended' });
+  const migration = impactedVerification([migrationFile], presentFile);
+  assert.equal(targeted.mode, 'targeted');
+  assert.ok(!targeted.commands.includes('npm run check:mobile'));
+  assert.equal(extended.mode, 'extended');
+  assert.ok(extended.commands.includes('npm run check:mobile') && extended.commands.includes('npm run check:admin'));
+  assert.equal(migration.mode, 'extended');
+  assert.ok(migration.reasons.some(reason => reason.includes('supabase/migrations/')));
+  assert.ok(migration.commands.includes('npm run check:admin'));
+  for (const plan of [targeted, extended, migration]) {
+    assert.ok(plan.commands.includes('npm run check:test-selection') && plan.commands.includes('npm run check:languages'));
+    assert.ok(plan.commands.some(command => command.includes('--findRelatedTests') && command.includes('src/features/horizon/horizon-sections.test.tsx')));
+    assert.ok(plan.commands.includes('npm run test:admin'));
+  }
+});
+
+test('gates run sequentially without retries, a dependent gate waits for its prerequisite, and independent gates still run', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-gates-'));
+  try {
+    const log = path.join(directory, 'log.txt');
+    const suites = [
+      syntheticSuite('reset', `node "${writeScript(directory, 'failing', log, 3)}"`),
+      syntheticSuite('pgtap', `node "${writeScript(directory, 'dependent', log, 0)}"`, { dependsOn: ['reset'] }),
+      syntheticSuite('independent', `node "${writeScript(directory, 'independent', log, 0)}"`),
+    ];
+    const records = await executeSuites(suites, { probes: {} });
+    assert.deepEqual(records.map(record => [record.id, record.status]), [['reset', 'FAIL'], ['pgtap', 'NOT_RUN'], ['independent', 'PASS']]);
+    assert.match(records[1].reason, /depends on reset \(FAIL\)/);
+    assert.equal(aggregateVerdict(records), 'FAIL');
+    assert.equal(readFileSync(log, 'utf8'), 'failing\nindependent\n');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('missing prerequisites are BLOCKED before any command runs, and an unexpected probe error or unknown probe is FAIL', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-preflight-'));
+  try {
+    const marker = path.join(directory, 'ran.txt');
+    const suite = syntheticSuite('database-pgtap', `node "${writeScript(directory, 'database', marker, 0)}"`, { requires: ['docker', 'local-stack'] });
+    const stopped = await executeSuites([suite], { probes: { ...availableProbes, 'local-stack': () => ({ state: 'unavailable', detail: 'local Supabase stack is not running', remedy: 'Start it.' }) } });
+    assert.equal(stopped[0].status, 'BLOCKED');
+    assert.match(stopped[0].reason, /local-stack: local Supabase stack is not running/);
+    const noDocker = await executeSuites([suite], { probes: { ...availableProbes, docker: () => ({ state: 'unavailable', detail: 'Docker daemon reported status 1' }) } });
+    assert.equal(noDocker[0].status, 'BLOCKED');
+    const broken = await executeSuites([suite], { probes: { ...availableProbes, docker: () => ({ state: 'error', detail: 'docker probe failed: EPERM' }) } });
+    assert.equal(broken[0].status, 'FAIL');
+    const unknown = await executeSuites([suite], { probes: { ...availableProbes, docker: undefined } });
+    assert.equal(unknown[0].status, 'FAIL');
+    assert.equal(existsSync(marker), false);
+    const linker = await executeSuites([syntheticSuite('finance-rust', `node "${writeScript(directory, 'rust', marker, 0)}"`, { requires: ['linker'] })], { probes: { linker: () => ({ state: 'unavailable', detail: 'link.exe on PATH is not the Microsoft linker' }) } });
+    assert.equal(linker[0].status, 'BLOCKED');
+    assert.equal(existsSync(marker), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('the local stack probe reads the real status output: a running verified stack is available and a stack that is not running is BLOCKED', () => {
+  const running = JSON.stringify({ id: 'a'.repeat(64), branch: 'main', endpoints: { 'database.sql': 'postgres://local' } });
+  assert.equal(interpretLocalStack({ status: 0, stdout: running, stderr: '' }).state, 'available');
+  assert.deepEqual(interpretLocalStack({ status: 0, stdout: running, stderr: '' }).identity, { id: 'a'.repeat(64), branch: 'main' });
+  for (const stderr of ['Local stack owner is unavailable.\n', 'Start the local stack first.\n']) {
+    const outcome = interpretLocalStack({ status: 1, stdout: '', stderr });
+    assert.equal(outcome.state, 'unavailable', stderr);
+    assert.match(outcome.remedy, /npm run db:start/);
+  }
+  assert.equal(interpretLocalStack({ status: 1, stdout: '', stderr: 'Unexpected database error.\n' }).state, 'error');
+  assert.equal(interpretLocalStack({ status: 0, stdout: 'not json', stderr: '' }).state, 'error');
+  assert.equal(interpretLocalStack({ status: 0, stdout: JSON.stringify({ lifecycle: 'running' }), stderr: '' }).state, 'error');
+  assert.equal(interpretLocalStack({ status: null, stdout: '', stderr: '', error: { code: 'ENOENT' } }).state, 'error');
+});
+
+test('a stack that was never started, a held lock and an interrupted lock are BLOCKED; an unexpected stack failure stays FAIL', () => {
+  const notStarted = interpretLocalStack({ status: 1, stdout: '', stderr: `${localStackNotStartedMessage}\n` });
+  assert.equal(notStarted.state, 'unavailable');
+  assert.match(notStarted.remedy, /npm run db:start/);
+  assert.equal(interpretLocalStack({ status: 1, stdout: '', stderr: 'Local operation failed (EEXIST); credential-bearing subprocess/upstream detail withheld.\n' }).state, 'unavailable');
+  assert.equal(interpretLocalStack({ status: 1, stdout: '', stderr: 'EEXIST: the local operation that held .cache/supabase-local.lock (process 1) was interrupted. Run npm run db:lock, confirm that no other local process uses this stack, then remove that file.\n' }).state, 'unavailable');
+  assert.equal(interpretLocalStack({ status: 1, stdout: '', stderr: 'Local operation failed (UPSTREAM_ERROR; exit 1); credential-bearing subprocess/upstream detail withheld.\n' }).state, 'error');
+});
+
+test('a missing evidence directory is refused at argument parsing, before any suite runs', () => {
+  const missing = path.join(mkdtempSync(path.join(tmpdir(), 'nestscout-evidence-')), 'absent', 'result.json');
+  try {
+    const run = spawnSync(process.execPath, [path.join(root, 'scripts/check-test-selection.mjs'), '--impact', '--plan', '--evidence', missing], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /evidence directory does not exist/);
+  } finally {
+    rmSync(path.dirname(path.dirname(missing)), { recursive: true, force: true });
+  }
+});
+
+test('an unavailable provider or missing authorized input is BLOCKED, and an external suite without a runner is NOT_RUN', async () => {
+  const provider = syntheticSuite('kael-live-provider', null, { requires: ['product-inputs'], external: 'live provider needs authorization' });
+  const blocked = await executeSuites([provider], { probes: { 'product-inputs': () => ({ state: 'unavailable', detail: 'approved contract and approval were not supplied to this run' }) } });
+  assert.equal(blocked[0].status, 'BLOCKED');
+  const runnerless = await executeSuites([provider], { probes: { 'product-inputs': () => ({ state: 'available', detail: 'supplied' }) } });
+  assert.equal(runnerless[0].status, 'NOT_RUN');
+  assert.equal(runnerless[0].reason, 'live provider needs authorization');
+});
+
+test('an assertion failure, an unknown non-zero exit or a timeout is FAIL even when its output names a missing tool', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-failures-'));
+  try {
+    const noisy = path.join(directory, 'noisy.mjs');
+    writeFileSync(noisy, "console.error('docker: not installed');\nprocess.exit(1);\n");
+    const hanging = path.join(directory, 'hanging.mjs');
+    const pidFile = path.join(directory, 'pid.txt');
+    writeFileSync(hanging, `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`);
+    const records = await executeSuites([syntheticSuite('noisy', `node "${noisy}"`), syntheticSuite('hanging', `node "${hanging}"`)], { timeoutMs: 5000, probes: {} });
+    assert.deepEqual(records.map(record => record.status), ['FAIL', 'FAIL']);
+    assert.match(records[0].diagnostics, /docker: not installed/);
+    assert.equal(records[0].counts, null);
+    assert.match(records[1].reason, /timed out after 5000 ms; process tree terminated/);
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('cancelling a run terminates the running suite as NOT_RUN and leaves later suites unrun', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-cancel-'));
+  try {
+    const pidFile = path.join(directory, 'pid.txt');
+    const hanging = path.join(directory, 'hanging.mjs');
+    const marker = path.join(directory, 'later.txt');
+    writeFileSync(hanging, `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`);
+    const later = writeScript(directory, 'later', marker, 0);
+    const running = executeSuites([syntheticSuite('hanging', `node "${hanging}"`), syntheticSuite('later', `node "${later}"`)], { timeoutMs: 60000, probes: {} });
+    for (let attempt = 0; attempt < 200 && !existsSync(pidFile); attempt++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(existsSync(pidFile), 'the hanging suite must start before cancellation');
+    cancelActiveCommands();
+    const records = await running;
+    assert.equal(records[0].status, 'NOT_RUN');
+    assert.match(records[0].reason, /cancelled by operator; process tree terminated/);
+    assert.equal(records[1].status, 'NOT_RUN');
+    assert.equal(aggregateVerdict(records), 'NOT_RUN');
+    assert.equal(existsSync(marker), false);
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('verdict aggregation is order-independent: failure outranks blocked, blocked outranks not run, and only an all-pass run passes', () => {
+  const verdict = values => aggregateVerdict(values.map(value => ({ status: value })));
+  assert.equal(verdict(['PASS', 'PASS']), 'PASS');
+  for (const order of [['PASS', 'BLOCKED', 'FAIL'], ['FAIL', 'PASS', 'BLOCKED'], ['BLOCKED', 'FAIL']]) {
+    assert.equal(verdict(order), 'FAIL', order.join(' '));
+  }
+  assert.equal(verdict(['NOT_RUN', 'BLOCKED', 'PASS']), 'BLOCKED');
+  assert.equal(verdict(['PASS', 'NOT_RUN']), 'NOT_RUN');
+  assert.equal(verdict([]), 'NOT_RUN');
+});
+
+test('test counts come only from recognised summaries and stay null when none is printed', () => {
+  assert.deepEqual(extractCounts('Tests:       1 failed, 3 passed, 4 total\n'), { total: 4, passed: 3, failed: 1, skipped: 0 });
+  assert.deepEqual(extractCounts('test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured\n'), { total: 9, passed: 7, failed: 1, skipped: 1 });
+  assert.deepEqual(extractCounts('Files=79, Tests=3595, 12 wallclock secs\n'), { total: 3595, passed: null, failed: null, skipped: null });
+  assert.equal(extractCounts('all green\n'), null);
+});
+
+test('redaction removes keyed and token-shaped secrets from anything a result or diagnostic stores', () => {
+  const synthetic = {
+    jwt: ['eyJhbGciOi', 'abcdefgh', 'ijklmnop'].join('.'),
+    bearer: ['abc', '123def456'].join(''),
+    openai: ['sk', 'test', '1234567890abcdef'].join('-'),
+    stripe: ['sk', 'live', 'abcdefghijklmnop'].join('_'),
+  };
+  const password = ['hunter', '2'].join('');
+  const raw = [
+    `service_role=${synthetic.jwt}`,
+    `Authorization: Bearer ${synthetic.bearer}`,
+    `token: ${synthetic.openai}`,
+    `SUPABASE_SERVICE_ROLE_KEY=${synthetic.stripe}`,
+    JSON.stringify({ [['pass', 'word'].join('')]: password }),
+    'plain text stays',
+  ].join('\n');
+  const clean = redactText(raw);
+  for (const value of [...Object.values(synthetic), password]) assert.ok(!clean.includes(value), 'a synthetic secret survived redaction');
+  assert.match(clean, /plain text stays/);
+  assert.equal(containsSecret(clean), false);
+  assert.equal(containsSecret(raw), true);
+});
+
+test('redaction keeps a short bearer token out of diagnostics and keeps its header name', () => {
+  assert.equal(redactText(`Authorization: Bearer ${['ab', 'c'].join('')}`), 'Authorization: [REDACTED]');
+});
+
+test('selection is deterministic for the same changes and registry, and the critical inputs digest changes with the feature map', () => {
+  const files = [migrationFile, sourceFile];
+  const first = impactedVerification(files, presentFile);
+  assert.deepEqual(impactedVerification([...files].reverse(), presentFile), first);
+  assert.equal(first.registry.digest, registryDigest());
+  const changed = impactedVerification(files, presentFile, { featureMap: { schema_version: 1, features: [{ id: 'FIN', route: '/x', tests: ['scripts/kael-core.test.mjs'] }] } });
+  assert.notEqual(changed.registry.critical_inputs_sha256, first.registry.critical_inputs_sha256);
+  assert.equal(changed.registry.digest, first.registry.digest);
+});
+
+test('a canonical result covers every required suite, validates, and maps each verdict to its exit code', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const targeted = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass);
+    const passed = await runQuality(targeted, { repository, base, probes: availableProbes });
+    assert.equal(passed.verdict, 'PASS');
+    assert.deepEqual(passed.required_suites, requiredSuiteIds('targeted'));
+    assert.deepEqual(validateQualityResult(passed), []);
+    const blocked = await runQuality(withCommands(impactedVerification([migrationFile], presentFile), pass), { repository, base, probes: { ...availableProbes, docker: () => ({ state: 'unavailable', detail: 'Docker daemon reported status 1', remedy: 'Start Docker.' }) } });
+    assert.equal(blocked.verdict, 'BLOCKED');
+    assert.equal(blocked.suites.find(suite => suite.id === 'database-pgtap').status, 'NOT_RUN');
+    const failed = await runQuality(withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass, { 'critical-admin': writeScript(scratch, 'failing', path.join(scratch, 'failing.log'), 1) }), { repository, base, probes: availableProbes });
+    assert.equal(failed.verdict, 'FAIL');
+    const notRun = await runQuality(withCommands(impactedVerification([], presentFile, { mode: 'full' }), pass), { repository, base, probes: { ...availableProbes, 'product-inputs': () => ({ state: 'available', detail: 'supplied outside the checkout' }), 'macos-xcode': () => ({ state: 'available', detail: 'Xcode available' }) } });
+    assert.equal(notRun.verdict, 'NOT_RUN');
+    const codes = { PASS: [passed, 0], BLOCKED: [blocked, 2], FAIL: [failed, 1], NOT_RUN: [notRun, 3] };
+    for (const [verdict, [result, code]] of Object.entries(codes)) {
+      assert.equal(result.verdict, verdict);
+      assert.equal(result.exit_code, code, verdict);
+      assert.deepEqual(validateQualityResult(result), [], verdict);
+    }
+  });
+});
+
+test('the founder view names a FAIL as the next action ahead of a BLOCKED prerequisite, and failure diagnostics carry no escape codes', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const failing = writeScript(scratch, 'failing', path.join(scratch, 'failing.log'), 1);
+    const mixed = await runQuality(withCommands(impactedVerification([migrationFile], presentFile), pass, { 'critical-admin': failing }), { repository, base, probes: { ...availableProbes, docker: () => ({ state: 'unavailable', detail: 'Docker daemon reported status 1', remedy: 'Start Docker.' }) } });
+    assert.equal(mixed.verdict, 'FAIL');
+    const founder = renderQualityView(mixed, 'founder');
+    assert.match(founder, /Next action: critical-admin FAIL: exited with status 1/);
+    assert.match(founder, /Blocked prerequisites: docker: Docker daemon reported status 1/);
+    assert.match(founder, /Failing suites: critical-admin \(exited with status 1\)/);
+    assert.equal(tailDiagnostics('\u001b[31mFAIL\u001b[39m expected 1\n\u001b[90mdetail\u001b[0m'), 'FAIL expected 1\ndetail');
+  });
+});
+
+test('a required suite absent from the selection is reported as FAIL and cannot be skipped silently', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const plan = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass);
+    const result = await runQuality({ ...plan, suites: plan.suites.filter(suite => suite.id !== 'critical-admin') }, { repository, base, probes: availableProbes });
+    assert.equal(result.verdict, 'FAIL');
+    const record = result.suites.find(suite => suite.id === 'critical-admin');
+    assert.equal(record.status, 'FAIL');
+    assert.match(record.reason, /not selected/);
+    assert.ok(result.failures.some(item => item.suite_id === 'critical-admin'));
+  });
+});
+
+test('validation rejects tampered, inconsistent or unredacted results, and each rule fails for its own reason', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const result = await runQuality(withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass), { repository, base, probes: availableProbes });
+    assert.deepEqual(validateQualityResult(result), []);
+    const resealed = mutate => {
+      const body = structuredClone(result);
+      delete body.integrity;
+      return sealQualityResult(mutate(body));
+    };
+    const rejects = (label, value, fragment) => {
+      const problems = validateQualityResult(value);
+      assert.ok(problems.some(problem => problem.includes(fragment)), `${label}: ${problems.join('; ')}`);
+    };
+    rejects('unsealed verdict change', { ...result, verdict: 'BLOCKED', exit_code: 2 }, 'integrity digest does not match');
+    rejects('verdict not re-aggregated', resealed(value => ({ ...value, verdict: 'BLOCKED', exit_code: 2 })), 'deterministic aggregate');
+    rejects('exit code changed', resealed(value => ({ ...value, exit_code: 3 })), 'exit code does not match');
+    rejects('top-level key removed', resealed(value => {
+      delete value.provenance;
+      return value;
+    }), 'result keys must be exactly');
+    rejects('provenance key added', resealed(value => ({ ...value, provenance: { ...value.provenance, extra: true } })), 'provenance keys are invalid');
+    rejects('short commit', resealed(value => ({ ...value, provenance: { ...value.provenance, commit_sha: 'abc123' } })), 'commit_sha must be a full SHA');
+    rejects('foreign registry', resealed(value => ({ ...value, registry: { ...value.registry, digest: '0'.repeat(64) } })), 'registry digest differs');
+    rejects('selection digest altered', resealed(value => ({ ...value, registry: { ...value.registry, selection_sha256: '0'.repeat(64) } })), 'selection digest does not match');
+    rejects('selected suite dropped', resealed(value => ({ ...value, suites: value.suites.filter(suite => suite.id !== 'critical-admin') })), 'selection digest does not match');
+    rejects('required suite absent', resealed(value => ({ ...value, suites: value.suites.filter(suite => suite.id !== 'critical-admin') })), 'is absent from the result');
+    rejects('evidence outside the expected file', resealed(value => ({ ...value, suites: value.suites.map((suite, index) => (index === 0 ? { ...suite, evidence_refs: [{ file: 'C:/outside/evidence.json', sha256: '0'.repeat(64) }] } : suite)) })), 'must name suites/');
+    rejects('evidence naming another suite', resealed(value => ({ ...value, suites: value.suites.map((suite, index) => (index === 0 ? { ...suite, evidence_refs: [{ file: `suites/${value.suites[1].id}.json`, sha256: '0'.repeat(64) }] } : suite)) })), 'must name suites/');
+    rejects('evidence traversal', resealed(value => ({ ...value, suites: value.suites.map((suite, index) => (index === 0 ? { ...suite, evidence_refs: [{ file: `suites/../${suite.id}.json`, sha256: '0'.repeat(64) }] } : suite)) })), 'must name suites/');
+    rejects('hosted backend claimed verified', resealed(value => ({ ...value, environment: { ...value.environment, verification: value.environment.verification.map(item => (item.id === 'hosted-backend' ? { ...item, state: 'VERIFIED' } : item)) } })), 'hosted backends must stay NOT_VERIFIED');
+    rejects('verification fact dropped', resealed(value => ({ ...value, environment: { ...value.environment, verification: value.environment.verification.filter(item => item.id !== 'hosted-backend') } })), 'state each fact exactly once');
+    rejects('local stack verified without its probe', resealed(value => ({ ...value, suites: value.suites.map(suite => ({ ...suite, requires: suite.requires.filter(item => item.id !== 'local-stack') })), environment: { ...value.environment, verification: value.environment.verification.map(item => (item.id === 'local-stack-identity' ? { ...item, state: 'VERIFIED' } : item)) } })), 'cannot be VERIFIED without an available local-stack probe');
+    rejects('unredacted secret', resealed(value => ({ ...value, failures: [...value.failures, { suite_id: 'x', status: 'FAIL', reason: ['token', ['sk', 'live', 'abcdefghijklmnop'].join('_')].join(': ') }] })), 'unredacted secret');
+    rejects('passing suite with a failed command', resealed(value => ({ ...value, suites: value.suites.map((suite, index) => (index === 0 ? { ...suite, exit_status: 1 } : suite)) })), 'passed without a successful command');
+    rejects('unknown environment verification state', resealed(value => ({ ...value, environment: { ...value.environment, verification: value.environment.verification.map((item, index) => (index === 0 ? { ...item, state: 'PROBABLY' } : item)) } })), 'environment verification states are invalid');
+    rejects('evidence digest malformed', resealed(value => ({ ...value, suites: value.suites.map((suite, index) => (index === 0 ? { ...suite, evidence_refs: [{ file: 'suites/fixture.json', sha256: 'abc' }] } : suite)) })), 'with a SHA-256 digest');
+    rejects('cost counts altered', resealed(value => ({ ...value, cost: { ...value.cost, executed_suites: value.cost.executed_suites + 1 } })), 'cost does not match the suite records');
+    rejects('suite isolation claimed verified', resealed(value => ({ ...value, environment: { ...value.environment, verification: value.environment.verification.map(item => (item.id === 'suite-isolation' ? { ...item, state: 'VERIFIED' } : item)) } })), 'suite isolation must stay DECLARED');
+    rejects('worktree fact declared', resealed(value => ({ ...value, environment: { ...value.environment, verification: value.environment.verification.map(item => (item.id === 'worktree-registration' ? { ...item, state: 'DECLARED' } : item)) } })), 'worktree and local stack facts must be VERIFIED or NOT_VERIFIED');
+    rejects('two evidence references for one suite', resealed(value => ({ ...value, suites: value.suites.map((suite, index) => (index === 0 ? { ...suite, evidence_refs: [{ file: `suites/${suite.id}.json`, sha256: '0'.repeat(64) }, { file: `suites/${suite.id}.json`, sha256: '0'.repeat(64) }] } : suite)) })), 'at most one reference');
+    rejects('AI tokens reported as measured', resealed(value => ({ ...value, cost: { ...value.cost, ai_tokens: 0 } })), 'ai tokens must be reported as NOT_MEASURED');
+  });
+});
+
+test('per-suite evidence is written outside the repository, each file is digest-linked from the sealed result, and a changed file no longer matches', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const evidence = path.join(scratch, 'evidence');
+    const plan = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass);
+    const result = await runQuality(plan, { repository, base, probes: availableProbes, evidenceDir: evidence });
+    assert.deepEqual(validateQualityResult(result), []);
+    const directory = path.join(evidence, result.execution_id);
+    for (const suite of result.suites) {
+      assert.equal(suite.evidence_refs.length, 1, suite.id);
+      const [{ file, sha256 }] = suite.evidence_refs;
+      const text = readFileSync(path.join(directory, file), 'utf8');
+      assert.equal(createHash('sha256').update(text).digest('hex'), sha256, suite.id);
+      assert.equal(JSON.parse(text).id, suite.id);
+      assert.equal(containsSecret(text), false, suite.id);
+    }
+    assert.deepEqual(verifySuiteEvidence(evidence, result), []);
+    const first = result.suites[0];
+    const [{ file }] = first.evidence_refs;
+    const original = readFileSync(path.join(directory, file), 'utf8');
+    writeFileSync(path.join(directory, file), '{"tampered":true}\n');
+    assert.ok(verifySuiteEvidence(evidence, result).some(problem => problem.includes(first.id) && problem.includes('digest does not match')));
+    const forged = `${JSON.stringify({ ...JSON.parse(original), status: 'FAIL' }, null, 2)}\n`;
+    writeFileSync(path.join(directory, file), forged);
+    const retargeted = structuredClone(result);
+    retargeted.suites[0].evidence_refs[0].sha256 = createHash('sha256').update(forged).digest('hex');
+    assert.ok(verifySuiteEvidence(evidence, retargeted).some(problem => problem.includes('does not match the sealed record')));
+    writeFileSync(path.join(directory, file), original);
+    const resultFile = path.join(scratch, 'result.json');
+    writeFileSync(resultFile, `${JSON.stringify(result, null, 2)}\n`);
+    const validate = args => spawnSync(process.execPath, [path.join(root, 'scripts/check-test-selection.mjs'), '--validate', ...args], { encoding: 'utf8' });
+    assert.equal(validate([resultFile, '--evidence-dir', evidence]).status, 0);
+    writeFileSync(path.join(directory, file), '{"tampered":true}\n');
+    const tampered = validate([resultFile, '--evidence-dir', evidence]);
+    assert.equal(tampered.status, 1);
+    assert.match(tampered.stderr, /does not verify/);
+    await assert.rejects(runQuality(plan, { repository, base, probes: availableProbes, evidenceDir: path.join(repository, 'evidence') }), /outside the repository/);
+    const blocker = path.join(scratch, 'evidence-blocker');
+    writeFileSync(blocker, 'not a directory\n');
+    const blockedLog = path.join(scratch, 'blocked.log');
+    const blocked = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), writeScript(scratch, 'blocked', blockedLog, 0));
+    await assert.rejects(runQuality(blocked, { repository, base, probes: availableProbes, evidenceDir: blocker }));
+    assert.equal(existsSync(blockedLog), false);
+  });
+});
+
+test('suite evidence keeps every sealed field exactly and refuses a record that still carries a secret', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-evidence-fields-'));
+  try {
+    const record = { id: 'fixture-suite', status: 'FAIL', evidence_refs: [], diagnostics: 'token: [REDACTED]\nnext line' };
+    const target = writeSuiteEvidence(directory, 'execution-fields', [record]);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(target, 'suites/fixture-suite.json'), 'utf8')), { ...record, evidence_refs: [] });
+    const leaked = { id: 'leaking-suite', status: 'FAIL', evidence_refs: [], diagnostics: ['token', ['abc', 'def', 'ghi'].join('')].join(': ') };
+    assert.throws(() => writeSuiteEvidence(directory, 'execution-leak', [leaked]), /still contains secret-like text/);
+    assert.equal(existsSync(path.join(directory, 'execution-leak')), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a suite id that cannot name a file is refused before any evidence directory is created', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-evidence-id-'));
+  try {
+    assert.throws(() => writeSuiteEvidence(directory, 'execution-id', [{ id: '../escape', evidence_refs: [] }]), /cannot name an evidence file/);
+    assert.deepEqual(readdirSync(directory), []);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a secret a suite prints never reaches its evidence file, and the sealed evidence still verifies', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const secret = ['sk', 'live', 'abcdefghijklmnop'].join('_');
+    const leaker = path.join(scratch, 'leak.mjs');
+    writeFileSync(leaker, `console.log('token: ${secret}');\nprocess.exit(1);\n`);
+    const evidence = path.join(scratch, 'evidence');
+    const plan = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), leaker);
+    const result = await runQuality(plan, { repository, base, probes: availableProbes, evidenceDir: evidence });
+    assert.equal(result.verdict, 'FAIL');
+    const directory = path.join(evidence, result.execution_id);
+    for (const suite of result.suites) {
+      const text = readFileSync(path.join(directory, suite.evidence_refs[0].file), 'utf8');
+      assert.equal(text.includes(secret), false, suite.id);
+    }
+    assert.deepEqual(verifySuiteEvidence(evidence, result), []);
+  });
+});
+
+test('a suite stopped by timeout records no exit status on any platform, so it is not counted as executed', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const sleeper = path.join(scratch, 'sleep.mjs');
+    writeFileSync(sleeper, 'setTimeout(() => {}, 60000);\n');
+    const plan = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), sleeper);
+    const result = await runQuality(plan, { repository, base, probes: availableProbes, timeoutMs: 1000 });
+    const timed = result.suites.filter(suite => /timed out/.test(suite.reason ?? ''));
+    assert.ok(timed.length > 0, 'at least one suite must time out');
+    for (const suite of timed) {
+      assert.equal(suite.status, 'FAIL', suite.id);
+      assert.equal(suite.exit_status, null, suite.id);
+    }
+  });
+});
+
+test('a live local stack status reaches the sealed verification only when it binds this checkout and branch', async () => {
+  const head = git(root, ['rev-parse', 'HEAD']).trim();
+  const branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+  const scratch = mkdtempSync(path.join(tmpdir(), 'nestscout-identity-'));
+  try {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const plan = withCommands(impactedVerification(['supabase/migrations/20260101000000_base.sql'], presentFile, { mode: 'targeted' }), pass);
+    const probesFor = reportedBranch => ({
+      ...availableProbes,
+      'local-stack': observed => localStackProbe(observed, {
+        docker: () => ({ state: 'available', detail: 'docker is available to this fixture' }),
+        status: () => ({ status: 0, stdout: JSON.stringify({ id: 'c'.repeat(64), branch: reportedBranch, endpoints: { api: 'http://127.0.0.1:54321' } }), stderr: '', error: undefined }),
+      }),
+    });
+    const stateOf = result => result.environment.verification.find(item => item.id === 'local-stack-identity').state;
+    const bound = await runQuality(plan, { repository: root, base: head, probes: probesFor(`refs/heads/${branch}`) });
+    assert.equal(stateOf(bound), 'VERIFIED');
+    assert.deepEqual(validateQualityResult(bound), []);
+    const foreign = await runQuality(plan, { repository: root, base: head, probes: probesFor('refs/heads/another-branch') });
+    assert.equal(stateOf(foreign), 'NOT_VERIFIED');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test('environment verification labels each fact VERIFIED, DECLARED or NOT_VERIFIED, and accepts a stack identity only when it binds this branch', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const result = await runQuality(withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass), { repository, base, probes: availableProbes });
+    const states = Object.fromEntries(result.environment.verification.map(item => [item.id, item.state]));
+    assert.deepEqual(states, { 'worktree-registration': 'VERIFIED', 'local-stack-identity': 'NOT_VERIFIED', 'hosted-backend': 'NOT_VERIFIED', 'suite-isolation': 'DECLARED' });
+    const view = renderQualityView(result, 'evidence');
+    assert.match(view, /local-stack-identity NOT_VERIFIED/);
+    assert.match(view, /AI tokens NOT_MEASURED/);
+    const branch = git(repository, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+    const stateOf = (identity, checkout = root) => environmentVerification(checkout, { commit_sha: base, branch: 'stack-branch' }, identity).find(item => item.id === 'local-stack-identity').state;
+    assert.equal(stateOf({ id: 'b'.repeat(64), branch: 'stack-branch' }), 'VERIFIED');
+    assert.equal(stateOf({ id: 'b'.repeat(64), branch: 'refs/heads/stack-branch' }), 'VERIFIED');
+    assert.equal(stateOf({ id: 'b'.repeat(64), branch: null }), 'NOT_VERIFIED');
+    assert.equal(stateOf({ id: 'b'.repeat(64), branch: 'another-branch' }), 'NOT_VERIFIED');
+    assert.equal(stateOf({ id: 'short', branch: 'stack-branch' }), 'NOT_VERIFIED');
+    assert.equal(stateOf(null), 'NOT_VERIFIED');
+    assert.equal(stateOf({ id: 'b'.repeat(64), branch: 'stack-branch' }, repository), 'NOT_VERIFIED');
+    const unregistered = environmentVerification(repository, { commit_sha: '0'.repeat(40), branch }, null).find(item => item.id === 'worktree-registration');
+    assert.equal(unregistered.state, 'NOT_VERIFIED');
+  });
+});
+
+test('an evidence directory inside the checkout is refused at argument parsing before any suite runs', () => {
+  const run = spawnSync(process.execPath, [path.join(root, 'scripts/check-test-selection.mjs'), '--impact', '--plan', '--evidence-dir', path.join(root, '.cache', 'nqh-never-created')], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /outside the repository/);
+});
+
+test('the provenance digest changes when an untracked file changes content', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const plan = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass);
+    const first = await runQuality(plan, { repository, base, probes: availableProbes });
+    writeFileSync(path.join(repository, 'notes.txt'), 'first\n');
+    const withFirst = await runQuality(plan, { repository, base, probes: availableProbes });
+    writeFileSync(path.join(repository, 'notes.txt'), 'second\n');
+    const withSecond = await runQuality(plan, { repository, base, probes: availableProbes });
+    assert.notEqual(withFirst.provenance.diff_sha256, first.provenance.diff_sha256);
+    assert.notEqual(withSecond.provenance.diff_sha256, withFirst.provenance.diff_sha256);
+  });
+});
+
+test('a probe that returns an invalid result is recorded as FAIL and never crashes the run', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-probe-'));
+  try {
+    const marker = path.join(directory, 'ran.txt');
+    const suite = syntheticSuite('database-pgtap', `node "${writeScript(directory, 'database', marker, 0)}"`, { requires: ['docker'] });
+    const [record] = await executeSuites([suite], { probes: { docker: () => 'unavailable' } });
+    assert.equal(record.status, 'FAIL');
+    assert.match(record.reason, /docker: probe docker returned an invalid result/);
+    assert.equal(existsSync(marker), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('quality evidence cannot reach the repository through a junction, a dangling link or a two-dot directory', () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), 'nestscout-junction-'));
+  try {
+    const repositoryFixture = path.join(sandbox, 'repository');
+    mkdirSync(repositoryFixture);
+    const link = path.join(sandbox, 'outside-link');
+    symlinkSync(repositoryFixture, link, 'junction');
+    assert.throws(() => assertEvidenceOutsideRepository(path.join(link, 'result.json'), repositoryFixture), /outside the repository/);
+    const dangling = path.join(sandbox, 'dangling-link');
+    symlinkSync(path.join(sandbox, 'missing-target'), dangling, 'junction');
+    assert.throws(() => assertEvidenceOutsideRepository(path.join(dangling, 'result.json'), repositoryFixture), /cannot be resolved safely/);
+    assert.throws(() => assertEvidenceOutsideRepository(path.join(repositoryFixture, '..cache', 'result.json'), repositoryFixture), /outside the repository/);
+    assert.equal(assertEvidenceOutsideRepository(path.join(sandbox, 'result.json'), repositoryFixture), path.join(sandbox, 'result.json'));
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
+
+test('an untracked nested repository is recorded by name and does not stop provenance', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const nested = path.join(repository, 'vendor-tool');
+    mkdirSync(nested);
+    git(nested, ['init', '--quiet']);
+    writeFileSync(path.join(nested, 'README.md'), 'nested\n');
+    const result = await runQuality(withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass), { repository, base, probes: availableProbes });
+    assert.equal(result.verdict, 'PASS');
+    assert.match(result.provenance.diff_sha256, /^[0-9a-f]{64}$/);
+  });
+});
+
+test('validation reports malformed suites and requirements as problems instead of throwing', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const result = await runQuality(withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), pass), { repository, base, probes: availableProbes });
+    const resealed = mutate => {
+      const body = structuredClone(result);
+      delete body.integrity;
+      return sealQualityResult(mutate(body));
+    };
+    const nullSuite = resealed(value => ({ ...value, suites: [null, ...value.suites.slice(1)] }));
+    assert.doesNotThrow(() => validateQualityResult(nullSuite));
+    assert.ok(validateQualityResult(nullSuite).some(problem => problem.includes('suite keys are invalid')));
+    const blockedWithoutList = resealed(value => ({ ...value, suites: value.suites.map((suite, index) => (index === 0 ? { ...suite, status: 'BLOCKED', reason: 'prerequisite unavailable', requires: 'docker' } : suite)) }));
+    assert.doesNotThrow(() => validateQualityResult(blockedWithoutList));
+    assert.ok(validateQualityResult(blockedWithoutList).some(problem => problem.includes('requirements are invalid')));
+    const scalarEnvironments = resealed(value => ({ ...value, environment: { ...value.environment, environments_used: 5 } }));
+    assert.doesNotThrow(() => validateQualityResult(scalarEnvironments));
+    assert.ok(validateQualityResult(scalarEnvironments).some(problem => problem.includes('environment values are invalid')));
+  });
+});
+
+test('the three views render from one validated result without executing its commands', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const marker = path.join(scratch, 'executed.log');
+    const writer = writeScript(scratch, 'writer', marker, 0);
+    const plan = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), writer);
+    const result = await runQuality(plan, { repository, base, probes: availableProbes });
+    const executions = readFileSync(marker, 'utf8');
+    const founder = renderQualityView(result, 'founder');
+    const engineering = renderQualityView(result, 'engineering');
+    const evidence = renderQualityView(result, 'evidence');
+    assert.equal(readFileSync(marker, 'utf8'), executions, 'rendering must not run any command');
+    assert.match(founder, /Verdict: PASS \(exit 0\)/);
+    assert.match(engineering, /Failed suites: none/);
+    assert.match(evidence, new RegExp(result.integrity.result_sha256));
+    assert.equal(renderQualityView(result, 'founder'), founder);
+    assert.throws(() => renderQualityView(result, 'quick'), /Use one view/);
+  });
+});
+
+test('the command line validates and renders a stored result, and rejects a tampered one', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const blockedProbes = { ...availableProbes, docker: () => ({ state: 'unavailable', detail: 'Docker daemon reported status 1', remedy: 'Start Docker.' }) };
+    const result = await runQuality(withCommands(impactedVerification([migrationFile], presentFile), pass), { repository, base, probes: blockedProbes });
+    const stored = path.join(scratch, 'result.json');
+    writeFileSync(stored, `${JSON.stringify(result, null, 2)}\n`);
+    const cli = args => spawnSync(process.execPath, [path.join(root, 'scripts/check-test-selection.mjs'), ...args], { encoding: 'utf8' });
+    const valid = cli(['--validate', stored]);
+    assert.equal(valid.status, 0, valid.stderr);
+    const view = cli(['--view', 'founder', stored]);
+    assert.equal(view.status, 0, view.stderr);
+    assert.match(view.stdout, /Verdict: BLOCKED \(exit 2\)/);
+    writeFileSync(stored, readFileSync(stored, 'utf8').replace('"verdict": "BLOCKED"', '"verdict": "PASS"'));
+    const tampered = cli(['--validate', stored]);
+    assert.equal(tampered.status, 1);
+    assert.match(tampered.stderr, /Invalid quality result/);
+  });
+});
+
+test('quality evidence is written only outside the repository', () => {
+  assert.throws(() => assertEvidenceOutsideRepository(path.join(root, '.cache', 'quality.json')), /outside the repository/);
+  const outside = path.join(tmpdir(), 'nestscout-evidence.json');
+  assert.equal(assertEvidenceOutsideRepository(outside), path.resolve(outside));
+});
+
+test('a mobile-only change runs the mandatory invariants and its mobile gates, never the database reset or the Rust suites', () => {
+  const present = () => true;
+  const plan = impactedVerification(['apps/mobile/src/features/horizon/kael-tab-bar.tsx'], present);
+  assert.equal(plan.mode, 'targeted');
+  assert.deepEqual([...plan.required].sort(), ['check-languages', 'check-test-selection', 'critical-admin', 'critical-mobile', 'critical-scripts']);
+  const ids = plan.suites.map(suite => suite.id);
+  for (const id of ['database-reset', 'database-pgtap', 'finance-rust', 'kael-durable-rust']) assert.ok(!ids.includes(id), id);
+  assert.ok(ids.includes('mobile-related') && ids.includes('mobile-testing'));
+  assert.ok(!plan.commands.some(command => command === 'npm run db:reset' || command === 'npm run db:test' || command.startsWith('cargo ')));
+});
+
+test('stateful suites run only for their own paths, when a dependency selects them, or in full mode', () => {
+  const present = () => true;
+  const stateful = ['database-reset', 'database-pgtap', 'finance-rust', 'kael-durable-rust'];
+  for (const mode of ['targeted', 'extended']) {
+    for (const id of stateful) assert.ok(!requiredSuiteIds(mode).includes(id), `${mode} ${id}`);
+  }
+  for (const id of stateful) assert.ok(requiredSuiteIds('full').includes(id), `full ${id}`);
+  const migrated = impactedVerification([migrationFile], present).suites.map(suite => suite.id);
+  assert.ok(migrated.includes('database-reset') && migrated.includes('database-pgtap'));
+  assert.ok(!migrated.includes('finance-rust') && !migrated.includes('kael-durable-rust'), 'a migration runs no Rust suite');
+  const adminLibrary = impactedVerification(['apps/admin/src/lib/ledger.ts'], present).suites.map(suite => suite.id);
+  for (const id of stateful) assert.ok(!adminLibrary.includes(id), `admin library ${id}`);
+  const finance = impactedVerification(['services/finance/src/lib.rs'], present);
+  assert.equal(finance.mode, 'full');
+  assert.ok(finance.suites.some(suite => suite.id === 'finance-rust'));
+});
+
+test('a suite pulls in the suites it depends on, and a suite without dependencies pulls in nothing', () => {
+  assert.deepEqual(withDependencies(['database-pgtap']).sort(), ['database-pgtap', 'database-reset']);
+  assert.deepEqual(withDependencies(['database-reset']), ['database-reset']);
+  assert.deepEqual(withDependencies(['check-languages', 'critical-mobile']).sort(), ['check-languages', 'critical-mobile']);
+});
+
+test('an unusable finance registry keeps its placeholder required, records it as a FAIL, and the result still validates', async () => {
+  const withoutWithdrawal = file => file !== 'supabase/tests/database/finance-withdrawal.test.sql';
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const result = await runQuality(withCommands(impactedVerification([migrationFile], withoutWithdrawal), pass), { repository, base, probes: availableProbes });
+    assert.equal(result.verdict, 'FAIL');
+    const placeholder = result.suites.find(suite => suite.id === 'database-pgtap');
+    assert.equal(placeholder.status, 'FAIL');
+    assert.match(placeholder.reason, /not selected/);
+    for (const id of ['critical-mobile', 'critical-admin', 'critical-scripts', 'database-reset']) assert.equal(result.suites.find(suite => suite.id === id).status, 'PASS', id);
+    assert.deepEqual(validateQualityResult(result), []);
+  });
+});
+
+test('a product test missing from the feature map leaves the finance registries usable and still runs the database suites', () => {
+  const productTest = readFeatureMap().features[0].tests[0];
+  const plan = impactedVerification([migrationFile], file => file !== productTest);
+  assert.ok(plan.reasons.some(reason => reason.startsWith('product registry unusable: critical tests are missing:') && reason.includes(productTest)));
+  assert.ok(!plan.reasons.some(reason => reason.startsWith('finance-')));
+  assert.ok(plan.suites.some(suite => suite.id === 'database-reset' && suite.command === 'npm run db:reset'));
+  assert.ok(plan.suites.some(suite => suite.id === 'database-pgtap' && suite.command === 'npm run db:test'));
+  assert.ok(!plan.suites.some(suite => suite.id === 'critical-mobile'));
+  assert.ok(plan.required.includes('critical-mobile') && plan.required.includes('critical-scripts'));
+});
+
+test('a missing finance Rust manifest blocks only finance-rust in a full run, and pgTAP and the product suites still run', () => {
+  const plan = impactedVerification(['services/finance/src/lib.rs'], file => file !== 'services/finance/Cargo.toml');
+  assert.equal(plan.mode, 'full');
+  assert.ok(plan.reasons.includes('finance-rust registry unusable: finance invariant Rust manifest is missing: services/finance/Cargo.toml'));
+  assert.ok(plan.required.includes('finance-rust'));
+  assert.ok(!plan.suites.some(suite => suite.id === 'finance-rust'));
+  assert.ok(plan.suites.some(suite => suite.id === 'database-pgtap' && suite.command === 'npm run db:test'));
+  assert.ok(plan.suites.some(suite => suite.id === 'critical-mobile' && suite.command !== null));
+});
+
+test('a result that omits a placeholder its unusable registry requires, or adds a suite nothing requires, is refused', async () => {
+  const withoutWithdrawal = file => file !== 'supabase/tests/database/finance-withdrawal.test.sql';
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const result = await runQuality(withCommands(impactedVerification([migrationFile], withoutWithdrawal), pass), { repository, base, probes: availableProbes });
+    const resealed = mutate => {
+      const body = structuredClone(result);
+      delete body.integrity;
+      return sealQualityResult(mutate(body));
+    };
+    assert.deepEqual(validateQualityResult(resealed(value => value)), []);
+    const omitted = resealed(value => ({ ...value, suites: value.suites.filter(suite => suite.id !== 'database-pgtap'), required_suites: value.required_suites.filter(id => id !== 'database-pgtap') }));
+    assert.match(validateQualityResult(omitted).join('; '), /required suites do not match the effective mode/);
+    const added = resealed(value => ({ ...value, required_suites: [...value.required_suites, 'verify-negative'] }));
+    assert.match(validateQualityResult(added).join('; '), /required suites do not match the effective mode/);
+  });
+});
+
+test('every full-check.covers declaration is proven against the real package scripts, and the expansion reaches the mobile Jest run through check:mobile', () => {
+  const proof = proveFullCheckCoverage();
+  assert.deepEqual(proof.unproven, []);
+  assert.deepEqual(proof.proven, declaredFullCheckCovers);
+  const invoked = fullCheckInvocations(readPackageScripts());
+  assert.ok(invoked.some(entry => entry.scope === null && entry.text === 'npm run check:mobile'));
+  assert.ok(invoked.some(entry => entry.scope === 'apps/mobile' && entry.text === 'jest --ci'));
+});
+
+test('the coverage proof refuses a declaration the scripts do not invoke, a scoped Jest run standing in for the full run, and an unexpandable full-check', () => {
+  const reasonsOf = proof => Object.fromEntries(proof.unproven.map(item => [item.id, item.reason]));
+  const notInvoked = reasonsOf(proveFullCheckCoverage({ covers: [...declaredFullCheckCovers, 'verify-negative'] }));
+  assert.match(notInvoked['verify-negative'], /npm run verify:negative is not invoked by npm run check/);
+  const scoped = readPackageScripts();
+  scoped.workspaces['apps/mobile'] = { ...scoped.workspaces['apps/mobile'], test: 'jest --ci --findRelatedTests src/features/horizon/pricing.test.ts' };
+  const scopedProof = proveFullCheckCoverage({ packages: scoped });
+  assert.deepEqual(scopedProof.unproven.map(item => item.id).sort(), ['mobile-related', 'mobile-testing']);
+  assert.match(reasonsOf(scopedProof)['mobile-testing'], /needs an unscoped jest run in apps\/mobile/);
+  for (const scopedTest of ['jest --ci --testPathPattern=pricing', 'jest --ci --changedSince=main', 'jest --ci --shard=1/2', 'jest --ci --testNamePattern=pricing', 'jest --ci --onlyChanged']) {
+    const flagged = readPackageScripts();
+    flagged.workspaces['apps/mobile'] = { ...flagged.workspaces['apps/mobile'], test: scopedTest };
+    assert.ok(proveFullCheckCoverage({ packages: flagged }).unproven.some(item => item.id === 'mobile-testing'), scopedTest);
+  }
+  const broken = readPackageScripts();
+  broken.root = { ...broken.root, check: 'npm run check:absent && npm run check:languages' };
+  const brokenProof = proveFullCheckCoverage({ packages: broken });
+  assert.deepEqual(brokenProof.proven, []);
+  assert.equal(brokenProof.unproven.length, declaredFullCheckCovers.length);
+  assert.match(brokenProof.unproven[0].reason, /npm script check:absent is not defined/);
+  for (const check of ['exit 0 && npm run check:languages', 'npm run check:languages || npm run check:absent', 'npm run check:languages # npm run check:absent', 'npm run check:languages ; npm run check:absent', 'npm run check:languages\nexit 0 && npm run check:absent', '! exit 0 && npm run check:languages', 'builtin exit 0 && npm run check:languages', "npm run 'check:languages' && npm run check:absent", 'npm run check:languages %COMSPEC% && npm run check:absent']) {
+    const shell = readPackageScripts();
+    shell.root = { ...shell.root, check };
+    const shellProof = proveFullCheckCoverage({ packages: shell });
+    assert.deepEqual(shellProof.proven, [], check);
+    assert.match(shellProof.unproven[0].reason, /uses shell syntax the coverage proof does not read/, check);
+  }
+  assert.match(proveFullCheckCoverage({ covers: ['no-such-suite'] }).unproven[0].reason, /no suite definition/);
+  const absent = proveFullCheckCoverage({ exists: () => false });
+  assert.deepEqual(absent.unproven.map(item => item.id), ['mobile-testing']);
+  assert.match(absent.unproven[0].reason, /scoped paths do not exist: src\/testing/);
+});
+
+test('the coverage proof accepts an unscoped Jest run with ordinary flags, and still proves mobile-testing', () => {
+  const ordinary = readPackageScripts();
+  ordinary.workspaces['apps/mobile'] = { ...ordinary.workspaces['apps/mobile'], test: 'jest --ci --runInBand --coverage' };
+  assert.ok(proveFullCheckCoverage({ packages: ordinary }).proven.includes('mobile-testing'));
+});
+
+test('the unscoped mobile Jest run lists every src/testing test file, so the mobile-testing declaration holds at the Jest level', () => {
+  const mobile = path.join(root, 'apps/mobile');
+  const listed = spawnSync('npm', ['exec', '--workspace', 'apps/mobile', '--', 'jest', '--ci', '--listTests'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(listed.status, 0, listed.stderr);
+  const files = new Set(listed.stdout.split(/\r?\n/).filter(Boolean).map(line => path.relative(mobile, line.trim()).split(path.sep).join('/')));
+  const testing = readdirSync(path.join(mobile, 'src/testing')).filter(name => /\.test\.tsx?$/.test(name));
+  assert.ok(testing.length > 0);
+  for (const name of testing) assert.ok(files.has(`src/testing/${name}`), name);
+});
+
 test('test impact selects related tests with paths that resolve from the mobile workspace and widens for everything else', () => {
   const present = () => true;
   const source = 'apps/mobile/src/features/horizon/pricing.ts';
@@ -239,22 +1054,133 @@ test('test impact selects related tests with paths that resolve from the mobile 
   const related = impactedVerification([source, test], present);
   assert.equal(related.full, false);
   assert.deepEqual(related.commands, [
-    'npm exec --workspace apps/mobile -- jest --ci --findRelatedTests src/features/horizon/pricing.ts src/features/horizon/pricing.test.ts',
+    'npm run check:test-selection',
+    'npm run check:languages',
+    'npm exec --workspace apps/mobile -- jest --ci --findRelatedTests src/features/horizon/customer-sections.test.tsx src/features/horizon/horizon-sections.test.tsx src/features/horizon/worker-sections.test.tsx',
+    'npm run test:admin',
+    'node scripts/run-tests.mjs scripts/kael-core.test.mjs scripts/playwright-guard.test.mjs',
+    'npm exec --workspace apps/mobile -- jest --ci --findRelatedTests src/features/horizon/pricing.test.ts src/features/horizon/pricing.ts',
     'npm exec --workspace apps/mobile -- jest --ci src/testing',
   ]);
   const real = 'apps/mobile/src/features/horizon/kael-phase.ts';
-  const [selection] = impactedVerification([real]).commands;
+  const selection = impactedVerification([real]).commands.find(command => command.includes('--findRelatedTests') && command.includes('kael-phase.ts'));
+  assert.ok(selection, 'a changed mobile file must select its related Jest command');
   const relative = selection.slice(selection.indexOf('--findRelatedTests ') + '--findRelatedTests '.length);
   const listed = spawnSync('npx', ['jest', '--listTests', '--findRelatedTests', relative], { cwd: path.join(root, 'apps/mobile'), encoding: 'utf8', shell: process.platform === 'win32' });
   assert.ok(listed.stdout.split(/\r?\n/).some(line => /kael-phase\.test\.ts$/.test(line)), 'Jest must resolve the emitted path to the owning test');
-  assert.deepEqual(impactedVerification(['supabase/migrations/20260101000000_base.sql'], present).commands, ['npm run verify:supabase', 'npm run typecheck:db']);
-  assert.deepEqual(impactedVerification(['apps/admin/src/lib/ledger.ts'], present).commands, ['npm run test:admin']);
-  const full = { full: true, commands: ['npm run check'] };
+  assert.deepEqual(impactedVerification(['supabase/migrations/20260101000000_base.sql'], present).commands, [
+    'npm run check:test-selection',
+    'npm run check:languages',
+    'npm exec --workspace apps/mobile -- jest --ci --findRelatedTests src/features/horizon/customer-sections.test.tsx src/features/horizon/horizon-sections.test.tsx src/features/horizon/worker-sections.test.tsx',
+    'npm run test:admin',
+    'node scripts/run-tests.mjs scripts/kael-core.test.mjs scripts/playwright-guard.test.mjs',
+    'npm run db:reset',
+    'npm run db:test',
+    'npm run verify:supabase',
+    'npm run typecheck:db',
+    'npm run typecheck:kael',
+    'npm run check:mobile',
+    'npm run check:admin',
+  ]);
+  assert.deepEqual(impactedVerification(['apps/admin/src/lib/ledger.ts'], present).commands, [
+    'npm run check:test-selection',
+    'npm run check:languages',
+    'npm exec --workspace apps/mobile -- jest --ci --findRelatedTests src/features/horizon/customer-sections.test.tsx src/features/horizon/horizon-sections.test.tsx src/features/horizon/worker-sections.test.tsx',
+    'npm run test:admin',
+    'node scripts/run-tests.mjs scripts/kael-core.test.mjs scripts/playwright-guard.test.mjs',
+    'npm run typecheck:kael',
+    'npm run check:mobile',
+    'npm run check:admin',
+  ]);
+  const fullSet = impactedVerification([], present).commands;
   for (const shared of ['scripts/check-example.mjs', '.githooks/pre-commit', '.github/workflows/ci.yml', '.claude/settings.json', 'package.json', 'AGENTS.md', 'docs/operations.md', 'apps/mobile/package.json', 'apps/mobile/src/testing/design-governance.test.ts', 'services/kael-core/src/lib.rs', 'apps/mobile/src/features/horizon/with space.ts']) {
-    assert.deepEqual(impactedVerification([source, shared], present), full, shared);
+    const widened = impactedVerification([source, shared], present);
+    assert.equal(widened.full, true, shared);
+    assert.deepEqual(widened.commands, fullSet, shared);
   }
-  assert.deepEqual(impactedVerification([source], file => file !== source), full, 'a deleted file widens to the full check');
-  assert.deepEqual(impactedVerification([], present), { full: false, commands: [] });
+  const deleted = impactedVerification([source], file => file !== source);
+  assert.equal(deleted.full, true, 'a deleted file widens to the full check');
+  assert.deepEqual(deleted.commands, impactedVerification([], present).commands, 'a deleted file widens to exactly the full set');
+  assert.equal(impactedVerification([], present).mode, 'full', 'an empty selection widens; the unmapped-selection test checks the rest');
+});
+
+test('a resealed result cannot pass a suite the registry leaves without a runner, or move a suite off its registry definition', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const pass = writeScript(scratch, 'pass', path.join(scratch, 'pass.log'), 0);
+    const plan = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'full' }), pass);
+    const result = await runQuality(plan, { repository, base, probes: availableProbes });
+    assert.deepEqual(validateQualityResult(result), []);
+    const withoutMobile = await runQuality({ ...plan, suites: plan.suites.filter(suite => suite.id !== 'critical-mobile') }, { repository, base, probes: availableProbes });
+    assert.equal(withoutMobile.suites.find(suite => suite.id === 'critical-mobile').reason, 'required suite was not selected for this run');
+    assert.deepEqual(validateQualityResult(withoutMobile), [], 'an honest placeholder for a required suite validates');
+    assert.match(renderQualityView(withoutMobile, 'founder'), /Failing suites: critical-mobile \(required suite was not selected for this run\)/);
+    assert.match(renderQualityView(withoutMobile, 'founder'), /Release risk: not releasable from this run; \d+ suites? did not pass/);
+    const resealed = mutate => {
+      const body = structuredClone(result);
+      delete body.integrity;
+      return sealQualityResult(mutate(body));
+    };
+    const changeSuite = (id, change) => value => ({ ...value, suites: value.suites.map(suite => (suite.id === id ? { ...suite, ...change } : suite)) });
+    const problemsOf = value => validateQualityResult(value).join('; ');
+    assert.match(problemsOf(resealed(changeSuite('native-ios-acceptance', { status: 'PASS', command: 'node forged.mjs', exit_status: 0, reason: null }))), /native-ios-acceptance command does not match its registry definition/);
+    assert.match(problemsOf(resealed(changeSuite('native-ios-acceptance', { status: 'PASS', command: 'node forged.mjs', exit_status: 0, reason: null, reasons: ['required by the mode but absent from the selection'] }))), /native-ios-acceptance is not the placeholder for an unselected required suite/);
+    assert.match(problemsOf(resealed(changeSuite('critical-mobile', { reasons: ['required by the mode but absent from the selection'] }))), /critical-mobile is not the placeholder/);
+    assert.match(problemsOf(resealed(changeSuite('critical-mobile', { component: 'apps/admin' }))), /critical-mobile does not match its registry definition/);
+    assert.match(problemsOf(resealed(changeSuite('critical-mobile', { requires: [{ id: 'docker', state: 'available', detail: 'forged', remedy: null }] }))), /critical-mobile requirements do not match its registry definition/);
+    assert.match(problemsOf(resealed(changeSuite('database-pgtap', { depends_on: [] }))), /database-pgtap dependencies do not match its registry definition/);
+    assert.match(problemsOf(resealed(changeSuite('database-reset', { status: 'FAIL', reason: 'forged', exit_status: 1 }))), /database-pgtap passed before a dependency passed/);
+    assert.match(problemsOf(resealed(value => ({ ...value, provenance: { ...value.provenance, stable_during_run: 'yes' } }))), /stable_during_run must be boolean/);
+    assert.match(problemsOf(resealed(value => ({ ...value, required_suites: [...value.required_suites, 'check-mobile'] }))), /required suites do not match the effective mode/);
+    assert.match(problemsOf(resealed(value => ({ ...value, required_suites: [...value.required_suites, value.required_suites[0]] }))), /required suites do not match the effective mode/);
+  });
+});
+
+test('a working tree that changes while the suites run never reports PASS, and the result says why', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const mutate = path.join(scratch, 'mutate.mjs');
+    writeFileSync(mutate, "import { writeFileSync } from 'node:fs';\nwriteFileSync('written-during-run.txt', 'changed');\n");
+    const result = await runQuality(withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), mutate), { repository, base, probes: availableProbes });
+    assert.equal(result.provenance.stable_during_run, false);
+    assert.equal(result.verdict, 'FAIL');
+    assert.equal(result.exit_code, 1);
+    assert.deepEqual(result.failures, []);
+    assert.ok(result.reasons.some(reason => reason.includes('changed or could not be re-read')));
+    assert.deepEqual(validateQualityResult(result), []);
+    assert.match(renderQualityView(result, 'founder'), /Run stability: not stable: the working tree changed/);
+    assert.match(renderQualityView(result, 'founder'), /Release risk: not releasable from this run; no selected suite failed/);
+    const forgedPass = sealQualityResult({ ...structuredClone(result), verdict: 'PASS', exit_code: 0, integrity: undefined });
+    assert.ok(validateQualityResult(forgedPass).some(problem => problem.includes('never PASS for a tree that changed')));
+  });
+});
+
+test('a result is persisted exactly, and a write that fails reports only its code, never success', () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), 'nestscout-persist-'));
+  try {
+    const result = { execution_id: 'fixture-execution', verdict: 'PASS', exit_code: 0 };
+    const target = path.join(scratch, 'result.json');
+    assert.equal(persistQualityResult(result, { evidence: target }), null);
+    assert.equal(readFileSync(target, 'utf8'), `${JSON.stringify(result, null, 2)}\n`);
+    const blocker = path.join(scratch, 'blocker');
+    writeFileSync(blocker, 'not a directory');
+    const failedFile = persistQualityResult(result, { evidence: path.join(blocker, 'result.json') });
+    assert.match(failedFile, /^[A-Za-z][A-Za-z ]*$/, 'a failure reports an error code, not a path');
+    assert.ok(!String(failedFile).includes(scratch));
+    mkdirSync(path.join(scratch, 'fixture-execution'));
+    assert.equal(persistQualityResult(result, { evidenceDir: scratch }), null);
+    assert.equal(readFileSync(path.join(scratch, 'fixture-execution', 'result.json'), 'utf8'), `${JSON.stringify(result, null, 2)}\n`);
+    assert.match(persistQualityResult(result, { evidenceDir: blocker }), /^[A-Za-z][A-Za-z ]*$/, 'a second file that cannot be written is reported');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test('a local stack that stops between probes stops verifying its identity', () => {
+  const observed = {};
+  const running = { docker: () => ({ state: 'available', detail: 'docker is available to this fixture' }), status: () => ({ status: 0, stdout: JSON.stringify({ id: 'c'.repeat(64), branch: 'refs/heads/main', endpoints: { api: 'http://127.0.0.1:54321' } }), stderr: '', error: undefined }) };
+  assert.equal(localStackProbe(observed, running).state, 'available');
+  assert.ok(observed.localStackIdentity);
+  localStackProbe(observed, { docker: running.docker, status: () => ({ status: 1, stdout: '', stderr: 'stopped', error: undefined }) });
+  assert.equal(observed.localStackIdentity, null);
 });
 
 test('the comparison base comes from the event, then the merge base, and an unresolved base checks nothing explicitly', () => selectionFixture(({ repository, run }) => {
@@ -880,4 +1806,26 @@ test('bounded network exports retain authentication and protected request counts
   assert.equal(traffic.metadata.length, 300);
   assert.equal(traffic.auth(), 1);
   assert.equal(traffic.protectedRpc(), 1);
+});
+
+test('a secret split across output chunks is redacted before it reaches any sink, including on a long line without a newline', () => {
+  const key = ['sb', 'secret', 'abcdefghijklmnopqrstuvwx'].join('_');
+  let seen = '';
+  const redactor = createStreamRedactor(text => { seen += text; });
+  const text = `start\ntoken=${key} tail\n${'y'.repeat(1500)} ${key}`;
+  for (let index = 0; index < text.length; index += 3) redactor.push(text.slice(index, index + 3));
+  redactor.end();
+  assert.ok(!seen.includes('abcdefgh'));
+  assert.ok(seen.includes('[REDACTED]') && seen.startsWith('start\n'));
+});
+
+test('a suite whose dependency did not pass is never probed, and its record says so', async () => {
+  const probed = [];
+  const failing = { id: 'first', command: 'node -e "process.exit(1)"', requires: [], tier: 'critical' };
+  const dependent = { id: 'second', command: 'node -e "0"', requires: ['spy'], dependsOn: ['first'], tier: 'critical' };
+  const records = await executeSuites([failing, dependent], { probes: { spy: () => { probed.push('spy'); return { state: 'available', detail: 'ok' }; } } });
+  assert.deepEqual(probed, []);
+  const second = records.find(record => record.id === 'second');
+  assert.equal(second.status, 'NOT_RUN');
+  assert.match(second.requires[0].detail, /not probed/);
 });

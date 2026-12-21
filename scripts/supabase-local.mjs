@@ -13,6 +13,8 @@ export function requireLocal(condition, message) {
   if (!condition) throw new LocalGuardError(message);
 }
 
+export const localStackNotStartedMessage = 'Local stack is not started for this worktree/branch; run npm run db:start.';
+
 export function safeDiagnostic(error) {
   if (error instanceof LocalGuardError) return error.message;
   const code = ['EEXIST', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ERR_ASSERTION'].includes(error?.code) ? error.code : 'UPSTREAM_ERROR';
@@ -375,6 +377,7 @@ async function main(action) {
         : 'PASS: no managed stack exists for this worktree/branch; no resources targeted.');
       return;
     }
+    if (action === 'status' && runtime.status(true) === null) requireLocal(false, localStackNotStartedMessage);
     const before = runtime.verify();
     if (action === 'status') {
       console.log(JSON.stringify(before));
