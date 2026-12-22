@@ -242,15 +242,17 @@ export function useWorkerData(userId: string | null): WorkerDataController {
     if (userId === null) throw new WorkflowError('forbidden');
     const signal = new AbortController().signal;
     const show = (patch: Partial<WorkerData>) => setLoaded(previous => previous.owner === userId ? { ...previous, data: { ...previous.data, ...patch } } : previous);
+    const reconcile = async () => show({ payout: await readWorkerPayout(userId, signal), payoutLoaded: true, payoutUnavailable: false, payoutDenied: false });
     try {
       if (command.type === 'save') await saveWorkerPayout(userId, command.draft.input, command.draft.qr, command.existingQrPath, signal);
       else await removeWorkerPayout(userId, signal);
     } catch (error) {
       if (error instanceof AuthSessionError || (error instanceof WorkflowError && error.failure === 'forbidden')) refresh();
+      else await reconcile().catch(() => undefined);
       throw error;
     }
     try {
-      show({ payout: await readWorkerPayout(userId, signal), payoutLoaded: true, payoutUnavailable: false, payoutDenied: false });
+      await reconcile();
     } catch {
       show({ payout: null, payoutLoaded: false });
       refresh();

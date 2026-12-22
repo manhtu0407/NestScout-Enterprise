@@ -144,6 +144,20 @@ test('a failed payout save keeps the loaded account state and a successful one s
   expect(view.result.current.data.payoutLoaded).toBe(false);
 });
 
+test('a payout command that fails after the server applied it shows the stored state and still reports the failure', async () => {
+  const view = await mount();
+  jest.mocked(shared.readWorkerPayout).mockResolvedValue(payoutRecord);
+  await act(async () => view.result.current.refresh());
+  await waitFor(() => expect(view.result.current.data.payout).toEqual(payoutRecord));
+  jest.mocked(shared.removeWorkerPayout).mockRejectedValue(new Error('Could not remove the stored QR'));
+  jest.mocked(shared.readWorkerPayout).mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { await expect(view.result.current.performPayout({ type: 'remove' })).rejects.toThrow('Could not remove the stored QR'); });
+  expect(view.result.current.data).toMatchObject({ payout: payoutRecord, payoutLoaded: true });
+  jest.mocked(shared.readWorkerPayout).mockResolvedValue(null);
+  await act(async () => { await expect(view.result.current.performPayout({ type: 'remove' })).rejects.toThrow('Could not remove the stored QR'); });
+  expect(view.result.current.data).toMatchObject({ payout: null, payoutLoaded: true });
+});
+
 test('a stalled profile does not delay jobs and remains explicitly pending', async () => {
   jest.mocked(shared.readWorkerSnapshot).mockResolvedValue(snapshot());
   jest.mocked(shared.readWorkerJobCards).mockResolvedValue([]);
