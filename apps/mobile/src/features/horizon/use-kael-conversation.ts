@@ -152,9 +152,9 @@ function restoredNotice(state: KaelConversationState, snapshot: KaelConversation
   if (interrupted === null) return { notice: unconfirmedNotice, recovery: reload };
   const verdict = replyTo(snapshot, interrupted);
   if (verdict === 'complete') return { notice: null, recovery: null };
-  const { text, mediaId, userOrdinal } = interrupted;
+  if (verdict === 'unmatched') return { notice: unconfirmedNotice, recovery: reload };
+  const { text, mediaId } = interrupted;
   const resend: KaelRecovery = text === null || mediaId !== undefined ? reload : { kind: 'retry', text, replaces: null };
-  if (verdict === 'unmatched') return { notice: unconfirmedNotice, recovery: userOrdinal < 0 ? reload : resend };
   return { notice: interruption ? interruptedNotice : state.notice, recovery: resend };
 }
 
@@ -225,7 +225,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
         return { ...current, notice: interruptionNotices.includes(current.notice) ? unverifiedNotice : restoreFailedNotice, recovery: reload };
       }
       const doubtful = current.recovery;
-      if (doubtful?.kind === 'reload' && doubtful.text !== null && interruptedRef.current !== null && !snapshot.busy && replyTo(snapshot, interruptedRef.current) === 'unmatched') {
+      if (doubtful?.kind === 'reload' && doubtful.text !== null && doubtful.replaces !== null && interruptedRef.current !== null && !snapshot.busy && replyTo(snapshot, interruptedRef.current) === 'unmatched') {
         return { ...current, recovery: { ...doubtful, kind: 'retry' } };
       }
       if (firstTurn) {

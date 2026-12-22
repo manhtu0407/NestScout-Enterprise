@@ -1058,6 +1058,20 @@ describe('recovering from a failed turn', () => {
     expect(result.current.messages.map(message => message.text)).toEqual(['Vòi nước bị rỉ']);
   });
 
+  test.each([
+    ['its first turn', empty],
+    ['a stored conversation', { ...empty, conversationId: conversation }],
+  ])('a run that started but is missing from the server in %s can only be checked again, never resent', async (_case, stored) => {
+    const loader = jest.fn(async () => stored);
+    const { result, requests } = await render([{ events: [started, failed('internal')] }], loader);
+    await act(async () => { result.current.send('Vòi nước bị rỉ'); });
+    await act(async () => { await result.current.recover(); });
+    await act(async () => { await result.current.recover(); });
+    expect(result.current.recovery?.kind).toBe('reload');
+    expect(result.current.notice).not.toBeNull();
+    expect(requests).toHaveLength(1);
+  });
+
   test('checking an unclear result shows the stored reply and clears the warning', async () => {
     const answered: KaelConversationSnapshot = { ...empty, conversationId: conversation, messages: [{ id: '88888888-8888-4888-8888-888888888801', role: 'user', text: 'Vòi nước bị rỉ', incomplete: false }, { id: '88888888-8888-4888-8888-888888888802', role: 'assistant', text: 'Đã ghi nhận.', incomplete: false }] };
     const loader = jest.fn(async () => answered).mockResolvedValueOnce(empty);
