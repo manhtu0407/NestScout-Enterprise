@@ -20,12 +20,12 @@ test('the panel shows the greeting, the date, the time used and the account row,
   const view = await render(<AvatarPanel {...props()}/>);
   expect(screen.getByText('Chào buổi sáng, Minh')).toBeTruthy();
   expect(screen.getByText('Thứ Ba, 1 tháng 12 · 08:05')).toBeTruthy();
-  expect(screen.getByLabelText('Thời gian dùng app: 12 phút')).toBeTruthy();
+  expect(screen.getByLabelText('Thời gian dùng: 12 phút')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Tài khoản' })).toBeTruthy();
   await view.unmount();
   await render(<AvatarPanel {...props({ readUsage: () => null })}/>);
-  expect(screen.queryByLabelText(/Thời gian dùng app/)).toBeNull();
-  expect(screen.queryByText('Thời gian dùng app')).toBeNull();
+  expect(screen.queryByLabelText(/Thời gian dùng/)).toBeNull();
+  expect(screen.queryByText('Thời gian dùng')).toBeNull();
   expect(screen.getByRole('button', { name: 'Tài khoản' })).toBeTruthy();
 });
 
@@ -37,7 +37,7 @@ test('the time and the usage move on while the panel stays open', async () => {
   current = new Date(2026, 11, 1, 8, 6);
   await act(async () => { jest.advanceTimersByTime(avatarPanelClockMs); });
   expect(screen.getByText('Thứ Ba, 1 tháng 12 · 08:06')).toBeTruthy();
-  expect(screen.getByLabelText('Thời gian dùng app: 13 phút')).toBeTruthy();
+  expect(screen.getByLabelText('Thời gian dùng: 13 phút')).toBeTruthy();
 });
 
 test('the account row closes the panel before opening the account, once', async () => {
@@ -66,4 +66,10 @@ test('pressing outside and the back request close it without opening the account
   await finish();
   expect(back.onClose).toHaveBeenCalledTimes(1);
   expect(back.onOpenAccount).not.toHaveBeenCalled();
+});
+
+test('the card lists the profile details under the greeting', async () => {
+  await render(<AvatarPanel {...props({ profileDetails: ['0912345678', 'Thích nhà gọn'] })}/>);
+  expect(screen.getByText('0912345678')).toBeTruthy();
+  expect(screen.getByText('Thích nhà gọn')).toBeTruthy();
 });

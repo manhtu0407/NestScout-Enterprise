@@ -23,9 +23,10 @@ export function ProfileEditScreen({ profile, onBack, onSave, avatarEnabled = tru
   const localize = useLocalizedCopy();
   const [editing, setEditing] = useState(false);
   const rows = [
-    ...(profile.phone ? [{ label: localize('Số điện thoại', "Phone number"), value: profile.phone }] : []),
+    { label: localize('Số điện thoại', "Phone number"), value: profile.phone || profile.contactPhone },
     { label: 'Email', value: profile.email },
     { label: localize('Địa chỉ', "Address"), value: profile.address },
+    { label: localize('Mô tả', 'Description'), value: profile.bio },
   ];
   return (
     <SupportShell title={localize("Thông tin cá nhân", "Personal information")} onBack={onBack}>
@@ -53,7 +54,13 @@ export function ProfileEditScreen({ profile, onBack, onSave, avatarEnabled = tru
 
 type SheetProps = { profile: UserProfile; onSave: Props['onSave']; onClose: () => void; avatarEnabled: boolean };
 
-type EditableField = 'name' | 'email' | 'address';
+type EditableField = 'name' | 'email' | 'address' | 'bio' | 'contactPhone';
+
+const contactPhonePattern = /^(?:\+?[0-9]{9,15})?$/;
+
+function tidyPhone(value: string): string {
+  return value.replace(/[\s.()-]/g, '');
+}
 
 function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProps) {
   const localize = useLocalizedCopy();
@@ -63,7 +70,7 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
-  const changed = draft.name !== initial.name || draft.email !== initial.email || draft.address !== initial.address || draft.avatarUri !== initial.avatarUri;
+  const changed = draft.name !== initial.name || draft.email !== initial.email || draft.address !== initial.address || draft.bio !== initial.bio || draft.contactPhone !== initial.contactPhone || draft.avatarUri !== initial.avatarUri;
   const pickAvatar = async () => {
     setPickError(null);
     try {
@@ -76,11 +83,12 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
     }
   };
   const removeAvatar = () => setDraft(current => ({ ...current, avatarUri: undefined, avatarHeaders: undefined, avatarMimeType: undefined }));
-  const canSave = changed && draft.name.trim().length > 0 && !saving;
+  const phoneValid = contactPhonePattern.test(tidyPhone(draft.contactPhone));
+  const canSave = changed && draft.name.trim().length > 0 && phoneValid && !saving;
   const update = (field: EditableField) => (value: string) => setDraft(current => ({ ...current, [field]: value }));
   const save = async () => {
     if (!canSave) return;
-    const next = { ...draft, name: draft.name.trim(), email: draft.email.trim(), address: draft.address.trim() };
+    const next = { ...draft, name: draft.name.trim(), email: draft.email.trim(), address: draft.address.trim(), bio: draft.bio.trim(), contactPhone: tidyPhone(draft.contactPhone) };
     setSaving(true);
     setSaveError(null);
     try {
@@ -132,9 +140,12 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
         {pickError ? <Text style={styles.hint}>{pickError}</Text> : null}
       </View>
       <FloatingField label={localize('Họ và tên', 'Full name')} value={draft.name} onChangeText={update('name')} placeholder={localize('Nhập họ và tên', 'Enter your full name')} autoComplete="name" autoCapitalize="words" spellCheck={false} />
-      {profile.phone ? <FloatingField label={localize('Số điện thoại', 'Phone number')} value={profile.phone} editable={false} hint={localize('Số điện thoại đã xác thực bằng mã OTP nên không đổi tại đây.', 'Your verified phone number cannot be changed here.')} /> : null}
+      {profile.phone
+        ? <FloatingField label={localize('Số điện thoại', 'Phone number')} value={profile.phone} editable={false} hint={localize('Số điện thoại đã xác thực bằng mã OTP nên không đổi tại đây.', 'Your verified phone number cannot be changed here.')} />
+        : <FloatingField label={localize('Số điện thoại', 'Phone number')} value={draft.contactPhone} onChangeText={update('contactPhone')} placeholder={localize('Không bắt buộc', 'Optional')} autoComplete="tel" keyboardType="phone-pad" maxLength={20} error={phoneValid ? undefined : localize('Số điện thoại cần 9 đến 15 chữ số.', 'The phone number needs 9 to 15 digits.')} />}
       <FloatingField label="Email" value={draft.email} onChangeText={update('email')} placeholder={localize('Không bắt buộc', 'Optional')} autoComplete="email" keyboardType="email-address" autoCapitalize="none" spellCheck={false} />
       <FloatingField label={localize('Địa chỉ', 'Address')} value={draft.address} onChangeText={update('address')} placeholder={localize('Số nhà, đường, phường, quận', 'House number, street, ward, and district')} autoComplete="street-address" autoCapitalize="words" spellCheck={false} />
+      <FloatingField label={localize('Mô tả', 'Description')} value={draft.bio} onChangeText={update('bio')} placeholder={localize('Không bắt buộc', 'Optional')} multiline maxLength={300} />
     </EditSheet>
   );
 }

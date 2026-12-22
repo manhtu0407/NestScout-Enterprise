@@ -1,7 +1,7 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { Icon } from '@/features/shared';
+import { Icon, SwipeView } from '@/features/shared';
 import type { KaelProgress } from './kael-progress';
 import { KaelPopIn, KaelSpinnerCheck } from './kael-progress-motion';
 
@@ -21,7 +21,7 @@ export function KaelProgressSheet({ open, progress, bottomOffset, onClose }: Pro
   return <>
     <Pressable accessible={false} onPress={onClose} style={styles.scrim}/>
     <View accessibilityViewIsModal accessibilityLabel="Tiến độ đặt dịch vụ" style={[styles.sheet, { bottom: bottomOffset }]}>
-      <View style={styles.head}>
+      <SwipeView style={styles.head} onSwipeDown={onClose}>
         {progress !== null && <KaelSpinnerCheck done={progress.finished} label={progress.spinnerLabel}/>}
         <View style={styles.headCopy}>
           <Text style={styles.title}>Tiến độ</Text>
@@ -30,7 +30,7 @@ export function KaelProgressSheet({ open, progress, bottomOffset, onClose }: Pro
         <Pressable accessibilityRole="button" accessibilityLabel="Đóng tiến độ" onPress={onClose} style={styles.close}>
           <Icon name="close" size={metrics.progressCloseGlyph} color={colors.progressCloseGlyph}/>
         </Pressable>
-      </View>
+      </SwipeView>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.list}>
         {progress?.steps.map((label, index) => {
           const past = index < progress.current;

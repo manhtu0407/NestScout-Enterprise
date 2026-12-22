@@ -3,7 +3,7 @@ import { useOnboardingTarget } from '@/features/onboarding';
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Icon, PressScale, type WorkerQualificationRecord } from '@/features/shared';
+import { Icon, PressScale, type WorkerQualificationRecord, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -83,6 +83,14 @@ export function WorkerProfileScreen({ initialTab, profile, qualification, fallba
     }
   };
 
+  const tabAt = workerProfileTabs.findIndex(item => item.tab === tab);
+  const tabStep = (step: number) => {
+    const next = workerProfileTabs[tabAt + step];
+    return next ? () => select(next.tab) : undefined;
+  };
+  const nextTab = tabStep(1);
+  const previousTab = tabStep(-1);
+
   const select = (next: WorkerProfileTab) => {
     setTab(next);
     setNotice(null);
@@ -106,7 +114,7 @@ export function WorkerProfileScreen({ initialTab, profile, qualification, fallba
   };
 
   return (
-    <View style={styles.root}>
+    <SwipeView testID="worker-profile-pages" style={styles.root} onSwipeLeft={nextTab} onSwipeRight={previousTab ?? onBack}>
       <View style={styles.header}>
         <ScreenHeader title="Hồ sơ nghề" onBack={onBack} />
       </View>
@@ -127,7 +135,7 @@ export function WorkerProfileScreen({ initialTab, profile, qualification, fallba
       {editor !== null ? (
         <WorkerProfileForm profile={profile} fallbackName={fallbackName} section={editor} busy={busy} notice={notice} error={error} onError={setError} run={run} onClose={closeEditor} />
       ) : null}
-    </View>
+    </SwipeView>
   );
 }
 

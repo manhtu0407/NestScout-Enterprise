@@ -5,7 +5,7 @@ import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { Icon, PressScale } from '@/features/shared';
+import { Icon, PressScale, SwipeView } from '@/features/shared';
 import { AvatarImage } from './avatar-image';
 
 const metrics = horizonLayout.modePicker;
@@ -76,6 +76,7 @@ export function AccountSheet({ profileName, avatarUri, avatarHeaders, modeLabel,
   }, [closeSheet]);
   return <View style={styles.overlay}>
     <Animated.View style={[styles.scrim, { opacity: progress }]}><Pressable style={styles.scrimTarget} onPress={closeSheet} accessible={false} aria-hidden tabIndex={-1}/></Animated.View>
+    <SwipeView testID="account-sheet-swipe" style={styles.frame} onSwipeDown={closeSheet}>
     <Animated.View nativeID="horizon-account-sheet" pointerEvents={exiting ? 'none' : 'auto'} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, metrics.sheetBottomPadding), opacity: progress, transform: [{ translateY }] }]} accessibilityViewIsModal role="dialog" aria-modal accessibilityLabel={localize("Tài khoản", "Account")}>
       <View accessible={false} style={styles.handle}/>
       <ScrollView showsVerticalScrollIndicator={false}>
@@ -93,6 +94,7 @@ export function AccountSheet({ profileName, avatarUri, avatarHeaders, modeLabel,
         {profileName ? null : <Text numberOfLines={1} style={styles.notice}>{localize("Thiết lập hồ sơ của bạn trong Cài đặt.", "Set up your profile in Settings.")}</Text>}
       </ScrollView>
     </Animated.View>
+    </SwipeView>
   </View>;
 }
 
@@ -100,7 +102,8 @@ const styles = StyleSheet.create({
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'flex-end' },
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: horizonColors.scrim },
   scrimTarget: { flex: 1 },
-  sheet: { maxHeight: metrics.sheetMaxHeight, borderTopLeftRadius: metrics.sheetRadius, borderTopRightRadius: metrics.sheetRadius, paddingHorizontal: metrics.sheetPadding, paddingTop: metrics.sheetPadding, backgroundColor: colors.sheetSurface },
+  frame: { maxHeight: metrics.sheetMaxHeight },
+  sheet: { flexShrink: 1, borderTopLeftRadius: metrics.sheetRadius, borderTopRightRadius: metrics.sheetRadius, paddingHorizontal: metrics.sheetPadding, paddingTop: metrics.sheetPadding, backgroundColor: colors.sheetSurface },
   handle: { alignSelf: 'center', width: account.handleWidth, height: account.handleHeight, borderRadius: account.handleRadius, backgroundColor: tones.handle, marginBottom: account.handleGap },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: metrics.titleGap },
   title: { flex: 1, color: horizonColors.text, fontSize: metrics.titleSize, fontWeight: metrics.titleWeight },

@@ -43,6 +43,19 @@ test('an operator sees a persistent entry with the number of waiting cases, even
   expect(screen.queryByText('Xử lý sự cố')).toBeNull();
 });
 
+test('each account row opens its own section and a guest is offered none of them', async () => {
+  const view = await render(<MeScreen mode="client" {...handlers} />);
+  await fireEvent.press(screen.getByRole('button', { name: /^Thông tin cá nhân/ }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Đăng nhập và bảo mật/ }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Cài đặt/ }));
+  expect(handlers.onNavigate.mock.calls).toEqual([['personal-info'], ['security'], ['settings']]);
+  await view.rerender(<MeScreen mode="guest" {...handlers} />);
+  expect(screen.queryByText('Thông tin cá nhân')).toBeNull();
+  expect(screen.queryByText('Đăng nhập và bảo mật')).toBeNull();
+  expect(screen.queryByText('Thông báo')).toBeNull();
+  expect(screen.getByRole('button', { name: /^Cài đặt/ })).toBeTruthy();
+});
+
 test('the Me tab reads operator access and opens the queue from the entry', async () => {
   jest.mocked(readOperatorAccess).mockResolvedValue({ expiresAt: '2026-12-13T09:00:00.000Z', openCases: 2 });
   await renderInSafeArea(<MeRoute />);

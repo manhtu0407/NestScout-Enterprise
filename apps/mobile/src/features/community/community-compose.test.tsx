@@ -71,6 +71,23 @@ describe('ComposeSheet', () => {
     expect(createPostMock).toHaveBeenCalledWith('user-1', expect.objectContaining({ topic: 'water', body: 'Vòi nước rò rỉ' }), expect.anything());
   });
 
+  it('adds a picked sticker after the post text and still requires text', async () => {
+    createPostMock.mockResolvedValue(undefined);
+    requestModerationMock.mockResolvedValue('published');
+    const { onPublished } = await renderSheet();
+
+    await writeAndPickTopic('');
+    await fireEvent.press(screen.getByLabelText('Thêm sticker'));
+    await fireEvent.press(screen.getByLabelText('Sticker Gì vậy'));
+    await fireEvent.press(screen.getByLabelText('Đăng'));
+    expect(createPostMock).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText('Nội dung bài viết'), 'Vòi nước rò rỉ');
+    await fireEvent.press(screen.getByLabelText('Đăng'));
+
+    await waitFor(() => expect(onPublished).toHaveBeenCalledWith('published'));
+    expect(createPostMock).toHaveBeenCalledWith('user-1', expect.objectContaining({ body: 'Vòi nước rò rỉ\n[kael:question]' }), expect.anything());
+  });
+
   it('keeps the sheet open and explains the rejection when moderation refuses the post', async () => {
     createPostMock.mockResolvedValue(undefined);
     requestModerationMock.mockResolvedValue('rejected');

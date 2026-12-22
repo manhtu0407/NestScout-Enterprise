@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { counterQuoteScope, decideQuoteScope, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, readQuoteScopeProposals, type IconName, type QuoteScopeProposal } from '@/features/shared';
+import { counterQuoteScope, decideQuoteScope, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, readQuoteScopeProposals, type IconName, type QuoteScopeProposal, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -82,6 +82,14 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
     };
   }, []);
 
+  const stageAt = workerJobStages.findIndex(info => info.stage === stage);
+  const stageStep = (step: number) => {
+    const next = workerJobStages[stageAt + step];
+    return next ? () => select(next.stage) : undefined;
+  };
+  const nextStage = stageStep(1);
+  const previousStage = stageStep(-1);
+
   const select = (next: WorkerJobStage) => {
     setStage(next);
     setNotice(null);
@@ -138,7 +146,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
   });
 
   return (
-    <View style={styles.root}>
+    <SwipeView testID="worker-jobs-pages" style={styles.root} onSwipeLeft={form === null ? nextStage : undefined} onSwipeRight={form === null ? previousStage ?? onBack : undefined}>
       <View style={styles.header}>
         <ScreenHeader title="Công việc" onBack={onBack} />
       </View>
@@ -187,7 +195,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
         )}
         {sample ? <Text style={styles.footnote}>Dữ liệu mẫu. Lời mời, giá và thanh toán chưa được kết nối.</Text> : null}
       </ScrollView>
-    </View>
+    </SwipeView>
   );
 }
 

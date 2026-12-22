@@ -7,7 +7,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { EntryRedirect, useAccess } from '@/features/access';
 import { Sidebar } from './sidebar';
 import { createDraftSync } from './composer-draft-sync';
-import { Icon, loadPendingRequest } from '@/features/shared';
+import { Icon, loadPendingRequest, SwipeView } from '@/features/shared';
 import { OnboardingTargetsProvider, OnboardingTour, takeOnboardingReplay, useOnboarding, welcomeGuides } from '@/features/onboarding';
 import { createCitationResolver } from './citation-resolver';
 import { useKaelAutonomy } from './kael-autonomy';
@@ -203,7 +203,7 @@ export function HorizonEntry() {
   useEffect(() => { openMenuRef.current = openMenu; });
   const replayOnboardingRef = useRef(onboarding.requestReplay);
   useEffect(() => { replayOnboardingRef.current = onboarding.requestReplay; });
-  const openSettings = useCallback(() => router.push({ pathname: '/section', params: { id: 'settings' } }), [router]);
+  const openPrivacy = useCallback(() => router.push({ pathname: '/section', params: { id: 'security' } }), [router]);
   const openWorkerProfile = useCallback(() => router.push({ pathname: '/section', params: { id: 'worker-profile' } }), [router]);
   const openHelp = useCallback(() => router.push({ pathname: '/section', params: { id: 'help' } }), [router]);
   const [navTab, setNavTab] = useState<KaelNavTab>('chat');
@@ -462,11 +462,13 @@ export function HorizonEntry() {
           </View>
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
-        <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={onboarding.status === 'eligible' || onboarding.status === 'running'} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} suggestion={kael.suggestion} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : kael.notice)} onClearComposerError={() => { setComposerError(null); kael.dismissNotice(); }} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
+        <SwipeView testID="chat-pages" style={styles.fill} onSwipeLeft={openCommunity}>
+          <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={onboarding.status === 'eligible' || onboarding.status === 'running'} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} suggestion={kael.suggestion} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : kael.notice)} onClearComposerError={() => { setComposerError(null); kael.dismissNotice(); }} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
+        </SwipeView>
       </KeyboardAvoidingView>
     </SafeAreaView>
     {kaelUserId !== null && scope === memoryScope && <KaelMemorySettings key={scope} userId={kaelUserId} mode={kaelMode} onClose={() => setMemoryScope(null)}/>}
-    <Sidebar visible={drawerOpen} drag={drawerDrag} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={sidebarName} profileAvatarUri={identity.avatar?.uri} profileAvatarHeaders={identity.avatar?.headers} badges={badges} workerProfile={workerProfile} inviteUserId={access.userId ?? undefined} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
+    <Sidebar visible={drawerOpen} drag={drawerDrag} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={sidebarName} profileDetails={identity.details} profileAvatarUri={identity.avatar?.uri} profileAvatarHeaders={identity.avatar?.headers} badges={badges} workerProfile={workerProfile} inviteUserId={access.userId ?? undefined} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
       if (access.phase === 'guest') {
         kaelIntroSession.markPlayed();
         draftSync.cancel();
@@ -477,7 +479,7 @@ export function HorizonEntry() {
       } else access.switchMode(mode);
     }} onModeCancel={access.cancelModeRequest} onDismissModeNotice={access.dismissNotice}/>
     <NotificationBanner notice={bannerNotice} onOpen={openBanner} onDismiss={dismissBanner} onHold={holdBanner}/>
-    <OnboardingTour controller={onboarding} role={kaelMode} language={language} consentNeeded={aiConsent.status === 'ready' && !aiConsent.granted} profileIncomplete={profileIncomplete} hidden={tourHidden} onOpenMenu={openMenu} onOpenPrivacy={openSettings} onOpenProfile={openWorkerProfile} onOpenHelp={openHelp}/>
+    <OnboardingTour controller={onboarding} role={kaelMode} language={language} consentNeeded={aiConsent.status === 'ready' && !aiConsent.granted} profileIncomplete={profileIncomplete} hidden={tourHidden} onOpenMenu={openMenu} onOpenPrivacy={openPrivacy} onOpenProfile={openWorkerProfile} onOpenHelp={openHelp}/>
   </OnboardingTargetsProvider>;
 }
 

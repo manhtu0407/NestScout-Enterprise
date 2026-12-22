@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 
 import { WorkflowError } from '@/features/shared';
 
+import { listenForSwipes, swipe } from '@/testing/swipe';
+
 import { SampleWorkerJobsScreen } from './sample-worker-jobs-screen';
 import { sampleWorkerBadges, sampleWorkerJobs, workerBadgesFor, workerJobStageForSidebarId, workerJobStages, type WorkerPerform } from './worker-jobs';
 import { WorkerJobsScreen } from './worker-jobs-screen';
@@ -250,4 +252,19 @@ test('holding stage shows waiting-for-deposit and lets Worker release the reserv
   expect(screen.getByText('Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText(`Hủy giữ chỗ ${hold.title}`));
   await waitFor(() => expect(perform).toHaveBeenCalledWith(hold.id, { type: 'releaseHold' }));
+});
+
+test('swiping walks the job stages, and a rightward swipe on the first stage goes back', async () => {
+  const spy = listenForSwipes();
+  const onBack = jest.fn();
+  await render(<WorkerJobsScreen initialStage={workerJobStages[0]!.stage} jobs={[]} perform={jest.fn()} onBack={onBack} />);
+  const selected = () => screen.getAllByRole('tab').findIndex(tab => tab.props.accessibilityState.selected);
+  await swipe(screen.getByTestId('worker-jobs-pages'), -120, 0);
+  expect(selected()).toBe(1);
+  await swipe(screen.getByTestId('worker-jobs-pages'), 120, 0);
+  expect(selected()).toBe(0);
+  expect(onBack).not.toHaveBeenCalled();
+  await swipe(screen.getByTestId('worker-jobs-pages'), 120, 0);
+  expect(onBack).toHaveBeenCalledTimes(1);
+  spy.mockRestore();
 });

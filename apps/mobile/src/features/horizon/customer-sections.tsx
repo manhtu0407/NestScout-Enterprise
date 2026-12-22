@@ -18,13 +18,14 @@ import { QuotesScreen } from './quotes-screen';
 import { toNotificationItems, toQuoteItems, toRequestViews, toSavedWorkers } from './request-views';
 import { RequestsScreen } from './requests-screen';
 import { SavedWorkersScreen } from './saved-workers-screen';
+import { SecurityScreen } from './security-screen';
 import { SettingsScreen, defaultSettings } from './settings-screen';
 import { SupportCard, SupportEmpty, SupportRow, SupportShell, supportStyles } from './support-shell';
 import { useCustomerData } from './use-customer-data';
 import { quotePrompt, requestPrompt, savedWorkerPrompt } from './kael-handoff';
 import { retryMessage } from './dispatch-copy';
 
-export const customerSectionIds = ['requests', 'quotes', 'saved', 'notifications', 'help', 'settings'] as const;
+export const customerSectionIds = ['requests', 'quotes', 'saved', 'notifications', 'help', 'settings', 'personal-info', 'security'] as const;
 
 export type CustomerSectionId = (typeof customerSectionIds)[number];
 
@@ -44,12 +45,11 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   const access = useAccess();
   const userId = access.identity === 'verified' ? access.userId : null;
   const finance = useFinanceCapability(id === 'requests' || id === 'settings' ? userId : null, 'customer');
-  const customer = useCustomerData(userId, id);
+  const customer = useCustomerData(userId, id === 'personal-info' || id === 'security' ? 'settings' : id);
   const reviewReactions = useMemo(() => userId === null ? undefined : {
     load: (reviewIds: readonly string[], signal: AbortSignal) => readReviewReactions(userId, reviewIds, signal),
     toggle: (reviewId: string, reaction: ReviewReactionId, signal: AbortSignal) => toggleReviewReaction(userId, reviewId, reaction, signal),
   }, [userId]);
-  const [editing, setEditing] = useState(false);
   const aiConsent = useAiConsent(userId);
   const compliance = useMemo(() => userId === null ? null : {
     accountDeletion: {
@@ -69,6 +69,8 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     phone: data.phone ? `+84 ${formatNational(toNationalDigits(data.phone))}` : '',
     email: data.profile?.email ?? '',
     address: data.profile?.address ?? '',
+    bio: data.profile?.bio ?? '',
+    contactPhone: data.profile?.contact_phone ?? '',
     avatarUri: data.avatar?.uri,
     avatarHeaders: data.avatar?.headers,
   }), [data.profile, data.phone, data.avatar]);
@@ -98,6 +100,8 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
       <SupportEmpty icon="clock" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
   }
+
+  if (userId === null && id === 'settings') return <SettingsScreen onBack={onBack} guest />;
 
   if (userId === null) {
     return <StateShell title={title} onBack={onBack}>
@@ -193,12 +197,16 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     />;
   }
 
-  if (editing) {
+  if (id === 'personal-info') {
     return <ProfileEditScreen
       profile={profile}
-      onBack={() => setEditing(false)}
+      onBack={onBack}
       onSave={async next => {
-        await customer.saveProfile({ display_name: next.name, email: next.email, address: next.address });
+        await customer.saveProfile({
+          display_name: next.name, email: next.email, address: next.address,
+          ...(next.bio === profile.bio ? {} : { bio: next.bio }),
+          ...(next.contactPhone === profile.contactPhone ? {} : { contact_phone: next.contactPhone }),
+        });
         if (next.avatarUri === profile.avatarUri) return;
         if (!next.avatarUri) await customer.clearAvatar();
         else if (next.avatarMimeType && acceptedImageTypes.includes(next.avatarMimeType)) await customer.changeAvatar({ uri: next.avatarUri, mimeType: next.avatarMimeType });
@@ -207,16 +215,23 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     />;
   }
 
+  if (id === 'security') {
+    return <SecurityScreen
+      userId={userId}
+      phone={profile.phone}
+      onBack={onBack}
+      onClearHistory={customer.clearChatHistory}
+      accountDeletion={compliance?.accountDeletion}
+      aiConsent={aiConsent}
+      dataExport={dataExport}
+    />;
+  }
+
   return <SettingsScreen
     onBack={onBack}
-    profile={{ ...profile, name: profile.name || localize('Tài khoản của bạn', "Your account") }}
-    onEditProfile={() => setEditing(true)}
+    onOpenPrivacy={() => onNavigate('security')}
     settings={currentSettings}
     onChangeSettings={changeSettings}
-    onClearHistory={customer.clearChatHistory}
-    accountDeletion={compliance?.accountDeletion}
-    aiConsent={aiConsent}
-    dataExport={dataExport}
     financeFailed={finance === 'failed'}
   />;
 }

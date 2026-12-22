@@ -43,6 +43,7 @@ export { GlassSurface, type GlassTone, type GlassVariant } from './ui/glass-surf
 export { GlassCapsuleButton, GlassIconButton, GlassPill, GlassSegment, PressScale } from './ui/glass-controls';
 export { useGlassAccessibility, usePressFeedback } from './ui/glass-interaction';
 export { GlassTouch } from './ui/glass-touch';
+export { SwipeShield, SwipeView, swipeCommits, swipeDirection, type SwipeDirection, type SwipeHandlers } from './ui/swipe-view';
 export { Icon, type IconName } from './ui/icon';
 export { AuthSessionError, type StorageSource } from '@/lib/authenticated-rest';
 export { kaelImageUploadNotice, loadKaelConversation, setKaelFeedback, streamKaelTurn, uploadKaelImage, type KaelFeedbackReason, type KaelFeedbackRating, type KaelFeedbackTarget, type KaelImage, type KaelMode, type KaelRestRequest, type KaelTurnAction, type KaelTurnOutcome, type KaelTurnRequest } from './kael-runtime-repository';
@@ -62,3 +63,4 @@ export { readReviewReactions, reviewReactionIds, toggleReviewReaction, type Revi
 export { signoffEvents } from './signoff-events';
 export { readCustomerJobSignoffs, signJobCompletion, type CustomerJobSignoff, type SignatureStrokes } from './signoff-repository';
 export { financeRpc } from './finance-repository';
+export { kaelTabBarHostPadding } from './kael-tab-bar-inset';

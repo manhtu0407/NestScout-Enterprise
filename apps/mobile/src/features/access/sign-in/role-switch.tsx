@@ -1,10 +1,10 @@
 import { nativeDriver } from '@/lib/native-driver';
 import { usePreferences } from '@/lib/preferences-provider';
 import { useEffect, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { LayoutChangeEvent } from 'react-native';
+import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { ImageSourcePropType, LayoutChangeEvent } from 'react-native';
 
-import { Icon, useGlassAccessibility } from '@/features/shared';
+import { useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -13,7 +13,10 @@ import { signInRoles, type SignInRole } from './sign-in-types';
 
 const metrics = horizonLayout.signIn;
 const colors = horizonColors.signIn;
-const icons = { client: 'user', worker: 'briefcase' } as const;
+const roleIcons: Readonly<Record<SignInRole, ImageSourcePropType>> = {
+  client: require('../../../../assets/sidebar-icons/role-client.png'),
+  worker: require('../../../../assets/sidebar-icons/role-worker.png'),
+};
 
 type Props = { role: SignInRole; onChange: (role: SignInRole) => void; disabled?: boolean };
 
@@ -58,7 +61,7 @@ export function RoleSwitch({ role, onChange, disabled = false }: Props) {
             aria-checked={selected}
             style={styles.segment}
           >
-            <Icon name={icons[entry]} size={metrics.switchIconSize} color={selected ? colors.accentText[entry] : colors.switchIdle} />
+            <Image accessibilityIgnoresInvertColors source={roleIcons[entry]} resizeMode="contain" style={[styles.roleIcon, !selected && styles.roleIconIdle]} />
             <Text style={[styles.label, { color: selected ? colors.switchActive : colors.switchIdle }]}>{signInCopy.roles[entry].label}</Text>
           </Pressable>
         );
@@ -71,5 +74,7 @@ const styles = StyleSheet.create({
   track: { height: metrics.switchHeight, borderRadius: metrics.switchRadius, padding: metrics.switchPadding, flexDirection: 'row', backgroundColor: colors.switchTrack },
   thumb: { position: 'absolute', top: metrics.switchPadding, bottom: metrics.switchPadding, left: metrics.switchPadding, borderRadius: metrics.switchRadius, backgroundColor: colors.switchThumb, boxShadow: colors.switchThumbShadow },
   segment: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: metrics.switchGap },
+  roleIcon: { width: metrics.roleIconSize, height: metrics.roleIconSize },
+  roleIconIdle: { opacity: metrics.roleIconIdleOpacity },
   label: { fontSize: metrics.switchLabelSize, fontWeight: metrics.switchLabelWeight },
 });

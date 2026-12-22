@@ -8,6 +8,72 @@ export const communityTopics = [
   { id: 'home-qa', vi: 'Hỏi đáp nhà cửa', en: 'Home Q&A' },
 ] as const;
 
+export const communityStickers = [
+  { id: 'hello', vi: 'Xin chào', en: 'Hello' },
+  { id: 'happy', vi: 'Vui quá', en: 'So happy' },
+  { id: 'laugh', vi: 'Cười lớn', en: 'Laughing' },
+  { id: 'wink', vi: 'Nháy mắt', en: 'Wink' },
+  { id: 'love', vi: 'Yêu quá', en: 'Love it' },
+  { id: 'send-heart', vi: 'Gửi tim', en: 'Sending love' },
+  { id: 'shy', vi: 'Ngại quá', en: 'Shy' },
+  { id: 'wow', vi: 'Đỉnh quá', en: 'Amazing' },
+  { id: 'surprised', vi: 'Ơ kìa', en: 'Surprised' },
+  { id: 'thinking', vi: 'Để Kael nghĩ', en: 'Thinking' },
+  { id: 'question', vi: 'Gì vậy', en: 'What is that' },
+  { id: 'sleepy', vi: 'Buồn ngủ', en: 'Sleepy' },
+  { id: 'sad', vi: 'Buồn ghê', en: 'Sad' },
+  { id: 'cry', vi: 'Khóc luôn', en: 'Crying' },
+  { id: 'angry', vi: 'Bực mình', en: 'Annoyed' },
+  { id: 'sorry', vi: 'Xin lỗi nha', en: 'Sorry' },
+  { id: 'nervous', vi: 'Toát mồ hôi', en: 'Nervous' },
+  { id: 'dizzy', vi: 'Chóng mặt', en: 'Dizzy' },
+  { id: 'cool', vi: 'Ngầu chưa', en: 'Cool' },
+  { id: 'calm', vi: 'Bình tĩnh', en: 'Calm' },
+  { id: 'idea', vi: 'Có ý này', en: 'Idea' },
+  { id: 'done', vi: 'Xong rồi', en: 'Done' },
+  { id: 'no', vi: 'Không được', en: 'No way' },
+  { id: 'celebrate', vi: 'Chúc mừng', en: 'Congrats' },
+  { id: 'music', vi: 'Yêu đời', en: 'Cheerful' },
+  { id: 'wait', vi: 'Chờ chút nha', en: 'Hold on' },
+  { id: 'notify', vi: 'Nhắc nhẹ', en: 'Reminder' },
+  { id: 'secure', vi: 'An tâm nha', en: 'All safe' },
+  { id: 'gift', vi: 'Tặng bạn', en: 'A gift' },
+  { id: 'rating', vi: '5 sao', en: 'Five stars' },
+  { id: 'quote', vi: 'Báo giá đây', en: 'Here is the quote' },
+  { id: 'payment', vi: 'Ví đây', en: 'Wallet' },
+  { id: 'plumbing', vi: 'Sửa nước', en: 'Plumbing' },
+  { id: 'electric', vi: 'Sửa điện', en: 'Electrical' },
+  { id: 'cleaning', vi: 'Dọn nhà', en: 'Cleaning' },
+  { id: 'aircon', vi: 'Máy lạnh', en: 'Air conditioner' },
+  { id: 'photo', vi: 'Gửi ảnh nha', en: 'Send a photo' },
+] as const;
+
+export type CommunityStickerId = (typeof communityStickers)[number]['id'];
+
+export type CommunityBodyParts = { text: string; sticker: CommunityStickerId | null };
+
+const stickerSuffix = /(?:^|\n)\[kael:([a-z-]+)\]$/;
+
+export function splitSticker(body: string): CommunityBodyParts {
+  const match = stickerSuffix.exec(body);
+  const sticker = communityStickers.find(entry => entry.id === match?.[1])?.id ?? null;
+  return match && sticker !== null ? { text: body.slice(0, match.index).trim(), sticker } : { text: body, sticker: null };
+}
+
+export function composeBody(text: string, sticker: CommunityStickerId | null): string {
+  return [text.trim(), sticker === null ? '' : `[kael:${sticker}]`].filter(Boolean).join('\n');
+}
+
+export function stickerName(id: CommunityStickerId, pick: (vi: string, en: string) => string): string {
+  const entry = communityStickers.find(candidate => candidate.id === id);
+  return entry ? pick(entry.vi, entry.en) : id;
+}
+
+export function bodySummary(body: string, pick: (vi: string, en: string) => string): string {
+  const { text, sticker } = splitSticker(body);
+  return [text, sticker === null ? '' : `Sticker: ${stickerName(sticker, pick)}`].filter(Boolean).join(' · ');
+}
+
 export const customTopicId = 'other' as const;
 
 export type CommunityTopic = (typeof communityTopics)[number]['id'] | typeof customTopicId;
@@ -296,7 +362,7 @@ export function draftProblems(input: { topic: CommunityTopic | null; topicLabel:
   if (input.topic === null) problems.push('topic');
   else if (input.topic === customTopicId && !isTopicLabel(input.topicLabel)) problems.push('topic_label');
   const length = [...input.body.trim()].length;
-  if (length === 0) problems.push('body_empty');
+  if (splitSticker(input.body.trim()).text === '') problems.push('body_empty');
   if (length > communityLimits.bodyMax) problems.push('body_long');
   if (input.imageCount > communityLimits.imagesMax) problems.push('images');
   return problems;

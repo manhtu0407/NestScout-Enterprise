@@ -14,6 +14,8 @@ export function CommunityRoute() {
     <CommunityView
       userId={access.userId}
       tabBar={<KaelTabBar active="community" onChat={() => router.dismissTo('/')} onCommunity={() => undefined} onMe={() => router.replace('/me')} />}
+      onSwipeToChat={() => router.dismissTo('/')}
+      onSwipeToMe={() => router.replace('/me')}
       onSignIn={role => {
         kaelIntroSession.markPlayed();
         access.setIntent(role);

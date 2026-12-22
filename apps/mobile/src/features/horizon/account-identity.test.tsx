@@ -32,7 +32,15 @@ test('the worker name is shown only in worker mode and only once one is saved', 
   expect(sidebarIdentityName(true, { name: undefined, avatar: null }, undefined)).toBeUndefined();
 });
 
+test('the identity carries only the profile details that were filled in', async () => {
+  jest.mocked(shared.readCustomerProfile).mockResolvedValue({ ...profile('TShine'), address: '', email: '', bio: 'Thích nhà gọn', contact_phone: '0912345678' });
+  jest.mocked(shared.readAccountPhone).mockResolvedValue('');
+  const { result } = await renderHook(() => useAccountIdentity('user-1'));
+  await waitFor(() => expect(result.current.details).toEqual(['0912345678', 'Thích nhà gọn']));
+});
+
 test('the identity loads the account name and avatar of a signed-in user', async () => {
+  jest.mocked(shared.readAccountPhone).mockResolvedValue('');
   jest.mocked(shared.readCustomerProfile).mockResolvedValue(profile('TShine', 'avatars/owner.jpg'));
   jest.mocked(shared.readAvatarSource).mockResolvedValue({ uri: 'https://storage.example.test/owner.jpg', headers: {} } as unknown as shared.StorageSource);
   const { result } = await renderHook(() => useAccountIdentity('user-1'));

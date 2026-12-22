@@ -48,6 +48,7 @@ type Props = {
   onModeCancel: () => void;
   onDismissModeNotice: () => void;
   profileName?: string;
+  profileDetails?: readonly string[];
   profileAvatarUri?: string;
   profileAvatarHeaders?: Readonly<Record<string, string>>;
   recentLoading?: boolean;
@@ -95,7 +96,7 @@ function ItemRow({ item, onPress, badge = 0 }: { item: SidebarItem; onPress: () 
   </Animated.View>;
 }
 
-export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, inviteUserId, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
+export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileDetails, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, inviteUserId, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
   const localize = useLocalizedCopy();
   const drawerFade = useHorizonPalette().sidebarComponent.drawerFadeColor;
   const { language } = usePreferences();
@@ -271,7 +272,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
           </GlassIconButton>
         </View>}
       </Animated.View>
-      {visible && panelOpen && <AvatarPanel closeRequest={panelCloseRequest} profileName={profileName} onClose={closePanel} onOpenAccount={openAccount}/>}
+      {visible && panelOpen && <AvatarPanel closeRequest={panelCloseRequest} profileName={profileName} onClose={closePanel} profileDetails={profileDetails} onOpenAccount={openAccount}/>}
       {visible && accountOpen && <AccountSheet closeRequest={accountCloseRequest} reduceMotion={reduceMotion} profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} modeLabel={modeLabel} onClose={closeAccount}/>}
       {visible && menuSession && sessionHandlers && <SessionActions key={menuSession.id} trigger={sessionMenu?.trigger ?? null} title={menuSession.title} pinned={menuSession.pinned} archived={archivedView} onClose={() => setSessionMenu(null)} onRename={title => sessionHandlers.rename(menuSession.id, title)} onPin={() => sessionHandlers.setPinned(menuSession.id, !menuSession.pinned)} onArchive={() => sessionHandlers.setArchived(menuSession.id, !archivedView)} onDelete={() => sessionHandlers.remove(menuSession.id)}/>}
       {pickerVisible && <ModePicker mode={mode} pending={requestedWorker && !modeNotice} notice={modeNotice} onSelect={selectMode} onClose={closePicker}/>}

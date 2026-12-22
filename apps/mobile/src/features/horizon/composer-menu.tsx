@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { GlassSurface, Icon, type IconName, useGlassAccessibility } from '@/features/shared';
+import { GlassSurface, Icon, type IconName, useGlassAccessibility, SwipeView } from '@/features/shared';
 import { nativeDriver } from '@/lib/native-driver';
 
 const metrics = horizonLayout.composerMenu;
@@ -62,6 +62,7 @@ export function ComposerMenu({ anchor, items, onClose }: Props) {
         <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng menu đính kèm", "Close attachment menu")} onPress={() => dismiss()} style={styles.scrimTarget}/>
       </Animated.View>
       <Animated.View style={[styles.menu, { left: placement.left, width: placement.width, bottom: anchor.bottom, opacity: menuOpacity, transformOrigin: 'bottom left', transform: [{ scale }] }]}>
+        <SwipeView onSwipeDown={() => dismiss()}>
         <GlassSurface variant="sheet" radius={glass.sheetRadius} role="menu" accessibilityLabel={localize("Menu đính kèm", "Attachment menu")} style={styles.surface}>
           <Animated.View style={{ opacity: contentOpacity }}>
             {items.map(item => <Pressable key={item.id} accessibilityRole="menuitem" accessibilityLabel={item.label} accessibilityState={{ disabled: item.disabled === true }} disabled={item.disabled} onPress={() => dismiss(item.onPress)} style={({ pressed }) => [styles.option, pressed && styles.optionActive, item.disabled && styles.disabled]}>
@@ -70,6 +71,7 @@ export function ComposerMenu({ anchor, items, onClose }: Props) {
             </Pressable>)}
           </Animated.View>
         </GlassSurface>
+        </SwipeView>
       </Animated.View>
     </View>
   </Modal>;

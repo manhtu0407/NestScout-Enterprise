@@ -2,9 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { kaelTabBarHostPadding, SwipeView, type SwipeHandlers } from '@/features/shared';
 import type { AppMode } from '@/features/access';
 import { useAccountIdentity } from '@/features/horizon';
-import { kaelTabBarHostPadding } from '@/features/horizon/kael-tab-bar-inset';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonColors } from '@/theme/palette';
 
@@ -37,12 +37,14 @@ function gateTitle(gate: WriteGate, localize: Localize): string {
   }
 }
 
-export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onAskKael }: {
+export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onAskKael, onSwipeToChat, onSwipeToMe }: {
   userId: string | null;
   tabBar: ReactNode;
   onSignIn: (role: AppMode) => void;
   onCompleteProfile: () => void;
   onAskKael: (prompt: string) => void;
+  onSwipeToChat?: () => void;
+  onSwipeToMe?: () => void;
 }) {
   const localize = useLocalizedCopy();
   const safeArea = useSafeAreaInsets();
@@ -188,13 +190,19 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
     : [];
 
   const showFeed = screen.kind === 'feed';
+  const back = screen.kind === 'thread'
+    ? () => setScreen(screen.from === 'history' ? { kind: 'history', id: screen.id } : { kind: 'feed' })
+    : screen.kind === 'history'
+      ? () => setScreen({ kind: 'mine' })
+      : () => setScreen({ kind: 'feed' });
+  const swipes: SwipeHandlers = showFeed ? { onSwipeLeft: onSwipeToMe, onSwipeRight: onSwipeToChat } : { onSwipeRight: back };
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
-      <View style={styles.body}>
+      <SwipeView testID="community-pages" style={styles.body} {...swipes}>
         {content}
         {banner ? <Toast tone={banner.tone} text={banner.text} dismissLabel={localize('Đóng', 'Dismiss')} onDismiss={() => setBanner(null)} /> : null}
-      </View>
+      </SwipeView>
       {showFeed ? <View style={[styles.tabs, { paddingBottom: kaelTabBarHostPadding(safeArea.bottom) }]}>{tabBar}</View> : null}
       {userId !== null ? (
         <ComposeSheet visible={composing && canWrite} userId={userId} localize={localize} profileName={identity.name} avatarUri={identity.avatar?.uri} avatarHeaders={identity.avatar?.headers} onClose={() => setComposing(false)} onPublished={onPublished} />

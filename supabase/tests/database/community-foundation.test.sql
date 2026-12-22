@@ -158,6 +158,13 @@ select throws_ok($$insert into public.community_comments (id, post_id, parent_id
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","role":"authenticated"}', true);
+select is(public.community_create_comment('92000000-0000-4000-8000-0000000000b8', '93000000-0000-4000-8000-0000000000b8', '90000000-0000-4000-8000-0000000000a1', null, '[kael:love]'), '92000000-0000-4000-8000-0000000000b8'::uuid, 'A sticker is accepted as a comment');
+select is(public.community_create_comment('92000000-0000-4000-8000-0000000000b9', '93000000-0000-4000-8000-0000000000b9', '90000000-0000-4000-8000-0000000000a1', null, '[kael:love]'), '92000000-0000-4000-8000-0000000000b9'::uuid, 'The same sticker may be sent again');
+reset role;
+delete from public.community_comments where id in ('92000000-0000-4000-8000-0000000000b8', '92000000-0000-4000-8000-0000000000b9');
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","role":"authenticated"}', true);
 select throws_ok($$select public.community_create_comment('92000000-0000-4000-8000-0000000000b4', '93000000-0000-4000-8000-0000000000b4', '90000000-0000-4000-8000-0000000000a1', '92000000-0000-4000-8000-0000000000b2', 'Trả lời lồng sâu')$$, '22023', 'community_invalid', 'A reply to a reply is refused');
 reset role;
 

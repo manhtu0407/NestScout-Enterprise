@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import {
   ageOf,
   buildThreads,
+  communityStickers,
   draftProblems,
   historySteps,
   isTopicLabel,
@@ -10,6 +14,7 @@ import {
   parseProfile,
   parseState,
   replyProblems,
+  splitSticker,
   suggestTopicLabels,
   topicName,
   writeGate,
@@ -276,5 +281,20 @@ describe('replyProblems', () => {
     expect(replyProblems('  ')).toEqual(['body_empty']);
     expect(replyProblems('a'.repeat(1001))).toEqual(['body_long']);
     expect(replyProblems('a'.repeat(1000))).toEqual([]);
+  });
+});
+
+describe('community stickers', () => {
+  it('reads only a known sticker at the end of a body', () => {
+    expect(splitSticker('[kael:love]')).toEqual({ text: '', sticker: 'love' });
+    expect(splitSticker('[kael:zalo]')).toEqual({ text: '[kael:zalo]', sticker: null });
+    expect(splitSticker('[kael:love] nhé')).toEqual({ text: '[kael:love] nhé', sticker: null });
+  });
+
+  it('offers exactly the stickers that the moderation service recognises', () => {
+    const rust = readFileSync(path.resolve(__dirname, '../../../../../services/kael-core/durable/src/community_moderation.rs'), 'utf8');
+    const list = /const STICKERS[^=]*= \[([^\]]*)\]/.exec(rust)?.[1] ?? '';
+
+    expect([...list.matchAll(/"([a-z-]+)"/g)].map(match => match[1])).toEqual(communityStickers.map(entry => entry.id));
   });
 });

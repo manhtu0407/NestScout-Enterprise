@@ -1,6 +1,6 @@
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { Dimensions, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { GlassIconButton, Icon } from '@/features/shared';
+import { GlassIconButton, Icon, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { formatSentAt } from './message-time';
@@ -47,7 +47,9 @@ export function ChatHistory({ entries, onPick, disabled = false }: Props) {
     {anchor && <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
       <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng lịch sử câu hỏi", "Close question history")} onPress={close} style={styles.scrim}/>
       <View testID="chat-history-menu" accessibilityRole="menu" accessibilityLabel={localize("Lịch sử câu hỏi", "Question history")} pointerEvents="box-none" style={[styles.menu, anchor]}>
-        <Text style={styles.header}>{localize("GẦN ĐÂY", "RECENT")}</Text>
+        <SwipeView testID="chat-history-grip" onSwipeUp={close}>
+          <Text style={styles.header}>{localize("GẦN ĐÂY", "RECENT")}</Text>
+        </SwipeView>
         <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
           {entries.map(entry => <Pressable
             key={entry.id}

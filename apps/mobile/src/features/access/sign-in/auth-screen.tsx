@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Icon, useGlassAccessibility } from '@/features/shared';
+import { Icon, useGlassAccessibility, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -68,6 +68,7 @@ export function AuthScreen({ stateKey, onBack, footer, children }: Props) {
   const panel = useFluidHeight(reduceMotion);
   return (
     <View style={styles.root}>
+      <SwipeView testID="auth-swipe" style={styles.fill} onSwipeRight={onBack}>
       <SafeAreaView style={styles.fill}>
         {onBack ? (
           <Pressable accessibilityRole="button" accessibilityLabel={signInCopy.back} onPress={onBack} style={styles.back}>
@@ -87,6 +88,7 @@ export function AuthScreen({ stateKey, onBack, footer, children }: Props) {
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      </SwipeView>
     </View>
   );
 }

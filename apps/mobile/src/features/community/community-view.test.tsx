@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { readAccess, readComments, readFeed, readMyPostHistory, readMyPosts, readPost } from './community-api';
 import type { CommunityComment, CommunityPost } from './community-model';
 import { CommunityView } from './community-view';
+import { listenForSwipes, swipe } from '@/testing/swipe';
 
 const safeAreaMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 const renderInSafeArea = (ui: React.ReactElement) => render(<SafeAreaProvider initialMetrics={safeAreaMetrics}>{ui}</SafeAreaProvider>);
@@ -118,5 +119,30 @@ describe('member history flow', () => {
 
     expect(await screen.findByText('Lịch sử bài viết')).toBeTruthy();
     expect(readMyPostHistoryMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('swipes', () => {
+  it('moves between tabs from the feed and goes back from a sub page with a rightward swipe', async () => {
+    const spy = listenForSwipes();
+    readAccessMock.mockResolvedValue('customer');
+    readFeedMock.mockResolvedValue([post]);
+    readMyPostsMock.mockResolvedValue([post]);
+    const toChat = jest.fn();
+    const toMe = jest.fn();
+
+    await renderInSafeArea(<CommunityView userId="customer-1" tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} onSwipeToChat={toChat} onSwipeToMe={toMe} />);
+    await screen.findByLabelText('Bài của tôi');
+    await swipe(screen.getByTestId('community-pages'), -120, 0);
+    await swipe(screen.getByTestId('community-pages'), 120, 0);
+    expect(toMe).toHaveBeenCalledTimes(1);
+    expect(toChat).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByLabelText('Bài của tôi'));
+    await screen.findByLabelText('Đã đăng: Aptomat nhảy liên tục khi bật bếp');
+    await swipe(screen.getByTestId('community-pages'), 120, 0);
+    expect(await screen.findByLabelText('Bài của tôi')).toBeTruthy();
+    expect(toChat).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
   });
 });

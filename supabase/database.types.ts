@@ -193,14 +193,14 @@ isOneToOne: false
                   ]
                 },"customer_profiles": {
                   Row: {
-                    "address": string,"avatar_path": string,"display_name": string,"email": string,"updated_at": string,"user_id": string
+                    "address": string,"avatar_path": string,"bio": string,"contact_phone": string,"display_name": string,"email": string,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string,"avatar_path"?: string,"display_name"?: string,"email"?: string,"updated_at"?: string,"user_id"?: string
+                    "address"?: string,"avatar_path"?: string,"bio"?: string,"contact_phone"?: string,"display_name"?: string,"email"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "address"?: string,"avatar_path"?: string,"display_name"?: string,"email"?: string,"updated_at"?: string,"user_id"?: string
+                    "address"?: string,"avatar_path"?: string,"bio"?: string,"contact_phone"?: string,"display_name"?: string,"email"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
 
@@ -1729,7 +1729,7 @@ isOneToOne: false
 { Args: { "p_escalation_id": string,"p_key": string }; Returns: Json
                            },
 "save_customer_profile":
-{ Args: { "p_address": string,"p_display_name": string,"p_email": string }; Returns: string
+{ Args: { "p_address": string,"p_bio"?: string,"p_contact_phone"?: string,"p_display_name": string,"p_email": string }; Returns: string
                            },
 "save_customer_settings":
 { Args: { "p_messages": boolean,"p_promotions": boolean,"p_push": boolean,"p_quotes": boolean,"p_reduce_motion": boolean }; Returns: string

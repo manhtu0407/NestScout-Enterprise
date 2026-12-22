@@ -15,7 +15,7 @@ select ok((select relrowsecurity from pg_class where oid = 'public.customer_prof
 select ok((select relrowsecurity from pg_class where oid = 'public.notifications'::regclass), 'Notifications use row security');
 select ok((select relrowsecurity from pg_class where oid = 'public.support_requests'::regclass), 'Support requests use row security');
 select ok(not has_function_privilege('anon', 'public.set_request_pinned(uuid,boolean)', 'execute'), 'Anonymous role cannot pin');
-select ok(not has_function_privilege('anon', 'public.save_customer_profile(text,text,text)', 'execute'), 'Anonymous role cannot save a profile');
+select ok(not has_function_privilege('anon', 'public.save_customer_profile(text,text,text,text,text)', 'execute'), 'Anonymous role cannot save a profile');
 select ok(not has_function_privilege('anon', 'public.mark_notifications_read(uuid[])', 'execute'), 'Anonymous role cannot mark notifications');
 select ok(not has_function_privilege('anon', 'public.submit_support_request(uuid,text,text)', 'execute'), 'Anonymous role cannot submit support');
 select ok(not has_function_privilege('authenticated', 'nestscout_private.notify_request_owner(uuid,text,text,text)', 'execute'),
@@ -62,6 +62,10 @@ select is(public.save_customer_profile('  Minh Anh ', 'minh@example.com', ' 12 N
 select is((select display_name || '|' || email || '|' || address from public.customer_profiles), 'Minh Anh|minh@example.com|12 Nguyễn Huệ', 'Profile text is trimmed');
 select lives_ok($$select public.save_customer_profile('Minh', '', '')$$, 'Owner updates the profile and clears optional fields');
 select is((select count(*)::integer from public.customer_profiles), 1, 'A user has one profile');
+select lives_ok($$select public.save_customer_profile('Minh', '', '', ' Thích nhà gọn ', '0912345678')$$, 'Owner adds the optional bio and contact phone');
+select lives_ok($$select public.save_customer_profile('Minh', '', '')$$, 'A save that omits bio and phone is accepted');
+select is((select bio || '|' || contact_phone from public.customer_profiles), 'Thích nhà gọn|0912345678', 'An omitted bio and phone are kept');
+select throws_ok($$select public.save_customer_profile('Minh', '', '', '', '12ab')$$, '22023', 'invalid profile', 'A malformed contact phone is rejected');
 select throws_ok($$select public.save_customer_profile('Minh', 'not-an-email', '')$$, '22023', 'invalid profile', 'A malformed email is rejected');
 select throws_ok($$select public.save_customer_profile(repeat('a', 81), '', '')$$, '22023', 'invalid profile', 'An oversized name is rejected');
 select throws_ok($$insert into public.customer_profiles (user_id, display_name) values ('00000000-0000-4000-8000-0000000000b2', 'Forged')$$,

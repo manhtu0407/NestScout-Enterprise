@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { RequestsScreen, type ServiceRequest } from './requests-screen';
+import { listenForSwipes, swipe } from '@/testing/swipe';
 import { progressClockImage, serviceIconImage } from './sidebar-icon-assets';
 
 const awaiting: ServiceRequest = {
@@ -120,4 +121,18 @@ test('a cancelled request reads as closed and offers no progress timeline', asyn
   expect(screen.getByText('Đã hủy')).toBeTruthy();
   expect(screen.queryByText('Tiến trình')).toBeNull();
   expect(screen.queryByLabelText(/Mời thợ lại|Hủy yêu cầu/)).toBeNull();
+});
+
+test('swiping the list walks the status tabs, and a rightward swipe on the first tab goes back', async () => {
+  const spy = listenForSwipes();
+  const onBack = jest.fn();
+  await render(<RequestsScreen onBack={onBack} requests={[awaiting]} />);
+  const selected = () => screen.getAllByRole('tab').findIndex(tab => tab.props.accessibilityState.selected);
+  const start = selected();
+  await swipe(screen.getByTestId('requests-pages'), -120, 0);
+  expect(selected()).toBe(start + 1);
+  await swipe(screen.getByTestId('requests-pages'), 120, 0);
+  expect(selected()).toBe(start);
+  expect(onBack).not.toHaveBeenCalled();
+  spy.mockRestore();
 });

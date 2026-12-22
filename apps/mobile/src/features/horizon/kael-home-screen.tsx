@@ -1,3 +1,4 @@
+import { kaelTabBarHostPadding } from '@/features/shared';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
@@ -31,7 +32,6 @@ import { KaelApprovalCard, KaelRunActivity, KaelTaskList } from './kael-run-pane
 import type { CitationResolver } from './citation-resolver';
 import { isKaelThinking, KaelThinkingRow } from './kael-thinking-row';
 import { KaelStage } from './kael-stage';
-import { kaelTabBarHostPadding } from './kael-tab-bar-inset';
 import { KaelTabBar, type KaelNavTab } from './kael-tab-bar';
 import { ScrollEdgeFade } from './scroll-edge-fade';
 import { contentChanged, dragBegan, initialAnchor, keyboardSettled, keyboardStarted, messageSent, scrolled, sessionRestored, viewportChanged } from './kael-scroll-anchor';

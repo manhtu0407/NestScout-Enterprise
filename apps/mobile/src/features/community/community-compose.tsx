@@ -4,14 +4,16 @@ import { useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { GlassSurface, Icon, PressScale } from '@/features/shared';
+import { GlassSurface, Icon, PressScale, SwipeShield, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { createPost, readPost, requestModeration, type ModerationOutcome, type PickedImage } from './community-api';
 import { ComposerAvatar } from './community-composer-avatar';
-import { communityLimits, communityTopics, customTopicId, draftProblems, moderationReasonCopy, suggestTopicLabels, type CommunityTopic, type DraftProblem } from './community-model';
+import { communityLimits, communityTopics, composeBody, customTopicId, draftProblems, moderationReasonCopy, suggestTopicLabels, type CommunityStickerId, type CommunityTopic, type DraftProblem } from './community-model';
 import { Chip, ChipRow, errorCode, errorText, type Localize } from './community-ui';
+import { photoToolImage, stickerToolImage } from './community-art';
+import { StickerAttachment, StickerPicker } from './community-sticker';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -53,16 +55,19 @@ export function ComposeSheet({ visible, userId, localize, profileName, avatarUri
   const [topicLabel, setTopicLabel] = useState('');
   const [body, setBody] = useState('');
   const [images, setImages] = useState<PickedImage[]>([]);
+  const [sticker, setSticker] = useState<CommunityStickerId | null>(null);
+  const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'danger' } | null>(null);
   const draft = useRef<Draft | null>(null);
 
-  const length = [...body.trim()].length;
-  const problems = draftProblems({ topic, topicLabel, body, imageCount: images.length });
+  const composed = composeBody(body, sticker);
+  const length = [...composed].length;
+  const problems = draftProblems({ topic, topicLabel, body: composed, imageCount: images.length });
   const canSubmit = problems.length === 0 && !busy;
   const suggestions = topic === customTopicId ? suggestTopicLabels(topicLabel, localize) : [];
   const firstProblem = problems[0];
-  const started = body.trim() !== '' || topic !== null || topicLabel !== '';
+  const started = composed !== '' || topic !== null || topicLabel !== '';
   const hint = firstProblem && started ? problemText(firstProblem, localize) : null;
 
   const pick = async () => {
@@ -74,13 +79,11 @@ export function ComposeSheet({ visible, userId, localize, profileName, avatarUri
     setImages(current => [...current, ...picked].slice(0, communityLimits.imagesMax));
   };
 
-  const showUnsupported = () => setNotice({ text: localize('Sticker và GIF chưa được hỗ trợ trong bài viết.', 'Stickers and GIFs are not supported in posts yet.'), tone: 'info' });
-
   const submit = async () => {
     if (topic === null || problems.length > 0) return;
     setBusy(true);
     setNotice(null);
-    const trimmed = body.trim();
+    const trimmed = composed;
     const label = topic === customTopicId ? topicLabel.trim() : null;
     const fingerprint = JSON.stringify([topic, label, trimmed, images.map(image => image.uri)]);
     const current = draft.current?.fingerprint === fingerprint ? draft.current : { postId: randomUUID(), idempotencyKey: randomUUID(), fingerprint };
@@ -96,6 +99,8 @@ export function ComposeSheet({ visible, userId, localize, profileName, avatarUri
         return;
       }
       setBody('');
+      setSticker(null);
+      setPicking(false);
       setImages([]);
       setTopic(null);
       setTopicLabel('');
@@ -111,6 +116,7 @@ export function ComposeSheet({ visible, userId, localize, profileName, avatarUri
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.scrim}>
+        <SwipeView style={styles.sheetFrame} onSwipeDown={onClose}>
         <GlassSurface variant="sheet" radius={metrics.cardRadius} style={styles.sheet}>
           <SafeAreaView edges={['bottom']}>
             <View style={styles.grabber} />
@@ -138,7 +144,7 @@ export function ComposeSheet({ visible, userId, localize, profileName, avatarUri
                   textAlignVertical="top"
                 />
                 {images.length > 0 ? (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbnails}>
+                  <SwipeShield><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbnails}>
                     {images.map((image, index) => (
                       <View key={`${image.uri}-${index}`} style={styles.imageWrap}>
                         <Image accessibilityLabel={localize(`Ảnh ${index + 1}`, `Image ${index + 1}`)} source={{ uri: image.uri }} style={styles.image} />
@@ -147,8 +153,9 @@ export function ComposeSheet({ visible, userId, localize, profileName, avatarUri
                         </PressScale>
                       </View>
                     ))}
-                  </ScrollView>
+                  </ScrollView></SwipeShield>
                 ) : null}
+                {sticker !== null ? <StickerAttachment sticker={sticker} localize={localize} onRemove={() => setSticker(null)} /> : null}
                 <ChipRow>
                   {communityTopics.map(entry => (
                     <Chip key={entry.id} label={localize(entry.vi, entry.en)} active={topic === entry.id} onPress={() => setTopic(entry.id)} />
@@ -179,33 +186,34 @@ export function ComposeSheet({ visible, userId, localize, profileName, avatarUri
             </View>
             {notice && notice.text !== '' ? <Text style={[styles.notice, notice.tone === 'danger' && styles.noticeDanger]}>{notice.text}</Text> : null}
             {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+            {picking ? <StickerPicker localize={localize} onPick={next => { setSticker(next); setPicking(false); }} /> : null}
             <View style={styles.toolbar}>
               <View style={styles.tools}>
                 {images.length < communityLimits.imagesMax ? (
                   <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm ảnh', 'Add image')} onPress={pick} style={styles.attach}>
-                    <Icon name="image" size={community.iconSize20} color={colors.unreadIcon} />
+                    <Image accessibilityIgnoresInvertColors source={photoToolImage} style={styles.toolImage} />
                   </PressScale>
                 ) : <View style={styles.attach} />}
-                <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm sticker', 'Add sticker')} onPress={showUnsupported} style={styles.attach}>
-                  <Icon name="smile" size={community.iconSize20} color={horizonColors.muted} />
-                </PressScale>
-                <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm GIF', 'Add GIF')} onPress={showUnsupported} style={styles.attach}>
-                  <Text style={styles.gif}>GIF</Text>
+                <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm sticker', 'Add sticker')} accessibilityState={{ expanded: picking }} onPress={() => setPicking(current => !current)} style={styles.attach}>
+                  <Image accessibilityIgnoresInvertColors source={stickerToolImage} style={styles.toolImage} />
                 </PressScale>
               </View>
-              <Text style={[styles.counter, length > communityLimits.bodyMax && styles.counterOver]}>{`${images.length}/${communityLimits.imagesMax} · ${length}/${communityLimits.bodyMax}`}</Text>
+              <Text style={[styles.counter, length > communityLimits.bodyMax && styles.counterOver]}>{`${images.length}/${communityLimits.imagesMax} · ${[...body.trim()].length}/${communityLimits.bodyMax}`}</Text>
             </View>
             <Text style={styles.caption}>{localize('Lưu ý: để an toàn cho cả khách và thợ, vui lòng không đăng SĐT hay Zalo. Cần thợ? Nhờ Kael kết nối giúp bạn.', 'Note: to keep customers and workers safe, please do not post phone numbers or Zalo. Need a worker? Let Kael connect you.')}</Text>
           </SafeAreaView>
         </GlassSurface>
+        </SwipeView>
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  toolImage: { width: community.size28, height: community.size28 },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: horizonColors.editSheet.scrim },
-  sheet: { maxHeight: community.sheetMaxHeight, borderTopLeftRadius: metrics.cardRadius, borderTopRightRadius: metrics.cardRadius, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingTop: community.space8 },
+  sheetFrame: { maxHeight: community.sheetMaxHeight },
+  sheet: { flexShrink: 1, borderTopLeftRadius: metrics.cardRadius, borderTopRightRadius: metrics.cardRadius, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingTop: community.space8 },
   grabber: { alignSelf: 'center', width: community.size36, height: community.space4, borderRadius: community.radius6, backgroundColor: horizonColors.muted, opacity: community.opacity40 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: metrics.paddingHorizontal, paddingVertical: community.space8 },
   headerAction: { minHeight: community.size44, justifyContent: 'center', minWidth: community.size60 },
@@ -228,7 +236,6 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space12 },
   tools: { flexDirection: 'row', alignItems: 'center', gap: community.space8 },
   attach: { width: community.size40, height: community.size40, alignItems: 'center', justifyContent: 'center' },
-  gif: { color: horizonColors.muted, fontSize: community.metaSize, fontWeight: community.weightBold, borderWidth: community.border1, borderColor: horizonColors.muted, borderRadius: community.radius6, paddingHorizontal: community.space4, paddingVertical: community.space2 },
   counter: { color: horizonColors.muted, fontSize: metrics.rowDetailSize },
   counterOver: { color: colors.danger },
   caption: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8, paddingBottom: community.space16, color: horizonColors.muted, fontSize: community.metaSize },
