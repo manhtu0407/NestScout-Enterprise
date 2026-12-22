@@ -615,6 +615,8 @@ fn service_category_label(value: &Value) -> &'static str {
         "electric" => "Điện",
         "water" => "Nước",
         "aircon" => "Máy lạnh",
+        "house-cleaning" => "Vệ sinh nhà",
+        "minor-repair" => "Lắp đặt & sửa chữa nhỏ",
         "paint" => "Sơn",
         "sofa" => "Vệ sinh sofa",
         "other" => "Dịch vụ khác",

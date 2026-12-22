@@ -6,6 +6,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { formatMoney } from './content';
+import { PayoutArt } from './payout-art';
 import { SupportCard, SupportRow, SupportSection } from './support-shell';
 
 const metrics = horizonLayout.workerEarnings;
@@ -45,15 +46,15 @@ export function WorkerSettlements({ state }: { state: WorkerSettlementsState }) 
   return (
     <SupportSection title="Quyết toán đơn có đặt cọc">
       <SupportCard>
-        {state.status === 'loading' ? <SupportRow icon="clock" title="Đang tải" detail="Vui lòng chờ trong giây lát." />
-          : state.status === 'error' ? <SupportRow icon="help" title="Không tải được quyết toán" detail="Kiểm tra kết nối rồi mở lại mục này." danger />
-            : state.items.length === 0 ? <SupportRow icon="receipt" title="Chưa có đơn đặt cọc đã quyết toán" detail="Các đơn có đặt cọc sẽ hiện ở đây sau khi quyết toán." />
+        {state.status === 'loading' ? <SupportRow leading={<PayoutArt id="receipt" />} title="Đang tải" detail="Vui lòng chờ trong giây lát." />
+          : state.status === 'error' ? <SupportRow leading={<PayoutArt id="receipt" />} title="Không tải được quyết toán" detail="Kiểm tra kết nối rồi mở lại mục này." danger />
+            : state.items.length === 0 ? <SupportRow leading={<PayoutArt id="receipt" />} title="Chưa có đơn đặt cọc đã quyết toán" detail="Hiện ở đây sau khi quyết toán." />
               : state.items.map(settlement => {
                 const line = describeSettlement(settlement);
                 return (
                   <SupportRow
                     key={settlement.jobId}
-                    icon="receipt"
+                    leading={<PayoutArt id="receipt" />}
                     title={line.title}
                     detail={line.detail}
                     trailing={<View style={[styles.state, line.done && styles.stateDone]}><Text style={[styles.stateText, line.done && styles.stateDoneText]}>{line.state}</Text></View>}
@@ -80,7 +81,7 @@ export function useWorkerSettlements(userId: string | null, enabled: boolean): W
 }
 
 const styles = StyleSheet.create({
-  state: { height: metrics.stateHeight, borderRadius: metrics.stateRadius, paddingHorizontal: metrics.statePaddingHorizontal, backgroundColor: colors.stateFill, justifyContent: 'center' },
+  state: { height: metrics.stateHeight, borderRadius: metrics.stateRadius, width: metrics.stateWidth, backgroundColor: colors.stateFill, alignItems: 'center', justifyContent: 'center' },
   stateDone: { backgroundColor: colors.stateDoneFill },
   stateText: { color: colors.stateText, fontSize: metrics.stateSize, fontWeight: horizonLayout.workerEarningsScreenStyle.stateTextFontWeight },
   stateDoneText: { color: colors.stateDoneText },

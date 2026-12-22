@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { financeRpc } from '@/features/shared';
+import { horizonLayout } from '@/theme/layout';
+import { horizonColors } from '@/theme/palette';
 
 import { WorkerDebtRepayment } from './worker-debt-repayment';
 import { WorkerWithdrawals } from './worker-withdrawals';
 import { vnd } from './booking-views';
+import { PayoutArt } from './payout-art';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection } from './support-shell';
 
 type Entry = { job: string; at: string; delta: string; commission: string; promotion: string; kind?: 'debt_repayment' | 'refund' };
@@ -60,33 +63,36 @@ export function WorkerFinanceAccount({ userId }: { userId: string }) {
   }, [userId, revision]);
 
   return <>
-  <SupportSection title="Tài khoản quyết toán">
+  <SupportSection title="Tài khoản quyết toán"><View style={styles.stack}>
     {account ? <SupportCard>
-      <SupportRow icon="wallet" title="Số dư" detail={money(account.balance)} />
-      <SupportRow icon="check" title="Số dư khả dụng" detail={money(account.available)} />
-      {account.earned ? <SupportRow icon="wallet" title="Tổng thu nhập từ đơn đã thanh toán" detail={money(account.earned)} /> : null}
-      {account.debt !== '0' ? <SupportRow icon="receipt" title="Hoa hồng còn phải trả" detail={money(account.debt)} /> : null}
-      {account.reserved !== '0' ? <SupportRow icon="clock" title="Hoa hồng đang chờ xác nhận" detail={money(account.reserved)} /> : null}
-      {account.held !== '0' ? <SupportRow icon="clock" title="Đang giữ để xử lý" detail={money(account.held)} /> : null}
-    </SupportCard> : <><Text accessibilityLabel="Số dư có thể rút chưa có thông tin">Chưa có số dư khả dụng</Text><SupportEmpty icon="clock" title={failed ? 'Không tải được tài khoản quyết toán' : 'Đang tải tài khoản quyết toán'}
+      <SupportRow leading={<PayoutArt id="cash" />} title="Số dư" detail={money(account.balance)} />
+      <SupportRow leading={<PayoutArt id="approval" />} title="Số dư khả dụng" detail={money(account.available)} />
+      {account.earned ? <SupportRow leading={<PayoutArt id="cash" />} title="Tổng thu nhập từ đơn đã thanh toán" detail={money(account.earned)} /> : null}
+      {account.debt !== '0' ? <SupportRow leading={<PayoutArt id="receipt" />} title="Hoa hồng còn phải trả" detail={money(account.debt)} /> : null}
+      {account.reserved !== '0' ? <SupportRow leading={<PayoutArt id="wait" />} title="Hoa hồng đang chờ xác nhận" detail={money(account.reserved)} /> : null}
+      {account.held !== '0' ? <SupportRow leading={<PayoutArt id="hold" />} title="Đang giữ để xử lý" detail={money(account.held)} /> : null}
+    </SupportCard> : <><Text accessibilityLabel="Số dư có thể rút chưa có thông tin" style={styles.text}>Chưa có số dư khả dụng</Text><SupportEmpty art={<PayoutArt id={failed ? 'alert' : 'wait'} hero />} title={failed ? 'Không tải được tài khoản quyết toán' : 'Đang tải tài khoản quyết toán'}
       body={failed ? 'Kiểm tra kết nối và thử lại.' : 'Vui lòng chờ trong giây lát.'} /></>}
     {account?.debt_warning || account?.debt_obligations?.length ? <SupportCard>
-      {account.debt_warning ? <SupportRow icon="clock" title="Hoa hồng đang gần hoặc đã chạm hạn mức"
+      {account.debt_warning ? <SupportRow leading={<PayoutArt id="alert" />} title="Hoa hồng đang gần hoặc đã chạm hạn mức"
         detail="Các khoản thu mới đủ điều kiện sẽ được dùng để trả khoản nợ đến hạn trước." /> : null}
-      {account.debt_obligations?.map(debt => <SupportRow key={debt.job} icon="receipt" title={money(debt.outstanding)}
+      {account.debt_obligations?.map(debt => <SupportRow key={debt.job} leading={<PayoutArt id="receipt" />} title={money(debt.outstanding)}
         detail={'Hạn trả ' + debt.due_on.split('-').reverse().join('/')} />)}
     </SupportCard> : null}
     <WorkerDebtRepayment key={userId} userId={userId} available={account?.debt_repayment_available === true}
       onChange={() => setRevision(value => value + 1)} />
     {account?.entries.length ? <SupportCard>
-      {account.entries.map(entry => <SupportRow key={entry.job} icon="receipt" title={money(entry.delta)}
+      {account.entries.map(entry => <SupportRow key={entry.job} leading={<PayoutArt id="receipt" />} title={money(entry.delta)}
         detail={new Date(entry.at).toLocaleDateString('vi-VN') + ' · ' + entryLabel(entry)}
-        trailing={entry.promotion === '0' ? undefined : <Text accessibilityLabel={'Hỗ trợ NestScout ' + money(entry.promotion)}>{money(entry.promotion)}</Text>} />)}
+        trailing={entry.promotion === '0' ? undefined : <Text accessibilityLabel={'Hỗ trợ NestScout ' + money(entry.promotion)} style={styles.text}>{money(entry.promotion)}</Text>} />)}
     </SupportCard> : null}
+    {account && failed ? <Text accessibilityRole="alert" style={styles.text}>Chưa tải được số liệu mới. Đang hiện số liệu lần trước.</Text> : null}
     {account || failed ? <SupportCard>
-      <SupportRow icon="clock" title="Tải lại quyết toán" onPress={() => { setFailed(false); setRevision(value => value + 1); }} />
+      <SupportRow leading={<PayoutArt id="reload" />} title="Tải lại quyết toán" onPress={() => { setFailed(false); setRevision(value => value + 1); }} />
     </SupportCard> : null}
-  </SupportSection>
+  </View></SupportSection>
   <WorkerWithdrawals userId={userId} onChange={() => setRevision(value => value + 1)} />
   </>;
 }
+
+const styles = StyleSheet.create({ stack: { gap: horizonLayout.supportScreens.contactGap }, text: { color: horizonColors.text } });

@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { KaelApprovalCard, KaelTaskList, KaelRunActivity } from './kael-run-panels';
 
+afterEach(() => { jest.useRealTimers(); });
+
 const approval = {
   id: '66666666-6666-4666-8666-666666666666',
   task_id: '55555555-5555-4555-8555-555555555555',
@@ -76,6 +78,7 @@ test('a task being processed while idle is not relabelled, and a pending task ke
 });
 
 test('the running log keeps the latest outcome per tool and never shows an unfinished or refused step as done', async () => {
+  jest.useFakeTimers();
   await render(<KaelRunActivity label="Đang tra cứu thông tin" steps={[
     { id: '1', tool: 'customer_requests', label: 'Đang xem yêu cầu của bạn', outcome: 'failed' },
     { id: '2', tool: 'customer_requests', label: 'Đang xem yêu cầu của bạn', outcome: 'succeeded' },

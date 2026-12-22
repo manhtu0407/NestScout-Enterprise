@@ -11,7 +11,7 @@ const mockAccess = jest.fn();
 jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess() }));
 jest.mock('./use-worker-data', () => ({ useWorkerData: jest.fn() }));
-jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn() }));
+jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn(), storageSource: async () => ({ uri: 'blob:qr', headers: {} }) }));
 jest.mock('@/lib/config', () => ({ ...jest.requireActual('@/lib/config'), loadConfig: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
 
@@ -22,6 +22,11 @@ const previewOffer = { invitation_id: 'invite-1', quote_id: 'q', quote_version: 
 function controller(overrides: Partial<WorkerDataController> = {}): WorkerDataController {
   return { data: empty, status: 'ready', loaded: true, refresh: jest.fn(), perform: jest.fn(), performProfile: jest.fn(), performPayout: jest.fn(), markRead: jest.fn().mockResolvedValue(undefined), ...overrides };
 }
+
+const savedProfile = {
+  profile_id: 'p1', display_name: 'Minh Anh', trade: 'Thợ điện nước', area: 'Quận 7', experience_years: 6, skills: ['Thay vòi'], about: 'Giới thiệu', radius_km: 5,
+  accepting_jobs: true, service_ids: ['water'], listed: false, certificates: [], review_count: 0, rating_average: 0, completed_jobs: 0, strengths: [], reviews: [], documents: [], missing_items: [],
+};
 
 function acceptedJob(acceptedAt: string, completedOn: string) {
   return { job_id: 'j1', title: 'Sửa vòi', amount_minor: 450000, currency: 'VND', accepted_at: acceptedAt, completed_on: completedOn };
@@ -130,13 +135,9 @@ test('a profile entry offers the creation form when the worker has no profile', 
 
 test('a saved profile from the server fills the areas tab and saves through the hook', async () => {
   const performProfile = jest.fn().mockResolvedValue('Đã lưu khu vực và dịch vụ nhận.');
-  const record = {
-    profile_id: 'p1', display_name: 'Minh Anh', trade: 'Thợ điện nước', area: 'Quận 7', experience_years: 6, skills: ['Thay vòi'], about: 'Giới thiệu', radius_km: 5,
-    accepting_jobs: true, service_ids: ['water'], listed: false, certificates: [], review_count: 0, rating_average: 0, completed_jobs: 0, strengths: [], reviews: [], documents: [], missing_items: [],
-  };
-  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, profile: record }, performProfile }));
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, profile: savedProfile }, performProfile }));
   await render(<WorkerSection id="worker-areas" onBack={() => undefined} />);
-  expect(screen.getByText('Dịch vụ nhận · 1/6')).toBeTruthy();
+  expect(screen.getByText('Dịch vụ nhận · 1/7')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bán kính 3 km'));
   expect(performProfile).toHaveBeenCalledWith({ type: 'coverage', radiusKm: 3, serviceIds: ['water'] });
 });
@@ -158,6 +159,21 @@ test.each([
   } finally {
     jest.useRealTimers();
   }
+});
+
+test.each([
+  ['incomplete', 'Cần được duyệt hồ sơ trước', 'Chưa duyệt'],
+  ['pending_review', 'Hồ sơ đang chờ duyệt', 'Chờ duyệt'],
+  ['suspended', 'Chưa mở cho tài khoản này', 'Chưa mở'],
+] as const)('a refused receiving account explains the %s qualification and opens the profile instead of blaming the connection', async (status, title, state) => {
+  const onNavigate = jest.fn();
+  const qualification = { status, reason: null, profile_version: 1, submitted_at: null, decided_at: null, missing_items: [], can_submit: false, work_available: false };
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, qualification, payoutUnavailable: true, payoutDenied: true } }));
+  await render(<WorkerSection id="worker-payout" onBack={() => undefined} onNavigate={onNavigate} />);
+  expect(screen.getByText(state)).toBeTruthy();
+  expect(screen.queryByText('Không tải được tài khoản nhận tiền')).toBeNull();
+  await fireEvent.press(screen.getByLabelText(new RegExp(`^${title}, `)));
+  expect(onNavigate).toHaveBeenCalledWith('worker-profile');
 });
 
 test('the payout entry shows an unknown balance even when work was accepted', async () => {
@@ -248,6 +264,50 @@ test('a pending profile does not block worker jobs and does not appear as a miss
   expect(screen.getByText('Đang tải')).toBeTruthy();
   expect(screen.queryByLabelText('Tạo hồ sơ nghề')).toBeNull();
   expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull();
+});
+
+test('the open profile form and its unsaved text stay in place while the profile reloads after an upload', async () => {
+  const show = (data: Partial<WorkerData>) => jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, profile: savedProfile, ...data } }));
+  const section = () => <WorkerSection id="worker-profile" onBack={() => undefined} />;
+  show({});
+  const view = await render(section());
+  await fireEvent.press(screen.getByLabelText('Chỉnh sửa hồ sơ nghề'));
+  await fireEvent.changeText(screen.getByDisplayValue('Quận 7'), 'Quận 4');
+  show({ pending: ['profile'] });
+  await view.rerender(section());
+  expect(screen.getByLabelText('Tải ảnh giấy tờ. Đã có 0 trên 2')).toBeTruthy();
+  show({ profile: { ...savedProfile, documents: [{ id: 'd1', kind: 'identity', title: 'CCCD mặt trước', status: 'pending', path: 'worker-1/d1.png' }] } });
+  await view.rerender(section());
+  expect(screen.getByLabelText('Tải ảnh giấy tờ. Đã có 1 trên 2')).toBeTruthy();
+  expect(screen.getByDisplayValue('Quận 4')).toBeTruthy();
+});
+
+test('a half-filled bank form survives a background reload of the worker data', async () => {
+  const show = (data: Partial<WorkerData>, overrides: Partial<WorkerDataController> = {}) => jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, payoutLoaded: true, ...data }, ...overrides }));
+  const section = () => <WorkerSection id="worker-payout" onBack={() => undefined} />;
+  show({});
+  const view = await render(section());
+  await fireEvent.changeText(screen.getByLabelText('Số tài khoản'), '190344556677');
+  show({ pending: ['payout'] });
+  await view.rerender(section());
+  expect(screen.getByDisplayValue('190344556677')).toBeTruthy();
+  show({ payoutUnavailable: true });
+  await view.rerender(section());
+  expect(screen.getByDisplayValue('190344556677')).toBeTruthy();
+});
+
+test('pressing save twice at once sends one payout command', async () => {
+  let finish: (message: string) => void = () => undefined;
+  const performPayout = jest.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+  const payout = { bank_code: 'TCB', bank_name: 'Techcombank', account_number: '190344556677', account_holder: 'NGUYEN VAN A', qr_path: 'worker-1/qr.png', status: 'pending' as const, updated_at: '2026-12-22T00:00:00Z' };
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, payout, payoutLoaded: true }, performPayout }));
+  await render(<WorkerSection id="worker-payout" onBack={() => undefined} />);
+  await fireEvent.press(screen.getByLabelText('Cập nhật tài khoản nhận tiền'));
+  await fireEvent.press(screen.getByRole('checkbox'));
+  const save = screen.getByLabelText('Lưu tài khoản nhận tiền');
+  await act(async () => { void fireEvent.press(save); void fireEvent.press(save); });
+  expect(performPayout).toHaveBeenCalledTimes(1);
+  await act(async () => finish('Đã lưu'));
 });
 
 test('a pending payout account does not hide settlement information or imply no account', async () => {

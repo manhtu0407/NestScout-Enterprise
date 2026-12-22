@@ -1,6 +1,6 @@
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { financeRpc, PressScale } from '@/features/shared';
 import { deviceStorage } from '@/lib/device-storage';
@@ -9,6 +9,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { vnd } from './booking-views';
+import { PayoutArt } from './payout-art';
 import { SupportCard, SupportRow, SupportSection, supportStyles } from './support-shell';
 
 const status = {
@@ -117,27 +118,31 @@ export function WorkerWithdrawals({ userId, onChange }: { userId: string; onChan
     }
   }
 
-  return <SupportSection title="Rút về ngân hàng">
+  return <SupportSection title="Rút về ngân hàng"><View style={styles.stack}>
     {refreshing ? <Text accessibilityLiveRegion="polite" style={styles.text}>Đang cập nhật số dư khả dụng.</Text> : null}
     {!refreshing && !request && maximum === '0' ? <Text style={styles.text}>Chưa có số dư khả dụng để rút.</Text> : null}
-    {enabled ? <SupportCard>
+    {enabled ? <SupportCard><View style={styles.form}>
       {request ? <Text style={styles.text}>Kiểm tra yêu cầu {vnd(Number(request.amount))}.</Text> : <Text style={styles.text}>Từ {vnd(Number(minimum))} đến {vnd(Number(maximum))}</Text>}
       <TextInput accessibilityLabel="Số tiền muốn rút" editable={!busy && request === undefined} keyboardType="number-pad" maxLength={13}
-        onChangeText={setAmount} placeholder="Số tiền muốn rút" placeholderTextColor={horizonColors.muted}
+        onChangeText={setAmount} placeholder="Số tiền muốn rút" placeholderTextColor={horizonColors.workerJobs.placeholder}
         style={styles.field} value={amount} />
       <PressScale accessibilityRole="button" accessibilityState={{ disabled: !canRequest || busy, busy }} disabled={!canRequest || busy}
-        style={supportStyles.secondary} onPress={() => void submit()}><Text style={supportStyles.secondaryLabel}>Gửi yêu cầu</Text></PressScale>
-    </SupportCard> : <PressScale accessibilityRole="button" accessibilityLabel="Rút về ngân hàng, chưa mở" accessibilityState={{ disabled: true }}
-      disabled style={supportStyles.secondary}><Text style={supportStyles.secondaryLabel}>Rút về ngân hàng</Text></PressScale>}
+        style={[supportStyles.secondary, (!canRequest || busy) && styles.disabled]} onPress={() => void submit()}><Text style={supportStyles.secondaryLabel}>Gửi yêu cầu</Text></PressScale>
+    </View></SupportCard> : <PressScale accessibilityRole="button" accessibilityLabel="Rút về ngân hàng, chưa mở" accessibilityState={{ disabled: true }}
+      disabled style={[supportStyles.secondary, styles.disabled]}><Text style={supportStyles.secondaryLabel}>Rút về ngân hàng</Text></PressScale>}
     {failure ? <Text accessibilityRole="alert" style={styles.text}>{failure}</Text> : null}
     {ledger?.items.length ? <SupportCard>{ledger.items.map(item => (
-      <SupportRow key={item.id} icon="wallet" title={vnd(Number(item.amount))} detail={status[item.state]} />
+      <SupportRow key={item.id} leading={<PayoutArt id="cash" />} title={vnd(Number(item.amount))} detail={status[item.state]} />
     ))}</SupportCard> : null}
-  </SupportSection>;
+  </View></SupportSection>;
 }
 
-const metrics = horizonLayout.requestsScreen;
+const metrics = horizonLayout.supportScreens;
+const webField = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 const styles = StyleSheet.create({
-  field: { color: horizonColors.text, minHeight: metrics.actionHeight },
-  text: { color: horizonColors.text },
+  stack: { gap: metrics.contactGap },
+  disabled: { opacity: metrics.saveDisabledOpacity },
+  form: { padding: metrics.workerCardPadding, gap: metrics.workerCardGap },
+  field: { ...webField, minHeight: metrics.fieldHeight, borderRadius: metrics.fieldRadius, paddingHorizontal: metrics.fieldPaddingHorizontal, backgroundColor: horizonColors.profileKit.tileFill, color: horizonColors.workerJobs.fieldText, fontSize: metrics.fieldFontSize },
+  text: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
 });

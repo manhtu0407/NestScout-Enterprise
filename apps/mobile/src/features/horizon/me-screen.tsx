@@ -102,7 +102,7 @@ export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabe
       <SupportSection title={localize('Hỗ trợ', 'Support')}>
         <SupportCard>
           <SupportRow leading={rowArt(meIconImages.help)} title={localize('Trợ giúp', 'Help')} onPress={() => onNavigate('help')} />
-          {mode === 'worker' ? <SupportRow icon="chat" title={localize('Trợ lý Kael', 'Kael assistant')} onPress={() => onNavigate('worker-kael')} /> : null}
+          {mode === 'worker' ? <SupportRow leading={rowArt(meIconImages.kael)} title={localize('Trợ lý Kael', 'Kael assistant')} onPress={() => onNavigate('worker-kael')} /> : null}
         </SupportCard>
       </SupportSection>
 

@@ -78,12 +78,12 @@ test('an unchanged form closes without asking and a changed one is discarded onl
   await fireEvent.press(screen.getByLabelText('Đóng bảng chỉnh sửa'));
   expect(screen.getByText('Bỏ thay đổi chưa lưu?')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bỏ thay đổi'));
-  await waitFor(() => expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull());
+  await waitFor(() => expect(screen.queryByLabelText('Đóng bảng chỉnh sửa')).toBeNull());
   await openEditing();
   await fireEvent.changeText(screen.getByLabelText('Nghề chính'), 'Thợ khác');
   await fireEvent.press(screen.getByLabelText('Đóng bảng chỉnh sửa'));
   await fireEvent.press(screen.getByLabelText('Bỏ thay đổi'));
-  await waitFor(() => expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull());
+  await waitFor(() => expect(screen.queryByLabelText('Đóng bảng chỉnh sửa')).toBeNull());
   expect(screen.getByText('Thợ điện nước · 6 năm kinh nghiệm')).toBeTruthy();
   expect(perform).not.toHaveBeenCalled();
 });
@@ -137,10 +137,23 @@ test('a full qualification slot offers no more uploads', async () => {
 test('the areas tab shows the saved coverage and saves a new radius', async () => {
   const { perform } = await setup({ tab: 'areas' });
   expect(screen.getByText('Bán kính 5 km')).toBeTruthy();
-  expect(screen.getByText('Dịch vụ nhận · 3/6')).toBeTruthy();
+  expect(screen.getByText('Dịch vụ nhận · 3/7')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bán kính 10 km'));
   await waitFor(() => expect(perform).toHaveBeenCalledWith({ type: 'coverage', radiusKm: 10, serviceIds: ['electric', 'water', 'aircon'] }));
   expect(screen.getByText('Bán kính 10 km')).toBeTruthy();
+});
+
+test('the worker services match the customer services in name and order', async () => {
+  await setup({ tab: 'areas' });
+  const switches = screen.getAllByLabelText(/^Nhận việc /).map(item => item.props.accessibilityLabel);
+  expect(switches).toEqual(['Sửa điện', 'Sửa nước', 'Máy lạnh', 'Vệ sinh nhà', 'Vệ sinh sofa', 'Lắp đặt & sửa chữa nhỏ', 'Dịch vụ khác'].map(label => `Nhận việc ${label}`));
+});
+
+test('painting counts as minor repairs and both are dropped when that service is turned off', async () => {
+  const { perform } = await setup({ tab: 'areas', profile: { ...profile, serviceIds: ['electric', 'minor-repair', 'paint'] } });
+  expect(screen.getByText('Dịch vụ nhận · 2/7')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Nhận việc Lắp đặt & sửa chữa nhỏ'));
+  await waitFor(() => expect(perform).toHaveBeenCalledWith({ type: 'coverage', radiusKm: 5, serviceIds: ['electric'] }));
 });
 
 test('switching a service saves the new list and a refusal restores the saved state', async () => {
@@ -148,7 +161,7 @@ test('switching a service saves the new list and a refusal restores the saved st
   await setup({ tab: 'areas', perform });
   await fireEvent.press(screen.getByLabelText('Nhận việc Vệ sinh sofa'));
   await waitFor(() => expect(perform).toHaveBeenCalledWith({ type: 'coverage', radiusKm: 5, serviceIds: ['electric', 'water', 'aircon', 'sofa'] }));
-  await waitFor(() => expect(screen.getByText('Dịch vụ nhận · 3/6')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Dịch vụ nhận · 3/7')).toBeTruthy());
   expect(screen.getByText('Bước này không còn khả dụng. Làm mới nhé.')).toBeTruthy();
 });
 
@@ -186,6 +199,7 @@ test('areas and reviews ask a worker without a profile to create one first', asy
 test('the reviews tab shows the rating only with enough reviews and lists them', async () => {
   await setup({ tab: 'reviews' });
   expect(screen.getByText('4,8')).toBeTruthy();
+  expect(screen.getByLabelText('Điểm trung bình: 4,8 trên 5 sao')).toBeTruthy();
   expect(screen.getByText('Đúng giờ')).toBeTruthy();
   expect(screen.getByText('Làm nhanh, dọn sạch sau khi xong.')).toBeTruthy();
 });
@@ -193,6 +207,9 @@ test('the reviews tab shows the rating only with enough reviews and lists them',
 test('too few reviews hide the rating and the strengths, and no reviews say so', async () => {
   const { view, perform, onBack } = await setup({ tab: 'reviews', profile: { ...profile, reviewCount: 1, reviews: profile.reviews.slice(0, 1) } });
   expect(screen.getByText('Chưa đủ')).toBeTruthy();
+  expect(screen.queryByText('4,8')).toBeNull();
+  expect(screen.getByLabelText('Đã có 1 trên 3 đánh giá cần để hiện điểm')).toBeTruthy();
+  expect(screen.getByText('Còn 2 đánh giá nữa để hiện điểm cho khách xem.')).toBeTruthy();
   expect(screen.getByText(/ít nhất 3 đánh giá/)).toBeTruthy();
   expect(screen.getByText(/Chị Ngọc/)).toBeTruthy();
   await view.rerender(<WorkerProfileScreen initialTab="reviews" profile={{ ...profile, reviewCount: 0, strengths: [], reviews: [] }} qualification={null} fallbackName="Tên mặc định" perform={perform} onBack={onBack} />);

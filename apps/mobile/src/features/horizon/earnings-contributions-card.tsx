@@ -86,7 +86,7 @@ export function EarningsContributionsCard({ earnings }: Props) {
                 ))}
               </View>
             ) : null}
-            <SwipeShield><ScrollView ref={scroller} horizontal showsHorizontalScrollIndicator={false} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })} style={styles.scroller}>
+            <SwipeShield style={styles.shield}><ScrollView ref={scroller} horizontal showsHorizontalScrollIndicator={false} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
              <View>
               <View style={styles.months}>
                 {monthLabels.map((label, index) => (
@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
   readoutValue: { color: colors.heroAmount, fontSize: metrics.statValueSize, fontWeight: horizonLayout.earningsContributionsCardStyle.readoutValueFontWeight, fontVariant: ['tabular-nums'] },
   gridWrap: { alignItems: 'center' },
   gridRow: { flexDirection: 'row', gap: horizonLayout.earningsContributionsCardStyle.gridRowGap, alignSelf: 'stretch' },
-  scroller: { flex: 1 },
+  shield: { flex: 1, minWidth: 0 },
   rowLabels: { justifyContent: 'flex-start' },
   rowLabel: { color: colors.axisLabel, fontSize: horizonLayout.earningsContributionsCardStyle.rowLabelFontSize },
   months: { height: horizonLayout.earningsContributionsCardStyle.monthsHeight, position: 'relative' },

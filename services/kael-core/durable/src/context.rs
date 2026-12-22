@@ -59,7 +59,7 @@ fn capability_notes(actor: &Actor, offered: &[Tool], has_image: bool) -> Vec<Str
         } else {
             "Submitting requests through Kael is not enabled right now. Prepare the draft, tell the user it stays saved in this conversation, that it has not been sent and there is no Yêu cầu của tôi entry for it yet, and that they can keep refining it here or ask you to drop it.".to_owned()
         });
-        notes.push("Set service_id on every service_request_draft: electric for electrical work, water for plumbing, aircon for air conditioners, sofa for sofa cleaning, paint for painting or waterproofing, and other for house cleaning, minor repairs and anything else. While a task is waiting_for_approval the user\'s confirmation is pending in the app: do not change that task\'s status, and tell the user to slide the confirmation card to confirm.".to_owned());
+        notes.push("Set service_id on every service_request_draft: electric for electrical work, water for plumbing, aircon for air conditioners, house-cleaning for house cleaning, sofa for sofa cleaning, minor-repair for installation, small repairs, painting or waterproofing, and other for anything else. While a task is waiting_for_approval the user\'s confirmation is pending in the app: do not change that task\'s status, and tell the user to slide the confirmation card to confirm.".to_owned());
         if has("service_quote_decision") || has("work_submission_decision") {
             notes.push("To act on a quote or on submitted work, read customer_requests, create a workflow_action task, then call service_quote_decision or work_submission_decision with the exact ids and versions returned; the app shows a confirmation control. Never decide for the user.".to_owned());
         }

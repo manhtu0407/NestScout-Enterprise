@@ -99,5 +99,14 @@ select is((select count(*) from public.notifications where kind = 'job_auto_acce
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a1d3","role":"authenticated"}', true);
 select is((select count(*) from public.worker_offers())::integer, 0, 'A worker with another service gets no offer');
 
+select set_config('test.cleaning', public.submit_service_request('31000000-0000-4000-8000-0000000000c1', 'Dọn nhà cuối tuần', 'Quận 3', 'house-cleaning')::text, true);
+select set_config('test.repair', public.submit_service_request('31000000-0000-4000-8000-0000000000c2', 'Lắp kệ tường', 'Quận 3', 'minor-repair')::text, true);
+select throws_ok($$select public.submit_service_request('31000000-0000-4000-8000-0000000000c3', 'Dọn vườn', 'Quận 3', 'gardening')$$, '22023', 'invalid request', 'An unknown service is still rejected');
+select set_config('test.unclassified', public.submit_service_request('31000000-0000-4000-8000-0000000000c4', 'Dọn nhà', 'Quận 3')::text, true);
+select is(public.set_request_service(current_setting('test.unclassified')::uuid, 'house-cleaning'), 'house-cleaning', 'An unclassified request can be set to house cleaning');
+reset role;
+select is((select array_agg(service_id order by service_id) from public.service_requests where id in (current_setting('test.cleaning')::uuid, current_setting('test.repair')::uuid)), array['house-cleaning', 'minor-repair'], 'House cleaning and minor repair keep their own service');
+select is((select count(*) from public.service_quotes where request_id in (current_setting('test.cleaning')::uuid, current_setting('test.repair')::uuid) and amount_minor = 250000)::integer, 2, 'Both services receive the fixture price');
+
 select * from finish();
 rollback;

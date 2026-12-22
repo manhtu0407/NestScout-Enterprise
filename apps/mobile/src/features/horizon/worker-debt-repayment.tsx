@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
-import { Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { PressScale } from '@/features/shared';
 import { authenticatedFunctionRequest } from '@/lib/authenticated-rest';
+import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { vnd } from './booking-views';
+import { PayoutArt } from './payout-art';
 import { SupportCard, SupportRow, supportStyles } from './support-shell';
 import { SyntheticFinanceCode } from './synthetic-finance-code';
 
@@ -53,16 +55,26 @@ export function WorkerDebtRepayment({ userId, available, onChange }: { userId: s
   if (!available && !repayment) return null;
   const waiting = repayment?.state === 'awaiting_payment';
   return <SupportCard>
-    {repayment ? <SupportRow icon="receipt" title={vnd(Number(repayment.amount))}
+    {repayment ? <SupportRow leading={<PayoutArt id="receipt" />} title={vnd(Number(repayment.amount))}
       detail={repayment.state === 'settled' ? 'Đã đối soát khoản trả hoa hồng thử nghiệm'
         : repayment.state === 'review' ? 'Khoản trả hoa hồng thử nghiệm đang được xem xét' : 'Chờ xác nhận khoản trả hoa hồng thử nghiệm'} /> : null}
-    {waiting ? <SyntheticFinanceCode payload={'NS-SYNTHETIC:DEBT:' + repayment.reference} /> : null}
+    {!repayment || waiting || failure ? <View style={styles.body}>
+    {waiting ? <View style={styles.code}><SyntheticFinanceCode payload={'NS-SYNTHETIC:DEBT:' + repayment.reference} /></View> : null}
     {!repayment || waiting ? <PressScale accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy}
-      onPress={() => void submit()} style={supportStyles.secondary}>
+      onPress={() => void submit()} style={[supportStyles.secondary, busy && styles.disabled]}>
       <Text style={supportStyles.secondaryLabel}>{busy ? 'Đang xử lý' : waiting ? 'Xác nhận trả hoa hồng thử nghiệm' : 'Mở mã QR trả hoa hồng thử nghiệm'}</Text>
     </PressScale> : null}
-    {failure ? <Text accessibilityRole="alert" style={{ color: horizonColors.text }}>
+    {failure ? <Text accessibilityRole="alert" style={styles.text}>
       Chưa xác định được kết quả trả hoa hồng. Thử lại để kiểm tra giao dịch này.
     </Text> : null}
+    </View> : null}
   </SupportCard>;
 }
+
+const metrics = horizonLayout.supportScreens;
+const styles = StyleSheet.create({
+  body: { padding: metrics.workerCardPadding, gap: metrics.workerCardGap },
+  code: { alignItems: 'center' },
+  disabled: { opacity: metrics.saveDisabledOpacity },
+  text: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
+});

@@ -13,6 +13,8 @@ export const serviceLabels: Record<DispatchServiceId, string> = {
   electric: 'Điện',
   water: 'Nước',
   aircon: 'Máy lạnh',
+  'house-cleaning': 'Vệ sinh nhà',
+  'minor-repair': 'Lắp đặt & sửa chữa nhỏ',
   paint: 'Sơn, chống thấm',
   sofa: 'Vệ sinh sofa',
   other: 'Khác',

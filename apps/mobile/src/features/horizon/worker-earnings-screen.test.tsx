@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { ScrollView } from 'react-native';
 
 import type { WorkerSettlement } from '@/features/shared';
 
@@ -37,10 +38,10 @@ test('without accepted work the overview shows no entry list and no balance', as
 test('the payout view reports an unavailable balance and a disabled withdraw button', async () => {
   await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} performPayout={noPayout} onBack={jest.fn()} />);
   expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
-  expect(screen.getByText('Chưa có thông tin số dư có thể rút. Xem trạng thái quyết toán từng việc bên dưới.')).toBeTruthy();
+  expect(screen.getByText('Xem quyết toán từng việc bên dưới.')).toBeTruthy();
   expect(screen.getByLabelText('Rút về ngân hàng, chưa mở').props.accessibilityState).toMatchObject({ disabled: true });
   expect(screen.queryByLabelText('Số tiền muốn rút, đồng')).toBeNull();
-  expect(screen.getByText('Xem quyết toán')).toBeTruthy();
+  expect(screen.getByText('Xem')).toBeTruthy();
   expect(screen.getByText('Chưa liên kết')).toBeTruthy();
   expect(noPayout).not.toHaveBeenCalled();
 });
@@ -74,4 +75,12 @@ test.each([
 ])('the settlement section reports its %s state', async (_label, state, text) => {
   await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={state} performPayout={noPayout} onBack={jest.fn()} />);
   expect(screen.getByText(text)).toBeTruthy();
+});
+
+test('the withdrawal conditions open the section they describe and leave the approval step as plain information', async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: (options: object) => void }, 'scrollTo');
+  await render(<WorkerEarningsScreen initialMode="payout" earnings={sampleView} payout={null} settlements={{ status: 'ready', items: [settlementOf()] }} performPayout={noPayout} onBack={jest.fn()} />);
+  await fireEvent.press(screen.getByLabelText(/^Xác nhận thanh toán, /));
+  expect(scrollTo).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText(/^Quy trình chi trả, /)).toBeNull();
 });
