@@ -6,8 +6,16 @@ export const releaseHistoryData: unknown = {
       "commit": "2a9ab97e15dc40c702cb55939c5c19f7f877f9ff",
       "notes": [
         {
+          "kind": "fix",
+          "text": "Sửa lỗi lưu tài khoản nhận tiền"
+        },
+        {
           "kind": "feature",
-          "text": "Sửa lỗi lưu tài khoản nhận tiền; thợ chọn đủ 7 dịch vụ như khách; icon mới cho Rút tiền và Hồ sơ nghề."
+          "text": "Thêm lựa chọn đủ 7 dịch vụ cho thợ"
+        },
+        {
+          "kind": "fix",
+          "text": "Cải thiện biểu tượng ở Rút tiền và Hồ sơ nghề"
         }
       ]
     },

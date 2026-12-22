@@ -15,8 +15,6 @@ const approval = {
   expires_at: '2026-11-03T04:00:00Z',
 };
 
-afterEach(() => jest.useRealTimers());
-
 test('the approval card shows exactly what will be submitted and lets the user decline', async () => {
   const onDecide = jest.fn();
   await render(<KaelApprovalCard approval={approval} disabled={false} onDecide={onDecide}/>);
