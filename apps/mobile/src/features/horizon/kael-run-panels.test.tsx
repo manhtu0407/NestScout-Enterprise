@@ -13,6 +13,8 @@ const approval = {
   expires_at: '2026-11-03T04:00:00Z',
 };
 
+afterEach(() => jest.useRealTimers());
+
 test('the approval card shows exactly what will be submitted and lets the user decline', async () => {
   const onDecide = jest.fn();
   await render(<KaelApprovalCard approval={approval} disabled={false} onDecide={onDecide}/>);
@@ -76,6 +78,7 @@ test('a task being processed while idle is not relabelled, and a pending task ke
 });
 
 test('the running log keeps the latest outcome per tool and never shows an unfinished or refused step as done', async () => {
+  jest.useFakeTimers();
   await render(<KaelRunActivity label="Đang tra cứu thông tin" steps={[
     { id: '1', tool: 'customer_requests', label: 'Đang xem yêu cầu của bạn', outcome: 'failed' },
     { id: '2', tool: 'customer_requests', label: 'Đang xem yêu cầu của bạn', outcome: 'succeeded' },
