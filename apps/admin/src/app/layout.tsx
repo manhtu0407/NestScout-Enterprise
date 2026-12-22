@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { designLanguageCss } from '@/lib/design-language';
-import { environmentLabel, resolveEnvironment } from '@/lib/environment';
+import { resolveEnvironment } from '@/lib/environment';
 import './globals.css';
 
-const label = environmentLabel(process.env.NEXT_PUBLIC_ADMIN_TARGET);
-
 export const metadata: Metadata = {
-  title: label ? `${label} | NestScout Admin` : 'NestScout Admin',
+  title: 'NestScout Admin',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };

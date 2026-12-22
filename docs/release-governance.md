@@ -21,9 +21,7 @@ Project identities are defined once in `apps/mobile/src/lib/environment-targets.
 The app validates the selected target and exact backend origin. Browser configuration
 rejects Canary on 8085 and Production or Local backends on 8086+. Canary is a web
 development target; native Production build targets retain their existing admission.
-The mobile app has no environment banners, badges or replacement indicators. The
-Admin dashboards name their data, as the [development guide](development-guide.md)
-describes.
+There are no environment banners, badges or replacement indicators.
 
 Run `npm run preview:canary` for port 8086, or `npm run preview:canary -- 8087`
 for another available port. `preview:local` is a compatibility alias for Canary;

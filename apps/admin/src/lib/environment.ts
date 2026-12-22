@@ -28,9 +28,3 @@ export function resolveEnvironment(mode?: string, url?: string, key?: string) {
 
   return null;
 }
-
-export function environmentLabel(mode?: string) {
-  if (mode === 'canary') return 'Canary · Thử nghiệm';
-  if (mode === 'production') return 'App thật · Dữ liệu thật';
-  return mode === 'local' ? 'Local · Thử nghiệm' : null;
-}

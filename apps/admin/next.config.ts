@@ -12,6 +12,6 @@ const config: NextConfig = {
 export default function nextConfig(phase: string): NextConfig {
   const target = process.env.NEXT_PUBLIC_ADMIN_TARGET;
   return phase === PHASE_DEVELOPMENT_SERVER && (target === 'canary' || target === 'production')
-    ? { ...config, distDir: '.next/' + target }
+    ? { ...config, distDir: '.next/cache/admin-' + target }
     : config;
 }

@@ -65,9 +65,9 @@ The launcher pins the backend origin from `apps/mobile/src/lib/environment-targe
 and listens on `127.0.0.1` only. The Canary publishable key comes from the sources
 described in [release governance](release-governance.md). The Production publishable
 key comes from `NESTSCOUT_PRODUCTION_PUBLISHABLE_KEY`, or from the Windows Credential
-Manager entry `NestScout-Production:publishable-key`. Each dashboard names its data on
-the sign-in screen, the sidebar and the tab title, and keeps its own session. Decisions
-taken on the Production dashboard affect real users. A Production backend without
+Manager entry `NestScout-Production:publishable-key`. The two dashboards look the
+same on screen, so tell them apart by the port, and each keeps its own session.
+Decisions taken on the Production dashboard affect real users. A Production backend without
 `admin_journeys_with_references` still lists journeys but cannot search by order
 reference.
 
