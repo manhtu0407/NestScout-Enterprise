@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.15",
+      "date": "2026-12-22",
+      "commit": "df24f39b55f1ed4e2048d86d3fec92c0c8e158b2",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Vuốt để quay lại, đóng bảng và chuyển tab; thêm sticker Kael, số điện thoại và mô tả hồ sơ; làm mới biểu tượng."
+        }
+      ]
+    },
+    {
       "version": "0.2.14",
       "date": "2026-12-20",
       "commit": "d0694f78aafc434ab7b2923e656e4b5682840966",
