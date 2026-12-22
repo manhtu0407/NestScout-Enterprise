@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolveEnvironment } from './environment.ts';
+import nextConfig from '../../next.config.ts';
 import { formatDate, label } from './labels.ts';
 import { hostedTargets } from '../../../mobile/src/lib/environment-targets.ts';
 
@@ -30,6 +31,22 @@ test('local mode accepts loopback and rejects a privileged credential', () => {
   assert.equal(resolveEnvironment('local', 'http://192.168.1.5:54321', key), null);
   const encoding = Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url');
   assert.equal(resolveEnvironment('local', url, 'x.' + encoding + '.signature'), null);
+});
+
+test('each dashboard keeps its own dev output where a production build does not delete it', () => {
+  const previous = process.env.NEXT_PUBLIC_ADMIN_TARGET;
+  try {
+    const directories = ['canary', 'production'].map(target => {
+      process.env.NEXT_PUBLIC_ADMIN_TARGET = target;
+      assert.equal(nextConfig('phase-production-build').distDir, undefined);
+      return nextConfig('phase-development-server').distDir;
+    });
+    assert.equal(new Set(directories).size, 2);
+    for (const directory of directories) assert.match(directory ?? '', /^\.next\/cache\//u);
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_ADMIN_TARGET;
+    else process.env.NEXT_PUBLIC_ADMIN_TARGET = previous;
+  }
 });
 
 test('persisted timestamps use ICT and unknown status is explicit', () => {

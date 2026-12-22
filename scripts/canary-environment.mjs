@@ -50,9 +50,20 @@ export function previewProcessEnvironment(source) {
   return Object.fromEntries(Object.entries(source).filter(([name]) => /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|TEMP|TMP|USERPROFILE|HOMEDRIVE|HOMEPATH|HOME|LOCALAPPDATA|APPDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMDATA|COMSPEC)$/i.test(name)));
 }
 
+export function productionPublishableKey(environment) {
+  const publishable = environment.NESTSCOUT_PRODUCTION_PUBLISHABLE_KEY ?? vaultValue('NestScout-Production:publishable-key',
+    'Production publishable key is missing; set NESTSCOUT_PRODUCTION_PUBLISHABLE_KEY or the owner vault entry.');
+  if (!/^sb_publishable_[A-Za-z0-9_-]+$/u.test(publishable)) throw new Error('Production publishable key is missing or invalid.');
+  return publishable;
+}
+
 function canaryVaultValue(name) {
   if (!['database-password', 'publishable-key', 'service-role', 'identity'].includes(name)) throw new Error('Unapproved credential target.');
-  if (process.platform !== 'win32') throw new Error('Set the Canary environment variables on this platform.');
+  return vaultValue('NestScout-Canary:' + name, 'Canary configuration is missing; set the Canary environment variables or use the existing owner vault.');
+}
+
+function vaultValue(target, missing) {
+  if (process.platform !== 'win32') throw new Error(missing);
   const script = `Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -63,11 +74,11 @@ public class NsCanaryRead {
 }
 '@
 $p=[IntPtr]::Zero
-if(-not [NsCanaryRead]::Read('NestScout-Canary:${name}',1,0,[ref]$p)){exit 1}
+if(-not [NsCanaryRead]::Read('${target}',1,0,[ref]$p)){exit 1}
 try {$r=[Runtime.InteropServices.Marshal]::PtrToStructure($p,[type][NsCanaryRead+Record]); $b=New-Object byte[] $r.Size; [Runtime.InteropServices.Marshal]::Copy($r.Blob,$b,0,$b.Length); [Console]::Write([Text.Encoding]::UTF8.GetString($b)); [Array]::Clear($b,0,$b.Length)} finally {[NsCanaryRead]::CredFree($p)}`;
   try {
     return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch { throw new Error('Canary configuration is missing; set the Canary environment variables or use the existing owner vault.'); }
+  } catch { throw new Error(missing); }
 }
 
 export const canaryDatabasePassword = () => process.env.NESTSCOUT_CANARY_DATABASE_PASSWORD || canaryVaultValue('database-password');

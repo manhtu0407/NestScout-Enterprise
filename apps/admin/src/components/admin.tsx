@@ -84,7 +84,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<{ row: RecordRow; revision: number }>();
   const loader = useCallback((signal: AbortSignal): Promise<{
-    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[]; workers?: WorkerRow[]; finance?: FinanceSummaryData;
+    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[] | null; workers?: WorkerRow[]; finance?: FinanceSummaryData;
   }> => {
     switch (section) {
       case 'hoa-hong': return sandbox ? loadFinanceSummary(client, signal).then(finance => ({ finance })) : Promise.resolve({});
@@ -141,6 +141,8 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
   } else if (data?.journeys) {
     records = <Records rows={data.journeys} columns={journeyColumns} onSelect={select} />;
     size = data.journeys.length;
+  } else if (data?.journeys === null) {
+    records = <p className="rounded-xl border bg-card p-4" role="status">Máy chủ này chưa hỗ trợ tìm theo mã đơn.</p>;
   }
 
   return (

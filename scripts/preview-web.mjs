@@ -3,7 +3,8 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './tool-path.mjs';
-import { canary, canaryKeys, assertCanaryUrl, previewProcessEnvironment } from './canary-environment.mjs';
+import { hostedTargets } from '../apps/mobile/src/lib/environment-targets.ts';
+import { canary, canaryKeys, assertCanaryUrl, previewProcessEnvironment, productionPublishableKey } from './canary-environment.mjs';
 
 export function previewPort(value) {
   if (value === undefined) return 8086;
@@ -20,8 +21,25 @@ export function previewEnvironment(mode, source) {
     EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: keys.publishable };
 }
 
+const adminLaunchers = new Map([
+  ['admin-canary', { target: 'canary', port: 8088, key: source => canaryKeys(false, source).publishable }],
+  ['admin-production', { target: 'production', port: 8084, key: productionPublishableKey }],
+]);
+
+export function adminEnvironment(mode, source) {
+  const launcher = adminLaunchers.get(mode);
+  if (!launcher) throw new Error('Admin dashboard requires admin-canary or admin-production.');
+  return { port: launcher.port, env: { ...previewProcessEnvironment(source), NEXT_TELEMETRY_DISABLED: '1',
+    NEXT_PUBLIC_ADMIN_TARGET: launcher.target, NEXT_PUBLIC_ADMIN_SUPABASE_URL: hostedTargets[launcher.target].origin,
+    NEXT_PUBLIC_ADMIN_SUPABASE_KEY: launcher.key(source) } };
+}
+
 export function assertPreviewPortAvailable(port) {
   previewPort(String(port));
+  return assertPortFree(port);
+}
+
+function assertPortFree(port) {
   return new Promise((resolve, reject) => {
     const server = createServer();
     server.once('error', () => reject(new Error('Preview port is unavailable; choose another port of 8086 or above.')));
@@ -30,19 +48,39 @@ export function assertPreviewPortAvailable(port) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.length > 4) throw new Error('Use preview-web.mjs hosted-canary [port].');
+  if (process.argv.length > 4) throw new Error('Use preview-web.mjs hosted-canary [port], admin-canary or admin-production.');
+  const mode = process.argv[2] ?? 'hosted-canary';
+  if (adminLaunchers.has(mode)) await startAdmin(mode);
+  else await startMobile(mode);
+}
+
+async function startMobile(mode) {
   const port = previewPort(process.argv[3]);
-  const env = previewEnvironment(process.argv[2] ?? 'hosted-canary', process.env);
+  const env = previewEnvironment(mode, process.env);
   env.EXPO_PUBLIC_VERIFICATION_HEAD = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', env: previewProcessEnvironment(process.env) }).trim();
   await assertPreviewPortAvailable(port);
-  const health = await fetch(assertCanaryUrl(canary.origin + '/auth/v1/health', '/auth/v1/health'), {
-    redirect: 'error', signal: AbortSignal.timeout(15000), headers: { apikey: env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY },
-  });
+  await assertAuthReady(assertCanaryUrl(canary.origin + '/auth/v1/health', '/auth/v1/health'), env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    'Canary Auth readiness failed; verify the project and public key.');
+  run([path.join(root, 'node_modules/expo/bin/cli'), 'start', '--web', '--localhost', '--clear', '--port', String(port)], 'apps/mobile', env);
+}
+
+async function startAdmin(mode) {
+  if (process.argv[3] !== undefined) throw new Error('Admin dashboard ports are fixed.');
+  const { port, env } = adminEnvironment(mode, process.env);
+  await assertPortFree(port).catch(() => { throw new Error(`Admin port ${port} is unavailable; stop its current owner first.`); });
+  await assertAuthReady(env.NEXT_PUBLIC_ADMIN_SUPABASE_URL + '/auth/v1/health', env.NEXT_PUBLIC_ADMIN_SUPABASE_KEY,
+    'Admin Auth readiness failed; verify the project and public key.');
+  run([path.join(root, 'node_modules/next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(port)], 'apps/admin', env);
+}
+
+async function assertAuthReady(url, apikey, message) {
+  const health = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000), headers: { apikey } });
   await health.body?.cancel();
-  if (!health.ok) throw new Error('Canary Auth readiness failed; verify the project and public key.');
-  const child = spawn(process.execPath, [path.join(root, 'node_modules/expo/bin/cli'), 'start', '--web', '--localhost', '--clear', '--port', String(port)], {
-    cwd: path.join(root, 'apps/mobile'), env, stdio: 'inherit', windowsHide: true,
-  });
+  if (!health.ok) throw new Error(message);
+}
+
+function run(args, directory, env) {
+  const child = spawn(process.execPath, args, { cwd: path.join(root, directory), env, stdio: 'inherit', windowsHide: true });
   child.on('error', error => { console.error(error.message); process.exitCode = 1; });
   child.on('exit', code => { process.exitCode = code ?? 1; });
 }

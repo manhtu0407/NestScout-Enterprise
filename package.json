@@ -83,6 +83,8 @@
     "tools:linux:smoke": "node scripts/tool-workflows.mjs linux",
     "preview:local": "node scripts/preview-web.mjs hosted-canary",
     "preview:canary": "node scripts/preview-web.mjs hosted-canary",
+    "admin:canary": "node scripts/preview-web.mjs admin-canary",
+    "admin:production": "node scripts/preview-web.mjs admin-production",
     "test:accounts:canary": "node scripts/local-test-accounts.mjs hosted-canary",
     "dev:admin": "npm run dev --workspace apps/admin -- --hostname 127.0.0.1 --port 8088",
     "build:admin": "npm run build --workspace apps/admin",

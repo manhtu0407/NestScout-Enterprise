@@ -53,17 +53,33 @@ exports the static app to `apps/admin/out/`. The aggregate repository check runs
 the same Admin checks. No mobile build or backend service is required to build the
 static app.
 
-For local preview, start the checkout's owned Supabase stack and obtain its
+Two commands open the hosted dashboards, each on its own loopback port, and both
+can run at once:
+
+| Command | Data | Address |
+| --- | --- | --- |
+| `npm run admin:canary` | Canary, for viewing and testing only | `http://127.0.0.1:8088` |
+| `npm run admin:production` | Production, the live app | `http://127.0.0.1:8084` |
+
+The launcher pins the backend origin from `apps/mobile/src/lib/environment-targets.ts`
+and listens on `127.0.0.1` only. The Canary publishable key comes from the sources
+described in [release governance](release-governance.md). The Production publishable
+key comes from `NESTSCOUT_PRODUCTION_PUBLISHABLE_KEY`, or from the Windows Credential
+Manager entry `NestScout-Production:publishable-key`. The two dashboards look the
+same on screen, so tell them apart by the port, and each keeps its own session.
+Decisions taken on the Production dashboard affect real users. A Production backend without
+`admin_journeys_with_references` still lists journeys but cannot search by order
+reference.
+
+For a local backend, start the checkout's owned Supabase stack and obtain its
 loopback REST URL and publishable key using the approved local tooling. Set
 `NEXT_PUBLIC_ADMIN_TARGET=local`, `NEXT_PUBLIC_ADMIN_SUPABASE_URL`, and
 `NEXT_PUBLIC_ADMIN_SUPABASE_KEY` in the launch environment, then run
-`npm run dev:admin` on port 8088. Canary mode requires `NEXT_PUBLIC_ADMIN_TARGET=canary`
-and the exact Canary origin and publishable key defined in
-[release governance](release-governance.md). For an approved release, build
-with `NEXT_PUBLIC_ADMIN_TARGET=production`, the exact Production origin
-`https://axpdymbusiwxfzurfclg.supabase.co`, and that project's publishable key.
-The client rejects privileged keys and a mismatched target or origin. An
-unconfigured export fails closed. A loopback static server is a local review
+`npm run dev:admin`. It shares port 8088 with the Canary dashboard, so stop that one
+first. For an approved release, build with `NEXT_PUBLIC_ADMIN_TARGET=production`,
+the exact Production origin `https://axpdymbusiwxfzurfclg.supabase.co`, and that
+project's publishable key. The client rejects privileged keys and a mismatched target
+or origin. An unconfigured export fails closed. A loopback server is a local review
 surface even when its backend is Production.
 
 Admin reads require the single designated Supabase Auth identity, an active
