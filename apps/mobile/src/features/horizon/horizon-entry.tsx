@@ -44,7 +44,7 @@ import { useCustomerData } from './use-customer-data';
 import { useWorkerData } from './use-worker-data';
 import { workerBadgesFor } from './worker-jobs';
 import { toWorkerJobs, toWorkerProfileView } from './worker-views';
-import { useKaelConversation, type KaelChatMessage } from './use-kael-conversation';
+import { isDecisionEcho, useKaelConversation, type KaelChatMessage } from './use-kael-conversation';
 import { useAiConsent } from './use-ai-consent';
 import { settingsStrings } from './settings-strings';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
@@ -363,7 +363,7 @@ export function HorizonEntry() {
       setComposerError(localize('Chưa thể tạo lại câu trả lời có ảnh. Hãy gửi lại ảnh và câu hỏi.', "Could not regenerate the reply with a photo. Please send the photo and question again."));
       return;
     }
-    if (prompt && !/^(Xác nhận|Không thực hiện|Kiểm tra lại): /.test(prompt.text)) sendText(prompt.text);
+    if (prompt && !isDecisionEcho(prompt.text)) sendText(prompt.text);
   }, [kael.messages, localize, sendText]);
   const sendMessage = useCallback((images: readonly ComposerImage[]) => {
     if (!kaelAvailable) {

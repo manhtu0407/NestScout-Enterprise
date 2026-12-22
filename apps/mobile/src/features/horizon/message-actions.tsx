@@ -176,7 +176,7 @@ export function MessageActions({ text, versions, version = 0, onVersionChange, o
 
 const styles = StyleSheet.create({
   root: { gap: metrics.reasonGap },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: metrics.actionGap },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: metrics.actionGap },
   action: { width: metrics.actionSize, height: metrics.actionSize, borderRadius: metrics.actionRadius, alignItems: 'center', justifyContent: 'center' },
   actionActive: { backgroundColor: colors.chip },
   actionLocked: { opacity: metrics.actionLockedOpacity },

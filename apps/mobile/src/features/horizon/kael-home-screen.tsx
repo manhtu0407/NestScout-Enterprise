@@ -15,6 +15,7 @@ import type { FeedbackKind, FeedbackReason } from './message-actions';
 import { ReplyRow, UserRow } from './kael-message-rows';
 import type { ReplyRowHandlers } from './kael-message-rows';
 import { useKaelSpeech } from './kael-speech';
+import { isDecisionEcho } from './use-kael-conversation';
 import type { KaelChatMessage } from './use-kael-conversation';
 import type { ComposerImage } from './composer-media';
 import { ConversationMenu } from './conversation-menu';
@@ -39,6 +40,7 @@ import type { Transition } from './kael-scroll-anchor';
 
 const metrics = horizonLayout.kaelCompanion;
 const bubbles = horizonLayout.kaelHomeScreen;
+const historyClearance = metrics.historyDockGap + horizonLayout.glass.controlSize;
 const mascotClearance = Math.max(0, metrics.companionWidth * metrics.plushAspectRatio - metrics.companionSeatOverlap);
 
 type Props = {
@@ -239,7 +241,11 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
 
   const seatTop =rootHeight > 0 && footerHeight > 0 ? Math.max(0, rootHeight - footerHeight) : null;
   const mascotDocked = seatTop === null || seatTop - metrics.navHeight - topInset - mascotClearance >= metrics.conversationMinHeight;
-  const conversationBottom = footerHeight + (mascotDocked ? mascotClearance : 0);
+  const recent = recentQuestions(messages);
+  const [history, setHistory] = useState(recent);
+  if (!sameQuestions(history, recent)) setHistory(recent);
+  const dockClearance = hasConversation ? (history.length > 0 ? historyClearance : 0) : mascotClearance;
+  const conversationBottom = footerHeight + (mascotDocked ? dockClearance : 0);
 
   const toggleMenu = useCallback(() => setMenuOpen(open => !open), []);
   const notify = (message: string) => setMenuNotice(message);
@@ -274,9 +280,6 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     onToggleSelect: id => setSelectingId(current => current === id ? null : id),
     onAnswer: answer => latest.current.onAnswer?.(answer),
   }), []);
-  const recent = recentQuestions(messages);
-  const [history, setHistory] = useState(recent);
-  if (!sameQuestions(history, recent)) setHistory(recent);
   const menuItems: readonly ConversationMenuItem[] = [
     { id: 'new', label: localize('Trò chuyện mới', "New conversation"), icon: 'compose', onPress: startNew },
     { id: 'share', label: localize('Chia sẻ', "Share"), icon: 'share', onPress: share },
@@ -293,14 +296,19 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
       <Animated.View testID="kael-conversation-viewport" style={styles.viewport}>
       <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { cancelPendingScroll(); cancelHold(); anchor.current = dragBegan(anchor.current); }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={[styles.conversationContent, { paddingBottom: bubbles.chatContentPaddingBottom + conversationBottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Animated.View testID="kael-conversation-header-space" style={{ height: Animated.add(inset, metrics.navHeight - metrics.chatGap) }}/>
-        {messages.map(m => {
+        {messages.map((m, index) => {
           if (m.role === 'user') return <UserRow key={m.id} message={m} userId={mediaOwnerId}/>;
           const isLast = m.id === lastMessage?.id;
+          const asked = messages[index - 1];
+          const canRegenerate = Boolean(onRegenerate) && isLast && !busy && !pendingConfirmation;
           return <ReplyRow
             key={m.id}
             message={m}
             running={busy && isLast}
-            canRegenerate={Boolean(onRegenerate) && isLast && !busy && !pendingConfirmation}
+            latest={isLast}
+            askedAt={m.arrivedAt === undefined ? undefined : asked?.sentAt}
+            canRegenerate={canRegenerate}
+            canRetry={canRegenerate && asked?.role === 'user' && !isDecisionEcho(asked.text)}
             canRate={Boolean(onRate) && (m.runId !== undefined || m.storedId !== undefined)}
             speechAvailable={speech.available}
             speaking={speech.speakingId === m.id}
@@ -320,12 +328,12 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     {chatActive && <ScrollEdgeFade testID="kael-edge-top" edge="top" solid={topInset} fade={metrics.navHeight + metrics.edgeFade.top}/>}
     {chatActive && footerHeight > 0 && <ScrollEdgeFade testID="kael-edge-bottom" edge="bottom" solid={footerHeight} fade={metrics.edgeFade.bottom}/>}
     <SteadyIntro progress={progress} footerHeight={footerHeight} interactive={!chatActive}/>
-    <SteadyStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} seatHeight={footerHeight > 0 ? footerHeight : null} stageHeight={rootHeight > 0 ? rootHeight : null} navHeight={metrics.navHeight} hidden={chatActive && !mascotDocked}/>
+    <SteadyStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} seatHeight={footerHeight > 0 ? footerHeight : null} stageHeight={rootHeight > 0 ? rootHeight : null} navHeight={metrics.navHeight} hidden={chatActive && (hasConversation || !mascotDocked)}/>
     {chatActive && mascotDocked && footerHeight > 0 && history.length > 0 && <View testID="kael-history-dock" style={[styles.historyDock, { bottom: footerHeight + metrics.historyDockGap }]}>
       <ChatHistory entries={history} onPick={changeInput} disabled={draftLocked}/>
     </View>}
     <View ref={footerRef} testID="kael-footer-layout" style={[styles.footer, { paddingBottom: footerBottom }]} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
-      <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} onMediaChange={mediaChanged} initialImages={draftImages} autonomy={autonomy} holdOpen={composerOpen} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked} suggestion={busy || question !== null || approvals.length > 0 ? null : suggestion}/>
+      <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} besideHistory={hasConversation} onMediaChange={mediaChanged} initialImages={draftImages} autonomy={autonomy} holdOpen={composerOpen} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked} suggestion={busy || question !== null || approvals.length > 0 ? null : suggestion}/>
       {!keyboardShown && onCommunity && onMe && <KaelTabBar active={navTab} onCommunity={onCommunity} onMe={onMe}/>}
     </View>
     {chatActive && <SteadyNav title={title} onMenu={onMenu} onOptions={toggleMenu}/>}

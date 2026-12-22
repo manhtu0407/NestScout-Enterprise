@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
 import { KaelStreamingText } from './kael-streaming-text';
 
 jest.mock('react-native', () => {
@@ -67,4 +67,23 @@ test('completing a reply re-renders only the block whose trimming changed', asyn
   meter.reset();
   await view.rerender(<KaelStreamingText text={text}/>);
   expect(meter.count()).toBeLessThanOrEqual(1);
+});
+
+test('while a reply is revealed only the paragraph being written renders', async () => {
+  const text = Array.from({ length: 12 }, (_, index) => paragraph(index)).join('\n\n');
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const meter = textRenders();
+    await render(<KaelStreamingText text={text} pace={{ startsAt: 0, onDone: jest.fn() }}/>);
+    const budgets: number[] = [];
+    for (let step = 0; step < 20; step += 1) {
+      meter.reset();
+      await act(async () => { await jest.advanceTimersByTimeAsync(84); });
+      budgets.push(meter.count());
+    }
+    expect(Math.max(...budgets)).toBeGreaterThan(0);
+    expect(Math.max(...budgets)).toBeLessThanOrEqual(12);
+  } finally {
+    jest.useRealTimers();
+  }
 });

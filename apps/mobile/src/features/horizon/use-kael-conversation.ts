@@ -7,7 +7,7 @@ import { usePreferences } from '@/lib/preferences-provider';
 
 import { kaelFailureMessage } from './kael-failure-copy';
 
-export type KaelChatMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete?: boolean; runId?: string; storedId?: string; sentAt?: number; mediaId?: string; localImageUri?: string; imageDelivery?: 'uploading' | 'admitting' | 'unconfirmed' };
+export type KaelChatMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete?: boolean; runId?: string; storedId?: string; sentAt?: number; arrivedAt?: number; mediaId?: string; localImageUri?: string; imageDelivery?: 'uploading' | 'admitting' | 'unconfirmed' };
 
 export type KaelConversationState = {
   messages: KaelChatMessage[];
@@ -39,6 +39,10 @@ const restoreFailedNotice = 'Chưa tải lại được cuộc trò chuyện tr�
 const stillRunningNotice = 'Kael vẫn đang xử lý tin nhắn trước trong cuộc trò chuyện này. Vui lòng mở lại sau ít phút.';
 const busyLabel = 'Kael đang xử lý';
 
+export function isDecisionEcho(text: string): boolean {
+  return /^(Xác nhận|Không thực hiện|Kiểm tra lại): /.test(text);
+}
+
 type Interrupted = { afterMessageId: string | null; userOrdinal: number; text: string | null; mediaId?: string };
 type ImageAttempt = { userId: string; mode: KaelMode; uri: string; text: string; conversationId: string | null; requestId: string; mediaId?: string; admittedId?: string };
 
@@ -62,7 +66,7 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, assistantId:
       const existing = state.messages.find(message => message.id === assistantId);
       const messages = existing
         ? state.messages.map(message => (message.id === assistantId ? { ...message, text: message.text + event.text } : message))
-        : [...state.messages, { id: assistantId, role: 'assistant' as const, text: event.text, runId: event.run_id }];
+        : [...state.messages, { id: assistantId, role: 'assistant' as const, text: event.text, runId: event.run_id, arrivedAt: Date.now() }];
       return { ...state, messages, activity: busyLabel };
     }
     case 'tool_started':
@@ -81,7 +85,7 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, assistantId:
       const existing = state.messages.some(message => message.id === assistantId);
       const messages = existing
         ? state.messages.map(message => (message.id === assistantId ? { ...message, text: event.text, incomplete: false, runId: event.run_id } : message))
-        : event.text ? [...state.messages, { id: assistantId, role: 'assistant' as const, text: event.text, runId: event.run_id }] : state.messages;
+        : event.text ? [...state.messages, { id: assistantId, role: 'assistant' as const, text: event.text, runId: event.run_id, arrivedAt: Date.now() }] : state.messages;
       return { ...state, messages, activity: null, running: false, processingTaskId: null, suggestion: event.suggestion ?? null };
     }
     case 'run_failed':

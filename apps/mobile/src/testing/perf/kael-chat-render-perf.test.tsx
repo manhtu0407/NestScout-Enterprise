@@ -87,7 +87,7 @@ function Harness({ initial, busy }: { initial: KaelChatMessage[]; busy: boolean 
       stream: text => setMessages(current => {
         const last = current.at(-1);
         if (last?.id === 'live') return [...current.slice(0, -1), { ...last, text: last.text + text }];
-        return [...current, { id: 'live', role: 'assistant', text, runId: 'live' }];
+        return [...current, { id: 'live', role: 'assistant', text, runId: 'live', arrivedAt: Date.now() }];
       }),
       type: setInput,
       settle: () => setRunning(false),

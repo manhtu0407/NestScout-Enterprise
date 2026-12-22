@@ -1,13 +1,19 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { StyleProp, TextStyle } from 'react-native';
+import { Alert, Animated, Easing, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 import MarkdownIt from 'markdown-it';
 import { SwipeShield } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
-import { horizonColors } from '@/theme/palette';
+import { horizonColors, useHorizonPalette } from '@/theme/palette';
+import { nativeDriver } from '@/lib/native-driver';
+import { paceTimeline, startedUnits } from './kael-reply-pace';
+import type { PaceBlock, PaceTimeline } from './kael-reply-pace';
 
 const metrics = horizonLayout.kaelRichReply;
+const pacing = horizonLayout.kaelReplyPace;
+const colors = horizonColors.kaelReply;
+const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
 const markdown = new MarkdownIt({ html: false, breaks: true, linkify: false });
 type Token = ReturnType<typeof markdown.parse>[number];
 
@@ -56,7 +62,7 @@ function topLevelIndex(tokens: readonly Token[], target: Token | null): number {
   return -1;
 }
 
-type Node = { token: Token; children: Node[] };
+type Node = { token: Token; children: Node[]; content?: string };
 
 function toTree(tokens: readonly Token[]): Node[] {
   const root: Node[] = [];
@@ -74,48 +80,211 @@ export function openLink(url: string) {
   void Linking.openURL(url).catch(() => Alert.alert('Không thể mở liên kết'));
 }
 
-function inline(nodes: readonly Node[]): ReactNode[] {
-  return nodes.map(({ token, children }, key) => {
+type Role = 'lead' | 'label' | 'closing' | 'plain';
+type WordReveal = { shown: number; cursor: { index: number } };
+
+const splitWords = (content: string) => content.split(/(\s+)/).filter(piece => piece !== '');
+const contentOf = (node: Node) => node.content ?? node.token.content;
+const isBlank = (node: Node) => node.token.type === 'text' && contentOf(node).trim() === '';
+const inlineOf = (node: Node | undefined): Node[] => node?.children[0]?.token.type === 'inline' ? node.children[0].children : [];
+
+function plainText(nodes: readonly Node[]): string {
+  return nodes.map(node => node.token.type === 'text' || node.token.type === 'code_inline' ? contentOf(node) : node.token.type === 'softbreak' || node.token.type === 'hardbreak' ? '\n' : plainText(node.children)).join('');
+}
+
+function wordsIn(nodes: readonly Node[]): string[] {
+  return nodes.flatMap(node => node.token.type === 'text' || node.token.type === 'code_inline' ? splitWords(contentOf(node)).filter(piece => piece.trim() !== '') : wordsIn(node.children));
+}
+
+function withoutColon(nodes: readonly Node[]): Node[] {
+  const last = nodes.at(-1);
+  if (!last) return [];
+  const trimmed = last.token.type === 'text' ? { ...last, content: contentOf(last).replace(/\s*:\s*$/, '') } : { ...last, children: withoutColon(last.children) };
+  return [...nodes.slice(0, -1), trimmed];
+}
+
+function FadingWord({ children, lit }: { children: string; lit: boolean }) {
+  const palette = useHorizonPalette().kaelReply;
+  const settled = lit ? palette.ink : palette.soft;
+  const clear = lit ? palette.inkClear : palette.softClear;
+  const [fade] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const animation = Animated.timing(fade, { toValue: 1, duration: pacing.wordFade, easing: easeOut, useNativeDriver: false });
+    animation.start();
+    return () => animation.stop();
+  }, [fade]);
+  const tint = fade.interpolate({ inputRange: [0, 1], outputRange: [clear, settled] });
+  return <Animated.Text style={{ color: tint }}>{children}</Animated.Text>;
+}
+
+function pacedText(content: string, reveal: WordReveal, lit: boolean, key: number): ReactNode {
+  const pieces: ReactNode[] = [];
+  let shown = '';
+  let waiting = '';
+  for (const piece of splitWords(content)) {
+    if (piece.trim() === '') {
+      if (waiting === '') shown += piece;
+      else waiting += piece;
+      continue;
+    }
+    const index = reveal.cursor.index;
+    reveal.cursor.index += 1;
+    if (index >= reveal.shown) waiting += piece;
+    else if (index < reveal.shown - pacing.fadingWords) shown += piece;
+    else {
+      if (shown !== '') pieces.push(shown);
+      shown = '';
+      pieces.push(<FadingWord key={`word-${index}`} lit={lit}>{piece}</FadingWord>);
+    }
+  }
+  if (shown !== '') pieces.push(shown);
+  if (waiting !== '') pieces.push(<Text key="waiting" style={styles.waiting}>{waiting}</Text>);
+  return <Fragment key={key}>{pieces}</Fragment>;
+}
+
+function inline(nodes: readonly Node[], reveal: WordReveal | null = null, lit = false): ReactNode[] {
+  return nodes.map((node, key) => {
+    const { token, children } = node;
+    const content = contentOf(node);
     switch (token.type) {
-      case 'text': return token.content;
+      case 'text': return reveal === null ? content : pacedText(content, reveal, lit, key);
       case 'softbreak':
       case 'hardbreak': return '\n';
-      case 'code_inline': return <Text key={key} style={styles.mono}>{token.content}</Text>;
-      case 'strong_open': return <Text key={key} style={styles.bold}>{inline(children)}</Text>;
-      case 'em_open': return <Text key={key} style={styles.emphasis}>{inline(children)}</Text>;
-      case 's_open': return <Text key={key} style={styles.strike}>{inline(children)}</Text>;
-      case 'image': return inline(children);
+      case 'code_inline': return <Text key={key} style={styles.mono}>{reveal === null ? content : pacedText(content, reveal, lit, key)}</Text>;
+      case 'strong_open': return <Text key={key} style={styles.lit}>{inline(children, reveal, true)}</Text>;
+      case 'em_open': return <Text key={key} style={styles.emphasis}>{inline(children, reveal, lit)}</Text>;
+      case 's_open': return <Text key={key} style={styles.strike}>{inline(children, reveal, lit)}</Text>;
+      case 'image': return inline(children, reveal, lit);
       case 'link_open': {
         const url = safeLink(token.attrGet('href'));
-        return <Text key={key} accessibilityRole={url ? 'link' : undefined} onPress={url ? () => openLink(url) : undefined} style={url ? styles.link : undefined}>{inline(children)}</Text>;
+        const ready = reveal === null || reveal.cursor.index + wordsIn(children).length <= reveal.shown;
+        return <Text key={key} accessibilityRole={url ? 'link' : undefined} onPress={url && ready ? () => openLink(url) : undefined} style={url && ready ? styles.link : undefined}>{inline(children, reveal, lit)}</Text>;
       }
-      default: return inline(children);
+      default: return inline(children, reveal, lit);
     }
   });
 }
 
-function renderBlock({ token, children }: Node, key: number, style: StyleProp<TextStyle>): ReactNode {
+function RevealedPart({ shown, style, children }: { shown: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const [enter] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (!shown) return;
+    const animation = Animated.timing(enter, { toValue: 1, duration: pacing.partFade, easing: easeOut, useNativeDriver: nativeDriver });
+    animation.start();
+    return () => animation.stop();
+  }, [enter, shown]);
+  return <Animated.View style={[style, !shown && styles.hidden, { opacity: enter, transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [pacing.partRise, 0] }) }] }]}>{children}</Animated.View>;
+}
+
+function part(key: number | string, index: number, shown: number | null, style: StyleProp<ViewStyle>, children: ReactNode): ReactNode {
+  return shown === null ? <View key={key} style={style}>{children}</View> : <RevealedPart key={key} shown={index < shown} style={style}>{children}</RevealedPart>;
+}
+
+type Step = { title: readonly Node[]; body: readonly Node[]; rest: readonly Node[] };
+
+function stepOf(item: Node): Step | null {
+  const [first, ...rest] = item.children;
+  if (first?.token.type !== 'paragraph_open') return null;
+  const [strong, ...after] = inlineOf(first).filter((node, index, all) => !(isBlank(node) && (index === 0 || index === all.length - 1)));
+  if (strong?.token.type !== 'strong_open') return null;
+  const title = withoutColon(strong.children);
+  const [next, ...others] = after;
+  if (!next) return { title, body: [], rest };
+  if (next.token.type === 'softbreak' || next.token.type === 'hardbreak') return { title, body: others, rest };
+  if (next.token.type !== 'text') return null;
+  const separator = /^\s*(?::|–|—|-)\s+/.exec(contentOf(next));
+  if (!separator && !/:\s*$/.test(plainText(strong.children))) return null;
+  return { title, body: [{ ...next, content: contentOf(next).replace(/^\s*(?:(?::|–|—|-)\s+)?/, '') }, ...others], rest };
+}
+
+function listItems({ token, children }: Node, style: StyleProp<TextStyle>, nested: boolean, shown: number | null): ReactNode[] {
+  const ordered = token.type === 'ordered_list_open';
+  const start = Number(token.attrGet('start') ?? 1);
+  return children.map((item, index) => {
+    if (nested) return part(index, index, shown, styles.row, <>
+      <Text style={[style, styles.marker]}>{ordered ? `${start + index}.` : '•'}</Text>
+      <View style={styles.item}>{blocks(item.children, style)}</View>
+    </>);
+    if (!ordered) return part(index, index, shown, styles.note, blocks(item.children, style));
+    const step = stepOf(item);
+    return part(index, index, shown, styles.step, <>
+      <Text style={[style, styles.stepNumber]}>{`${start + index}.`}</Text>
+      <View style={styles.item}>{step === null ? blocks(item.children, style) : <>
+        <View style={styles.stepCopy}>
+          <Text selectable style={[style, styles.label]}>{inline(step.title)}</Text>
+          {step.body.length > 0 && <Text selectable style={style}>{inline(step.body)}</Text>}
+        </View>
+        {blocks(step.rest, style)}
+      </>}</View>
+    </>);
+  });
+}
+
+type Table = { headers: readonly Node[]; rows: readonly (readonly Node[])[]; titled: boolean };
+
+function tableOf(node: Node): Table {
+  const rowsIn = (type: string) => node.children.filter(child => child.token.type === type).flatMap(section => section.children).map(row => row.children);
+  const headers = rowsIn('thead_open')[0] ?? [];
+  return { headers, rows: rowsIn('tbody_open'), titled: headers.some(header => plainText(header.children).trim() !== '') };
+}
+
+const genericCriterion = /^(?:tiêu chí|hạng mục|mục|yếu tố|đặc điểm|criteria|criterion|feature|item)?$/i;
+
+function cell(node: Node | undefined, key: number, style: StyleProp<TextStyle>, header = false): ReactNode {
+  return <Text key={key} selectable accessibilityRole={header ? 'header' : undefined} style={style}>{inline(node?.children ?? [])}</Text>;
+}
+
+function tableRows(table: Table, style: StyleProp<TextStyle>, shown: number | null): ReactNode[] {
+  const { headers, rows, titled } = table;
+  const first = titled ? 1 : 0;
+  if (headers.length === 2) return [
+    titled && part('head', 0, shown, styles.fact, <>{cell(headers[0], 0, [style, styles.factLabel, styles.caption], true)}{cell(headers[1], 1, [style, styles.item, styles.caption], true)}</>),
+    ...rows.map((row, index) => part(index, index + first, shown, styles.fact, <>{cell(row[0], 0, [style, styles.factLabel])}{cell(row[1], 1, [style, styles.item, styles.litValue])}</>)),
+  ];
+  if (headers.length === 3) return [
+    titled && part('head', 0, shown, styles.compareRow, <>
+      {!genericCriterion.test(plainText(headers[0]?.children ?? []).trim()) && cell(headers[0], 0, [style, styles.caption], true)}
+      <View style={styles.compareColumns}>{cell(headers[1], 1, [style, styles.item, styles.label], true)}{cell(headers[2], 2, [style, styles.item, styles.label], true)}</View>
+    </>),
+    ...rows.map((row, index) => part(index, index + first, shown, styles.compareRow, <>
+      {cell(row[0], 0, [style, styles.caption])}
+      <View style={styles.compareColumns}>{cell(row[1], 1, [style, styles.item, styles.compareText])}{cell(row[2], 2, [style, styles.item, styles.compareText])}</View>
+    </>)),
+  ];
+  return [
+    titled && part('head', 0, shown, styles.row, headers.map((header, index) => cell(header, index, [style, styles.cell, styles.bold], true))),
+    ...rows.map((row, index) => part(index, index + first, shown, styles.row, row.map((value, column) => cell(value, column, [style, styles.cell])))),
+  ];
+}
+
+function renderBlock(node: Node, key: number, style: StyleProp<TextStyle>, role: Role = 'plain', nested = true, shown: number | null = null): ReactNode {
+    const { token, children } = node;
+    const waiting = shown === 0 && styles.hidden;
+    const spaced = !nested && key > 0;
+    const whole = (content: ReactNode) => shown === null ? content : part(key, 0, shown, undefined, content);
     switch (token.type) {
       case 'heading_open':
-        return <Text key={key} accessibilityRole="header" selectable style={[style, styles.bold, token.tag === 'h1' ? styles.title : token.tag === 'h2' ? styles.heading : styles.subheading, key > 0 && styles.headingGap]}>{inline(children)}</Text>;
+        return whole(<Text key={key} accessibilityRole="header" selectable style={[style, nested ? styles.bold : styles.label, spaced && styles.section]}>{inline(children)}</Text>);
       case 'inline': return inline(children);
-      case 'paragraph_open': return <Text key={key} selectable style={style}>{inline(children)}</Text>;
+      case 'paragraph_open': {
+        if (role === 'label') return whole(<Text key={key} accessibilityRole="header" selectable style={[style, styles.label, spaced && styles.section]}>{inline(labelNodes(node))}</Text>);
+        const fullInk = role === 'closing' || (role === 'lead' && !inlineOf(node).some(child => child.token.type === 'strong_open'));
+        return <Text key={key} selectable style={[style, role === 'lead' && styles.lead, fullInk && styles.litText, waiting]}>{inline(children, shown === null ? null : { shown, cursor: { index: 0 } }, fullInk)}</Text>;
+      }
       case 'fence':
-      case 'code_block': return <SwipeShield key={key}><ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.code}><Text selectable style={[style, styles.mono]}>{token.content.replace(/\n$/, '')}</Text></ScrollView></SwipeShield>;
-      case 'blockquote_open': return <View key={key} style={styles.quote}>{blocks(children, style)}</View>;
-      case 'hr': return <View key={key} style={styles.rule}/>;
+      case 'code_block': return whole(<SwipeShield key={key}><ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.code}><Text selectable style={[style, styles.mono]}>{token.content.replace(/\n$/, '')}</Text></ScrollView></SwipeShield>);
+      case 'blockquote_open': return whole(<View key={key} style={styles.quote}>{blocks(children, style)}</View>);
+      case 'hr': return whole(<View key={key} style={styles.rule}/>);
       case 'bullet_list_open':
       case 'ordered_list_open':
-        return <View key={key} style={styles.list}>{children.map((item, index) => <View key={index} style={styles.row}>
-          <Text style={[style, styles.marker]}>{token.type === 'bullet_list_open' ? '•' : `${Number(token.attrGet('start') ?? 1) + index}.`}</Text>
-          <View style={styles.item}>{blocks(item.children, style)}</View>
-        </View>)}</View>;
-      case 'table_open': return <SwipeShield key={key}><ScrollView horizontal showsHorizontalScrollIndicator={false}><View style={styles.table}>{blocks(children, style)}</View></ScrollView></SwipeShield>;
-      case 'thead_open':
-      case 'tbody_open': return <View key={key}>{blocks(children, style)}</View>;
-      case 'tr_open': return <View key={key} style={styles.row}>{blocks(children, style)}</View>;
-      case 'th_open':
-      case 'td_open': return <Text key={key} selectable accessibilityRole={token.type === 'th_open' ? 'header' : undefined} style={[style, styles.cell, token.type === 'th_open' && styles.bold]}>{inline(children)}</Text>;
+        return <View key={key} style={[nested ? styles.nestedList : token.type === 'ordered_list_open' ? styles.steps : styles.notes, spaced && token.type === 'ordered_list_open' && styles.stepsTop, waiting]}>{listItems(node, style, nested, shown)}</View>;
+      case 'table_open': {
+        const table = tableOf(node);
+        const rows = tableRows(table, style, shown);
+        if (table.headers.length === 2) return <View key={key} style={[styles.facts, spaced && styles.factsTop, waiting]}>{rows}</View>;
+        if (table.headers.length === 3) return <View key={key} style={[styles.compare, spaced && styles.compareTop, waiting]}>{rows}</View>;
+        return <View key={key} style={waiting}><SwipeShield><ScrollView horizontal showsHorizontalScrollIndicator={false}><View style={styles.table}>{rows}</View></ScrollView></SwipeShield></View>;
+      }
       default: return null;
     }
 }
@@ -124,17 +293,85 @@ function blocks(nodes: readonly Node[], style: StyleProp<TextStyle>): ReactNode[
   return nodes.map((node, key) => renderBlock(node, key, style));
 }
 
-type BlockProps = { node: Node; index: number; style: StyleProp<TextStyle>; source: string | null; trimmed: boolean; references: string };
+const listLike = new Set(['bullet_list_open', 'ordered_list_open', 'table_open']);
+
+function labelNodes(node: Node): readonly Node[] {
+  const content = inlineOf(node).filter(child => !isBlank(child));
+  return withoutColon(content.length === 1 && content[0]?.token.type === 'strong_open' ? content[0].children : inlineOf(node));
+}
+
+function roleOf(nodes: readonly Node[], index: number): Role {
+  const node = nodes[index];
+  if (node?.token.type !== 'paragraph_open') return 'plain';
+  const content = inlineOf(node);
+  const text = plainText(content).trim();
+  if (nodes.length === 1) return 'closing';
+  const visible = content.filter(child => !isBlank(child));
+  const heading = text.length <= metrics.labelLimit && ((visible.length === 1 && visible[0]?.token.type === 'strong_open') || (index > 0 && text.endsWith(':') && listLike.has(nodes[index + 1]?.token.type ?? '')));
+  if (heading) return 'label';
+  if (index === 0) return text.length <= metrics.leadLimit ? 'lead' : 'plain';
+  return index === nodes.length - 1 && text.endsWith('?') ? 'closing' : 'plain';
+}
+
+function unitsOf(node: Node, role: Role): PaceBlock {
+  switch (node.token.type) {
+    case 'paragraph_open': return role === 'label' ? { parts: 1 } : { words: wordsIn(node.children) };
+    case 'bullet_list_open':
+    case 'ordered_list_open': return { parts: node.children.length };
+    case 'table_open': {
+      const table = tableOf(node);
+      return { parts: table.rows.length + (table.titled ? 1 : 0) };
+    }
+    default: return { parts: 1 };
+  }
+}
+
+type BlockProps = { node: Node; index: number; style: StyleProp<TextStyle>; source: string | null; trimmed: boolean; references: string; role: Role; shown: number | null };
 
 const MarkdownBlock = memo(
-  function MarkdownBlock({ node, index, style }: BlockProps) { return renderBlock(node, index, style); },
-  (before, after) => before.source !== null && before.source === after.source && before.index === after.index && before.style === after.style && before.trimmed === after.trimmed && before.references === after.references,
+  function MarkdownBlock({ node, index, style, role, shown }: BlockProps) { return renderBlock(node, index, style, role, false, shown); },
+  (before, after) => before.source !== null && before.source === after.source && before.index === after.index && before.style === after.style && before.trimmed === after.trimmed && before.references === after.references && before.role === after.role && before.shown === after.shown,
 );
 
-type Props = { text: string; style?: StyleProp<TextStyle>; streaming?: boolean; incomplete?: boolean };
+export type ReplyPace = Readonly<{ startsAt: number; onDone: () => void }>;
 
-export const KaelStreamingText = memo(function KaelStreamingText({ text, style, streaming = false, incomplete = false }: Props) {
+function useStartedUnits(timeline: PaceTimeline, streaming: boolean, pace: ReplyPace | undefined): number | null {
+  const [started, setStarted] = useState(() => pace ? startedUnits(timeline, Date.now() - pace.startsAt) : 0);
+  const origin = useRef<number | null>(null);
+  const caughtUp = useRef<number | null>(null);
+  useEffect(() => {
+    if (!pace) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const total = timeline.starts.length;
+    const now = Date.now();
+    if (origin.current === null) origin.current = pace.startsAt;
+    if (caughtUp.current !== null && total > caughtUp.current) {
+      origin.current = now - timeline.starts[caughtUp.current]!;
+      caughtUp.current = null;
+    }
+    const from = origin.current;
+    const tick = () => {
+      const elapsed = Date.now() - from;
+      const next = startedUnits(timeline, elapsed);
+      setStarted(next);
+      if (elapsed >= timeline.end) {
+        caughtUp.current = total;
+        if (!streaming) pace.onDone();
+        return;
+      }
+      timer = setTimeout(tick, Math.max(0, (timeline.starts[next] ?? timeline.end) - elapsed));
+    };
+    timer = setTimeout(tick, Math.max(0, from - now));
+    return () => clearTimeout(timer);
+  }, [pace, streaming, timeline]);
+  return pace ? started : null;
+}
+
+type Props = { text: string; style?: StyleProp<TextStyle>; streaming?: boolean; incomplete?: boolean; pace?: ReplyPace };
+
+export const KaelStreamingText = memo(function KaelStreamingText({ text, style, streaming = false, incomplete = false, pace }: Props) {
   const [preview, setPreview] = useState(text);
+  if (!streaming && preview !== text) setPreview(text);
   const latest = useRef(text);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -142,7 +379,6 @@ export const KaelStreamingText = memo(function KaelStreamingText({ text, style, 
     if (!streaming) {
       if (timer.current !== null) clearTimeout(timer.current);
       timer.current = null;
-      setPreview(text);
     } else if (timer.current === null) {
       timer.current = setTimeout(() => {
         timer.current = null;
@@ -157,12 +393,18 @@ export const KaelStreamingText = memo(function KaelStreamingText({ text, style, 
   const unfinished = streaming || incomplete;
   const parsed = useMemo(() => {
     const result = parseMarkdown(shown, unfinished);
-    return { nodes: toTree(result.tokens), trimmedIndex: topLevelIndex(result.tokens, result.trimmed), references: result.references };
+    const nodes = toTree(result.tokens);
+    const roles = nodes.map((_, index) => roleOf(nodes, index));
+    return { nodes, roles, timeline: paceTimeline(nodes.map((node, index) => unitsOf(node, roles[index]!))), trimmedIndex: topLevelIndex(result.tokens, result.trimmed), references: result.references };
   }, [shown, unfinished]);
+  const started = useStartedUnits(parsed.timeline, streaming, pace);
   const lines = useMemo(() => shown.split(/\r\n?|\n/), [shown]);
   return <View style={styles.blocks}>{parsed.nodes.map((node, index) => {
     const span = node.token.map;
-    return <MarkdownBlock key={index} node={node} index={index} style={style} source={span ? lines.slice(span[0], span[1]).join('\n') : null} trimmed={index === parsed.trimmedIndex} references={parsed.references}/>;
+    const first = parsed.timeline.offsets[index]!;
+    const units = (parsed.timeline.offsets[index + 1] ?? parsed.timeline.starts.length) - first;
+    const shown = started === null ? null : Math.max(0, Math.min(units, started - first));
+    return <MarkdownBlock key={index} node={node} index={index} style={style} source={span ? lines.slice(span[0], span[1]).join('\n') : null} trimmed={index === parsed.trimmedIndex} references={parsed.references} role={parsed.roles[index]!} shown={shown}/>;
   })}</View>;
 });
 
@@ -172,18 +414,39 @@ const styles = StyleSheet.create({
   emphasis: { fontStyle: 'italic' },
   strike: { textDecorationLine: 'line-through' },
   link: { textDecorationLine: 'underline' },
-  title: { fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight },
-  heading: { fontSize: metrics.headingSize, lineHeight: metrics.headingLineHeight },
-  subheading: { fontSize: metrics.subheadingSize, lineHeight: metrics.subheadingLineHeight },
-  headingGap: { marginTop: metrics.headingTop },
+  lit: { fontWeight: metrics.litWeight, color: colors.ink },
+  litText: { color: colors.ink },
+  litValue: { color: colors.ink, fontVariant: ['tabular-nums'] },
+  waiting: { color: 'transparent' },
+  hidden: { display: 'none' },
+  lead: { fontSize: metrics.leadSize, lineHeight: metrics.leadLineHeight, letterSpacing: metrics.leadTracking, fontWeight: metrics.leadWeight },
+  label: { color: colors.ink, fontWeight: metrics.labelWeight },
+  section: { marginTop: metrics.labelTop, marginBottom: metrics.labelBottom },
+  steps: { gap: metrics.stepGap },
+  stepsTop: { marginTop: metrics.stepsTop },
+  step: { flexDirection: 'row' },
+  stepNumber: { minWidth: metrics.stepWidth, color: colors.muted, fontSize: metrics.stepSize, lineHeight: metrics.stepLineHeight, letterSpacing: metrics.stepTracking, fontVariant: ['tabular-nums'] },
+  stepCopy: { gap: metrics.stepTitleGap },
+  notes: { gap: metrics.listGap },
+  note: { gap: metrics.quoteGap },
+  caption: { color: colors.muted, fontSize: metrics.captionSize, lineHeight: metrics.captionLineHeight },
+  facts: { gap: metrics.factGap },
+  factsTop: { marginTop: metrics.factsTop },
+  fact: { flexDirection: 'row', gap: metrics.factGap },
+  factLabel: { width: metrics.factLabelWidth },
+  compare: { gap: metrics.compareGap },
+  compareTop: { marginTop: metrics.compareTop },
+  compareRow: { alignSelf: 'stretch' },
+  compareColumns: { flexDirection: 'row', gap: metrics.compareColumnGap },
+  compareText: { fontSize: metrics.compareSize, lineHeight: metrics.compareLineHeight },
   marker: { minWidth: metrics.markerWidth, textAlign: 'right' },
   mono: { fontFamily: Platform.select({ ios: metrics.iosMonoFont, default: metrics.monoFont }) },
   code: { padding: metrics.codePadding, borderWidth: StyleSheet.hairlineWidth, borderColor: horizonColors.workerSidebar.hairline },
   rule: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: horizonColors.workerSidebar.hairline },
   quote: { borderLeftWidth: metrics.quoteRule, borderColor: horizonColors.workerSidebar.hairline, paddingLeft: metrics.quoteInset, gap: metrics.quoteGap },
-  list: { gap: metrics.listGap, paddingLeft: metrics.listInset },
+  nestedList: { gap: metrics.quoteGap, paddingLeft: metrics.listInset },
   row: { flexDirection: 'row', gap: metrics.rowGap },
-  item: { flex: 1, gap: metrics.listGap },
+  item: { flex: 1, gap: metrics.quoteGap },
   table: { borderWidth: StyleSheet.hairlineWidth, borderColor: horizonColors.workerSidebar.hairline },
   cell: { width: metrics.cellWidth, padding: metrics.cellPadding, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: horizonColors.workerSidebar.hairline },
 });

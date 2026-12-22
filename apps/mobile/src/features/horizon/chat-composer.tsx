@@ -26,6 +26,7 @@ type Props = {
   onChange: (value: string) => void;
   onSubmit: (images: readonly ComposerImage[]) => void;
   error?: string | null;
+  besideHistory?: boolean;
   onMediaChange?: () => void;
   initialImages?: readonly ComposerImage[];
   onImagesChange?: (images: readonly ComposerImage[]) => void;
@@ -44,7 +45,7 @@ const colors = horizonColors.chatComposer;
 const webScrollbarStyle = { outlineStyle: 'solid', outlineWidth: 0, scrollbarWidth: 'none' } as const;
 const actionWidth = horizonLayout.glass.controlSize + horizonLayout.glass.controlSize + metrics.actionGap;
 
-export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false, suggestion = null }: Props) {
+export function ChatComposer({ value, onChange, onSubmit, error, besideHistory = false, onMediaChange, initialImages, onImagesChange, mediaExternallyManaged, locked = false, onFocus, onBlur, autonomy, holdOpen = false, suggestion = null }: Props) {
   const localize = useLocalizedCopy();
   const media = useComposerMedia(initialImages, onImagesChange, mediaExternallyManaged);
   const composerTarget = useOnboardingTarget('composer');
@@ -129,8 +130,8 @@ export function ChatComposer({ value, onChange, onSubmit, error, onMediaChange, 
     { id: 'camera', label: localize('Chụp ảnh', "Take photo"), icon: 'camera', disabled: photoUnavailable, onPress: () => { onMediaChange?.(); setTimeout(() => { void media.capture(); }, menu.pickerLaunchDelay); } },
   ];
   return <View>
-    <Presence visible={Boolean(errorText)} style={styles.errorSlot}>
-      <Text accessibilityLiveRegion="polite" style={styles.error}>{retainedError}</Text>
+    <Presence visible={Boolean(errorText)} style={[styles.errorSlot, besideHistory && styles.errorBesideHistory]}>
+      <Text accessibilityLiveRegion="polite" style={[styles.error, besideHistory && styles.errorLeading]}>{retainedError}</Text>
     </Presence>
     <View {...composerTarget}>
     <GlassSurface testID="composer-frame" variant="control" radius={metrics.frameRadius} style={styles.frame}>
@@ -217,6 +218,8 @@ const styles = StyleSheet.create({
   inputExpanded: { paddingHorizontal: metrics.expandedInputInset },
   placeholderExpanded: { left: metrics.inputPaddingHorizontal + metrics.expandedInputInset },
   errorSlot: { position: 'absolute', left: metrics.errorInsetLeft, right: 0, bottom: metrics.errorBottom, marginBottom: metrics.errorGap },
+  errorBesideHistory: { left: metrics.framePadding, right: metrics.framePadding + horizonLayout.glass.controlSize + horizonLayout.kaelCompanion.historyDockGap },
+  errorLeading: { textAlign: 'left' },
   error: { color: colors.noticeText, fontSize: metrics.errorSize, lineHeight: metrics.errorLineHeight, textAlign: 'right' },
   input: { alignSelf: 'stretch', minWidth: 0, minHeight: metrics.inputMinHeight, maxHeight: metrics.inputMaxHeight, fontSize: metrics.inputFontSize, lineHeight: metrics.inputLineHeight, paddingHorizontal: metrics.inputPaddingHorizontal, paddingVertical: metrics.inputPaddingVertical, color: colors.inputText, textAlignVertical: 'top', outlineWidth: 0, outlineColor: 'transparent' },
   inputSlot: { minWidth: 0, justifyContent: 'flex-end' },
