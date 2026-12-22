@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'smol-toml';
-import { validateLocalConfig, scopedLocalPilotEnvironment, validateContainer, liveContainers, settleRunning, validateLocalStatus, validateDockerEndpoint, redactDiagnostic, withLocalLock, validateLocalFiles, localLockStatus, localEnvironment, safeDiagnostic, safeEndpoints, isMissingStack, databaseTestDiagnostic, kaelWorkerInstances, removeKaelWorkerInstance, lockCommandLabel } from './supabase-local.mjs';
+import { main as runLocalAction, validateLocalConfig, scopedLocalPilotEnvironment, validateContainer, liveContainers, settleRunning, validateLocalStatus, validateDockerEndpoint, redactDiagnostic, withLocalLock, validateLocalFiles, localLockStatus, localEnvironment, safeDiagnostic, safeEndpoints, isMissingStack, databaseTestDiagnostic, kaelWorkerInstances, removeKaelWorkerInstance, lockCommandLabel } from './supabase-local.mjs';
 import { localTools, safeToolResult } from './supabase-mcp.mjs';
 
 const config = parse(readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8'));
@@ -383,4 +383,39 @@ test('a stack that reports a transient lifecycle is re-read before verification 
   assert.equal(stuck.lifecycle, 'stopped');
   assert.equal(reads, 3);
   assert.throws(() => validateLocalStatus({ ...status, lifecycle: stuck.lifecycle }, status.identity.project_root, status.identity.branch_context), /Start the local stack first/);
+});
+
+test('a missing or mismatched stack identity stops reset before any destructive command, and a verified one resets after the check', async () => {
+  const lockDirectory = mkdtempSync(path.join(tmpdir(), 'nestscout-reset-lock-'));
+  const calls = [];
+  const runtime = verify => ({
+    branch: 'refs/heads/fixture',
+    status: () => ({}),
+    verify: () => { calls.push('verify'); return verify(); },
+    cli: args => { calls.push(args.join(' ')); return ''; },
+    stop: () => false,
+  });
+  try {
+    for (const message of ['Another worktree owns this stack.', 'Another branch owns this stack.', 'Invalid stack identity.', 'Start the local stack first']) {
+      calls.length = 0;
+      await assert.rejects(runLocalAction('reset', runtime(() => { throw new Error(message); }), lockDirectory), new RegExp(message));
+      assert.deepEqual(calls, ['verify'], `no reset command ran for: ${message}`);
+    }
+    calls.length = 0;
+    await runLocalAction('reset', runtime(() => ({ id: 'a'.repeat(64) })), lockDirectory);
+    assert.deepEqual(calls, ['verify', 'db reset --local --yes', 'verify']);
+    calls.length = 0;
+    let verifications = 0;
+    await assert.rejects(runLocalAction('reset', runtime(() => ({ id: String(verifications++) })), lockDirectory), /Stack identity changed during operation/);
+    assert.equal(calls.filter(call => call.startsWith('db reset')).length, 1);
+    calls.length = 0;
+    const failing = { ...runtime(() => ({ id: 'a'.repeat(64) })), cli: args => { calls.push(args.join(' ')); throw new Error('reset exited with status 1'); } };
+    await assert.rejects(runLocalAction('reset', failing, lockDirectory), /reset exited with status 1/);
+    assert.deepEqual(calls, ['verify', 'db reset --local --yes'], 'a failed reset is never followed by a success claim or a second verification');
+    calls.length = 0;
+    await runLocalAction('reset', runtime(() => ({ id: 'b'.repeat(64) })), lockDirectory);
+    assert.deepEqual(calls, ['verify', 'db reset --local --yes', 'verify'], 'the lock was released by the failed reset, so a later reset can run');
+  } finally {
+    rmSync(lockDirectory, { recursive: true, force: true });
+  }
 });

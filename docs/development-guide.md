@@ -92,7 +92,7 @@ verification of a new branch.
 | Backup/restore and isolated agent evaluation | `scripts/backup.mjs`, `scripts/agent-evaluation.mjs`, [PR #12](https://github.com/manhtu0407/NestScout-Enterprise/pull/12) | Reuse; no product/data recovery claim |
 | Architecture preparation | [Architecture](architecture.md), [PR #16](https://github.com/manhtu0407/NestScout-Enterprise/pull/16) | Update confirmed decisions; retire staging recommendation |
 | Tool catalog and bounded execution | [Tool library](tool-library/index.md), [PR #24](https://github.com/manhtu0407/NestScout-Enterprise/pull/24) | Reuse native tooling; no substitute framework |
-| Test selection, execution integrity, secret scans and workflow trust | `scripts/check-test-selection.mjs`, `scripts/run-tests.mjs`, `scripts/check-tools.mjs`, [PR #26](https://github.com/manhtu0407/NestScout-Enterprise/pull/26), [PR #34](https://github.com/manhtu0407/NestScout-Enterprise/pull/34) | Reuse aggregate and negative tests; no redundant guard |
+| Test selection, execution integrity, secret scans and workflow trust | `scripts/check-test-selection.mjs` with its `scripts/nqh-*.mjs` modules, `scripts/run-tests.mjs`, `scripts/check-tools.mjs`, [PR #26](https://github.com/manhtu0407/NestScout-Enterprise/pull/26), [PR #34](https://github.com/manhtu0407/NestScout-Enterprise/pull/34) | Reuse aggregate and negative tests; no redundant guard |
 | Skills lifecycle and current 17-package library | [Skills foundation](skills-foundation.md), `.agents/skills/`, [PR #28](https://github.com/manhtu0407/NestScout-Enterprise/pull/28), [PR #35](https://github.com/manhtu0407/NestScout-Enterprise/pull/35), [PR #37](https://github.com/manhtu0407/NestScout-Enterprise/pull/37) | Reuse; structural validation is separate from runtime effectiveness |
 | Environment and API contracts | [Foundation contracts](foundation-contracts.md) | Document missing boundaries; implement adapters/checks with real App consumers |
 
@@ -377,7 +377,85 @@ requested test file, so a run whose reporter never completed fails even if Node
 reported success. To run a subset while developing, call `node --test` directly;
 such a run is not verification evidence.
 
-The reporter keeps the normal spec output
+`npm run test:impact` selects the gates for a change against the comparison base and
+runs them in order. `--mode targeted` (default) always runs the governance gates and the
+mandatory invariant checks: the critical mobile and admin feature tests listed in
+`scripts/product-feature-map.json`, and the harness script tests. These checks are read-only
+and bounded. It adds the owning
+mobile gates for mobile source changes and the owning Supabase or admin gates for the paths they
+own. A shared foundation (migrations, Supabase functions, mobile or admin `src/lib`) raises the
+run to `extended`, which adds the mobile and admin checks and the Kael type check. The Rust suites
+are not part of extended. A
+path under `services/` (finance or Kael core) is outside the mobile, Supabase and admin
+gates, so it selects the full check, as AGENTS.md requires. `--mode full` adds `npm run check`, `npm run verify:negative`
+and the product and native iOS acceptance suites. A changed file that no rule owns, a
+deleted file or an empty selection selects the full set. Three registries are validated
+on their own: the product feature tests, the finance pgTAP files and the finance Rust
+manifest. An unusable registry records only its own suites as FAIL, so the run cannot
+pass, while the other registries still run. Full mode cannot reach PASS without the
+external product and native iOS evidence. Each `covers` declaration of `full-check` is
+proven against the real package scripts before full mode skips the suite it names; a
+declaration the scripts do not prove is recorded in the plan's reasons and not used.
+
+The product, native iOS and paid Kael live-provider lanes share one external-evidence contract. A lane runs its own command when its prerequisites exist (`npm run verify:product` with approved inputs; `node scripts/check-test-selection.mjs --native-acceptance` on a macOS host with Xcode and an available simulator, which exports the iOS bundle after `native:preflight`; the repository has no native test target, so this local run is a build and prerequisite smoke check that is always recorded as BLOCKED, and native acceptance PASS comes only from signed evidence). A lane is also satisfied by a signed `nqh-external-evidence` package whose path is in `NESTSCOUT_EVIDENCE_PRODUCT`, `NESTSCOUT_EVIDENCE_NATIVE` or `NESTSCOUT_EVIDENCE_KAEL`, verified against a trust-anchor file named by `NESTSCOUT_TRUST_ANCHORS`. Both files are absolute, regular and outside the checkout. The anchor file lists issuers with an Ed25519 key, the roles (`evidence`, `approval`), suites, environments and approvers each may sign for, a validity window and an optional revocation. A package must be signed by a listed issuer authorized for its suite and environment, inside the key window at execution time and at verification time, with a key that is not revoked at all (a revocation refuses every package that key signed, including earlier ones); its own keys prove nothing, and an approval must be signed by a different issuer than the evidence. Its commit and diff digest must equal the candidate, its completion time must be fresh, its artifacts must exist beside it with matching hashes and its lane details and minimum artifacts must be present (product: journeys, assertions and a screenshot; native: build log, test results, runtime identity and the simulator or device; Kael: evaluation result, corpus digest and outputs). The product lane also needs a signed approval file named by `NESTSCOUT_PRODUCT_APPROVAL`: an authorized approver, status APPROVED, contract digest and version, required journeys, candidate, environment, scope and validity window, with an optional ledger directory named by `NESTSCOUT_APPROVAL_LEDGER` (one exclusively created file per approval) that refuses a second evidence package for the same approval. The approval scope must be `canary-acceptance` and its contract digest and version must equal the package's. The Kael live lane is selected only by `--kael-live`, is never a mode requirement, needs `NESTSCOUT_KAEL_LIVE_AUTHORIZATION` (a file with a positive spend limit, an issue time and an expiry; evidence for a run that started before the authorization was issued is refused), and refuses evidence whose recorded spend exceeds that limit or whose command is not exactly `node scripts/kael-live-evaluation.mjs --execute`, which that script does not yet implement, so no Kael evidence can be accepted until it does (the authorization file is not retained, so offline verification re-checks only the recorded spend limit); without authorization it is BLOCKED, even when evidence is supplied. Anything else is a FAIL with the reason recorded, never a PASS.
+
+With `--evidence-dir`, an accepted package is copied into the evidence set beside the result and recorded in its `external_evidence` list with the signer, trust-anchor fingerprint, package hash, artifact inventory and approval reference. `npm run check:test-selection` is unchanged; `node scripts/check-test-selection.mjs --verify-package <result> <evidence directory> <trust anchor file>` re-verifies the result, the per-suite records, every preserved package, signature, anchor, binding and artifact offline, after the original execution directory is deleted. Custody of the anchor file is outside the repository: a process with the same privilege can supply its own anchor, so this is ordinary acceptance under the documented shared-privilege model, not protected enforcement, and the unkeyed result hash alone proves integrity, not the issuer. The `kael-deterministic` suite runs the offline Kael tests, security evaluation and knowledge validation in every extended and full run.
+
+A change under `supabase/migrations`, `supabase/tests` or `supabase/functions` runs
+`npm run db:reset` and then `npm run db:test`. The reset and the pgTAP suite change local
+database state, and the Rust suites compile native
+code. These stateful suites run only when their own paths change, when a dependency selects them,
+or in full mode, so a mobile-only change runs no database reset and no Rust test. Full mode runs
+the finance pgTAP and finance Rust suites. Start the local stack with `npm run db:start` before a run that
+selects database suites; without it those suites are BLOCKED, never skipped.
+
+Each suite ends in one status. PASS means the command ran and exited 0. FAIL means an
+assertion failed, a command exited non-zero for any reason, or the 60-minute timeout
+expired (the process tree is terminated). BLOCKED means a verified external prerequisite
+is unavailable: Docker, the local stack, the cargo toolchain, the MSVC linker, approved
+product inputs or Xcode. The command is not run. NOT RUN means the suite was
+intentionally not executed: its dependency did not pass, the run was cancelled, or it has
+no runner. A failed suite does not stop independent suites; a dependent suite is NOT RUN.
+Suites run sequentially with zero retries. The run verdict takes the first of FAIL,
+BLOCKED, NOT RUN or PASS that applies. Exit codes: 0 PASS, 1 FAIL, 2 BLOCKED, 3 NOT RUN.
+The commit and the diff digest are captured before the first suite runs and are compared
+again after the last suite; the changed-file count is recorded but not compared. If the working tree changes, or cannot be
+re-read, in between, the result records `stable_during_run: false` and its verdict cannot be
+PASS. A change made and reverted between those two points is not detected. Stability compares
+the commit and a digest of tracked changes and untracked, non-ignored files; ignored files,
+nested repositories and branch changes are not compared.
+
+`--plan` prints the selection without running it. `--evidence <file>` writes the
+JSON result, and the file must lie outside the repository. `--evidence-dir <dir>`
+writes one redacted file per suite under `<dir>/<execution id>/suites/` and records each
+file's SHA-256 in that suite's `evidence_refs`; the sealed result is written as
+`result.json` beside them. Both paths must lie outside the repository, and the directory is
+created before any suite runs, so an unusable location stops the run first. `--validate <file>`
+checks a stored result. `--validate <file> --evidence-dir <dir>` also re-hashes each per-suite
+file and compares it with the sealed record, and fails if a file is missing, altered or does
+not match its suite. `--view founder|engineering|evidence <file>` renders a result without
+running any suite.
+
+Each result records `environment.verification`, where every fact is labelled VERIFIED
+(checked against an independent source in this run), DECLARED (stated by the harness
+policy, not isolated) or NOT_VERIFIED (not checked by this run). `local-stack-identity` is
+VERIFIED only when a live status call in this run reports an identity bound to this checkout
+and branch. Hosted backends are always NOT_VERIFIED here; the Canary smoke command owns those
+checks. `cost` records selected, blocked and not-run suite counts with durations.
+`executed_suites` counts suites whose process reported an exit status; a process stopped by a
+timeout or cancellation has none and is not counted, so that figure is a lower bound. AI token
+use is reported as NOT_MEASURED because this harness does not measure it.
+
+Deferred decisions:
+
+- Parallel suite execution is deferred. Why: suites share a local database and
+  process-level state, and no isolation has been measured. Revisit only after suite
+  resource isolation and shared-state safety are demonstrated and measured.
+- Retry classification is deferred. Why: there is no flakiness history to classify
+  against, and a retry could hide a critical failure. Revisit only after reliable
+  historical flakiness data exists and a retry cannot hide critical failures.
+
+The integrity reporter started by `scripts/run-tests.mjs` keeps the normal spec output
 but fails the run when a persistent test is skipped, marked todo, or its file executes
 no passing test, because `node --test` otherwise exits 0 for all three. A legitimate
 exception is a reviewed `repositoryHygiene.testExceptions` entry in `package.json`

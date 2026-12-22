@@ -456,6 +456,18 @@ export async function observeOwnedSession(page, expected, { publishable, query =
   }
 }
 
+export async function openAccountSection({ page, expect, action, record = true }) {
+  const closeMenu = page.getByRole('button', { name: 'Đóng menu', exact: true });
+  await expect.poll(async () => await closeMenu.isVisible() || await page.getByRole('button', { name: 'Mở menu', exact: true }).isVisible(), { timeout: 90000 }).toBe(true);
+  if (await closeMenu.isVisible()) {
+    await closeMenu.click();
+    await expect(closeMenu).toBeHidden();
+  }
+  await page.getByRole('tab', { name: 'Cá nhân', exact: true }).click();
+  await expect(page).toHaveURL(/\/me$/);
+  if (record) action('open-account');
+}
+
 export async function driveApplication({ mode, port, credentials, observation }) {
   const require = createRequire(import.meta.url);
   const { chromium } = require('playwright-core');
@@ -489,17 +501,6 @@ export async function driveApplication({ mode, port, credentials, observation })
     await expect(page.getByText('Bạn đang dùng với tư cách khách', { exact: true }).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Đăng nhập với vai trò Khách hàng', exact: true })).toBeVisible();
   }
-  async function openAccountSection(record = true) {
-    const closeMenu = page.getByRole('button', { name: 'Đóng menu', exact: true });
-    await expect.poll(async () => await closeMenu.isVisible() || await page.getByRole('button', { name: 'Mở menu', exact: true }).isVisible(), { timeout: 90000 }).toBe(true);
-    if (!await closeMenu.isVisible()) {
-      try { await page.getByRole('button', { name: 'Mở menu', exact: true }).click({ timeout: 1500 }); }
-      catch (error) { if (!await closeMenu.isVisible()) throw error; }
-    }
-    await page.getByRole('tab', { name: 'Cá nhân', exact: true }).click();
-    await expect(page).toHaveURL(/\/me$/);
-    if (record) action('open-account');
-  }
   async function driveSteps(context) {
     const consoleEvents = [];
     const traffic = verificationNetwork();
@@ -523,7 +524,7 @@ export async function driveApplication({ mode, port, credentials, observation })
       if (step.op === 'goto') {
         const url = `${origin}${step.path}`; assertAppUrl(url, port); await page.goto(url, { timeout: 240000 });
       } else if (step.op === 'click') await locate(step.target).click();
-      else if (step.op === 'account') await openAccountSection(false);
+      else if (step.op === 'account') await openAccountSection({ page, expect, action, record: false });
       else if (step.op === 'fill') await locate(step.target).fill(step.value);
       else if (step.op === 'press') await locate(step.target).press(step.key);
       else if (step.op === 'back') await page.goBack();
@@ -615,7 +616,7 @@ export async function driveApplication({ mode, port, credentials, observation })
       observed('no-protected-request', before === 0 && protectedRequests() === 0);
       await capture('operator-denied');
     } else {
-    await openAccountSection();
+    await openAccountSection({ page, expect, action });
     await expectGuestState();
     await capture('guest-account');
     if (observation?.scenario === 'M07') observed('guest-visible', true);
@@ -652,7 +653,7 @@ export async function driveApplication({ mode, port, credentials, observation })
       action('sign-in');
       checks.push('synthetic-sign-in-against-canary');
       await expect(page.getByRole('textbox', { name: 'Nhắn Kael' })).toBeVisible();
-      await openAccountSection();
+      await openAccountSection({ page, expect, action });
       await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Đổi vai trò, Khách hàng', exact: true })).toBeVisible();
       observed('customer-visible', true);

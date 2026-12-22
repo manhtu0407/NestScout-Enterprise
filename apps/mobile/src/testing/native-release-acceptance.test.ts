@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { checkBuildEnvironment, checkCommittedProfile, committedEnvErrors, evidenceShapeErrors, hermesRuntime, nativeReleaseRequired, releaseEvidenceErrors, storeProfileErrors, testflightGroupErrors, type EasProfile, type EasSubmitProfile, type EvidenceRecord } from '../release/native-release-policy.ts';
@@ -23,8 +23,86 @@ function preflightEnvironment(env: Record<string, string>): NodeJS.ProcessEnv {
   return { ...base, ...env };
 }
 
-function runPreflight(args: string[], env: Record<string, string>) {
-  return spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', 'src/release/native-preflight.ts', ...args], { cwd: appRoot, env: preflightEnvironment(env), encoding: 'utf8' });
+const handledPreflightExits = [0, 1, 2];
+const diagnosticLimit = 4000;
+const secretNamePattern = /KEY|SECRET|TOKEN|PASSWORD|PUBLISHABLE/i;
+
+type ChildRun = {
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  stdout: string;
+  stderr: string;
+  secrets: string[];
+  reportDirectory: string | null;
+  reportFiles: string[];
+};
+
+function secretValues(env: Record<string, string>): string[] {
+  return Object.entries(env).filter(([name]) => secretNamePattern.test(name)).map(([, value]) => value);
+}
+
+function isUnexpectedTermination(status: number | null, signal: NodeJS.Signals | null): boolean {
+  return signal !== null || status === null || !handledPreflightExits.includes(status);
+}
+
+function redactDiagnostics(text: string, secrets: string[]): string {
+  const withoutSecrets = secrets.filter(secret => secret.length >= 8).reduce((output, secret) => output.split(secret).join('[REDACTED]'), text);
+  return withoutSecrets
+    .replace(/sb_(?:publishable|secret)_[A-Za-z0-9_-]+/g, '[REDACTED]')
+    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[REDACTED]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]')
+    .replace(/:\/\/[^\s/:@]+:[^\s/@]+@/g, '://[REDACTED]@')
+    .replace(/\b([A-Za-z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Za-z0-9_]*=)\S+/gi, '$1[REDACTED]')
+    .replace(/([A-Za-z]:(?:\\\\|\\|\/)Users(?:\\\\|\\|\/))[^\\/\r\n]+/gi, '$1[USER]')
+    .replace(/(\/(?:home|Users)\/)[^/\r\n]+/g, '$1[USER]');
+}
+
+function boundedDiagnostic(text: string): string {
+  if (text.length <= diagnosticLimit) return text;
+  return `[${text.length - diagnosticLimit} characters omitted]\n${text.slice(-diagnosticLimit)}`;
+}
+
+function unexpectedTerminationMessage(run: ChildRun, expected: number): string {
+  const status = run.status === null ? 'none' : `${run.status} (0x${(run.status >>> 0).toString(16).toUpperCase().padStart(8, '0')})`;
+  return [
+    `the native preflight child ended unexpectedly, not with the handled exit ${expected}: exit status ${status}, signal ${run.signal ?? 'none'}`,
+    `diagnostic report location: ${run.reportDirectory === null ? 'none was written' : redactDiagnostics(run.reportDirectory, run.secrets)}`,
+    `diagnostic report files: ${run.reportFiles.length > 0 ? run.reportFiles.join(', ') : 'none'}`,
+    `stdout (redacted, bounded):\n${boundedDiagnostic(redactDiagnostics(run.stdout, run.secrets))}`,
+    `stderr (redacted, bounded):\n${boundedDiagnostic(redactDiagnostics(run.stderr, run.secrets))}`,
+  ].join('\n');
+}
+
+function expectExit(run: ChildRun, expected: number): void {
+  if (isUnexpectedTermination(run.status, run.signal)) throw new Error(unexpectedTerminationMessage(run, expected));
+  expect(run.status).toBe(expected);
+}
+
+function spawnDiagnosedNode(nodeArgs: string[], env: Record<string, string>, cwd: string): ChildRun {
+  const reportDirectory = mkdtempSync(path.join(tmpdir(), 'nestscout-native-diagnostics-'));
+  const secrets = secretValues(env);
+  const result = spawnSync(process.execPath, ['--report-on-fatalerror', '--report-exclude-env', `--report-directory=${reportDirectory}`, ...nodeArgs], { cwd, env: preflightEnvironment(env), encoding: 'utf8' });
+  const reportFiles = readdirSync(reportDirectory);
+  const kept = isUnexpectedTermination(result.status, result.signal) && reportFiles.length > 0;
+  if (kept) {
+    for (const file of reportFiles) {
+      const target = path.join(reportDirectory, file);
+      writeFileSync(target, redactDiagnostics(readFileSync(target, 'utf8'), secrets));
+    }
+  } else rmSync(reportDirectory, { recursive: true, force: true });
+  return {
+    status: result.status,
+    signal: result.signal,
+    stdout: result.stdout ?? '',
+    stderr: `${result.stderr ?? ''}${result.error ? String(result.error) : ''}`,
+    secrets,
+    reportDirectory: kept ? reportDirectory : null,
+    reportFiles: kept ? reportFiles : [],
+  };
+}
+
+function runPreflight(args: string[], env: Record<string, string>, cwd: string = appRoot): ChildRun {
+  return spawnDiagnosedNode(['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', 'src/release/native-preflight.ts', ...args], env, cwd);
 }
 
 function testflightEnv(extra: Record<string, string> = {}): Record<string, string> {
@@ -291,32 +369,32 @@ describe('committed and build-time configuration', () => {
 describe('the pre-build gate checks build readiness only and never requires acceptance of a binary that does not exist yet', () => {
   test('a TestFlight build without its publishable secret is blocked', () => {
     const result = runPreflight(['--mode', 'pre-build'], testflightEnv({ EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY: '' }));
-    expect(result.status).toBe(1);
+    expectExit(result, 1);
     expect(result.stderr).toContain('EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY is required');
     expect(result.stdout + result.stderr).not.toContain(fixtureKey);
   });
 
   test('an authorized TestFlight candidate builds without release evidence', () => {
     const result = runPreflight(['--mode', 'pre-build'], testflightEnv());
-    expect(result.status).toBe(0);
+    expectExit(result, 0);
     expect(result.stdout).toContain('PASS: testflight');
   });
 
   test('an App Store build with valid configuration builds before the binary exists to be accepted', () => {
     const result = runPreflight(['--mode', 'pre-build'], appStoreEnv());
-    expect(result.status).toBe(0);
+    expectExit(result, 0);
     expect(result.stdout).toContain('PASS: app-store');
   });
 
   test('acceptance supplied through the build environment is refused', () => {
     const result = runPreflight(['--mode', 'pre-build'], appStoreEnv({ NESTSCOUT_RELEASE_EVIDENCE: '[]' }));
-    expect(result.status).toBe(1);
+    expectExit(result, 1);
     expect(result.stderr).toContain('is not read at build time');
   });
 
   test('a profile missing from eas.json cannot be classified and is refused', () => {
     const result = runPreflight(['--mode', 'pre-build'], { EAS_BUILD_PROFILE: 'preview' });
-    expect(result.status).toBe(1);
+    expectExit(result, 1);
     expect(result.stderr).toContain('not defined in eas.json');
   });
 
@@ -329,16 +407,16 @@ describe('the pre-build gate checks build readiness only and never requires acce
       copyFileSync(path.join(appRoot, 'src/release/native-release-policy.ts'), path.join(root, 'src/release/native-release-policy.ts'));
       copyFileSync(path.join(appRoot, 'src/lib/environment-targets.ts'), path.join(root, 'src/lib/environment-targets.ts'));
       copyFileSync(path.join(appRoot, 'eas.json'), path.join(root, 'eas.json'));
-      const result = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', 'src/release/native-preflight.ts', '--mode', 'pre-build'], { cwd: root, env: preflightEnvironment(testflightEnv()), encoding: 'utf8' });
+      const result = runPreflight(['--mode', 'pre-build'], testflightEnv(), root);
       expect(result.stderr).toBe('');
-      expect(result.status).toBe(0);
+      expectExit(result, 0);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   }, 60000);
 
   test('an unknown mode fails closed with exit code 2', () => {
-    expect(runPreflight(['--mode', 'bogus'], {}).status).toBe(2);
+    expectExit(runPreflight(['--mode', 'bogus'], {}), 2);
   });
 });
 
@@ -351,19 +429,19 @@ describe('the release mode binds acceptance to the clean checkout and the artifa
 
   test('release evidence is required as a file, never from the environment', () => {
     const result = runPreflight(['--mode', 'release', '--profile', 'app-store', '--artifact', path.join(appRoot, 'package.json')], {});
-    expect(result.status).toBe(1);
+    expectExit(result, 1);
     expect(result.stderr).toContain('--evidence <file> is required');
   });
 
   test('the artifact file is required', () => {
     const result = runPreflight(['--mode', 'release', '--profile', 'app-store', '--evidence', path.join(scratch, 'none.json')], {});
-    expect(result.status).toBe(1);
+    expectExit(result, 1);
     expect(result.stderr).toContain('--artifact <file> is required');
   });
 
   test('an unknown release profile is refused', () => {
     const result = runPreflight(['--mode', 'release', '--profile', 'preview', '--evidence', 'x', '--artifact', 'y'], {});
-    expect(result.status).toBe(1);
+    expectExit(result, 1);
     expect(result.stderr).toContain('--profile must be one of');
   });
 
@@ -371,7 +449,7 @@ describe('the release mode binds acceptance to the clean checkout and the artifa
     const evidencePath = path.join(scratch, 'evidence.json');
     writeFileSync(evidencePath, JSON.stringify([physicalRecord({ revision: '0'.repeat(40) }), authorizationRecord({ revision: '0'.repeat(40) })]));
     const result = runPreflight(['--mode', 'release', '--profile', 'app-store', '--evidence', evidencePath, '--artifact', path.join(appRoot, 'package.json')], {});
-    expect(result.status).toBe(1);
+    expectExit(result, 1);
     expect(result.stderr).toContain('FAIL:');
     expect(result.stdout).not.toContain('PASS:');
   });
@@ -380,13 +458,13 @@ describe('the release mode binds acceptance to the clean checkout and the artifa
     const evidencePath = path.join(scratch, 'broken.json');
     writeFileSync(evidencePath, '{"secret": ');
     const result = runPreflight(['--mode', 'release', '--profile', 'app-store', '--evidence', evidencePath, '--artifact', path.join(appRoot, 'package.json')], {});
-    expect(result.status).toBe(1);
+    expectExit(result, 1);
     expect(result.stderr).toContain('not valid JSON');
     expect(result.stderr).not.toContain('secret');
   });
 
   test('an unknown mode fails closed with exit code 2', () => {
-    expect(runPreflight(['--mode', 'bogus'], {}).status).toBe(2);
+    expectExit(runPreflight(['--mode', 'bogus'], {}), 2);
   });
 });
 
@@ -394,6 +472,153 @@ describe('the static gate covers committed profiles, the Intl gate and the Herme
   test('the repository state passes the static gate', () => {
     const result = runPreflight(['--mode', 'static'], {});
     expect(result.stderr).toBe('');
-    expect(result.status).toBe(0);
+    expectExit(result, 0);
   }, 120000);
+});
+
+describe('the preflight child keeps its diagnostics apart and separates handled exits from native termination', () => {
+  const repositoryRoot = path.resolve(appRoot, '..', '..');
+  const reportFlag = '--report-directory=';
+
+  function failureOf(action: () => void): string {
+    try {
+      action();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return '';
+  }
+
+  function childRun(overrides: Partial<ChildRun> = {}): ChildRun {
+    return { status: 1, signal: null, stdout: '', stderr: '', secrets: [], reportDirectory: null, reportFiles: [], ...overrides };
+  }
+
+  test('stdout and stderr are captured apart, the child receives only the diagnostic flags beyond its own arguments and environment, and a handled run leaves no directory', () => {
+    const script = "console.log(JSON.stringify({ execArgv: process.execArgv, env: Object.keys(process.env) })); console.error('diagnostic-probe');";
+    const env = { NESTSCOUT_DIAGNOSTIC_PROBE: 'probe-value' };
+    const run = spawnDiagnosedNode(['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '-e', script], env, appRoot);
+    expectExit(run, 0);
+    const child = JSON.parse(run.stdout) as { execArgv: string[]; env: string[] };
+    expect(run.stderr).toBe('diagnostic-probe\n');
+    expect(child.execArgv).toContain('--report-on-fatalerror');
+    expect(child.execArgv.filter(argument => !argument.startsWith('--report-')).sort()).toEqual(['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '-e', script].sort());
+    const reportArgument = child.execArgv.find(argument => argument.startsWith(reportFlag));
+    if (reportArgument === undefined) throw new Error('the diagnostic report directory flag is missing');
+    const directory = reportArgument.slice(reportFlag.length);
+    expect(path.isAbsolute(directory)).toBe(true);
+    expect(path.relative(repositoryRoot, directory).split(path.sep)[0]).toBe('..');
+    expect(existsSync(directory)).toBe(false);
+    const bare = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '-e', script], { env: preflightEnvironment(env), encoding: 'utf8' });
+    const bareChild = JSON.parse(bare.stdout) as { env: string[] };
+    expect([...child.env].sort()).toEqual([...bareChild.env].sort());
+    expect(child.env.map(name => name.toUpperCase())).toContain('NESTSCOUT_DIAGNOSTIC_PROBE');
+    expect(run.reportDirectory).toBeNull();
+  });
+
+  test('the real preflight child keeps its handled failure on stderr and leaves no diagnostic directory', () => {
+    const run = runPreflight(['--mode', 'pre-build'], testflightEnv({ EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY: '' }));
+    expectExit(run, 1);
+    expect(run.stderr).toContain('EXPO_PUBLIC_TESTFLIGHT_SUPABASE_PUBLISHABLE_KEY is required');
+    expect(run.stdout).not.toContain('FAIL:');
+    expect(run.reportDirectory).toBeNull();
+  });
+
+  test('a handled exit with the expected code passes, and a different handled code is a plain mismatch rather than a native termination', () => {
+    const handled = childRun({ status: 1 });
+    expect(() => expectExit(handled, 1)).not.toThrow();
+    const mismatch = failureOf(() => expectExit(handled, 0));
+    expect(mismatch).toMatch(/Received: 1/);
+    expect(mismatch).not.toMatch(/ended unexpectedly/);
+  });
+
+  test('a Windows crash status is never a handled exit, and its failure carries the report location and bounded, redacted diagnostics', () => {
+    const fixtureKey = ['sb', 'publishable', 'fixture', '0001'].join('_');
+    const run = childRun({
+      status: 3221226505,
+      stdout: `${'o'.repeat(6000)}${fixtureKey}`,
+      stderr: `runtime fault at ${fixtureKey}\nC:\\Users\\Alice Example\\nestscout\\app`,
+      secrets: [fixtureKey],
+      reportDirectory: 'C:\\diagnostics\\nestscout-native-diagnostics-probe',
+      reportFiles: ['report.20261221.json'],
+    });
+    const message = failureOf(() => expectExit(run, 1));
+    expect(message).toMatch(/ended unexpectedly/);
+    expect(message).toContain('3221226505 (0xC0000409)');
+    expect(message).toContain('C:\\diagnostics\\nestscout-native-diagnostics-probe');
+    expect(message).toContain('report.20261221.json');
+    expect(message).toContain('characters omitted');
+    expect(message).toContain('C:\\Users\\[USER]\\nestscout\\app');
+    expect(message).not.toContain(fixtureKey);
+    expect(message).not.toContain('Alice Example');
+    expect(message).not.toContain('o'.repeat(5000));
+  });
+
+  test('a report location under a user profile is redacted in the failure message, so no user name reaches the output', () => {
+    const windows = childRun({ status: 3, reportDirectory: 'C:\\Users\\Alice Example\\AppData\\Local\\Temp\\nestscout-native-diagnostics-probe', reportFiles: ['report.json'] });
+    const windowsMessage = failureOf(() => expectExit(windows, 1));
+    expect(windowsMessage).toContain('C:\\Users\\[USER]\\AppData\\Local\\Temp\\nestscout-native-diagnostics-probe');
+    expect(windowsMessage).not.toContain('Alice Example');
+    const posix = childRun({ status: 3, reportDirectory: '/home/alice/tmp/nestscout-native-diagnostics-probe', reportFiles: ['report.json'] });
+    const posixMessage = failureOf(() => expectExit(posix, 1));
+    expect(posixMessage).toContain('/home/[USER]/tmp/nestscout-native-diagnostics-probe');
+    expect(posixMessage).not.toContain('/home/alice');
+    const escaped = childRun({ status: 3, stderr: JSON.stringify({ cwd: 'C:\\Users\\Alice Example\\app' }), reportDirectory: 'D:\\Users\\Alice Example\\AppData', reportFiles: ['report.json'] });
+    const escapedMessage = failureOf(() => expectExit(escaped, 1));
+    expect(escapedMessage).toContain('D:\\Users\\[USER]\\AppData');
+    expect(escapedMessage).toContain('C:\\\\Users\\\\[USER]\\\\app');
+    expect(escapedMessage).not.toContain('Alice Example');
+  });
+
+  test('a Node report kept for an unexpected exit holds no environment values', () => {
+    const value = 'nestscout-report-env-probe-0001';
+    const run = spawnDiagnosedNode(['-e', 'process.report.writeReport(); process.exit(3);'], { NESTSCOUT_REPORT_ENV_PROBE: value }, appRoot);
+    const directory = run.reportDirectory ?? '';
+    try {
+      expect(run.status).toBe(3);
+      expect(run.reportFiles.length).toBeGreaterThan(0);
+      for (const file of run.reportFiles) expect(readFileSync(path.join(directory, file), 'utf8')).not.toContain(value);
+    } finally {
+      if (run.reportDirectory !== null) rmSync(run.reportDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test('a signal termination is unexpected even when no exit status is reported', () => {
+    const run = childRun({ status: null, signal: 'SIGABRT' });
+    expect(failureOf(() => expectExit(run, 1))).toMatch(/ended unexpectedly[\s\S]*signal SIGABRT/);
+  });
+
+  test('a real child that is terminated unexpectedly is refused, and its written report stays outside the repository until the test removes its own probe', () => {
+    const crash = process.platform === 'win32'
+      ? { status: 3221226505, signal: null, end: 'process.exit(3221226505);' }
+      : { status: null, signal: 'SIGTERM', end: "process.kill(process.pid, 'SIGTERM');" };
+    const probe = `const fs = require('node:fs'); const path = require('node:path'); const flag = process.execArgv.find(argument => argument.startsWith('--report-directory=')); fs.writeFileSync(path.join(flag.slice('--report-directory='.length), 'probe-report.json'), JSON.stringify({ cwd: 'C:\\\\Users\\\\Alice Example\\\\app' })); console.error('fault-probe'); ${crash.end}`;
+    const run = spawnDiagnosedNode(['-e', probe], {}, appRoot);
+    try {
+      expect(run.status).toBe(crash.status);
+      expect(run.signal).toBe(crash.signal);
+      expect(run.reportFiles).toEqual(['probe-report.json']);
+      const directory = run.reportDirectory ?? '';
+      expect(directory).not.toBe('');
+      expect(path.relative(repositoryRoot, directory).split(path.sep)[0]).toBe('..');
+      expect(existsSync(path.join(directory, 'probe-report.json'))).toBe(true);
+      const retained = readFileSync(path.join(directory, 'probe-report.json'), 'utf8');
+      expect(retained).not.toContain('Alice Example');
+      expect(retained).toContain('[USER]');
+      const message = failureOf(() => expectExit(run, 1));
+      expect(message).toContain(path.basename(directory));
+      expect(message).toContain('probe-report.json');
+      expect(message).toContain('fault-probe');
+    } finally {
+      if (run.reportDirectory !== null) rmSync(run.reportDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test('an unexpected exit that writes no report removes its empty diagnostic directory', () => {
+    const run = spawnDiagnosedNode(['-e', "console.log(process.execArgv.find(argument => argument.startsWith('--report-directory=')).slice('--report-directory='.length)); process.exit(3);"], {}, appRoot);
+    expect(run.status).toBe(3);
+    expect(run.reportDirectory).toBeNull();
+    expect(run.reportFiles).toEqual([]);
+    expect(existsSync(run.stdout.trim())).toBe(false);
+    expect(failureOf(() => expectExit(run, 1))).toMatch(/none was written/);
+  });
 });

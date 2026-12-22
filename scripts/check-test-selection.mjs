@@ -1,10 +1,25 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { git, repositoryFiles } from './repository-files.mjs';
 import { checkPath } from './check-hygiene.mjs';
 import { root } from './tool-path.mjs';
+import { git, repositoryFiles } from './repository-files.mjs';
+import { assertEvidenceOutsideRepository } from './nqh-common.mjs';
+import { runNativeAcceptance } from './nqh-environment.mjs';
+import { verifyEvidencePackage, verifySuiteEvidence } from './nqh-evidence.mjs';
+import { changedFiles, impactModes, impactedVerification } from './nqh-planner.mjs';
+import { installInterruptHandlers } from './nqh-process.mjs';
+import { readQualityResult, renderQualityView } from './nqh-result.mjs';
+import { runQuality } from './nqh-runner.mjs';
+
+export { assertEvidenceOutsideRepository } from './nqh-common.mjs';
+export { environmentVerification, interpretLocalStack, localStackProbe, probes, runNativeAcceptance } from './nqh-environment.mjs';
+export { approvalReuse, liveAuthorization, verifyEvidencePackage, verifyExternalEvidence, verifySuiteEvidence, writeSuiteEvidence } from './nqh-evidence.mjs';
+export { declaredFullCheckCovers, fullCheckInvocations, impactedVerification, proveFullCheckCoverage, readFeatureMap, readPackageScripts, registryDigest, requiredSuiteIds, withDependencies } from './nqh-planner.mjs';
+export { cancelActiveCommands, extractCounts, installInterruptHandlers, interruptState, tailDiagnostics } from './nqh-process.mjs';
+export { containsSecret, createStreamRedactor, redactText } from './nqh-redaction.mjs';
+export { aggregateVerdict, assertQualityResult, readQualityResult, renderQualityView, sealQualityResult, validateQualityResult } from './nqh-result.mjs';
+export { executeSuites, runQuality } from './nqh-runner.mjs';
 
 const runners = ['verify:foundation', 'verify:supabase', 'verify:negative', 'db:mcp:test'];
 const requiredChecks = [
@@ -175,60 +190,104 @@ export function checkNewTestSuites(repository = root, base = targetBase(reposito
   }
 }
 
-const impactRules = Object.freeze([
-  { when: /^supabase\/(?:migrations|tests|functions)\//, run: ['npm run verify:supabase', 'npm run typecheck:db'] },
-  { when: /^apps\/admin\/src\/lib\/[^/]+\.ts$/, run: ['npm run test:admin'] },
-]);
-const mobileSource = /^apps\/mobile\/src\/(?!testing\/)[A-Za-z0-9._/-]+\.tsx?$/;
-const mobilePrefix = 'apps/mobile/';
-
-export function impactedVerification(files, exists = file => existsSync(path.join(root, file))) {
-  const mobile = [];
-  const commands = [];
-  for (const file of files) {
-    if (mobileSource.test(file)) {
-      if (!exists(file)) return { full: true, commands: ['npm run check'] };
-      mobile.push(file.slice(mobilePrefix.length));
-      continue;
+function parseImpactArguments(args) {
+  const options = { mode: 'targeted', plan: false, evidence: null, evidenceDir: null };
+  for (let index = 0; index < args.length; index++) {
+    const argument = args[index];
+    if (argument === '--plan') options.plan = true;
+    else if (argument === '--mode' && impactModes.includes(args[index + 1])) options.mode = args[++index];
+    else if (argument === '--kael-live') options.kaelLive = true;
+    else if (argument === '--evidence-dir' && args[index + 1] && !args[index + 1].startsWith('--')) options.evidenceDir = assertEvidenceOutsideRepository(args[++index]);
+    else if (argument === '--evidence' && args[index + 1] && !args[index + 1].startsWith('--')) {
+      options.evidence = assertEvidenceOutsideRepository(args[++index]);
+      if (!existsSync(path.dirname(options.evidence))) throw new Error('Quality evidence directory does not exist; create it before running.');
     }
-    const rule = impactRules.find(item => item.when.test(file));
-    if (!rule || !exists(file)) return { full: true, commands: ['npm run check'] };
-    for (const command of rule.run) if (!commands.includes(command)) commands.push(command);
+    else throw new Error('Use --impact [--mode targeted|extended|full] [--plan] [--evidence <file outside the repository>] [--evidence-dir <directory outside the repository>].');
   }
-  if (mobile.length > 0) {
-    commands.push(`npm exec --workspace apps/mobile -- jest --ci --findRelatedTests ${mobile.join(' ')}`);
-    commands.push('npm exec --workspace apps/mobile -- jest --ci src/testing');
-  }
-  return { full: false, commands };
+  return options;
 }
 
-function changedFiles(repository, base) {
-  const tracked = git(repository, ['diff', '--no-renames', '--name-only', '--diff-filter=ACMRD', '-z', base, '--']).split('\0');
-  const untracked = git(repository, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0');
-  return [...new Set([...tracked, ...untracked].filter(Boolean))];
+export function persistQualityResult(result, { evidence = null, evidenceDir = null } = {}) {
+  const sealed = `${JSON.stringify(result, null, 2)}\n`;
+  try {
+    if (evidence) writeFileSync(evidence, sealed);
+    if (evidenceDir) writeFileSync(path.join(evidenceDir, result.execution_id, 'result.json'), sealed);
+    return null;
+  } catch (error) {
+    return error.code ?? 'write error';
+  }
 }
 
-function runImpact(final) {
+async function runImpact(options) {
   const base = targetBase();
   if (base === null) throw new Error('No comparison base resolved; run the full check.');
   const files = changedFiles(root, base);
-  const plan = final ? { full: true, commands: ['npm run check'] } : impactedVerification(files);
-  console.log(`${plan.full ? 'Full' : 'Targeted'} verification for ${files.length} changed files:`);
-  for (const command of plan.commands) {
-    console.log(`> ${command}`);
-    if (spawnSync(command, { cwd: root, stdio: 'inherit', shell: true }).status !== 0) process.exit(1);
+  const plan = impactedVerification(files, undefined, { mode: options.mode, kaelLive: options.kaelLive === true });
+  console.log(`${plan.mode} verification for ${files.length} changed files${plan.reasons.length ? ` (${plan.reasons.join('; ')})` : ''}:`);
+  if (options.plan) {
+    for (const suite of plan.suites) console.log(`  ${suite.id} [${suite.tier}]${suite.command ? ` ${suite.command}` : ''} — ${suite.reasons.join('; ')}`);
+    return 0;
   }
+  const result = await runQuality(plan, { repository: root, base, evidenceDir: options.evidenceDir, plannedFiles: files });
+  const failure = persistQualityResult(result, options);
+  if (failure) {
+    console.error(`Evidence was not fully written (${failure}); this run's verdict is not recorded, and its files must not be relied on.`);
+    return 1;
+  }
+  console.log(renderQualityView(result, 'founder'));
+  return result.exit_code;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [flag, ...extra] = process.argv.slice(2);
-  if (flag === '--impact') {
-    if (extra.length > 1 || (extra.length === 1 && extra[0] !== '--final')) throw new Error('Use --impact or --impact --final.');
-    runImpact(extra[0] === '--final');
-  } else {
-    if (flag !== undefined) throw new Error('Use no arguments or --impact [--final].');
+async function main(args) {
+  const [flag, ...rest] = args;
+  if (flag === undefined) {
     checkNewTestSuites();
     checkTestSelection();
     console.log('Persistent test selection and aggregate checks passed for index and working tree.');
+    return 0;
   }
+  if (flag === '--impact') {
+    const options = parseImpactArguments(rest);
+    installInterruptHandlers(process);
+    return runImpact(options);
+  }
+  if (flag === '--validate') {
+    if (rest.length === 1) {
+      readQualityResult(rest[0]);
+      console.log('Quality result valid.');
+      return 0;
+    }
+    if (rest.length === 3 && rest[1] === '--evidence-dir') {
+      const problems = verifySuiteEvidence(path.resolve(rest[2]), readQualityResult(rest[0]));
+      if (problems.length) throw new Error(`Quality evidence does not verify: ${problems.join('; ')}`);
+      console.log('Quality result and per-suite evidence valid.');
+      return 0;
+    }
+    throw new Error('Use --validate <result file> [--evidence-dir <directory>].');
+  }
+  if (flag === '--verify-package') {
+    if (rest.length !== 3) throw new Error('Use --verify-package <result file> <evidence directory> <trust anchor file>.');
+    const problems = verifyEvidencePackage(path.resolve(rest[0]), path.resolve(rest[1]), path.resolve(rest[2]));
+    if (problems.length) throw new Error(`Evidence package does not verify: ${problems.join('; ')}`);
+    console.log('Evidence package verified offline: result integrity, per-suite evidence, signatures, trust anchors, candidate binding and artifacts.');
+    return 0;
+  }
+  if (flag === '--native-acceptance') {
+    const outcome = runNativeAcceptance();
+    console.log(JSON.stringify(outcome));
+    return outcome.exit;
+  }
+  if (flag === '--view') {
+    if (rest.length !== 2) throw new Error('Use --view <founder|engineering|evidence> <result file>.');
+    console.log(renderQualityView(readQualityResult(rest[1]), rest[0]));
+    return 0;
+  }
+  throw new Error('Use no arguments, --impact [--mode targeted|extended|full] [--plan] [--evidence <file>] [--evidence-dir <directory>], --validate <file> or --view <founder|engineering|evidence> <file>.');
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then(
+    code => { process.exitCode = code; },
+    error => { console.error(error.message); process.exitCode = 1; },
+  );
 }

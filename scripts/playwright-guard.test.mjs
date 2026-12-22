@@ -9,7 +9,7 @@ import test from 'node:test';
 import { canary } from './canary-environment.mjs';
 import { allowedBrowserOrigins, assertAppUrl, assertServedBackend, browserLaunchArgs, canarySecrets, guardContext, isAllowedRequest, playwrightEnvironment, sessionName, verifyPreviewBackend } from './playwright-guard.mjs';
 import { assertNoGlobalOverride, parseInteraction, runInteraction } from './playwright-session.mjs';
-import { assertProductionRejected, awaitPreviewReady, driveApplication, observeOwnedSession, productionProbe, redact, runCanarySmoke, runProductVerification } from './playwright-canary-smoke.mjs';
+import { assertProductionRejected, awaitPreviewReady, driveApplication, observeOwnedSession, openAccountSection, productionProbe, redact, runCanarySmoke, runProductVerification } from './playwright-canary-smoke.mjs';
 import { createChunkedStorage } from '../apps/mobile/src/lib/chunked-storage.ts';
 import { root } from './tool-path.mjs';
 
@@ -366,6 +366,70 @@ test('smoke reports an unverified cleanup as failure and redacts synthetic value
   harness.overrides.accounts = async action => action === 'create' ? { run: 'owned-run' } : { alreadyAbsent: false };
   await assert.rejects(runCanarySmoke({ mode: 'authenticated', port: 8095 }, harness.overrides), /cleanup failed for run owned-run/);
   assert.equal(redact('fill("synthetic") for owned@example.invalid', { a: 'synthetic', b: 'owned@example.invalid' }), 'fill("<secret>") for <secret>');
+});
+
+function accountFixture({ menuOpen = true, menuPresent = true, navigates = true }) {
+  const state = { menuOpen };
+  const events = [];
+  const actions = [];
+  const page = {
+    url: 'http://127.0.0.1:8095/',
+    getByRole: (role, { name }) => ({
+      name,
+      isVisible: async () => {
+        if (name === 'Đóng menu') return menuPresent && state.menuOpen;
+        if (name === 'Mở menu') return menuPresent && !state.menuOpen;
+        return false;
+      },
+      click: async () => {
+        events.push(`click ${role} ${name}`);
+        if (role === 'tab' && state.menuOpen) throw new Error('the tab click is intercepted by the open menu');
+        if (role === 'button' && name === 'Đóng menu') state.menuOpen = false;
+        if (role === 'tab' && name === 'Cá nhân' && navigates) page.url = 'http://127.0.0.1:8095/me';
+      },
+    }),
+  };
+  const expect = Object.assign(
+    subject => ({
+      toBeHidden: async () => {
+        events.push(`hidden ${subject.name}`);
+        if (await subject.isVisible()) throw new Error(`${subject.name} stayed visible`);
+      },
+      toHaveURL: async pattern => {
+        events.push(`url ${page.url}`);
+        if (!pattern.test(page.url)) throw new Error(`${page.url} does not match ${pattern}`);
+      },
+    }),
+    {
+      poll: (read, { timeout }) => ({
+        toBe: async expected => {
+          events.push(`poll ${timeout}`);
+          if ((await read()) !== expected) throw new Error('the menu state never settled');
+        },
+      }),
+    },
+  );
+  return { page, expect, events, actions, action: name => actions.push(name) };
+}
+
+test('the account step closes an open menu before opening the Cá nhân tab, and records the action only when asked', async () => {
+  const open = accountFixture({ menuOpen: true });
+  await openAccountSection({ page: open.page, expect: open.expect, action: open.action });
+  assert.deepEqual(open.events, ['poll 90000', 'click button Đóng menu', 'hidden Đóng menu', 'click tab Cá nhân', 'url http://127.0.0.1:8095/me']);
+  assert.deepEqual(open.actions, ['open-account']);
+  const closed = accountFixture({ menuOpen: false });
+  await openAccountSection({ page: closed.page, expect: closed.expect, action: closed.action, record: false });
+  assert.deepEqual(closed.events, ['poll 90000', 'click tab Cá nhân', 'url http://127.0.0.1:8095/me']);
+  assert.deepEqual(closed.actions, []);
+});
+
+test('the account step fails without recording the action when the menu never settles or the tab does not open the account', async () => {
+  const absent = accountFixture({ menuPresent: false });
+  await assert.rejects(openAccountSection({ page: absent.page, expect: absent.expect, action: absent.action }), /the menu state never settled/);
+  assert.deepEqual(absent.actions, []);
+  const stuck = accountFixture({ menuOpen: false, navigates: false });
+  await assert.rejects(openAccountSection({ page: stuck.page, expect: stuck.expect, action: stuck.action }), /does not match/);
+  assert.deepEqual(stuck.actions, []);
 });
 
 test('Production identity and rejection are checked without a network request', () => {
