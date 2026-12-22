@@ -161,6 +161,8 @@ select is((select service_ids from public.my_worker_profile()), array['electric'
 select is(public.save_worker_coverage(10, array['water', 'electric']), (select profile_id from public.my_worker_profile()), 'Saving the same coverage again is harmless');
 select throws_ok($$select public.save_worker_coverage(4, array['water'])$$, '22023', 'invalid request', 'An unsupported radius is rejected');
 select throws_ok($$select public.save_worker_coverage(5, array['plumbing'])$$, '22023', 'invalid request', 'An unknown service is rejected');
+select lives_ok($$select public.save_worker_coverage(10, array['electric', 'water', 'aircon', 'house-cleaning', 'sofa', 'minor-repair', 'other', 'paint'])$$, 'Every customer service and the earlier painting service are accepted');
+select is(cardinality((select service_ids from public.my_worker_profile())), 8, 'Every accepted service is stored');
 select throws_ok($$select public.save_worker_coverage(5, null)$$, '22023', 'invalid request', 'Missing services are rejected');
 select is((select radius_km from public.my_worker_profile()), 10, 'A rejected change leaves the coverage alone');
 

@@ -88,6 +88,6 @@ test('the open category does not promise unsupported work', () => {
 });
 
 test('every catalog category maps to a service the dispatch backend accepts', () => {
-  expect(serviceCategories.map(item => dispatchServiceFor(item.id))).toEqual(['electric', 'water', 'aircon', 'other', 'sofa', 'other', 'other']);
+  expect(serviceCategories.map(item => dispatchServiceFor(item.id))).toEqual(['electric', 'water', 'aircon', 'house-cleaning', 'sofa', 'minor-repair', 'other']);
   for (const item of serviceCategories) expect(dispatchServiceIds).toContain(dispatchServiceFor(item.id));
 });

@@ -1,4 +1,5 @@
 import type { ImageSourcePropType } from 'react-native';
+import type { DispatchServiceId } from '@/features/shared';
 import type { ServiceCategoryId } from './service-catalog';
 
 type ActivityIconId = 'requests' | 'quotes' | 'saved';
@@ -54,7 +55,35 @@ export const meIconImages = {
   role: require('../../../assets/sidebar-icons/me-role.png') as ImageSourcePropType,
   settings: require('../../../assets/sidebar-icons/me-settings.png') as ImageSourcePropType,
   help: require('../../../assets/sidebar-icons/me-help.png') as ImageSourcePropType,
+  kael: require('../../../assets/sidebar-icons/me-kael.png') as ImageSourcePropType,
   notifications: require('../../../assets/sidebar-icons/me-notifications.png') as ImageSourcePropType,
   profile: require('../../../assets/sidebar-icons/me-profile.png') as ImageSourcePropType,
   security: require('../../../assets/sidebar-icons/me-security.png') as ImageSourcePropType,
+};
+
+export const workerServiceImages: Readonly<Record<DispatchServiceId, ImageSourcePropType>> = {
+  electric: sidebarIconImages.electric,
+  water: sidebarIconImages.plumbing,
+  aircon: sidebarIconImages.aircon,
+  'house-cleaning': sidebarIconImages['house-cleaning'],
+  sofa: sidebarIconImages['sofa-cleaning'],
+  'minor-repair': sidebarIconImages['minor-repair'],
+  paint: sidebarIconImages['minor-repair'],
+  other: sidebarIconImages.other,
+};
+
+export const areaRadiusImage: ImageSourcePropType = require('../../../assets/sidebar-icons/area-radius.png');
+
+export type PayoutIconId = 'cash' | 'receipt' | 'bank' | 'approval' | 'qr' | 'wait' | 'hold' | 'alert' | 'reload';
+
+export const payoutIconImages: Readonly<Record<PayoutIconId, ImageSourcePropType>> = {
+  cash: require('../../../assets/sidebar-icons/payout-cash.png'),
+  receipt: require('../../../assets/sidebar-icons/payout-receipt.png'),
+  bank: require('../../../assets/sidebar-icons/payout-bank.png'),
+  approval: require('../../../assets/sidebar-icons/payout-shield.png'),
+  qr: require('../../../assets/sidebar-icons/payout-qr.png'),
+  wait: require('../../../assets/sidebar-icons/payout-wait.png'),
+  hold: require('../../../assets/sidebar-icons/payout-hold.png'),
+  alert: require('../../../assets/sidebar-icons/payout-alert.png'),
+  reload: require('../../../assets/sidebar-icons/payout-reload.png'),
 };

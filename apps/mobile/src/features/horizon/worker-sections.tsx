@@ -83,7 +83,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
     </StateShell>;
   }
 
-  const waitingSource = profileTab !== null ? pending.includes('profile')
+  const waitingSource = profileTab !== null ? pending.includes('profile') && data.profile === null
       : earningsMode === 'overview' ? pending.includes('earnings')
         : notices ? pending.includes('notifications') : false;
   const missingSource = profileTab !== null ? unavailable.includes('profile')
@@ -107,7 +107,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
 
 
   if (notices) return <NotificationsScreen items={notificationItems} onBack={onBack} onMarkRead={worker.markRead} onOpenTarget={onNavigate} />;
-  if (earningsMode !== null) return <WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} financeUserId={finance === 'enabled' ? userId : undefined} financeFailed={finance === 'failed'} earnings={earnings} payout={payout} payoutUnavailable={data.payoutUnavailable} payoutLoading={pending.includes('payout')} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />;
+  if (earningsMode !== null) return <WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} financeUserId={finance === 'enabled' ? userId : undefined} financeFailed={finance === 'failed'} earnings={earnings} payout={payout} payoutUnavailable={data.payoutUnavailable === true && data.payoutLoaded !== true} payoutDenied={data.payoutDenied} qualificationStatus={data.qualification?.status} onOpenProfile={onNavigate ? () => onNavigate('worker-profile') : undefined} payoutLoading={(pending.includes('payout') && data.payoutLoaded !== true) || (data.payoutDenied === true && data.qualification === null && pending.includes('qualification'))} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />;
   if (profileTab !== null) return <WorkerProfileScreen key={profileTab} initialTab={profileTab} profile={profile} qualification={data.qualification} fallbackName="" perform={worker.performProfile} onBack={onBack} />;
   if (stage === null) return null;
   const quoteReviewerId = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET === 'hosted-canary' ? userId : undefined;

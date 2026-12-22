@@ -1,8 +1,9 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 
 import { SwipeView } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
-import type { StorageSource } from '@/features/shared';
+import type { StorageSource, WorkerQualificationStatus } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -11,6 +12,8 @@ import { WorkerFinanceAccount } from './worker-finance-account';
 import { formatMoney } from './content';
 import { EarningsChartCard } from './earnings-chart-card';
 import { EarningsContributionsCard } from './earnings-contributions-card';
+import { PayoutArt } from './payout-art';
+import type { PayoutIconId } from './sidebar-icon-assets';
 import { ScreenHeader, SupportCard, SupportEmpty, SupportRow, SupportSection } from './support-shell';
 import { ActionButton } from './worker-action-button';
 import { WorkerSettlements, type WorkerSettlementsState } from './worker-settlements';
@@ -33,6 +36,9 @@ type Props = {
   payout: WorkerPayoutView | null;
   payoutUnavailable?: boolean;
   payoutLoading?: boolean;
+  payoutDenied?: boolean;
+  qualificationStatus?: WorkerQualificationStatus;
+  onOpenProfile?: () => void;
   settlements?: WorkerSettlementsState;
   performPayout: WorkerPayoutPerform;
   loadQr?: (path: string, version: string, signal: AbortSignal) => Promise<StorageSource>;
@@ -40,20 +46,45 @@ type Props = {
   onBack: () => void;
 };
 
-type PayoutStep = { icon: 'receipt' | 'wallet' | 'help'; title: string; detail: string; state: string; done: boolean };
+type PayoutTarget = 'settlements' | 'account';
+type PayoutStep = { icon: PayoutIconId; target?: PayoutTarget; title: string; detail: string; state: string; done: boolean };
 
-function payoutSteps(payout: WorkerPayoutView | null, approved: boolean | null, payoutUnavailable: boolean, payoutLoading: boolean): readonly PayoutStep[] {
+type AccountLock = { title: string; detail: string; step: string; state: string };
+
+function accountLock(status: WorkerQualificationStatus | undefined): AccountLock {
+  switch (status) {
+    case 'incomplete':
+    case 'rejected': return { title: 'Cần được duyệt hồ sơ trước', detail: 'Mở Hồ sơ nghề để gửi xét duyệt.', step: 'Cần duyệt hồ sơ', state: 'Chưa duyệt' };
+    case 'pending_review': return { title: 'Hồ sơ đang chờ duyệt', detail: 'Xem trạng thái ở Hồ sơ nghề.', step: 'Hồ sơ đang chờ duyệt', state: 'Chờ duyệt' };
+    default: return { title: 'Chưa mở cho tài khoản này', detail: 'Xem trạng thái ở Hồ sơ nghề.', step: 'Xem Hồ sơ nghề', state: 'Chưa mở' };
+  }
+}
+
+function accountStep(payout: WorkerPayoutView | null, lock: AccountLock | null, unavailable: boolean, loading: boolean): Pick<PayoutStep, 'detail' | 'state' | 'done'> {
+  if (loading) return { detail: 'Vui lòng chờ', state: 'Đang tải', done: false };
+  if (lock !== null) return { detail: lock.step, state: lock.state, done: false };
+  if (unavailable) return { detail: 'Chưa tải được', state: 'Chưa rõ', done: false };
+  if (payout === null) return { detail: 'Nơi nhận tiền', state: 'Chưa liên kết', done: false };
+  return { detail: payout.bankName, state: payout.statusLabel, done: payout.status === 'verified' };
+}
+
+function payoutSteps(account: Pick<PayoutStep, 'detail' | 'state' | 'done'>, approved: boolean | null): readonly PayoutStep[] {
   return [
-    { icon: 'receipt', title: 'Xác nhận thanh toán', detail: 'Kiểm tra trạng thái thanh toán của từng việc', state: 'Xem quyết toán', done: false },
-    { icon: 'wallet', title: 'Tài khoản ngân hàng', detail: payoutLoading ? 'Đang tải tài khoản nhận tiền' : payoutUnavailable ? 'Không tải được tài khoản nhận tiền' : payout === null ? 'Nơi nhận tiền khi rút' : `${payout.bankName} · ${payout.accountHolder}`, state: payoutLoading ? 'Đang tải' : payoutUnavailable ? 'Chưa rõ' : payout === null ? 'Chưa liên kết' : payout.statusLabel, done: payout?.status === 'verified' },
-    { icon: 'help', title: 'Quy trình chi trả', detail: 'Phụ thuộc cấu hình và phê duyệt', state: approved === null ? 'Chưa rõ' : approved ? 'Đã bật' : 'Chưa bật', done: approved === true },
+    { icon: 'receipt', target: 'settlements', title: 'Xác nhận thanh toán', detail: 'Theo từng việc', state: 'Xem', done: false },
+    { icon: 'bank', target: 'account', title: 'Tài khoản ngân hàng', ...account },
+    { icon: 'approval', title: 'Quy trình chi trả', detail: 'Cần được phê duyệt', state: approved === null ? 'Chưa rõ' : approved ? 'Đã bật' : 'Chưa bật', done: approved === true },
   ];
 }
 
-export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed, earnings, payout, payoutUnavailable = false, payoutLoading = false, settlements, performPayout, loadQr, onBack }: Props) {
+export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed, earnings, payout, payoutUnavailable = false, payoutLoading = false, payoutDenied = false, qualificationStatus, onOpenProfile, settlements, performPayout, loadQr, onBack }: Props) {
   const entries = earnings.entries.month;
   const approved = settlements?.status === 'ready' && settlements.items.length > 0 ? settlements.items.some(item => item.payoutEnabled) : null;
+  const lock = payoutDenied ? accountLock(qualificationStatus) : null;
   const payoutMode = initialMode === 'payout';
+  const scroller = useRef<ScrollViewInstance>(null);
+  const offsets = useRef<Partial<Record<PayoutTarget, number>>>({});
+  const reveal = (target: PayoutTarget) => scroller.current?.scrollTo({ y: Math.max((offsets.current[target] ?? 0) - metrics.cardGap, 0), animated: true });
+  const targetFor = (step: PayoutStep) => step.target === 'settlements' && settlements === undefined ? undefined : step.target;
   const summaryTarget = useOnboardingTarget('earnings-summary');
 
   return (
@@ -61,29 +92,35 @@ export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed
       <View style={styles.header}>
         <ScreenHeader title={payoutMode ? 'Rút tiền' : 'Thu nhập'} onBack={onBack} />
       </View>
-      <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroller} style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {payoutMode ? (
           <>
-            {financeFailed ? <SupportEmpty icon="clock" title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
+            {financeFailed ? <SupportEmpty art={<PayoutArt id="alert" hero />} title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
             {financeUserId ? <View {...summaryTarget}>
               <WorkerFinanceAccount key={financeUserId} userId={financeUserId} />
             </View> : <View {...summaryTarget} style={styles.balance}>
-              <Text style={styles.balanceLabel}>Số dư có thể rút</Text>
-              <Text accessibilityLabel="Số dư có thể rút chưa có thông tin" style={styles.balanceAmount}>Chưa có thông tin</Text>
-              <Text style={styles.balanceMeta}>Chưa có thông tin số dư có thể rút. Xem trạng thái quyết toán từng việc bên dưới.</Text>
-              <ActionButton disabled label="Rút về ngân hàng" accessibilityLabel="Rút về ngân hàng, chưa mở" onPress={() => undefined} />
+              <View style={styles.hero}>
+                <View style={styles.heroCopy}>
+                  <Text style={styles.balanceLabel}>Số dư có thể rút</Text>
+                  <Text numberOfLines={1} adjustsFontSizeToFit accessibilityLabel="Số dư có thể rút chưa có thông tin" style={styles.balanceAmount}>Chưa có thông tin</Text>
+                </View>
+                <PayoutArt id="cash" hero />
+              </View>
+              <Text style={styles.balanceMeta}>Xem quyết toán từng việc bên dưới.</Text>
+              <ActionButton secondary disabled label="Rút về ngân hàng" accessibilityLabel="Rút về ngân hàng, chưa mở" onPress={() => undefined} />
             </View>}
-            {settlements === undefined ? null : <WorkerSettlements state={settlements} />}
-            <SupportSection title="Tài khoản nhận tiền">
-              {payoutLoading ? <SupportEmpty icon="clock" title="Đang tải tài khoản nhận tiền" body="Vui lòng chờ trong giây lát." /> : payoutUnavailable ? <SupportEmpty icon="clock" title="Không tải được tài khoản nhận tiền" body="Kiểm tra kết nối rồi mở lại mục này." /> : <WorkerPayoutSection payout={payout} perform={performPayout} loadQr={loadQr} />}
-            </SupportSection>
             <SupportSection title="Điều kiện để rút tiền">
               <SupportCard>
-                {payoutSteps(payout, approved, payoutUnavailable, payoutLoading).map(step => (
-                  <SupportRow key={step.title} icon={step.icon} title={step.title} detail={step.detail} trailing={<View style={[styles.state, step.done && styles.stateDone]}><Text style={[styles.stateText, step.done && styles.stateDoneText]}>{step.state}</Text></View>} />
-                ))}
+                {payoutSteps(accountStep(payout, lock, payoutUnavailable, payoutLoading), approved).map(step => {
+                  const target = targetFor(step);
+                  return <SupportRow key={step.title} leading={<PayoutArt id={step.icon} />} title={step.title} detail={step.detail} onPress={target === undefined ? undefined : () => reveal(target)} trailing={<View style={[styles.state, step.done && styles.stateDone]}><Text style={[styles.stateText, step.done && styles.stateDoneText]}>{step.state}</Text></View>} />;
+                })}
               </SupportCard>
             </SupportSection>
+            {settlements === undefined ? null : <View onLayout={event => { offsets.current.settlements = event.nativeEvent.layout.y; }}><WorkerSettlements state={settlements} /></View>}
+            <View onLayout={event => { offsets.current.account = event.nativeEvent.layout.y; }}><SupportSection title="Tài khoản nhận tiền">
+              {payoutLoading ? <SupportCard><SupportRow leading={<PayoutArt id="bank" />} title="Đang tải tài khoản nhận tiền" detail="Vui lòng chờ trong giây lát." /></SupportCard> : lock !== null ? <SupportCard><SupportRow leading={<PayoutArt id="bank" />} title={lock.title} detail={lock.detail} onPress={onOpenProfile} /></SupportCard> : payoutUnavailable ? <SupportCard><SupportRow leading={<PayoutArt id="bank" />} title="Không tải được tài khoản nhận tiền" detail="Kiểm tra kết nối rồi mở lại mục này." /></SupportCard> : <WorkerPayoutSection payout={payout} perform={performPayout} loadQr={loadQr} />}
+            </SupportSection></View>
           </>
         ) : (
           <>
@@ -113,10 +150,12 @@ const styles = StyleSheet.create({
   list: { flex: 1 },
   listContent: { gap: metrics.cardGap, paddingHorizontal: card.paddingHorizontal, paddingTop: card.listPaddingTop, paddingBottom: card.listPaddingBottom },
   balance: { gap: horizonLayout.workerEarningsScreenStyle.balanceGap, padding: metrics.cardPadding, borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: horizonLayout.workerEarningsScreenStyle.heroGap },
+  heroCopy: { flex: 1, minWidth: 0, gap: horizonLayout.workerEarningsScreenStyle.heroCopyGap },
   balanceLabel: { color: colors.heroLabel, fontSize: metrics.heroLabelSize, fontWeight: horizonLayout.workerEarningsScreenStyle.balanceLabelFontWeight },
   balanceAmount: { color: colors.heroAmount, fontSize: metrics.payoutAmountSize, fontWeight: metrics.heroAmountWeight, letterSpacing: metrics.heroAmountTracking, fontVariant: ['tabular-nums'] },
-  balanceMeta: { color: colors.heroMeta, fontSize: metrics.heroMetaSize, lineHeight: horizonLayout.workerEarningsScreenStyle.balanceMetaLineHeight, marginBottom: horizonLayout.workerEarningsScreenStyle.balanceMetaMarginBottom },
-  state: { height: metrics.stateHeight, borderRadius: metrics.stateRadius, paddingHorizontal: metrics.statePaddingHorizontal, backgroundColor: colors.stateFill, justifyContent: 'center' },
+  balanceMeta: { color: colors.heroMeta, fontSize: metrics.heroMetaSize, lineHeight: horizonLayout.workerEarningsScreenStyle.balanceMetaLineHeight },
+  state: { height: metrics.stateHeight, borderRadius: metrics.stateRadius, width: metrics.stateWidth, backgroundColor: colors.stateFill, alignItems: 'center', justifyContent: 'center' },
   stateDone: { backgroundColor: colors.stateDoneFill },
   stateDoneText: { color: colors.stateDoneText },
   stateText: { color: colors.stateText, fontSize: metrics.stateSize, fontWeight: horizonLayout.workerEarningsScreenStyle.stateTextFontWeight },

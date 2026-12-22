@@ -16,7 +16,7 @@ export type WorkerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export type WorkerDataSource = 'snapshot' | 'cards' | 'profile' | 'qualification' | 'earnings' | 'payout' | 'notifications';
 
-export type WorkerData = { snapshot: WorkerSnapshot; snapshotChanged?: boolean; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; qualification: WorkerQualificationRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutUnavailable?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[]; pending?: readonly WorkerDataSource[] };
+export type WorkerData = { snapshot: WorkerSnapshot; snapshotChanged?: boolean; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; qualification: WorkerQualificationRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutLoaded?: boolean; payoutUnavailable?: boolean; payoutDenied?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[]; pending?: readonly WorkerDataSource[] };
 
 const emptyData: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, qualification: null, earnings: [], payout: null, notifications: [] };
 
@@ -35,7 +35,7 @@ type Loaded = { owner: string | null; generation: number; data: WorkerData; load
 
 const sources: readonly WorkerDataSource[] = ['snapshot', 'cards', 'profile', 'qualification', 'earnings', 'payout', 'notifications'];
 const emptyLoaded: Loaded = { owner: null, generation: 0, data: emptyData, loaded: false };
-const loadingFor = (owner: string, generation: number, previous?: Loaded): Loaded => ({ owner, generation, data: { ...emptyData, profile: previous?.owner === owner ? previous.data.profile : null, qualification: previous?.owner === owner ? previous.data.qualification : null, pending: sources, unavailable: [] }, loaded: true });
+const loadingFor = (owner: string, generation: number, previous?: Loaded): Loaded => ({ owner, generation, data: { ...emptyData, profile: previous?.owner === owner ? previous.data.profile : null, qualification: previous?.owner === owner ? previous.data.qualification : null, payout: previous?.owner === owner ? previous.data.payout : null, payoutLoaded: previous?.owner === owner && previous.data.payoutLoaded === true, pending: sources, unavailable: [] }, loaded: true });
 
 const accepted = 'Đã nhận việc. Xem trong mục Đã nhận.';
 const held = 'Đã giữ chỗ cho khách. Đơn chưa được xác nhận; chờ khách đặt cọc và hệ thống xác minh thanh toán.';
@@ -104,9 +104,9 @@ export function useWorkerData(userId: string | null): WorkerDataController {
           unavailable: failed ? [...(base.data.unavailable ?? []), source] : base.data.unavailable } };
       });
     };
-    const track = <T,>(source: WorkerDataSource, promise: Promise<T>, project: (value: T) => Partial<WorkerData>, failure: Partial<WorkerData> = {}) => {
+    const track = <T,>(source: WorkerDataSource, promise: Promise<T>, project: (value: T) => Partial<WorkerData>, failure: (error: unknown) => Partial<WorkerData> = () => ({})) => {
       void promise.then(value => complete(source, project(value), false), (error: unknown) => {
-        complete(source, source === 'snapshot' && error instanceof WorkerSnapshotChangedError ? { snapshotChanged: true } : failure, true, error);
+        complete(source, source === 'snapshot' && error instanceof WorkerSnapshotChangedError ? { snapshotChanged: true } : failure(error), true, error);
       });
     };
     track('snapshot', readWorkerSnapshot(userId, controller.signal), value => ({ snapshot: { ...value, offers: value.offers.filter(isLiveOffer) } }));
@@ -114,7 +114,7 @@ export function useWorkerData(userId: string | null): WorkerDataController {
     track('profile', readWorkerProfile(userId, controller.signal), value => ({ profile: value }));
     track('qualification', readWorkerQualification(userId, controller.signal), value => ({ qualification: value }));
     track('earnings', readWorkerEarnings(userId, controller.signal), value => ({ earnings: value }));
-    track('payout', readWorkerPayout(userId, controller.signal), value => ({ payout: value, payoutUnavailable: false }), { payoutUnavailable: true });
+    track('payout', readWorkerPayout(userId, controller.signal), value => ({ payout: value, payoutLoaded: true, payoutUnavailable: false, payoutDenied: false }), error => error instanceof WorkflowError && error.failure === 'forbidden' ? { payout: null, payoutLoaded: false, payoutUnavailable: true, payoutDenied: true } : { payoutUnavailable: true, payoutDenied: false });
     track('notifications', readNotifications(userId, controller.signal, 'worker'), value => ({ notifications: value }));
     return () => {
       controller.abort();
@@ -241,16 +241,21 @@ export function useWorkerData(userId: string | null): WorkerDataController {
   const performPayout = useCallback(async (command: WorkerPayoutCommand): Promise<string> => {
     if (userId === null) throw new WorkflowError('forbidden');
     const signal = new AbortController().signal;
+    const show = (patch: Partial<WorkerData>) => setLoaded(previous => previous.owner === userId ? { ...previous, data: { ...previous.data, ...patch } } : previous);
     try {
-      if (command.type === 'save') {
-        await saveWorkerPayout(userId, command.draft.input, command.draft.qr, command.existingQrPath, signal);
-        return 'Đã lưu tài khoản nhận tiền. Chờ xác minh.';
-      }
-      await removeWorkerPayout(userId, signal);
-      return 'Đã xóa tài khoản nhận tiền.';
-    } finally {
+      if (command.type === 'save') await saveWorkerPayout(userId, command.draft.input, command.draft.qr, command.existingQrPath, signal);
+      else await removeWorkerPayout(userId, signal);
+    } catch (error) {
+      if (error instanceof AuthSessionError || (error instanceof WorkflowError && error.failure === 'forbidden')) refresh();
+      throw error;
+    }
+    try {
+      show({ payout: await readWorkerPayout(userId, signal), payoutLoaded: true, payoutUnavailable: false, payoutDenied: false });
+    } catch {
+      show({ payout: null, payoutLoaded: false });
       refresh();
     }
+    return command.type === 'save' ? 'Đã lưu tài khoản nhận tiền. Chờ xác minh.' : 'Đã xóa tài khoản nhận tiền.';
   }, [refresh, userId]);
 
   const markRead = useCallback(async (ids: readonly string[]): Promise<void> => {

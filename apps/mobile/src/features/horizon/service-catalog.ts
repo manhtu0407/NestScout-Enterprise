@@ -150,9 +150,9 @@ const dispatchServiceByCategory: Record<ServiceCategoryId, DispatchServiceId> = 
   electric: 'electric',
   plumbing: 'water',
   aircon: 'aircon',
-  'house-cleaning': 'other',
+  'house-cleaning': 'house-cleaning',
   'sofa-cleaning': 'sofa',
-  'minor-repair': 'other',
+  'minor-repair': 'minor-repair',
   other: 'other',
 };
 

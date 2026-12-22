@@ -13,6 +13,8 @@ jest.mock('@/features/shared', () => ({
   submitWorkerQualification: jest.fn(),
   readWorkerEarnings: jest.fn(),
   readWorkerPayout: jest.fn(),
+  saveWorkerPayout: jest.fn(),
+  removeWorkerPayout: jest.fn(),
   readNotifications: jest.fn(),
   markNotificationsRead: jest.fn(),
   saveWorkerProfile: jest.fn(),
@@ -115,7 +117,31 @@ test('unavailable earnings and payout account do not hide worker jobs or mark th
   await waitFor(() => expect(view.result.current.status).toBe('ready'));
   expect(view.result.current.data.unavailable).toContain('earnings');
   expect(view.result.current.data.payoutUnavailable).toBe(true);
+  expect(view.result.current.data.payoutDenied).toBe(false);
+  jest.mocked(shared.readWorkerPayout).mockRejectedValue(new shared.WorkflowError('forbidden'));
+  await act(async () => view.result.current.refresh());
+  await waitFor(() => expect(view.result.current.data.payoutDenied).toBe(true));
   expect(view.result.current.data.snapshot.jobs).toHaveLength(1);
+});
+
+const payoutRecord: shared.WorkerPayoutRecord = { bank_code: 'TCB', bank_name: 'Techcombank', account_number: '190344556677', account_holder: 'NGUYEN VAN A', qr_path: 'worker-1/qr.png', status: 'pending', updated_at: '2026-12-22T00:00:00Z' };
+const payoutSave = { type: 'save' as const, existingQrPath: null, draft: { input: { bank_code: 'TCB', bank_name: 'Techcombank', account_number: '190344556677', account_holder: 'NGUYEN VAN A' }, qr: null } };
+
+test('a failed payout save keeps the loaded account state and a successful one shows the stored account without reloading jobs', async () => {
+  const view = await mount();
+  await waitFor(() => expect(view.result.current.data.payoutLoaded).toBe(true));
+  jest.mocked(shared.saveWorkerPayout).mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { await expect(view.result.current.performPayout(payoutSave)).rejects.toThrow('offline'); });
+  expect(view.result.current.data.pending).not.toContain('payout');
+  jest.mocked(shared.saveWorkerPayout).mockResolvedValueOnce(undefined);
+  jest.mocked(shared.readWorkerPayout).mockResolvedValue(payoutRecord);
+  await act(async () => { await view.result.current.performPayout(payoutSave); });
+  expect(view.result.current.data.payout).toEqual(payoutRecord);
+  expect(shared.readWorkerSnapshot).toHaveBeenCalledTimes(1);
+  jest.mocked(shared.readWorkerPayout).mockRejectedValue(new Error('offline'));
+  await act(async () => { await view.result.current.performPayout(payoutSave); });
+  await waitFor(() => expect(view.result.current.data.payoutUnavailable).toBe(true));
+  expect(view.result.current.data.payoutLoaded).toBe(false);
 });
 
 test('a stalled profile does not delay jobs and remains explicitly pending', async () => {

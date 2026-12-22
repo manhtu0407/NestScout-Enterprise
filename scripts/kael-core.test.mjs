@@ -2446,7 +2446,7 @@ test('a redispatch approval is bound to the round it was approved for', async ()
 test('the Rust runtime offers the same service categories as the TypeScript runtime and rejects any other', () => {
   const draft = findTool('service_request_draft');
   const categories = draft.inputSchema.properties.service_id.enum;
-  assert.deepEqual(categories, ['electric', 'water', 'aircon', 'paint', 'sofa', 'other', '']);
+  assert.deepEqual(categories, ['electric', 'water', 'aircon', 'house-cleaning', 'sofa', 'minor-repair', 'other', '']);
   const policy = rustSource('src/policy.rs');
   const listed = /\("service_id", json!\(\{"type": "string", "enum": \[([^\]]*)\]/u.exec(policy);
   assert.ok(listed, 'the Rust draft schema declares service_id');

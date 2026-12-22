@@ -72,6 +72,13 @@ test('regenerate is offered only on the last reply and disappears while a reply 
   expect(callbacks.onRegenerate.mock.calls[0]?.[0]).toMatchObject({ id: 'p-a2' });
 });
 
+test('only the newest reply carries the small Kael, while earlier replies keep their actions', async () => {
+  const earlier: KaelChatMessage[] = [...conversation('m'), { id: 'm-u2', role: 'user', text: 'Hỏi tiếp', sentAt: 2 }, { id: 'm-a2', role: 'assistant', text: 'Đang dở', runId: 'm-run2', incomplete: true }];
+  await render(screenFor([...earlier, { id: 'm-u3', role: 'user', text: 'Hỏi nữa', sentAt: 3 }, { id: 'm-a3', role: 'assistant', text: 'Đáp cuối', runId: 'm-run3' }], handlers()));
+  expect(shownFaces()).toEqual(['kael-face-smile']);
+  expect(screen.getAllByLabelText('Sao chép')).toHaveLength(2);
+});
+
 test('a callback that is removed while a row stays mounted removes the control instead of calling the old callback', async () => {
   const callbacks = handlers();
   const view = await render(screenFor(conversation('q'), callbacks));
@@ -118,8 +125,10 @@ function expectRevealing() {
   expect(screen.queryByLabelText('Sao chép')).toBeNull();
 }
 
-function expectSettled(face = 'smile') {
-  expect(screen.getByTestId(`kael-face-${face}`, { includeHiddenElements: true })).toBeTruthy();
+const shownFaces = () => screen.queryAllByTestId(/^kael-face-/, { includeHiddenElements: true }).map(face => String(face.props.testID));
+
+function expectSettled(faces = ['kael-face-smile']) {
+  expect(shownFaces()).toEqual(faces);
   expect(waitingText()).toHaveLength(0);
 }
 
@@ -153,16 +162,16 @@ test('a touch on the reply shows it in full and it does not replay after the scr
 });
 
 test.each([
-  ['a newer message is sent', [...live(), { id: 'next-u', role: 'user' as const, text: 'Còn gì nữa không?', sentAt: now + 1500 }], 'smile'],
-  ['the reply is cut short', live(longReply, { incomplete: true }), 'sad'],
-  ['the final text differs from what was streamed', live('Mình đổi lại câu trả lời này.'), 'smile'],
-])('the whole reply appears at once when %s', async (_reason, next, face) => {
+  ['a newer message is sent', [...live(), { id: 'next-u', role: 'user' as const, text: 'Còn gì nữa không?', sentAt: now + 1500 }], []],
+  ['the reply is cut short', live(longReply, { incomplete: true }), ['kael-face-sad']],
+  ['the final text differs from what was streamed', live('Mình đổi lại câu trả lời này.'), ['kael-face-smile']],
+])('the whole reply appears at once when %s', async (_reason, next, faces) => {
   startClock();
   const view = await render(screenFor(live(), handlers()));
   await pass(1500);
   expectRevealing();
   await view.rerender(screenFor(next, handlers()));
-  expectSettled(face);
+  expectSettled(faces);
 });
 
 test('time spent in the background counts, so a returning reader sees the finished reply', async () => {
@@ -188,7 +197,7 @@ test('the fixed electrical safety reply matches the server text and never waits'
   expect(reply).toBeDefined();
   startClock();
   await render(screenFor(live(reply), handlers()));
-  expectSettled('alert');
+  expectSettled(['kael-face-alert']);
   expect(screen.getByRole('header', { name: 'Hãy tránh xa ổ cắm và cảnh báo người xung quanh.' })).toBeTruthy();
   expect(screen.getByLabelText('Sao chép')).toBeTruthy();
 });

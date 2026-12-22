@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { dispatchServiceIds, PressScale, type DispatchServiceId, type EscalationResolution, type EscalationStatus } from '@/features/shared';
+import { PressScale, selectableServiceIds, type DispatchServiceId, type EscalationResolution, type EscalationStatus } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { clockLabel, escalationCopy, serviceLabels } from './dispatch-copy';
@@ -101,7 +101,7 @@ export function RequestDispatchPanel({ title, canRetry, canCancel, canReclassify
       </> : null}
       {canReclassify && onSetService ? <>
         <Text style={styles.caption}>Chọn loại dịch vụ của yêu cầu này:</Text>
-        {dispatchServiceIds.map(serviceId => (
+        {selectableServiceIds.map(serviceId => (
           <PressScale key={serviceId} accessibilityRole="button" accessibilityLabel={`Chọn loại dịch vụ ${serviceLabels[serviceId]} cho ${title}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => run(async () => { await onSetService(serviceId); })} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>{serviceLabels[serviceId]}</Text>
           </PressScale>

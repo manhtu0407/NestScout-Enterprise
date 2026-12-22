@@ -1,5 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type ColorValue } from 'react-native';
 
 import { acceptedImageTypes, Icon, PressScale, type MediaFile, type StorageSource } from '@/features/shared';
@@ -9,6 +9,7 @@ import { horizonColors } from '@/theme/palette';
 import { AvatarImage } from './avatar-image';
 import { ConfirmMorph } from './confirm-morph';
 import { FadeIn } from './earnings-motion';
+import { PayoutArt } from './payout-art';
 import { Presence } from './motion-presence';
 import { ActionButton, actionRowStyles } from './worker-action-button';
 import {
@@ -69,6 +70,7 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const stored = useStoredQr(payout?.qrPath ?? null, payout?.updatedAt ?? '', loadQr);
@@ -77,7 +79,8 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
   const matches = payoutBanks.filter(item => `${item.name} ${item.code}`.toLowerCase().includes(search.trim().toLowerCase()));
 
   const run = async (action: () => Promise<string>): Promise<boolean> => {
-    if (busy) return false;
+    if (running.current) return false;
+    running.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -88,6 +91,7 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
       setError(workflowMessage(failure));
       return false;
     } finally {
+      running.current = false;
       setBusy(false);
     }
   };
@@ -144,15 +148,15 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
     setQr(null);
   };
 
+  const saved = notice === null ? null : <FadeIn><View accessibilityLiveRegion="polite" style={styles.notice}><Icon name="check" size={jobs.noticeIconSize} color={jobColors.noticeText} strokeWidth={2} /><Text style={styles.noticeText}>{notice}</Text></View></FadeIn>;
+
   if (payout !== null && !editing) {
     return (
       <View style={styles.stack}>
-        {notice !== null ? (
-          <FadeIn><View accessibilityLiveRegion="polite" style={styles.notice}><Icon name="check" size={jobs.noticeIconSize} color={jobColors.noticeText} strokeWidth={2} /><Text style={styles.noticeText}>{notice}</Text></View></FadeIn>
-        ) : null}
+        {saved}
         <FadeIn style={styles.card}>
           <View style={styles.cardHead}>
-            <View style={styles.iconSlot}><Icon name="wallet" size={20} color={kitColors.tileIcon} /></View>
+            <View style={styles.iconSlot}><PayoutArt id="bank" /></View>
             <View style={styles.cardCopy}>
               <Text style={styles.bankName}>{payout.bankName}</Text>
               <StatusTag view={payout} />
@@ -164,7 +168,7 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
           </View>
           <View style={styles.qrRow}>
             <View style={styles.qrThumb}>
-              {stored !== null ? <AvatarImage uri={stored.uri} headers={stored.headers} resizeMode="contain" label="Mã QR nhận tiền" fallback={<Icon name="image" size={20} color={kitColors.dropMuted} />} /> : <Icon name="image" size={20} color={kitColors.dropMuted} />}
+              {stored !== null ? <AvatarImage uri={stored.uri} headers={stored.headers} resizeMode="contain" label="Mã QR nhận tiền" fallback={<PayoutArt id="qr" />} /> : <PayoutArt id="qr" />}
             </View>
             <Text style={styles.qrNote}>Mã QR do bạn cung cấp. Chỉ nhân viên xác minh xem được, dùng để đối chiếu tên và số tài khoản.</Text>
           </View>
@@ -189,12 +193,13 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
 
   return (
     <FadeIn style={styles.stack}>
+      {saved}
       <View style={styles.form}>
         <View style={styles.fieldBlock}>
           <Label>Ngân hàng</Label>
           <Pressable accessibilityRole="button" accessibilityLabel={bank ? `Ngân hàng ${bank.name}. Đổi ngân hàng` : 'Chọn ngân hàng'} accessibilityState={{ expanded: pickerOpen }} disabled={busy} onPress={() => setPickerOpen(open => !open)} style={styles.select}>
             <Text style={[styles.selectText, !bank && styles.selectPlaceholder]}>{bank ? bank.name : 'Chọn ngân hàng nhận tiền'}</Text>
-            <Icon name="chevron" size={16} color={kitColors.dropMuted} />
+            <View style={pickerOpen ? styles.chevronOpen : styles.chevronClosed}><Icon name="chevron" size={16} color={kitColors.dropMuted} /></View>
           </Pressable>
           <Presence visible={pickerOpen} style={styles.picker}>
               <TextInput accessibilityLabel="Tìm ngân hàng" placeholder="Tìm ngân hàng" placeholderTextColor={jobColors.placeholder} value={search} onChangeText={setSearch} style={styles.search} />
@@ -221,7 +226,7 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
           {qrShown !== null && qrShown !== undefined ? (
             <View style={styles.qrPreviewCard}>
               <View style={styles.qrPreview}>
-                {qr !== null ? <Image source={{ uri: qr.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="Mã QR đã chọn" /> : <AvatarImage uri={qrShown.uri} headers={qrShown.headers} resizeMode="contain" label="Mã QR hiện tại" fallback={<Icon name="image" size={24} color={kitColors.dropMuted} />} />}
+                {qr !== null ? <Image source={{ uri: qr.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="Mã QR đã chọn" /> : <AvatarImage uri={qrShown.uri} headers={qrShown.headers} resizeMode="contain" label="Mã QR hiện tại" fallback={<PayoutArt id="qr" />} />}
               </View>
               <PressScale accessibilityRole="button" accessibilityLabel="Chọn lại ảnh mã QR" disabled={busy} onPress={() => void pickQr()} style={styles.swap}>
                 <Text style={styles.swapText}>Chọn ảnh khác</Text>
@@ -229,7 +234,7 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
             </View>
           ) : (
             <PressScale accessibilityRole="button" accessibilityLabel="Tải ảnh mã QR nhận tiền" disabled={busy} onPress={() => void pickQr()} style={styles.drop}>
-              <Icon name="plus" size={kit.dropIcon} color={kitColors.dropText} strokeWidth={2} />
+              <PayoutArt id="qr" />
               <Text style={styles.dropLabel}>Tải ảnh mã QR</Text>
             </PressScale>
           )}
@@ -265,6 +270,8 @@ const styles = StyleSheet.create({
   select: { minHeight: jobs.fieldHeight, paddingHorizontal: jobs.fieldPaddingHorizontal, borderRadius: jobs.fieldRadius, backgroundColor: jobColors.fieldFill, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   selectText: { color: jobColors.fieldText, fontSize: jobs.fieldFontSize },
   selectPlaceholder: { color: jobColors.placeholder },
+  chevronClosed: { transform: [{ rotate: horizonLayout.sidebarList.groupChevronClosedRotation }] },
+  chevronOpen: { transform: [{ rotate: horizonLayout.sidebarList.groupChevronOpenRotation }] },
   picker: { borderRadius: jobs.fieldRadius, backgroundColor: kitColors.cardFill, padding: horizonLayout.workerPayoutSectionStyle.pickerPadding, gap: horizonLayout.workerPayoutSectionStyle.pickerGap },
   search: { ...webField, minHeight: horizonLayout.workerPayoutSectionStyle.searchMinHeight, paddingHorizontal: horizonLayout.workerPayoutSectionStyle.searchPaddingHorizontal, borderRadius: horizonLayout.workerPayoutSectionStyle.searchBorderRadius, backgroundColor: kitColors.tileFill, color: jobColors.fieldText, fontSize: jobs.fieldFontSize },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: horizonLayout.workerPayoutSectionStyle.optionsGap },
@@ -296,7 +303,7 @@ const styles = StyleSheet.create({
   tagText: { fontSize: kit.tagSize, fontWeight: horizonLayout.workerPayoutSectionStyle.tagTextFontWeight },
   facts: { gap: horizonLayout.workerPayoutSectionStyle.factsGap, padding: horizonLayout.workerPayoutSectionStyle.factsPadding, borderRadius: horizonLayout.workerPayoutSectionStyle.factsBorderRadius, backgroundColor: kitColors.tileFill },
   fact: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: horizonLayout.workerPayoutSectionStyle.factGap },
-  factLabel: { color: horizonColors.muted, fontSize: horizonLayout.workerPayoutSectionStyle.factLabelFontSize },
+  factLabel: { flexShrink: 0, color: horizonColors.muted, fontSize: horizonLayout.workerPayoutSectionStyle.factLabelFontSize },
   factValue: { color: horizonColors.text, fontSize: horizonLayout.workerPayoutSectionStyle.factValueFontSize, fontWeight: horizonLayout.workerPayoutSectionStyle.factValueFontWeight, fontVariant: ['tabular-nums'], flexShrink: 1, textAlign: 'right' },
   qrRow: { flexDirection: 'row', alignItems: 'center', gap: horizonLayout.workerPayoutSectionStyle.qrRowGap },
   qrThumb: { width: horizonLayout.workerPayoutSectionStyle.qrThumbWidth, height: horizonLayout.workerPayoutSectionStyle.qrThumbHeight, borderRadius: horizonLayout.workerPayoutSectionStyle.qrThumbBorderRadius, backgroundColor: horizonColors.workerPayoutSectionStyle.qrThumbBackgroundColor, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
