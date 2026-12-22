@@ -43,6 +43,16 @@ test('dragging away from a streaming reply stops following it', () => {
   expect(contentChanged(dragged, 2300, threshold, false).command).toBeNull();
 });
 
+test('scrolling up without a touch drag also stops following a sent message, while the scroll down to it does not', () => {
+  const streaming = contentChanged(messageSent(atEnd()), 2600, threshold, false).state;
+  const travelling = [1500, 1700].reduce((state, offset) => scrolled(state, { offset, content: 2600, viewport: 600 }, threshold), streaming);
+  expect(contentChanged(travelling, 2700, threshold, false).command).toEqual({ animated: false });
+  const wheeled = [2000, 1900].reduce((state, offset) => scrolled(state, { offset, content: 2600, viewport: 600 }, threshold), travelling);
+  expect(wheeled.mode).toBe('user_reading');
+  expect(contentChanged(wheeled, 2700, threshold, false).command).toBeNull();
+  expect(contentChanged(messageSent(wheeled), 2700, threshold, false).command).toEqual({ animated: true });
+});
+
 test('scrolling back to the end resumes following', () => {
   const back = scrolled(reading(), { offset: 1700, content: 2000, viewport: 300 }, threshold);
   expect(back.mode).toBe('bottom_follow');
