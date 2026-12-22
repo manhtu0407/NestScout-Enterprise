@@ -20,6 +20,13 @@ const releaseWorkflow = '.github/workflows/release-version.yml';
 const contentsWriter = value => value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).join() === 'contents' && value.contents === 'write';
 
+const reviewWorkflow = '.github/workflows/claude-review.yml';
+const reviewGrant = { contents: 'read', 'id-token': 'write', 'pull-requests': 'write' };
+const commenterGuard = `contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)`;
+const reviewCommenter = value => value && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).length === Object.keys(reviewGrant).length
+  && Object.entries(reviewGrant).every(([scope, level]) => value[scope] === level);
+
 export function workflowPolicyViolations(text, file = '') {
   const document = parseDocument(text, { uniqueKeys: true });
   const workflow = document.toJS();
@@ -28,8 +35,9 @@ export function workflowPolicyViolations(text, file = '') {
   const on = workflow.on;
   const triggers = typeof on === 'string' ? { [on]: null } : Array.isArray(on) ? Object.fromEntries(on.map(name => [name, null])) : on;
   if (!triggers || typeof triggers !== 'object' || !Object.keys(triggers).length) found.push('workflow needs explicit triggers');
+  const isReviewWorkflow = file === reviewWorkflow;
   for (const [name, config] of Object.entries(triggers ?? {})) {
-    if (!trustedTriggers.has(name)) found.push(`untrusted trigger: ${name}`);
+    if (!trustedTriggers.has(name) && !(isReviewWorkflow && name === 'issue_comment')) found.push(`untrusted trigger: ${name}`);
     if (name === 'push' && (!Array.isArray(config?.branches) || config.branches.join() !== 'main' || config.tags || config['tags-ignore'] || config['branches-ignore'])) {
       found.push('push must be limited to branches: [main]');
     }
@@ -38,11 +46,16 @@ export function workflowPolicyViolations(text, file = '') {
   if (isReleaseWorkflow && (Object.keys(triggers ?? {}).join() !== 'push' || Object.keys(workflow.jobs ?? {}).join() !== 'release')) {
     found.push('the release workflow must have only the push trigger and the release job');
   }
+  if (isReviewWorkflow && (Object.keys(triggers ?? {}).sort().join() !== 'issue_comment,pull_request' || Object.keys(workflow.jobs ?? {}).join() !== 'review'
+    || triggers.issue_comment?.types?.join() !== 'created' || !String(workflow.jobs?.review?.if).includes(commenterGuard))) {
+    found.push('the review workflow must have only the pull_request and created issue_comment triggers and a review job limited to trusted commenters');
+  }
   if (!readOnly(workflow.permissions)) found.push('top-level permissions must be explicit and read-only');
   const jobs = workflow.jobs && typeof workflow.jobs === 'object' ? Object.entries(workflow.jobs) : [];
   if (!jobs.length) found.push('workflow has no jobs');
   for (const [id, job] of jobs) {
-    if (job?.permissions !== undefined && !readOnly(job.permissions) && !(isReleaseWorkflow && id === 'release' && contentsWriter(job.permissions))) found.push(`job ${id}: permissions must be read-only`);
+    if (job?.permissions !== undefined && !readOnly(job.permissions) && !(isReleaseWorkflow && id === 'release' && contentsWriter(job.permissions))
+      && !(isReviewWorkflow && id === 'review' && reviewCommenter(job.permissions))) found.push(`job ${id}: permissions must be read-only`);
     if (typeof job?.uses === 'string' && !pinnedAction.test(job.uses)) found.push(`job ${id}: reusable workflow is not immutably pinned`);
     for (const [index, step] of (Array.isArray(job?.steps) ? job.steps : []).entries()) {
       if (typeof step?.uses === 'string' && !pinnedAction.test(step.uses)) found.push(`job ${id} step ${index + 1}: action is not pinned to a full commit SHA`);
