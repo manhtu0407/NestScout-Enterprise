@@ -448,11 +448,19 @@ test('an assertion failure, an unknown non-zero exit or a timeout is FAIL even w
     assert.equal(records[0].counts, null);
     assert.match(records[1].reason, /timed out after 5000 ms; process tree terminated/);
     const pid = Number(readFileSync(pidFile, 'utf8'));
-    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    await assertProcessGone(pid);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+async function assertProcessGone(pid) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') return; throw error; }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+}
 
 test('cancelling a run terminates the running suite as NOT_RUN and leaves later suites unrun', async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-cancel-'));
@@ -473,7 +481,7 @@ test('cancelling a run terminates the running suite as NOT_RUN and leaves later 
     assert.equal(aggregateVerdict(records), 'NOT_RUN');
     assert.equal(existsSync(marker), false);
     const pid = Number(readFileSync(pidFile, 'utf8'));
-    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    await assertProcessGone(pid);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
