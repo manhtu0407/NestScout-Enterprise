@@ -12,10 +12,10 @@ export function previewPort(value) {
   return Number(value);
 }
 
-export function previewEnvironment(mode, source) {
+export function previewEnvironment(mode, source, { open = false } = {}) {
   if (mode !== 'hosted-canary') throw new Error('Development Preview requires hosted-canary.');
   const keys = canaryKeys(false, source);
-  return { ...previewProcessEnvironment(source), BROWSER: 'none', CI: '1', EXPO_NO_DOTENV: '1',
+  return { ...previewProcessEnvironment(source), ...(open ? {} : { BROWSER: 'none', CI: '1' }), EXPO_NO_DOTENV: '1',
     EXPO_PUBLIC_NESTSCOUT_TARGET: mode, EXPO_PUBLIC_SUPABASE_URL: assertCanaryUrl(canary.origin),
     ...(source.NESTSCOUT_CANARY_KAEL_SYNC_CANDIDATE === '1' ? { EXPO_PUBLIC_KAEL_SYNC_CANDIDATE: '1' } : {}),
     EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: keys.publishable };
@@ -48,15 +48,15 @@ function assertPortFree(port) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.length > 4) throw new Error('Use preview-web.mjs hosted-canary [port], admin-canary or admin-production.');
-  const mode = process.argv[2] ?? 'hosted-canary';
-  if (adminLaunchers.has(mode)) await startAdmin(mode);
-  else await startMobile(mode);
+  const open = process.argv.includes('--open');
+  const [mode = 'hosted-canary', port, ...extra] = process.argv.slice(2).filter(value => value !== '--open');
+  if (extra.length) throw new Error('Use preview-web.mjs hosted-canary [port] [--open], admin-canary or admin-production.');
+  if (adminLaunchers.has(mode)) await startAdmin(mode, port);
+  else await startMobile(mode, previewPort(port), open);
 }
 
-async function startMobile(mode) {
-  const port = previewPort(process.argv[3]);
-  const env = previewEnvironment(mode, process.env);
+async function startMobile(mode, port, open) {
+  const env = previewEnvironment(mode, process.env, { open });
   env.EXPO_PUBLIC_VERIFICATION_HEAD = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', env: previewProcessEnvironment(process.env) }).trim();
   await assertPreviewPortAvailable(port);
   await assertAuthReady(assertCanaryUrl(canary.origin + '/auth/v1/health', '/auth/v1/health'), env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
@@ -64,8 +64,8 @@ async function startMobile(mode) {
   run([path.join(root, 'node_modules/expo/bin/cli'), 'start', '--web', '--localhost', '--clear', '--port', String(port)], 'apps/mobile', env);
 }
 
-async function startAdmin(mode) {
-  if (process.argv[3] !== undefined) throw new Error('Admin dashboard ports are fixed.');
+async function startAdmin(mode, requestedPort) {
+  if (requestedPort !== undefined) throw new Error('Admin dashboard ports are fixed.');
   const { port, env } = adminEnvironment(mode, process.env);
   await assertPortFree(port).catch(() => { throw new Error(`Admin port ${port} is unavailable; stop its current owner first.`); });
   await assertAuthReady(env.NEXT_PUBLIC_ADMIN_SUPABASE_URL + '/auth/v1/health', env.NEXT_PUBLIC_ADMIN_SUPABASE_KEY,

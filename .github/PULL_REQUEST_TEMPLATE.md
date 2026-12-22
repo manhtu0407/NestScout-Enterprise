@@ -6,6 +6,13 @@ Describe the problem, who it affects, and the behavior after this change.
 
 Closes #<!-- issue number -->
 
+## Release note
+
+For a `feat` or `fix`, put one line per user-visible change in the squash commit body, or
+`Release-Note: none` when app users see nothing new. The line is shown in the app as written:
+`Release-Note: Thêm …`, `Sửa lỗi …` or `Cải thiện …`, at most 60 characters. See the
+[rules](../docs/development-guide.md#app-version-and-release-notes).
+
 ## Verification
 
 - [ ] Repository identity verified; target is `manhtu0407/NestScout-Enterprise`.

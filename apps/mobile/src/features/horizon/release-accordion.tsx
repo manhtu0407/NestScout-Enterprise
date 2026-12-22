@@ -14,8 +14,8 @@ const card = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
 const revealEasing = Easing.bezier(0.23, 1, 0.32, 1);
 const noteLabels = {
-  vi: { feature: 'Tính năng mới', fix: 'Sửa lỗi' },
-  en: { feature: 'New', fix: 'Fixed' },
+  vi: { feature: 'Tính năng mới', fix: 'Cải thiện' },
+  en: { feature: 'New', fix: 'Improved' },
 } as const;
 
 function ReleaseNoteRow({ note, language }: { note: ReleaseNote; language: Language }) {

@@ -6,8 +6,12 @@ export const releaseHistoryData: unknown = {
       "commit": "e445d96bcfbfc6c6c9ebff0fe3de0c209448b905",
       "notes": [
         {
+          "kind": "fix",
+          "text": "Cải thiện màn yêu cầu, báo giá và ký xác nhận"
+        },
+        {
           "kind": "feature",
-          "text": "Thông báo gọn hơn; làm mới màn yêu cầu, báo giá và ký xác nhận; hỏi lại trước khi từ chối báo giá."
+          "text": "Thêm bước hỏi lại trước khi từ chối báo giá"
         }
       ]
     },
@@ -17,8 +21,8 @@ export const releaseHistoryData: unknown = {
       "commit": "0e29a436d7425f9c53b5b0dd103e996b23266e5e",
       "notes": [
         {
-          "kind": "feature",
-          "text": "Kael trả lời theo nhịp tự nhiên hơn, với giao diện gọn và dễ đọc hơn."
+          "kind": "fix",
+          "text": "Cải thiện cách Kael trả lời, dễ đọc hơn"
         }
       ]
     },
@@ -29,7 +33,15 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "feature",
-          "text": "Vuốt để quay lại, đóng bảng và chuyển tab; thêm sticker Kael, số điện thoại và mô tả hồ sơ; làm mới biểu tượng."
+          "text": "Thêm thao tác vuốt để quay lại và chuyển tab"
+        },
+        {
+          "kind": "feature",
+          "text": "Thêm sticker Kael"
+        },
+        {
+          "kind": "feature",
+          "text": "Thêm số điện thoại và mô tả vào hồ sơ"
         }
       ]
     },
@@ -40,7 +52,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "feature",
-          "text": "Thêm mã đơn công khai bền vững và giúp Kael luôn trích đúng mã đơn khi báo giá."
+          "text": "Thêm mã đơn để bạn dễ theo dõi yêu cầu"
         }
       ]
     },
@@ -51,7 +63,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "feature",
-          "text": "Cộng đồng dùng dữ liệu thật và hiển thị ảnh đại diện tài khoản; bỏ yêu cầu xác minh số điện thoại khi đăng bài."
+          "text": "Thêm ảnh đại diện trong Cộng đồng"
         }
       ]
     },
@@ -62,7 +74,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "feature",
-          "text": "Thêm mã mời cho thợ và khách hàng trong thanh bên Horizon. Khách nhập mã để nhận ưu đãi cho đơn đầu tiên."
+          "text": "Thêm mã mời cho khách hàng và thợ"
         }
       ]
     },
@@ -73,7 +85,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "fix",
-          "text": "Chặn bằng chứng phát hành native thiếu nhất quán về mã build và siết chặt kiểm tra Intl trên Hermes."
+          "text": "Cải thiện độ ổn định của ứng dụng"
         }
       ]
     },
@@ -83,8 +95,8 @@ export const releaseHistoryData: unknown = {
       "commit": "e3849efa4ce57b9a9458d58ef15655607e1f8a6d",
       "notes": [
         {
-          "kind": "feature",
-          "text": "Kael có thanh điều hướng, sidebar và menu đính kèm theo phong cách Apple glass, cùng cử chỉ vuốt mở và đóng sidebar."
+          "kind": "fix",
+          "text": "Cải thiện giao diện trò chuyện với Kael"
         }
       ]
     },
@@ -95,7 +107,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "fix",
-          "text": "Sửa lỗi ứng dụng bị thoát ngay khi mở trên iPhone."
+          "text": "Sửa lỗi ứng dụng bị thoát khi mở trên iPhone"
         }
       ]
     },
@@ -106,7 +118,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "fix",
-          "text": "Chặn phiên đã đăng xuất truy cập ảnh và tệp riêng tư."
+          "text": "Cải thiện bảo mật cho ảnh và tệp của bạn"
         }
       ]
     },
@@ -116,8 +128,8 @@ export const releaseHistoryData: unknown = {
       "commit": "53c47ea33ffe09dcb5e1a0853c2b711afe818372",
       "notes": [
         {
-          "kind": "feature",
-          "text": "Giữ nguyên màn hình đăng nhập khi tải lại trong lúc khởi tạo phiên."
+          "kind": "fix",
+          "text": "Sửa lỗi màn hình đăng nhập bị đổi khi tải lại"
         }
       ]
     },
@@ -127,16 +139,16 @@ export const releaseHistoryData: unknown = {
       "commit": "366fb24e6b2df8b62207ce6d7dddad85bffe1e91",
       "notes": [
         {
-          "kind": "fix",
-          "text": "Đăng ký tài khoản bằng email và mật khẩu mà không cần xác nhận qua email."
+          "kind": "feature",
+          "text": "Thêm đăng ký bằng email và mật khẩu"
         },
         {
-          "kind": "fix",
-          "text": "Chuyển đổi linh hoạt giữa vai trò khách hàng và thợ trên cùng một tài khoản."
+          "kind": "feature",
+          "text": "Thêm chuyển đổi giữa vai trò khách và thợ"
         },
         {
-          "kind": "fix",
-          "text": "Bổ sung quy trình xét duyệt hồ sơ thợ trước khi nhận việc."
+          "kind": "feature",
+          "text": "Thêm xét duyệt hồ sơ trước khi thợ nhận việc"
         }
       ]
     },
@@ -146,16 +158,12 @@ export const releaseHistoryData: unknown = {
       "commit": "e269f452725b0153ed85d1a996521729f5d4337a",
       "notes": [
         {
-          "kind": "fix",
-          "text": "Cập nhật âm thầm và tóm tắt thay đổi phiên bản bằng tiếng Việt"
+          "kind": "feature",
+          "text": "Thêm mục riêng cho trò chuyện đã ghim"
         },
         {
           "kind": "fix",
-          "text": "Đổi ngôn ngữ giao diện ngay khi chọn trong Cài đặt"
-        },
-        {
-          "kind": "fix",
-          "text": "Xem các cuộc trò chuyện đã ghim trong một mục riêng"
+          "text": "Sửa lỗi đổi ngôn ngữ chưa áp dụng ngay"
         }
       ]
     },
@@ -166,7 +174,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "feature",
-          "text": "Bổ sung quy trình thử nghiệm thanh toán và rút tiền"
+          "text": "Thêm thanh toán và rút tiền ở dạng thử nghiệm"
         }
       ]
     },
@@ -177,7 +185,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "fix",
-          "text": "Sửa lỗi mất báo giá Kael khi gửi yêu cầu đặt lịch"
+          "text": "Sửa lỗi mất báo giá khi đặt lịch"
         }
       ]
     },
@@ -188,7 +196,7 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "fix",
-          "text": "Xóa ảnh và nội dung khỏi ô soạn tin ngay khi bấm gửi"
+          "text": "Sửa lỗi ảnh còn lại trong ô nhắn sau khi gửi"
         }
       ]
     },
@@ -198,16 +206,16 @@ export const releaseHistoryData: unknown = {
       "commit": "8fa3b7f62261c2cc1c4915eb5dc6923ede3e091d",
       "notes": [
         {
-          "kind": "feature",
-          "text": "Làm mới giao diện và trình bày giá dễ hiểu hơn"
+          "kind": "fix",
+          "text": "Cải thiện giao diện và cách hiển thị giá"
         },
         {
           "kind": "feature",
-          "text": "Khách có thể ký xác nhận công việc đã hoàn tất"
+          "text": "Thêm ký xác nhận khi công việc hoàn tất"
         },
         {
           "kind": "feature",
-          "text": "Kael giúp chẩn đoán sự cố và gợi ý giá tham khảo"
+          "text": "Thêm Kael chẩn đoán sự cố và gợi ý giá"
         }
       ]
     },
@@ -218,15 +226,15 @@ export const releaseHistoryData: unknown = {
       "notes": [
         {
           "kind": "feature",
-          "text": "Đổi biểu tượng NestScout và thêm lịch sử phiên bản trong Cài đặt"
+          "text": "Thêm lịch sử phiên bản trong Cài đặt"
         },
         {
           "kind": "feature",
-          "text": "Kael trả lời kèm nguồn để bạn kiểm tra thông tin"
+          "text": "Thêm nguồn tham khảo trong câu trả lời của Kael"
         },
         {
           "kind": "feature",
-          "text": "Yêu cầu xóa tài khoản được xử lý sau 15 ngày"
+          "text": "Thêm yêu cầu xoá tài khoản, xử lý sau 15 ngày"
         }
       ]
     },
