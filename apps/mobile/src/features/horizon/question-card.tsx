@@ -8,6 +8,8 @@ import { TimePicker } from './time-picker';
 
 const metrics = horizonLayout.designKit;
 const colors = horizonColors.designKit;
+const reply = horizonColors.kaelReply;
+const rich = horizonLayout.kaelRichReply;
 const webReset = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 const otherId = 'other';
 
@@ -60,8 +62,7 @@ export function QuestionCard({ question, hint, options, date, progress, onAnswer
     <View style={styles.options}>
       {[...options, { id: otherId, label: 'Khác…' }].map(option => {
         const on = option.id === selected;
-        return <Pressable key={option.id} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setSelected(option.id)} style={[styles.option, on && styles.optionOn]}>
-          <View style={[styles.radio, on && styles.radioOn]}>{on && <View style={styles.radioDot}/>}</View>
+        return <Pressable key={option.id} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setSelected(option.id)} style={({ pressed }) => [styles.option, pressed && styles.optionPressed, on && styles.optionOn]}>
           <Text style={[styles.optionText, on && styles.optionTextOn]}>{option.label}</Text>
         </Pressable>;
       })}
@@ -78,21 +79,19 @@ export function QuestionCard({ question, hint, options, date, progress, onAnswer
 }
 
 const styles = StyleSheet.create({
-  root: { borderRadius: metrics.radius, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.surface, padding: metrics.taskPadding, gap: metrics.gap },
-  answered: { backgroundColor: colors.kaelBubble },
+  root: { gap: rich.blockGap },
+  answered: { gap: metrics.rowGap },
   dots: { flexDirection: 'row', gap: metrics.quarter },
   pip: { width: metrics.pipWidth, height: metrics.pipHeight, borderRadius: metrics.pillRadius, backgroundColor: colors.border },
   pipOn: { backgroundColor: colors.accent },
-  question: { color: colors.text, fontSize: metrics.titleSize, fontWeight: metrics.titleWeight, lineHeight: metrics.questionLine },
+  question: { color: reply.ink, fontSize: rich.leadSize, fontWeight: rich.leadWeight, lineHeight: rich.leadLineHeight, letterSpacing: rich.leadTracking },
   hint: { color: colors.muted, fontSize: metrics.captionSize },
-  options: { gap: metrics.rowGap },
-  option: { minHeight: metrics.questionOptionMin, flexDirection: 'row', alignItems: 'center', gap: metrics.taskGap, paddingHorizontal: metrics.taskPadding, borderRadius: metrics.questionOptionRadius, borderWidth: metrics.hair, borderColor: colors.border },
-  optionOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  radio: { width: metrics.radioSize, height: metrics.radioSize, borderRadius: metrics.pillRadius, borderWidth: metrics.edge, borderColor: colors.faint, alignItems: 'center', justifyContent: 'center' },
-  radioOn: { borderColor: colors.accent },
-  radioDot: { width: metrics.radioDot, height: metrics.radioDot, borderRadius: metrics.pillRadius, backgroundColor: colors.accent },
-  optionText: { flex: 1, color: colors.text, fontSize: metrics.bodySize },
-  optionTextOn: { fontWeight: metrics.titleWeight },
+  options: { gap: metrics.tiny, borderRadius: rich.optionsRadius, overflow: 'hidden' },
+  option: { minHeight: metrics.questionOptionMin, justifyContent: 'center', paddingVertical: metrics.taskPadding, paddingHorizontal: metrics.padding, borderRadius: metrics.quarter, backgroundColor: reply.optionFill },
+  optionPressed: { transform: [{ scale: rich.optionPressScale }] },
+  optionOn: { backgroundColor: reply.selected },
+  optionText: { color: reply.ink, fontSize: metrics.inputFont, lineHeight: metrics.bodyLine },
+  optionTextOn: { color: reply.selectedText, fontWeight: metrics.titleWeight },
   input: { minHeight: metrics.questionInputMin, paddingHorizontal: metrics.taskPadding, borderRadius: metrics.questionOptionRadius, borderWidth: metrics.hair, borderColor: colors.accent, color: colors.text, fontSize: metrics.bodySize },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: metrics.rowGap },
   skip: { paddingHorizontal: metrics.taskPadding, height: metrics.questionOptionMin, justifyContent: 'center' },

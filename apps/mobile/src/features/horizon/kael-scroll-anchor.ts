@@ -6,6 +6,7 @@ export type AnchorState = {
   mode: AnchorMode;
   resume: 'bottom_follow' | 'user_reading' | 'sending' | 'restoring';
   offset: number;
+  reportedOffset: number;
   content: number;
   viewport: number;
   issuedContent: number;
@@ -17,7 +18,7 @@ export type Transition = { state: AnchorState; command: ScrollCommand };
 type Frame = { offset: number; content: number; viewport: number };
 
 export function initialAnchor(): AnchorState {
-  return { mode: 'bottom_follow', resume: 'bottom_follow', offset: 0, content: 0, viewport: 0, issuedContent: -1, issuedViewport: -1 };
+  return { mode: 'bottom_follow', resume: 'bottom_follow', offset: 0, reportedOffset: 0, content: 0, viewport: 0, issuedContent: -1, issuedViewport: -1 };
 }
 
 function gap(frame: Frame): number {
@@ -58,8 +59,10 @@ export function viewportChanged(state: AnchorState, height: number, threshold: n
 
 export function scrolled(state: AnchorState, frame: Frame, threshold: number): AnchorState {
   if (frame.content < state.content) return state;
-  const after = { ...state, ...frame };
+  const after = { ...state, ...frame, reportedOffset: frame.offset };
   const near = gap(frame) <= threshold;
+  const movedUp = frame.offset < state.reportedOffset && frame.content === state.content && frame.viewport === state.viewport;
+  if (state.mode === 'sending' && movedUp && !near) return { ...after, mode: 'user_reading' };
   if (state.mode === 'user_reading' && near) return { ...after, mode: 'bottom_follow' };
   return after;
 }

@@ -4,7 +4,7 @@ import type { KaelApproval, KaelTask, KaelTaskStatus } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { ThinkingStars } from './agent-thinking';
+import { KaelFace } from './kael-face';
 import { KaelThinkingStatus } from './kael-thinking-status';
 import { SlideToConfirm } from './slide-to-confirm';
 
@@ -38,7 +38,7 @@ const dotColors: Readonly<Record<KaelTaskStatus, ColorValue>> = {
 
 export function KaelRunActivity({ label }: { label: string }) {
   return <View style={styles.activity}>
-    <View style={styles.activityOrb}><ThinkingStars/></View>
+    <KaelFace mood="think"/>
     <KaelThinkingStatus label={label}/>
   </View>;
 }
@@ -102,7 +102,6 @@ export function KaelIncompleteNote() {
 
 const styles = StyleSheet.create({
   activity: { flexDirection: 'row', alignItems: 'center', gap: motion.thinkingGap, paddingVertical: motion.thinkingPaddingVertical },
-  activityOrb: { height: motion.statusLineHeight, justifyContent: 'center' },
   tasks: { gap: metrics.taskGap },
   taskRow: { flexDirection: 'row', alignItems: 'center', gap: metrics.taskRowGap, paddingVertical: metrics.taskPaddingVertical, paddingHorizontal: metrics.taskPaddingHorizontal, borderRadius: metrics.taskRadius, backgroundColor: colors.taskSurface },
   taskDot: { width: metrics.taskDot, height: metrics.taskDot, borderRadius: metrics.taskDotRadius },

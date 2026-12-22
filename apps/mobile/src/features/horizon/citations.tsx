@@ -46,15 +46,15 @@ function CitationCard({ citation, onClose }: { citation: Citation; onClose: () =
   </View>;
 }
 
-type Props = { segments: readonly CitedSegment[]; color?: ColorValue };
+type Props = { segments: readonly CitedSegment[]; color?: ColorValue; quiet?: boolean };
 
-export function CitedText({ segments, color = colors.text }: Props) {
+export function CitedText({ segments, color = colors.text, quiet = false }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
   const open = citationsIn(segments).find(citation => citation.id === openId) ?? null;
   return <View style={styles.root}>
-    <Text style={[styles.body, { color }]}>
+    <Text style={quiet ? styles.quiet : [styles.body, { color }]}>
       {segments.map((segment, index) => isCite(segment)
-        ? <Text key={segment.cite.id} accessibilityRole="button" accessibilityLabel={`Nguồn: ${segment.cite.label}`} onPress={() => setOpenId(current => current === segment.cite.id ? null : segment.cite.id)} style={[styles.chip, { color: kindTone[segment.cite.kind].fg, backgroundColor: kindTone[segment.cite.kind].bg }]}>{` ${segment.cite.label} `}</Text>
+        ? <Text key={segment.cite.id} accessibilityRole="button" accessibilityLabel={`Nguồn: ${segment.cite.label}`} onPress={() => setOpenId(current => current === segment.cite.id ? null : segment.cite.id)} style={quiet ? styles.quietLink : [styles.chip, { color: kindTone[segment.cite.kind].fg, backgroundColor: kindTone[segment.cite.kind].bg }]}>{quiet ? segment.cite.label : ` ${segment.cite.label} `}</Text>
         : <Text key={index}>{segment.text}</Text>)}
     </Text>
     {open !== null && <CitationCard citation={open} onClose={() => setOpenId(null)}/>}
@@ -64,6 +64,8 @@ export function CitedText({ segments, color = colors.text }: Props) {
 const styles = StyleSheet.create({
   root: { gap: metrics.gap },
   body: { fontSize: metrics.bodySize, lineHeight: metrics.bodyLine },
+  quiet: { color: horizonColors.kaelReply.muted, fontSize: horizonLayout.kaelRichReply.captionSize, lineHeight: horizonLayout.kaelRichReply.captionLineHeight },
+  quietLink: { textDecorationLine: 'underline' },
   chip: { fontSize: metrics.captionSize, fontWeight: metrics.titleWeight, borderRadius: metrics.citeRadius, overflow: 'hidden' },
   card: { gap: metrics.quarter, padding: metrics.citeCardPadding, borderRadius: metrics.citeCardRadius, borderWidth: metrics.hair, backgroundColor: colors.surface },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap },

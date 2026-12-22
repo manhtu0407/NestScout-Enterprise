@@ -169,9 +169,21 @@ export const horizonLayout = {
       replyLineHeight: 24,
     },
     kaelRichReply: {
-      refreshMs: 85, blockGap: 9, boldWeight: '600', titleSize: 20, titleLineHeight: 27, headingSize: 17.5, headingLineHeight: 25, subheadingSize: 16, subheadingLineHeight: 24, headingTop: 6, markerWidth: 22, listInset: 2,
+      refreshMs: 85, blockGap: 14, boldWeight: '600', markerWidth: 22, listInset: 2,
       monoFont: 'monospace', iosMonoFont: 'Menlo', codePadding: 10, quoteRule: 2,
-      quoteInset: 10, quoteGap: 6, listGap: 4, rowGap: 7, cellWidth: 146, cellPadding: 6,
+      quoteInset: 10, quoteGap: 6, listGap: 10, stepGap: 16, rowGap: 7, cellWidth: 146, cellPadding: 6,
+      leadSize: 19, leadLineHeight: 28, leadTracking: -0.25, leadWeight: '500', leadLimit: 240, labelWeight: '600', labelLimit: 80, labelTop: 14, labelBottom: -6, litWeight: '600',
+      dangerSize: 22, dangerLineHeight: 30, dangerTracking: -0.4, dangerWeight: '600',
+      stepWidth: 30, stepSize: 22, stepLineHeight: 24, stepTracking: -0.5, stepsTop: 8, stepTitleGap: 2,
+      factLabelWidth: 128, factGap: 8, factsTop: 4, compareTop: 6, compareGap: 14, compareColumnGap: 18, compareSize: 14.5, compareLineHeight: 21, captionSize: 13, captionLineHeight: 20,
+      optionsRadius: 16, optionPressScale: 0.985, endGap: 8, retryHeight: 44, retryPadding: 16, retryRadius: 14, retrySize: 15,
+    },
+    kaelReplyPace: {
+      thinkingBeat: 1300, wordsPerSecond: 12, sentencePause: 260, clausePause: 110, partGap: 420,
+      wordFade: 260, partFade: 280, partRise: 6, fadingWords: 4,
+    },
+    kaelFace: {
+      width: 46, height: 41, inset: -3, blinkDuration: 180, blinkFrom: 0.6, gazeCycle: 4400, gazeStops: [0, 0.34, 0.44, 0.58, 0.7, 0.84, 0.96, 1], blinkStops: [0, 0.37, 0.4, 0.92, 0.95, 1], gazeLeftX: -1.7, gazeLeftY: 0.5, gazeRightX: 1.6, gazeRightY: -0.5, copyTop: 11,
     },
     kaelMemorySettings: {
       inset: 20, maxHeight: '85%', radius: 20, panelGap: 12, titleSize: 22,

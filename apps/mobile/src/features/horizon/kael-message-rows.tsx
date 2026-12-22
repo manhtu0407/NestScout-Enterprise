@@ -1,8 +1,8 @@
 import { useLocalizedCopy } from '@/lib/preferences-provider';
-import { memo, useEffect, useState } from 'react';
-import { Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { storageSource, type StorageSource } from '@/lib/authenticated-rest';
-import type { KaelQuestion } from '@/features/shared';
+import { useGlassAccessibility, type KaelQuestion } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { stripCitationMarkers } from './citation-markers';
@@ -10,6 +10,9 @@ import { splitWebSources, withoutWebSourceMarkers } from './web-sources';
 import type { CitationResolver } from './citation-resolver';
 import { ChatMessage } from './chat-message';
 import { CitedReply } from './cited-reply';
+import { KaelFace } from './kael-face';
+import { KaelHazardReply, isKaelHazardReply } from './kael-hazard-reply';
+import { kaelReplySession, replyStartsAt } from './kael-reply-pace';
 import { KaelIncompleteNote } from './kael-run-panels';
 import { MessageActions } from './message-actions';
 import type { FeedbackKind, FeedbackReason } from './message-actions';
@@ -19,6 +22,8 @@ import type { SelectionAction } from './selection-actions';
 import type { KaelChatMessage } from './use-kael-conversation';
 
 const bubbles = horizonLayout.kaelHomeScreen;
+const rich = horizonLayout.kaelRichReply;
+const colors = horizonColors.kaelReply;
 
 export type ReplyRowHandlers = {
   onCopy: (text: string) => Promise<boolean>;
@@ -32,7 +37,10 @@ export type ReplyRowHandlers = {
 export type ReplyRowProps = {
   message: KaelChatMessage;
   running: boolean;
+  latest: boolean;
+  askedAt?: number;
   canRegenerate: boolean;
+  canRetry: boolean;
   canRate: boolean;
   speechAvailable: boolean;
   speaking: boolean;
@@ -84,24 +92,57 @@ export const UserRow = memo(function UserRow({ message, userId }: { message: Kae
   </View>;
 });
 
-export const ReplyRow = memo(function ReplyRow({ message, running, canRegenerate, canRate, speechAvailable, speaking, speechFailed, canSelect, selecting, question, resolveCitations, handlers }: ReplyRowProps) {
-  const settled = !message.incomplete && !running;
+function useReplyReveal({ message, latest, askedAt }: Pick<ReplyRowProps, 'message' | 'latest' | 'askedAt'>, hazard: boolean) {
+  const { reduceMotion } = useGlassAccessibility();
+  const { id, text, arrivedAt } = message;
+  const [finished, setFinished] = useState(() => kaelReplySession.isShown(id));
+  const [seen, setSeen] = useState(text);
+  if (seen !== text) {
+    setSeen(text);
+    if (!text.startsWith(seen.trimEnd())) setFinished(true);
+  }
+  const revealing = arrivedAt !== undefined && latest && !finished && !hazard && !reduceMotion && !message.incomplete;
+  useEffect(() => {
+    if (arrivedAt !== undefined && !revealing) kaelReplySession.markShown(id);
+  }, [arrivedAt, id, revealing]);
+  const finish = useCallback(() => setFinished(true), []);
+  const pace = useMemo(() => revealing ? { startsAt: replyStartsAt(arrivedAt, askedAt), onDone: finish } : undefined, [arrivedAt, askedAt, finish, revealing]);
+  return { pace, revealing, finish };
+}
+
+export const ReplyRow = memo(function ReplyRow({ message, running, latest, askedAt, canRegenerate, canRetry, canRate, speechAvailable, speaking, speechFailed, canSelect, selecting, question, resolveCitations, handlers }: ReplyRowProps) {
+  const localize = useLocalizedCopy();
+  const hazard = isKaelHazardReply(message.text);
+  const { pace, revealing, finish } = useReplyReveal({ message, latest, askedAt }, hazard);
+  const incomplete = message.incomplete === true;
+  const settled = !incomplete && !running && !revealing;
   const spoken = splitWebSources(message.text).body;
+  const mood = incomplete ? 'sad' : revealing ? 'think' : hazard ? 'alert' : 'smile';
   return <View style={styles.reply}>
-    <CitedReply text={message.text} style={styles.replyText} streaming={running && !message.incomplete} incomplete={message.incomplete} resolve={resolveCitations}/>
-    {message.incomplete && <KaelIncompleteNote/>}
-    {settled && <MessageActions
-      text={withoutWebSourceMarkers(message.text)}
-      onCopy={handlers.onCopy}
-      onFeedback={canRate ? (rating, reason) => handlers.onRate(message, rating, reason) : undefined}
-      onRegenerate={canRegenerate ? () => handlers.onRegenerate(message) : undefined}
-      speaking={speaking}
-      speechFailed={speechFailed}
-      onSpeak={speechAvailable ? () => handlers.onSpeak(message.id, spoken) : undefined}
-      onSelect={canSelect ? () => handlers.onToggleSelect(message.id) : undefined}
-      selecting={selecting}/>}
+    <View testID="kael-reply-text" onStartShouldSetResponder={() => revealing} onResponderRelease={finish}>
+      {hazard ? <KaelHazardReply style={styles.replyText}/> : <CitedReply text={message.text} style={styles.replyText} streaming={running && !incomplete} incomplete={message.incomplete} resolve={resolveCitations} pace={pace}/>}
+    </View>
+    {!running && <View style={styles.footer}>
+      <KaelFace mood={mood}/>
+      <View style={styles.footerContent}>
+        {incomplete && <View style={styles.failed}>
+          <View style={styles.failedNote}><KaelIncompleteNote/></View>
+          {canRetry && <Pressable accessibilityRole="button" onPress={() => handlers.onRegenerate(message)} style={({ pressed }) => [styles.retry, pressed && styles.retryPressed]}><Text style={styles.retryText}>{localize('Thử lại', 'Try again')}</Text></Pressable>}
+        </View>}
+        {settled && <MessageActions
+          text={withoutWebSourceMarkers(message.text)}
+          onCopy={handlers.onCopy}
+          onFeedback={canRate ? (rating, reason) => handlers.onRate(message, rating, reason) : undefined}
+          onRegenerate={canRegenerate ? () => handlers.onRegenerate(message) : undefined}
+          speaking={speaking}
+          speechFailed={speechFailed}
+          onSpeak={speechAvailable ? () => handlers.onSpeak(message.id, spoken) : undefined}
+          onSelect={canSelect ? () => handlers.onToggleSelect(message.id) : undefined}
+          selecting={selecting}/>}
+      </View>
+    </View>}
     {selecting && canSelect && <SelectionActions text={stripCitationMarkers(spoken)} onAction={(action: SelectionAction, selection) => { handlers.onToggleSelect(message.id); handlers.onAnswer(selectionPrompt(action, selection)); }}/>}
-    {question !== null && <QuestionCard
+    {question !== null && !revealing && <QuestionCard
       key={question.id}
       question={question.prompt}
       options={question.options.map((label, index) => ({ id: String(index), label }))}
@@ -115,5 +156,12 @@ const styles = StyleSheet.create({
   image: { width: horizonLayout.designKit.attachConversation, height: horizonLayout.designKit.attachConversation, borderRadius: horizonLayout.designKit.attachRadius },
   imageNotice: { color: horizonColors.text, fontSize: bubbles.replyTextSize },
   reply: { alignSelf: 'stretch', paddingHorizontal: bubbles.replyInset, gap: bubbles.replyGap },
-  replyText: { color: horizonColors.text, fontSize: bubbles.replyTextSize, lineHeight: bubbles.replyLineHeight },
+  footer: { flexDirection: 'row', alignItems: 'flex-start', gap: rich.endGap },
+  footerContent: { flex: 1, minWidth: 0 },
+  failed: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: rich.endGap },
+  failedNote: { flexGrow: 1 },
+  retry: { minHeight: rich.retryHeight, justifyContent: 'center', paddingHorizontal: rich.retryPadding, borderRadius: rich.retryRadius, backgroundColor: colors.optionFill },
+  retryPressed: { opacity: horizonLayout.designKit.lockedOpacity },
+  retryText: { color: colors.ink, fontSize: rich.retrySize, fontWeight: rich.labelWeight },
+  replyText: { color: colors.soft, fontSize: bubbles.replyTextSize, lineHeight: bubbles.replyLineHeight },
 });
