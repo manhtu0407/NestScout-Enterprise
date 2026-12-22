@@ -2,7 +2,7 @@
   "expo": {
     "name": "NestScout",
     "slug": "nestscout",
-    "version": "0.2.16",
+    "version": "0.2.17",
     "scheme": "nestscout",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
