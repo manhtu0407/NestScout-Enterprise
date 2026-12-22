@@ -1,8 +1,8 @@
-import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import path from 'node:path';
 import { root } from './tool-path.mjs';
-import { assertEvidenceOutsideRepository, canonicalJson, commitPattern, digestPattern, digestText, evidenceKinds, isInside, readStableFile, regularExternalFile, sameKeys, uuidPattern } from './nqh-common.mjs';
+import { assertEvidenceOutsideRepository, canonicalJson, commitPattern, digestPattern, digestText, evidenceKinds, isInside, readStableFile, regularExternalFile, resolvedLocation, sameKeys, uuidPattern } from './nqh-common.mjs';
 import { suiteDefinitions } from './nqh-planner.mjs';
 import { containsSecret, redactText } from './nqh-redaction.mjs';
 import { evidenceFileFor, readQualityResult, suiteRecord } from './nqh-result.mjs';
@@ -248,8 +248,11 @@ function preserveExternal(verified, suiteId, preserve) {
 export function approvalReuse(ledgerDirectory, approvalId, evidenceId, repository) {
   if (!ledgerDirectory) return null;
   if (!path.isAbsolute(ledgerDirectory) || isInside(path.resolve(ledgerDirectory), repository)) return 'approval ledger must be an absolute directory outside the checkout';
+  const checkout = realpathSync.native(repository);
+  if (isInside(resolvedLocation(ledgerDirectory), checkout)) return 'approval ledger must be an absolute directory outside the checkout';
   mkdirSync(ledgerDirectory, { recursive: true });
   if (lstatSync(ledgerDirectory).isSymbolicLink() || !lstatSync(ledgerDirectory).isDirectory()) return 'approval ledger is not a directory';
+  if (isInside(realpathSync.native(ledgerDirectory), checkout)) return 'approval ledger must be an absolute directory outside the checkout';
   const entry = path.join(ledgerDirectory, approvalId);
   try {
     writeFileSync(entry, evidenceId, { flag: 'wx' });

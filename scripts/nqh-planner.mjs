@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { root } from './tool-path.mjs';
@@ -372,15 +372,24 @@ export function changedFiles(repository, base) {
   return [...new Set([...tracked, ...untracked].filter(Boolean))];
 }
 
+function hashUntracked(hash, target) {
+  const stats = lstatSync(target);
+  if (stats.isSymbolicLink()) hash.update(readlinkSync(target));
+  else if (stats.isFile()) hash.update(readFileSync(target));
+  else if (stats.isDirectory()) {
+    for (const name of readdirSync(target).sort()) {
+      hash.update(`\0${name}\0`);
+      hashUntracked(hash, path.join(target, name));
+    }
+  }
+}
+
 export function diffDigest(repository, base) {
   const hash = createHash('sha256').update(git(repository, ['diff', '--binary', '--no-color', base, '--']));
   const untracked = git(repository, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean).sort();
   for (const file of untracked) {
-    const target = path.join(repository, file);
     hash.update(`\0${file}\0`);
-    const stats = lstatSync(target);
-    if (stats.isSymbolicLink()) hash.update(readlinkSync(target));
-    else if (stats.isFile()) hash.update(readFileSync(target));
+    hashUntracked(hash, path.join(repository, file));
   }
   return hash.digest('hex');
 }

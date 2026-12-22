@@ -68,11 +68,13 @@ export async function executeSuites(suites, options = {}) {
 }
 
 function revisionSnapshot(repository, base) {
+  const files = changedFiles(repository, base);
   return {
+    files,
     commit_sha: git(repository, ['rev-parse', 'HEAD']).trim(),
     branch: git(repository, ['rev-parse', '--abbrev-ref', 'HEAD']).trim(),
     worktree_clean: git(repository, ['status', '--porcelain']).trim() === '',
-    changed_files: changedFiles(repository, base).length,
+    changed_files: files.length,
     diff_sha256: diffDigest(repository, base),
   };
 }
@@ -98,7 +100,8 @@ export async function runQuality(plan, options = {}) {
   const started = new Date().toISOString();
   const records = await executeSuites(plan.suites, { cwd: repository, timeoutMs: options.timeoutMs, probes: options.probes, observed, env: options.env, candidate: { commit_sha: before.commit_sha, diff_sha256: before.diff_sha256 }, preserve: options.evidenceDir ? { directory: options.evidenceDir, executionId } : null });
   const completed = new Date().toISOString();
-  const stable = revisionStable(repository, base, before);
+  const planCurrent = !Array.isArray(options.plannedFiles) || [...options.plannedFiles].sort().join('\0') === [...before.files].sort().join('\0');
+  const stable = planCurrent && revisionStable(repository, base, before);
   const selected = new Set(plan.suites.map(suite => suite.id));
   const absent = plan.required.filter(id => !selected.has(id)).map(unselectedRecord);
   const all = [...records, ...absent];

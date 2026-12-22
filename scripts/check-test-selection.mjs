@@ -228,7 +228,7 @@ async function runImpact(options) {
     for (const suite of plan.suites) console.log(`  ${suite.id} [${suite.tier}]${suite.command ? ` ${suite.command}` : ''} — ${suite.reasons.join('; ')}`);
     return 0;
   }
-  const result = await runQuality(plan, { repository: root, base, evidenceDir: options.evidenceDir });
+  const result = await runQuality(plan, { repository: root, base, evidenceDir: options.evidenceDir, plannedFiles: files });
   const failure = persistQualityResult(result, options);
   if (failure) {
     console.error(`Evidence was not fully written (${failure}); this run's verdict is not recorded, and its files must not be relied on.`);

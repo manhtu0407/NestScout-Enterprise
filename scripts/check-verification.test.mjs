@@ -15,6 +15,7 @@ import { checkYaml } from './check-yaml.mjs';
 import { checkWorkflows, checkWorkflowPolicy } from './check-tools.mjs';
 import { aggregateVerdict, assertEvidenceOutsideRepository, cancelActiveCommands, checkNewTestSuites, checkTestSelection, containsSecret, environmentVerification, executeSuites, extractCounts, impactedVerification, interpretLocalStack, localStackProbe, persistQualityResult, redactText, registryDigest, renderQualityView, requiredSuiteIds, runQuality, sealQualityResult, tailDiagnostics, targetBase, validateQualityResult, verifySuiteEvidence, withDependencies, writeSuiteEvidence, createStreamRedactor, installInterruptHandlers, interruptState, verifyExternalEvidence, declaredFullCheckCovers, fullCheckInvocations, proveFullCheckCoverage, readFeatureMap, readPackageScripts, verifyEvidencePackage, runNativeAcceptance, liveAuthorization, approvalReuse } from './check-test-selection.mjs';
 import { readStableFile } from './nqh-common.mjs';
+import { changedFiles, diffDigest } from './nqh-planner.mjs';
 import { checkMessage } from './check-metadata.mjs';
 import { scanStaged, secretScanOptions, secretScanEnvironment } from './scan-staged.mjs';
 import { canonical, digest, validateContract, loadContract, readVerificationRuntime, validateProductEvidence, registerCollection, aggregateVerification, checkFeatureMap, safeEvidencePath, inspectScreenshot, verificationNetwork } from './playwright-canary-smoke.mjs';
@@ -1162,6 +1163,27 @@ test('a working tree that changes while the suites run never reports PASS, and t
     assert.match(renderQualityView(result, 'founder'), /Release risk: not releasable from this run; no selected suite failed/);
     const forgedPass = sealQualityResult({ ...structuredClone(result), verdict: 'PASS', exit_code: 0, integrity: undefined });
     assert.ok(validateQualityResult(forgedPass).some(problem => problem.includes('never PASS for a tree that changed')));
+  });
+});
+
+test('a plan made from a different file list than the run snapshot is not stable, and an untracked nested repository changes the diff digest', async () => {
+  await qualityFixture(async ({ repository, base, scratch }) => {
+    const quiet = path.join(scratch, 'quiet.mjs');
+    writeFileSync(quiet, 'process.exit(0);\n');
+    writeFileSync(path.join(repository, 'late.txt'), 'added after planning');
+    const plan = withCommands(impactedVerification([sourceFile], presentFile, { mode: 'targeted' }), quiet);
+    const matching = await runQuality(plan, { repository, base, probes: availableProbes, plannedFiles: changedFiles(repository, base) });
+    assert.equal(matching.provenance.stable_during_run, true);
+    const stale = await runQuality(plan, { repository, base, probes: availableProbes, plannedFiles: [sourceFile] });
+    assert.equal(stale.provenance.stable_during_run, false);
+    assert.notEqual(stale.verdict, 'PASS');
+    const nested = path.join(repository, 'vendor');
+    mkdirSync(nested);
+    git(nested, ['init', '--quiet']);
+    writeFileSync(path.join(nested, 'inner.txt'), 'one');
+    const before = diffDigest(repository, base);
+    writeFileSync(path.join(nested, 'inner.txt'), 'two');
+    assert.notEqual(diffDigest(repository, base), before);
   });
 });
 
@@ -2416,6 +2438,10 @@ test('an approval ledger is atomic per approval, refuses a different holder, tol
     assert.match(approvalReuse(path.join(root, '.cache', 'ledger'), approvalId, first, root), /outside the checkout/);
     assert.match(approvalReuse('relative-ledger', approvalId, first, root), /absolute directory outside the checkout/);
     assert.equal(approvalReuse(undefined, approvalId, first, root), null);
+    const link = path.join(directory, 'into-checkout');
+    symlinkSync(root, link, 'junction');
+    assert.match(approvalReuse(path.join(link, `ledger-${approvalId}`), approvalId, first, root), /outside the checkout/);
+    assert.equal(existsSync(path.join(root, `ledger-${approvalId}`)), false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 

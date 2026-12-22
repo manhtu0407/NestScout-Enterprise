@@ -34,7 +34,7 @@ function lstatExists(file) {
   }
 }
 
-function resolvedLocation(file) {
+export function resolvedLocation(file) {
   const missing = [];
   let existing = path.resolve(file);
   while (!lstatExists(existing)) {
@@ -74,7 +74,8 @@ export function readStableFile(file, limit) {
     if (named.isSymbolicLink() || !named.isFile()) return { defect: 'is not a regular file (symbolic links are refused)' };
     descriptor = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const opened = fstatSync(descriptor);
-    if (!opened.isFile() || (named.ino !== 0 && (opened.ino !== named.ino || opened.dev !== named.dev))) return { defect: 'changed while it was being opened' };
+    if (named.ino === 0 || opened.ino === 0) return { defect: 'identity cannot be established on this filesystem' };
+    if (!opened.isFile() || opened.ino !== named.ino || opened.dev !== named.dev) return { defect: 'changed while it was being opened' };
     if (opened.size > limit) return { defect: `is larger than ${limit} bytes` };
     const buffer = Buffer.alloc(opened.size + 1);
     const length = readSync(descriptor, buffer, 0, buffer.length, 0);
