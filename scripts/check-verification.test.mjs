@@ -1458,6 +1458,9 @@ const unsafeReviewMutations = {
   'renamed job': text => text.replace('jobs:\n  review:', 'jobs:\n  other:'),
   'extra job': text => `${text}  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo other\n`,
   'any commenter': text => text.replace('"COLLABORATOR"', '"COLLABORATOR","NONE"'),
+  'broadened condition': text => text.replace('github.event.comment.author_association)))', 'github.event.comment.author_association))) || true'),
+  'review on every push': text => text.replace('types: [opened, ready_for_review]', 'types: [opened, ready_for_review, synchronize]'),
+  'default pull request activity': text => text.replace('    types: [opened, ready_for_review]\n', ''),
   'mutable action tag': text => text.replace(/claude-code-action@[a-f0-9]{40}/, 'claude-code-action@v1'),
 };
 
