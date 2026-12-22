@@ -78,12 +78,12 @@ test('an unchanged form closes without asking and a changed one is discarded onl
   await fireEvent.press(screen.getByLabelText('Đóng bảng chỉnh sửa'));
   expect(screen.getByText('Bỏ thay đổi chưa lưu?')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bỏ thay đổi'));
-  await waitFor(() => expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull());
+  await waitFor(() => expect(screen.queryByLabelText('Đóng bảng chỉnh sửa')).toBeNull());
   await openEditing();
   await fireEvent.changeText(screen.getByLabelText('Nghề chính'), 'Thợ khác');
   await fireEvent.press(screen.getByLabelText('Đóng bảng chỉnh sửa'));
   await fireEvent.press(screen.getByLabelText('Bỏ thay đổi'));
-  await waitFor(() => expect(screen.queryByLabelText('Lưu hồ sơ nghề')).toBeNull());
+  await waitFor(() => expect(screen.queryByLabelText('Đóng bảng chỉnh sửa')).toBeNull());
   expect(screen.getByText('Thợ điện nước · 6 năm kinh nghiệm')).toBeTruthy();
   expect(perform).not.toHaveBeenCalled();
 });
