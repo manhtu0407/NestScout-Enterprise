@@ -1,6 +1,6 @@
 import type { Database } from '../../../../supabase/database.types';
 import type { AdminClient } from './client';
-import { pageSize } from './labels';
+import { pageSize } from './labels.ts';
 import type { FinanceSummaryData } from '@/components/finance-summary';
 
 type Tables = Database['public']['Tables'];
@@ -56,8 +56,11 @@ export type EventRow = {
 };
 
 export class ReadError extends Error {
-  constructor(readonly denied: boolean) {
+  readonly denied: boolean;
+
+  constructor(denied: boolean) {
     super(denied ? 'Không còn quyền truy cập.' : 'Không tải được dữ liệu. Hãy thử lại.');
+    this.denied = denied;
   }
 }
 
@@ -89,12 +92,17 @@ export function loadSupport(client: AdminClient, source: string, page: number, s
   }).abortSignal(signal), true);
 }
 
-export function loadJourneys(client: AdminClient, status: string, requestId: string | null, page: number, signal: AbortSignal, dates: DateRange, reference: string) {
-  return read<JourneyRow[]>(client.rpc('admin_journeys_with_references', {
+export async function loadJourneys(client: AdminClient, status: string, requestId: string | null, page: number, signal: AbortSignal, dates: DateRange, reference: string) {
+  const filters = {
     p_status: status, p_offset: page * pageSize, ...(requestId ? { p_request: requestId } : {}),
-    ...(reference ? { p_reference: reference } : {}),
     ...(dates.from ? { p_from: dates.from } : {}), ...(dates.to ? { p_to: dates.to } : {}),
-  }).abortSignal(signal), true);
+  };
+  const current = await client.rpc('admin_journeys_with_references', {
+    ...filters, ...(reference ? { p_reference: reference } : {}),
+  }).abortSignal(signal);
+  if (current.error?.code !== 'PGRST202') return read<JourneyRow[]>(Promise.resolve(current), true);
+  if (reference) return null;
+  return read<JourneyRow[]>(client.rpc('admin_journeys', filters).abortSignal(signal), true);
 }
 
 export function loadTimeline(client: AdminClient, requestId: string, page: number, signal: AbortSignal) {

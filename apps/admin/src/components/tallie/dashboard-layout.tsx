@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from '@/components/ui/sheet';
+import { environmentLabel } from '@/lib/environment';
 import { cn } from '@/lib/utils';
 import { useTheme } from './theme-provider';
 import { BadgeCheck, ChevronLeft, ChevronRight, CircleQuestionMark, ClipboardList, House, LogOut, Moon, Receipt, RefreshCcw, Search, Sun, TextAlignStart, Users, Wallet } from 'lucide-react';
@@ -29,6 +30,7 @@ function Sidebar({ section, collapsed, toggle, close, signOut, financeOnly }: {
   financeOnly: boolean;
 }) {
   const { resolvedTheme, setTheme } = useTheme();
+  const label = environmentLabel(process.env.NEXT_PUBLIC_ADMIN_TARGET);
   const width = collapsed && 'justify-center px-0';
   const CollapseIcon = collapsed ? ChevronRight : ChevronLeft;
   const ThemeIcon = resolvedTheme === 'dark' ? Sun : Moon;
@@ -38,6 +40,7 @@ function Sidebar({ section, collapsed, toggle, close, signOut, financeOnly }: {
         {!collapsed && <span className="admin-wordmark truncate">NestScout</span>}
         {toggle && <Button variant="secondary" size="icon" className="size-9.5 rounded-lg" onClick={toggle} aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'} aria-expanded={!collapsed}><CollapseIcon className="size-5" strokeWidth={1.8} aria-hidden /></Button>}
       </div>
+      {label && !collapsed && <p className="border-b border-sidebar-border px-4 py-2 text-sm font-semibold">{label}</p>}
       <nav aria-label="Điều hướng Admin" className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-4">
         {groups.filter(group => !financeOnly || group.routes.some(route => route === 'hoa-hong')).map(group => (
           <div key={group.label} className="grid gap-2">

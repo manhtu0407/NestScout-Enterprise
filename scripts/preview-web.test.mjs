@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import test from 'node:test';
 import { canary, parseCanaryQueryOutput, assertCanaryUrl, validateCanaryProject, previewProcessEnvironment, canaryKeys, validateCanaryAdminKey } from './canary-environment.mjs';
-import { assertPreviewPortAvailable, previewEnvironment, previewPort } from './preview-web.mjs';
+import { adminEnvironment, assertPreviewPortAvailable, previewEnvironment, previewPort } from './preview-web.mjs';
+import { hostedTargets } from '../apps/mobile/src/lib/environment-targets.ts';
 
 const configured = { NESTSCOUT_CANARY_URL: canary.origin, NESTSCOUT_CANARY_PUBLISHABLE_KEY: 'sb_publishable_canary' };
 
@@ -40,6 +41,24 @@ test('Canary configuration rejects missing values, Production, lookalikes and pr
   const claims = { role: 'service_role', ref: canary.ref, exp: Math.floor(Date.now() / 1000) + 3600 };
   assert.equal(validateCanaryAdminKey(admin(claims)), admin(claims));
   for (const changed of [{ ref: 'axpdymbusiwxfzurfclg' }, { role: 'anon' }, { exp: 0 }]) assert.throws(() => validateCanaryAdminKey(admin({ ...claims, ...changed })));
+});
+
+test('each Admin launcher pins its own backend, port and publishable key', () => {
+  const source = { ...configured, NESTSCOUT_PRODUCTION_PUBLISHABLE_KEY: 'sb_publishable_production', PATH: 'x',
+    NEXT_PUBLIC_ADMIN_TARGET: 'local', NEXT_PUBLIC_ADMIN_SUPABASE_URL: 'http://127.0.0.1:1', SUPABASE_ACCESS_TOKEN: 'private' };
+  for (const [mode, target, port, key] of [['admin-canary', 'canary', 8088, 'sb_publishable_canary'], ['admin-production', 'production', 8084, 'sb_publishable_production']]) {
+    const launch = adminEnvironment(mode, source);
+    assert.equal(launch.port, port);
+    assert.equal(launch.env.NEXT_PUBLIC_ADMIN_TARGET, target);
+    assert.equal(launch.env.NEXT_PUBLIC_ADMIN_SUPABASE_URL, hostedTargets[target].origin);
+    assert.equal(launch.env.NEXT_PUBLIC_ADMIN_SUPABASE_KEY, key);
+    assert.equal(launch.env.PATH, 'x');
+    assert.equal(launch.env.SUPABASE_ACCESS_TOKEN, undefined);
+  }
+  for (const key of ['', 'sb_secret_x', 'eyJhbGciOi']) {
+    assert.throws(() => adminEnvironment('admin-production', { NESTSCOUT_PRODUCTION_PUBLISHABLE_KEY: key }));
+  }
+  for (const mode of ['admin-local', 'production', 'hosted-canary', 'toString']) assert.throws(() => adminEnvironment(mode, source));
 });
 
 test('an occupied Preview port fails instead of falling back', async () => {

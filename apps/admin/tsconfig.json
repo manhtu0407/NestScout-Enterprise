@@ -36,7 +36,11 @@
     "src/**/*.tsx",
     "*.config.ts",
     ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts"
+    ".next/dev/types/**/*.ts",
+    ".next/canary/types/**/*.ts",
+    ".next/canary/dev/types/**/*.ts",
+    ".next/production/types/**/*.ts",
+    ".next/production/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

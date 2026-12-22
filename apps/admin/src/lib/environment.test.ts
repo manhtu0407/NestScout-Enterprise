@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resolveEnvironment } from './environment.ts';
+import { environmentLabel, resolveEnvironment } from './environment.ts';
 import { formatDate, label } from './labels.ts';
 import { hostedTargets } from '../../../mobile/src/lib/environment-targets.ts';
 
@@ -30,6 +30,12 @@ test('local mode accepts loopback and rejects a privileged credential', () => {
   assert.equal(resolveEnvironment('local', 'http://192.168.1.5:54321', key), null);
   const encoding = Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url');
   assert.equal(resolveEnvironment('local', url, 'x.' + encoding + '.signature'), null);
+});
+
+test('each dashboard names the data it reads', () => {
+  assert.equal(environmentLabel('canary'), 'Canary · Thử nghiệm');
+  assert.equal(environmentLabel('production'), 'App thật · Dữ liệu thật');
+  assert.equal(environmentLabel(undefined), null);
 });
 
 test('persisted timestamps use ICT and unknown status is explicit', () => {

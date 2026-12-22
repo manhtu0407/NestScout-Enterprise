@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { checkAdminAccess, type AdminAccess } from '@/lib/admin-access';
 import { getAdminClient, type AdminClient } from '@/lib/client';
+import { environmentLabel } from '@/lib/environment';
 import { useTheme } from './tallie/theme-provider';
 
 type Access = { token: string; state: AdminAccess };
@@ -152,6 +153,7 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
 }
 
 function AuthFrame({ children }: { children: ReactNode }) {
+  const label = environmentLabel(process.env.NEXT_PUBLIC_ADMIN_TARGET);
   const { resolvedTheme, setTheme } = useTheme();
   const ThemeIcon = resolvedTheme === 'dark' ? Sun : Moon;
   const themeLabel = resolvedTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối';
@@ -162,6 +164,7 @@ function AuthFrame({ children }: { children: ReactNode }) {
           <h1 className="admin-heading">NestScout Admin</h1>
           <Button variant="ghost" size="icon" aria-label={themeLabel} title={themeLabel} onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}><ThemeIcon aria-hidden /></Button>
         </div>
+        {label && <p className="rounded-lg border bg-card px-3 py-2 text-sm font-semibold">{label}</p>}
         {children}
       </section>
     </main>
