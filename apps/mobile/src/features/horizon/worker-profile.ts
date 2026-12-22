@@ -1,6 +1,7 @@
-import type { IconName, MediaFile, WorkerCertificateStatus, WorkerDocumentKind, WorkerMissingItem } from '@/features/shared';
+import type { DispatchServiceId, IconName, MediaFile, WorkerCertificateStatus, WorkerDocumentKind, WorkerMissingItem } from '@/features/shared';
 
 import type { WorkerReview, WorkerStrength } from './content';
+import { dispatchServiceFor, serviceCategories } from './service-catalog';
 
 export type WorkerProfileTab = 'profile' | 'areas' | 'reviews';
 
@@ -115,21 +116,26 @@ export const maxCertificates = 10;
 
 export const maxSkills = 12;
 
-export type WorkerServiceOption = { id: string; label: string; icon: IconName };
+export type WorkerServiceOption = { id: DispatchServiceId; label: string; covers: readonly DispatchServiceId[] };
 
-export const workerServiceOptions: readonly WorkerServiceOption[] = [
-  { id: 'electric', label: 'Sửa điện', icon: 'bolt' },
-  { id: 'water', label: 'Sửa nước', icon: 'drop' },
-  { id: 'aircon', label: 'Vệ sinh máy lạnh', icon: 'aircon' },
-  { id: 'paint', label: 'Sơn và chống thấm', icon: 'paint' },
-  { id: 'sofa', label: 'Vệ sinh sofa', icon: 'sofaClean' },
-  { id: 'other', label: 'Dịch vụ khác', icon: 'helping' },
-];
+export const workerServiceOptions: readonly WorkerServiceOption[] = serviceCategories.map(category => {
+  const id = dispatchServiceFor(category.id);
+  return { id, label: category.title, covers: id === 'minor-repair' ? [id, 'paint'] : [id] };
+});
+
+export function takesService(option: WorkerServiceOption, serviceIds: readonly string[]): boolean {
+  return option.covers.some(id => serviceIds.includes(id));
+}
+
+export function toggledServices(option: WorkerServiceOption, serviceIds: readonly string[], on: boolean): string[] {
+  const others = serviceIds.filter(id => !option.covers.some(covered => covered === id));
+  return on ? [...others, ...option.covers] : others;
+}
 
 export const otherServiceId = 'other';
 
 export const otherServiceChecks: readonly { id: 'skill' | 'flexible'; question: string }[] = [
-  { id: 'skill', question: 'Bạn có đủ tay nghề để xử lý những việc ngoài các nhóm dịch vụ chính, như lắp đặt, sửa chữa nhỏ hoặc việc khách tự mô tả không?' },
+  { id: 'skill', question: 'Bạn có đủ tay nghề để xử lý những việc ngoài các nhóm dịch vụ trên, chỉ dựa vào mô tả của khách không?' },
   { id: 'flexible', question: 'Bạn có sẵn sàng linh hoạt khi việc không giống mẫu quen thuộc: xem tại chỗ, tự chuẩn bị vật tư và báo lại nếu việc vượt khả năng không?' },
 ];
 

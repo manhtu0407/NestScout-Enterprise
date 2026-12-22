@@ -1,27 +1,27 @@
 import * as Haptics from 'expo-haptics';
 import { useOnboardingTarget } from '@/features/onboarding';
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 
 import { Icon, PressScale, type WorkerQualificationRecord, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { formatRating, minReviewsToShowRating } from './content';
-import { Rating } from './rating';
 import { LiquidSwitch } from './liquid-switch';
 import { Presence, useRetained } from './motion-presence';
+import { areaRadiusImage, workerServiceImages } from './sidebar-icon-assets';
 import { SlidingChips } from './sliding-chips';
 import { ScreenHeader, SupportCard, SupportRow, SupportSection, supportStyles } from './support-shell';
 import { ActionButton } from './worker-action-button';
 import {
-  otherServiceId, radiusOptionsKm, workerProfileTabs, workerServiceOptions,
-  type ReadinessStep, type WorkerProfileCommand, type WorkerProfilePerform, type WorkerProfileTab, type WorkerProfileView,
+  otherServiceId, radiusOptionsKm, takesService, toggledServices, workerProfileTabs, workerServiceOptions,
+  type ReadinessStep, type WorkerProfileCommand, type WorkerProfilePerform, type WorkerProfileTab, type WorkerProfileView, type WorkerServiceOption,
 } from './worker-profile';
 import { WorkerProfileForm, type WorkerFormSection } from './worker-profile-form';
 import { WorkerOtherServiceCheck } from './worker-other-service-check';
 import { WorkerQualificationCard } from './worker-qualification-card';
 import { WorkerReadinessCard } from './worker-readiness-card';
+import { WorkerReviewsTab } from './worker-reviews-tab';
 import { workflowMessage } from './workflow-messages';
 
 const support = horizonLayout.supportScreens;
@@ -130,7 +130,7 @@ export function WorkerProfileScreen({ initialTab, profile, qualification, fallba
         </Presence>
         {tab === 'profile' ? <ProfileTab profile={profile} qualification={qualification} busy={busy} onSubmit={() => { void run({ type: 'submitQualification' }); }} onEdit={openEditor} onAreas={() => select('areas')} /> : null}
         {tab === 'areas' ? <AreasTab profile={profile} busy={busy} error={error} run={run} onCreate={createProfile} /> : null}
-        {tab === 'reviews' ? <ReviewsTab profile={profile} onCreate={createProfile} /> : null}
+        {tab === 'reviews' ? profile === null ? <EmptyProfile onCreate={createProfile} body="Tạo hồ sơ trước để nhận đánh giá từ khách sau mỗi việc hoàn tất." /> : <WorkerReviewsTab profile={profile} /> : null}
       </ScrollView>
       {editor !== null ? (
         <WorkerProfileForm profile={profile} fallbackName={fallbackName} section={editor} busy={busy} notice={notice} error={error} onError={setError} run={run} onClose={closeEditor} />
@@ -212,6 +212,10 @@ function EmptyProfile({ onCreate, body }: { onCreate: () => void; body: string }
   );
 }
 
+function rowArt(source: ImageSourcePropType) {
+  return <Image accessibilityIgnoresInvertColors source={source} resizeMode="contain" style={styles.rowArt} />;
+}
+
 type AreasTabProps = { profile: WorkerProfileView | null; busy: boolean; error: string | null; run: Run; onCreate: () => void };
 
 function coverageKey(radiusKm: number, serviceIds: readonly string[]): string {
@@ -231,13 +235,13 @@ function AreasTab({ profile, busy, error, run, onCreate }: AreasTabProps) {
     setPending({ coverage: next, base });
     if (!(await run({ type: 'coverage', radiusKm: next.radiusKm, serviceIds: next.serviceIds }))) setPending(null);
   };
-  const toggle = (id: string, on: boolean) => {
-    if (on && id === otherServiceId) {
+  const toggle = (option: WorkerServiceOption, on: boolean) => {
+    if (on && option.id === otherServiceId) {
       setAskingOther(true);
       return;
     }
     setAskingOther(false);
-    return apply({ radiusKm: shown.radiusKm, serviceIds: on ? [...shown.serviceIds, id] : shown.serviceIds.filter(item => item !== id) });
+    return apply({ radiusKm: shown.radiusKm, serviceIds: toggledServices(option, shown.serviceIds, on) });
   };
   const confirmOther = async () => {
     setAskingOther(false);
@@ -248,20 +252,20 @@ function AreasTab({ profile, busy, error, run, onCreate }: AreasTabProps) {
     <>
       <SupportSection title="Khu vực nhận việc">
         <SupportCard>
-          <SupportRow icon="pin" title={profile.area} detail={`Bán kính ${shown.radiusKm} km`} />
+          <SupportRow leading={rowArt(areaRadiusImage)} title={profile.area} detail={`Bán kính ${shown.radiusKm} km`} />
         </SupportCard>
         <View style={styles.radii}>
           <SlidingChips inset={false} role="radio" items={radiusOptionsKm.map(option => ({ key: String(option), label: `${option} km`, accessibilityLabel: `Bán kính ${option} km` }))} selectedKey={String(shown.radiusKm)} onSelect={key => void apply({ radiusKm: Number(key), serviceIds: shown.serviceIds })} />
         </View>
       </SupportSection>
-      <SupportSection title={`Dịch vụ nhận · ${shown.serviceIds.length}/${workerServiceOptions.length}`}>
+      <SupportSection title={`Dịch vụ nhận · ${workerServiceOptions.filter(option => takesService(option, shown.serviceIds)).length}/${workerServiceOptions.length}`}>
         <SupportCard>
           {workerServiceOptions.map(option => (
             <SupportRow
               key={option.id}
-              icon={option.icon}
+              leading={rowArt(workerServiceImages[option.id])}
               title={option.label}
-              trailing={<LiquidSwitch accessibilityLabel={`Nhận việc ${option.label}`} value={shown.serviceIds.includes(option.id)} onValueChange={on => { if (!busy) void toggle(option.id, on); }} />}
+              trailing={<LiquidSwitch accessibilityLabel={`Nhận việc ${option.label}`} value={takesService(option, shown.serviceIds)} onValueChange={on => { if (!busy) void toggle(option, on); }} />}
             />
           ))}
         </SupportCard>
@@ -273,67 +277,9 @@ function AreasTab({ profile, busy, error, run, onCreate }: AreasTabProps) {
   );
 }
 
-function ReviewsTab({ profile, onCreate }: { profile: WorkerProfileView | null; onCreate: () => void }) {
-  if (profile === null) return <EmptyProfile onCreate={onCreate} body="Tạo hồ sơ trước để nhận đánh giá từ khách sau mỗi việc hoàn tất." />;
-  const count = profile.reviewCount;
-  const rated = count >= minReviewsToShowRating;
-  return (
-    <>
-      <View style={styles.stats}>
-        <View style={styles.stat}>
-          <View style={styles.statValueRow}>
-            {rated ? <Icon name="star" size={support.workerStatIconSize} color={supportColors.ratingStar} fill={supportColors.ratingStar} /> : null}
-            <Text style={styles.statValue}>{rated ? formatRating(profile.ratingAverage) : 'Chưa đủ'}</Text>
-          </View>
-          <Text style={styles.statLabel}>Điểm trung bình</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.stat}>
-          <Text style={styles.statValue}>{count}</Text>
-          <Text style={styles.statLabel}>Đánh giá</Text>
-        </View>
-      </View>
-      {rated ? <Rating label="Điểm trung bình" value={profile.ratingAverage} readOnly allowHalf size="md" /> : null}
-      <SupportSection title="Điểm mạnh khách khen">
-        <View style={styles.strengthPanel}>
-          {rated && profile.strengths.length > 0 ? (
-            profile.strengths.map(strength => (
-              <View key={strength.label} style={styles.strengthRow}>
-                <View style={styles.strengthHead}>
-                  <Text style={styles.strengthLabel}>{strength.label}</Text>
-                  <Text style={styles.strengthCount}>{strength.count} khách khen</Text>
-                </View>
-                <View style={styles.strengthTrack}>
-                  <View style={[styles.strengthBar, { flex: strength.count }]} />
-                  <View style={{ flex: Math.max(count - strength.count, 0) }} />
-                </View>
-              </View>
-            ))
-          ) : (
-            <Text style={styles.body}>Điểm mạnh sẽ hiện khi bạn có ít nhất {minReviewsToShowRating} đánh giá từ khách.</Text>
-          )}
-        </View>
-      </SupportSection>
-      <SupportSection title="Nhận xét gần đây">
-        {profile.reviews.length > 0 ? (
-          <View style={styles.reviews}>
-            {profile.reviews.map(review => (
-              <View key={review.id} style={styles.review}>
-                <Text style={styles.reviewMeta}>{review.author} · {review.service} · {review.time}</Text>
-                {review.text ? <Text style={styles.reviewText}>{review.text}</Text> : null}
-              </View>
-            ))}
-          </View>
-        ) : (
-          <Text style={styles.body}>Chưa có nhận xét nào.</Text>
-        )}
-      </SupportSection>
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  rowArt: { width: support.rowArtSize, height: support.rowArtSize },
   header: { paddingHorizontal: card.paddingHorizontal },
   tabs: { marginTop: jobs.chipsMarginTop },
   radii: { marginTop: jobs.chipsGap },
@@ -365,23 +311,6 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', paddingTop: card.emptyPaddingTop, paddingHorizontal: card.emptyPaddingHorizontal, gap: card.emptyGap },
   emptyTitle: { color: horizonColors.text, fontSize: card.emptyTitleSize, fontWeight: card.emptyTitleWeight, textAlign: 'center' },
   emptyBody: { color: horizonColors.muted, fontSize: card.emptyBodySize, lineHeight: card.emptyBodyLineHeight, textAlign: 'center' },
-  stats: { flexDirection: 'row', alignItems: 'center', paddingVertical: support.workerStatsPaddingVertical, borderRadius: support.workerStatsRadius, backgroundColor: supportColors.cardFill, marginBottom: support.sectionGap },
-  stat: { flex: 1, alignItems: 'center', gap: support.workerStatGap },
-  statValueRow: { flexDirection: 'row', alignItems: 'center', gap: support.workerStatInlineGap },
-  statValue: { color: horizonColors.text, fontSize: support.workerStatValueSize, fontWeight: support.workerStatValueWeight, lineHeight: support.workerStatValueLineHeight, fontVariant: ['tabular-nums'] },
-  statLabel: { color: supportColors.sectionTitle, fontSize: support.workerStatLabelSize },
-  statDivider: { width: support.separatorHeight, alignSelf: 'stretch', backgroundColor: supportColors.separator },
-  strengthPanel: { gap: support.strengthListGap, padding: support.strengthPanelPadding, borderRadius: support.workerStatsRadius, backgroundColor: supportColors.cardFill },
-  strengthRow: { gap: support.strengthRowGap },
-  strengthHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: support.rowGap },
-  strengthLabel: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: support.strengthLabelSize, fontWeight: support.strengthLabelWeight },
-  strengthCount: { color: supportColors.sectionTitle, fontSize: support.strengthCountSize, fontVariant: ['tabular-nums'] },
-  strengthTrack: { flexDirection: 'row', height: support.strengthBarHeight, borderRadius: support.strengthBarRadius, backgroundColor: supportColors.strengthTrack, overflow: 'hidden' },
-  strengthBar: { borderRadius: support.strengthBarRadius, backgroundColor: supportColors.strengthBar },
-  reviews: { gap: support.reviewListGap },
-  review: { gap: support.reviewGap, padding: support.strengthPanelPadding, borderRadius: support.workerStatsRadius, backgroundColor: supportColors.cardFill },
-  reviewMeta: { color: supportColors.sectionTitle, fontSize: support.reviewMetaSize },
-  reviewText: { color: horizonColors.text, fontSize: support.reviewTextSize, lineHeight: support.reviewTextLineHeight },
   footnote: { color: horizonColors.muted, fontSize: jobs.footnoteSize, lineHeight: jobs.footnoteLineHeight, textAlign: 'center' },
   footnoteLeft: { textAlign: 'left', marginTop: jobs.noticeGap, marginLeft: support.sectionTitleInset },
 });

@@ -63,7 +63,7 @@ fn the_draft_schema_accepts_every_service_category_and_rejects_any_other() {
     let tools = registry();
     let draft = tools.iter().find(|tool| tool.id == "service_request_draft").expect("draft tool");
     let base = json!({"task_id": "11111111-1111-4111-8111-111111111111", "description": "x", "location": "", "preferred_time": "", "missing": []});
-    for category in ["electric", "water", "aircon", "paint", "sofa", "other", ""] {
+    for category in ["electric", "water", "aircon", "house-cleaning", "sofa", "minor-repair", "other", ""] {
         let mut input = base.clone();
         input["service_id"] = json!(category);
         assert!(validate_arguments(draft, &input), "category {category:?} is accepted");

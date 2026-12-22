@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { KaelApprovalCard, KaelTaskList, KaelRunActivity } from './kael-run-panels';
 
+afterEach(() => { jest.useRealTimers(); });
+
 const approval = {
   id: '66666666-6666-4666-8666-666666666666',
   task_id: '55555555-5555-4555-8555-555555555555',

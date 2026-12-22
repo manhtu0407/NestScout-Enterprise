@@ -8,6 +8,10 @@ export const horizonLayout = {
     wordmarkSize: 24, wordmarkLineHeight: 30, wordmarkWeight: '600', wordmarkTracking: -0.3,
     revealDuration: 420, revealOffset: 4, refreshHold: 1200,
   },
+  workerReviews: {
+    paddingVertical: 16, gap: 8, scoreSize: 56, scoreLine: 64, scoreTracking: -1.6, scoreWeight: '700', starCount: 5, star: 22, starGap: 4,
+    pendingGap: 12, pendingSize: 26, pendingLine: 32, pendingTracking: -0.5, stepGap: 6, track: 6, rowPaddingVertical: 14, reviewLine: 22, reviewTop: 6,
+  },
   profileKit: {
     cardGap: 12, cardRadius: 20, cardPadding: 16, innerGap: 12, heroAvatar: 56, heroRadius: 28, heroNameSize: 20, heroMetaSize: 14,
     pillHeight: 34, pillRadius: 17, pillPaddingHorizontal: 14, pillSize: 13, tagHeight: 26, tagRadius: 13, tagPaddingHorizontal: 10, tagSize: 12,
@@ -381,7 +385,7 @@ export const horizonLayout = {
       cardRadius: 28, cardPadding: 20, cardGap: 18, deltaHeight: 26, deltaRadius: 13, deltaPaddingHorizontal: 10, deltaSize: 12,
       segmentHeight: 38, segmentPadding: 4, segmentRadius: 19, segmentSize: 13, plotHeight: 156, axisWidth: 40, axisSize: 11, plotGap: 10, columnGap: 6, columnRadius: 10,
       growDuration: 320, growStagger: 28, fadeDuration: 220, fadeOffset: 8, pressScale: 0.9,
-      statGap: 10, statPadding: 12, statRadius: 16, statLabelSize: 11, statValueSize: 15, sectionGap: 28, payoutAmountSize: 28, stateHeight: 24, stateRadius: 12, statePaddingHorizontal: 10, stateSize: 12,
+      statGap: 10, statPadding: 12, statRadius: 16, statLabelSize: 11, statValueSize: 15, sectionGap: 28, payoutAmountSize: 22, stateWidth: 92, stateHeight: 24, stateRadius: 12, statePaddingHorizontal: 10, stateSize: 12,
     },
     supportScreens: {
       paddingHorizontal: 22, edgeFadeLength: 20, backMarginTop: 14, backMarginLeft: -3, titleSize: 24, titleLineHeight: 30, headerGap: 12, subtitleInset: 53, titleWeight: '600', titleMarginBottom: 4,
@@ -635,7 +639,7 @@ export const horizonLayout = {
   passwordStrengthStyle: { segmentFillHeight: '100%', wordFontWeight: '700', suggestFontWeight: '600', disabledOpacity: 0.5 },
   earningsChartCardStyle: { captionFontWeight: '600', amountRowGap: 10, deltaTextFontWeight: '600', readoutGap: 8, readoutValueFontWeight: '600', axisLabelLineHeight: 13, columnLabelActiveFontWeight: '600', statGap: 4, statValueFontWeight: '600' },
   availabilitySwitchStyle: { thumbShadowOpacity: 0.22, thumbShadowRadius: 2, thumbShadowOffsetHeight: 1, thumbElevation: 2 },
-  workerEarningsScreenStyle: { balanceGap: 10, balanceLabelFontWeight: '600', balanceMetaLineHeight: 18, balanceMetaMarginBottom: 6, stateTextFontWeight: '600' },
+  workerEarningsScreenStyle: { heroArtSize: 76, heroGap: 12, heroCopyGap: 4, balanceGap: 14, balanceLabelFontWeight: '600', balanceMetaLineHeight: 18, stateTextFontWeight: '600' },
   timePickerStyle: { labelFontWeight: '600', disabledOpacity: 0.5, valueFontWeight: '600', placeholderFontWeight: '400', rowTextOnFontWeight: '700' },
   themeSwitchStyle: { disabledOpacity: 0.5, labelFontWeight: '600' },
   reactionsStyle: { countFontWeight: '600', choiceTextFontWeight: '500', choiceTextOnFontWeight: '700' },

@@ -109,10 +109,10 @@ export function SupportRow({ icon, title, detail, danger = false, highlighted = 
   );
 }
 
-export function SupportEmpty({ icon, title, body }: { icon: IconName; title: string; body: string }) {
+export function SupportEmpty({ icon, art, title, body }: { title: string; body: string } & ({ icon: IconName; art?: undefined } | { icon?: undefined; art: ReactNode })) {
   return (
     <View accessibilityLiveRegion="polite" style={styles.empty}>
-      <Icon name={icon} size={metrics.emptyIconSize} color={colors.emptyIcon} />
+      {icon === undefined ? art : <Icon name={icon} size={metrics.emptyIconSize} color={colors.emptyIcon} />}
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyBody}>{body}</Text>
     </View>

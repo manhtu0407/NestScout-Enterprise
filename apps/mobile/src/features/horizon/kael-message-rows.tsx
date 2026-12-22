@@ -124,7 +124,7 @@ export const ReplyRow = memo(function ReplyRow({ message, running, latest, asked
       {hazard ? <KaelHazardReply style={styles.replyText}/> : <CitedReply text={message.text} style={styles.replyText} streaming={running && !incomplete} incomplete={message.incomplete} resolve={resolveCitations} pace={pace}/>}
     </View>
     {!running && !(incomplete && failureShown) && <View style={styles.footer}>
-      <KaelFace mood={mood}/>
+      {latest && <KaelFace mood={mood}/>}
       <View style={styles.footerContent}>
         {incomplete && <View style={styles.failed}>
           <View style={styles.failedNote}><KaelIncompleteNote/></View>

@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.2.18",
+      "date": "2026-12-22",
+      "commit": "2a9ab97e15dc40c702cb55939c5c19f7f877f9ff",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Sửa lỗi lưu tài khoản nhận tiền; thợ chọn đủ 7 dịch vụ như khách; icon mới cho Rút tiền và Hồ sơ nghề."
+        }
+      ]
+    },
+    {
       "version": "0.2.17",
       "date": "2026-12-22",
       "commit": "e445d96bcfbfc6c6c9ebff0fe3de0c209448b905",
