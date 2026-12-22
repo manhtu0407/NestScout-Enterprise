@@ -4,13 +4,15 @@ import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from '
 import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor, SwipeView, SwipeShield } from '@/features/shared';
+import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type JobReview, PressScale, useGlassAccessibility, SwipeView, SwipeShield } from '@/features/shared';
 import { ActiveCheckout, FinalCheckout } from './final-checkout';
+import { FadeIn } from './earnings-motion';
+import { LedgerRow } from './ledger-row';
 import { BookingPanel, type DepositActions } from './booking-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
 import type { BookingView, SettlementView } from './booking-views';
 import type { ServiceCategoryId } from './service-catalog';
-import { progressClockImage, serviceIconImage } from './sidebar-icon-assets';
+import { requestStateImages, serviceIconImage } from './sidebar-icon-assets';
 import { GuideTarget, useOnboardingTarget } from '@/features/onboarding';
 import { ScreenHeader } from './support-shell';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
@@ -25,8 +27,6 @@ const metrics = horizonLayout.requestsScreen;
 const colors = horizonColors.requestsScreen;
 
 export type RequestStage = 'waiting' | 'active' | 'done';
-
-const stageDots: Readonly<Record<RequestStage, StatusDotColor>> = { waiting: 'yellow', active: 'indigo', done: 'green' };
 
 export type PhotoSource = { uri: string; headers: Readonly<Record<string, string>> };
 
@@ -100,10 +100,18 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
   const finished = request.step >= workflowSteps.length;
   const stepNumber = request.step + 1;
   const stepCount = workflowSteps.length;
-  const caption = request.closed === 'cancelled' ? localize('Đã hủy', 'Cancelled')
-    : finished ? localize(`Đủ ${stepCount}/${stepCount} bước`, `${stepCount} of ${stepCount} steps complete`)
-      : localize(`Bước ${stepNumber}/${stepCount} · ${workflowSteps[request.step]}`, `Step ${stepNumber} of ${stepCount} · ${englishWorkflowSteps[request.step]}`);
-  const needsYou = Boolean(request.quoteCount) && !request.unverifiedProposal;
+  const cancelled = request.closed === 'cancelled';
+  const caption = finished ? localize(`Đủ ${stepCount}/${stepCount} bước`, `${stepCount} of ${stepCount} steps complete`)
+    : localize(`Bước ${stepNumber}/${stepCount} · ${workflowSteps[request.step]}`, `Step ${stepNumber} of ${stepCount} · ${englishWorkflowSteps[request.step]}`);
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const [visitOpen, setVisitOpen] = useState(false);
+  const submission = onDecideSubmission ? request.pendingSubmission : undefined;
+  const needsYou = submission !== undefined || (Boolean(request.quoteCount) && !request.unverifiedProposal);
+  const stateArt = cancelled ? 'cancelled' : finished ? 'done' : submission ? 'inspect' : needsYou ? 'quote' : 'waiting';
+  const canPickVisit = !bookingStatusUnavailable && request.stage === 'waiting' && !request.worker && !request.bookingHold && !request.booking && onSetPreferredVisit !== undefined;
+  const visitLabel = localize('Mong muốn', 'Preferred time');
+  const visitValue = request.preferredVisitAt
+    ? localize(`${formatVisit(request.preferredVisitAt)} · chưa phải lịch hẹn đã xác nhận`, `${formatVisit(request.preferredVisitAt)} · appointment not yet confirmed`) : null;
   const status = request.unverifiedProposal ? localize(request.status, 'Price proposal cannot be approved yet') : request.status;
   const nextAction = request.unverifiedProposal
     ? localize(request.nextAction, 'You can approve after the professional’s agreement to the scope and price is verified.') : request.nextAction;
@@ -127,33 +135,27 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           <Icon name="chevron" size={metrics.toggleSize} color={colors.toggleIcon} strokeWidth={metrics.toggleStroke} />
         </View>
       </PressScale>
-      <View style={styles.cardBottom}>
-        <View style={styles.statusRow}>
-          <StatusDot tone={stageDots[request.stage]} />
-          <Text style={styles.status}>{status}</Text>
+      <View style={styles.state}>
+        <View style={[styles.stateIcon, needsYou && styles.stateIconCentered]}>
+          <Image accessibilityIgnoresInvertColors testID={`request-state-${stateArt}`} source={requestStateImages[stateArt]} style={styles.stateArt} />
         </View>
-        {request.quoteCount ? <Chip label={request.unverifiedProposal ? localize('Đề xuất giá', 'Price proposal')
-          : localize(`${request.quoteCount} báo giá`, "Quotes: " + (request.quoteCount))} variant="bold" hue="lime" /> : null}
+        <View style={styles.stateCopy}>
+          {needsYou ? <Text style={styles.stateLabel}>{localize('Việc của bạn', "Your next step")}</Text> : null}
+          <Text style={styles.stateTitle}>{status}</Text>
+          {finished || needsYou ? null : <Text style={styles.stateText}>{nextAction}</Text>}
+        </View>
+        {request.quoteCount && request.unverifiedProposal ? <Chip label={localize('Đề xuất giá', 'Price proposal')} /> : null}
       </View>
-      <View style={styles.block}>
-        <View accessibilityRole="progressbar" accessibilityLabel={caption} style={styles.segments}>
-          {workflowSteps.map((label, index) => (
-            <View key={label} style={[styles.segment, index < request.step && styles.segmentDone]} />
-          ))}
-        </View>
-        <Text style={styles.caption}>{caption}</Text>
-      </View>
-      <View style={styles.next}>
-        <View style={styles.nextIcon}>
-          {needsYou
-            ? <Icon name="receipt" size={metrics.nextIconSize} color={colors.nextAccent} />
-            : <Image accessibilityIgnoresInvertColors testID="request-progress-clock" source={progressClockImage} style={styles.nextArt} />}
-        </View>
-        <View style={styles.nextCopy}>
-          <Text style={styles.nextLabel}>{needsYou ? localize('Việc của bạn', "Your next step") : localize('Hiện tại', "Current status")}</Text>
-          <Text style={styles.nextText}>{nextAction}</Text>
-        </View>
-      </View>
+      {submission && onDecideSubmission ? expanded
+        ? <SubmissionDecisionPanel key={submission.id} evidence={submission.evidence} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} />
+        : <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem kết quả và nghiệm thu ${request.title}`, "Review and approve work for " + (request.title))} onPress={onToggle} style={styles.action}>
+          <Text style={styles.actionLabel}>{localize("Xem kết quả và nghiệm thu", "Review completed work")}</Text>
+        </PressScale> : null}
+      {request.quoteCount ? (
+        <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem báo giá của ${request.title}`, "View quotes for " + (request.title))} onPress={() => onViewQuotes?.()} style={styles.action}>
+          <Text style={styles.actionLabel}>{localize("Xem báo giá", "View quotes")}</Text>
+        </PressScale>
+      ) : null}
       {request.dispatch && !request.closed && onRetryDispatch && onCancelRequest ? (
         <RequestDispatchPanel
           title={request.title}
@@ -176,12 +178,54 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           onEscalate={() => onEscalate ? onEscalate(request) : Promise.resolve()}
         />
       ) : null}
+      {cancelled ? null : <View style={styles.progress}>
+        <PressScale accessibilityRole="button" accessibilityLabel={caption} accessibilityHint={localize('Xem đủ các bước', 'Show every step')} accessibilityState={{ expanded: stepsOpen }} onPress={() => setStepsOpen(open => !open)} style={styles.progressToggle}>
+          <View style={styles.segments}>
+            {workflowSteps.map((label, index) => (
+              <View key={label} style={[styles.segment, index < request.step && styles.segmentDone, index === request.step && styles.segmentCurrent]} />
+            ))}
+          </View>
+          <View style={styles.captionRow}>
+            <Text style={styles.caption}>{caption}</Text>
+            <View style={{ transform: [{ rotate: stepsOpen ? metrics.toggleOpenRotation : metrics.toggleClosedRotation }] }}>
+              <Icon name="chevron" size={metrics.stepChevronSize} color={colors.infoLabel} strokeWidth={metrics.toggleStroke} />
+            </View>
+          </View>
+        </PressScale>
+        {stepsOpen ? <FadeIn>
+          {workflowSteps.map((label, index) => {
+            const done = index < request.step;
+            const current = index === request.step;
+            const last = index === workflowSteps.length - 1;
+            return (
+              <View key={label} style={styles.timelineRow}>
+                <View style={styles.timelineRail}>
+                  <View style={[styles.timelineDot, done && styles.timelineDotDone, current && styles.timelineDotCurrent]}>
+                    {done ? <Icon name="check" size={metrics.timelineDotIcon} color={colors.timelineDoneIcon} strokeWidth={metrics.timelineDotStroke} /> : null}
+                  </View>
+                  {last ? null : <View style={[styles.timelineLine, done && styles.timelineLineDone]} />}
+                </View>
+                <Text style={[styles.timelineLabel, !done && !current && styles.timelineLabelPending, current && styles.timelineLabelCurrent]}>{localize(label, englishWorkflowSteps[index] ?? label)}</Text>
+              </View>
+            );
+          })}
+        </FadeIn> : null}
+      </View>}
       {expanded ? (
         <View style={styles.detail}>
           <Text style={styles.detailTitle}>{localize("Thông tin yêu cầu", "Request details")}</Text>
-          <Info label={localize("Mô tả", "Description")} value={request.description} />
-          {request.location ? <Info label={localize("Địa điểm", "Location")} value={request.location} /> : null}
-          <Info label={localize("Gửi lúc", "Submitted at")} value={request.createdLabel} />
+          <View>
+            {request.description.trim() === request.title ? null : <Info label={localize("Mô tả", "Description")} value={request.description} />}
+            {request.location ? <Info label={localize("Địa điểm", "Location")} value={request.location} /> : null}
+            <Info label={localize("Gửi lúc", "Submitted at")} value={request.createdLabel} />
+            {request.photoCount !== undefined ? <Info label={localize("Ảnh đính kèm", "Attached photos")} value={request.photoCount > 0 ? localize(`${request.photoCount} ảnh`, "Photos: " + (request.photoCount)) : localize('Không có', "None")} /> : null}
+            {canPickVisit ? <LedgerRow label={visitLabel} value={visitValue ?? localize('Chưa chọn', 'Not chosen')} missing={visitValue === null}
+              trailing={<PressScale accessibilityRole="button" accessibilityLabel={localize('Chọn thời gian mong muốn', 'Choose a preferred time')} accessibilityState={{ expanded: visitOpen }} hitSlop={metrics.blockGap} onPress={() => setVisitOpen(open => !open)}>
+                <Text style={styles.rowAction}>{visitOpen ? localize('Đóng', 'Close') : visitValue === null ? localize('Chọn', 'Choose') : localize('Đổi', 'Change')}</Text>
+              </PressScale>} />
+              : visitValue !== null ? <Info label={visitLabel} value={visitValue} /> : null}
+          </View>
+          {canPickVisit && visitOpen && onSetPreferredVisit ? <FadeIn><PreferredVisitPicker value={request.preferredVisitAt ?? null} onSave={at => onSetPreferredVisit(request, at)} /></FadeIn> : null}
           {request.booking || request.settlement ? (
             <View style={styles.detail}>
               <Text style={styles.detailTitle}>{localize("Đặt lịch và thanh toán", "Booking and payment")}</Text>
@@ -205,7 +249,6 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
               <DepositComingSoon audience="customer" />
             </View>
           ) : null}
-          {request.photoCount !== undefined ? <Info label={localize("Ảnh đính kèm", "Attached photos")} value={request.photoCount > 0 ? localize(`${request.photoCount} ảnh`, "Photos: " + (request.photoCount)) : localize('Không có', "None")} /> : null}
           {request.photos && request.photos.length > 0 ? (
             <SwipeShield>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>
@@ -215,7 +258,6 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
             </ScrollView>
             </SwipeShield>
           ) : null}
-          {request.pendingSubmission && onDecideSubmission ? <SubmissionDecisionPanel key={request.pendingSubmission.id} evidence={request.pendingSubmission.evidence} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} /> : null}
           {activity?.data.jobs.filter(job => job.request_id === request.id).map(job => <View key={job.id} style={styles.detail}>
             {activity.financeEnabled && (job.stage === 'completed' ? <FinalCheckout key={activity.userId} userId={activity.userId} jobId={job.id} audience="customer" />
               : <ActiveCheckout key={activity.userId} userId={activity.userId} jobId={job.id} />)}
@@ -230,57 +272,20 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           {request.worker && onToggleSaveWorker && onReviewWorker ? (
             <WorkerReviewPanel worker={request.worker} finished={request.stage === 'done'} onToggleSave={onToggleSaveWorker} onReview={onReviewWorker} />
           ) : null}
-          {request.worker && jobChanges && request.stage !== 'done' ? <JobChangePanel jobId={request.worker.jobId} userId={jobChanges.userId} api={jobChanges.api} /> : null}
-          {!bookingStatusUnavailable && request.stage === 'waiting' && !request.worker && !request.bookingHold && !request.booking && onSetPreferredVisit
-            ? <PreferredVisitPicker value={request.preferredVisitAt ?? null} onSave={at => onSetPreferredVisit(request, at)} />
-            : request.preferredVisitAt ? <Info label={localize("Thời gian bạn mong muốn", "Preferred time")} value={localize(`${formatVisit(request.preferredVisitAt)} · chưa phải lịch hẹn đã xác nhận`, (formatVisit(request.preferredVisitAt)) + " · appointment not yet confirmed")} /> : null}
-          {request.closed ? null : <Text style={styles.detailTitle}>{localize("Tiến trình", "Progress")}</Text>}
-          {request.closed ? null : <View>
-            {workflowSteps.map((label, index) => {
-              const done = index < request.step;
-              const current = index === request.step;
-              const last = index === workflowSteps.length - 1;
-              return (
-                <View key={label} style={styles.timelineRow}>
-                  <View style={styles.timelineRail}>
-                    <View style={[styles.timelineDot, done && styles.timelineDotDone, current && styles.timelineDotCurrent]}>
-                      {done ? <Icon name="check" size={metrics.timelineDotIcon} color={colors.timelineDoneIcon} strokeWidth={metrics.timelineDotStroke} /> : null}
-                    </View>
-                    {last ? null : <View style={[styles.timelineLine, done && styles.timelineLineDone]} />}
-                  </View>
-                  <Text style={[styles.timelineLabel, !done && !current && styles.timelineLabelPending, current && styles.timelineLabelCurrent]}>{localize(label, englishWorkflowSteps[index] ?? label)}</Text>
-                </View>
-              );
-            })}
-          </View>}
-          <Text style={styles.note}>{localize("Chấp nhận báo giá chưa thu tiền. Chỉ khoản đã xác minh mới được ghi nhận.", "Accepting the quote does not charge you. Only verified payments are recorded.")}</Text>
+          {request.worker && jobChanges && request.stage !== 'done' ? <JobChangePanel jobId={request.worker.jobId} userId={jobChanges.userId} counterpart="worker" api={jobChanges.api} /> : null}
+          {cancelled ? null : <Text style={styles.note}>{localize("Chấp nhận báo giá chưa thu tiền. Chỉ khoản đã xác minh mới được ghi nhận.", "Accepting the quote does not charge you. Only verified payments are recorded.")}</Text>}
         </View>
       ) : null}
-      <View style={styles.actions}>
-        {request.quoteCount ? (
-          <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem báo giá của ${request.title}`, "View quotes for " + (request.title))} onPress={() => onViewQuotes?.()} style={styles.action} wrapperStyle={styles.actionWrap}>
-            <Text style={styles.actionLabel}>{localize("Xem báo giá", "View quotes")}</Text>
-          </PressScale>
-        ) : null}
-        {request.pendingSubmission && onDecideSubmission && !expanded ? (
-          <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem kết quả và nghiệm thu ${request.title}`, "Review and approve work for " + (request.title))} onPress={onToggle} style={styles.action} wrapperStyle={styles.actionWrap}>
-            <Text style={styles.actionLabel}>{localize("Xem kết quả và nghiệm thu", "Review completed work")}</Text>
-          </PressScale>
-        ) : null}
-        {onAskKael ? <PressScale accessibilityRole="button" accessibilityLabel={localize(`Hỏi Kael về ${request.title}`, "Ask Kael about " + (request.title))} onPress={() => onAskKael(request)} style={[styles.action, styles.actionSecondary]} wrapperStyle={styles.actionWrap}>
-          <Text style={[styles.actionLabel, styles.actionSecondaryLabel]}>{localize("Hỏi Kael", "Ask Kael")}</Text>
-        </PressScale> : null}
-      </View>
+      {onAskKael ? <PressScale accessibilityRole="button" accessibilityLabel={localize(`Hỏi Kael về ${request.title}`, "Ask Kael about " + (request.title))} onPress={() => onAskKael(request)} style={[styles.action, styles.actionSecondary]}>
+        <Text style={[styles.actionLabel, styles.actionSecondaryLabel]}>{localize("Hỏi Kael", "Ask Kael")}</Text>
+      </PressScale> : null}
     </View>
   );
 }
 
 function Info({ label, value }: { label: string; value: string }) {
   return (
-    <View style={styles.info}>
-      <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue}>{value}</Text>
-    </View>
+    <LedgerRow label={label} value={value} />
   );
 }
 
@@ -417,24 +422,27 @@ const styles = StyleSheet.create({
   card: { padding: metrics.cardPadding, gap: metrics.cardGap, borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: metrics.cardGap },
   toggle: { width: metrics.toggleHitSize, height: metrics.toggleHitSize, alignItems: 'center', justifyContent: 'center', borderRadius: metrics.toggleHitSize, backgroundColor: colors.toggleFill },
-  block: { gap: metrics.blockGap },
+  state: { flexDirection: 'row', alignItems: 'flex-start', gap: metrics.cardGap, marginTop: metrics.stateInset },
+  stateIcon: { width: metrics.tileSize, height: metrics.stateLineHeight, alignItems: 'center', justifyContent: 'center' },
+  stateIconCentered: { alignSelf: 'center' },
+  stateArt: { width: metrics.stateArtSize, height: metrics.stateArtSize },
+  stateCopy: { flex: 1, minWidth: 0, gap: metrics.stateGap },
+  stateLabel: { color: colors.nextAccent, fontSize: metrics.stateLabelSize, fontWeight: metrics.detailTitleWeight },
+  stateTitle: { color: horizonColors.text, fontSize: metrics.stateTitleSize, lineHeight: metrics.stateLineHeight, fontWeight: metrics.cardTitleWeight },
+  stateText: { color: horizonColors.muted, fontSize: metrics.stateTextSize, lineHeight: metrics.stateTextLineHeight },
+  progress: { gap: metrics.cardGap, marginTop: metrics.stateInset },
+  progressToggle: { minHeight: metrics.actionHeight, justifyContent: 'center', gap: metrics.blockGap },
   segments: { flexDirection: 'row', gap: metrics.stepSegmentGap },
   segment: { flex: 1, height: metrics.stepSegmentHeight, borderRadius: metrics.stepSegmentRadius, backgroundColor: colors.stepTrack },
   segmentDone: { backgroundColor: colors.stepFill },
+  segmentCurrent: { backgroundColor: colors.timelineCurrent },
+  captionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   caption: { color: colors.stepCaption, fontSize: metrics.stepCaptionSize, fontWeight: metrics.stepCaptionWeight },
-  next: { flexDirection: 'row', alignItems: 'center', gap: metrics.nextGap, padding: metrics.nextPadding, borderRadius: metrics.nextRadius, backgroundColor: colors.nextFill },
-  nextIcon: { width: metrics.toggleHitSize, height: metrics.toggleHitSize, alignItems: 'center', justifyContent: 'center' },
-  nextArt: { width: metrics.nextArtSize, height: metrics.nextArtSize },
-  nextCopy: { flex: 1, minWidth: 0, gap: metrics.infoLabelGap },
-  nextLabel: { color: colors.infoLabel, fontSize: metrics.nextLabelSize, fontWeight: metrics.stepCaptionWeight },
-  nextText: { color: horizonColors.text, fontSize: metrics.nextTextSize, lineHeight: metrics.nextTextLineHeight },
+  rowAction: { color: horizonColors.text, fontSize: metrics.infoValueSize, fontWeight: metrics.detailTitleWeight },
   detail: { gap: metrics.infoGap },
   detailTitle: { color: colors.infoLabel, fontSize: metrics.detailTitleSize, fontWeight: metrics.detailTitleWeight },
-  info: { gap: metrics.infoLabelGap },
   photos: { gap: metrics.photoGap },
   photo: { width: metrics.photoSize, height: metrics.photoSize, borderRadius: metrics.photoRadius, backgroundColor: colors.photoFill },
-  infoLabel: { color: colors.infoLabel, fontSize: metrics.infoLabelSize },
-  infoValue: { color: horizonColors.text, fontSize: metrics.infoValueSize, lineHeight: metrics.infoValueLineHeight },
   timelineRow: { flexDirection: 'row', gap: metrics.timelineGap, minHeight: metrics.timelineRowMinHeight },
   timelineRail: { alignItems: 'center', width: metrics.timelineDot },
   timelineDot: { width: metrics.timelineDot, height: metrics.timelineDot, borderRadius: metrics.timelineDot, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.timelinePending },
@@ -446,8 +454,6 @@ const styles = StyleSheet.create({
   timelineLabelPending: { color: colors.timelinePendingText },
   timelineLabelCurrent: { fontWeight: metrics.detailTitleWeight },
   note: { color: horizonColors.muted, fontSize: metrics.noteSize, lineHeight: metrics.noteLineHeight },
-  actions: { flexDirection: 'row', gap: metrics.actionGap },
-  actionWrap: { flex: 1 },
   action: { minHeight: metrics.actionHeight, borderRadius: metrics.actionRadius, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.actionFill },
   actionSecondary: { backgroundColor: colors.actionSecondaryFill },
   actionLabel: { color: colors.actionLabel, fontSize: metrics.actionSize, fontWeight: metrics.actionWeight },
@@ -462,9 +468,6 @@ const styles = StyleSheet.create({
   cardCopy: { flex: 1, minWidth: 0 },
   cardTitle: { color: horizonColors.text, fontSize: metrics.cardTitleSize, fontWeight: metrics.cardTitleWeight },
   cardMeta: { color: horizonColors.muted, fontSize: metrics.metaSize, marginTop: metrics.metaGap },
-  cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: metrics.cardGap },
-  statusRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: horizonLayout.designKit.statusDotGap },
-  status: { flex: 1, color: horizonColors.text, fontSize: metrics.statusSize, fontWeight: metrics.statusWeight },
   empty: { alignItems: 'center', paddingTop: metrics.emptyPaddingTop, paddingHorizontal: metrics.emptyPaddingHorizontal, gap: metrics.emptyGap },
   emptyTitle: { color: horizonColors.text, fontSize: metrics.emptyTitleSize, fontWeight: metrics.emptyTitleWeight, textAlign: 'center' },
   emptyBody: { color: horizonColors.muted, fontSize: metrics.emptyBodySize, lineHeight: metrics.emptyBodyLineHeight, textAlign: 'center' },

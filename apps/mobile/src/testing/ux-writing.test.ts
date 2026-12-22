@@ -186,8 +186,8 @@ test('Kael consent copy explains the data, recipient, choice, and consequence', 
 });
 
 test('Kael internal errors ask people to check the result before trying again', () => {
-  expect(kaelFailureMessage('internal', 'vi')).toMatch(/chưa xác nhận được kết quả.*kiểm tra yêu cầu, báo giá hoặc công việc.*trước khi thử lại/i);
-  expect(kaelFailureMessage('internal', 'en')).toMatch(/could not confirm the result.*check the related request, quote, or job before trying again/i);
+  expect(kaelFailureMessage('internal', 'vi')).toMatch(/chưa rõ kết quả.*kiểm tra.*trước khi thử lại/i);
+  expect(kaelFailureMessage('internal', 'en')).toMatch(/result unclear.*check.*before trying again/i);
 });
 
 test('the Privacy Policy retains the AI service disclosure and publication gap', () => {

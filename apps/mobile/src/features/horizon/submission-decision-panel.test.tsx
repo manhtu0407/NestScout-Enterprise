@@ -31,7 +31,7 @@ test('a refused decision keeps the form open and shows the reason', async () => 
   await render(<SubmissionDecisionPanel evidence="Xong" onDecide={onDecide} />);
   await fireEvent.press(screen.getByLabelText('Nghiệm thu công việc'));
   await fireEvent.press(screen.getByLabelText('Xác nhận nghiệm thu'));
-  await waitFor(() => expect(screen.getByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Chưa rõ kết quả. Kiểm tra trước khi thử lại.')).toBeTruthy());
   expect(screen.getByLabelText('Xác nhận nghiệm thu')).toBeTruthy();
 });
 
@@ -40,5 +40,5 @@ test('a stale decision keeps its classified message at the form boundary', async
   await render(<SubmissionDecisionPanel evidence="Xong" onDecide={onDecide} />);
   await fireEvent.press(screen.getByLabelText('Nghiệm thu công việc'));
   await fireEvent.press(screen.getByLabelText('Xác nhận nghiệm thu'));
-  await waitFor(() => expect(screen.getByText('Thông tin vừa thay đổi. Hãy kiểm tra lại trước khi thử tiếp.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Thông tin vừa thay đổi. Kiểm tra lại nhé.')).toBeTruthy());
 });

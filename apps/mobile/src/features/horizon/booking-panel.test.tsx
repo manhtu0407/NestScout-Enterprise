@@ -57,7 +57,7 @@ test('a refused consent shows a definitive reason and never reports success', as
   await fireEvent.press(screen.getByLabelText('Xem điều khoản đặt cọc'));
   await waitFor(() => expect(screen.getByLabelText('Đồng ý điều khoản đặt cọc')).toBeTruthy());
   await fireEvent(screen.getByLabelText('Đồng ý điều khoản đặt cọc'), 'accessibilityAction', activate);
-  await waitFor(() => expect(screen.getByText('Việc này không còn khả dụng. Hãy làm mới danh sách để xem thông tin mới.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Việc này không còn khả dụng. Làm mới nhé.')).toBeTruthy());
 });
 
 test('phases without an action render no button and a missing action handler hides the control', async () => {

@@ -80,7 +80,7 @@ test('missing essentials are shown beside the field and nothing is sent', async 
   await press('Xem lại yêu cầu');
   expect(screen.getByText(/ít nhất 5 ký tự/)).toBeTruthy();
   expect(screen.getByText(/Hãy nhập địa điểm thực hiện/)).toBeTruthy();
-  expect(screen.getByText('Còn thông tin cần bổ sung trước khi xem lại yêu cầu.')).toBeTruthy();
+  expect(screen.getByText('Còn thiếu thông tin.')).toBeTruthy();
   expect(mockSubmit).not.toHaveBeenCalled();
 });
 
@@ -114,7 +114,7 @@ test('a definitive refusal says the request was not created and returns to the r
   await type('Địa điểm thực hiện', 'Quận 2');
   await press('Xem lại yêu cầu');
   await press('Xác nhận gửi yêu cầu');
-  await waitFor(() => expect(screen.getByText(/Yêu cầu chưa được tạo/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Chưa tạo được/)).toBeTruthy());
   expect(screen.getByLabelText('Xác nhận gửi yêu cầu')).toBeTruthy();
 });
 

@@ -10,9 +10,9 @@ export type ServiceEntryPlan =
   | { kind: 'prefill'; text: string; fresh: boolean }
   | { kind: 'keep'; notice: string };
 
-export const guestSendNotice = 'Đăng nhập để trò chuyện với Kael. Tin nhắn của bạn chưa được gửi.';
+export const guestSendNotice = 'Tin nhắn chưa được gửi. Đăng nhập trước nhé.';
 
-export const serviceEntryKeptNotice = 'Bạn còn tin nhắn chưa gửi, Kael giữ nguyên nội dung. Gửi hoặc xoá rồi chọn lại dịch vụ.';
+export const serviceEntryKeptNotice = 'Gửi hoặc xoá tin nháp trước nhé.';
 
 export function isServiceOpening(text: string): boolean {
   const trimmed = text.trim();

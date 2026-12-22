@@ -4,9 +4,9 @@ export type ShareableMessage = { role: 'user' | 'assistant'; text: string };
 export type ShareOutcome = 'shared' | 'cancelled' | 'copied' | 'empty' | 'failed';
 
 export const shareNotices: Readonly<Record<Exclude<ShareOutcome, 'shared' | 'cancelled'>, string>> = {
-  copied: 'Đã sao chép nội dung cuộc trò chuyện.',
-  empty: 'Chưa có nội dung để chia sẻ.',
-  failed: 'Thiết bị này chưa mở được chia sẻ.',
+  copied: 'Đã sao chép.',
+  empty: 'Chưa có gì để chia sẻ.',
+  failed: 'Chưa mở được chia sẻ.',
 };
 
 const heading = 'Cuộc trò chuyện với Kael';

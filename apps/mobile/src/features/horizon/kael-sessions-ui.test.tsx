@@ -219,7 +219,7 @@ test('a failed open is reported with a retry that does not silently start anothe
   await openSidebar();
   await waitFor(() => expect(screen.getByLabelText(/^Vệ sinh sofa, /)).toBeTruthy());
   await act(async () => { fireEvent.press(screen.getByLabelText(/^Vệ sinh sofa, /)); });
-  await waitFor(() => expect(screen.getByText(/Chưa mở được cuộc trò chuyện. Thử lại/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Chưa mở được cuộc trò chuyện/)).toBeTruthy());
   await fireEvent.changeText(screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?'), 'Tin này không được tạo phiên mới');
   await act(async () => { fireEvent.press(screen.getByLabelText('Gửi')); });
   expect(mockStream).not.toHaveBeenCalled();

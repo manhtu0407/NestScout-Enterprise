@@ -51,7 +51,7 @@ test('a camera failure is reported instead of swallowed', async () => {
   mockCamera.mockRejectedValue(new Error('no camera'));
   const { result } = await renderHook(() => useComposerMedia());
   await act(async () => { await result.current.capture(); });
-  expect(result.current.error).toBe('Không thể mở camera. Vui lòng thử lại.');
+  expect(result.current.error).toBe('Chưa mở được camera. Thử lại nhé.');
 });
 
 test('capture is ignored once the attachment limit is reached', async () => {
@@ -66,7 +66,7 @@ test('a library pick still reports library errors', async () => {
   mockLibrary.mockRejectedValue(new Error('denied'));
   const { result } = await renderHook(() => useComposerMedia());
   await act(async () => { await result.current.pick(); });
-  expect(result.current.error).toBe('Không thể mở thư viện ảnh. Vui lòng thử lại.');
+  expect(result.current.error).toBe('Chưa mở được thư viện ảnh. Thử lại nhé.');
 });
 
 test('a second capture while one is open does nothing', async () => {

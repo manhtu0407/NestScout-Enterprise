@@ -21,17 +21,17 @@ export type KaelTurnOutcome =
 export type KaelImage = { uri: string; mimeType?: string; fileSize?: number };
 
 const imageUploadNotices = {
-  validation: 'Chưa gửi được ảnh. Vui lòng chọn ảnh JPEG, PNG hoặc WebP hợp lệ, tối đa 5 MB.',
-  source: 'Chưa đọc được ảnh đã chọn. Vui lòng chọn lại ảnh.',
-  authentication: 'Phiên đăng nhập đã hết hạn hoặc thay đổi. Vui lòng đăng nhập lại để gửi ảnh.',
-  consent: 'Bạn cần bật “Chia sẻ dữ liệu với Kael” trước khi gửi ảnh.',
-  access: 'Tài khoản này chưa được cấp quyền gửi ảnh cho Kael.',
-  routing: 'Điểm kết nối nhận ảnh của Kael chưa sẵn sàng. Vui lòng kiểm tra cấu hình bản xem trước.',
-  transport: 'Không kết nối được với Kael để gửi ảnh. Vui lòng thử lại.',
-  unavailable: 'Kael tạm thời không thể nhận ảnh. Vui lòng thử lại sau.',
-  limit: 'Kael đang giới hạn số ảnh có thể gửi. Vui lòng thử lại sau.',
-  timeout: 'Gửi ảnh quá thời gian chờ. Ảnh và nội dung vẫn ở bản nháp để bạn thử lại.',
-  response: 'Kael trả về phản hồi ảnh không hợp lệ. Vui lòng thử lại.',
+  validation: 'Chỉ nhận JPEG, PNG, WebP tối đa 5 MB.',
+  source: 'Chưa đọc được ảnh. Chọn lại nhé.',
+  authentication: 'Phiên đã đổi. Đăng nhập lại để gửi ảnh.',
+  consent: 'Ảnh chưa gửi. Bật “Chia sẻ dữ liệu với Kael” trước nhé.',
+  access: 'Tài khoản chưa có quyền gửi ảnh.',
+  routing: 'Bản này chưa hỗ trợ gửi ảnh.',
+  transport: 'Mất kết nối, ảnh chưa gửi. Thử lại nhé.',
+  unavailable: 'Kael chưa nhận được ảnh. Thử lại sau.',
+  limit: 'Đã đủ lượt gửi ảnh. Thử lại sau.',
+  timeout: 'Gửi ảnh quá lâu. Bản nháp vẫn còn.',
+  response: 'Gửi ảnh gặp lỗi. Thử lại nhé.',
 } as const;
 
 class KaelImageUploadError extends Error {

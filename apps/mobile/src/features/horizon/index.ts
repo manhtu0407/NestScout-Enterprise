@@ -39,7 +39,6 @@ export { CitedText, citationsIn, type Citation, type CitationKind, type CitedSeg
 export { QuestionCard, type DatePicking, type QuestionOption } from './question-card';
 export { WebSearchLog, rowDelay, rowsOf, type SearchRow, type SearchStep } from './web-search-log';
 export { MessageActions, feedbackReasons, type FeedbackKind } from './message-actions';
-export { RequestSummary, missingCount, type RequestItem } from './request-summary';
+export { RequestSummary } from './request-summary';
 export { Bone, ShimmerGroup, ShimmerText } from './shimmer';
-export { RecommendationCard, confidenceLevel, filledSegments, type ConfidenceLevel, type Recommendation, type RecommendationOption } from './recommendation-card';
 export { SelectionActions, selectedText, selectionActions, selectionPrompt, type SelectionAction, type SelectionRange } from './selection-actions';

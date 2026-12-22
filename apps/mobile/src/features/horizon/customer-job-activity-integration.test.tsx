@@ -40,7 +40,7 @@ test('aftercare retries an uncertain result using the same saved operation key',
   await waitFor(() => expect(screen.getByRole('button', { name: 'Gửi yêu cầu hỗ trợ' })).toBeEnabled());
   await fireEvent.changeText(screen.getByLabelText('Nội dung yêu cầu hỗ trợ'), 'Vòi lại bị rò');
   await fireEvent.press(screen.getByRole('button', { name: 'Gửi yêu cầu hỗ trợ' }));
-  await screen.findByText(/Chưa rõ thao tác đã hoàn tất chưa/);
+  await screen.findByText(/Chưa rõ kết quả. Kiểm tra trước khi thử lại/);
   await fireEvent.press(screen.getByRole('button', { name: 'Thử gửi lại yêu cầu hỗ trợ' }));
   await waitFor(() => expect(openAftercare).toHaveBeenCalledTimes(2));
   const [first, second] = jest.mocked(openAftercare).mock.calls;

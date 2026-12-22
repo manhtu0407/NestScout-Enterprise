@@ -107,6 +107,32 @@ test('a Kael question appears after the last reply and its answer is sent back',
   expect(onAnswer).toHaveBeenCalledWith('Chiều mai');
 });
 
+test('skipping a Kael question tells Kael instead of leaving it unanswered', async () => {
+  const onAnswer = jest.fn();
+  const question = { id: '77777777-7777-4777-8777-777777777777', prompt: 'Vòi đang rỉ ở đâu?', options: ['Chân vòi'], date: false };
+  await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[{ id: 'a1', role: 'assistant', text: 'Mình cần thêm một chi tiết.', runId: 'r1' }]} question={question} onAnswer={onAnswer} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
+  await fireEvent.press(screen.getByText('Bỏ qua'));
+  expect(onAnswer).toHaveBeenCalledWith('Bỏ qua câu này.');
+});
+
+test('an open request draft shows what is missing, fills the message box, and only asks for confirmation when complete', async () => {
+  const onInput = jest.fn();
+  const onAnswer = jest.fn();
+  const draft = { id: 't1', title: 'Sửa vòi nước', kind: 'service_request', status: 'waiting_for_input' as const, version: 1, summary: 'Bản nháp còn thiếu: location' };
+  const home = (task: typeof draft | (Omit<typeof draft, 'status'> & { status: 'running' })) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="Gửi sớm nhé" onInput={onInput} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[{ id: 'a1', role: 'assistant', text: 'Mình đã ghi bản nháp.', sentAt: Date.now() - 86400000 * 1 }]} tasks={[task]} onAnswer={onAnswer} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>;
+  const view = await render(home(draft));
+  expect(screen.getByText('Hôm qua')).toBeTruthy();
+  expect(screen.getByText('Còn thiếu 1 mục')).toBeTruthy();
+  expect(screen.getAllByText('Sửa vòi nước')).toHaveLength(1);
+  expect(screen.queryByText('Tới bước xác nhận')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Bổ sung Địa điểm'));
+  expect(onInput).toHaveBeenCalledWith('Gửi sớm nhé\nĐịa điểm: ');
+  await view.rerender(home({ ...draft, status: 'running', summary: 'Bản nháp đã đủ thông tin, chưa gửi' }));
+  expect(screen.getByText('Đủ thông tin, chưa gửi')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Tới bước xác nhận'));
+  expect(onAnswer).toHaveBeenCalledWith('Đủ thông tin rồi, mở bước xác nhận gửi giúp tôi.');
+});
+
 test('the progress item appears only once the screen is given a progress and opens the real request steps', async () => {
   jest.useFakeTimers();
   const bare = await renderHome();
@@ -130,7 +156,7 @@ test('sharing an empty conversation says there is nothing to share', async () =>
   jest.useRealTimers();
   await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
   await fireEvent.press(screen.getByLabelText('Chia sẻ'));
-  expect(await screen.findByText('Chưa có nội dung để chia sẻ.')).toBeTruthy();
+  expect(await screen.findByText('Chưa có gì để chia sẻ.')).toBeTruthy();
 });
 
 function layoutOf(id: string) {
@@ -392,4 +418,16 @@ test('the next-message hint fills the message box only while nothing is waiting'
   expect(prompt()).toBe('Bạn cần hỗ trợ việc gì?');
   await view.rerender(homeWith({ approvals: [{ ...pendingApproval, kind: 'reconcile' as const }] }));
   expect(prompt()).toBe('Bạn cần hỗ trợ việc gì?');
+});
+
+test('a failed reply explains itself once in the conversation and its button recovers the turn', async () => {
+  const onRecover = jest.fn();
+  const homeWith = (busy: boolean) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[{ id: 'u1', role: 'user', text: 'Vòi bị rỉ' }, { id: 'a1', role: 'assistant', text: 'Vòi rỉ ở', incomplete: true }]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0} busy={busy} failure={{ message: 'Câu trả lời chưa đầy đủ.', recovery: 'retry' }} onRecover={onRecover}/></SafeAreaProvider>;
+  const view = await render(homeWith(false));
+  expect(within(screen.getByTestId('kael-conversation')).getByText('Câu trả lời chưa đầy đủ.')).toBeTruthy();
+  expect(screen.queryByText('Phản hồi chưa hoàn tất')).toBeNull();
+  await fireEvent.press(screen.getByText('Thử lại'));
+  expect(onRecover).toHaveBeenCalledTimes(1);
+  await view.rerender(homeWith(true));
+  expect(screen.queryByTestId('kael-failure-note')).toBeNull();
 });

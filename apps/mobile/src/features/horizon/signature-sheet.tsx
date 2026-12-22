@@ -96,6 +96,9 @@ export function SignatureSheet({ summary, deadline, outcome, onSign, onClose, pa
           <View style={styles.header}>
             <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>Ký xác nhận hoàn tất</Text>
             {!signed && !expired ? <View style={styles.countdown}><Text style={styles.countdownLabel}>{remainingLabel(remaining)}</Text></View> : null}
+            {!signed && !expired ? <PressScale accessibilityRole="button" accessibilityLabel="Đóng" accessibilityState={{ disabled: saving }} disabled={saving} hitSlop={metrics.closeSlop} onPress={close} style={[styles.close, saving && styles.unavailable]}>
+              <Icon name="close" size={metrics.closeIcon} color={colors.countdownText} />
+            </PressScale> : null}
           </View>
           </SwipeView>
           <Text numberOfLines={2} style={styles.summary}>{summary}</Text>
@@ -108,7 +111,8 @@ export function SignatureSheet({ summary, deadline, outcome, onSign, onClose, pa
             </View>
           ) : expired ? (
             <>
-              <View accessibilityLiveRegion="polite" style={styles.result}>
+              <View accessibilityLiveRegion="polite" style={styles.lapsed}>
+                <View style={styles.lapsedGlyph}><Icon name="clock" size={metrics.lapsedIcon} color={colors.note} /></View>
                 <Text style={styles.expired}>{paymentPending ? 'Đã hết thời gian ký. Bạn có thể mở lại để ký xác nhận.' : 'Đã hết thời gian ký. Công việc đã đóng.'}</Text>
               </View>
               <PressScale accessibilityRole="button" accessibilityLabel="Đóng" onPress={close} style={supportStyles.secondary}>
@@ -117,18 +121,15 @@ export function SignatureSheet({ summary, deadline, outcome, onSign, onClose, pa
             </>
           ) : (
             <>
-              <Text style={styles.paid}>{paymentPending ? 'Bạn có thể chọn cách thanh toán sau khi ký xác nhận.' : 'Công việc đã được thanh toán đủ.'}</Text>
-              <SignaturePad strokes={strokes} disabled={saving} onChange={setStrokes} />
+              <Text style={[styles.paid, paymentPending && styles.unpaid]}>{paymentPending ? 'Bạn có thể chọn cách thanh toán sau khi ký xác nhận.' : 'Công việc đã được thanh toán đủ.'}</Text>
+              <View>
+                <SignaturePad strokes={strokes} disabled={saving} onChange={setStrokes} />
+                {strokes.length > 0 ? <PressScale accessibilityRole="button" accessibilityLabel="Vẽ lại" accessibilityState={{ disabled: saving }} disabled={saving} hitSlop={metrics.closeSlop} onPress={() => setStrokes([])} wrapperStyle={styles.redraw} style={[styles.redrawTarget, saving && styles.unavailable]}>
+                  <Text style={styles.redrawLabel}>Vẽ lại</Text>
+                </PressScale> : null}
+              </View>
               <Text style={styles.note}>Xác nhận trong ứng dụng, không phải chữ ký số có chứng thực.</Text>
               {failed ? <Text accessibilityLiveRegion="polite" style={styles.failure}>Chưa lưu được chữ ký. Vui lòng thử lại.</Text> : null}
-              <View style={styles.actions}>
-                <PressScale accessibilityRole="button" accessibilityLabel="Vẽ lại" accessibilityState={{ disabled: saving || strokes.length === 0 }} disabled={saving || strokes.length === 0} onPress={() => setStrokes([])} wrapperStyle={styles.action} style={[supportStyles.secondary, (saving || strokes.length === 0) && styles.unavailable]}>
-                  <Text style={supportStyles.secondaryLabel}>Vẽ lại</Text>
-                </PressScale>
-                <PressScale accessibilityRole="button" accessibilityLabel="Đóng" accessibilityState={{ disabled: saving }} disabled={saving} onPress={close} wrapperStyle={styles.action} style={[supportStyles.secondary, saving && styles.unavailable]}>
-                  <Text style={supportStyles.secondaryLabel}>Đóng</Text>
-                </PressScale>
-              </View>
               <PressScale accessibilityRole="button" accessibilityLabel="Hoàn tất" accessibilityState={{ disabled: !ready }} disabled={!ready} onPress={submit} style={[supportStyles.primary, !ready && styles.unavailable]}>
                 <Text style={supportStyles.primaryLabel}>{saving ? 'Đang lưu…' : 'Hoàn tất'}</Text>
               </PressScale>
@@ -151,13 +152,18 @@ const styles = StyleSheet.create({
   countdownLabel: { color: colors.countdownText, fontSize: metrics.countdownSize, fontWeight: metrics.countdownWeight, fontVariant: ['tabular-nums'] },
   summary: { color: frameColors.title, fontSize: metrics.summarySize, lineHeight: metrics.summaryLine, fontWeight: metrics.summaryWeight },
   paid: { color: colors.paid, fontSize: metrics.noteSize, lineHeight: metrics.noteLine },
-  note: { color: colors.note, fontSize: metrics.noteSize, lineHeight: metrics.noteLine, textAlign: 'center' },
-  failure: { color: horizonColors.supportScreens.danger, fontSize: metrics.noteSize, lineHeight: metrics.noteLine, textAlign: 'center' },
-  actions: { flexDirection: 'row', gap: metrics.actionGap },
-  action: { flex: 1 },
+  note: { color: colors.note, fontSize: metrics.noteSize, lineHeight: metrics.noteLine },
+  failure: { color: horizonColors.supportScreens.danger, fontSize: metrics.noteSize, lineHeight: metrics.noteLine },
+  close: { width: metrics.closeSize, height: metrics.closeSize, borderRadius: metrics.closeRadius, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.countdownFill },
+  redraw: { position: 'absolute', top: metrics.redrawInset, right: metrics.redrawInset },
+  redrawTarget: { height: metrics.closeSize, paddingHorizontal: metrics.redrawPadding, justifyContent: 'center' },
+  redrawLabel: { color: colors.countdownText, fontSize: metrics.noteSize, fontWeight: metrics.summaryWeight },
+  unpaid: { color: colors.note },
+  lapsed: { flexDirection: 'row', gap: metrics.signedGap, paddingBottom: metrics.lapsedBottom },
+  lapsedGlyph: { height: metrics.summaryLine, justifyContent: 'center' },
   unavailable: { opacity: metrics.unavailableOpacity },
   result: { minHeight: metrics.padHeight, alignItems: 'center', justifyContent: 'center' },
   signed: { flexDirection: 'row', alignItems: 'center', gap: metrics.signedGap, paddingHorizontal: metrics.signedPaddingX, paddingVertical: metrics.signedPaddingY, borderRadius: metrics.signedRadius, backgroundColor: colors.signedFill },
   signedLabel: { color: colors.signedText, fontSize: metrics.signedSize, fontWeight: metrics.signedWeight },
-  expired: { color: frameColors.confirmText, fontSize: metrics.summarySize, lineHeight: metrics.summaryLine, textAlign: 'center' },
+  expired: { flex: 1, color: frameColors.confirmText, fontSize: metrics.summarySize, lineHeight: metrics.summaryLine },
 });

@@ -47,12 +47,14 @@ export function SubmissionDecisionPanel({ evidence, onDecide }: Props) {
       <PressScale accessibilityRole="button" accessibilityLabel="Nghiệm thu công việc" onPress={() => open('accept')} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>Nghiệm thu</Text>
       </PressScale>
-      <PressScale accessibilityRole="button" accessibilityLabel="Yêu cầu thợ sửa lại" onPress={() => open('revision_requested')} style={supportStyles.secondary}>
-        <Text style={supportStyles.secondaryLabel}>Yêu cầu sửa lại</Text>
-      </PressScale>
-      <PressScale accessibilityRole="button" accessibilityLabel="Khiếu nại kết quả" onPress={() => open('disputed')} style={supportStyles.secondary}>
-        <Text style={supportStyles.secondaryLabel}>Khiếu nại</Text>
-      </PressScale>
+      <View style={styles.pair}>
+        <PressScale accessibilityRole="button" accessibilityLabel="Yêu cầu thợ sửa lại" onPress={() => open('revision_requested')} wrapperStyle={styles.half} style={supportStyles.secondary}>
+          <Text style={supportStyles.secondaryLabel}>Yêu cầu sửa lại</Text>
+        </PressScale>
+        <PressScale accessibilityRole="button" accessibilityLabel="Khiếu nại kết quả" onPress={() => open('disputed')} wrapperStyle={styles.half} style={supportStyles.secondary}>
+          <Text style={supportStyles.secondaryLabel}>Khiếu nại</Text>
+        </PressScale>
+      </View>
     </> : null}
     {mode === 'accept' ? <>
       <Text style={styles.caption}>Nghiệm thu xác nhận công việc đã xong theo phạm vi đã thỏa thuận. Đây không phải là thanh toán; thanh toán chưa được kết nối trong ứng dụng.</Text>
@@ -77,6 +79,8 @@ export function SubmissionDecisionPanel({ evidence, onDecide }: Props) {
 
 const styles = StyleSheet.create({
   root: { gap: metrics.rowGap },
+  pair: { flexDirection: 'row', gap: metrics.rowGap },
+  half: { flex: 1 },
   title: { color: colors.text, fontSize: metrics.bodySize, fontWeight: metrics.titleWeight },
   evidence: { color: colors.text, fontSize: metrics.bodySize, lineHeight: metrics.bodyLine },
   caption: { color: colors.muted, fontSize: metrics.captionSize, lineHeight: metrics.captionLine },
