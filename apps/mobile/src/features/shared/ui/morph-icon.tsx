@@ -70,6 +70,8 @@ export const iconMorphs: Readonly<Record<IconName, MorphSpec>> = {
   calendar: { motion: 'swap', alt: CalendarCheck, label: 'Lịch ↔ Đã đặt' },
   lock: { motion: 'swap', alt: LockOpen, label: 'Khoá ↔ Mở khoá' },
   smile: { motion: 'pop', label: 'Nảy khi chọn sticker' },
+  alert: { motion: 'swap', alt: Check, label: 'Cảnh báo ↔ Đã xử lý' },
+  pause: { motion: 'pop', label: 'Nảy khi tạm dừng' },
   expand: { motion: 'pop', label: 'Nảy khi mở rộng' },
 };
 

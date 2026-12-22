@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 
 import { RequestsScreen, type ServiceRequest } from './requests-screen';
 import { listenForSwipes, swipe } from '@/testing/swipe';
-import { progressClockImage, serviceIconImage } from './sidebar-icon-assets';
+import { requestStateImages, serviceIconImage } from './sidebar-icon-assets';
 
 const awaiting: ServiceRequest = {
   id: 'request-1', service: 'electric', meta: 'Gửi 7 phút trước', title: 'Kiểm tra bình nóng lạnh', status: 'Chờ bạn nghiệm thu', stage: 'waiting', step: 5, nextAction: 'Xem kết quả thợ gửi và quyết định nghiệm thu.',
@@ -25,16 +25,40 @@ test('only a request awaiting acceptance offers a direct way to its result and t
   await render(<RequestsScreen onBack={jest.fn()} requests={[awaiting, plain]} onDecideSubmission={onDecideSubmission} onAskKael={jest.fn()} />);
   expect(screen.queryByLabelText('Xem kết quả và nghiệm thu Sửa quạt trần')).toBeNull();
   expect(screen.queryByLabelText('Nghiệm thu công việc')).toBeNull();
+  expect(screen.getAllByText('Việc của bạn')).toHaveLength(1);
   await fireEvent.press(screen.getByLabelText('Xem kết quả và nghiệm thu Kiểm tra bình nóng lạnh'));
   expect(screen.getByText('Đã thay gioăng và dây tiếp địa')).toBeTruthy();
   expect(screen.getByLabelText('Nghiệm thu công việc')).toBeTruthy();
   expect(screen.queryByLabelText('Xem kết quả và nghiệm thu Kiểm tra bình nóng lạnh')).toBeNull();
 });
 
+test('the progress bar names the current step and opens the full step list on its own', async () => {
+  await render(<RequestsScreen onBack={jest.fn()} requests={[awaiting]} />);
+  expect(screen.queryByText('Ghép thợ')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Bước 6/6 · Nghiệm thu'));
+  expect(screen.getByText('Ghép thợ')).toBeTruthy();
+  expect(screen.getByLabelText('Bước 6/6 · Nghiệm thu').props.accessibilityState).toMatchObject({ expanded: true });
+  expect(screen.queryByText('Thông tin yêu cầu')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Bước 6/6 · Nghiệm thu'));
+  expect(screen.queryByText('Ghép thợ')).toBeNull();
+});
+
 test('the current-status row of a request with no quotes yet shows the progress clock art', async () => {
   await render(<RequestsScreen onBack={jest.fn()} requests={[stuck]} />);
   await fireEvent.press(screen.getByLabelText(`${stuck.title}, ${stuck.meta}, ${stuck.status}`));
-  expect(screen.getByTestId('request-progress-clock').props.source).toBe(progressClockImage);
+  expect(screen.getByTestId('request-state-waiting').props.source).toBe(requestStateImages.waiting);
+});
+
+test.each<[keyof typeof requestStateImages, Partial<ServiceRequest>]>([
+  ['inspect', {}],
+  ['quote', { step: 1, status: 'Có báo giá mới', quoteCount: 1, pendingSubmission: undefined }],
+  ['waiting', { step: 0, status: 'Chưa thể duyệt đề xuất giá', quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined }],
+  ['done', { stage: 'done', step: 6, status: 'Đã hoàn tất', pendingSubmission: undefined }],
+  ['cancelled', { stage: 'done', step: 0, status: 'Đã hủy yêu cầu', closed: 'cancelled', pendingSubmission: undefined }],
+])('a request in the %s state shows only its own state art', async (state, patch) => {
+  await render(<RequestsScreen onBack={jest.fn()} requests={[{ ...awaiting, ...patch }]} focusId={awaiting.id} onDecideSubmission={jest.fn()} onViewQuotes={jest.fn()} />);
+  expect(screen.getAllByTestId(/^request-state-/)).toHaveLength(1);
+  expect(screen.getByTestId(`request-state-${state}`).props.source).toBe(requestStateImages[state]);
 });
 
 test('each request card shows the icon of its service', async () => {
@@ -98,7 +122,7 @@ test('a failed cancellation shows the reason and offers the slide again', async 
   await render(<RequestsScreen onBack={jest.fn()} requests={[stuck]} onRetryDispatch={jest.fn()} onCancelRequest={onCancelRequest} />);
   await fireEvent.press(screen.getByLabelText('Hủy yêu cầu Thay ổ cắm'));
   await fireEvent(screen.getByLabelText('Xác nhận hủy yêu cầu Thay ổ cắm'), 'accessibilityAction', activate);
-  expect(await screen.findByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy();
+  expect(await screen.findByText('Chưa rõ kết quả. Kiểm tra trước khi thử lại.')).toBeTruthy();
   await fireEvent(screen.getByLabelText('Xác nhận hủy yêu cầu Thay ổ cắm'), 'accessibilityAction', activate);
   await waitFor(() => expect(onCancelRequest).toHaveBeenCalledTimes(2));
 });
@@ -118,8 +142,9 @@ test('a retry in flight cannot be sent twice', async () => {
 test('a cancelled request reads as closed and offers no progress timeline', async () => {
   const cancelled: ServiceRequest = { ...stuck, status: 'Đã hủy yêu cầu', stage: 'done', step: 0, closed: 'cancelled', dispatch: undefined, nextAction: 'Bạn đã hủy yêu cầu này.' };
   await render(<RequestsScreen onBack={jest.fn()} requests={[cancelled]} focusId="request-2" onRetryDispatch={jest.fn()} onCancelRequest={jest.fn()} />);
-  expect(screen.getByText('Đã hủy')).toBeTruthy();
-  expect(screen.queryByText('Tiến trình')).toBeNull();
+  expect(screen.getByText('Đã hủy yêu cầu')).toBeTruthy();
+  expect(screen.queryByLabelText(/^(Bước|Đủ) /)).toBeNull();
+  expect(screen.queryByText('Ghép thợ')).toBeNull();
   expect(screen.queryByLabelText(/Mời thợ lại|Hủy yêu cầu/)).toBeNull();
 });
 

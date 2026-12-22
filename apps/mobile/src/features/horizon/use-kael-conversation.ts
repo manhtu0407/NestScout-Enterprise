@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { kaelImageUploadNotice, loadKaelConversation, openKaelConversation, setKaelFeedback, streamKaelTurn, uploadKaelImage, type KaelApproval, type KaelConversationSnapshot, type KaelEvent, type KaelFeedbackRating, type KaelFeedbackReason, type KaelImage, type KaelMode, type KaelQuestion, type KaelTask, type KaelTaskStatus, type KaelTurnAction, type KaelTurnOutcome } from '@/features/shared';
+import { kaelImageUploadNotice, loadKaelConversation, openKaelConversation, setKaelFeedback, streamKaelTurn, uploadKaelImage, type KaelApproval, type KaelConversationSnapshot, type KaelEvent, type KaelFailureCode, type KaelFeedbackRating, type KaelFeedbackReason, type KaelImage, type KaelMode, type KaelQuestion, type KaelTask, type KaelTaskStatus, type KaelToolOutcome, type KaelTurnAction, type KaelTurnOutcome } from '@/features/shared';
 import type { Language } from '@/lib/preferences';
 import { usePreferences } from '@/lib/preferences-provider';
 
@@ -9,12 +9,20 @@ import { kaelFailureMessage } from './kael-failure-copy';
 
 export type KaelChatMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete?: boolean; runId?: string; storedId?: string; sentAt?: number; arrivedAt?: number; mediaId?: string; localImageUri?: string; imageDelivery?: 'uploading' | 'admitting' | 'unconfirmed' };
 
+export type KaelRunStep = Readonly<{ id: string; tool: string; label: string; outcome: KaelToolOutcome | null }>;
+
+export type KaelRecoveryKind = 'retry' | 'continue' | 'reload' | 'settings';
+
+export type KaelRecovery = Readonly<{ kind: KaelRecoveryKind; text: string | null; replaces: string | null }>;
+
 export type KaelConversationState = {
   messages: KaelChatMessage[];
   activity: string | null;
+  steps: readonly KaelRunStep[];
   tasks: KaelTask[];
   approvals: KaelApproval[];
   notice: string | null;
+  recovery: KaelRecovery | null;
   running: boolean;
   conversationId: string | null;
   processingTaskId: string | null;
@@ -31,19 +39,21 @@ type Opener = (userId: string, mode: KaelMode, conversationId: string, signal: A
 
 export type KaelOpening = { id: string; failed: boolean };
 
-const idleState: KaelConversationState = { messages: [], activity: null, tasks: [], approvals: [], notice: null, running: false, conversationId: null, processingTaskId: null, receipt: null, question: null, suggestion: null, consentRequired: false };
-const interruptedNotice = 'Kết nối bị gián đoạn trước khi Kael trả lời xong. Nội dung phía trên có thể chưa đầy đủ.';
-const unverifiedNotice = 'Mất kết nối và chưa tải lại được cuộc trò chuyện. Nội dung phía trên có thể chưa đầy đủ.';
-const unconfirmedNotice = 'Đã tải lại nhưng chưa xác nhận Kael trả lời xong tin nhắn bị gián đoạn. Nội dung có thể chưa đầy đủ.';
-const restoreFailedNotice = 'Chưa tải lại được cuộc trò chuyện trước đó. Bạn vẫn có thể tiếp tục trò chuyện với Kael.';
-const stillRunningNotice = 'Kael vẫn đang xử lý tin nhắn trước trong cuộc trò chuyện này. Vui lòng mở lại sau ít phút.';
+const idleState: KaelConversationState = { messages: [], activity: null, steps: [], tasks: [], approvals: [], notice: null, recovery: null, running: false, conversationId: null, processingTaskId: null, receipt: null, question: null, suggestion: null, consentRequired: false };
+const interruptedNotice = 'Kết nối bị gián đoạn. Câu trả lời có thể chưa đầy đủ.';
+const unverifiedNotice = 'Mất kết nối, chưa tải lại được cuộc trò chuyện.';
+const unconfirmedNotice = 'Chưa rõ Kael đã trả lời xong chưa.';
+const restoreFailedNotice = 'Chưa tải lại được cuộc trò chuyện trước.';
+const stillRunningNotice = 'Kael vẫn đang xử lý. Mở lại sau ít phút.';
 const busyLabel = 'Kael đang xử lý';
+const reload: KaelRecovery = { kind: 'reload', text: null, replaces: null };
 
 export function isDecisionEcho(text: string): boolean {
   return /^(Xác nhận|Không thực hiện|Kiểm tra lại): /.test(text);
 }
 
 type Interrupted = { afterMessageId: string | null; userOrdinal: number; text: string | null; mediaId?: string };
+type Turn = Readonly<{ assistantId: string; userMessageId: string; text: string | null }>;
 type ImageAttempt = { userId: string; mode: KaelMode; uri: string; text: string; conversationId: string | null; requestId: string; mediaId?: string; admittedId?: string };
 
 function stillOpen(approval: KaelApproval, status: KaelTaskStatus): boolean {
@@ -58,7 +68,16 @@ function unexpired(approval: KaelApproval): boolean {
   return approval.expires_at === null || Date.parse(approval.expires_at) > Date.now();
 }
 
-function applyEvent(state: KaelConversationState, event: KaelEvent, assistantId: string, language: Language): KaelConversationState {
+function recoveryFrom(code: KaelFailureCode, turn: Turn, admitted: boolean): KaelRecovery | null {
+  const resend = { text: turn.text, replaces: admitted ? null : turn.userMessageId };
+  if (code === 'internal') return { kind: 'reload', ...resend };
+  if (code === 'consent_required') return { kind: 'settings', ...resend };
+  if (turn.text === null || code === 'unauthenticated' || code === 'approval_invalid' || code === 'cancelled') return null;
+  return { kind: code === 'budget_exhausted' && admitted ? 'continue' : 'retry', ...resend };
+}
+
+function applyEvent(state: KaelConversationState, event: KaelEvent, turn: Turn, language: Language): KaelConversationState {
+  const { assistantId } = turn;
   switch (event.type) {
     case 'run_started':
       return { ...state, conversationId: event.conversation_id };
@@ -70,9 +89,9 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, assistantId:
       return { ...state, messages, activity: busyLabel };
     }
     case 'tool_started':
-      return { ...state, activity: event.label };
+      return { ...state, activity: event.label, steps: [...state.steps.filter(step => step.id !== event.call_id), { id: event.call_id, tool: event.tool, label: event.label, outcome: null }] };
     case 'tool_completed':
-      return { ...state, activity: busyLabel, receipt: event.tool === 'service_request_submit' && event.outcome === 'succeeded' ? event.call_id : state.receipt };
+      return { ...state, activity: busyLabel, steps: state.steps.map(step => step.id === event.call_id ? { ...step, outcome: event.outcome } : step), receipt: event.tool === 'service_request_submit' && event.outcome === 'succeeded' ? event.call_id : state.receipt };
     case 'task_updated': {
       const others = state.tasks.filter(task => task.id !== event.task.id);
       return { ...state, tasks: [...others, event.task], approvals: state.approvals.filter(item => item.task_id !== event.task.id || stillOpen(item, event.task.status)) };
@@ -96,16 +115,17 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, assistantId:
         running: false,
         processingTaskId: null,
         notice: kaelFailureMessage(event.code, language),
+        recovery: recoveryFrom(event.code, turn, true),
       };
   }
 }
 
-function settle(state: KaelConversationState, outcome: KaelTurnOutcome, assistantId: string, language: Language): KaelConversationState {
+function settle(state: KaelConversationState, outcome: KaelTurnOutcome, turn: Turn, language: Language): KaelConversationState {
   if (outcome.kind === 'terminal') return state;
   const base = { ...state, activity: null, running: false, processingTaskId: null };
-  if (outcome.kind === 'refused') return { ...base, notice: kaelFailureMessage(outcome.code, language), consentRequired: outcome.code === 'consent_required' };
+  if (outcome.kind === 'refused') return { ...base, notice: kaelFailureMessage(outcome.code, language), recovery: recoveryFrom(outcome.code, turn, false), consentRequired: outcome.code === 'consent_required' };
   if (outcome.kind === 'cancelled') return base;
-  return { ...base, notice: interruptedNotice, messages: state.messages.map(message => (message.id === assistantId ? { ...message, incomplete: true } : message)) };
+  return { ...base, notice: interruptedNotice, recovery: reload, messages: state.messages.map(message => (message.id === turn.assistantId ? { ...message, incomplete: true } : message)) };
 }
 
 const interruptionNotices: readonly (string | null)[] = [interruptedNotice, unverifiedNotice, unconfirmedNotice, stillRunningNotice];
@@ -124,13 +144,18 @@ function replyTo(snapshot: KaelConversationSnapshot, interrupted: Interrupted): 
   return reply.incomplete ? 'partial' : 'complete';
 }
 
-function restoredNotice(state: KaelConversationState, snapshot: KaelConversationSnapshot, interrupted: Interrupted | null): string | null {
-  if (snapshot.busy) return stillRunningNotice;
-  if (!interruptionNotices.includes(state.notice)) return state.notice;
-  if (interrupted === null) return unconfirmedNotice;
+function restoredNotice(state: KaelConversationState, snapshot: KaelConversationSnapshot, interrupted: Interrupted | null): Pick<KaelConversationState, 'notice' | 'recovery'> {
+  if (snapshot.busy) return { notice: stillRunningNotice, recovery: reload };
+  if (state.notice === restoreFailedNotice) return { notice: null, recovery: null };
+  const interruption = interruptionNotices.includes(state.notice);
+  if (!interruption && state.recovery?.kind !== 'reload') return { notice: state.notice, recovery: state.recovery };
+  if (interrupted === null) return { notice: unconfirmedNotice, recovery: reload };
   const verdict = replyTo(snapshot, interrupted);
-  if (verdict === 'complete') return null;
-  return verdict === 'unmatched' ? unconfirmedNotice : interruptedNotice;
+  if (verdict === 'complete') return { notice: null, recovery: null };
+  const { text, mediaId, userOrdinal } = interrupted;
+  const resend: KaelRecovery = text === null || mediaId !== undefined ? reload : { kind: 'retry', text, replaces: null };
+  if (verdict === 'unmatched') return { notice: unconfirmedNotice, recovery: userOrdinal < 0 ? reload : resend };
+  return { notice: interruption ? interruptedNotice : state.notice, recovery: resend };
 }
 
 function restored(state: KaelConversationState, snapshot: KaelConversationSnapshot, interrupted: Interrupted | null): KaelConversationState {
@@ -146,7 +171,7 @@ function restored(state: KaelConversationState, snapshot: KaelConversationSnapsh
     ],
     tasks: snapshot.tasks,
     approvals: snapshot.approvals,
-    notice: restoredNotice(state, snapshot, interrupted),
+    ...restoredNotice(state, snapshot, interrupted),
   };
 }
 
@@ -196,13 +221,18 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
       if (current.running || current.conversationId !== expected) return current;
       if (failed || !snapshot) {
         ordinalUnknownRef.current = true;
-        return { ...current, notice: current.notice === interruptedNotice ? unverifiedNotice : restoreFailedNotice };
+        if (current.recovery?.kind === 'reload' && current.notice !== null && !interruptionNotices.includes(current.notice)) return current;
+        return { ...current, notice: interruptionNotices.includes(current.notice) ? unverifiedNotice : restoreFailedNotice, recovery: reload };
+      }
+      const doubtful = current.recovery;
+      if (doubtful?.kind === 'reload' && doubtful.text !== null && interruptedRef.current !== null && !snapshot.busy && replyTo(snapshot, interruptedRef.current) === 'unmatched') {
+        return { ...current, recovery: { ...doubtful, kind: 'retry' } };
       }
       if (firstTurn) {
         const evidence = interruptedRef.current;
         if (snapshot.conversationId === null || evidence === null || replyTo(snapshot, evidence) === 'unmatched') {
           ordinalUnknownRef.current = true;
-          return { ...current, notice: snapshot.busy ? stillRunningNotice : interruptionNotices.includes(current.notice) ? unconfirmedNotice : current.notice };
+          return { ...current, ...(snapshot.busy ? { notice: stillRunningNotice, recovery: reload } : interruptionNotices.includes(current.notice) ? { notice: unconfirmedNotice, recovery: reload } : {}) };
         }
       } else if (expected === null ? current.messages.length > 0 : snapshot.conversationId !== expected) return current;
       usersAfterAnchorRef.current = 0;
@@ -308,7 +338,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     const requestId = retry ? previousImage.requestId : Crypto.randomUUID();
     const attempt = image ? retry ? previousImage : { userId, mode, uri: image.uri, text: userText, conversationId: state.conversationId, requestId } : null;
     imageAttemptRef.current = attempt;
-    const assistantId = `assistant-${requestId}`;
+    const turn: Turn = { assistantId: `assistant-${requestId}`, userMessageId: `user-${requestId}`, text: action.type === 'message' && !image ? userText : null };
     const controller = new AbortController();
     controllerRef.current = controller;
     let conversationId = state.conversationId;
@@ -319,9 +349,11 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     setState(current => ({
       ...current,
       notice: null,
+      recovery: null,
       consentRequired: false,
       running: true,
       activity: image ? 'Đang tải ảnh lên…' : busyLabel,
+      steps: [],
       processingTaskId: decided !== null && action.type !== 'reject' ? decided.task_id : null,
       receipt: null,
       question: null,
@@ -347,7 +379,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
         controllerRef.current = null;
         runningRef.current = false;
         interruptedRef.current = null;
-        setState(current => ({ ...current, running: false, activity: null, notice: controller.signal.aborted ? null : kaelImageUploadNotice(error),
+        setState(current => ({ ...current, running: false, activity: null, notice: controller.signal.aborted ? null : kaelImageUploadNotice(error), recovery: null,
           messages: current.messages.map(message => message.id === `user-${requestId}` ? { ...message, imageDelivery: 'unconfirmed' } : message) }));
         return false;
       }
@@ -365,7 +397,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
           else usersAfterAnchorRef.current += 1;
         }
         setState(current => {
-          const next = applyEvent(current, event, assistantId, language);
+          const next = applyEvent(current, event, turn, language);
           if (!attempt || event.type !== 'run_started') return next;
           return { ...next, activity: busyLabel, messages: next.messages.map(message => message.id === `user-${requestId}`
             ? { ...message, imageDelivery: undefined } : message) };
@@ -382,12 +414,13 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     const imageCompleted = outcome.kind === 'terminal' && outcome.event.type === 'run_completed';
     if (attempt && outcome.kind === 'terminal') imageAttemptRef.current = null;
     setState(current => {
-      const settled = settle(current, outcome, assistantId, language);
+      const settled = settle(current, outcome, turn, language);
       return image ? { ...settled, messages: settled.messages.map(message => message.id !== `user-${requestId}` ? message
         : started || imageCompleted ? { ...message, imageDelivery: undefined, localImageUri: imageCompleted ? undefined : message.localImageUri }
           : { ...message, imageDelivery: 'unconfirmed' }) } : settled;
     });
-    if (outcome.kind === 'terminal' || outcome.kind === 'refused') interruptedRef.current = null;
+    const doubtful = outcome.kind === 'refused' ? outcome.code === 'internal' : outcome.kind === 'terminal' && outcome.event.type === 'run_failed' && outcome.event.code === 'internal';
+    if ((outcome.kind === 'terminal' || outcome.kind === 'refused') && !doubtful) interruptedRef.current = null;
     if (outcome.kind === 'interrupted' && !started) ordinalUnknownRef.current = true;
     if (conversationId === null) {
       if (outcome.kind === 'interrupted') void rehydrate(null, true);
@@ -462,9 +495,20 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     );
   }, [run]);
 
-  const refresh = useCallback(() => { void rehydrate(state.conversationId, state.conversationId === null && interruptedRef.current !== null); }, [rehydrate, state.conversationId]);
+  const refresh = useCallback(() => rehydrate(state.conversationId, state.conversationId === null && interruptedRef.current !== null), [rehydrate, state.conversationId]);
 
-  const dismissNotice = useCallback(() => setState(current => ({ ...current, notice: null })), []);
+  const { recovery } = state;
+  const recover = useCallback(async (): Promise<void> => {
+    if (recovery === null || runningRef.current || openingRef.current !== null) return;
+    if (recovery.kind === 'reload') {
+      await refresh();
+      return;
+    }
+    const text = recovery.kind === 'continue' ? (language === 'en' ? 'Please continue.' : 'Tiếp tục giúp tôi.') : recovery.text;
+    if (text === null) return;
+    if (recovery.replaces !== null) setState(current => ({ ...current, messages: current.messages.filter(message => message.id !== recovery.replaces) }));
+    send(text);
+  }, [language, recovery, refresh, send]);
 
   const rate = useCallback(async (message: KaelChatMessage, rating: KaelFeedbackRating | null, reason: KaelFeedbackReason | null): Promise<boolean> => {
     if (userId === null || message.role !== 'assistant') return false;
@@ -478,5 +522,5 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     }
   }, [feedback, userId]);
 
-  return { ...state, available: userId !== null, opening, send, sendImage, decide, reset, open, retryOpen, dismissNotice, refresh, refreshCards, rate };
+  return { ...state, available: userId !== null, opening, send, sendImage, decide, reset, open, retryOpen, refresh, recover, refreshCards, rate };
 }

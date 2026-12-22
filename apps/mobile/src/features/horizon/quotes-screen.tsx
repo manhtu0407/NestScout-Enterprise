@@ -9,6 +9,7 @@ import { horizonColors } from '@/theme/palette';
 import { GuideTarget } from '@/features/onboarding';
 import { formatMoney, type QuoteItem, type QuoteStatus } from './content';
 import { workflowMessage } from './workflow-messages';
+import { LedgerRow } from './ledger-row';
 import { SlideToConfirm } from './slide-to-confirm';
 import { SupportEmpty, SupportSection, SupportShell, supportStyles } from './support-shell';
 
@@ -18,6 +19,8 @@ const colors = horizonColors.supportScreens;
 type Decision = Exclude<QuoteStatus, 'pending'>;
 
 type Props = { items?: readonly QuoteItem[]; onBack: () => void; onAskKael?: (quote: QuoteItem) => void; onDecide?: (quote: QuoteItem, status: Decision) => Promise<void> };
+
+type Step = 'review' | 'decline';
 
 type Entry = { quote: QuoteItem; status: QuoteStatus; earlier?: QuoteItem };
 
@@ -32,7 +35,7 @@ function latestPerRequest(items: readonly QuoteItem[]): QuoteItem[] {
 
 export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props) {
   const localize = useLocalizedCopy();
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; step: Step } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
   const entries: Entry[] = latestPerRequest(items).map(quote => ({
@@ -47,7 +50,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
   const decide = async (id: string, status: Decision) => {
     const quote = items.find(item => item.id === id);
     if (!onDecide || !quote) {
-      setFailure({ id, message: localize('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.', "Could not update the quote. Reopen this section to try again.") });
+      setFailure({ id, message: localize('Chưa cập nhật được. Mở lại mục này nhé.', "Not updated. Reopen this section.") });
       return;
     }
     if (status === 'accepted' && !hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified)) {
@@ -71,12 +74,11 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
     <GuideTarget key={entry.quote.id} id="quotes-first" active={entry === first}>
     <QuoteCard
       entry={entry}
-      confirming={confirming === entry.quote.id}
+      step={confirming?.id === entry.quote.id ? confirming.step : null}
       busy={busyId === entry.quote.id}
       canDecide={onDecide !== undefined}
       failure={failure?.id === entry.quote.id ? failure.message : null}
-      onReview={() => setConfirming(entry.quote.id)}
-      onCancelReview={() => setConfirming(null)}
+      onStep={step => { setFailure(null); setConfirming(step === null ? null : { id: entry.quote.id, step }); }}
       onDecide={decide}
       onAskKael={onAskKael}
     />
@@ -88,7 +90,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
         <SupportEmpty icon="receipt" title={localize("Chưa có báo giá", "No quotes yet")} body={localize("Báo giá sẽ hiện ở đây để bạn xem kỹ trước khi quyết định.", "Quotes for your requests will appear here so you can review them before deciding.")} />
       ) : (
         <>
-          {waiting.length > 0 ? <SupportSection title={localize(`Chờ bạn quyết định · ${waiting.length}`, "Awaiting your decision · " + (waiting.length))}><View style={styles.list}>{waiting.map(render)}</View></SupportSection> : null}
+          {waiting.length > 0 ? <SupportSection title={localize(`Chờ bạn quyết định · ${waiting.length}`, "Awaiting your decision · " + (waiting.length))}><View style={styles.list}>{waiting.map(render)}<Text style={styles.listNote}>{localize("Nếu phát sinh thêm việc hoặc đổi giá, bạn sẽ được hỏi và phải đồng ý trước.", "Any extra work or change in price requires your approval first.")}</Text></View></SupportSection> : null}
           {expired.length > 0 ? <SupportSection title={localize("Đã hết hạn", "Expired")}><View style={styles.list}>{expired.map(render)}</View></SupportSection> : null}
           {answered.length > 0 ? <SupportSection title={localize("Đã trả lời", "Responded")}><View style={styles.list}>{answered.map(render)}</View></SupportSection> : null}
         </>
@@ -99,80 +101,85 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
 
 type CardProps = {
   entry: Entry;
-  confirming: boolean;
+  step: Step | null;
   busy: boolean;
   canDecide: boolean;
   failure: string | null;
-  onReview: () => void;
-  onCancelReview: () => void;
+  onStep: (step: Step | null) => void;
   onDecide: (id: string, status: Decision) => void;
   onAskKael?: (quote: QuoteItem) => void;
 };
 
-function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCancelReview, onDecide, onAskKael }: CardProps) {
+function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, onAskKael }: CardProps) {
   const localize = useLocalizedCopy();
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
   const verified = hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified);
   const amount = formatMoney(quote.amountMinor, quote.currency);
+  const version = localize(`Phiên bản ${quote.version}`, `Version ${quote.version}`);
   return (
     <View style={styles.card}>
-      <View style={styles.titleRow}>
-        <Text numberOfLines={2} style={styles.requestTitle}>{quote.requestTitle}</Text>
-        <View style={styles.versionChip}>
-          <Text style={styles.versionText}>Phiên bản {quote.version}</Text>
+      <View style={styles.heading}>
+        <View style={styles.titleRow}>
+          <Text numberOfLines={2} style={styles.requestTitle}>{quote.requestTitle}</Text>
+          {status === 'accepted' ? <Badge label={localize("Đã chấp nhận", "Accepted")} tone="success" dot /> : null}
+          {status === 'rejected' ? <Badge label={localize("Đã từ chối", "Declined")} tone="danger" dot /> : null}
         </View>
+        <Text style={styles.meta}>{status === 'pending' && !quote.expired ? `${version} · ${quote.expiresLabel}` : version}</Text>
       </View>
-      {!verified ? <Text style={styles.notice}>{recognised ? localize('Báo giá thử nghiệm.', "Test quote.") : quote.basis === 'kael_evidence' && status === 'pending' && !quote.expired ? localize('Đề xuất của Kael cần thợ xác nhận phạm vi và giá.', "A professional must confirm the scope and price of Kael’s proposal.") : localize('Chưa xác minh nguồn giá của báo giá này.', "The source of this quote’s price has not been verified.")}</Text> : null}
-      {verified ? <View>
-        <Text style={styles.label}>{localize("Giá báo", "Quoted price")}</Text>
-        <Text accessibilityLabel={localize(`Giá báo ${amount}`, "Quoted price: " + (amount))} style={styles.amount}>{amount}</Text>
-        {earlier && hasCommercialQuoteTerms(earlier.basis, earlier.productionPriceVerified)
-          ? <Text style={styles.earlier}>Thay phiên bản {earlier.version} ({formatMoney(earlier.amountMinor, earlier.currency)})</Text> : null}
-      </View> : null}
+      {verified
+        ? <Text accessibilityLabel={localize(`Giá báo ${amount}`, "Quoted price: " + (amount))} style={styles.amount}>{amount}</Text>
+        : <View style={styles.heading}>
+          <Text style={styles.noPrice}>{localize("Chưa có giá chính thức", "No verified price yet")}</Text>
+          {step === 'review' ? null : <Text style={styles.meta}>{recognised ? localize('Báo giá thử nghiệm.', "Test quote.") : quote.basis === 'kael_evidence' && status === 'pending' && !quote.expired ? localize('Đề xuất của Kael cần thợ xác nhận phạm vi và giá.', "A professional must confirm the scope and price of Kael’s proposal.") : localize('Chưa xác minh nguồn giá của báo giá này.', "The source of this quote’s price has not been verified.")}</Text>}
+        </View>}
       <View>
-        <Text style={styles.label}>{localize("Báo giá này gồm", "What this quote includes")}</Text>
-        <Text style={styles.scope}>{quote.scope}</Text>
+        <LedgerRow label={localize("Báo giá gồm", "Includes")} value={quote.scope} />
+        {verified && earlier && hasCommercialQuoteTerms(earlier.basis, earlier.productionPriceVerified)
+          ? <LedgerRow label={localize("Giá trước", "Previous price")} value={formatMoney(earlier.amountMinor, earlier.currency)} /> : null}
       </View>
-      <View style={styles.expiryRow}>
-        <Icon name="clock" size={metrics.noteIconSize} color={quote.expired ? colors.danger : colors.valid} />
-        <Text style={[styles.expiry, quote.expired ? styles.expiryExpired : styles.expiryValid]}>{quote.expiresLabel}</Text>
-      </View>
-      <Text style={styles.changeNote}>{localize("Nếu phát sinh thêm việc hoặc đổi giá, bạn sẽ được hỏi và phải đồng ý trước.", "Any extra work or change in price requires your approval first.")}</Text>
-      {failure ? <Text accessibilityLiveRegion="polite" style={[styles.changeNote, styles.expiryExpired]}>{failure}</Text> : null}
-      {!canDecide && status === 'pending' ? <Text style={styles.changeNote}>{localize("Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.", "Could not update the quote. Reopen this section to try again.")}</Text> : null}
-      {status === 'accepted' ? (
-        <View style={styles.resultBlock}>
-          <Badge label={localize("Đã chấp nhận", "Accepted")} tone="success" dot />
-          <Text style={styles.changeNote}>{localize("Chấp nhận báo giá chưa thu tiền. Xem trạng thái yêu cầu để biết bước tiếp theo.", "Accepting a quote does not charge you. Check the request to see the next matching step.")}</Text>
-        </View>
-      ) : null}
-      {status === 'rejected' ? (
-        <Badge label={localize("Đã từ chối", "Declined")} tone="danger" dot />
-      ) : null}
+      {failure ? <Text accessibilityLiveRegion="polite" style={[styles.changeNote, styles.failure]}>{failure}</Text> : null}
+      {!canDecide && status === 'pending' ? <Text style={styles.changeNote}>{localize("Chưa cập nhật được. Mở lại mục này nhé.", "Not updated. Reopen this section.")}</Text> : null}
+      {status === 'accepted' ? <Text style={styles.changeNote}>{localize("Chấp nhận báo giá chưa thu tiền. Xem trạng thái yêu cầu để biết bước tiếp theo.", "Accepting a quote does not charge you. Check the request to see the next matching step.")}</Text> : null}
       {status === 'pending' && quote.expired && onAskKael ? (
         <PressScale accessibilityRole="button" accessibilityLabel={localize("Hỏi Kael về báo giá đã hết hạn", "Ask Kael about the expired quote")} onPress={() => onAskKael(quote)} style={supportStyles.secondary}>
           <Text style={supportStyles.secondaryLabel}>{localize("Hỏi Kael về báo giá mới", "Ask Kael about a new quote")}</Text>
         </PressScale>
       ) : null}
-      {status === 'pending' && !quote.expired && !confirming ? (
+      {status === 'pending' && !quote.expired && step === null ? (
         <View style={styles.actions}>
-          <PressScale accessibilityRole="button" accessibilityLabel={localize(`Từ chối báo giá phiên bản ${quote.version}`, "Decline quote version " + (quote.version))} accessibilityState={{ disabled: busy || !canDecide }} disabled={busy || !canDecide} onPress={() => onDecide(quote.id, 'rejected')} style={supportStyles.secondary} wrapperStyle={styles.action}>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize(`Từ chối báo giá phiên bản ${quote.version}`, "Decline quote version " + (quote.version))} accessibilityState={{ disabled: busy || !canDecide }} disabled={busy || !canDecide} onPress={() => onStep('decline')} style={supportStyles.secondary} wrapperStyle={styles.action}>
             <Text style={supportStyles.secondaryLabel}>{localize("Từ chối", "Decline")}</Text>
           </PressScale>
-          <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem chi tiết báo giá phiên bản ${quote.version}`, "View details for quote version " + (quote.version))} onPress={onReview} style={supportStyles.primary} wrapperStyle={styles.action}>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem chi tiết báo giá phiên bản ${quote.version}`, "View details for quote version " + (quote.version))} onPress={() => onStep('review')} style={supportStyles.primary} wrapperStyle={styles.action}>
             <Text style={supportStyles.primaryLabel}>{localize("Xem chi tiết", "View details")}</Text>
           </PressScale>
         </View>
       ) : null}
-      {status === 'pending' && !quote.expired && confirming ? (
+      {status === 'pending' && !quote.expired && step === 'decline' ? (
+        <View accessibilityLiveRegion="polite" style={styles.consent}>
+          <View style={styles.heading}>
+            <Text style={styles.consentTitle}>{localize("Từ chối báo giá này?", "Decline this quote?")}</Text>
+            <Text style={styles.meta}>{localize("Bạn sẽ không chấp nhận lại báo giá này được.", "You won’t be able to accept this quote afterwards.")}</Text>
+          </View>
+          <View style={styles.actions}>
+            <PressScale accessibilityRole="button" accessibilityLabel={localize("Giữ lại báo giá", "Keep this quote")} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => onStep(null)} style={supportStyles.secondary} wrapperStyle={styles.action}>
+              <Text style={supportStyles.secondaryLabel}>{localize("Giữ lại", "Keep")}</Text>
+            </PressScale>
+            <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xác nhận từ chối báo giá phiên bản ${quote.version}`, `Confirm declining quote version ${quote.version}`)} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => onDecide(quote.id, 'rejected')} style={supportStyles.primary} wrapperStyle={styles.action}>
+              <Text style={supportStyles.primaryLabel}>{busy ? localize("Đang gửi…", "Sending…") : localize("Từ chối", "Decline")}</Text>
+            </PressScale>
+          </View>
+        </View>
+      ) : null}
+      {status === 'pending' && !quote.expired && step === 'review' ? (
         <View style={styles.consent}>
-          <Text style={styles.consentTitle}>{verified ? localize("Trước khi chấp nhận", "Before accepting") : localize("Trạng thái báo giá", "Quote status")}</Text>
+          {verified ? <Text style={styles.consentTitle}>{localize("Trước khi chấp nhận", "Before accepting")}</Text> : null}
           {verified ? (
             <>
-              <Text style={styles.consentLine}>• Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
-              <Text style={styles.consentLine}>{localize("• Chấp nhận chưa thu tiền. Chỉ khoản đã xác minh mới được ghi nhận.", "• Accepting does not charge you. Only verified payments are recorded.")}</Text>
-              <Text style={styles.consentLine}>{localize("• Chưa có thợ được giao. Việc ghép thợ theo trạng thái yêu cầu.", "• A professional has not been assigned yet. Check the request for matching updates.")}</Text>
+              <Text style={styles.consentLine}>Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
+              <Text style={styles.consentLine}>{localize("Chấp nhận chưa thu tiền. Chỉ khoản đã xác minh mới được ghi nhận.", "Accepting does not charge you. Only verified payments are recorded.")}</Text>
+              <Text style={styles.consentLine}>{localize("Chưa có thợ được giao. Việc ghép thợ theo trạng thái yêu cầu.", "A professional has not been assigned yet. Check the request for matching updates.")}</Text>
               {canDecide ? <SlideToConfirm label={localize("Trượt để chấp nhận", "Slide to accept")} accessibilityLabel={localize(`Xác nhận chấp nhận báo giá ${amount}`, "Confirm acceptance of quote for " + (amount))} disabled={busy} onConfirm={() => onDecide(quote.id, 'accepted')} /> : null}
             </>
           ) : <>
@@ -183,7 +190,7 @@ function QuoteCard({ entry, confirming, busy, canDecide, failure, onReview, onCa
               </PressScale>
             ) : null}
           </>}
-          <PressScale accessibilityRole="button" accessibilityLabel={localize("Quay lại, chưa chấp nhận", "Go back without accepting")} accessibilityState={{ disabled: busy }} disabled={busy} onPress={onCancelReview} style={supportStyles.secondary}>
+          <PressScale accessibilityRole="button" accessibilityLabel={localize("Quay lại, chưa chấp nhận", "Go back without accepting")} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => onStep(null)} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>{localize("Quay lại", "Back")}</Text>
           </PressScale>
         </View>
@@ -214,27 +221,20 @@ function acceptanceUnavailableMessage(basis: string): string {
 const styles = StyleSheet.create({
   list: { gap: metrics.workerCardListGap },
   card: { padding: metrics.workerCardPadding, gap: metrics.workerCardGap, borderRadius: metrics.workerCardRadius, backgroundColor: colors.cardFill },
+  heading: { gap: metrics.rowDetailGap },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: metrics.rowGap },
   requestTitle: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: metrics.workerNameSize, fontWeight: metrics.workerNameWeight },
-  versionChip: { minHeight: metrics.quoteVersionHeight, paddingHorizontal: metrics.statusChipPaddingHorizontal, borderRadius: metrics.statusChipRadius, backgroundColor: colors.tileFill, justifyContent: 'center' },
-  versionText: { color: colors.sectionTitle, fontSize: metrics.quoteLabelSize, fontWeight: metrics.heroChipWeight },
-  notice: { color: colors.sectionTitle, fontSize: metrics.quoteLabelSize, lineHeight: metrics.quoteNoteLineHeight },
-  label: { color: colors.sectionTitle, fontSize: metrics.quoteLabelSize, fontWeight: metrics.fieldLabelWeight, marginBottom: metrics.rowDetailGap },
+  meta: { color: horizonColors.muted, fontSize: metrics.noteSize, lineHeight: metrics.rowDetailLineHeight },
   amount: { color: horizonColors.text, fontSize: metrics.quoteAmountSize, fontWeight: metrics.priceWeight, letterSpacing: metrics.quoteAmountTracking, fontVariant: ['tabular-nums'] },
-  earlier: { color: horizonColors.muted, fontSize: metrics.quoteLabelSize, marginTop: metrics.rowDetailGap },
-  scope: { color: horizonColors.text, fontSize: metrics.quoteScopeSize, lineHeight: metrics.quoteScopeLineHeight },
-  expiryRow: { flexDirection: 'row', alignItems: 'center', gap: metrics.noteGap },
-  expiry: { flex: 1, color: horizonColors.muted, fontSize: metrics.noteSize },
-  expiryExpired: { color: colors.danger },
-  expiryValid: { color: colors.valid },
+  noPrice: { color: horizonColors.text, fontSize: metrics.fieldFontSize, fontWeight: metrics.fieldLabelWeight },
+  listNote: { color: horizonColors.muted, fontSize: metrics.quoteLabelSize, lineHeight: metrics.quoteNoteLineHeight, paddingHorizontal: metrics.sectionTitleInset },
+  failure: { color: colors.danger },
   changeNote: { color: horizonColors.muted, fontSize: metrics.quoteLabelSize, lineHeight: metrics.quoteNoteLineHeight },
   actions: { flexDirection: 'row', gap: metrics.buttonGap },
   action: { flex: 1 },
-  disabled: { opacity: metrics.saveDisabledOpacity },
-  consent: { gap: metrics.consentGap, padding: metrics.consentPadding, borderRadius: metrics.consentRadius, backgroundColor: colors.searchFill },
+  consent: { gap: metrics.consentGap, paddingTop: metrics.consentPadding, borderTopWidth: StyleSheet.hairlineWidth, borderColor: horizonColors.ledger.rule },
   consentTitle: { color: horizonColors.text, fontSize: metrics.quoteScopeSize, fontWeight: metrics.fieldLabelWeight },
   consentLine: { color: horizonColors.text, fontSize: metrics.noteSize, lineHeight: metrics.rowDetailLineHeight },
-  resultBlock: { gap: metrics.consentGap },
-  lock: { flexDirection: 'row', alignItems: 'flex-start', gap: metrics.noteGap, padding: metrics.consentPadding, borderRadius: metrics.consentRadius, backgroundColor: colors.tileFill },
+  lock: { flexDirection: 'row', alignItems: 'flex-start', gap: metrics.noteGap },
   lockCopy: { flex: 1, minWidth: 0, gap: metrics.rowDetailGap },
 });

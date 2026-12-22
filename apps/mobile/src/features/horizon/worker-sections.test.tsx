@@ -33,8 +33,20 @@ beforeEach(() => {
 });
 
 test('the job and profile entries are worker data sections', () => {
-  for (const id of ['worker-offers', 'worker-holding', 'worker-assigned', 'worker-active', 'worker-review', 'worker-history', 'worker-profile', 'worker-areas', 'worker-reviews', 'worker-earnings', 'worker-payout', 'worker-notifications']) expect(isWorkerSection(id)).toBe(true);
-  for (const id of ['worker-kael', 'requests', undefined]) expect(isWorkerSection(id)).toBe(false);
+  for (const id of ['worker-offers', 'worker-holding', 'worker-assigned', 'worker-active', 'worker-review', 'worker-history', 'worker-profile', 'worker-areas', 'worker-reviews', 'worker-earnings', 'worker-payout', 'worker-notifications', 'worker-kael']) expect(isWorkerSection(id)).toBe(true);
+  for (const id of ['requests', undefined]) expect(isWorkerSection(id)).toBe(false);
+});
+
+test('the Kael assistant entry opens its suggestions for a verified worker only', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller());
+  const onAskKael = jest.fn();
+  const view = await render(<WorkerSection id="worker-kael" onBack={() => undefined} onAskKael={onAskKael} />);
+  await fireEvent.press(screen.getByLabelText(/^Tóm tắt lịch hôm nay/));
+  expect(onAskKael).toHaveBeenCalledWith('Tóm tắt lịch hẹn và việc đang làm của tôi hôm nay');
+  mockAccess.mockReturnValue({ identity: 'verified', userId: 'client-1', phase: 'client' });
+  await view.rerender(<WorkerSection id="worker-kael" onBack={() => undefined} onAskKael={onAskKael} />);
+  expect(screen.getByText('Chỉ dành cho Thợ')).toBeTruthy();
+  expect(screen.queryByText('Tóm tắt lịch hôm nay')).toBeNull();
 });
 
 test('a client or guest session never loads worker data', async () => {

@@ -1,13 +1,13 @@
 import { horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AppState, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { EntryRedirect, useAccess } from '@/features/access';
 import { Sidebar } from './sidebar';
 import { createDraftSync } from './composer-draft-sync';
-import { Icon, loadPendingRequest, SwipeView } from '@/features/shared';
+import { loadPendingRequest, SwipeView } from '@/features/shared';
 import { OnboardingTargetsProvider, OnboardingTour, takeOnboardingReplay, useOnboarding, welcomeGuides } from '@/features/onboarding';
 import { createCitationResolver } from './citation-resolver';
 import { useKaelAutonomy } from './kael-autonomy';
@@ -27,7 +27,8 @@ import { Presence, useRetained } from './motion-presence';
 import { horizonColors, horizonColors as colors } from '@/theme/palette';
 import { deriveKaelAttention } from './kael-attention';
 import type { KaelAttention } from './kael-attention';
-import { KaelAttentionCard } from './kael-attention-card';
+import { KaelAttentionCard, noticeSlot } from './kael-attention-card';
+import { NoticeCard } from './notice-card';
 import { countActionableQuotes, countUnreadNotifications, toNotificationItems, toRequestViews } from './request-views';
 import { pickProgressJob, pickProgressRequest, progressForRequest, progressForWorkerJob } from './kael-progress';
 import type { KaelProgress } from './kael-progress';
@@ -180,7 +181,7 @@ export function HorizonEntry() {
     try {
       await performWorkerProfile({ type: 'accepting', accepting });
     } catch {
-      setDataNotice(localize('Chưa lưu được trạng thái nhận việc. Vui lòng thử lại.', "Could not save your availability. Please try again."));
+      setDataNotice(localize('Chưa lưu được. Thử lại nhé.', "Not saved. Try again."));
       throw new Error('accepting not saved');
     }
   }, [localize, performWorkerProfile]);
@@ -360,22 +361,38 @@ export function HorizonEntry() {
     const index = kael.messages.findIndex(item => item.id === message.id);
     const prompt = kael.messages.slice(0, index).reverse().find(item => item.role === 'user');
     if (prompt?.mediaId) {
-      setComposerError(localize('Chưa thể tạo lại câu trả lời có ảnh. Hãy gửi lại ảnh và câu hỏi.', "Could not regenerate the reply with a photo. Please send the photo and question again."));
+      setComposerError(localize('Gửi lại ảnh và câu hỏi nhé.', "Send the photo and question again."));
       return;
     }
     if (prompt && !isDecisionEcho(prompt.text)) sendText(prompt.text);
   }, [kael.messages, localize, sendText]);
+  const recovery = kael.recovery?.kind ?? null;
+  const resumable = recovery !== 'settings' || !aiConsentGranted ? recovery : kael.recovery?.text === null ? null : 'retry';
+  const failure = kael.notice === null || kaelOpening !== null ? null : { message: kael.notice, recovery: resumable };
+  const recoverKael = kael.recover;
+  const recover = useCallback(() => {
+    if (resumable === 'settings') {
+      openPrivacy();
+      return undefined;
+    }
+    if (resumable !== 'reload' && !aiConsentGranted) {
+      refuseWithoutConsent();
+      return undefined;
+    }
+    setComposerError(null);
+    return recoverKael();
+  }, [aiConsentGranted, openPrivacy, recoverKael, refuseWithoutConsent, resumable]);
   const sendMessage = useCallback((images: readonly ComposerImage[]) => {
     if (!kaelAvailable) {
       setComposerError(guestSendNotice);
       return;
     }
     if (kaelOpening !== null) {
-      setComposerError(kaelOpening.failed ? localize('Chưa mở được cuộc trò chuyện. Thử lại hoặc bắt đầu cuộc mới.', "Could not open this conversation. Try again or start a new one.") : localize('Đang mở cuộc trò chuyện. Vui lòng đợi trong giây lát.', "Opening the conversation. Please wait a moment."));
+      setComposerError(kaelOpening.failed ? localize('Chưa mở được cuộc trò chuyện.', "Could not open this chat.") : localize('Đang mở. Đợi một chút nhé.', "Opening. One moment."));
       return;
     }
     if (kaelRunning) {
-      setComposerError(localize('Kael đang trả lời tin nhắn trước. Vui lòng đợi trong giây lát.', "Kael is still answering your previous message. Please wait a moment."));
+      setComposerError(localize('Kael đang trả lời. Đợi một chút nhé.', "Kael is still replying."));
       return;
     }
     if (!aiConsentGranted) {
@@ -384,7 +401,7 @@ export function HorizonEntry() {
     }
     if (images.length > 0) {
       if (kaelMode !== 'client' || images.length !== 1) {
-        setComposerError(localize('Hiện chỉ có thể gửi một ảnh trong chế độ Khách hàng.', "Customers can currently send one photo at a time."));
+        setComposerError(localize('Mỗi lần chỉ gửi được một ảnh.', "One photo at a time."));
         return;
       }
       const image = images[0]!;
@@ -440,9 +457,9 @@ export function HorizonEntry() {
   }, [newConversation, router]);
 
   const accessMessage = access.notice === null ? null
-    : localize('Chưa thể xác minh quyền Thợ. Bạn có thể thử lại.', "Could not verify access to the professional role. You can try again.");
+    : localize('Chưa xác minh được quyền Thợ.', "Professional access not verified.");
   const openFailed = kael.opening?.failed === true;
-  const openingMessage = openFailed ? localize('Chưa mở được cuộc trò chuyện. Thử lại hoặc bắt đầu cuộc mới.', "Could not open this conversation. You can try again or start a new one.") : null;
+  const openingMessage = openFailed ? localize('Chưa mở được cuộc trò chuyện.', "Could not open this chat.") : null;
   const noticeMessage = useRetained(accessMessage ?? dataNotice ?? openingMessage);
   const dismissNotice = () => { access.dismissNotice(); setDataNotice(null); if (openFailed) newConversation(); };
   const accountNoticeVisible = access.notice !== null || dataNotice !== null || openFailed;
@@ -455,16 +472,20 @@ export function HorizonEntry() {
     <StatusBar style="auto"/>
     <SafeAreaView style={styles.safe} edges={['top']} {...drawerDrag.edgeHandlers}>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Presence visible={accountNoticeVisible} style={styles.noticeSlot} onExited={() => setNoticeHeight(0)}>
-          <View testID="horizon-account-notice" accessibilityLiveRegion="polite" onLayout={event => setNoticeHeight(event.nativeEvent.layout.height)} style={styles.notice}>
-            <Text style={styles.noticeText}>{noticeMessage}</Text>
-            {openFailed && access.notice === null && dataNotice === null && <Pressable accessibilityRole="button" accessibilityLabel={localize("Thử mở lại cuộc trò chuyện", "Try opening the conversation again")} onPress={kael.retryOpen} style={styles.noticeAction}><Text style={styles.noticeText}>{localize("Thử lại", "Try again")}</Text></Pressable>}
-            <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng thông báo", "Dismiss notice")} onPress={dismissNotice} style={styles.noticeAction}><Icon name="close" size={18}/></Pressable>
-          </View>
+        <Presence visible={accountNoticeVisible} style={noticeSlot.wrap} onExited={() => setNoticeHeight(0)}>
+          <NoticeCard
+            testID="horizon-account-notice"
+            icon="alert"
+            iconColor={horizonColors.kaelAttention.warnGlyph}
+            body={noticeMessage ?? ''}
+            action={openFailed && access.notice === null && dataNotice === null ? { label: localize("Thử lại", "Try again"), accessibilityLabel: localize("Thử mở lại cuộc trò chuyện", "Try opening the conversation again"), onPress: kael.retryOpen } : null}
+            close={{ label: localize("Đóng thông báo", "Dismiss notice"), onPress: dismissNotice }}
+            onHeight={setNoticeHeight}
+          />
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
         <SwipeView testID="chat-pages" style={styles.fill} onSwipeLeft={() => { handOffKaelTab('chat', 'community'); openCommunity(); }}>
-          <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={onboarding.status === 'eligible' || onboarding.status === 'running'} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} suggestion={kael.suggestion} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : kael.notice)} onClearComposerError={() => { setComposerError(null); kael.dismissNotice(); }} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
+          <KaelHomeScreen sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={onboarding.status === 'eligible' || onboarding.status === 'running'} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} suggestion={kael.suggestion} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
         </SwipeView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -505,8 +526,4 @@ const styles = StyleSheet.create({
   lockedBody: { color: colors.muted, marginTop: horizonLayout.horizonEntry.placeholderBodyMarginTop, fontSize: horizonLayout.horizonEntry.placeholderBodyFontSize, lineHeight: horizonLayout.horizonEntry.placeholderBodyLineHeight },
   lockedAction: { marginTop: horizonLayout.horizonEntry.placeholderBodyMarginTop, minHeight: horizonLayout.modePicker.closeSize, justifyContent: 'center' },
   lockedActionText: { color: colors.mint, fontSize: horizonLayout.horizonEntry.placeholderBodyFontSize },
-  noticeSlot: { position: 'absolute', top: horizonLayout.kaelHomeScreen.navHeight, left: 0, right: 0, zIndex: 1 },
-  notice: { backgroundColor: horizonColors.horizonEntry.noticeSurface, paddingHorizontal: horizonLayout.horizonEntry.noticePadding, gap: horizonLayout.horizonEntry.noticeGap, flexDirection: 'row', alignItems: 'center' },
-  noticeText: { color: horizonColors.horizonEntry.noticeText, fontSize: horizonLayout.horizonEntry.noticeTextSize, lineHeight: horizonLayout.horizonEntry.noticeLineHeight, flex: 1 },
-  noticeAction: { width: horizonLayout.horizonEntry.noticeActionSize, height: horizonLayout.horizonEntry.noticeActionSize, alignItems: 'center', justifyContent: 'center' },
 });

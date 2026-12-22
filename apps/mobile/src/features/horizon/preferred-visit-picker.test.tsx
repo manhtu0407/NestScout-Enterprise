@@ -29,9 +29,9 @@ test('classified and unknown save failures stay distinct and a stored time can b
   await render(<PreferredVisitPicker value="2026-11-11T08:00:00.000Z" onSave={onSave} now={now} />);
   expect(screen.getByText(/^Đã lưu: /)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bỏ thời gian mong muốn'));
-  await waitFor(() => expect(screen.getByText('Thông tin vừa thay đổi. Hãy kiểm tra lại trước khi thử tiếp.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Thông tin vừa thay đổi. Kiểm tra lại nhé.')).toBeTruthy());
   await fireEvent.press(screen.getByLabelText('Bỏ thời gian mong muốn'));
-  await waitFor(() => expect(screen.getByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Chưa rõ kết quả. Kiểm tra trước khi thử lại.')).toBeTruthy());
   await fireEvent.press(screen.getByLabelText('Bỏ thời gian mong muốn'));
   await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(null));
 });

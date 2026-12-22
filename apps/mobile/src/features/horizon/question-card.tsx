@@ -3,7 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { Check } from 'lucide-react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { DateCalendar, dayLabel } from '@/features/shared';
+import { DateCalendar, PressScale, dayLabel } from '@/features/shared';
 import { TimePicker } from './time-picker';
 
 const metrics = horizonLayout.designKit;
@@ -22,12 +22,11 @@ type Props = {
   hint?: string;
   options: readonly QuestionOption[];
   date?: DatePicking;
-  progress?: Readonly<{ index: number; total: number }>;
   onAnswer: (answer: string) => void;
   onSkip?: () => void;
 };
 
-export function QuestionCard({ question, hint, options, date, progress, onAnswer, onSkip }: Props) {
+export function QuestionCard({ question, hint, options, date, onAnswer, onSkip }: Props) {
   const [picked, setPicked] = useState<Date | null>(null);
   const [time, setTime] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -41,20 +40,19 @@ export function QuestionCard({ question, hint, options, date, progress, onAnswer
     onAnswer(label);
   };
   if (answer !== null) {
-    return <View accessibilityLiveRegion="polite" style={[styles.root, styles.answered]}>
+    return <View accessibilityLiveRegion="polite" style={styles.root}>
       <Text style={styles.question}>{question}</Text>
       <View style={styles.answerRow}>
-        <View style={styles.answerMark}><Check size={12} color={colors.solidFg} strokeWidth={3}/></View>
+        <Check size={metrics.pickIcon} color={colors.successFg} strokeWidth={2.4}/>
         <Text style={styles.answerText}>{answer}</Text>
       </View>
     </View>;
   }
   return <View style={styles.root}>
-    {progress !== undefined && <View accessibilityLabel={`Câu ${progress.index} trên ${progress.total}`} style={styles.dots}>
-      {Array.from({ length: progress.total }, (_, index) => <View key={index} style={[styles.pip, index < progress.index && styles.pipOn]}/>)}
-    </View>}
-    <Text style={styles.question}>{question}</Text>
-    {hint !== undefined && <Text style={styles.hint}>{hint}</Text>}
+    <View style={styles.head}>
+      <Text style={styles.question}>{question}</Text>
+      {hint !== undefined && <Text style={styles.hint}>{hint}</Text>}
+    </View>
     {date !== undefined ? <>
       <DateCalendar value={picked} onChange={setPicked} today={date.today} isUnavailable={date.isUnavailable}/>
       <TimePicker label="Giờ hẹn" value={time} onChange={setTime} minuteStep={30} placeholder="Chọn giờ (không bắt buộc)" />
@@ -70,20 +68,17 @@ export function QuestionCard({ question, hint, options, date, progress, onAnswer
     {selected === otherId && <TextInput accessibilityLabel="Câu trả lời khác" value={other} onChangeText={setOther} placeholder="Mô tả thêm cho Kael" placeholderTextColor={colors.faint} autoFocus style={[styles.input, webReset]}/>}
     </>}
     <View style={styles.actions}>
-      {onSkip !== undefined && <Pressable accessibilityRole="button" onPress={onSkip} style={styles.skip}><Text style={styles.skipText}>Bỏ qua</Text></Pressable>}
-      <Pressable accessibilityRole="button" accessibilityState={{ disabled: !ready }} disabled={!ready} onPress={submit} style={[styles.submit, ready && styles.submitReady]}>
+      {onSkip !== undefined && <PressScale accessibilityRole="button" onPress={onSkip} style={styles.skip}><Text style={styles.skipText}>Bỏ qua</Text></PressScale>}
+      <PressScale accessibilityRole="button" accessibilityState={{ disabled: !ready }} disabled={!ready} onPress={submit} style={[styles.submit, ready && styles.submitReady]}>
         <Text style={[styles.submitText, ready && styles.submitTextReady]}>Trả lời</Text>
-      </Pressable>
+      </PressScale>
     </View>
   </View>;
 }
 
 const styles = StyleSheet.create({
   root: { gap: rich.blockGap },
-  answered: { gap: metrics.rowGap },
-  dots: { flexDirection: 'row', gap: metrics.quarter },
-  pip: { width: metrics.pipWidth, height: metrics.pipHeight, borderRadius: metrics.pillRadius, backgroundColor: colors.border },
-  pipOn: { backgroundColor: colors.accent },
+  head: { gap: metrics.tiny },
   question: { color: reply.ink, fontSize: rich.leadSize, fontWeight: rich.leadWeight, lineHeight: rich.leadLineHeight, letterSpacing: rich.leadTracking },
   hint: { color: colors.muted, fontSize: metrics.captionSize },
   options: { gap: metrics.tiny, borderRadius: rich.optionsRadius, overflow: 'hidden' },
@@ -101,6 +96,5 @@ const styles = StyleSheet.create({
   submitText: { color: colors.faint, fontSize: metrics.bodySize, fontWeight: metrics.titleWeight },
   submitTextReady: { color: colors.solidFg },
   answerRow: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap },
-  answerMark: { width: metrics.radioSize, height: metrics.radioSize, borderRadius: metrics.pillRadius, backgroundColor: colors.successFg, alignItems: 'center', justifyContent: 'center' },
   answerText: { color: colors.text, fontSize: metrics.bodySize, fontWeight: metrics.titleWeight },
 });

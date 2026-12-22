@@ -20,7 +20,7 @@ export function KaelIntro({ progress, footerHeight, interactive }: Props) {
   return <Animated.View pointerEvents={interactive ? 'box-none' : 'none'} style={[styles.layer, { bottom: footerHeight }]}>
     <Animated.View pointerEvents="none" style={[styles.ambient, { opacity: fade, transform: [{ translateX: exit(metrics.introLabelExit) }] }]}/>
     <Animated.View style={[styles.tagline, { opacity: fade, transform: [{ translateX: exit(-metrics.introCopyExit) }] }]}>
-      <Text style={styles.taglineText}>{localize('Hôm nay bạn cần\nKael giúp gì?', "What can Kael help you with today?")}</Text>
+      <Text style={styles.taglineText}>{localize('Hôm nay\nbạn cần Kael\ngiúp gì?', "What can Kael help you with today?")}</Text>
       <Svg width={metrics.introUnderlineWidth} height={metrics.introUnderlineHeight} viewBox="0 0 84 10" style={styles.underline}>
         <Path d="M3 6 Q 22 1 42 5 T 81 4" fill="none" stroke={colors.introUnderline} strokeWidth={metrics.introUnderlineStroke} strokeLinecap="round"/>
       </Svg>

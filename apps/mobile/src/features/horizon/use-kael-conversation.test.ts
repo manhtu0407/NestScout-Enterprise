@@ -94,7 +94,7 @@ test('labels a failed image as unconfirmed and retries with its original request
   expect(result.current.messages).toEqual([expect.objectContaining({
     text: 'Kiểm tra giúp', localImageUri: 'file:///photo.png', imageDelivery: 'unconfirmed',
   })]);
-  expect(result.current.notice).toContain('Kael tạm thời không thể nhận ảnh');
+  expect(result.current.notice).toContain('Kael chưa nhận được ảnh');
   await act(async () => { await result.current.sendImage('Kiểm tra giúp', { uri: 'file:///photo.png', mimeType: 'image/png' }); });
   expect(uploader.mock.calls[1]?.[2]).toBe(uploader.mock.calls[0]?.[2]);
   expect(result.current.messages).toHaveLength(1);
@@ -160,13 +160,13 @@ test('failures and interruptions are shown honestly and mark partial replies inc
   ]);
   const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
   await act(async () => { result.current.send('Vì sao?'); });
-  expect(result.current.notice).toBe('Câu trả lời bị ngắt giữa chừng và có thể chưa đầy đủ. Bạn có thể thử lại.');
+  expect(result.current.notice).toBe('Câu trả lời chưa đầy đủ. Thử lại nhé.');
   expect(result.current.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Nguyên nhân là', incomplete: true }));
   await act(async () => { result.current.send('Tiếp'); });
   expect(result.current.notice).toMatch(/gián đoạn/);
   expect(result.current.messages.at(-1)?.incomplete).toBe(true);
   await act(async () => { result.current.send('Nữa'); });
-  expect(result.current.notice).toBe('Kael chưa thể trả lời lúc này. Hãy thử lại sau.');
+  expect(result.current.notice).toBe('Kael chưa trả lời được. Thử lại sau nhé.');
   expect(result.current.notice).not.toContain('mô hình');
   expect(result.current.messages.filter(message => message.role === 'assistant')).toHaveLength(2);
 });
@@ -176,7 +176,7 @@ test('a thrown stream failure is visible and releases the conversation for anoth
   const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.running).toBe(false);
-  expect(result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
+  expect(result.current.notice).toMatch(/Chưa rõ Kael đã trả lời xong/);
   await act(async () => { result.current.send('Thử lại'); });
   expect(streamer).toHaveBeenCalledTimes(2);
   expect(result.current.running).toBe(false);
@@ -348,7 +348,7 @@ test('a decision the server refuses without consuming the confirmation brings th
   await act(async () => { await Promise.resolve(); });
   await act(async () => { result.current.decide(result.current.approvals[0]!, true); });
   await act(async () => { await Promise.resolve(); });
-  expect(result.current.notice).toBe('Kael đang trả lời tin nhắn trước. Vui lòng chờ thêm.');
+  expect(result.current.notice).toBe('Kael đang trả lời. Đợi một chút nhé.');
   expect(result.current.approvals).toEqual([approval]);
   await act(async () => { result.current.decide(result.current.approvals[0]!, false); });
   await act(async () => { await Promise.resolve(); });
@@ -444,7 +444,7 @@ test('a refused approval is explained without marking its message as an incomple
   await act(async () => { result.current.decide(result.current.approvals[0]!, true); });
   expect(result.current.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Xác nhận đã hết hạn.' }));
   expect(result.current.messages.at(-1)?.incomplete).not.toBe(true);
-  expect(result.current.notice).toBe('Xác nhận đã hết hiệu lực. Chưa có thay đổi nào được thực hiện.');
+  expect(result.current.notice).toBe('Xác nhận hết hiệu lực. Chưa có gì thay đổi.');
 });
 
 test('a failed save after a confirmed effect keeps the result uncertain and the partial receipt visible', async () => {
@@ -454,7 +454,7 @@ test('a failed save after a confirmed effect keeps the result uncertain and the 
   const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
   await act(async () => { result.current.decide(approval, true); });
   expect(result.current.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Yêu cầu đã được ghi nhận.', incomplete: true }));
-  expect(result.current.notice).toBe('Kael chưa xác nhận được kết quả. Hãy kiểm tra yêu cầu, báo giá hoặc công việc trước khi thử lại.');
+  expect(result.current.notice).toBe('Chưa rõ kết quả. Kiểm tra trước khi thử lại.');
 });
 
 test('while an approval executes only the transient task marker is set, and task state is never rewritten by the client', async () => {
@@ -504,7 +504,7 @@ describe('recovery evidence is tied to the interrupted run, not to an earlier co
   test('the earlier completed reply does not clear the warning when the interrupted run was never stored', async () => {
     const { result, streamer } = await secondRun('Câu hỏi thứ hai', async () => firstSnapshot);
     expect(result.current.messages.at(-1)?.role).toBe('assistant');
-    expect(result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
+    expect(result.current.notice).toMatch(/Chưa rõ Kael đã trả lời xong/);
     expect(streamer).toHaveBeenCalledTimes(1);
   });
 
@@ -547,13 +547,13 @@ describe('recovery evidence is tied to the interrupted run, not to an earlier co
     snapshot = { ...firstSnapshot, busy: false };
     await act(async () => { result.current.refresh(); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
-    expect(result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
+    expect(result.current.notice).toMatch(/Chưa rõ Kael đã trả lời xong/);
   });
 
   test('identical user messages in successive runs are told apart by position', async () => {
     const same = 'Câu hỏi đầu tiên';
     const missing = await secondRun(same, async () => firstSnapshot);
-    expect(missing.result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
+    expect(missing.result.current.notice).toMatch(/Chưa rõ Kael đã trả lời xong/);
     const stored2 = await secondRun(same, async () => withSecond(stored(4, 'assistant', 'Trả lời lần hai.'), same));
     expect(stored2.result.current.notice).toBeNull();
     const partial = await secondRun(same, async () => withSecond(stored(4, 'assistant', 'Dở', true), same));
@@ -596,7 +596,7 @@ describe('interruption recovery across the persisted 60-message window', () => {
     await act(async () => { await Promise.resolve(); });
     await act(async () => { result.current.send(text); await Promise.resolve(); });
     if (status === 'complete') expect(result.current.notice).toBeNull();
-    else expect(result.current.notice).toMatch(/trước khi Kael trả lời xong/);
+    else expect(result.current.notice).toMatch(/Kết nối bị gián đoạn/);
     expect(result.current.messages.at(-1)?.id).toBe(`stored-${snapshot.messages.at(-1)!.id}`);
     expect(streamer).toHaveBeenCalledTimes(1);
   });
@@ -621,7 +621,7 @@ describe('interruption recovery across the persisted 60-message window', () => {
     const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader));
     await act(async () => { await Promise.resolve(); });
     await act(async () => { result.current.send(text); await Promise.resolve(); });
-    expect(result.current.notice).toMatch(/chưa xác nhận Kael trả lời xong/);
+    expect(result.current.notice).toMatch(/Chưa rõ Kael đã trả lời xong/);
   });
 });
 
@@ -642,9 +642,9 @@ describe('first turn interrupted before run_started', () => {
     return { ...hook, loader, streamer, requests };
   }
 
-  const interruptedText = /trước khi Kael trả lời xong/;
-  const unconfirmedText = /chưa xác nhận Kael trả lời xong/;
-  const unverifiedText = /Mất kết nối và chưa tải lại được cuộc trò chuyện/;
+  const interruptedText = /Kết nối bị gián đoạn/;
+  const unconfirmedText = /Chưa rõ Kael đã trả lời xong/;
+  const unverifiedText = /Mất kết nối, chưa tải lại được cuộc trò chuyện/;
 
   test('a backend-persisted first turn is rehydrated when the connection fails before response headers', async () => {
     let snapshot: KaelConversationSnapshot = empty;
@@ -760,6 +760,18 @@ describe('first turn interrupted before run_started', () => {
     await act(async () => { result.current.send('Tiếp tục'); });
     expect(requests[1]?.conversationId).toBe(conversation);
   });
+});
+
+test('tool steps follow the running turn with their real outcome and restart with the next turn', async () => {
+  const { streamer } = scriptedStreamer([
+    { events: [started, { type: 'tool_started', call_id: 'c1', tool: 'web_search', label: 'Đang tra cứu thông tin' }, { type: 'tool_completed', call_id: 'c1', tool: 'web_search', outcome: 'unavailable', label: 'Đang tra cứu thông tin' }, { type: 'run_completed', text: 'Xong.' }] },
+    { events: [started, { type: 'run_completed', text: 'Chào bạn.' }] },
+  ]);
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
+  await act(async () => { result.current.send('Tra giúp tôi'); });
+  expect(result.current.steps).toEqual([{ id: 'c1', tool: 'web_search', label: 'Đang tra cứu thông tin', outcome: 'unavailable' }]);
+  await act(async () => { result.current.send('Cảm ơn'); });
+  expect(result.current.steps).toEqual([]);
 });
 
 test('a Kael question is shown until the user answers, and the answer is sent as an ordinary message', async () => {
@@ -936,7 +948,7 @@ test('a server consent_required refusal raises the consent flag and the next sen
   await act(async () => { await Promise.resolve(); });
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.consentRequired).toBe(true);
-  expect(result.current.notice).toBe('Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý gửi nội dung này đến dịch vụ AI bên ngoài.');
+  expect(result.current.notice).toBe('Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư.');
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.consentRequired).toBe(false);
 });
@@ -992,4 +1004,76 @@ test('refreshing the cards drops a confirmation that was decided elsewhere and k
   await act(async () => { result.current.refreshCards(); });
   expect(result.current.approvals).toHaveLength(0);
   expect(result.current.tasks[0]?.status).toBe('completed');
+});
+
+describe('recovering from a failed turn', () => {
+  const failed = (code: string): Body => ({ type: 'run_failed', code, message: '', retryable: true });
+  const refused = (code: 'rate_limited' | 'consent_required' | 'internal') => ({ events: [], outcome: { kind: 'refused' as const, code, message: '', retryable: true } });
+  const done = { events: [started, { type: 'run_completed' as const, text: 'Xong.' }] };
+  const render = async (scripts: Parameters<typeof scriptedStreamer>[0], loader: () => Promise<KaelConversationSnapshot> = emptyLoader) => {
+    const { streamer, requests } = scriptedStreamer(scripts);
+    const hook = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader));
+    await act(async () => { await Promise.resolve(); });
+    return { ...hook, requests };
+  };
+
+  test('retrying a refused message sends it again without leaving a second copy in the chat', async () => {
+    const { result, requests } = await render([refused('rate_limited'), done]);
+    await act(async () => { result.current.send('Vòi nước bị rỉ'); });
+    expect(result.current.recovery?.kind).toBe('retry');
+    await act(async () => { await result.current.recover(); });
+    expect(requests.map(request => request.action)).toEqual([{ type: 'message', text: 'Vòi nước bị rỉ' }, { type: 'message', text: 'Vòi nước bị rỉ' }]);
+    expect(result.current.messages.map(message => message.text)).toEqual(['Vòi nước bị rỉ', 'Xong.']);
+    expect(result.current).toMatchObject({ notice: null, recovery: null });
+  });
+
+  test('a run that stopped at its limit is continued instead of repeating the question', async () => {
+    const { result, requests } = await render([{ events: [started, failed('budget_exhausted')] }, done]);
+    await act(async () => { result.current.send('Tạo yêu cầu'); });
+    expect(result.current.recovery?.kind).toBe('continue');
+    await act(async () => { await result.current.recover(); });
+    expect(requests[1]?.action).toEqual({ type: 'message', text: 'Tiếp tục giúp tôi.' });
+  });
+
+  test('a failed confirmation is never offered as a resend', async () => {
+    const { result, requests } = await render([{ events: [started, failed('provider_error')] }]);
+    await act(async () => { result.current.decide(approval, true); });
+    expect(result.current.notice).not.toBeNull();
+    expect(result.current.recovery).toBeNull();
+    await act(async () => { await result.current.recover(); });
+    expect(requests).toHaveLength(1);
+  });
+
+  test('an unclear result is checked with the server first and can be resent only once the server does not have it', async () => {
+    const loader = jest.fn(async () => empty);
+    const { result, requests } = await render([refused('internal'), done], loader);
+    await act(async () => { result.current.send('Vòi nước bị rỉ'); });
+    expect(result.current.recovery?.kind).toBe('reload');
+    loader.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { await result.current.recover(); });
+    expect(result.current.recovery?.kind).toBe('reload');
+    await act(async () => { await result.current.recover(); });
+    expect(requests).toHaveLength(1);
+    expect(result.current.recovery?.kind).toBe('retry');
+    expect(result.current.messages.map(message => message.text)).toEqual(['Vòi nước bị rỉ']);
+  });
+
+  test('checking an unclear result shows the stored reply and clears the warning', async () => {
+    const answered: KaelConversationSnapshot = { ...empty, conversationId: conversation, messages: [{ id: '88888888-8888-4888-8888-888888888801', role: 'user', text: 'Vòi nước bị rỉ', incomplete: false }, { id: '88888888-8888-4888-8888-888888888802', role: 'assistant', text: 'Đã ghi nhận.', incomplete: false }] };
+    const loader = jest.fn(async () => answered).mockResolvedValueOnce(empty);
+    const { result, requests } = await render([{ events: [started, failed('internal')] }], loader);
+    await act(async () => { result.current.send('Vòi nước bị rỉ'); });
+    await act(async () => { await result.current.recover(); });
+    expect(requests).toHaveLength(1);
+    expect(result.current).toMatchObject({ notice: null, recovery: null });
+    expect(result.current.messages.at(-1)?.text).toBe('Đã ghi nhận.');
+  });
+
+  test('a history that failed to load is loaded again on request', async () => {
+    const loader = jest.fn(async () => empty).mockRejectedValueOnce(new Error('offline'));
+    const { result } = await render([], loader);
+    expect(result.current.recovery?.kind).toBe('reload');
+    await act(async () => { await result.current.recover(); });
+    expect(result.current).toMatchObject({ notice: null, recovery: null });
+  });
 });

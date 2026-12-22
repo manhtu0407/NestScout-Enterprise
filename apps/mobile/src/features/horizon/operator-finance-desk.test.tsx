@@ -59,7 +59,7 @@ test('a requested refund is approved only after a slide confirmation and a refus
   expect(screen.getByText(/Người yêu cầu hoàn tiền không thể tự duyệt/)).toBeTruthy();
   expect(onApproveRefund).not.toHaveBeenCalled();
   await fireEvent(screen.getByLabelText('Duyệt hoàn tiền 50.000 ₫'), 'accessibilityAction', activate);
-  await screen.findByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.');
+  await screen.findByText('Bạn không có quyền làm việc này.');
   await fireEvent(screen.getByLabelText('Duyệt hoàn tiền 50.000 ₫'), 'accessibilityAction', activate);
   await waitFor(() => expect(onApproveRefund).toHaveBeenCalledTimes(2));
   expect(onApproveRefund).toHaveBeenLastCalledWith(expect.objectContaining({ subjectId: 'r1' }));
@@ -169,7 +169,7 @@ describe('the connected section', () => {
     await screen.findByLabelText('Ghi chú chi trả quyết toán 300.000 ₫');
     await fireEvent.changeText(screen.getByLabelText('Ghi chú chi trả quyết toán 300.000 ₫'), 'Khách đã nghiệm thu');
     await fireEvent(screen.getByLabelText('Yêu cầu chi trả quyết toán 300.000 ₫'), 'accessibilityAction', activate);
-    await screen.findByText(/Chưa rõ thao tác đã hoàn tất chưa/);
+    await screen.findByText(/Chưa rõ kết quả. Kiểm tra trước khi thử lại/);
     await fireEvent(screen.getByLabelText('Yêu cầu chi trả quyết toán 300.000 ₫'), 'accessibilityAction', activate);
     await waitFor(() => expect(requestWorkerPayout).toHaveBeenCalledTimes(2));
     const [first, second] = jest.mocked(requestWorkerPayout).mock.calls;

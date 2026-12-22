@@ -32,6 +32,14 @@ export const archiveIconImage: ImageSourcePropType = require('../../../assets/si
 
 export const progressClockImage: ImageSourcePropType = require('../../../assets/sidebar-icons/progress-clock.png');
 
+export const requestStateImages: Readonly<Record<'waiting' | 'inspect' | 'quote' | 'done' | 'cancelled', ImageSourcePropType>> = {
+  waiting: progressClockImage,
+  inspect: require('../../../assets/sidebar-icons/request-inspect.png'),
+  quote: require('../../../assets/sidebar-icons/request-quote.png'),
+  done: require('../../../assets/sidebar-icons/request-done.png'),
+  cancelled: require('../../../assets/sidebar-icons/request-cancelled.png'),
+};
+
 export const inviteEnterImage: ImageSourcePropType = require('../../../assets/sidebar-icons/invite-enter.png');
 
 export const inviteGiftImage: ImageSourcePropType = require('../../../assets/sidebar-icons/invite-gift.png');

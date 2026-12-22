@@ -127,15 +127,14 @@ export const horizonLight = {
     spinnerTrack: '#E4E7EC', spinnerArc: '#141820', spinnerDone: '#141820', spinnerCheck: '#FFFFFF',
   },
   kaelRuntime: {
-    cardSurface: '#F2F4F7', cardBorder: 'rgba(60,60,67,0.10)', title: '#11161C', detailLabel: '#5B6672', detailValue: '#11161C',
-    decline: '#5B6672', taskTitle: '#11161C', taskStatus: '#5B6672', incomplete: '#6B7683', taskSurface: '#F5F6F8',
-    dotActive: '#0E9E8E', dotDone: '#176B43', dotStopped: '#9AA3AF',
+    cardSurface: '#F2F4F7', title: '#11161C', detailLabel: '#5B6672',
+    decline: '#5B6672', taskTitle: '#11161C', incomplete: '#6B7683', rule: 'rgba(60,60,67,0.16)',
+    active: '#0A6F64', done: '#176B43', yours: '#9A5B00', failed: '#C02B25', quiet: '#5B6672',
   },
+  kaelFailure: { glyph: '#B26B00', message: '#11161C', actionSurface: '#F2F4F7' },
+  ledger: { rule: 'rgba(60,60,67,0.16)', label: '#5B6672', value: '#11161C' },
   kaelAttention: {
-    ink: '#11161C', inkMuted: '#5B6672', accent: '#145C57', onAccent: '#FFFFFF', border: 'rgba(60,60,67,0.12)',
-    waitDot: '#0E9E8E', warnDot: '#B26B00', okDot: '#176B43',
-    waitSurface: '#F0F2F5', warnSurface: '#FFF5E2', okSurface: '#E8F5EC',
-    warnBorder: '#B26B0040', okBorder: '#176B4340',
+    ink: '#11161C', inkMuted: '#5B6672', waitGlyph: '#5B6672', warnGlyph: '#B26B00', okGlyph: '#176B43',
   },
   appMotion: {
     heartIdle: '#9AA3AF', labBadge: '#0E9E8E', labBadgeText: '#FFFFFF', labNotice: '#141820', labNoticeText: '#FFFFFF',
@@ -156,7 +155,7 @@ export const horizonLight = {
     tabsFill: 'rgba(118,118,128,0.12)', indicator: '#FFFFFF', indicatorShadow: '0 1px 4px rgba(0,0,0,0.12)',
     tabText: '#5B6672', tabTextActive: '#11161C', cardFill: '#F5F6F8', tileFill: '#FFFFFF',
     chipFill: '#11161C', chipText: '#FFFFFF', emptyIcon: '#8A8A90',
-    stepFill: '#0E9E8E', stepTrack: 'rgba(118,118,128,0.18)', photoFill: 'rgba(118,118,128,0.18)', stepCaption: '#5B6672', nextFill: '#FFFFFF', nextAccent: '#0A6F64', infoLabel: '#6B7683',
+    stepFill: '#0E9E8E', stepTrack: 'rgba(118,118,128,0.18)', photoFill: 'rgba(118,118,128,0.18)', stepCaption: '#5B6672', nextAccent: '#0A6F64', infoLabel: '#6B7683',
     timelineDone: '#0E9E8E', timelineDoneIcon: '#FFFFFF', timelineCurrent: '#11161C', timelinePending: 'rgba(118,118,128,0.22)', timelineLine: 'rgba(118,118,128,0.22)', timelinePendingText: '#8A8A90', actionFill: '#0B0F14', actionLabel: '#FFFFFF', actionSecondaryFill: 'rgba(118,118,128,0.12)', actionSecondaryLabel: '#11161C', chevron: '#9AA0AB', toggleFill: 'rgba(118,118,128,0.12)', toggleIcon: '#3C4650',
   },
   confirmMorph: {
@@ -249,7 +248,6 @@ export const horizonLight = {
   conversationMenu: {
     scrim: 'rgba(0,0,0,0.12)', pressed: 'rgba(60,60,67,0.08)', icon: '#11161C', title: '#6B7683', danger: '#D4322C',
   },
-  horizonEntry: { noticeSurface: '#FDEEE6', noticeText: '#8A3B12' },
   previewDemo: { surface: 'rgba(17,22,28,0.72)', text: '#FFFFFF' },
   signIn: {
     backdrop: '#F3F4F6',
@@ -478,15 +476,14 @@ export const horizonDark: Variant<typeof horizonLight> = {
     spinnerTrack: elevatedSecond, spinnerArc: label, spinnerDone: label, spinnerCheck: ink,
   },
   kaelRuntime: {
-    cardSurface: elevated, cardBorder: 'rgba(255,255,255,0.10)', title: label, detailLabel: secondaryLabel, detailValue: label,
-    decline: secondaryLabel, taskTitle: label, taskStatus: secondaryLabel, incomplete: secondaryLabel, taskSurface: elevated,
-    dotActive: mint, dotDone: green, dotStopped: tertiaryLabel,
+    cardSurface: elevated, title: label, detailLabel: secondaryLabel,
+    decline: secondaryLabel, taskTitle: label, incomplete: secondaryLabel, rule: hairline,
+    active: mintText, done: green, yours: '#FFB340', failed: redText, quiet: secondaryLabel,
   },
+  kaelFailure: { glyph: '#FF9230', message: label, actionSurface: elevated },
+  ledger: { rule: hairline, label: secondaryLabel, value: label },
   kaelAttention: {
-    ink: label, inkMuted: secondaryLabel, accent: '#91E5D6', onAccent: '#0B3B36', border: hairline,
-    waitDot: mint, warnDot: '#FF9230', okDot: green,
-    waitSurface: elevated, warnSurface: 'rgba(255,146,48,0.14)', okSurface: 'rgba(48,209,88,0.14)',
-    warnBorder: '#FF923040', okBorder: '#30D15840',
+    ink: label, inkMuted: secondaryLabel, waitGlyph: secondaryLabel, warnGlyph: '#FF9230', okGlyph: green,
   },
   appMotion: { heartIdle: tertiaryLabel, labBadge: mint, labBadgeText: onMint, labNotice: label, labNoticeText: ink },
   skeleton: {
@@ -505,7 +502,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     tabsFill: fill, indicator: gray2, indicatorShadow: '0 1px 4px rgba(0,0,0,0.30)',
     tabText: secondaryLabel, tabTextActive: label, cardFill: elevated, tileFill: elevatedSecond,
     chipFill: label, chipText: ink, emptyIcon: tertiaryLabel,
-    stepFill: mint, stepTrack: fillStrong, photoFill: fillStrong, stepCaption: secondaryLabel, nextFill: elevated, nextAccent: mintText, infoLabel: secondaryLabel,
+    stepFill: mint, stepTrack: fillStrong, photoFill: fillStrong, stepCaption: secondaryLabel, nextAccent: mintText, infoLabel: secondaryLabel,
     timelineDone: mint, timelineDoneIcon: onMint, timelineCurrent: label, timelinePending: 'rgba(118,118,128,0.40)', timelineLine: 'rgba(118,118,128,0.40)', timelinePendingText: secondaryLabel, actionFill: label, actionLabel: ink, actionSecondaryFill: fill, actionSecondaryLabel: label, chevron: tertiaryLabel, toggleFill: fill, toggleIcon: secondaryLabel,
   },
   confirmMorph: {
@@ -591,7 +588,6 @@ export const horizonDark: Variant<typeof horizonLight> = {
   kaelNav: { title: label },
   kaelTabBar: { active: label, inactive: secondaryLabel, lensShadow: 'none' },
   conversationMenu: { scrim, pressed, icon: label, title: secondaryLabel, danger: redText },
-  horizonEntry: { noticeSurface: orangeSoft, noticeText: orangeText },
   previewDemo: { surface: 'rgba(44,44,46,0.82)', text: label },
   signIn: {
     backdrop: base,

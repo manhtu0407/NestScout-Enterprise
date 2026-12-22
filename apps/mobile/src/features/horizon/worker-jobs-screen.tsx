@@ -508,7 +508,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
           <Fact icon="user" text={job.clientName} />
         </View>
       ) : null}
-      {(stage === 'assigned' || stage === 'active') && jobChanges ? <JobChangePanel jobId={job.id} userId={jobChanges.userId} api={jobChanges.api} /> : null}
+      {(stage === 'assigned' || stage === 'active') && jobChanges ? <JobChangePanel jobId={job.id} userId={jobChanges.userId} counterpart="customer" api={jobChanges.api} /> : null}
       {stage === 'assigned' ? (
         <View style={styles.block}>
           <View accessibilityRole="progressbar" accessibilityLabel={caption} style={styles.segments}>
