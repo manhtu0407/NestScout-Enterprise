@@ -160,8 +160,10 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","role":"authenticated"}', true);
 select is(public.community_create_comment('92000000-0000-4000-8000-0000000000b8', '93000000-0000-4000-8000-0000000000b8', '90000000-0000-4000-8000-0000000000a1', null, '[kael:love]'), '92000000-0000-4000-8000-0000000000b8'::uuid, 'A sticker is accepted as a comment');
 select is(public.community_create_comment('92000000-0000-4000-8000-0000000000b9', '93000000-0000-4000-8000-0000000000b9', '90000000-0000-4000-8000-0000000000a1', null, '[kael:love]'), '92000000-0000-4000-8000-0000000000b9'::uuid, 'The same sticker may be sent again');
+select public.community_create_comment('92000000-0000-4000-8000-0000000000ba', '93000000-0000-4000-8000-0000000000ba', '90000000-0000-4000-8000-0000000000a1', null, '[kael:zalo]');
+select throws_ok($$select public.community_create_comment('92000000-0000-4000-8000-0000000000bb', '93000000-0000-4000-8000-0000000000bb', '90000000-0000-4000-8000-0000000000a1', null, '[kael:zalo]')$$, '23505', 'community_duplicate', 'An unknown sticker token is still held to the duplicate rule');
 reset role;
-delete from public.community_comments where id in ('92000000-0000-4000-8000-0000000000b8', '92000000-0000-4000-8000-0000000000b9');
+delete from public.community_comments where id in ('92000000-0000-4000-8000-0000000000b8', '92000000-0000-4000-8000-0000000000b9', '92000000-0000-4000-8000-0000000000ba');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","role":"authenticated"}', true);

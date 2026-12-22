@@ -291,10 +291,12 @@ describe('community stickers', () => {
     expect(splitSticker('[kael:love] nhé')).toEqual({ text: '[kael:love] nhé', sticker: null });
   });
 
-  it('offers exactly the stickers that the moderation service recognises', () => {
+  it('offers exactly the stickers that moderation and the duplicate guard recognise', () => {
     const rust = readFileSync(path.resolve(__dirname, '../../../../../services/kael-core/durable/src/community_moderation.rs'), 'utf8');
     const list = /const STICKERS[^=]*= \[([^\]]*)\]/.exec(rust)?.[1] ?? '';
 
     expect([...list.matchAll(/"([a-z-]+)"/g)].map(match => match[1])).toEqual(communityStickers.map(entry => entry.id));
+    const sql = readFileSync(path.resolve(__dirname, '../../../../../supabase/migrations/20261222110000_community_sticker_duplicate_allowlist.sql'), 'utf8');
+    expect(/kael:\(([a-z|-]+)\)/.exec(sql)?.[1]?.split('|')).toEqual(communityStickers.map(entry => entry.id));
   });
 });

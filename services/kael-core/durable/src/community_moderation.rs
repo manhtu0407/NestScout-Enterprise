@@ -446,8 +446,13 @@ fn timeout_hold() -> Verdict {
     }
 }
 
-fn decide(runtime: &Runtime, item: &Item, age_seconds: i64) -> Option<Verdict> {
-    let text = screened_text(&item.body);
+fn text_to_screen<'a>(kind: &str, body: &'a str) -> &'a str {
+    let text = screened_text(body);
+    if text.is_empty() && kind != "comment" { body } else { text }
+}
+
+fn decide(runtime: &Runtime, kind: &str, item: &Item, age_seconds: i64) -> Option<Verdict> {
+    let text = text_to_screen(kind, &item.body);
     if text.is_empty() && item.media == 0 {
         return Some(Verdict {
             decision: Decision::Publish,
@@ -540,7 +545,7 @@ pub fn moderate_item(runtime: &Runtime, kind: &str, id: &str, author: Option<&st
         None => return Err("unknown status".to_owned()),
     }
     let started = Instant::now();
-    let Some(verdict) = decide(runtime, &item, age_seconds) else {
+    let Some(verdict) = decide(runtime, kind, &item, age_seconds) else {
         return Ok(Some(Status::Pending));
     };
     apply(runtime, kind, id, &verdict, started.elapsed().as_millis()).map(Some)
@@ -582,6 +587,9 @@ mod tests {
         assert_eq!(screened_text("Cảm ơn bạn\n[kael:send-heart]"), "Cảm ơn bạn");
         assert_eq!(screened_text("[kael:zalo]"), "[kael:zalo]");
         assert_eq!(screened_text("[kael:love] 0901234567"), "[kael:love] 0901234567");
+        assert_eq!(text_to_screen("comment", "[kael:love]"), "");
+        assert_eq!(text_to_screen("post", "[kael:love]"), "[kael:love]");
+        assert_eq!(text_to_screen("post", "Sơn tường đẹp quá\n[kael:love]"), "Sơn tường đẹp quá");
     }
 
     fn rules(text: &str) -> Vec<&'static str> {
