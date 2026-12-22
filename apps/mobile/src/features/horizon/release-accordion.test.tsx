@@ -36,7 +36,7 @@ test('opening another release closes the open one and names each note kind, a re
   await press(/^Phiên bản 0\.2\.0/);
   expect(screen.getByText('Vuốt mượt hơn')).toBeTruthy();
   expect(screen.queryByText('Danh sách gọn')).toBeNull();
-  expect(screen.getByLabelText('Sửa lỗi: Vuốt mượt hơn')).toBeTruthy();
+  expect(screen.getByLabelText('Cải thiện: Vuốt mượt hơn')).toBeTruthy();
   expect(screen.getByLabelText('Tính năng mới: Nguồn web')).toBeTruthy();
   await press(/^Phiên bản 0\.1\.0/);
   expect(screen.getByText('Phiên bản này chưa có ghi chú thay đổi.')).toBeTruthy();

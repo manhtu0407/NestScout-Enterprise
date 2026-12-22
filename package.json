@@ -11,6 +11,7 @@
     "apps/admin"
   ],
   "scripts": {
+    "start": "node scripts/preview-web.mjs hosted-canary --open",
     "identity": "node scripts/verify-repository.mjs",
     "test:accounts": "node scripts/local-test-accounts.mjs",
     "tools:install": "node scripts/install-tools.mjs",

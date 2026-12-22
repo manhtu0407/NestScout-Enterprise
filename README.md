@@ -57,6 +57,23 @@ Kael is NestScout’s Service Operator: an assistant for understanding and coord
 
 Expo · React Native · TypeScript · Supabase · PostgreSQL · Rust
 
+## Run NestScout
+
+Web preview on the Canary backend. You need Node.js 24 and the Canary publishable key from the repository owner.
+
+```powershell
+npm ci --ignore-scripts
+$env:NESTSCOUT_CANARY_URL = "https://enrnsldktcgccgsqewqv.supabase.co"
+$env:NESTSCOUT_CANARY_PUBLISHABLE_KEY = "<publishable key>"
+npm start
+```
+
+The app opens at `http://localhost:8086` (another port: `npm start -- 8087`). On macOS or Linux, use `export NAME=value`.
+
+**With an AI tool** (Claude Code, Codex), ask: "Run NestScout as described in README.md."
+
+More: [Canary setup](docs/release-governance.md), [developer guide](docs/development-guide.md), [local backend](docs/mobile-application.md#configuration).
+
 ## Explore NestScout
 
 ### Product

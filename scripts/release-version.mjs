@@ -22,8 +22,10 @@ const title = /^(feat|fix)(?:\([a-z0-9-]+\))?!?: .+$/;
 const trailer = /^Release-Note:[ \t]*(.*)$/gim;
 const bumpTrailer = /^Release-Bump:[ \t]*(minor|major)[ \t]*$/gim;
 const semver =/^(\d+)\.(\d+)\.(\d+)$/;
-const noteLimit = 120;
-const vietnameseDiacritic = /[àáâãèéêìíòóôõùúýăđĩũơư\u1ea0-\u1ef9]/iu;
+const noteLimit = 60;
+const notesPerMessage = 3;
+const openers = [['Thêm ', 'feature'], ['Sửa lỗi ', 'fix'], ['Cải thiện ', 'fix']];
+const internalTerm = /(?<![\p{L}\p{N}])(api|backend|build|canary|ci|composer|database|edge|frontend|glass|hermes|intl|native|production|rls|rust|server|sidebar|supabase|testflight|typescript|bằng chứng phát hành|dữ liệu thật|nội bộ)(?![\p{L}\p{N}])/iu;
 
 export function readCommits(repository, base) {
   const log = git(repository, ['log', '--no-merges', '--reverse', '--format=%H%x1f%B%x1e', `${base}..HEAD`]);
@@ -33,33 +35,54 @@ export function readCommits(repository, base) {
   });
 }
 
-function sentence(text) {
-  const normalized = text.normalize('NFC').replace(/\s+/g, ' ').trim();
-  if (!vietnameseDiacritic.test(normalized)) throw new Error('Write each Release-Note in Vietnamese with diacritics.');
-  if (Array.from(normalized).length > noteLimit) throw new Error(`Keep each Release-Note to ${noteLimit} characters or fewer.`);
-  return normalized.charAt(0).toLocaleUpperCase('vi') + normalized.slice(1);
+function writtenNotes(message) {
+  return [...message.matchAll(trailer)].map(found => found[1].trim()).filter(Boolean);
+}
+
+const describesChange = text => text.toLowerCase() !== 'none';
+
+export function releaseNote(text) {
+  const plain = text.normalize('NFC').replace(/\s+/g, ' ').trim().replace(/[ .]+$/, '');
+  const sentence = plain.charAt(0).toLocaleUpperCase('vi') + plain.slice(1);
+  const reject = reason => { throw new Error(`${reason} Rewrite "${sentence}" or use Release-Note: none.`); };
+  const opener = openers.find(([start]) => sentence.startsWith(start));
+  if (!opener) reject('Start a Release-Note with "Thêm" (something new), "Sửa lỗi" or "Cải thiện".');
+  if (Array.from(sentence).length > noteLimit) reject(`Keep each Release-Note to ${noteLimit} characters or fewer.`);
+  if (/[;()]/.test(sentence)) reject('Say one thing per Release-Note, without ";" or brackets.');
+  const internal = internalTerm.exec(sentence);
+  if (internal) reject(`A Release-Note is for app users, so it cannot say "${internal[1]}".`);
+  return { kind: opener[1], text: sentence };
+}
+
+export function checkReleaseNotes(message) {
+  const notes = new Set(writtenNotes(message).filter(describesChange).map(text => releaseNote(text).text));
+  if (notes.size > notesPerMessage) throw new Error(`Keep at most ${notesPerMessage} Release-Note lines in one message.`);
 }
 
 export function summarizeReleaseChanges(commits) {
   const notes = [];
+  const rejected = [];
   const seen = new Set();
   let hasChanges = false;
-  for (const { message } of commits) {
+  for (const { sha, message } of commits) {
     const [subject = '', ...body] = message.split(/\r?\n/);
-    const match = title.exec(subject.trim());
-    if (!match) continue;
-    const kind = match[1] === 'feat' ? 'feature' : 'fix';
-    const written = [...body.join('\n').matchAll(trailer)].map(found => found[1].trim()).filter(Boolean);
-    if (written.some(text => text.toLowerCase() === 'none')) continue;
+    if (!title.test(subject.trim())) continue;
+    const written = writtenNotes(body.join('\n'));
+    const described = written.filter(describesChange);
+    if (written.length > 0 && described.length === 0) continue;
     hasChanges = true;
-    for (const text of written) {
-      const note = sentence(text);
-      if (seen.has(note)) continue;
-      seen.add(note);
-      notes.push({ kind, text: note });
+    for (const text of described) {
+      try {
+        const note = releaseNote(text);
+        if (seen.has(note.text)) continue;
+        seen.add(note.text);
+        notes.push(note);
+      } catch (error) {
+        rejected.push(`${sha}: ${error.message}`);
+      }
     }
   }
-  return { hasChanges, notes };
+  return { hasChanges, notes, rejected };
 }
 
 export function bumpFrom(commits) {
@@ -83,11 +106,13 @@ export function planRelease({ history, version, commits, head, date }) {
   const latest = history.releases[0];
   if (!latest) throw new Error('Release history needs a baseline entry.');
   if (latest.version !== version) throw new Error(`app.json version ${version} does not match the latest release ${latest.version}.`);
-  const { hasChanges, notes } = summarizeReleaseChanges(commits);
+  const { hasChanges, notes, rejected } = summarizeReleaseChanges(commits);
   if (!hasChanges) return null;
-  if (notes.length === 0) throw new Error('Add a short Vietnamese Release-Note to a release commit. Use Release-Note: none for commits that should not trigger a release.');
-  const release = { version: nextVersion(version, bumpFrom(commits)), date, commit: head, notes };
-  return { release, history: { releases: [release, ...history.releases] } };
+  if (notes.length === 0) throw new Error(['Add a short Vietnamese Release-Note to a release commit. Use Release-Note: none for commits that should not trigger a release.', ...rejected].join('\n'));
+  const declared = bumpFrom(commits);
+  const level = declared === 'patch' && notes.some(note => note.kind === 'feature') ? 'minor' : declared;
+  const release = { version: nextVersion(version, level), date, commit: head, notes };
+  return { release, rejected, history: { releases: [release, ...history.releases] } };
 }
 
 export function releaseVersion({ repository = root, dryRun = false, date = new Date().toISOString().slice(0, 10) } = {}) {
@@ -108,7 +133,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const plan = releaseVersion({ dryRun: process.argv.includes('--dry-run') });
     if (plan === null) console.log('No eligible feat or fix commits since the last release; version unchanged.');
-    else console.log(JSON.stringify(plan.release, null, 2));
+    else {
+      for (const reason of plan.rejected) console.log(`::warning::Release-Note not published. ${reason}`);
+      console.log(JSON.stringify(plan.release, null, 2));
+    }
   } catch (error) {
     console.error(`BLOCKED: ${error.message}`);
     process.exitCode = 1;

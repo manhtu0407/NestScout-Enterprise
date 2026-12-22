@@ -20,6 +20,12 @@ test('Preview selects the pinned Canary and filters inherited credentials and do
   assert.equal(env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, configured.NESTSCOUT_CANARY_PUBLISHABLE_KEY);
   assert.equal(env.PATH, 'x');
   assert.equal(env.CI, '1');
+  assert.equal(env.BROWSER, 'none');
+  const opened = previewEnvironment('hosted-canary', { ...configured, PATH: 'x', BROWSER: 'other', CI: '1' }, { open: true });
+  assert.equal(opened.CI, undefined);
+  assert.equal(opened.BROWSER, undefined);
+  assert.equal(opened.EXPO_PUBLIC_SUPABASE_URL, canary.origin);
+  assert.equal(opened.EXPO_NO_DOTENV, '1');
   assert.equal(env.EXPO_NO_DOTENV, '1');
   assert.equal(env.SUPABASE_ACCESS_TOKEN, undefined);
   assert.equal(previewEnvironment('hosted-canary', { ...configured, EXPO_PUBLIC_KAEL_SYNC_CANDIDATE: '1' }).EXPO_PUBLIC_KAEL_SYNC_CANDIDATE, undefined);

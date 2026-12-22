@@ -625,6 +625,19 @@ test('commit messages retain human trailers, reverts, merges and technical discu
     "Merge branch 'main' into codex/hygiene"]) assert.throws(() => checkMessage(message));
 });
 
+test('a Release-Note that app users should not read is refused in commits and PR bodies', () => {
+  const written = 'feat: add stickers\n\nRelease-Note: Thêm sticker Kael';
+  const leaked = 'fix: gate release evidence\n\nRelease-Note: Siết kiểm tra Intl trên Hermes';
+  assert.doesNotThrow(() => checkMessage(written));
+  assert.doesNotThrow(() => checkMessage('chore: tidy\n\nRelease-Note: none'));
+  assert.throws(() => checkMessage(leaked), /Start a Release-Note with/);
+  const event = pullRequest();
+  event.pull_request.body += '\n\nRelease-Note: Cải thiện backend';
+  assert.throws(() => checkPullRequest(event), /cannot say "backend"/);
+  const bot = dependabotPullRequest('Release-Note: upstream changelog\n\nCloses #12');
+  assert.doesNotThrow(() => checkPullRequest(bot));
+});
+
 function pullRequest(base = 'a'.repeat(40), head = 'b'.repeat(40)) {
   const repo = { id: 1432052547, full_name: 'manhtu0407/NestScout-Enterprise' };
   return { repository: repo, pull_request: { title: 'chore: enforce hygiene', body: 'Closes #12\n\nChecks pass.',
@@ -701,6 +714,18 @@ test('exact historical Dependabot author metadata permits dependency titles with
   run(['commit', '--quiet', '--allow-empty', '--author', author, '-m', 'Bump actions/checkout from 7 to 8', '-m', 'Generated with Claude Code']);
   assert.throws(() => checkCommitRange(repository, 'origin/main', 'HEAD'), /Unapproved AI attribution/);
 });
+test('a squash already on main is left to the release job, not refused for its combined notes', () => {
+  const { repository, run } = fixture();
+  const base = run(['rev-parse', 'HEAD']).trim();
+  const notes = ['ảnh', 'mã', 'sticker', 'ghim'].map(item => `Release-Note: Thêm ${item}`).join('\n');
+  run(['commit', '--quiet', '--allow-empty', '-m', 'feat: squashed branch', '-m', notes]);
+  const head = run(['rev-parse', 'HEAD']).trim();
+  assert.throws(() => checkMetadata(repository, {}), /at most 3 Release-Note/);
+  const file = path.join(directory, 'published-event.json');
+  writeFileSync(file, JSON.stringify({ repository: pullRequest(base, head).repository, ref: 'refs/heads/main', before: base, after: head }));
+  assert.doesNotThrow(() => checkMetadata(repository, { GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: 'push' }));
+});
+
 test('real Git event ranges, metadata edits, wrong revisions and pre-push ref targets are validated', () => {
   const { repository, run, write } = fixture();
   const base = run(['rev-parse', 'HEAD']).trim();

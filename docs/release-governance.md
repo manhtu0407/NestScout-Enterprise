@@ -26,8 +26,10 @@ There are no environment banners, badges or replacement indicators.
 Run `npm run preview:canary` for port 8086, or `npm run preview:canary -- 8087`
 for another available port. `preview:local` is a compatibility alias for Canary;
 local database tooling remains available for isolated command-line tests.
-The launcher rejects ports below 8086 and occupied ports. Expo runs noninteractively
-on the requested port and cannot prompt for an automatic fallback. It disables
+The launcher rejects ports below 8086 and occupied ports. Under `preview:canary`,
+Expo runs noninteractively on the requested port and cannot prompt for an automatic
+fallback. `npm start` runs the same Preview for a person: in a terminal it also opens
+the default browser, and it reloads on source changes. The launcher disables
 dotenv loading, supplies only the selected Canary configuration and checks Canary
 Auth readiness with its public key before launching. Authentication, database,
 Storage and Functions use the app's existing client with that validated origin.

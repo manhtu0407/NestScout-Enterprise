@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { git } from './repository-files.mjs';
-import { bumpFrom, historyModule, nextVersion, parseHistoryModule, planRelease, readCommits, summarizeReleaseChanges } from './release-version.mjs';
+import { bumpFrom, checkReleaseNotes, historyModule, historyPath, nextVersion, parseHistoryModule, planRelease, readCommits, releaseNote, summarizeReleaseChanges } from './release-version.mjs';
 
 test('the release history module round-trips and rejects any other shape', () => {
   const history = { releases: [{ version: '0.1.0', date: '2026-11-30', commit: 'b'.repeat(40), notes: [{ kind: 'fix', text: 'A' }] }] };
@@ -25,21 +25,23 @@ test('only explicit notes from feat and fix commits appear in the history', () =
     commit('chore(governance): enforce Language Policy V2 (#209)\n\nRelease-Note: Đổi công cụ nội bộ'),
     commit('docs: explain releases\n\nRelease-Note: Cập nhật hướng dẫn'),
     commit('test: cover slider'),
-  ]), { hasChanges: true, notes: [] });
+  ]), { hasChanges: true, notes: [], rejected: [] });
 });
 
-test('Release-Note trailers replace the title, can be repeated, and none skips the commit', () => {
+test('Release-Note trailers can be repeated, take their kind from the first words, and none never hides a written note', () => {
   assert.deepEqual(summarizeReleaseChanges([
-    commit('feat(mobile): refine appearance (#208)\n\nBody text.\n\nRelease-Note: Giao diện sáng và tối mượt hơn\nRelease-Note: Thanh cuộn được ẩn'),
+    commit('fix(mobile): refine appearance (#208)\n\nBody text.\n\nRelease-Note: Thêm giao diện tối\nRelease-Note: cải thiện thanh cuộn.'),
     commit('fix: internal retry tuning\n\nRelease-Note: none'),
-    commit('fix(mobile): same change again\n\nRelease-Note: Giao diện sáng và tối mượt hơn'),
+    commit('feat(mobile): squashed branch (#209)\n\nRelease-Note: none\n\n* fix: swipe\n\nRelease-Note: Sửa lỗi vuốt bị khựng'),
+    commit('fix(mobile): same change again\n\nRelease-Note: Thêm giao diện tối'),
   ]).notes, [
-    { kind: 'feature', text: 'Giao diện sáng và tối mượt hơn' },
-    { kind: 'feature', text: 'Thanh cuộn được ẩn' },
+    { kind: 'feature', text: 'Thêm giao diện tối' },
+    { kind: 'fix', text: 'Cải thiện thanh cuộn' },
+    { kind: 'fix', text: 'Sửa lỗi vuốt bị khựng' },
   ]);
 });
 
-test('every release raises the patch number unless a commit asks for a larger bump', () => {
+test('a commit can ask for a larger bump than the notes imply', () => {
   assert.equal(nextVersion('0.2.239'), '0.2.240');
   assert.equal(nextVersion('0.2.239', 'minor'), '0.3.0');
   assert.equal(nextVersion('0.2.239', 'major'), '1.0.0');
@@ -52,29 +54,58 @@ test('every release raises the patch number unless a commit asks for a larger bu
   assert.equal(bumpFrom([commit('docs: guide' + TRAILER_MINOR)]), 'patch');
 });
 
-test('a release requires an explicit Vietnamese note and matching app version', () => {
+test('a release requires a written note, and only something new raises the minor number', () => {
   const head = 'c'.repeat(40);
-  assert.equal(planRelease({ history: baseline, version: '0.1.0', commits: [commit('chore: tidy')], head, date: '2026-12-01' }), null);
-  assert.equal(planRelease({ history: baseline, version: '0.1.0', commits: [commit('fix: internal tuning\n\nRelease-Note: none')], head, date: '2026-12-01' }), null);
-  assert.throws(() => planRelease({ history: baseline, version: '0.1.0', commits: [commit('fix: smoother swipe')], head, date: '2026-12-01' }), /Add a short Vietnamese Release-Note/);
-  const plan = planRelease({ history: baseline, version: '0.1.0', commits: [
-    commit('fix: internal retry handling'),
-    commit('fix: smoother swipe\n\nRelease-Note: Vuốt xác nhận mượt hơn'),
-  ], head, date: '2026-12-01' });
-  const large = planRelease({ history: baseline, version: '0.1.0', commits: [commit('feat: redesign' + TRAILER_MINOR + '\nRelease-Note: Làm mới giao diện')], head, date: '2026-12-01' });
-  assert.equal(large.release.version, '0.2.0');
-  assert.deepEqual(large.release.notes, [{ kind: 'feature', text: 'Làm mới giao diện' }]);
-  assert.deepEqual(plan.release, { version: '0.1.1', date: '2026-12-01', commit: head, notes: [{ kind: 'fix', text: 'Vuốt xác nhận mượt hơn' }] });
-  assert.deepEqual(plan.history.releases.map(release => release.version), ['0.1.1', '0.1.0']);
+  const plan = (...messages) => planRelease({ history: baseline, version: '0.1.0', commits: messages.map(commit), head, date: '2026-12-01' });
+  assert.equal(plan('chore: tidy'), null);
+  assert.equal(plan('fix: internal tuning\n\nRelease-Note: none'), null);
+  assert.throws(() => plan('fix: smoother swipe'), /Add a short Vietnamese Release-Note/);
+  const fix = plan('fix: internal retry handling', 'feat: smoother swipe\n\nRelease-Note: Cải thiện thao tác vuốt');
+  assert.deepEqual(fix.release, { version: '0.1.1', date: '2026-12-01', commit: head, notes: [{ kind: 'fix', text: 'Cải thiện thao tác vuốt' }] });
+  assert.deepEqual(fix.history.releases.map(release => release.version), ['0.1.1', '0.1.0']);
+  assert.equal(plan('fix: stickers\n\nRelease-Note: Thêm sticker Kael').release.version, '0.2.0');
+  assert.equal(plan('fix: redesign' + TRAILER_MINOR + '\nRelease-Note: Cải thiện giao diện').release.version, '0.2.0');
+  assert.equal(plan('feat: launch' + TRAILER_MAJOR + '\nRelease-Note: Thêm bản chính thức').release.version, '1.0.0');
   assert.throws(() => planRelease({ history: baseline, version: '0.3.0', commits: [], head, date: '2026-12-01' }), /does not match/);
   assert.throws(() => planRelease({ history: { releases: [] }, version: '0.1.0', commits: [], head, date: '2026-12-01' }), /baseline/);
 });
 
-test('release notes require Vietnamese diacritics and a short complete message', () => {
-  assert.throws(() => summarizeReleaseChanges([commit('fix: rollback\n\nRelease-Note: Restore previous settings')]), /Vietnamese with diacritics/);
-  assert.throws(() => summarizeReleaseChanges([commit(`fix: rollback\n\nRelease-Note: ${'Cài đặt '.repeat(20)}`)]), /120 characters or fewer/);
-  const note = 'Cài đặt hoạt động ổn định hơn';
-  assert.deepEqual(summarizeReleaseChanges([commit(`fix: settings\n\nRelease-Note: ${note.normalize('NFD')}`)]).notes, [{ kind: 'fix', text: note }]);
+test('a bad note that reached main is never published and never blocks a later release', () => {
+  const plan = (...messages) => planRelease({ history: baseline, version: '0.1.0', commits: messages.map(commit), head: 'c'.repeat(40), date: '2026-12-01' });
+  const bad = 'fix: gate\n\nRelease-Note: Siết kiểm tra Intl trên Hermes';
+  assert.throws(() => plan(bad), /Add a short Vietnamese Release-Note[\s\S]*Start a Release-Note with/);
+  const released = plan(bad, 'fix: swipe\n\nRelease-Note: Sửa lỗi vuốt');
+  assert.deepEqual(released.release.notes, [{ kind: 'fix', text: 'Sửa lỗi vuốt' }]);
+  assert.equal(released.rejected.length, 1);
+  assert.match(released.rejected[0], /^a{40}: Start a Release-Note with/);
+});
+
+test('a note is short, plain Vietnamese that starts with what changed for the user', () => {
+  for (const [text, reason] of [
+    ['Restore previous settings', /Start a Release-Note with/],
+    ['Them sticker Kael', /Start a Release-Note with/],
+    ['Cộng đồng dùng dữ liệu thật', /Start a Release-Note with/],
+    [`Thêm ${'cài đặt '.repeat(10)}`, /60 characters or fewer/],
+    ['Thêm sticker; làm mới biểu tượng', /one thing per Release-Note/],
+    ['Thêm mã mời (cho thợ)', /one thing per Release-Note/],
+    ['Cải thiện API đặt lịch', /cannot say "API"/],
+    ['Sửa lỗi kiểm tra trên Hermes', /cannot say "Hermes"/],
+    ['Cải thiện trang với dữ liệu thật', /cannot say "dữ liệu thật"/],
+    ['Cải thiện bằng chứng phát hành', /cannot say "bằng chứng phát hành"/],
+  ]) assert.throws(() => releaseNote(text), reason, text);
+  assert.equal(releaseNote('Thêm ảnh bằng chứng khi hoàn tất việc').kind, 'feature');
+  const note = 'Cải thiện phần cài đặt';
+  assert.deepEqual(releaseNote(`  ${note.normalize('NFD')} .`), { kind: 'fix', text: note });
+  assert.deepEqual(releaseNote('thêm thanh toán ở dạng thử nghiệm'), { kind: 'feature', text: 'Thêm thanh toán ở dạng thử nghiệm' });
+  const lines = count => ['ảnh', 'mã', 'sticker', 'ghim'].slice(0, count).map(item => `Release-Note: Thêm ${item}`).join('\n');
+  assert.doesNotThrow(() => checkReleaseNotes(`feat: a\n\n${lines(3)}\nRelease-Note: none`));
+  assert.throws(() => checkReleaseNotes(`feat: a\n\n${lines(4)}`), /at most 3/);
+});
+
+test('every note already recorded in the app follows the same rules', () => {
+  const { releases } = parseHistoryModule(readFileSync(historyPath, 'utf8'));
+  const notes = releases.flatMap(release => release.notes);
+  assert.deepEqual(notes, notes.map(note => releaseNote(note.text)));
 });
 
 test('commits are read from the recorded release commit to HEAD in order, without merges', () => {

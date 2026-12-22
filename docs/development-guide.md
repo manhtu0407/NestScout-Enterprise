@@ -539,20 +539,38 @@ application stack or authorize hosted operations.
 ### App version and release notes
 
 `npm run release:version` sets the app version in `apps/mobile/app.json` from the commits made
-since the release recorded in `apps/mobile/src/features/horizon/release-history.ts`. Every release raises the
-patch number. A `Release-Bump: minor` or `Release-Bump: major` line in a `feat` or `fix` commit body raises
-the minor or major number instead. Other commit types are left out. After each push to `main`,
+since the release recorded in `apps/mobile/src/features/horizon/release-history.ts`. Only `feat` and `fix`
+commits count. The version is `x.y.z`, and the release notes decide which number rises:
+
+| A note starts with | Meaning for the user | Raises |
+| --- | --- | --- |
+| `Thêm` | Something new in the app | `y`, and `z` returns to 0 |
+| `Sửa lỗi` | A problem is fixed | `z` |
+| `Cải thiện` | Something they already had is better | `z` |
+
+`x` rises only when the Founder asks for it with a `Release-Bump: major` line, for example for the first
+App Store release. `Release-Bump: minor` raises `y` for a large change that adds nothing new. After each push to `main`,
 `.github/workflows/release-version.yml` runs the script and commits `chore(release): vX.Y.Z` with the two
 files it changed, after checking that only those files changed and that the format, comment, hygiene and
 language checks pass. It is the only workflow allowed `contents: write`. On 2026-12-02 `main` had no branch
 protection rule or ruleset, so the push needed no bypass; if protection is enabled later, add GitHub Actions
 to its bypass list or the push step fails.
-The app's version history uses explicit `Release-Note:` lines from `feat` and `fix` commit
-bodies. Summarize the main user-facing changes in short Vietnamese sentences with diacritics
-and up to 120 characters each. Keep the notes in the commit body when squashing.
-The release command stops before writing files if an eligible release has no explicit notes
-or a note fails validation. `Release-Note: none` excludes a commit from release eligibility
-and notes. Run with `--dry-run` to validate the planned release without writing either file.
+App users read the `Release-Note:` lines exactly as written. Say what they got, not what was done: one
+short Vietnamese sentence with diacritics, at most 60 characters, starting with `Thêm`, `Sửa lỗi` or
+`Cải thiện`, without `;`, brackets or internal names such as backend, build, CI, Canary, Supabase or
+Hermes. Use at most three lines per message. When users see nothing new, write `Release-Note: none`.
+
+| Write | Not |
+| --- | --- |
+| `Release-Note: Thêm sticker Kael` | `Release-Note: Thêm sticker Kael; làm mới composer và sidebar` |
+| `Release-Note: Cải thiện độ ổn định của ứng dụng` | `Release-Note: Siết kiểm tra Intl trên Hermes` |
+
+`check:metadata` refuses a note that breaks these rules in a commit message or a PR body, before merge. Keep the notes
+in the commit body when squashing. A bad note that reaches `main` anyway is never published: the release
+workflow leaves it out with a warning. The release command stops before writing files if an eligible
+release has no publishable note; a later commit with a good note unblocks it. A commit whose only note is
+`Release-Note: none` does not count towards a release. Run with `--dry-run` to see the planned release
+without writing either file.
 EAS still raises the iOS build number on its own.
 
 See [CONTRIBUTING](../CONTRIBUTING.md), [security reporting](../SECURITY.md),

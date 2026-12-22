@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { root } from './tool-path.mjs';
 import { git } from './repository-files.mjs';
 import { checkAttribution } from './check-hygiene.mjs';
+import { checkReleaseNotes } from './release-version.mjs';
 import { repositoryIdentity, acceptedOriginUrls } from './verify-repository.mjs';
 
 const slug = '[a-z0-9]+(?:-[a-z0-9]+)*';
@@ -16,7 +17,7 @@ export function checkBranch(branch, { allowMain = false, automation = false } = 
   throw new Error('Branch must use feat|fix|docs|chore/<issue>-<kebab-name> or codex|claude/<kebab-name>.');
 }
 
-export function checkMessage(message, { automation = false, merge = false } = {}) {
+export function checkMessage(message, { automation = false, merge = false, published = false } = {}) {
   checkAttribution(message, 'delivery metadata');
   checkAttribution(message.replace(/\r?\n[ \t]+/g, ' '), 'unfolded delivery metadata');
   checkAttribution(message.split(/\r?\n/)[0].replace(/^[a-z]+(?:\([a-z0-9-]+\))?!?:\s*/, ''), 'delivery title');
@@ -26,6 +27,7 @@ export function checkMessage(message, { automation = false, merge = false } = {}
   const title = message.split(/\r?\n/)[0];
   if (/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(message.replace(/[\r\n\t]/g, ''))) throw new Error('Invisible/control characters in delivery metadata.');
   if (title.length > 100 || title !== title.trim()) throw new Error('Delivery title must be trimmed and at most 100 characters.');
+  if (!automation && !published) checkReleaseNotes(message);
   if (/^(?:feat|fix|docs|chore|test|refactor|perf|build|ci|revert)(?:\([a-z0-9-]+\))?!?: \S.*$/.test(title)) return;
   if (automation && /^Bump \S.+/.test(title)) return;
   if (merge && /^Merge (?:branch|remote-tracking branch) '.+'(?: into .+)?$/.test(title)) return;
@@ -39,7 +41,7 @@ export function checkCommitRange(repository, base, head, options = {}) {
     const author = git(repository, ['show', '-s', '--format=%an <%ae>', sha]).trim();
     const automation = options.automation || author === 'dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>';
     try {
-      checkMessage(git(repository, ['show', '-s', '--format=%B', sha]), { automation, merge: parents.length > 1 });
+      checkMessage(git(repository, ['show', '-s', '--format=%B', sha]), { automation, merge: parents.length > 1, published: options.published });
     } catch (error) {
       throw new Error(`Commit ${sha}: ${error.message}`);
     }
@@ -100,7 +102,8 @@ export function metadataRange(repository, environment = process.env) {
 export function checkMetadata(repository = root, environment = process.env) {
   if (!environment.GITHUB_EVENT_PATH) checkBranch(git(repository, ['branch', '--show-current']).trim(), { allowMain: true });
   const { base, head, automation } = metadataRange(repository, environment);
-  checkCommitRange(repository, base, head, { automation });
+  const published = Boolean(environment.GITHUB_EVENT_PATH) && environment.GITHUB_EVENT_NAME === 'push';
+  checkCommitRange(repository, base, head, { automation, published });
 }
 
 export function checkRemote([name, url] = []) {
