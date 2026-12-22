@@ -106,12 +106,14 @@ export const screenTitles: Record<string, string> = {
   notifications: 'Thông báo',
   'worker-notifications': 'Thông báo',
   settings: 'Cài đặt',
+  'personal-info': 'Thông tin cá nhân',
+  security: 'Đăng nhập và bảo mật',
   help: 'Trợ giúp',
 };
 
 const englishNavigation: Readonly<Record<string, string>> = {
   requests: 'My requests', quotes: 'Quotes', saved: 'Saved professionals', notifications: 'Notifications',
-  help: 'Help', settings: 'Settings', search: 'Search',
+  help: 'Help', settings: 'Settings', search: 'Search', 'personal-info': 'Personal information', security: 'Sign-in and security',
   electric: 'Electrical repairs', plumbing: 'Plumbing', aircon: 'Air conditioning',
   'house-cleaning': 'Home cleaning', 'sofa-cleaning': 'Sofa cleaning',
   'minor-repair': 'Installation and minor repairs', other: 'Other services',
@@ -128,9 +130,9 @@ export function navigationTitle(id: string, language: Language) {
   return quickServices.find(service => service.id === id)?.title ?? '';
 }
 
-export type UserProfile = { name: string; phone: string; email: string; address: string; avatarUri?: string; avatarHeaders?: Readonly<Record<string, string>>; avatarMimeType?: string };
+export type UserProfile = { name: string; phone: string; email: string; address: string; bio: string; contactPhone: string; avatarUri?: string; avatarHeaders?: Readonly<Record<string, string>>; avatarMimeType?: string };
 
-export const sampleProfile: UserProfile = { name: 'Minh Anh', phone: '+84 912 345 678', email: '', address: '' };
+export const sampleProfile: UserProfile = { name: 'Minh Anh', phone: '+84 912 345 678', email: '', address: '', bio: '', contactPhone: '' };
 
 export type QuoteStatus = 'pending' | 'accepted' | 'rejected';
 

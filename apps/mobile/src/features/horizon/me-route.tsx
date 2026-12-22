@@ -2,13 +2,13 @@ import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAccess } from '@/features/access';
-import { readOperatorAccess } from '@/features/shared';
+import { readOperatorAccess, kaelTabBarHostPadding, SwipeView } from '@/features/shared';
 import { horizonColors } from '@/theme/palette';
 
-import { KaelTabBar } from './kael-tab-bar';
+import { handOffKaelTab, KaelTabBar } from './kael-tab-bar';
 import { MeScreen, type MeMode } from './me-screen';
 import { ModePicker, type HorizonMode } from './mode-picker';
 import { kaelIntroSession } from './kael-intro-session';
@@ -20,7 +20,9 @@ export function MeRoute() {
   const localize = useLocalizedCopy();
   const router = useRouter();
   const access = useAccess();
+  const safeArea = useSafeAreaInsets();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerAnchorTop, setPickerAnchorTop] = useState<number | undefined>(undefined);
   const userId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const mode: MeMode = access.phase === 'worker' ? 'worker' : access.phase === 'client' ? 'client' : 'guest';
   const customer = useCustomerData(access.phase === 'client' && access.identity === 'verified' ? access.userId : null);
@@ -54,6 +56,7 @@ export function MeRoute() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <SwipeView testID="me-pages" style={styles.page} onSwipeRight={() => { handOffKaelTab('me', 'community'); router.replace('/community'); }}>
       <MeScreen
         mode={mode}
         profileName={customer.data.profile?.display_name || undefined}
@@ -64,17 +67,19 @@ export function MeRoute() {
         operatorCases={operatorCases}
         onNavigate={id => router.push({ pathname: '/section', params: { id } })}
         onNotifications={() => router.push({ pathname: '/section', params: { id: mode === 'worker' ? 'worker-notifications' : 'notifications' } })}
-        onEditProfile={userId === null ? undefined : () => router.push({ pathname: '/section', params: { id: 'settings' } })}
-        onChooseMode={() => setPickerOpen(true)}
+        onEditProfile={userId === null ? undefined : () => router.push({ pathname: '/section', params: { id: 'personal-info' } })}
+        onChooseMode={anchorTop => { setPickerAnchorTop(anchorTop); setPickerOpen(true); }}
         onSignIn={role => { access.setIntent(role); router.push({ pathname: '/phone', params: { role } }); }}
         onSignOut={() => { void access.signOut(); }}
         onOpenOperator={() => router.push({ pathname: '/section', params: { id: 'operator-escalations' } })}
       />
-      <View style={styles.tabs}>
+      <View style={[styles.tabs, { paddingBottom: kaelTabBarHostPadding(safeArea.bottom) }]}>
         <KaelTabBar active="me" onChat={() => router.dismissTo('/')} onCommunity={() => router.replace('/community')} onMe={() => undefined} />
       </View>
+      </SwipeView>
       {pickerOpen && (
         <ModePicker
+          anchorTop={pickerAnchorTop}
           mode={mode === 'worker' ? 'worker' : mode === 'guest' ? 'guest' : 'client'}
           pending={access.pendingMode === 'worker'}
           notice={access.notice}
@@ -88,5 +93,6 @@ export function MeRoute() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: horizonColors.bg },
+  page: { flex: 1 },
   tabs: { alignItems: 'center' },
 });

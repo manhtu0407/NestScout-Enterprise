@@ -48,6 +48,7 @@ type Props = {
   onModeCancel: () => void;
   onDismissModeNotice: () => void;
   profileName?: string;
+  profileDetails?: readonly string[];
   profileAvatarUri?: string;
   profileAvatarHeaders?: Readonly<Record<string, string>>;
   recentLoading?: boolean;
@@ -95,7 +96,7 @@ function ItemRow({ item, onPress, badge = 0 }: { item: SidebarItem; onPress: () 
   </Animated.View>;
 }
 
-export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, inviteUserId, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
+export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSelectService, mode, modePending, modeNotice, onModeSelect, onModeCancel, onDismissModeNotice, profileName, profileDetails, profileAvatarUri, profileAvatarHeaders, recentLoading = false, badges = {}, workerProfile, inviteUserId, onSetAccepting, recentSessions = [], activeSessionId, onOpenSession, onSessionMore, sessionHandlers, sessionsStatus = 'ready', sessionQuery = '', onSessionQuery, archivedView = false, onToggleArchivedView, onRetrySessions, onRefreshSessions }: Props) {
   const localize = useLocalizedCopy();
   const drawerFade = useHorizonPalette().sidebarComponent.drawerFadeColor;
   const { language } = usePreferences();
@@ -104,7 +105,6 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
   const topInset = Platform.select({ web: 0, default: insets.top }) ?? 0;
   const [servicesOpen, setServicesOpen] = useState(true);
   const [activityOpen, setActivityOpen] = useState(true);
-  const [supportOpen, setSupportOpen] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountCloseRequest, setAccountCloseRequest] = useState(0);
@@ -167,7 +167,6 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
     else if (panelOpen) setPanelCloseRequest(value => value + 1);
     else closeSidebar();
   };
-  const chooseMode = () => { onDismissModeNotice(); setRequestedWorker(false); setModeOpen(true); };
   const leaveSearch = () => {
     setSearchOpen(false);
     if (sessionQuery !== '') onSessionQuery?.('');
@@ -185,18 +184,12 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
   const localizedItem = (item: SidebarItem): SidebarItem => ({ ...item, title: navigationTitle(item.id, language) || item.title });
   const activityItems = (sidebarGroups[0]?.items ?? []).map(localizedItem);
   const serviceItems = quickServices.map(localizedItem);
-  const supportItems = (sidebarGroups[1]?.items ?? []).map(localizedItem);
   const menuItems: readonly SidebarItem[] = [
     ...activityItems,
     ...serviceItems,
-    ...supportItems,
-    { id: 'mode', title: localize('Đổi vai trò', "Switch role"), icon: 'user' },
-    { id: 'account', title: localize('Tài khoản và đăng nhập', "Account and sign-in"), icon: 'login' },
   ];
   const openItem = (item: SidebarItem) => {
     leaveSearch();
-    if (item.id === 'mode') { chooseMode(); return; }
-    if (item.id === 'account') { onNavigate('profile'); return; }
     if (quickServices.some(service => service.id === item.id)) { (onSelectService ?? onNavigate)(item.id); return; }
     onNavigate(item.id);
   };
@@ -219,7 +212,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
     <View pointerEvents={visible ? 'auto' : 'none'} style={styles.full}>
       <Animated.View {...drag.closeHandlers} pointerEvents={pickerVisible || overlaid ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || overlaid} importantForAccessibility={pickerVisible || overlaid ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || overlaid} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
         <GlassSurface variant="sheet" radius={0} style={styles.glass}/>
-        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={openPanel} onChooseMode={chooseMode} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={accountLabel} badges={badges} workerProfile={workerProfile} inviteUserId={inviteUserId} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
+        {mode === 'worker' ? <WorkerSidebarBody lockupReplay={lockupReplay} onNavigate={onNavigate} onOpenAccount={openPanel} profileName={profileName} profileAvatarUri={profileAvatarUri} profileAvatarHeaders={profileAvatarHeaders} accountLabel={accountLabel} badges={badges} workerProfile={workerProfile} inviteUserId={inviteUserId} onSetAccepting={onSetAccepting} recent={onOpenSession ? recentSection : undefined}/> : <>
         {searchOpen ? <View testID="sidebar-search" style={[styles.heading, { top: topInset }]}>
           <View style={styles.searchField}>
             <Icon name="search" size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
@@ -259,11 +252,6 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
           <CollapsibleGroup title={localize("Dịch vụ", "Services")} expanded={servicesOpen} onToggle={() => setServicesOpen(open => !open)}>
             {serviceItems.map(service => <ItemRow key={service.id} item={service} onPress={() => (onSelectService ?? onNavigate)(service.id)}/>)}
           </CollapsibleGroup>
-          <CollapsibleGroup title={localize(sidebarGroups[1]?.title ?? '', 'Support')} expanded={supportOpen} onToggle={() => setSupportOpen(open => !open)} badge={(sidebarGroups[1]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
-            {supportItems.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>)}
-            <ItemRow item={{ id: 'mode', title: localize('Đổi vai trò', "Switch role"), icon: 'user' }} onPress={chooseMode}/>
-            <ItemRow item={{ id: 'account', title: localize('Tài khoản và đăng nhập', "Account and sign-in"), icon: 'login' }} onPress={() => onNavigate('profile')}/>
-          </CollapsibleGroup>
           </>}
         </ScrollView>
         </View>
@@ -284,7 +272,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
           </GlassIconButton>
         </View>}
       </Animated.View>
-      {visible && panelOpen && <AvatarPanel closeRequest={panelCloseRequest} profileName={profileName} onClose={closePanel} onOpenAccount={openAccount}/>}
+      {visible && panelOpen && <AvatarPanel closeRequest={panelCloseRequest} profileName={profileName} onClose={closePanel} profileDetails={profileDetails} onOpenAccount={openAccount}/>}
       {visible && accountOpen && <AccountSheet closeRequest={accountCloseRequest} reduceMotion={reduceMotion} profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} modeLabel={modeLabel} onClose={closeAccount}/>}
       {visible && menuSession && sessionHandlers && <SessionActions key={menuSession.id} trigger={sessionMenu?.trigger ?? null} title={menuSession.title} pinned={menuSession.pinned} archived={archivedView} onClose={() => setSessionMenu(null)} onRename={title => sessionHandlers.rename(menuSession.id, title)} onPin={() => sessionHandlers.setPinned(menuSession.id, !menuSession.pinned)} onArchive={() => sessionHandlers.setArchived(menuSession.id, !archivedView)} onDelete={() => sessionHandlers.remove(menuSession.id)}/>}
       {pickerVisible && <ModePicker mode={mode} pending={requestedWorker && !modeNotice} notice={modeNotice} onSelect={selectMode} onClose={closePicker}/>}

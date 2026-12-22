@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Modal, Platform, ScrollView, StyleSheet, Text, View, type ColorValue, type ScrollViewInstance } from 'react-native';
 
 import { HeartGlyph, RollingNumber } from '@/features/horizon';
-import { GlassIconButton, GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { GlassIconButton, GlassSurface, Icon, PressScale, useGlassAccessibility, SwipeShield, SwipeView } from '@/features/shared';
 import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
@@ -109,9 +109,9 @@ export function ChipRow({ children }: { children: ReactNode }) {
   const scroller = useRef<ScrollViewInstance>(null);
   useEffect(() => (Platform.OS === 'web' ? attachMouseDrag(scroller.current) : undefined), []);
   return (
-    <ScrollView ref={scroller} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} style={[styles.chipScroll, webChipScroll]}>
+    <SwipeShield><ScrollView ref={scroller} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} style={[styles.chipScroll, webChipScroll]}>
       {children}
-    </ScrollView>
+    </ScrollView></SwipeShield>
   );
 }
 
@@ -231,6 +231,7 @@ export function ChoiceSheet({ visible, title, options, onClose, closeLabel }: { 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.scrim}>
+        <SwipeView style={styles.sheetFrame} onSwipeDown={onClose}>
         <GlassSurface variant="sheet" radius={metrics.cardRadius} style={styles.sheet}>
           <Text accessibilityRole="header" style={styles.sheetTitle}>{title}</Text>
           <ScrollView>
@@ -244,6 +245,7 @@ export function ChoiceSheet({ visible, title, options, onClose, closeLabel }: { 
             <Text style={styles.optionLabel}>{closeLabel}</Text>
           </PressScale>
         </GlassSurface>
+        </SwipeView>
       </View>
     </Modal>
   );
@@ -279,7 +281,8 @@ const styles = StyleSheet.create({
   primaryLabel: { color: colors.primaryLabel, fontSize: metrics.primarySize, fontWeight: metrics.primaryWeight },
   disabled: { opacity: community.opacity45 },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: horizonColors.editSheet.scrim },
-  sheet: { maxHeight: community.sheetMaxHeight, borderTopLeftRadius: metrics.cardRadius, borderTopRightRadius: metrics.cardRadius, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: community.space24, paddingTop: community.space12 },
+  sheetFrame: { maxHeight: community.sheetMaxHeight },
+  sheet: { flexShrink: 1, borderTopLeftRadius: metrics.cardRadius, borderTopRightRadius: metrics.cardRadius, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: community.space24, paddingTop: community.space12 },
   sheetTitle: { color: colors.sectionTitle, fontSize: metrics.sectionTitleSize, fontWeight: metrics.sectionTitleWeight, paddingHorizontal: community.space20, paddingBottom: community.space8 },
   option: { minHeight: community.size52, justifyContent: 'center', paddingHorizontal: community.space20 },
   optionLabel: { color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },

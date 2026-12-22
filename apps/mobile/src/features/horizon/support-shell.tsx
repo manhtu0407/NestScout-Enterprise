@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
 import { useOnboardingTarget } from '@/features/onboarding';
-import { GlassIconButton, Icon, type IconName, PressScale } from '@/features/shared';
+import { GlassIconButton, Icon, type IconName, PressScale, SwipeView } from '@/features/shared';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -41,7 +41,7 @@ export function SupportShell({ title, subtitle, onBack, backLabel, headerAction,
   const remember = memory ? (event: NativeSyntheticEvent<NativeScrollEvent>) => memory.write(event.nativeEvent.contentOffset.y) : undefined;
   const initialOffset = memory?.read() ?? 0;
   return (
-    <View style={styles.root}>
+    <SwipeView style={styles.root} onSwipeRight={onBack}>
       <ScrollView testID="support-scroll" style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: headerHeight + metrics.contentPaddingTop }]} contentOffset={initialOffset ? { x: 0, y: initialOffset } : undefined} onScroll={remember} scrollEventThrottle={64} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
@@ -50,7 +50,7 @@ export function SupportShell({ title, subtitle, onBack, backLabel, headerAction,
         <ScreenHeader title={title} onBack={onBack} action={headerAction} backLabel={backLabel} />
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
-    </View>
+    </SwipeView>
   );
 }
 

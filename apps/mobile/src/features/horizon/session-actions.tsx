@@ -3,7 +3,7 @@ import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
-import { GlassSurface, Icon, type IconName, type KaelSessionFailure, PressScale, useGlassAccessibility } from '@/features/shared';
+import { GlassSurface, Icon, type IconName, type KaelSessionFailure, PressScale, useGlassAccessibility, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { TriggerFrame } from './popover-anchor';
@@ -136,6 +136,7 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
       testID="session-actions-menu"
       onLayout={event => setMenuHeight(event.nativeEvent.layout.height)}
       style={[styles.menu, { top: placement.top, right: placement.right, width: placement.width, opacity: placed ? menuOpacity : 0, transformOrigin: placement.opensUp ? 'bottom right' : 'top right', transform: [{ scale }] }]}>
+      <SwipeView onSwipeDown={busy ? undefined : dismiss}>
       <GlassSurface variant="sheet" radius={glass.sheetRadius} role="dialog" accessibilityLabel={localize(`Tùy chọn cho ${title}`, "Options for " + (title))} style={styles.surface}>
         <Animated.View style={{ opacity: contentOpacity }}>
           {step !== 'confirm' && <Text numberOfLines={1} style={styles.heading}>{title}</Text>}
@@ -161,6 +162,7 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
           <View accessibilityLiveRegion="polite">{error !== null && <Text style={styles.error}>{error}</Text>}</View>
         </Animated.View>
       </GlassSurface>
+      </SwipeView>
     </Animated.View>
   </View>;
 }

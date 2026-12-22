@@ -23,7 +23,6 @@ type Props = {
   profileAvatarHeaders?: Readonly<Record<string, string>>;
   onNavigate: (id: string) => void;
   onOpenAccount: () => void;
-  onChooseMode: () => void;
   profileName?: string;
   accountLabel: string;
   badges?: Readonly<Record<string, number>>;
@@ -42,7 +41,6 @@ const list = horizonLayout.sidebarList;
 const colors = horizonColors.workerSidebar;
 const listColors = horizonColors.sidebarList;
 const avatarColors = horizonColors.accountSheet;
-const supportGroupTitle = workerSidebarGroups[workerSidebarGroups.length - 1]?.title;
 const englishGroupTitles: Readonly<Record<string, string>> = {
   'Công việc': 'Jobs', 'Thu nhập': 'Earnings', 'Hồ sơ nghề': 'Professional profile', 'Hỗ trợ': 'Support',
 };
@@ -99,7 +97,7 @@ function onlineOf(profile: WorkerSidebarState | undefined, sampleOnline: boolean
   return profile !== null && profile !== 'loading' && profile !== 'unavailable' && profile.accepting;
 }
 
-export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount, onChooseMode, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, inviteUserId, onSetAccepting, recent }: Props) {
+export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount, profileName, profileAvatarUri, profileAvatarHeaders, accountLabel, badges = {}, workerProfile, inviteUserId, onSetAccepting, recent }: Props) {
   const localize = useLocalizedCopy();
   const { language } = usePreferences();
   const [sampleOnline, setSampleOnline] = useState(true);
@@ -142,10 +140,6 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
             <WorkerRow item={{ ...item, title: navigationTitle(item.id, language) || item.title }} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>
             {item.id === 'worker-offers' && inviteUserId ? <WorkerInviteRow userId={inviteUserId}/> : null}
           </Fragment>)}
-          {group.title === supportGroupTitle && <>
-            <WorkerRow item={{ id: 'mode', title: localize('Đổi vai trò', "Switch role"), icon: 'user' }} onPress={onChooseMode}/>
-            <WorkerRow item={{ id: 'account', title: localize('Tài khoản và đăng nhập', "Account and sign-in"), icon: 'login' }} onPress={() => onNavigate('profile')}/>
-          </>}
         </CollapsibleGroup>
         {index === 0 && recent}
       </Fragment>)}</View>

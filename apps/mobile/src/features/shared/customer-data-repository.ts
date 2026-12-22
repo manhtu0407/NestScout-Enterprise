@@ -8,7 +8,7 @@ export type JobChangeNotificationKind = 'change_requested' | 'change_decided';
 export type NotificationKind = CustomerNotificationKind | WorkerNotificationKind | JobChangeNotificationKind;
 export type NotificationAudience = 'customer' | 'worker';
 export type CustomerNotification = { id: string; kind: NotificationKind; request_id: string; title: string; body: string; created_at: string; read_at: string | null };
-export type CustomerProfile = { display_name: string; email: string; address: string };
+export type CustomerProfile = { display_name: string; email: string; address: string; bio?: string; contact_phone?: string };
 export type StoredCustomerProfile = CustomerProfile & { avatar_path: string; updated_at: string };
 export type CustomerSettings = { push: boolean; quotes: boolean; messages: boolean; promotions: boolean; reduce_motion: boolean };
 export type JobWorkerCard = { job_id: string; request_id: string; profile_id: string; display_name: string; saved: boolean; review_rating: number | null; listed: boolean };
@@ -113,18 +113,26 @@ export async function markNotificationsRead(userId: string, ids: readonly string
 }
 
 export async function readCustomerProfile(userId: string, signal: AbortSignal): Promise<StoredCustomerProfile | null> {
-  const rows = await readRows(userId, 'customer_profiles?select=display_name,email,address,avatar_path,updated_at', signal, 'Could not read profile');
+  const rows = await readRows(userId, 'customer_profiles?select=*', signal, 'Could not read profile');
   if (rows.length === 0) return null;
   const row = rows[0];
   if (rows.length !== 1 || !isRecord(row) || typeof row.display_name !== 'string' || typeof row.email !== 'string' || typeof row.address !== 'string'
     || typeof row.avatar_path !== 'string' || typeof row.updated_at !== 'string') {
     throw new Error('Invalid profile response');
   }
-  return { display_name: row.display_name, email: row.email, address: row.address, avatar_path: row.avatar_path, updated_at: row.updated_at };
+  const optional = {
+    ...(typeof row.bio === 'string' ? { bio: row.bio } : {}),
+    ...(typeof row.contact_phone === 'string' ? { contact_phone: row.contact_phone } : {}),
+  };
+  return { display_name: row.display_name, email: row.email, address: row.address, ...optional, avatar_path: row.avatar_path, updated_at: row.updated_at };
 }
 
 export async function saveCustomerProfile(userId: string, profile: CustomerProfile, signal: AbortSignal): Promise<void> {
-  const result = await callRpc(userId, 'save_customer_profile', { p_display_name: profile.display_name, p_email: profile.email, p_address: profile.address }, signal);
+  const result = await callRpc(userId, 'save_customer_profile', {
+    p_display_name: profile.display_name, p_email: profile.email, p_address: profile.address,
+    ...(profile.bio === undefined ? {} : { p_bio: profile.bio }),
+    ...(profile.contact_phone === undefined ? {} : { p_contact_phone: profile.contact_phone }),
+  }, signal);
   if (result !== userId) throw new Error('Invalid profile response');
 }
 

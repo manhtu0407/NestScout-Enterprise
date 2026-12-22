@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 
-import { useGlassAccessibility } from '@/features/shared';
+import { useGlassAccessibility, SwipeShield } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors, useHorizonPalette } from '@/theme/palette';
 import { fluidTrackStyle, useFluidTabs } from './fluid-tabs';
@@ -64,42 +64,44 @@ export function SlidingChips({ items, selectedKey, onSelect, role = 'tab', inset
   };
 
   return (
-    <ScrollView
-      ref={scrollRef}
-      horizontal
-      accessibilityRole={role === 'tab' ? 'tablist' : 'radiogroup'}
-      showsHorizontalScrollIndicator={false}
-      scrollEnabled={!fits}
-      bounces
-      alwaysBounceHorizontal={!fits}
-      decelerationRate="fast"
-      onLayout={event => { viewport.current = event.nativeEvent.layout.width; measure(); }}
-      onContentSizeChange={width => { content.current = width; measure(); }}
-      style={styles.scroll}
-      contentContainerStyle={padded && styles.rowInset}
-    >
-      <View {...fluid.panHandlers} style={[styles.chips, fits && fluidTrackStyle]}>
-        {fluid.placed && pillHeight > 0 ? <Animated.View pointerEvents="none" style={[styles.pill, { left: fluid.left, width: fluid.width, height: pillHeight, transform: [{ scale: fluid.scale }] }]} /> : null}
-        {items.map((item, position) => (
-          <Chip
-            key={item.key}
-            item={item}
-            role={role}
-            selected={item.key === selectedKey}
-            lit={position === fluid.activeIndex}
-            reduceMotion={reduceMotion}
-            onPress={() => select(item.key)}
-            onTouch={() => fluid.touch(position)}
-            onPressIn={fluid.pressIn}
-            onPressOut={fluid.pressOut}
-            onFrame={({ x, width, height }) => setFrames(current => {
-              const known = current[item.key];
-              return known && known.x === x && known.width === width && known.height === height ? current : { ...current, [item.key]: { x, width, height } };
-            })}
-          />
-        ))}
-      </View>
-    </ScrollView>
+    <SwipeShield>
+      <ScrollView
+        ref={scrollRef}
+        horizontal
+        accessibilityRole={role === 'tab' ? 'tablist' : 'radiogroup'}
+        showsHorizontalScrollIndicator={false}
+        scrollEnabled={!fits}
+        bounces
+        alwaysBounceHorizontal={!fits}
+        decelerationRate="fast"
+        onLayout={event => { viewport.current = event.nativeEvent.layout.width; measure(); }}
+        onContentSizeChange={width => { content.current = width; measure(); }}
+        style={styles.scroll}
+        contentContainerStyle={padded && styles.rowInset}
+      >
+        <View {...fluid.panHandlers} style={[styles.chips, fits && fluidTrackStyle]}>
+          {fluid.placed && pillHeight > 0 ? <Animated.View pointerEvents="none" style={[styles.pill, { left: fluid.left, width: fluid.width, height: pillHeight, transform: [{ scale: fluid.scale }] }]} /> : null}
+          {items.map((item, position) => (
+            <Chip
+              key={item.key}
+              item={item}
+              role={role}
+              selected={item.key === selectedKey}
+              lit={position === fluid.activeIndex}
+              reduceMotion={reduceMotion}
+              onPress={() => select(item.key)}
+              onTouch={() => fluid.touch(position)}
+              onPressIn={fluid.pressIn}
+              onPressOut={fluid.pressOut}
+              onFrame={({ x, width, height }) => setFrames(current => {
+                const known = current[item.key];
+                return known && known.x === x && known.width === width && known.height === height ? current : { ...current, [item.key]: { x, width, height } };
+              })}
+            />
+          ))}
+        </View>
+      </ScrollView>
+    </SwipeShield>
   );
 }
 

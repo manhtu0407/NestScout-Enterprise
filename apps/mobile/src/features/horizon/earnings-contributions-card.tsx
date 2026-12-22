@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 
+import { SwipeShield } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -85,7 +86,7 @@ export function EarningsContributionsCard({ earnings }: Props) {
                 ))}
               </View>
             ) : null}
-            <ScrollView ref={scroller} horizontal showsHorizontalScrollIndicator={false} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })} style={styles.scroller}>
+            <SwipeShield><ScrollView ref={scroller} horizontal showsHorizontalScrollIndicator={false} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })} style={styles.scroller}>
              <View>
               <View style={styles.months}>
                 {monthLabels.map((label, index) => (
@@ -116,7 +117,7 @@ export function EarningsContributionsCard({ earnings }: Props) {
                 ))}
               </View>
              </View>
-            </ScrollView>
+            </ScrollView></SwipeShield>
           </FadeIn>
         ) : null}
       </View>

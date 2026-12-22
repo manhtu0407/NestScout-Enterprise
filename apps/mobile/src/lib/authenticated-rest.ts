@@ -19,6 +19,14 @@ async function sessionFor(userId: string, signal: AbortSignal | null | undefined
   return { session, config: loadConfig() };
 }
 
+export type SignInMethods = { email: string; providers: readonly string[] };
+
+export async function readSignInMethods(userId: string, signal: AbortSignal): Promise<SignInMethods> {
+  const { session } = await sessionFor(userId, signal);
+  const providers: unknown = session.user.app_metadata?.providers;
+  return { email: session.user.email ?? '', providers: Array.isArray(providers) ? providers.filter((item): item is string => typeof item === 'string') : [] };
+}
+
 export async function authenticatedRequest(userId: string, path: string, init: RequestInit = {}): Promise<Response> {
   const { session, config } = await sessionFor(userId, init.signal);
   const send = (accessToken: string) => fetch(`${config.supabaseUrl}/rest/v1/${path}`, {

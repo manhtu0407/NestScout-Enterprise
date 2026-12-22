@@ -4,7 +4,7 @@ import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from '
 import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor } from '@/features/shared';
+import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type JobReview, PressScale, StatusDot, useGlassAccessibility, type StatusDotColor, SwipeView, SwipeShield } from '@/features/shared';
 import { ActiveCheckout, FinalCheckout } from './final-checkout';
 import { BookingPanel, type DepositActions } from './booking-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
@@ -207,11 +207,13 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           ) : null}
           {request.photoCount !== undefined ? <Info label={localize("Ảnh đính kèm", "Attached photos")} value={request.photoCount > 0 ? localize(`${request.photoCount} ảnh`, "Photos: " + (request.photoCount)) : localize('Không có', "None")} /> : null}
           {request.photos && request.photos.length > 0 ? (
+            <SwipeShield>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>
               {request.photos.map((photo, index) => (
                 <Image key={photo.uri} source={{ uri: photo.uri, headers: { ...photo.headers } }} style={styles.photo} resizeMode="cover" accessibilityLabel={localize(`Ảnh đính kèm ${index + 1}`, "Attached photo " + (index + 1))} />
               ))}
             </ScrollView>
+            </SwipeShield>
           ) : null}
           {request.pendingSubmission && onDecideSubmission ? <SubmissionDecisionPanel key={request.pendingSubmission.id} evidence={request.pendingSubmission.evidence} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} /> : null}
           {activity?.data.jobs.filter(job => job.request_id === request.id).map(job => <View key={job.id} style={styles.detail}>
@@ -319,7 +321,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
   const handleLayout = (event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width);
 
   return (
-    <View style={styles.root}>
+    <SwipeView style={styles.root} onSwipeRight={onBack}>
       <ScreenHeader title={localize("Yêu cầu của tôi", "My requests")} onBack={onBack} />
       <View style={styles.headerGap} />
       <View {...tabsTarget} {...fluid.panHandlers} accessibilityRole="tablist" onLayout={handleLayout} style={[styles.tabs, fluidTrackStyle]}>
@@ -351,6 +353,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
           );
         })}
       </View>
+      <SwipeView testID="requests-pages" style={styles.list} onSwipeLeft={index < tabs.length - 1 ? () => setIndex(index + 1) : undefined} onSwipeRight={index > 0 ? () => setIndex(index - 1) : undefined}>
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
         {bookingStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Chưa tải được trạng thái đặt lịch. Kiểm tra kết nối rồi thử lại.", "Could not load the booking status. Check your connection, then reopen this section.")}</Text> : null}
         {settlementStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Chưa tải được trạng thái quyết toán. Kiểm tra kết nối rồi thử lại.", "Could not load the settlement status. Check your connection, then reopen this section.")}</Text> : null}
@@ -388,7 +391,8 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
           </View>
         )}
       </ScrollView>
-    </View>
+      </SwipeView>
+    </SwipeView>
   );
 }
 

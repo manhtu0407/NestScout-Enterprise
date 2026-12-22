@@ -141,7 +141,7 @@ describe('PostThread replies', () => {
     await fireEvent.press(screen.getByLabelText('Đính kèm'));
     await fireEvent.press(screen.getByRole('menuitem', { name: 'Thêm ảnh' }));
 
-    expect(await screen.findByText('Ảnh, sticker và GIF trong bình luận chưa được hỗ trợ.')).toBeTruthy();
+    expect(await screen.findByText('Ảnh trong bình luận chưa được hỗ trợ.')).toBeTruthy();
   });
 
   it('shows the mention in the link colour so it reads apart from the typed reply', async () => {
@@ -163,14 +163,31 @@ describe('PostThread replies', () => {
     expect(screen.queryByText('@Lan')).toBeNull();
   });
 
-  it('explains that images, stickers and GIFs are not supported in comments', async () => {
+  it('explains that images are not supported in comments', async () => {
     await renderThread();
 
     await fireEvent.press(await screen.findByLabelText('Trả lời'));
     await fireEvent.press(screen.getByLabelText('Thêm ảnh'));
 
-    expect(screen.getByText('Ảnh, sticker và GIF trong bình luận chưa được hỗ trợ.')).toBeTruthy();
+    expect(screen.getByText('Ảnh trong bình luận chưa được hỗ trợ.')).toBeTruthy();
     expect(createCommentMock).not.toHaveBeenCalled();
+  });
+
+  it('sends a picked sticker on its own, without the reply mention, and shows stickers in comments', async () => {
+    readCommentsMock.mockResolvedValue([{ ...comment, body: 'Cảm ơn nhé\n[kael:love]' }]);
+    createCommentMock.mockResolvedValueOnce(undefined);
+    requestModerationMock.mockResolvedValueOnce('published');
+    await renderThread();
+
+    expect(await screen.findByLabelText('Sticker: Yêu quá')).toBeTruthy();
+    expect(screen.queryByText(/kael:/)).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Trả lời'));
+    await fireEvent.press(screen.getByLabelText('Thêm sticker'));
+    await fireEvent.press(screen.getByLabelText('Sticker Xong rồi'));
+    await fireEvent.press(screen.getByLabelText('Gửi'));
+
+    await waitFor(() => expect(createCommentMock).toHaveBeenCalledTimes(1));
+    expect(createCommentMock.mock.calls[0]?.[1]).toMatchObject({ parentId: 'comment-1', body: '[kael:done]' });
   });
 
   it('shows the media tools instead of send while the reply body is empty', async () => {
@@ -180,6 +197,7 @@ describe('PostThread replies', () => {
 
     expect(screen.getByLabelText('Thêm ảnh')).toBeTruthy();
     expect(screen.queryByLabelText('Gửi')).toBeNull();
+    expect(screen.queryByLabelText('Thêm GIF')).toBeNull();
   });
 
   it('keeps the mention in the field when the typed reply is cleared', async () => {

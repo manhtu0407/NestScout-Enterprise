@@ -7,7 +7,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { readMyPosts, type CommunityErrorCode } from './community-api';
-import { ageOf, topicName, type CommunityPost } from './community-model';
+import { bodySummary, ageOf, topicName, type CommunityPost } from './community-model';
 import { ageLabel } from './community-post-card';
 import { Notice, ScreenHeader, StatusPill, errorCode, errorText, statusLabel, statusReason, type Localize } from './community-ui';
 
@@ -59,12 +59,12 @@ export function MyPosts({ userId, localize, onBack, onOpenHistory }: {
         renderItem={({ item }) => {
           const reason = statusReason(item.status, item.reasonCode, localize);
           return (
-            <PressScale accessibilityRole="button" accessibilityLabel={`${statusLabel(item.status, localize)}: ${item.body}`} onPress={() => onOpenHistory(item)} style={styles.row}>
+            <PressScale accessibilityRole="button" accessibilityLabel={`${statusLabel(item.status, localize)}: ${bodySummary(item.body, localize)}`} onPress={() => onOpenHistory(item)} style={styles.row}>
               <View style={styles.rowHead}>
                 <Text style={styles.rowTopic}>{topicName(item.topic, item.topicLabel, localize)}</Text>
                 <StatusPill status={item.status} localize={localize} />
               </View>
-              <Text style={styles.rowBody} numberOfLines={2}>{item.body}</Text>
+              <Text style={styles.rowBody} numberOfLines={2}>{bodySummary(item.body, localize)}</Text>
               {reason ? <Text style={styles.rowReason} numberOfLines={2}>{reason}</Text> : null}
               <Text style={styles.rowMeta}>{ageLabel(ageOf(item.createdAt, now), localize)}</Text>
             </PressScale>

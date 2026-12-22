@@ -1,5 +1,6 @@
 import { useLocalizedCopy } from '@/lib/preferences-provider';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef, type ElementRef } from 'react';
+import { Image, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 
 import { PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -8,11 +9,16 @@ import { horizonColors } from '@/theme/palette';
 import { ProfileAvatar } from './profile-avatar';
 import { PopBadge } from './motion-count';
 import { SupportCard, SupportRow, SupportSection, supportStyles } from './support-shell';
+import { meIconImages } from './sidebar-icon-assets';
 
 const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
 
 export type MeMode = 'guest' | 'client' | 'worker';
+
+function rowArt(source: ImageSourcePropType) {
+  return <Image accessibilityIgnoresInvertColors source={source} resizeMode="contain" style={styles.rowArt} />;
+}
 
 export type MeScreenProps = {
   mode: MeMode;
@@ -25,20 +31,19 @@ export type MeScreenProps = {
   onNavigate: (id: string) => void;
   onNotifications: () => void;
   onEditProfile?: () => void;
-  onChooseMode: () => void;
+  onChooseMode: (anchorTop: number) => void;
   onSignIn: (role: 'client' | 'worker') => void;
   onSignOut?: () => void;
   onOpenOperator?: () => void;
 };
 
 export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabel, unreadCount, operatorCases, onNavigate, onNotifications, onEditProfile, onChooseMode, onSignIn, onSignOut, onOpenOperator }: MeScreenProps) {
+  const roleRow = useRef<ElementRef<typeof View>>(null);
   const localize = useLocalizedCopy();
   const guest = mode === 'guest';
   const identityName = profileName ?? (guest ? localize('Bạn đang dùng với tư cách khách', 'You are browsing as a guest') : localize('Tài khoản của bạn', 'Your account'));
   return (
     <ScrollView testID="me-scroll" style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Text accessibilityRole="header" style={styles.title}>{localize('Cá nhân', 'Me')}</Text>
-
       <View style={styles.identity}>
         <ProfileAvatar name={profileName} uri={avatarUri} headers={avatarHeaders} size={metrics.avatarSize} initialSize={metrics.avatarInitialSize} />
         <View style={styles.identityCopy}>
@@ -65,32 +70,38 @@ export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabe
 
       <SupportSection title={localize('Vai trò', 'Role')}>
         <SupportCard>
-          <SupportRow icon="user" title={localize('Đổi vai trò', 'Switch role')} detail={modeLabel} onPress={onChooseMode} />
+          <View ref={roleRow} collapsable={false}>
+            <SupportRow leading={rowArt(meIconImages.role)} title={localize('Đổi vai trò', 'Switch role')} detail={modeLabel} onPress={() => roleRow.current?.measureInWindow((_x, y, _width, height) => onChooseMode(y + height + horizonLayout.modePicker.roleMenuGap))} />
+          </View>
         </SupportCard>
       </SupportSection>
 
-      <SupportSection title={localize('Hoạt động', 'Activity')}>
-        <SupportCard>
-          <SupportRow icon="bell" title={localize('Thông báo', 'Notifications')} onPress={onNotifications} trailing={unreadCount > 0 ? <PopBadge count={unreadCount} style={styles.badge} textStyle={styles.badgeText} /> : undefined} />
-        </SupportCard>
-      </SupportSection>
+      {guest ? null : (
+        <>
+        <SupportSection title={localize('Hoạt động', 'Activity')}>
+          <SupportCard>
+            <SupportRow leading={rowArt(meIconImages.notifications)} title={localize('Thông báo', 'Notifications')} onPress={onNotifications} trailing={unreadCount > 0 ? <PopBadge count={unreadCount} style={styles.badge} textStyle={styles.badgeText} /> : undefined} />
+          </SupportCard>
+        </SupportSection>
 
-      <SupportSection title={localize('Tài khoản', 'Account')}>
-        <SupportCard>
-          <SupportRow icon="user" title={localize('Thông tin cá nhân', 'Personal information')} detail={localize('Tên, email, địa chỉ', 'Name, email, and address')} onPress={onEditProfile ?? (() => onNavigate('settings'))} />
-          <SupportRow icon="login" title={localize('Đăng nhập và bảo mật', 'Sign-in and security')} detail={localize('Phương thức đăng nhập và quyền riêng tư', 'Sign-in methods and privacy')} onPress={() => onNavigate('settings')} />
-        </SupportCard>
-      </SupportSection>
+        <SupportSection title={localize('Tài khoản', 'Account')}>
+          <SupportCard>
+            <SupportRow leading={rowArt(meIconImages.profile)} title={localize('Thông tin cá nhân', 'Personal information')} detail={localize('Tên, email, địa chỉ', 'Name, email, and address')} onPress={() => onNavigate('personal-info')} />
+            <SupportRow leading={rowArt(meIconImages.security)} title={localize('Đăng nhập và bảo mật', 'Sign-in and security')} detail={localize('Phương thức đăng nhập và quyền riêng tư', 'Sign-in methods and privacy')} onPress={() => onNavigate('security')} />
+          </SupportCard>
+        </SupportSection>
+        </>
+      )}
 
       <SupportSection title={localize('Ứng dụng', 'App')}>
         <SupportCard>
-          <SupportRow icon="gear" title={localize('Cài đặt', 'Settings')} onPress={() => onNavigate('settings')} />
+          <SupportRow leading={rowArt(meIconImages.settings)} title={localize('Cài đặt', 'Settings')} onPress={() => onNavigate('settings')} />
         </SupportCard>
       </SupportSection>
 
       <SupportSection title={localize('Hỗ trợ', 'Support')}>
         <SupportCard>
-          <SupportRow icon="help" title={localize('Trợ giúp', 'Help')} onPress={() => onNavigate('help')} />
+          <SupportRow leading={rowArt(meIconImages.help)} title={localize('Trợ giúp', 'Help')} onPress={() => onNavigate('help')} />
           {mode === 'worker' ? <SupportRow icon="chat" title={localize('Trợ lý Kael', 'Kael assistant')} onPress={() => onNavigate('worker-kael')} /> : null}
         </SupportCard>
       </SupportSection>
@@ -115,9 +126,9 @@ export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabe
 }
 
 const styles = StyleSheet.create({
+  rowArt: { width: horizonLayout.supportScreens.rowArtSize, height: horizonLayout.supportScreens.rowArtSize },
   scroll: { flex: 1, backgroundColor: horizonColors.bg },
   content: { paddingTop: metrics.contentPaddingTop, paddingBottom: metrics.contentPaddingTop, paddingHorizontal: metrics.rowPaddingHorizontal, gap: metrics.sectionGap },
-  title: { color: horizonColors.text, fontSize: metrics.heroNameSize, fontWeight: metrics.heroNameWeight },
   identity: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap },
   identityCopy: { flex: 1, minWidth: 0, gap: metrics.rowDetailGap },
   name: { color: horizonColors.text, fontSize: metrics.profileNameSize, fontWeight: metrics.rowTitleWeight },

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Modal, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { Icon, PressScale, useGlassAccessibility, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -91,11 +91,13 @@ export function SignatureSheet({ summary, deadline, outcome, onSign, onClose, pa
       <View style={styles.root}>
         <Animated.View style={[styles.scrim, { opacity: progress }]} />
         <Animated.View accessibilityViewIsModal style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, frame.paddingBottom), opacity: progress, transform: [{ translateY }] }]}>
+          <SwipeView testID="signature-sheet-grip" onSwipeDown={close}>
           <View accessible={false} style={styles.handle} />
           <View style={styles.header}>
             <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>Ký xác nhận hoàn tất</Text>
             {!signed && !expired ? <View style={styles.countdown}><Text style={styles.countdownLabel}>{remainingLabel(remaining)}</Text></View> : null}
           </View>
+          </SwipeView>
           <Text numberOfLines={2} style={styles.summary}>{summary}</Text>
           {signed ? (
             <View accessibilityLiveRegion="polite" style={styles.result}>

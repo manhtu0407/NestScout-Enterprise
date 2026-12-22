@@ -10,6 +10,7 @@ import { horizonColors } from '@/theme/palette';
 import { AuthorAvatar } from './community-author-avatar';
 import { ageOf, type CommunityAuthor, type CommunityPost, type PostAge } from './community-model';
 import { ActionButton, type Localize } from './community-ui';
+import { CommunityBody } from './community-sticker';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -83,7 +84,7 @@ export function PostCard({ post, userId, localize, now, onOpen, onAuthor, onHelp
   const press = usePressFeedback(reduceMotion);
   const age = ageLabel(ageOf(post.createdAt, now), localize);
   const body = (
-    <Text style={styles.body} numberOfLines={onOpen ? 6 : undefined}>{post.body}</Text>
+    <CommunityBody body={post.body} localize={localize} style={styles.body} numberOfLines={onOpen ? 6 : undefined} />
   );
   return (
     <Pressable accessible={false} disabled={!onOpen} onPress={onOpen} onPressIn={press.pressIn} onPressOut={press.pressOut} style={styles.row}>

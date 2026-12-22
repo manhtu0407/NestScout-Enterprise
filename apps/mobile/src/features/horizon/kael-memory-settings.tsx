@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AccessibilityRole } from 'react-native';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { PressScale } from '@/features/shared';
+import { PressScale, SwipeView } from '@/features/shared';
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors as colors } from '@/theme/palette';
@@ -98,7 +98,9 @@ export function KaelMemorySettings({ userId, mode, onClose }: Props) {
   return <Modal transparent visible animationType="none" onRequestClose={onClose}>
     <View style={styles.backdrop}>
       <View style={styles.panel} accessibilityViewIsModal>
-        <Text accessibilityRole="header" style={styles.title}>Bộ nhớ Kael</Text>
+        <SwipeView onSwipeDown={onClose}>
+          <Text accessibilityRole="header" style={styles.title}>Bộ nhớ Kael</Text>
+        </SwipeView>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <Text style={styles.text}>Kael chỉ nhớ cách trả lời bạn chọn. Tắt sẽ xóa các lựa chọn này.</Text>
           {error && <><Text accessibilityLiveRegion="polite" style={styles.text}>Không thể tải hoặc cập nhật bộ nhớ.</Text>

@@ -1,11 +1,11 @@
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { StatusBar } from 'expo-status-bar';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { requestOnboardingReplay } from '@/features/onboarding';
-import { Icon } from '@/features/shared';
+import { Icon, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -112,13 +112,13 @@ export function SectionRoute() {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <StatusBar style="auto" />
-      <View style={styles.placeholder}>
+      <SwipeView style={styles.placeholder} onSwipeRight={() => router.back()}>
         <Pressable style={styles.back} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={localize("Quay về", "Back")}>
           <Icon name="back" />
         </Pressable>
         <Text accessibilityRole="header" style={styles.title}>{title}</Text>
         <Text style={styles.body}>{localize("Tính năng này hiện chưa sẵn sàng. Bạn có thể quay lại sau.", "This feature is not available yet. Please check back later.")}</Text>
-      </View>
+      </SwipeView>
     </SafeAreaView>
   );
 }

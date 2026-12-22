@@ -29,7 +29,7 @@ async function renderCustomerSidebar() {
 
 async function renderWorkerBody() {
   await render(<SafeAreaProvider initialMetrics={initialMetrics}>
-    <WorkerSidebarBody onNavigate={jest.fn()} onOpenAccount={jest.fn()} onChooseMode={jest.fn()} accountLabel="Tài khoản" inviteUserId="worker-1"/>
+    <WorkerSidebarBody onNavigate={jest.fn()} onOpenAccount={jest.fn()} accountLabel="Tài khoản" inviteUserId="worker-1"/>
   </SafeAreaProvider>);
 }
 

@@ -9,6 +9,7 @@ import { readMyPostHistory, type CommunityErrorCode } from './community-api';
 import { ageOf, historySteps, topicName, type CommunityDecision, type CommunityPostHistory, type HistoryStep } from './community-model';
 import { ageLabel } from './community-post-card';
 import { Notice, PrimaryButton, ScreenHeader, StatusPill, errorCode, errorText, reasonCopy, statusReason, type Localize } from './community-ui';
+import { CommunityBody } from './community-sticker';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -110,7 +111,7 @@ export function MyPostHistory({ userId, postId, localize, onBack, onOpenPost }: 
             <Text style={styles.topic}>{topicName(post.topic, post.topicLabel, localize)}</Text>
             <StatusPill status={post.status} localize={localize} />
           </View>
-          <Text style={styles.body} numberOfLines={4}>{post.body}</Text>
+          <CommunityBody body={post.body} localize={localize} style={styles.body} numberOfLines={4} />
           {reason ? <Text style={styles.reason}>{reason}</Text> : null}
           <PrimaryButton label={localize('Xem bài viết', 'View post')} onPress={() => onOpenPost(post.id)} />
         </View>

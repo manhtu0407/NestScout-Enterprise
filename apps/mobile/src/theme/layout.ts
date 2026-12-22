@@ -181,7 +181,7 @@ export const horizonLayout = {
     },
     kaelTabBar: {
       padding: 1, itemWidth: 70, itemHeight: 37, itemRadius: 17,
-      iconSize: 17, iconStroke: 1.7,
+      iconSize: 32, idleOpacity: 0.75,
       gapTop: 6, gapBottom: 6, hitSlopX: 10, hitSlopY: 15,
       lensStiffness: 420, lensDamping: 34, lensMass: 1,
     },
@@ -249,6 +249,7 @@ export const horizonLayout = {
       chipRadius: 16,
       footerBottomInset: 6,
     },
+    swipe: { slop: 12, ratio: 1.5, distance: 72, flingDistance: 24, flingVelocity: 0.5, follow: 0.45 },
     sidebarDrag: { slop: 8, ratio: 1.5, projection: 0.2, settleShare: 0.5, springStiffness: 380, springDamping: 36, springMass: 1 },
     sidebar: {
       glassBleed: 2,
@@ -412,12 +413,12 @@ export const horizonLayout = {
       tileSize: 38, rowIconSize: 19, chevronSize: 18, separatorInset: 66,
     },
     modePicker: {
-      enterDuration: 180, popoverRadius: 22, popoverPadding: 6, popoverLeft: 16, popoverBottom: 96, popoverWidth: 300, popoverRowHeight: 60, popoverRowPadding: 12, popoverRowRadius: 16,
+      roleMenuGap: 8, enterDuration: 180, popoverRadius: 22, popoverPadding: 6, popoverLeft: 16, popoverBottom: 96, popoverWidth: 300, popoverRowHeight: 60, popoverRowPadding: 12, popoverRowRadius: 16,
       rowMinHeight: 64, rowRadius: 16, rowPadding: 12, rowGap: 12,
       rowLabelSize: 14, rowDetailSize: 12, rowDetailGap: 4,
       sheetRadius: 24, sheetPadding: 20, sheetBottomPadding: 20, sheetMaxHeight: '90%',
       titleSize: 20, titleWeight: '600', titleGap: 12, closeSize: 44,
-      optionMinHeight: 68, optionGap: 14, optionIconSize: 20, focusRadius: 12,
+      optionMinHeight: 68, optionGap: 14, optionIconSize: 20, optionImageSize: 32, focusRadius: 12,
       optionLabelSize: 15, optionLabelWeight: '600', optionDetailSize: 12, optionDetailGap: 4,
       iconBoxSize: 40, iconBoxRadius: 20, checkSize: 20,
       separatorHeight: 1, noticeSize: 13, noticeLineHeight: 19, noticeGap: 12,
@@ -518,7 +519,7 @@ export const horizonLayout = {
     avatarPanel: {
       width: 300, gap: 14, padding: 6, radius: 24, rise: 40, startScale: 0.6, rowShift: 8, neckWidth: 24, neckRadius: 12, neckOverlap: 10, neckInset: 10, neckHeight: 34, clockTick: 5000,
       headerPaddingVertical: 10, headerGap: 4, titleSize: 17, titleWeight: '700', titleTracking: -0.2, detailSize: 13,
-      rowMinHeight: 48, rowGap: 10, rowPaddingHorizontal: 12, rowPaddingVertical: 8, rowRadius: 14, labelSize: 14, labelWeight: '500', iconSize: 18, iconStroke: 2,
+      rowMinHeight: 48, rowGap: 10, rowPaddingHorizontal: 12, rowPaddingVertical: 8, rowRadius: 14, labelSize: 14, labelWeight: '500', iconSize: 18, iconStroke: 2, imageSize: 28,
       valueHeight: 26, valuePaddingHorizontal: 10, valueRadius: 13, valueSize: 13, valueWeight: '600',
     },
     autonomyPicker: {
@@ -607,7 +608,7 @@ export const horizonLayout = {
       swapSpring: { stiffness: 320, damping: 34, mass: 1 }, swapScale: 0.96, swapShift: 8,
       backButtonSize: 44, backIconSize: 22, backTop: 8,
       titleSize: 24, titleLineHeight: 30, titleWeight: '700', titleTracking: -0.4, sentTitleSize: 24, sentTitleLineHeight: 30, sentTitleMinScale: 0.8, subtitleSize: 15, subtitleLineHeight: 22, copyGap: 8,
-      switchHeight: 52, switchPadding: 4, switchRadius: 26, switchLabelSize: 15, switchLabelWeight: '600', switchIconSize: 18, switchGap: 8, switchSpring: { damping: 21, stiffness: 280, mass: 1 },
+      switchHeight: 52, switchPadding: 4, switchRadius: 26, switchLabelSize: 15, switchLabelWeight: '600', switchIconSize: 18, roleIconSize: 22, roleIconIdleOpacity: 0.6, switchGap: 8, switchSpring: { damping: 21, stiffness: 280, mass: 1 },
       prefixHeight: 34, prefixRadius: 11, prefixPadding: 10, prefixSize: 16, prefixWeight: '600', revealSize: 36, revealHitSlop: 8,
       ctaHeight: 54, ctaRadius: 27, ctaSize: 17, ctaWeight: '600', ctaGap: 10, ctaIconSize: 20,
       otpWidth: 48, otpHeight: 64, otpRadius: 18, otpGap: 6, otpBorder: 2, otpDigitSize: 28, otpDigitWeight: '700',

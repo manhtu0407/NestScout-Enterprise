@@ -36,6 +36,12 @@ export const inviteEnterImage: ImageSourcePropType = require('../../../assets/si
 
 export const inviteGiftImage: ImageSourcePropType = require('../../../assets/sidebar-icons/invite-gift.png');
 
+export const roleIconImages: Readonly<Record<'guest' | 'client' | 'worker', ImageSourcePropType>> = {
+  guest: require('../../../assets/sidebar-icons/role-guest.png'),
+  client: require('../../../assets/sidebar-icons/role-client.png'),
+  worker: require('../../../assets/sidebar-icons/role-worker.png'),
+};
+
 export function sidebarIconImageFor(id: string): ImageSourcePropType | undefined {
   return Object.prototype.hasOwnProperty.call(sidebarIconImages, id) ? sidebarIconImages[id as keyof typeof sidebarIconImages] : undefined;
 }
@@ -43,3 +49,12 @@ export function sidebarIconImageFor(id: string): ImageSourcePropType | undefined
 export function serviceIconImage(id: ServiceCategoryId): ImageSourcePropType {
   return sidebarIconImages[id];
 }
+
+export const meIconImages = {
+  role: require('../../../assets/sidebar-icons/me-role.png') as ImageSourcePropType,
+  settings: require('../../../assets/sidebar-icons/me-settings.png') as ImageSourcePropType,
+  help: require('../../../assets/sidebar-icons/me-help.png') as ImageSourcePropType,
+  notifications: require('../../../assets/sidebar-icons/me-notifications.png') as ImageSourcePropType,
+  profile: require('../../../assets/sidebar-icons/me-profile.png') as ImageSourcePropType,
+  security: require('../../../assets/sidebar-icons/me-security.png') as ImageSourcePropType,
+};

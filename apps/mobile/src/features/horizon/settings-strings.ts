@@ -13,6 +13,7 @@ export type SettingsStrings = {
   appearance: string;
   reduceMotion: string;
   privacy: string;
+  privacyDetail: string;
   location: string;
   locationDetail: string;
   clearHistory: string;
@@ -73,7 +74,6 @@ export type SettingsStrings = {
   exportFailed: string;
   exportSignedOut: string;
   exportShare: string;
-  consentTitle: string;
   consentBody: readonly string[];
   consentNeeded: string;
   consentFailed: string;
@@ -93,6 +93,7 @@ const vi: SettingsStrings = {
   appearance: 'Giao diện',
   reduceMotion: 'Giảm chuyển động',
   privacy: 'Quyền riêng tư',
+  privacyDetail: 'Dữ liệu với Kael, tải xuống và xoá tài khoản',
   location: 'Vị trí',
   locationDetail: 'Quản lý trong cài đặt thiết bị',
   clearHistory: 'Xoá lịch sử trò chuyện',
@@ -153,10 +154,8 @@ const vi: SettingsStrings = {
   exportFailed: 'Chưa tạo được bản sao dữ liệu. Kiểm tra kết nối rồi thử lại.',
   exportSignedOut: 'Đăng nhập để tải dữ liệu của bạn.',
   exportShare: 'Lưu hoặc chia sẻ',
-  consentTitle: 'Cách Kael sử dụng dữ liệu',
   consentBody: [
-    'Kael gửi tin nhắn và ngữ cảnh trò chuyện tới dịch vụ AI bên ngoài để trả lời.',
-    'Tắt bất cứ lúc nào, khi đó Kael sẽ không trả lời được. Đừng gửi mật khẩu hay thông tin thanh toán.',
+    'Kael gửi tin nhắn, ngữ cảnh trò chuyện tới dịch vụ AI bên ngoài để trả lời. Tắt bất cứ lúc nào, Kael sẽ không trả lời được. Đừng gửi mật khẩu, thông tin thanh toán.',
   ],
   consentNeeded: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý chia sẻ tin nhắn và thông tin liên quan với dịch vụ AI bên ngoài.',
   consentFailed: 'Chưa kiểm tra được trạng thái đồng ý. Kiểm tra kết nối rồi thử lại.',
@@ -176,6 +175,7 @@ const en: SettingsStrings = {
   appearance: 'Appearance',
   reduceMotion: 'Reduce motion',
   privacy: 'Privacy',
+  privacyDetail: 'Kael data, downloads, and account deletion',
   location: 'Location',
   locationDetail: 'Manage in device settings',
   clearHistory: 'Clear chat history',
@@ -236,10 +236,8 @@ const en: SettingsStrings = {
   exportFailed: 'Could not create the data copy. Check your connection and try again.',
   exportSignedOut: 'Sign in to download your data.',
   exportShare: 'Save or share',
-  consentTitle: 'How Kael uses your data',
   consentBody: [
-    'Kael sends your messages and chat context to an external AI service to reply.',
-    'Turn it off anytime; Kael then cannot reply. Never send passwords or payment details.',
+    'Kael sends your messages and chat context to an external AI service to reply. Turn it off anytime; Kael then cannot reply. Never send passwords or payment details.',
   ],
   consentNeeded: 'Your message was not sent. Turn on “Share data with Kael” in Settings › Privacy if you agree to share your message and related details with an external AI service.',
   consentFailed: 'Could not check your agreement. Check your connection and try again.',

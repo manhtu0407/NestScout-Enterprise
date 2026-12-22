@@ -1,8 +1,8 @@
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { dayLabel, Icon, useGlassAccessibility } from '@/features/shared';
+import { dayLabel, Icon, useGlassAccessibility, SwipeView } from '@/features/shared';
 import { appUsageClock } from '@/lib/app-usage';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -16,6 +16,8 @@ const inset = horizonLayout.sidebar.drawerPaddingHorizontal;
 const colors = horizonColors.avatarPanel;
 const leave = Easing.bezier(0.23, 1, 0.32, 1);
 const anchorTop = list.floatingBottom + glass.controlSize;
+const timeImage = require('../../../assets/panel-icons/time.png');
+const accountImage = require('../../../assets/panel-icons/account.png');
 const webControlStyle = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 const parts = ['shell', 'greeting', 'usage', 'account'] as const;
 
@@ -54,6 +56,7 @@ function shift(value: Animated.Value, from: number, to: number) {
 
 type Props = {
   profileName?: string;
+  profileDetails?: readonly string[];
   closeRequest: number;
   onClose: () => void;
   onOpenAccount: () => void;
@@ -61,7 +64,7 @@ type Props = {
   readNow?: () => Date;
 };
 
-export function AvatarPanel({ profileName, closeRequest, onClose, onOpenAccount, readUsage = readClockUsage, readNow = readDeviceTime }: Props) {
+export function AvatarPanel({ profileName, profileDetails = [], closeRequest, onClose, onOpenAccount, readUsage = readClockUsage, readNow = readDeviceTime }: Props) {
   const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const [pops] = useState(() => ({ shell: new Animated.Value(0), greeting: new Animated.Value(0), usage: new Animated.Value(0), account: new Animated.Value(0) }));
@@ -133,22 +136,27 @@ export function AvatarPanel({ profileName, closeRequest, onClose, onOpenAccount,
     </Animated.View>
     {!reduceMotion && <Animated.View testID="avatar-panel-neck" pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.neck, { opacity: thin, transform: [{ scaleY: pops.shell }, { scaleX: thin }] }]}/>}
     <Animated.View nativeID="horizon-avatar-panel" tabIndex={-1} role="dialog" aria-modal accessibilityViewIsModal accessibilityLabel="Bảng nhanh" onAccessibilityEscape={() => dismiss()} pointerEvents={exiting ? 'none' : 'auto'} style={[styles.panel, webControlStyle, shellMotion]}>
+      <SwipeView testID="avatar-panel-swipe" onSwipeDown={() => dismiss()}>
       <Animated.View style={[styles.header, rowMotion(pops.greeting)]}>
         <Text accessibilityRole="header" style={styles.greeting}>{avatarPanelGreeting(moment.now, profileName)}</Text>
         <Text style={styles.date}>{avatarPanelDate(moment.now)}</Text>
       </Animated.View>
-      {usage !== null && <Animated.View accessible accessibilityLabel={`Thời gian dùng app: ${usage}`} style={[styles.row, styles.divided, rowMotion(pops.usage)]}>
-        <Icon name="clock" size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.muted}/>
-        <Text style={styles.rowLabel}>Thời gian dùng app</Text>
+      {profileDetails.length > 0 && <Animated.View style={[styles.header, styles.divided, rowMotion(pops.greeting)]}>
+        {profileDetails.map(detail => <Text key={detail} numberOfLines={3} style={styles.date}>{detail}</Text>)}
+      </Animated.View>}
+      {usage !== null && <Animated.View accessible accessibilityLabel={`Thời gian dùng: ${usage}`} style={[styles.row, styles.divided, rowMotion(pops.usage)]}>
+        <Image source={timeImage} style={styles.rowImage} resizeMode="contain"/>
+        <Text style={styles.rowLabel}>Thời gian dùng</Text>
         <View style={styles.value}><Text style={styles.valueText}>{usage}</Text></View>
       </Animated.View>}
       <Animated.View style={[styles.divided, rowMotion(pops.account)]}>
         <Pressable accessibilityRole="button" accessibilityLabel={localize("Tài khoản", "Account")} accessibilityHint="Mở thông tin tài khoản" onPress={() => dismiss(onOpenAccount)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={({ pressed }) => [styles.row, webControlStyle, (pressed || focused) && styles.rowActive]}>
-          <Icon name="user" size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.muted}/>
+          <Image source={accountImage} style={styles.rowImage} resizeMode="contain"/>
           <Text style={styles.rowLabel}>{localize("Tài khoản", "Account")}</Text>
           <Icon name="chevron" size={metrics.iconSize} strokeWidth={metrics.iconStroke} color={colors.muted}/>
         </Pressable>
       </Animated.View>
+      </SwipeView>
     </Animated.View>
   </View>;
 }
@@ -165,6 +173,7 @@ const styles = StyleSheet.create({
   divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
   row: { minHeight: metrics.rowMinHeight, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: metrics.rowGap, paddingHorizontal: metrics.rowPaddingHorizontal, paddingVertical: metrics.rowPaddingVertical, borderRadius: metrics.rowRadius },
   rowActive: { backgroundColor: colors.rowActive },
+  rowImage: { width: metrics.imageSize, height: metrics.imageSize },
   rowLabel: { flex: 1, color: colors.title, fontSize: metrics.labelSize, fontWeight: metrics.labelWeight },
   value: { minHeight: metrics.valueHeight, paddingHorizontal: metrics.valuePaddingHorizontal, borderRadius: metrics.valueRadius, backgroundColor: colors.valueFill, justifyContent: 'center' },
   valueText: { color: colors.valueText, fontSize: metrics.valueSize, fontWeight: metrics.valueWeight },

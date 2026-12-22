@@ -1,6 +1,6 @@
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Dimensions, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { Animated, Dimensions, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ComposerMenu, usePopoverAnchor, type ComposerMenuAnchor, type ComposerMenuItem } from '@/features/horizon';
@@ -12,8 +12,10 @@ import { horizonColors } from '@/theme/palette';
 import { createComment, readComments, readPost, requestModeration, setHelpful, type CommunityErrorCode, type ModerationOutcome } from './community-api';
 import { AuthorAvatar } from './community-author-avatar';
 import { ageLabel, authorLine, PostCard, PostSkeleton } from './community-post-card';
-import { ageOf, buildThreads, replyProblems, type CommunityComment, type CommunityPost } from './community-model';
+import { ageOf, buildThreads, composeBody, replyProblems, type CommunityComment, type CommunityPost, type CommunityStickerId } from './community-model';
 import { ActionButton, Arrival, Notice, ScreenHeader, errorCode, errorText, type Localize } from './community-ui';
+import { photoToolImage, stickerToolImage } from './community-art';
+import { CommunityBody, StickerAttachment, StickerPicker } from './community-sticker';
 
 const metrics = horizonLayout.supportScreens;
 const community = horizonLayout.communityStyle;
@@ -70,7 +72,7 @@ function CommentRow({ comment, viewerId, localize, now, hasNext, onAuthor, onHel
           </PressScale>
         </View>
         <Text style={styles.meta} numberOfLines={1}>{authorLine(comment.author, localize)}</Text>
-        <Text style={styles.body}>{comment.body}</Text>
+        <CommunityBody body={comment.body} localize={localize} style={styles.body} />
         <View style={styles.actions}>
           <ActionButton
             name="heart"
@@ -92,14 +94,16 @@ function CommentRow({ comment, viewerId, localize, now, hasNext, onAuthor, onHel
 
 const webInputStyle = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0, caretColor: horizonColors.text } as const, default: undefined });
 
-function ReplyComposer({ text, mention, autoFocus, canSend, notice, localize, onChangeText, onSend, onUnsupported }: {
+function ReplyComposer({ text, mention, autoFocus, canSend, notice, sticker, localize, onChangeText, onSticker, onSend, onUnsupported }: {
   text: string;
   mention: string;
   autoFocus: boolean;
   canSend: boolean;
   notice: NoticeState | null;
+  sticker: CommunityStickerId | null;
   localize: Localize;
   onChangeText: (value: string) => void;
+  onSticker: (value: CommunityStickerId | null) => void;
   onSend: () => void;
   onUnsupported: () => void;
 }) {
@@ -107,13 +111,15 @@ function ReplyComposer({ text, mention, autoFocus, canSend, notice, localize, on
   const [progress] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
   const [expanded, setExpanded] = useState(false);
   const scroller = useRef<ScrollViewInstance>(null);
+  const [picking, setPicking] = useState(false);
+  const togglePicker = () => setPicking(current => !current);
   const [caret, setCaret] = useState<{ start: number; end: number } | undefined>(() => (autoFocus ? { start: mention.length, end: mention.length } : undefined));
   const { trigger, anchor: attachAnchor, open: openAttach, close: closeAttach } = usePopoverAnchor<ComposerMenuAnchor>(frame => frame === null
     ? { x: composerMenu.fallbackX, bottom: composerMenu.fallbackBottom }
     : { x: frame.x, bottom: Dimensions.get('window').height - frame.y + composerMenu.anchorGap });
   const attachItems: readonly ComposerMenuItem[] = [
     { id: 'photos', label: localize('Thêm ảnh', 'Add image'), icon: 'image', onPress: onUnsupported },
-    { id: 'sticker', label: localize('Thêm sticker', 'Add sticker'), icon: 'smile', onPress: onUnsupported },
+    { id: 'sticker', label: localize('Thêm sticker', 'Add sticker'), icon: 'smile', onPress: togglePicker },
     { id: 'expand', label: localize('Mở rộng ô nhập', 'Expand the field'), icon: 'expand', onPress: () => setExpanded(current => !current) },
   ];
 
@@ -128,6 +134,8 @@ function ReplyComposer({ text, mention, autoFocus, canSend, notice, localize, on
   return (
     <Animated.View style={[styles.composer, { opacity: progress, transform: [{ translateY }] }]}>
       <GlassSurface variant="control" radius={community.radius26} style={styles.glass}>
+        {picking ? <StickerPicker localize={localize} onPick={next => { onSticker(next); setPicking(false); }} /> : null}
+        {sticker !== null ? <StickerAttachment sticker={sticker} localize={localize} onRemove={() => onSticker(null)} /> : null}
         <View style={styles.composerRow}>
           <View ref={trigger} collapsable={false}>
             <PressScale accessibilityRole="button" accessibilityLabel={localize('Đính kèm', 'Attach')} accessibilityState={{ expanded: attachAnchor !== null }} onPress={openAttach} style={styles.plus}>
@@ -157,16 +165,13 @@ function ReplyComposer({ text, mention, autoFocus, canSend, notice, localize, on
               </View>
             </ScrollView>
             <View style={styles.tools}>
-              {text.length === 0 ? (
+              {text.length === 0 && sticker === null ? (
                 <>
                   <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm ảnh', 'Add image')} onPress={onUnsupported} style={styles.tool}>
-                    <Icon name="image" size={community.iconSize18} color={horizonColors.muted} />
+                    <Image accessibilityIgnoresInvertColors source={photoToolImage} style={styles.toolImage} />
                   </PressScale>
-                  <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm sticker', 'Add sticker')} onPress={onUnsupported} style={styles.tool}>
-                    <Icon name="smile" size={community.iconSize18} color={horizonColors.muted} />
-                  </PressScale>
-                  <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm GIF', 'Add GIF')} onPress={onUnsupported} style={styles.tool}>
-                    <Text style={styles.gif}>GIF</Text>
+                  <PressScale accessibilityRole="button" accessibilityLabel={localize('Thêm sticker', 'Add sticker')} accessibilityState={{ expanded: picking }} onPress={togglePicker} style={styles.tool}>
+                    <Image accessibilityIgnoresInvertColors source={stickerToolImage} style={styles.toolImage} />
                   </PressScale>
                   <PressScale accessibilityRole="button" accessibilityLabel={localize('Mở rộng ô nhập', 'Expand the field')} accessibilityState={{ expanded }} onPress={() => setExpanded(current => !current)} style={styles.tool}>
                     <Icon name="expand" size={community.iconSize18} color={horizonColors.muted} />
@@ -205,6 +210,7 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const [text, setText] = useState('');
+  const [sticker, setSticker] = useState<CommunityStickerId | null>(null);
   const [replyNotice, setReplyNotice] = useState<NoticeState | null>(null);
   const [busy, setBusy] = useState(false);
   const [arrivedId, setArrivedId] = useState<string | null>(null);
@@ -266,16 +272,17 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
   const cancelReply = () => {
     setReplyTo(null);
     setText('');
+    setSticker(null);
     setReplyNotice(null);
     draft.current = null;
   };
 
   const mention = replyTo ? mentionOf(replyTo.authorName) : '';
-  const replyBody = `${mention}${text}`.trim();
-  const canSend = !busy && text.trim().length > 0 && replyProblems(replyBody).length === 0;
+  const replyBody = composeBody(text.trim() === '' ? '' : `${mention}${text}`, sticker);
+  const canSend = !busy && replyBody.length > 0 && replyProblems(replyBody).length === 0;
   const canCompose = userId !== null && canWrite;
   const blockedLabel = userId === null ? localize('Đăng nhập để bình luận', 'Sign in to comment') : localize('Xem vì sao chưa thể bình luận', 'See why you cannot comment yet');
-  const showUnsupported = () => setReplyNotice({ text: localize('Ảnh, sticker và GIF trong bình luận chưa được hỗ trợ.', 'Images, stickers and GIFs are not supported in comments yet.'), tone: 'info' });
+  const showUnsupported = () => setReplyNotice({ text: localize('Ảnh trong bình luận chưa được hỗ trợ.', 'Images are not supported in comments yet.'), tone: 'info' });
 
   const send = async () => {
     if (userId === null || !canWrite) {
@@ -299,6 +306,7 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
         return;
       }
       setText('');
+      setSticker(null);
       setReplyTo(null);
       setArrivedId(current.commentId);
       await reload().catch(() => setNotice({ text: localize('Đã gửi bình luận. Mở lại bài viết để xem.', 'Comment sent. Reopen the post to see it.'), tone: 'info' }));
@@ -389,8 +397,10 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
             autoFocus={replyTo !== null}
             canSend={canSend}
             notice={replyNotice}
+            sticker={sticker}
             localize={localize}
             onChangeText={setText}
+            onSticker={setSticker}
             onSend={send}
             onUnsupported={showUnsupported}
           />
@@ -405,6 +415,7 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
 }
 
 const styles = StyleSheet.create({
+  toolImage: { width: community.space24, height: community.space24 },
   safe: { flex: 1, backgroundColor: horizonColors.bg },
   flex: { flex: 1 },
   content: { paddingTop: community.space8, paddingBottom: community.space24 },
@@ -430,7 +441,7 @@ const styles = StyleSheet.create({
   glass: { padding: community.space8, gap: community.space8 },
   composerRow: { flexDirection: 'row', alignItems: 'center', gap: community.space8 },
   plus: { width: community.size36, height: community.size36, alignItems: 'center', justifyContent: 'center' },
-  field: { flex: 1, minWidth: community.size0, minHeight: community.size40, flexDirection: 'row', alignItems: 'flex-start', paddingLeft: community.space14, paddingRight: community.space4 },
+  field: { flex: 1, minWidth: community.size0, minHeight: community.size40, flexDirection: 'row', alignItems: 'center', paddingLeft: community.space4, paddingRight: community.space4 },
   inputScroll: { flex: 1, minWidth: community.size0, maxHeight: community.size120 },
   inputScrollExpanded: { maxHeight: community.size150 },
   input: { minWidth: community.size0, paddingVertical: community.space8, color: horizonColors.text, fontSize: chatInput.inputFontSize, lineHeight: chatInput.inputLineHeight },
@@ -440,7 +451,6 @@ const styles = StyleSheet.create({
   placeholder: { color: horizonColors.muted },
   tools: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', justifyContent: 'center', gap: community.space4 },
   tool: { width: community.size28, height: community.size28, alignItems: 'center', justifyContent: 'center' },
-  gif: { color: horizonColors.muted, fontSize: community.metaSize, fontWeight: community.weightBold, borderWidth: community.border1, borderColor: horizonColors.muted, borderRadius: community.radius6, paddingHorizontal: community.space4, paddingVertical: community.space2 },
   send: { width: community.size36, height: community.size36, borderRadius: community.radius20, backgroundColor: colors.primaryFill, alignItems: 'center', justifyContent: 'center' },
   sendDisabled: { backgroundColor: colors.tileFill },
 });

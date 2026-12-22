@@ -1,5 +1,6 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { SwipeView } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
 import type { StorageSource } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
@@ -56,7 +57,7 @@ export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed
   const summaryTarget = useOnboardingTarget('earnings-summary');
 
   return (
-    <View style={styles.root}>
+    <SwipeView style={styles.root} onSwipeRight={onBack}>
       <View style={styles.header}>
         <ScreenHeader title={payoutMode ? 'Rút tiền' : 'Thu nhập'} onBack={onBack} />
       </View>
@@ -102,7 +103,7 @@ export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed
           </>
         )}
       </ScrollView>
-    </View>
+    </SwipeView>
   );
 }
 

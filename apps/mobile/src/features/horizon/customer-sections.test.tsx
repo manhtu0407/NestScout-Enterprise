@@ -12,7 +12,7 @@ import { sampleQuotes } from './content';
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess }));
 let mockAccess: Record<string, unknown> = { identity: 'verified', userId: 'user-1', phase: 'client' };
 jest.mock('./use-customer-data', () => ({ useCustomerData: jest.fn() }));
-jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn() }));
+jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn(), readSignInMethods: jest.fn(async () => ({ email: 'minh@example.test', providers: ['email', 'google'] })) }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]) }));
 jest.mock('./use-ai-consent', () => ({ useAiConsent: () => ({ status: 'ready', granted: false, set: mockSetAiConsent }) }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
@@ -132,8 +132,7 @@ test('a text-only profile save sends the edited fields, leaves the stored avatar
   const clearAvatar = jest.fn();
   const avatar = { uri: 'https://example.test/avatars/user-1/avatar?v=1', headers: { Authorization: 'Bearer t' } };
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: { ...storedProfile, avatar_path: 'user-1/avatar' }, avatar }, saveProfile, changeAvatar, clearAvatar }));
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Thông tin cá nhân, Minh' }));
+  await render(<CustomerSection id="personal-info" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
   await fireEvent.changeText(screen.getByLabelText('Họ và tên'), 'Minh Anh');
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
@@ -144,11 +143,25 @@ test('a text-only profile save sends the edited fields, leaves the stored avatar
   expect(clearAvatar).not.toHaveBeenCalled();
 });
 
+test('an optional bio and contact phone are saved, and a malformed phone blocks saving', async () => {
+  const saveProfile = jest.fn().mockResolvedValue(undefined);
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile }));
+  await render(<CustomerSection id="personal-info" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
+  await fireEvent.changeText(screen.getByLabelText('Mô tả'), ' Thích nhà gọn ');
+  await fireEvent.changeText(screen.getByLabelText('Số điện thoại'), '12ab');
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(saveProfile).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText('Số điện thoại'), '0912 345 678');
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(saveProfile).toHaveBeenCalledWith({ display_name: 'Minh', email: '', address: '', bio: 'Thích nhà gọn', contact_phone: '0912345678' });
+});
+
 test('a discarded profile draft is not saved and does not return', async () => {
   const saveProfile = jest.fn();
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile }));
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  await openProfileEditor();
+  await render(<CustomerSection id="personal-info" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
   await fireEvent.changeText(screen.getByLabelText('Họ và tên'), 'Tên khác');
   await fireEvent.press(screen.getByRole('button', { name: 'Đóng bảng chỉnh sửa' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Bỏ thay đổi' }));
@@ -202,18 +215,13 @@ test('a settings change is saved over the stored settings and a failed save says
   expect(saveSettings).toHaveBeenCalledTimes(2);
 });
 
-async function openProfileEditor() {
-  await fireEvent.press(screen.getByRole('button', { name: /^Thông tin cá nhân,/ }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
-}
-
 test('a picked photo is uploaded as the avatar after the profile text is saved', async () => {
   const saveProfile = jest.fn().mockResolvedValue(undefined);
   const changeAvatar = jest.fn().mockResolvedValue(undefined);
   mockPick.mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///new.jpg', mimeType: 'image/jpeg' }] });
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile, changeAvatar }));
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  await openProfileEditor();
+  await render(<CustomerSection id="personal-info" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Thêm ảnh đại diện' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(changeAvatar).toHaveBeenCalledWith({ uri: 'file:///new.jpg', mimeType: 'image/jpeg' }));
@@ -224,8 +232,8 @@ test('a photo of an unsupported type is not uploaded and the save reports failur
   const changeAvatar = jest.fn();
   mockPick.mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///new.gif', mimeType: 'image/gif' }] });
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile: jest.fn().mockResolvedValue(undefined), changeAvatar }));
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  await openProfileEditor();
+  await render(<CustomerSection id="personal-info" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Thêm ảnh đại diện' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   expect(await screen.findByText(/Chưa lưu được/)).toBeTruthy();
@@ -238,11 +246,21 @@ test('removing the stored avatar clears it on the account', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller({
     data: { ...empty, profile: { ...storedProfile, avatar_path: 'user-1/avatar' }, avatar }, saveProfile: jest.fn().mockResolvedValue(undefined), clearAvatar,
   }));
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  await openProfileEditor();
+  await render(<CustomerSection id="personal-info" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Xoá ảnh đại diện' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(clearAvatar).toHaveBeenCalled());
+});
+
+test('a guest gets app preferences in Settings without account notifications or privacy actions', async () => {
+  mockAccess = { identity: 'unverified', identityPending: false, userId: null, phase: 'guest' };
+  jest.mocked(useCustomerData).mockReturnValue(controller());
+  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(screen.getByRole('button', { name: /^Ngôn ngữ/ })).toBeTruthy();
+  expect(screen.queryByText('Cần đăng nhập')).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'Thông báo đẩy' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Quyền riêng tư,/ })).toBeNull();
 });
 
 test('Hỏi Kael is offered only with a Kael connection and hands the request context to Kael', async () => {
@@ -278,8 +296,15 @@ test('Terms remain readable without recording legal acceptance or AI consent', a
 
 test('AI data sharing is a separate explicit privacy choice', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller());
-  await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Cách Kael sử dụng dữ liệu')).toBeTruthy();
+  const onNavigate = jest.fn();
+  const view = await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={onNavigate} />);
+  expect(screen.queryByLabelText('Chia sẻ dữ liệu với Kael')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: /^Quyền riêng tư,/ }));
+  expect(onNavigate).toHaveBeenCalledWith('security');
+  await view.rerender(<CustomerSection id="security" onBack={() => undefined} onNavigate={onNavigate} />);
+  expect(await screen.findByText('minh@example.test')).toBeTruthy();
+  expect(screen.getByText('Đã liên kết')).toBeTruthy();
+  expect(screen.getAllByText('Chưa liên kết')).toHaveLength(2);
   expect(screen.getByText(/tin nhắn.*dịch vụ AI bên ngoài/)).toBeTruthy();
   expect(screen.getByText(/Tắt bất cứ lúc nào.*Kael sẽ không trả lời được/)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Chia sẻ dữ liệu với Kael'));
