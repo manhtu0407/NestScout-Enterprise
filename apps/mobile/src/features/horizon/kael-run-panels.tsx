@@ -7,7 +7,6 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { AgentThinking } from './agent-thinking';
-import { KaelFace } from './kael-face';
 import { LedgerRow } from './ledger-row';
 import { SlideToConfirm } from './slide-to-confirm';
 import { supportStyles } from './support-shell';
@@ -71,7 +70,7 @@ export function KaelRunActivity({ label, steps = [] }: { label: string; steps?: 
   const finished = finishedSteps(steps);
   return <View style={styles.activity}>
     {finished.length > 0 && <WebSearchLog steps={finished} revealed={finished.length} working={false}/>}
-    <AgentThinking label={label} mark={<KaelFace mood="think"/>}/>
+    <AgentThinking label={label}/>
   </View>;
 }
 

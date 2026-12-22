@@ -842,10 +842,10 @@ test('metadata accepts squash ancestry only for a verified merged PR with an ide
 });
 
 test('mobile assets require semantic names and approved feature locations', () => {
-  for (const file of ['apps/mobile/assets/horizon/kael-orb.png', 'apps/mobile/assets/welcome/background.jpg', 'apps/mobile/assets/horizon/intro-transition.json', 'apps/mobile/assets/sidebar/icon.webp', 'apps/mobile/assets/horizon/3d-preview.png', 'apps/mobile/assets/horizon/kael-researching.mp4']) {
+  for (const file of ['apps/mobile/assets/horizon/kael-orb.png', 'apps/mobile/assets/welcome/background.jpg', 'apps/mobile/assets/horizon/intro-transition.json', 'apps/mobile/assets/sidebar/icon.webp', 'apps/mobile/assets/horizon/3d-preview.png', 'apps/mobile/assets/horizon/kael-researching.mp4', 'apps/mobile/assets/horizon/kael-model.glb']) {
     assert.doesNotThrow(() => checkPath(file), file);
   }
-  for (const file of ['apps/mobile/assets/horizon/orb-v7.png', 'apps/mobile/assets/horizon/orb@2x.png', 'apps/mobile/assets/horizon/orb-final.png', 'apps/mobile/assets/horizon/new-orb.png', 'apps/mobile/assets/horizon/orb-20261029.png', 'apps/mobile/assets/horizon/orb.svg', 'apps/mobile/assets/orb.png', 'apps/mobile/assets/horizon/../orb.png', 'apps/mobile/other/horizon/orb.png']) {
+  for (const file of ['apps/mobile/assets/horizon/orb-v7.png', 'apps/mobile/assets/horizon/orb@2x.png', 'apps/mobile/assets/horizon/orb-final.png', 'apps/mobile/assets/horizon/new-orb.png', 'apps/mobile/assets/horizon/orb-20261029.png', 'apps/mobile/assets/horizon/orb.svg', 'apps/mobile/assets/horizon/kael-model.gltf', 'apps/mobile/assets/horizon/kael-model-v2.glb', 'apps/mobile/assets/kael-model.glb', 'apps/mobile/assets/orb.png', 'apps/mobile/assets/horizon/../orb.png', 'apps/mobile/other/horizon/orb.png']) {
     assert.throws(() => checkPath(file), undefined, file);
   }
 });
@@ -869,6 +869,15 @@ test('mobile image signatures and asset name collisions are checked in working a
   write(video, 'not a video');
   assert.throws(() => checkHygiene(repository), /Invalid mobile image content: working/);
   rmSync(path.join(repository, video), { force: true });
+  const model = 'apps/mobile/assets/horizon/kael-model.glb';
+  const container = Buffer.from('glTF\u0002\0\0\0\u0010\0\0\0\0\0\0\0', 'latin1');
+  write(model, container);
+  assert.doesNotThrow(() => checkHygiene(repository));
+  for (const broken of [container.subarray(0, 14), Buffer.concat([container, Buffer.from('hidden')]), 'not a model']) {
+    write(model, broken);
+    assert.throws(() => checkHygiene(repository), /Invalid mobile image content: working/);
+  }
+  rmSync(path.join(repository, model), { force: true });
   write('apps/mobile/assets/horizon/kael-orb.jpg', Buffer.from('ffd8ff', 'hex'));
   assert.throws(() => checkHygiene(repository), /Colliding mobile asset name/);
 });
