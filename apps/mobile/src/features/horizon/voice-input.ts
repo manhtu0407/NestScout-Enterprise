@@ -139,10 +139,10 @@ export function appendTranscript(current: string, transcript: string): string {
 }
 
 export const voiceFailureNotice: Readonly<Record<VoiceFailure, string>> = {
-  permission: 'NestScout chưa có quyền dùng micro hoặc nhận dạng giọng nói. Hãy bật quyền trong Cài đặt.',
-  unsupported: 'Thiết bị này chưa hỗ trợ nhận dạng giọng nói tiếng Việt.',
-  'no-speech': 'Kael chưa nghe thấy giọng nói. Hãy thử nói lại gần micro hơn.',
-  network: 'Không kết nối được dịch vụ nhận dạng giọng nói. Hãy kiểm tra mạng rồi thử lại.',
-  interrupted: 'Ghi âm bị gián đoạn nên Kael chưa nhận được lời nói.',
-  failed: 'Ghi âm gặp lỗi nên Kael chưa nhận được lời nói. Vui lòng thử lại.',
+  permission: 'Bật quyền micro và giọng nói trong Cài đặt.',
+  unsupported: 'Thiết bị chưa hỗ trợ giọng nói tiếng Việt.',
+  'no-speech': 'Chưa nghe rõ. Nói lại nhé.',
+  network: 'Mất kết nối. Thử lại nhé.',
+  interrupted: 'Ghi âm bị gián đoạn. Nói lại nhé.',
+  failed: 'Ghi âm lỗi. Thử lại nhé.',
 };

@@ -39,6 +39,7 @@ export type ReplyRowProps = {
   running: boolean;
   latest: boolean;
   askedAt?: number;
+  failureShown?: boolean;
   canRegenerate: boolean;
   canRetry: boolean;
   canRate: boolean;
@@ -110,7 +111,7 @@ function useReplyReveal({ message, latest, askedAt }: Pick<ReplyRowProps, 'messa
   return { pace, revealing, finish };
 }
 
-export const ReplyRow = memo(function ReplyRow({ message, running, latest, askedAt, canRegenerate, canRetry, canRate, speechAvailable, speaking, speechFailed, canSelect, selecting, question, resolveCitations, handlers }: ReplyRowProps) {
+export const ReplyRow = memo(function ReplyRow({ message, running, latest, askedAt, failureShown = false, canRegenerate, canRetry, canRate, speechAvailable, speaking, speechFailed, canSelect, selecting, question, resolveCitations, handlers }: ReplyRowProps) {
   const localize = useLocalizedCopy();
   const hazard = isKaelHazardReply(message.text);
   const { pace, revealing, finish } = useReplyReveal({ message, latest, askedAt }, hazard);
@@ -122,7 +123,7 @@ export const ReplyRow = memo(function ReplyRow({ message, running, latest, asked
     <View testID="kael-reply-text" onStartShouldSetResponder={() => revealing} onResponderRelease={finish}>
       {hazard ? <KaelHazardReply style={styles.replyText}/> : <CitedReply text={message.text} style={styles.replyText} streaming={running && !incomplete} incomplete={message.incomplete} resolve={resolveCitations} pace={pace}/>}
     </View>
-    {!running && <View style={styles.footer}>
+    {!running && !(incomplete && failureShown) && <View style={styles.footer}>
       {latest && <KaelFace mood={mood}/>}
       <View style={styles.footerContent}>
         {incomplete && <View style={styles.failed}>
@@ -145,6 +146,8 @@ export const ReplyRow = memo(function ReplyRow({ message, running, latest, asked
     {question !== null && !revealing && <QuestionCard
       key={question.id}
       question={question.prompt}
+      hint={question.date ? undefined : localize('Chọn một, hoặc tự ghi.', 'Pick one, or write your own.')}
+      onSkip={() => handlers.onAnswer(localize('Bỏ qua câu này.', 'Skip this question.'))}
       options={question.options.map((label, index) => ({ id: String(index), label }))}
       date={question.date ? {} : undefined}
       onAnswer={handlers.onAnswer}/>}

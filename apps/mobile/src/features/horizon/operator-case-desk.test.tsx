@@ -154,7 +154,7 @@ test('a refused resolution shows a plain message and leaves the case actionable'
   await fireEvent.changeText(screen.getByLabelText('Số tiền hoàn lại (₫, không bắt buộc)'), '20000');
   await fireEvent.press(screen.getByLabelText('Xem lại kết quả hồ sơ Vẫn còn rò nước'));
   await fireEvent(screen.getByLabelText('Xác nhận kết quả hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
-  await screen.findByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.');
+  await screen.findByText('Bạn không có quyền làm việc này.');
   expect(screen.getByLabelText('Xác nhận kết quả hồ sơ Vẫn còn rò nước')).toBeTruthy();
 });
 
@@ -191,7 +191,7 @@ test('a failed audit read shows a message instead of an empty trail', async () =
   const onAudit = jest.fn().mockRejectedValue(new WorkflowError('forbidden'));
   await render(screenFor([openCase()], { onAudit }));
   await fireEvent.press(screen.getByLabelText('Xem nhật ký hồ sơ Vẫn còn rò nước'));
-  await screen.findByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.');
+  await screen.findByText('Bạn không có quyền làm việc này.');
   expect(screen.queryByText('Chưa có nhật ký')).toBeNull();
 });
 
@@ -204,7 +204,7 @@ describe('the connected section', () => {
     await render(<OperatorCaseDeskSection onBack={() => undefined} />);
     await screen.findByLabelText('Nhận xử lý hồ sơ Vẫn còn rò nước');
     await fireEvent.press(screen.getByLabelText('Nhận xử lý hồ sơ Vẫn còn rò nước'));
-    await screen.findByText(/Chưa rõ thao tác đã hoàn tất chưa/);
+    await screen.findByText(/Chưa rõ kết quả. Kiểm tra trước khi thử lại/);
     await fireEvent.press(screen.getByLabelText('Nhận xử lý hồ sơ Vẫn còn rò nước'));
     await waitFor(() => expect(claimOperatorServiceCase).toHaveBeenCalledTimes(2));
     const [first, second] = jest.mocked(claimOperatorServiceCase).mock.calls;
@@ -222,7 +222,7 @@ describe('the connected section', () => {
     await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'Hoàn');
     await fireEvent.press(screen.getByLabelText('Xem lại kết quả hồ sơ Vẫn còn rò nước'));
     await fireEvent(screen.getByLabelText('Xác nhận kết quả hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
-    await screen.findByText(/Chưa rõ thao tác đã hoàn tất chưa/);
+    await screen.findByText(/Chưa rõ kết quả. Kiểm tra trước khi thử lại/);
     await fireEvent(screen.getByLabelText('Xác nhận kết quả hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
     await waitFor(() => expect(resolveOperatorServiceCase).toHaveBeenCalledTimes(2));
     const [first, second] = jest.mocked(resolveOperatorServiceCase).mock.calls;

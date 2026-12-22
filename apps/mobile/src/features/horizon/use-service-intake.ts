@@ -23,14 +23,14 @@ export type IntakeDeps = {
 const defaultDeps: IntakeDeps = { submit: submitRequest, load: loadPendingRequest, save: savePendingRequest, clear: clearPendingRequest, newKey: () => Crypto.randomUUID() };
 
 export const intakeMessages = {
-  uncertain: 'Chưa rõ yêu cầu đã được gửi chưa. Chọn “Kiểm tra và gửi nếu cần”; NestScout sẽ kiểm tra trạng thái để tránh gửi trùng.',
-  pending: 'Yêu cầu trước đó chưa rõ kết quả. Kiểm tra trạng thái trước khi tạo yêu cầu mới để tránh gửi trùng.',
-  forbidden: 'Tài khoản này chưa được phép gửi yêu cầu. Hãy đăng nhập lại bằng tài khoản khách hàng rồi thử lại.',
-  rejected: 'Yêu cầu chưa được tạo. Hãy kiểm tra mô tả và địa điểm rồi thử lại.',
-  session: 'Thông tin đăng nhập đã thay đổi nên yêu cầu chưa được gửi. Hãy đăng nhập lại rồi thử lại.',
-  missing: 'Còn thông tin cần bổ sung trước khi xem lại yêu cầu.',
-  storage: 'Không đọc được bản nháp chưa gửi trên thiết bị này. Hãy thử đọc lại trước khi gửi yêu cầu mới.',
-  storageWrite: 'Chưa thể lưu yêu cầu để gửi an toàn. Yêu cầu chưa được gửi; hãy thử lại.',
+  uncertain: 'Chưa rõ đã gửi chưa. Kiểm tra để tránh gửi trùng.',
+  pending: 'Yêu cầu trước chưa rõ kết quả. Kiểm tra trước nhé.',
+  forbidden: 'Hãy dùng tài khoản khách hàng để gửi.',
+  rejected: 'Chưa tạo được. Kiểm tra mô tả và địa điểm.',
+  session: 'Yêu cầu chưa được gửi. Đăng nhập lại nhé.',
+  missing: 'Còn thiếu thông tin.',
+  storage: 'Chưa đọc được bản nháp. Đọc lại trước khi gửi mới.',
+  storageWrite: 'Yêu cầu chưa được gửi. Thử lại nhé.',
 } as const;
 
 function definitiveMessage(error: unknown): string | null {

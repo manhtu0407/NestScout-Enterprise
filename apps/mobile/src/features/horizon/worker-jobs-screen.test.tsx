@@ -168,7 +168,7 @@ test('a failed submission keeps the form open and retries with the same key', as
   await fireEvent.press(screen.getByLabelText(`Nộp kết quả ${activeJob}`));
   await fireEvent.changeText(screen.getByLabelText('Kết quả công việc'), 'Đã thay ổ khoá mới');
   await fireEvent.press(screen.getByLabelText('Gửi: Mô tả công việc đã làm'));
-  await waitFor(() => expect(screen.getByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Chưa rõ kết quả. Kiểm tra trước khi thử lại.')).toBeTruthy());
   expect(screen.getByLabelText('Kết quả công việc').props.value).toBe('Đã thay ổ khoá mới');
   await fireEvent.press(screen.getByLabelText('Gửi: Mô tả công việc đã làm'));
   await waitFor(() => expect(perform).toHaveBeenCalledTimes(2));
@@ -183,7 +183,7 @@ test('a refused command shows a definitive message without closing the screen', 
   const offers = sampleWorkerJobs.filter(job => job.id === 'job-o1');
   await render(<WorkerJobsScreen initialStage="offer" jobs={offers} perform={perform} onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Từ chối ${offerJob}`));
-  await waitFor(() => expect(screen.getByText('Thông tin vừa thay đổi. Hãy kiểm tra lại trước khi thử tiếp.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Thông tin vừa thay đổi. Kiểm tra lại nhé.')).toBeTruthy());
   expect(screen.getByText(offerJob)).toBeTruthy();
 });
 
@@ -225,7 +225,7 @@ test('a verified-price Worker acceptance can retry after a definitive capacity r
   const accept = screen.getByLabelText(`Nhận việc ${offerJob}`);
   const activate = { nativeEvent: { actionName: 'activate' } };
   await fireEvent(accept, 'accessibilityAction', activate);
-  await waitFor(() => expect(screen.getByText(/nhận đủ số việc cho phép/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/nhận đủ số việc/)).toBeTruthy());
   await waitFor(() => expect(screen.getByLabelText(`Nhận việc ${offerJob}`).props.accessibilityState).toMatchObject({ busy: false }));
   await fireEvent(screen.getByLabelText(`Nhận việc ${offerJob}`), 'accessibilityAction', activate);
   await fireEvent(screen.getByLabelText(`Nhận việc ${offerJob}`), 'accessibilityAction', activate);

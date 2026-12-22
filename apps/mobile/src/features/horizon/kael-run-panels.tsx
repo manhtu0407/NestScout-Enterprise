@@ -1,12 +1,18 @@
-import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
+import { StyleSheet, Text, View, type ColorValue } from 'react-native';
+import { Check, CircleAlert, Clock, Search, type LucideIcon } from 'lucide-react-native';
 
-import type { KaelApproval, KaelTask, KaelTaskStatus } from '@/features/shared';
+import { Icon, PressScale } from '@/features/shared';
+import type { IconName, KaelApproval, KaelTask, KaelTaskStatus, KaelToolOutcome } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { AgentThinking } from './agent-thinking';
 import { KaelFace } from './kael-face';
-import { KaelThinkingStatus } from './kael-thinking-status';
+import { LedgerRow } from './ledger-row';
 import { SlideToConfirm } from './slide-to-confirm';
+import { supportStyles } from './support-shell';
+import type { KaelRunStep } from './use-kael-conversation';
+import { WebSearchLog, type SearchStep } from './web-search-log';
 
 const metrics = horizonLayout.kaelRuntime;
 const motion = horizonLayout.kaelMotion;
@@ -25,38 +31,66 @@ export const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
 
 const stalledStatuses: readonly KaelTaskStatus[] = ['running'];
 
-const dotColors: Readonly<Record<KaelTaskStatus, ColorValue>> = {
-  pending: colors.dotStopped,
-  running: colors.dotActive,
-  waiting_for_input: colors.dotStopped,
-  waiting_for_approval: colors.dotStopped,
-  paused: colors.dotStopped,
-  completed: colors.dotDone,
-  failed: colors.dotStopped,
-  cancelled: colors.dotStopped,
+type TaskLook = Readonly<{ icon: IconName; color: ColorValue }>;
+
+const activeLook: TaskLook = { icon: 'more', color: colors.active };
+const stalledLook: TaskLook = { icon: 'chat', color: colors.yours };
+
+const taskLooks: Readonly<Record<KaelTaskStatus, TaskLook>> = {
+  pending: { icon: 'clock', color: colors.quiet },
+  running: activeLook,
+  waiting_for_input: { icon: 'help', color: colors.yours },
+  waiting_for_approval: { icon: 'user', color: colors.yours },
+  paused: { icon: 'pause', color: colors.quiet },
+  completed: { icon: 'check', color: colors.done },
+  failed: { icon: 'alert', color: colors.failed },
+  cancelled: { icon: 'close', color: colors.quiet },
 };
 
-export function KaelRunActivity({ label }: { label: string }) {
+const stepNotes: Readonly<Record<KaelToolOutcome, string | undefined>> = {
+  succeeded: undefined, approval_required: 'Chờ bạn', failed: 'Chưa được', denied: 'Không được phép', unavailable: 'Chưa dùng được', uncertain: 'Chưa rõ',
+};
+
+const stepIcons: Readonly<Record<KaelToolOutcome, LucideIcon>> = {
+  succeeded: Check, approval_required: Clock, failed: CircleAlert, denied: CircleAlert, unavailable: CircleAlert, uncertain: CircleAlert,
+};
+
+function finishedLabel(label: string): string {
+  const action = label.replace(/^Đang /u, '');
+  return action.charAt(0).toUpperCase() + action.slice(1);
+}
+
+export function finishedSteps(steps: readonly KaelRunStep[]): readonly SearchStep[] {
+  const latest = new Map(steps.map(step => [step.tool, step]));
+  return [...latest.values()].flatMap(step => step.outcome === null ? [] : [{
+    id: step.id, label: finishedLabel(step.label), meta: stepNotes[step.outcome], icon: step.tool === 'web_search' && step.outcome === 'succeeded' ? Search : stepIcons[step.outcome],
+  }]);
+}
+
+export function KaelRunActivity({ label, steps = [] }: { label: string; steps?: readonly KaelRunStep[] }) {
+  const finished = finishedSteps(steps);
   return <View style={styles.activity}>
-    <KaelFace mood="think"/>
-    <KaelThinkingStatus label={label}/>
+    {finished.length > 0 && <WebSearchLog steps={finished} revealed={finished.length} working={false}/>}
+    <AgentThinking label={label} mark={<KaelFace mood="think"/>}/>
   </View>;
 }
 
-type TaskListProps = { tasks: readonly KaelTask[]; processingTaskId?: string | null; processingLabel?: string | null; idle?: boolean };
+type TaskListProps = { tasks: readonly KaelTask[]; processingTaskId?: string | null; processingLabel?: string | null; idle?: boolean; approvals?: readonly KaelApproval[] };
 
-export function KaelTaskList({ tasks, processingTaskId = null, processingLabel = null, idle = false }: TaskListProps) {
+export function KaelTaskList({ tasks, processingTaskId = null, processingLabel = null, idle = false, approvals }: TaskListProps) {
   if (tasks.length === 0) return null;
-  return <View accessibilityLabel="Việc Kael đang theo dõi" style={styles.tasks}>
-    {tasks.map(task => {
+  return <View accessibilityLabel="Việc Kael đang theo dõi">
+    {tasks.map((task, index) => {
       const transient = task.id === processingTaskId && processingLabel !== null;
       const stalled = idle && !transient && stalledStatuses.includes(task.status);
-      const dot = transient ? colors.dotActive : stalled ? colors.dotStopped : dotColors[task.status];
-      const label = transient ? processingLabel : stalled ? 'Đang chờ bạn nhắn tiếp' : kaelTaskStatusLabels[task.status];
-      return <View key={task.id} accessible accessibilityLabel={`${task.title}: ${label}`} style={styles.taskRow}>
-        <View style={[styles.taskDot, { backgroundColor: dot }]}/>
+      const lapsed = idle && !transient && approvals !== undefined && task.status === 'waiting_for_approval' && !approvals.some(approval => approval.task_id === task.id);
+      const uncertain = idle && !transient && approvals?.some(approval => approval.task_id === task.id && approval.kind === 'reconcile') === true;
+      const look = transient ? activeLook : uncertain || stalled || lapsed ? stalledLook : taskLooks[task.status];
+      const label = transient ? processingLabel : uncertain ? 'Chưa rõ kết quả' : stalled ? 'Đang chờ bạn nhắn tiếp' : lapsed ? 'Cần chuẩn bị lại' : kaelTaskStatusLabels[task.status];
+      return <View key={task.id} accessible accessibilityLabel={`${task.title}: ${label}`} style={[styles.taskRow, index > 0 && styles.taskRule]}>
+        <Icon name={look.icon} size={metrics.taskIcon} color={look.color} strokeWidth={metrics.taskIconStroke}/>
         <Text style={styles.taskTitle} numberOfLines={1}>{task.title}</Text>
-        <Text style={styles.taskStatus}>{label}</Text>
+        <Text style={[styles.taskStatus, { color: look.color }]}>{label}</Text>
       </View>;
     })}
   </View>;
@@ -67,10 +101,7 @@ type ApprovalProps = { approval: KaelApproval; disabled: boolean; onDecide: (app
 function ApprovalDetails({ approval }: { approval: KaelApproval }) {
   return <>
     <Text style={styles.cardTitle}>{approval.summary}</Text>
-    {Object.entries(approval.details).map(([label, value]) => <View key={label} style={styles.detail}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
-    </View>)}
+    <View>{Object.entries(approval.details).map(([label, value]) => <LedgerRow key={label} label={label} value={value}/>)}</View>
   </>;
 }
 
@@ -78,21 +109,21 @@ export function KaelApprovalCard({ approval, disabled, onDecide }: ApprovalProps
   if (approval.kind === 'reconcile') {
     return <View accessibilityLabel={`Cần kiểm tra lại: ${approval.summary}`} style={styles.card}>
       <ApprovalDetails approval={approval}/>
-      <Text style={styles.detailLabel}>{approval.tool === 'service_request_submit'
-        ? 'Đã đồng ý gửi. Chọn “Kiểm tra lại” để Kael xác nhận, không gửi trùng. Bạn không cần xác nhận lại.'
-        : 'Chưa rõ thao tác đã được ghi nhận. Chọn “Kiểm tra lại” để Kael kiểm tra, không cần xác nhận lại.'}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Kiểm tra lại ${approval.summary}`} disabled={disabled} onPress={() => onDecide(approval, true)} style={styles.decline}>
-        <Text style={styles.declineText}>Kiểm tra lại</Text>
-      </Pressable>
+      <Text style={styles.footnote}>{approval.tool === 'service_request_submit'
+        ? 'Kiểm tra lại không gửi trùng. Bạn không cần xác nhận lại.'
+        : 'Chưa rõ kết quả. Không cần xác nhận lại.'}</Text>
+      <PressScale accessibilityRole="button" accessibilityLabel={`Kiểm tra lại ${approval.summary}`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => onDecide(approval, true)} style={supportStyles.primary}>
+        <Text style={supportStyles.primaryLabel}>Kiểm tra lại</Text>
+      </PressScale>
     </View>;
   }
   return <View accessibilityLabel={`Cần xác nhận: ${approval.summary}`} style={styles.card}>
     <ApprovalDetails approval={approval}/>
-    <Text style={styles.detailLabel}>{approval.tool === 'service_request_submit' ? 'Yêu cầu này chưa được gửi cho đến khi bạn xác nhận.' : 'Chưa có thao tác nào được thực hiện cho đến khi bạn xác nhận.'}</Text>
+    <Text style={styles.footnote}>{approval.tool === 'service_request_submit' ? 'Chưa gửi cho đến khi bạn xác nhận.' : 'Chưa làm gì cho đến khi bạn xác nhận.'}</Text>
     <SlideToConfirm label="Trượt để xác nhận" accessibilityLabel={`Xác nhận ${approval.summary}`} disabled={disabled} onConfirm={() => onDecide(approval, true)}/>
-    <Pressable accessibilityRole="button" accessibilityLabel="Không thực hiện" disabled={disabled} onPress={() => onDecide(approval, false)} style={styles.decline}>
+    <PressScale accessibilityRole="button" accessibilityLabel="Không thực hiện" disabled={disabled} onPress={() => onDecide(approval, false)} style={styles.decline}>
       <Text style={styles.declineText}>Không thực hiện</Text>
-    </Pressable>
+    </PressScale>
   </View>;
 }
 
@@ -101,17 +132,14 @@ export function KaelIncompleteNote() {
 }
 
 const styles = StyleSheet.create({
-  activity: { flexDirection: 'row', alignItems: 'center', gap: motion.thinkingGap, paddingVertical: motion.thinkingPaddingVertical },
-  tasks: { gap: metrics.taskGap },
-  taskRow: { flexDirection: 'row', alignItems: 'center', gap: metrics.taskRowGap, paddingVertical: metrics.taskPaddingVertical, paddingHorizontal: metrics.taskPaddingHorizontal, borderRadius: metrics.taskRadius, backgroundColor: colors.taskSurface },
-  taskDot: { width: metrics.taskDot, height: metrics.taskDot, borderRadius: metrics.taskDotRadius },
+  activity: { gap: metrics.cardGap, paddingVertical: motion.thinkingPaddingVertical },
+  taskRow: { flexDirection: 'row', alignItems: 'center', gap: metrics.taskRowGap, paddingVertical: metrics.taskPaddingVertical },
+  taskRule: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.rule },
   taskTitle: { flex: 1, color: colors.taskTitle, fontSize: metrics.taskTitleSize, lineHeight: metrics.taskTitleLineHeight },
-  taskStatus: { color: colors.taskStatus, fontSize: metrics.taskStatusSize, lineHeight: metrics.taskStatusLineHeight },
-  card: { gap: metrics.cardGap, padding: metrics.cardPadding, borderRadius: metrics.cardRadius, backgroundColor: colors.cardSurface, borderColor: colors.cardBorder, borderWidth: StyleSheet.hairlineWidth },
+  taskStatus: { fontSize: metrics.taskStatusSize, lineHeight: metrics.taskStatusLineHeight },
+  card: { gap: metrics.cardGap, padding: metrics.cardPadding, borderRadius: metrics.cardRadius, borderCurve: 'continuous', backgroundColor: colors.cardSurface },
   cardTitle: { color: colors.title, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight },
-  detail: { gap: metrics.detailGap },
-  detailLabel: { color: colors.detailLabel, fontSize: metrics.detailLabelSize, lineHeight: metrics.detailLabelLineHeight },
-  detailValue: { color: colors.detailValue, fontSize: metrics.detailValueSize, lineHeight: metrics.detailValueLineHeight },
+  footnote: { color: colors.detailLabel, fontSize: metrics.detailLabelSize, lineHeight: metrics.detailLabelLineHeight },
   decline: { minHeight: metrics.declineHeight, alignItems: 'center', justifyContent: 'center' },
   declineText: { color: colors.decline, fontSize: metrics.declineSize, fontWeight: metrics.declineWeight },
   incomplete: { color: colors.incomplete, fontSize: metrics.incompleteSize, lineHeight: metrics.incompleteLineHeight },

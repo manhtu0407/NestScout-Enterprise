@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { DateCalendar, PressScale, type JobChange, type JobChangeKind } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { FadeIn } from './earnings-motion';
+import { requestStateImages } from './sidebar-icon-assets';
 import { supportStyles } from './support-shell';
 import { TimePicker } from './time-picker';
 import { combineDateAndTime } from './time-slots';
 
+const metrics = horizonLayout.jobChange;
 const requestMetrics = horizonLayout.requestsScreen;
 const requestColors = horizonColors.requestsScreen;
 const webInputStyle = { outlineStyle: 'solid', outlineWidth: 0 } as const;
@@ -19,19 +22,41 @@ export type JobChangesApi = {
   decide: (changeId: string, decision: 'agreed' | 'declined' | 'withdrawn') => Promise<void>;
 };
 
-type Props = { jobId: string; userId: string; api: JobChangesApi; now?: () => Date };
+type Counterpart = 'worker' | 'customer';
+type Props = { jobId: string; userId: string; counterpart: Counterpart; api: JobChangesApi; now?: () => Date };
 
-const kindLabels: Record<JobChangeKind, string> = { cancel: 'huỷ việc', reschedule: 'đổi lịch' };
-const statusLabels = { pending: 'Đang chờ phản hồi', agreed: 'Đã được đồng ý', declined: 'Đã bị từ chối', withdrawn: 'Đã được rút lại' } as const;
+const kindLabels: Record<JobChangeKind, string> = { cancel: 'hủy việc', reschedule: 'đổi lịch' };
+const counterpartLabels: Record<Counterpart, string> = { worker: 'Thợ', customer: 'Khách' };
+const weekdays = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'] as const;
 const maxReason = 500;
 
-function formatLocal(iso: string): string {
-  const date = new Date(iso);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+const pad = (value: number) => String(value).padStart(2, '0');
+
+function headline(change: JobChange, mine: boolean, other: string): string {
+  const kind = kindLabels[change.kind];
+  switch (change.status) {
+    case 'pending': return mine ? `Bạn đã đề nghị ${kind}` : `${other} muốn ${kind}`;
+    case 'agreed': return `Hai bên đã đồng ý ${kind}`;
+    case 'declined': return mine ? `${other} đã từ chối ${kind}` : `Bạn đã từ chối ${kind}`;
+    case 'withdrawn': return mine ? `Bạn đã rút đề nghị ${kind}` : `${other} đã rút đề nghị ${kind}`;
+  }
 }
 
-export function JobChangePanel({ jobId, userId, api, now = () => new Date() }: Props) {
+function ChangeArt({ change }: { change: JobChange }) {
+  if (change.kind === 'cancel' || change.proposedFor === null) return <Image accessibilityIgnoresInvertColors source={requestStateImages.cancelled} style={styles.art} />;
+  const date = new Date(change.proposedFor);
+  return <View accessible={false} importantForAccessibility="no-hide-descendants" aria-hidden style={[styles.leaf, change.status !== 'pending' && change.status !== 'agreed' && styles.faded]}>
+    <Text style={styles.leafMonth}>{`Thg ${date.getMonth() + 1}`}</Text>
+    <Text style={styles.leafDay}>{date.getDate()}</Text>
+  </View>;
+}
+
+function When({ iso }: { iso: string }) {
+  const date = new Date(iso);
+  return <Text style={styles.when}>{`${pad(date.getHours())}:${pad(date.getMinutes())} · ${weekdays[date.getDay()]}, ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`}</Text>;
+}
+
+export function JobChangePanel({ jobId, userId, counterpart, api, now = () => new Date() }: Props) {
   const [changes, setChanges] = useState<JobChange[] | null>(null);
   const [composing, setComposing] = useState<JobChangeKind | null>(null);
   const [reason, setReason] = useState('');
@@ -41,7 +66,7 @@ export function JobChangePanel({ jobId, userId, api, now = () => new Date() }: P
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    api.read(jobId).then(setChanges, () => setError('Chưa tải được các đề nghị thay đổi. Kiểm tra kết nối rồi thử lại.'));
+    api.read(jobId).then(next => { setChanges(next); setError(null); }, () => setError('Chưa tải được đề nghị. Thử lại nhé.'));
   }, [api, jobId]);
 
   useEffect(() => { load(); }, [load]);
@@ -73,53 +98,33 @@ export function JobChangePanel({ jobId, userId, api, now = () => new Date() }: P
       return;
     }
     const kind = composing;
-    void run(async () => { await api.request(jobId, kind, proposedFor, reason.trim() || null); }, 'Chưa gửi được đề nghị. Có thể đã có đề nghị đang chờ hoặc việc đã đóng.');
+    void run(async () => { await api.request(jobId, kind, proposedFor, reason.trim() || null); }, 'Chưa gửi được. Có thể đã có đề nghị khác.');
   };
 
   if (changes === null && error === null) return null;
-  const latest = changes?.[0] ?? null;
+  if (changes === null) return <View style={styles.panel}>
+    <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>
+    <PressScale accessibilityRole="button" accessibilityLabel="Tải lại đề nghị" onPress={load} style={styles.action}>
+      <Text style={styles.actionLabel}>Thử lại</Text>
+    </PressScale>
+  </View>;
+  const latest = changes[0] ?? null;
   const pending = latest !== null && latest.status === 'pending' ? latest : null;
+  const mine = latest?.requestedBy === userId;
+  const other = counterpartLabels[counterpart];
+  const compose = (kind: JobChangeKind) => { setComposing(kind); setError(null); };
+  const answer = (change: JobChange, decision: 'agreed' | 'declined') => void run(() => api.decide(change.id, decision), 'Chưa trả lời được đề nghị. Kiểm tra kết nối rồi thử lại.');
 
   return (
     <View style={styles.panel}>
-      <Text style={styles.title}>Thay đổi lịch hoặc huỷ việc</Text>
-      {latest !== null ? (
-        <View accessibilityLiveRegion="polite" style={styles.latest}>
-          <Text style={styles.body}>
-            {`Đề nghị ${kindLabels[latest.kind]}${latest.proposedFor ? ` sang ${formatLocal(latest.proposedFor)}` : ''}: ${statusLabels[latest.status]}.`}
-          </Text>
-          {latest.reason ? <Text style={styles.note}>{`Lý do: ${latest.reason}`}</Text> : null}
-          {latest.status === 'agreed' ? <Text style={styles.note}>Hai bên đã thống nhất. NestScout chưa tự đổi lịch, đóng việc hay hoàn tiền; hãy xác nhận lại với nhau.</Text> : null}
-        </View>
-      ) : null}
-      {pending !== null ? (
-        pending.requestedBy === userId ? (
-          <PressScale accessibilityRole="button" accessibilityLabel="Rút lại đề nghị" accessibilityState={{ disabled: busy, busy }} onPress={() => void run(() => api.decide(pending.id, 'withdrawn'), 'Chưa rút lại được đề nghị. Kiểm tra kết nối rồi thử lại.')} style={styles.action}>
-            <Text style={styles.actionLabel}>Rút lại đề nghị</Text>
-          </PressScale>
-        ) : (
-          <View style={styles.row}>
-            <PressScale accessibilityRole="button" accessibilityLabel="Đồng ý đề nghị" accessibilityState={{ disabled: busy, busy }} onPress={() => void run(() => api.decide(pending.id, 'agreed'), 'Chưa trả lời được đề nghị. Kiểm tra kết nối rồi thử lại.')} style={supportStyles.primary}>
-              <Text style={supportStyles.primaryLabel}>Đồng ý</Text>
-            </PressScale>
-            <PressScale accessibilityRole="button" accessibilityLabel="Từ chối đề nghị" accessibilityState={{ disabled: busy, busy }} onPress={() => void run(() => api.decide(pending.id, 'declined'), 'Chưa trả lời được đề nghị. Kiểm tra kết nối rồi thử lại.')} style={styles.action}>
-              <Text style={styles.actionLabel}>Từ chối</Text>
-            </PressScale>
+      {composing !== null && pending === null ? (
+        <FadeIn key={composing} style={styles.form}>
+          <View style={styles.copy}>
+            <Text accessibilityRole="header" style={styles.title}>{`Đề nghị ${kindLabels[composing]}`}</Text>
+            <Text style={styles.note}>{`${other} sẽ nhận được đề nghị và trả lời bạn.`}</Text>
           </View>
-        )
-      ) : composing === null ? (
-        <View style={styles.row}>
-          <PressScale accessibilityRole="button" accessibilityLabel="Đề nghị đổi lịch" onPress={() => setComposing('reschedule')} style={styles.action}>
-            <Text style={styles.actionLabel}>Đề nghị đổi lịch</Text>
-          </PressScale>
-          <PressScale accessibilityRole="button" accessibilityLabel="Đề nghị huỷ việc" onPress={() => setComposing('cancel')} style={styles.action}>
-            <Text style={styles.actionLabel}>Đề nghị huỷ việc</Text>
-          </PressScale>
-        </View>
-      ) : (
-        <View style={styles.form}>
           {composing === 'reschedule' ? (
-            <View style={styles.schedule}>
+            <View style={styles.form}>
               <DateCalendar value={day} onChange={setDay} today={now()} label="Chọn ngày mới" />
               <TimePicker label="Giờ mới" value={time} onChange={setTime} minuteStep={30} />
             </View>
@@ -128,39 +133,86 @@ export function JobChangePanel({ jobId, userId, api, now = () => new Date() }: P
             <TextInput accessibilityLabel="Lý do" placeholder="Lý do (không bắt buộc)" placeholderTextColor={horizonColors.muted} value={reason} onChangeText={setReason} maxLength={maxReason} multiline style={[styles.input, webInputStyle]} />
           </View>
           <View style={styles.row}>
-            <PressScale accessibilityRole="button" accessibilityLabel="Gửi đề nghị" accessibilityState={{ disabled: busy, busy }} onPress={submit} style={supportStyles.primary}>
-              <Text style={supportStyles.primaryLabel}>{busy ? 'Đang gửi…' : 'Gửi đề nghị'}</Text>
-            </PressScale>
-            <PressScale accessibilityRole="button" accessibilityLabel="Huỷ soạn đề nghị" onPress={() => { setComposing(null); setError(null); }} style={styles.action}>
+            <PressScale accessibilityRole="button" accessibilityLabel="Hủy soạn đề nghị" onPress={() => { setComposing(null); setError(null); }} wrapperStyle={styles.half} style={styles.action}>
               <Text style={styles.actionLabel}>Đóng</Text>
             </PressScale>
+            <PressScale accessibilityRole="button" accessibilityLabel="Gửi đề nghị" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={submit} wrapperStyle={styles.half} style={[supportStyles.primary, styles.primaryAction, busy && styles.busy]}>
+              <Text style={supportStyles.primaryLabel}>{busy ? 'Đang gửi…' : 'Gửi đề nghị'}</Text>
+            </PressScale>
           </View>
-        </View>
-      )}
+        </FadeIn>
+      ) : <>
+        {latest !== null ? (
+          <FadeIn key={`${latest.id}-${latest.status}`} style={styles.latest}>
+            <View accessibilityLiveRegion="polite" style={styles.summary}>
+              <ChangeArt change={latest} />
+              <View style={styles.copy}>
+                <Text accessibilityRole="header" style={styles.title}>{headline(latest, mine, other)}</Text>
+                {latest.kind === 'reschedule' && latest.proposedFor ? <When iso={latest.proposedFor} /> : null}
+                {pending !== null && mine ? <Text style={styles.note}>{`Đang chờ ${other.toLocaleLowerCase('vi')} trả lời.`}</Text> : null}
+              </View>
+            </View>
+            {latest.reason ? <View style={styles.reason}>
+              <Text style={styles.reasonLabel}>Lý do</Text>
+              <Text style={styles.reasonText}>{latest.reason}</Text>
+            </View> : null}
+            {latest.status === 'agreed' ? <Text style={styles.note}>NestScout chưa tự đổi lịch, đóng việc hay hoàn tiền; hai bên hãy xác nhận lại với nhau.</Text> : null}
+          </FadeIn>
+        ) : <Text accessibilityRole="header" style={styles.title}>Cần đổi lịch hoặc hủy việc?</Text>}
+        {pending === null ? (
+          <View style={styles.row}>
+            <PressScale accessibilityRole="button" accessibilityLabel="Đề nghị đổi lịch" onPress={() => compose('reschedule')} wrapperStyle={styles.half} style={styles.action}>
+              <Text style={styles.actionLabel}>Đổi lịch</Text>
+            </PressScale>
+            <PressScale accessibilityRole="button" accessibilityLabel="Đề nghị hủy việc" onPress={() => compose('cancel')} wrapperStyle={styles.half} style={styles.action}>
+              <Text style={styles.actionLabel}>Hủy việc</Text>
+            </PressScale>
+          </View>
+        ) : mine ? (
+          <PressScale accessibilityRole="button" accessibilityLabel="Rút lại đề nghị" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => void run(() => api.decide(pending.id, 'withdrawn'), 'Chưa rút lại được đề nghị. Kiểm tra kết nối rồi thử lại.')} style={[styles.action, busy && styles.busy]}>
+            <Text style={styles.actionLabel}>Rút lại đề nghị</Text>
+          </PressScale>
+        ) : <>
+          <View style={styles.row}>
+            <PressScale accessibilityRole="button" accessibilityLabel="Từ chối đề nghị" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => answer(pending, 'declined')} wrapperStyle={styles.half} style={[styles.action, busy && styles.busy]}>
+              <Text style={styles.actionLabel}>Từ chối</Text>
+            </PressScale>
+            <PressScale accessibilityRole="button" accessibilityLabel="Đồng ý đề nghị" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => answer(pending, 'agreed')} wrapperStyle={styles.half} style={[supportStyles.primary, styles.primaryAction, busy && styles.busy]}>
+              <Text style={supportStyles.primaryLabel}>{pending.kind === 'cancel' ? 'Đồng ý hủy' : 'Đồng ý'}</Text>
+            </PressScale>
+          </View>
+          <Text style={styles.note}>{pending.kind === 'cancel' ? 'Đồng ý chỉ ghi nhận thỏa thuận. Việc chưa tự đóng và chưa tự hoàn tiền.' : 'Đồng ý chỉ ghi nhận thỏa thuận. Lịch chưa tự đổi.'}</Text>
+        </>}
+      </>}
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  panel: { gap: requestMetrics.infoGap },
-  title: { color: requestColors.infoLabel, fontSize: requestMetrics.detailTitleSize, fontWeight: requestMetrics.detailTitleWeight },
-  latest: { gap: requestMetrics.metaGap },
-  body: { color: horizonColors.text, fontSize: requestMetrics.noteSize },
-  note: { color: horizonColors.muted, fontSize: requestMetrics.noteSize },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: requestMetrics.cardGap },
-  form: { gap: requestMetrics.infoGap },
-  schedule: { gap: requestMetrics.infoGap },
-  box: { borderRadius: requestMetrics.actionRadius, backgroundColor: requestColors.actionSecondaryFill, paddingHorizontal: requestMetrics.cardPadding },
-  input: { minHeight: requestMetrics.actionHeight, color: horizonColors.text, fontSize: requestMetrics.noteSize },
-  action: {
-    height: requestMetrics.actionHeight,
-    paddingHorizontal: requestMetrics.cardPadding,
-    borderRadius: requestMetrics.actionRadius,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: requestColors.actionSecondaryFill,
-  },
+  panel: { gap: metrics.gap },
+  latest: { gap: metrics.gap },
+  form: { gap: metrics.gap },
+  summary: { flexDirection: 'row', alignItems: 'center', gap: metrics.gap },
+  copy: { flex: 1, minWidth: 0, gap: metrics.copyGap },
+  title: { color: horizonColors.text, fontSize: requestMetrics.stateTitleSize, lineHeight: requestMetrics.stateLineHeight, fontWeight: requestMetrics.cardTitleWeight },
+  when: { color: horizonColors.text, fontSize: requestMetrics.stateTextSize, lineHeight: requestMetrics.stateTextLineHeight, fontVariant: ['tabular-nums'] },
+  note: { color: horizonColors.muted, fontSize: metrics.noteSize, lineHeight: metrics.noteLine },
+  art: { width: metrics.leafSize, height: metrics.leafSize },
+  leaf: { width: metrics.leafSize, height: metrics.leafSize, borderRadius: metrics.leafRadius, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: requestColors.tileFill },
+  leafMonth: { color: requestColors.nextAccent, fontSize: metrics.leafMonthSize, lineHeight: metrics.leafMonthLine, fontWeight: requestMetrics.cardTitleWeight },
+  leafDay: { color: horizonColors.text, fontSize: metrics.leafDaySize, lineHeight: metrics.leafDayLine, fontWeight: requestMetrics.cardTitleWeight, fontVariant: ['tabular-nums'] },
+  faded: { opacity: requestMetrics.actionLockedOpacity },
+  reason: { gap: metrics.copyGap },
+  reasonLabel: { color: requestColors.infoLabel, fontSize: metrics.noteSize, lineHeight: metrics.noteLine },
+  reasonText: { color: horizonColors.text, fontSize: requestMetrics.stateTextSize, lineHeight: requestMetrics.stateTextLineHeight },
+  row: { flexDirection: 'row', gap: metrics.buttonGap },
+  half: { flex: 1 },
+  box: { borderRadius: metrics.leafRadius, backgroundColor: requestColors.actionSecondaryFill, paddingHorizontal: requestMetrics.cardPadding },
+  input: { minHeight: metrics.inputMin, paddingVertical: metrics.gap, color: horizonColors.text, fontSize: requestMetrics.stateTextSize, lineHeight: requestMetrics.stateTextLineHeight },
+  action: { height: requestMetrics.actionHeight, paddingHorizontal: requestMetrics.cardPadding, borderRadius: requestMetrics.actionRadius, alignItems: 'center', justifyContent: 'center', backgroundColor: requestColors.actionSecondaryFill },
+  primaryAction: { minHeight: requestMetrics.actionHeight, paddingHorizontal: requestMetrics.cardPadding },
+  busy: { opacity: requestMetrics.actionLockedOpacity },
   actionLabel: { color: requestColors.actionSecondaryLabel, fontSize: requestMetrics.actionSize, fontWeight: requestMetrics.actionWeight },
-  error: { color: horizonColors.supportScreens.danger, fontSize: requestMetrics.noteSize },
+  error: { color: horizonColors.supportScreens.danger, fontSize: metrics.noteSize, lineHeight: metrics.noteLine },
 });

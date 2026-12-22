@@ -6,7 +6,7 @@ export type ComposerImage = { uri: string; mimeType?: string; fileSize?: number 
 export const composerImageLimit = 5;
 const noImages: readonly ComposerImage[] = [];
 
-const cameraDeniedNotice = 'Chưa có quyền camera. Bật quyền Camera trong Cài đặt để chụp ảnh.';
+const cameraDeniedNotice = 'Bật quyền Camera trong Cài đặt.';
 
 export function useComposerMedia(initialImages: readonly ComposerImage[] = noImages, onImagesChange?: (images: readonly ComposerImage[]) => void, externallyManaged = false) {
   const [localImages, setImages] = useState<ComposerImage[]>(() => [...initialImages]);
@@ -30,7 +30,7 @@ export function useComposerMedia(initialImages: readonly ComposerImage[] = noIma
     if (inFlight.current || images.length >= composerImageLimit) return;
     inFlight.current = true;
     setError(null);
-    const failure = source === 'camera' ? 'Không thể mở camera. Vui lòng thử lại.' : 'Không thể mở thư viện ảnh. Vui lòng thử lại.';
+    const failure = source === 'camera' ? 'Chưa mở được camera. Thử lại nhé.' : 'Chưa mở được thư viện ảnh. Thử lại nhé.';
     try {
       if (source === 'camera') {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -52,7 +52,7 @@ export function useComposerMedia(initialImages: readonly ComposerImage[] = noIma
       }
       const picked = result.assets.filter(asset => asset.uri && (!asset.type || asset.type === 'image'))
         .map(asset => ({ uri: asset.uri, mimeType: asset.mimeType, fileSize: asset.fileSize }));
-      if (picked.length === 0) { setError('Không thể đọc ảnh đã chọn. Vui lòng thử lại.'); return; }
+      if (picked.length === 0) { setError('Chưa đọc được ảnh. Chọn lại nhé.'); return; }
       const accepted = picked.slice(0, composerImageLimit - images.length);
       if (Platform.OS === 'web') {
         if (!externallyManaged) for (const item of accepted) if (item.uri.startsWith('blob:')) objectUrls.current.add(item.uri);

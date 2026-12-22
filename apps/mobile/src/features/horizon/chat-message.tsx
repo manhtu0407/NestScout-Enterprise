@@ -63,7 +63,7 @@ export function ChatMessage({ role, time, sentAt, text, segments, status, footer
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-end', gap: metrics.rowGap },
+  row: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'flex-end', gap: metrics.rowGap },
   rowUser: { justifyContent: 'flex-end' },
   column: { maxWidth: metrics.bubbleMaxWidth, gap: metrics.bubbleGap, alignItems: 'flex-start', flexShrink: 1 },
   columnUser: { alignItems: 'flex-end' },

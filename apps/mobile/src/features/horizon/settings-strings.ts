@@ -157,9 +157,9 @@ const vi: SettingsStrings = {
   consentBody: [
     'Kael gửi tin nhắn, ngữ cảnh trò chuyện tới dịch vụ AI bên ngoài để trả lời. Tắt bất cứ lúc nào, Kael sẽ không trả lời được. Đừng gửi mật khẩu, thông tin thanh toán.',
   ],
-  consentNeeded: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư nếu bạn đồng ý chia sẻ tin nhắn và thông tin liên quan với dịch vụ AI bên ngoài.',
-  consentFailed: 'Chưa kiểm tra được trạng thái đồng ý. Kiểm tra kết nối rồi thử lại.',
-  consentChecking: 'Đang kiểm tra lựa chọn chia sẻ. Hãy thử gửi lại sau giây lát.',
+  consentNeeded: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư.',
+  consentFailed: 'Chưa kiểm tra được. Thử lại nhé.',
+  consentChecking: 'Đang kiểm tra. Gửi lại sau giây lát.',
 };
 
 const en: SettingsStrings = {
@@ -239,9 +239,9 @@ const en: SettingsStrings = {
   consentBody: [
     'Kael sends your messages and chat context to an external AI service to reply. Turn it off anytime; Kael then cannot reply. Never send passwords or payment details.',
   ],
-  consentNeeded: 'Your message was not sent. Turn on “Share data with Kael” in Settings › Privacy if you agree to share your message and related details with an external AI service.',
-  consentFailed: 'Could not check your agreement. Check your connection and try again.',
-  consentChecking: 'Checking your sharing choice. Try sending again in a moment.',
+  consentNeeded: 'Your message was not sent. Turn on “Share data with Kael” in Settings › Privacy.',
+  consentFailed: 'Could not check. Try again.',
+  consentChecking: 'Checking. Send again in a moment.',
 };
 
 export function settingsStrings(language: Language): SettingsStrings {

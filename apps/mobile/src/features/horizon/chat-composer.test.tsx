@@ -121,13 +121,13 @@ test('a save that fails is reported even when it arrives late', async () => {
   await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
   await pass(horizonLayout.autonomyPicker.holdDuration);
   await view.rerender(<ModeHarness failed />);
-  expect(screen.getByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeTruthy();
+  expect(screen.getByText('Chưa lưu được. Thử lại nhé.')).toBeTruthy();
   jest.useRealTimers();
 });
 
 test('a mode that could not be read is not reported as a failed save before any tap', async () => {
   await render(<ModeHarness failed />);
-  expect(screen.queryByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeNull();
+  expect(screen.queryByText('Chưa lưu được. Thử lại nhé.')).toBeNull();
 });
 
 test('the mode cannot be switched again while the last choice is still being saved', async () => {
@@ -142,7 +142,7 @@ test('a composer error takes the place of the failed mode save', async () => {
   await fireEvent.press(screen.getByLabelText('Chế độ Kael: Ask, hỏi từng bước'));
   await view.rerender(<ModeHarness failed error="Không gửi được tin nhắn." />);
   expect(screen.getByText('Không gửi được tin nhắn.')).toBeTruthy();
-  expect(screen.queryByText('Chưa lưu được lựa chọn. Bạn thử lại nhé.')).toBeNull();
+  expect(screen.queryByText('Chưa lưu được. Thử lại nhé.')).toBeNull();
 });
 
 test('a next-message hint takes the place of the faint prompt without becoming part of the draft', async () => {

@@ -79,7 +79,7 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
       const asset = result.canceled ? undefined : result.assets[0];
       if (uri) setDraft(current => ({ ...current, avatarUri: uri, avatarHeaders: undefined, avatarMimeType: asset?.mimeType }));
     } catch {
-      setPickError(localize('Không thể mở thư viện ảnh. Vui lòng thử lại.', "Could not open the photo library. Please try again."));
+      setPickError(localize('Chưa mở được thư viện ảnh. Thử lại nhé.', "Could not open the photo library. Please try again."));
     }
   };
   const removeAvatar = () => setDraft(current => ({ ...current, avatarUri: undefined, avatarHeaders: undefined, avatarMimeType: undefined }));

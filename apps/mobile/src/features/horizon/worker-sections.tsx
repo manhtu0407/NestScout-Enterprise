@@ -17,12 +17,15 @@ import { jobChangesApiFor } from './job-changes-api';
 import { toWorkerPayoutView } from './worker-payout';
 import { useWorkerSettlements } from './worker-settlements';
 import { workerJobPrompt } from './kael-handoff';
+import { WorkerKaelScreen } from './worker-kael-screen';
 import { workerProfileTabForSidebarId } from './worker-profile';
 import { WorkerProfileScreen } from './worker-profile-screen';
 import { toWorkerJobs, toWorkerNotificationItems, toWorkerProfileView } from './worker-views';
 
+const workerKaelSectionId = 'worker-kael';
+
 export function isWorkerSection(id: string | undefined): id is string {
-  return id !== undefined && (workerJobStageForSidebarId(id) !== null || workerProfileTabForSidebarId(id) !== null || id === 'worker-earnings' || id === 'worker-payout' || id === 'worker-notifications');
+  return id !== undefined && (workerJobStageForSidebarId(id) !== null || workerProfileTabForSidebarId(id) !== null || id === 'worker-earnings' || id === 'worker-payout' || id === 'worker-notifications' || id === workerKaelSectionId);
 }
 
 type Props = { id: string; onBack: () => void; onNavigate?: (id: string) => void; onAskKael?: (prompt: string) => void };
@@ -52,6 +55,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   const notificationItems = useMemo(() => toWorkerNotificationItems(data.notifications, now), [data.notifications, now]);
   const title = notices ? localize('Thông báo', "Notifications") : earningsMode === 'payout' ? localize('Rút tiền', "Withdraw funds") : earningsMode !== null ? localize('Thu nhập', "Earnings") : profileTab === null ? localize('Công việc', "Jobs") : localize('Hồ sơ nghề', "Professional profile");
 
+  if (userId !== null && id === workerKaelSectionId && onAskKael) return <WorkerKaelScreen onBack={onBack} onAsk={onAskKael} />;
   if (userId === null || (stage === null && profileTab === null && earningsMode === null && !notices)) {
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty icon="user" title={localize("Chỉ dành cho Thợ", "For professionals only")} body={localize("Đăng nhập bằng tài khoản Thợ đã được cấp quyền để xem mục này.", "Sign in with an authorized professional account to view this section.")} />

@@ -118,8 +118,8 @@ export function RequestDispatchPanel({ title, canRetry, canCancel, canReclassify
       {escalatedHint !== null ? <Text accessibilityLiveRegion="polite" style={styles.caption}>{escalatedHint}</Text> : null}
       {waitHint !== null ? <Text style={styles.caption}>{waitHint}</Text> : null}
       {canCancel ? (
-        <PressScale accessibilityRole="button" accessibilityLabel={`Hủy yêu cầu ${title}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { setConfirming(true); setError(null); setNotice(null); }} style={supportStyles.secondary}>
-          <Text style={supportStyles.secondaryLabel}>Hủy yêu cầu</Text>
+        <PressScale accessibilityRole="button" accessibilityLabel={`Hủy yêu cầu ${title}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { setConfirming(true); setError(null); setNotice(null); }} style={styles.quiet}>
+          <Text style={styles.quietLabel}>Hủy yêu cầu</Text>
         </PressScale>
       ) : null}
     </>}
@@ -131,6 +131,8 @@ export function RequestDispatchPanel({ title, canRetry, canCancel, canReclassify
 const styles = StyleSheet.create({
   root: { gap: metrics.rowGap },
   caption: { color: colors.muted, fontSize: metrics.captionSize, lineHeight: metrics.captionLine },
+  quiet: { minHeight: metrics.questionOptionMin, alignItems: 'center', justifyContent: 'center' },
+  quietLabel: { color: colors.muted, fontSize: metrics.bodySize, fontWeight: metrics.titleWeight },
   disabled: { opacity: metrics.lockedOpacity },
   error: { color: colors.dangerFg, fontSize: metrics.captionSize },
 });

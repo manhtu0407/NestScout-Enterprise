@@ -16,7 +16,8 @@ const mockAccess = {
 
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess, EntryRedirect: () => null }));
 jest.mock('@/lib/supabase-client', () => ({ getSupabaseClient: () => ({ auth: {} }) }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: jest.requireActual<typeof import('react')>('react').useEffect }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: jest.requireActual<typeof import('react')>('react').useEffect }));
 const mockConsent = { status: 'ready', granted: true };
 const mockSetConsent = jest.fn();
 const mockMarkRequired = jest.fn();
@@ -96,7 +97,7 @@ test('a pending confirmation shows the gray attention banner with the approval c
   script([started, task('waiting_for_approval'), approval, completed('Bạn xác nhận nhé.')]);
   await renderEntry();
   await say('Nhờ Kael tạo yêu cầu sửa vòi nước');
-  expect(screen.getByLabelText(/^Chờ bạn xác nhận\. Yêu cầu này chưa được gửi cho đến khi bạn trượt để xác nhận/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Chờ bạn xác nhận\. Yêu cầu chưa gửi\. Trượt để xác nhận/)).toBeTruthy();
   expect(screen.getByLabelText('Cần xác nhận: Gửi yêu cầu dịch vụ')).toBeTruthy();
   expect(screen.queryByText('Đã gửi yêu cầu')).toBeNull();
 });
@@ -149,7 +150,7 @@ test('a verified submission shows the receipt banner, which can be dismissed, an
   await say('Nhờ Kael tạo yêu cầu sửa vòi nước');
   await act(async () => { fireEvent(screen.getByLabelText('Xác nhận Gửi yêu cầu dịch vụ'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } }); });
   expect(await screen.findByText('Đã gửi yêu cầu')).toBeTruthy();
-  expect(screen.getByText(/Chưa có thợ hay lịch hẹn được xác nhận/)).toBeTruthy();
+  expect(screen.getByText(/Chưa có thợ hay lịch hẹn/)).toBeTruthy();
   expect(screen.queryByLabelText(/^Chờ bạn xác nhận\./)).toBeNull();
   await act(async () => { fireEvent.press(screen.getByLabelText('Đóng')); });
   await waitFor(() => expect(screen.queryByText('Đã gửi yêu cầu')).toBeNull());
@@ -165,7 +166,7 @@ test('a verified receipt stays visible while another task still awaits confirmat
   expect(await screen.findByText('Đã gửi yêu cầu')).toBeTruthy();
   expect(screen.getByLabelText('Cần xác nhận: Gửi yêu cầu điện')).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByLabelText('Đóng')); });
-  await waitFor(() => expect(screen.getByLabelText(/^Chờ bạn xác nhận\. Yêu cầu này chưa được gửi/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByLabelText(/^Chờ bạn xác nhận\. Yêu cầu chưa gửi/)).toBeTruthy());
   expect(screen.getByLabelText('Cần xác nhận: Gửi yêu cầu điện')).toBeTruthy();
   expect(screen.queryByText(/Chưa có gì được gửi/)).toBeNull();
 });
@@ -205,7 +206,7 @@ test('a failed run after a verified one does not keep the earlier success banner
   await say('Gửi thêm một yêu cầu nữa');
   await waitFor(() => expect(mockStream).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByText('Đã gửi yêu cầu')).toBeNull());
-  expect((await screen.findAllByText('Kael gặp trục trặc khi trả lời. Bạn có thể thử lại.')).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText('Kael gặp trục trặc. Thử lại nhé.')).length).toBeGreaterThan(0);
 });
 
 test('while the approved submission is in flight the task row shows the activity instead of a stored status', async () => {
@@ -271,4 +272,24 @@ test('an account notice pushes the conversation down by its measured height, whi
     mockAccess.notice = null;
     jest.useRealTimers();
   }
+});
+
+test('a server consent refusal leads to the privacy settings, and once sharing is on the same message can be sent again', async () => {
+  mockStream.mockResolvedValueOnce({ kind: 'refused', code: 'consent_required', message: '', retryable: false });
+  mockMarkRequired.mockImplementationOnce(() => { mockConsent.granted = false; });
+  const view = await renderEntry();
+  await say('Nhờ Kael giúp tôi');
+  const entry = () => <SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>;
+  await view.rerender(entry());
+  await fireEvent.press(await screen.findByText('Mở Cài đặt'));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/section', params: { id: 'security' } });
+  expect(mockStream).toHaveBeenCalledTimes(1);
+  mockConsent.granted = true;
+  await view.rerender(entry());
+  mockStream.mockImplementationOnce(async (_user, _request, onEvent) => emit(onEvent, [started, completed('Đã nhận.')]));
+  await act(async () => { fireEvent.press(screen.getByText('Thử lại')); });
+  await waitFor(() => expect(mockStream).toHaveBeenCalledTimes(2));
+  expect(mockStream.mock.calls[1]?.[1].action).toEqual({ type: 'message', text: 'Nhờ Kael giúp tôi' });
+  await fireEvent(await screen.findByTestId('kael-reply-text'), 'responderRelease');
+  expect(screen.getByText('Đã nhận.')).toBeTruthy();
 });

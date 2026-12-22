@@ -1,6 +1,6 @@
 import { kaelTabBarHostPadding } from '@/features/shared';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
 import { Animated, AppState, Easing, Keyboard, Platform, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,10 +16,15 @@ import { ReplyRow, UserRow } from './kael-message-rows';
 import type { ReplyRowHandlers } from './kael-message-rows';
 import { useKaelSpeech } from './kael-speech';
 import { isDecisionEcho } from './use-kael-conversation';
-import type { KaelChatMessage } from './use-kael-conversation';
+import type { KaelChatMessage, KaelRunStep } from './use-kael-conversation';
+import { ChatMarker } from './chat-marker';
+import { chatDayBetween, type ChatDay } from './message-time';
+import { openRequestDraft } from './request-draft';
+import { RequestSummary } from './request-summary';
 import type { ComposerImage } from './composer-media';
 import { ConversationMenu } from './conversation-menu';
 import type { ConversationMenuItem } from './conversation-menu';
+import { KaelFailureNote, type KaelFailure } from './kael-failure-note';
 import { KaelIntro } from './kael-intro';
 import { kaelIntroSession } from './kael-intro-session';
 import { KaelChatNav } from './kael-nav';
@@ -49,6 +54,8 @@ type Props = {
   onInput: (value: string) => void;
   onSubmit: (images: readonly ComposerImage[]) => void;
   composerError: string | null;
+  failure?: KaelFailure | null;
+  onRecover?: () => void | Promise<void>;
   onClearComposerError: () => void;
   draftImages?: readonly ComposerImage[];
   onDraftImagesChange?: (images: readonly ComposerImage[]) => void;
@@ -70,6 +77,7 @@ type Props = {
   onRate?: (message: KaelChatMessage, rating: FeedbackKind | null, reason: FeedbackReason | null) => Promise<boolean>;
   onRegenerate?: (message: KaelChatMessage) => void;
   activity?: string | null;
+  steps?: readonly KaelRunStep[];
   tasks?: readonly KaelTask[];
   approvals?: readonly KaelApproval[];
   busy?: boolean;
@@ -93,8 +101,21 @@ function sameQuestions(before: readonly ChatHistoryEntry[], after: readonly Chat
 
 const noTasks: readonly KaelTask[] = [];
 const noApprovals: readonly KaelApproval[] = [];
+const noSteps: readonly KaelRunStep[] = [];
 
-export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, onCommunity, onMe, navTab = 'chat' }: Props) {
+function chatDays(messages: readonly KaelChatMessage[]): ReadonlyMap<string, ChatDay> {
+  const days = new Map<string, ChatDay>();
+  let previous: number | null = null;
+  for (const message of messages) {
+    if (message.sentAt === undefined) continue;
+    const day = chatDayBetween(previous, message.sentAt);
+    if (day !== null) days.set(message.id, day);
+    previous = message.sentAt;
+  }
+  return days;
+}
+
+export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, failure = null, onRecover, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, steps = noSteps, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, onCommunity, onMe, navTab = 'chat' }: Props) {
   const localize = useLocalizedCopy();
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
@@ -280,6 +301,9 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     onToggleSelect: id => setSelectingId(current => current === id ? null : id),
     onAnswer: answer => latest.current.onAnswer?.(answer),
   }), []);
+  const days = chatDays(messages);
+  const draft = busy || draftLocked || question !== null || !onAnswer ? null : openRequestDraft(tasks, approvals);
+  const fillDraft = (label: string) => changeInput(input.trim() === '' ? `${label}: ` : `${input.trimEnd()}\n${label}: `);
   const menuItems: readonly ConversationMenuItem[] = [
     { id: 'new', label: localize('Trò chuyện mới', "New conversation"), icon: 'compose', onPress: startNew },
     { id: 'share', label: localize('Chia sẻ', "Share"), icon: 'share', onPress: share },
@@ -297,16 +321,18 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
       <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { cancelPendingScroll(); cancelHold(); anchor.current = dragBegan(anchor.current); }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={[styles.conversationContent, { paddingBottom: bubbles.chatContentPaddingBottom + conversationBottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Animated.View testID="kael-conversation-header-space" style={{ height: Animated.add(inset, metrics.navHeight - metrics.chatGap) }}/>
         {messages.map((m, index) => {
-          if (m.role === 'user') return <UserRow key={m.id} message={m} userId={mediaOwnerId}/>;
+          const day = days.get(m.id);
+          const marker = day === undefined ? null : <ChatMarker label={day.kind === 'date' ? day.text : day.kind === 'today' ? localize('Hôm nay', 'Today') : localize('Hôm qua', 'Yesterday')}/>;
+          if (m.role === 'user') return <Fragment key={m.id}>{marker}<UserRow message={m} userId={mediaOwnerId}/></Fragment>;
           const isLast = m.id === lastMessage?.id;
           const asked = messages[index - 1];
           const canRegenerate = Boolean(onRegenerate) && isLast && !busy && !pendingConfirmation;
-          return <ReplyRow
-            key={m.id}
+          return <Fragment key={m.id}>{marker}<ReplyRow
             message={m}
             running={busy && isLast}
             latest={isLast}
             askedAt={m.arrivedAt === undefined ? undefined : asked?.sentAt}
+            failureShown={failure !== null && !busy && isLast}
             canRegenerate={canRegenerate}
             canRetry={canRegenerate && asked?.role === 'user' && !isDecisionEcho(asked.text)}
             canRate={Boolean(onRate) && (m.runId !== undefined || m.storedId !== undefined)}
@@ -317,11 +343,13 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
             selecting={selectingId === m.id}
             question={isLast && !busy && onAnswer ? question : null}
             resolveCitations={resolveCitations}
-            handlers={rowHandlers}/>;
+            handlers={rowHandlers}/></Fragment>;
         })}
-        <KaelTaskList tasks={tasks} processingTaskId={processingTaskId} processingLabel={busy ? activity : null} idle={!busy && !isKaelThinking(kaelPhase) && activity === null}/>
+        {failure !== null && !busy && <KaelFailureNote key={failure.message} failure={failure} onRecover={onRecover}/>}
+        {draft !== null && onAnswer && <RequestSummary draft={draft} onFill={fillDraft} onContinue={() => onAnswer(localize('Đủ thông tin rồi, mở bước xác nhận gửi giúp tôi.', 'The details are complete. Please open the confirmation step.'))}/>}
+        <KaelTaskList tasks={draft === null ? tasks : tasks.filter(task => task.id !== draft.taskId)} processingTaskId={processingTaskId} processingLabel={busy ? activity : null} idle={!busy && !isKaelThinking(kaelPhase) && activity === null} approvals={approvals}/>
         {onDecide && approvals.map(approval => <KaelApprovalCard key={approval.id} approval={approval} disabled={busy} onDecide={onDecide}/>)}
-        {isKaelThinking(kaelPhase) ? <KaelThinkingRow phase={kaelPhase} issue={kaelPhaseIssue}/> : activity !== null && <KaelRunActivity label={activity}/>}
+        {isKaelThinking(kaelPhase) ? <KaelThinkingRow phase={kaelPhase} issue={kaelPhaseIssue}/> : activity !== null && <KaelRunActivity label={activity} steps={steps}/>}
       </Animated.ScrollView>
       </Animated.View>
     </Animated.View>

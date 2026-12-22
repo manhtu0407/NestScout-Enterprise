@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { WorkflowError, recordConsent, setPreferredVisit, submitSupportRequest, type DispatchSummary } from '@/features/shared';
 import { authenticatedRequest } from '@/lib/authenticated-rest';
@@ -279,6 +279,9 @@ test('a waiting request saves the preferred visit time through the owner command
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [{ ...request, preferred_visit_at: '2099-01-02T08:00:00.000Z' }] }, refresh }));
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByRole('button', { name: /^Sửa vòi nước,/ }));
+  expect(screen.getByText(/chưa phải lịch hẹn đã xác nhận$/)).toBeTruthy();
+  expect(screen.queryByLabelText('Bỏ thời gian mong muốn')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Chọn thời gian mong muốn'));
   expect(screen.getByText(/^Đã lưu: /)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bỏ thời gian mong muốn'));
   await waitFor(() => expect(refresh).toHaveBeenCalled());
@@ -350,10 +353,10 @@ test('a refused retry and an uncertain retry each keep their classified message 
   jest.mocked(useCustomerData).mockReturnValue(dispatchController({ retryDispatch }));
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
-  expect(await screen.findByText('Bước này không còn khả dụng. Hãy làm mới danh sách để xem thông tin mới.')).toBeTruthy();
+  expect(await screen.findByText('Bước này không còn khả dụng. Làm mới nhé.')).toBeTruthy();
   expect(retryDispatch).toHaveBeenCalledTimes(1);
   await fireEvent.press(screen.getByLabelText('Mời thợ lại cho Sửa vòi nước'));
-  expect(await screen.findByText('Chưa rõ thao tác đã hoàn tất chưa. Mở lại mục này để kiểm tra trước khi thử lại.')).toBeTruthy();
+  expect(await screen.findByText('Chưa rõ kết quả. Kiểm tra trước khi thử lại.')).toBeTruthy();
   expect(retryDispatch).toHaveBeenCalledTimes(2);
 });
 
@@ -363,7 +366,8 @@ test('an expired quote keeps its classified message at the quote screen', async 
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [pendingQuote] }, decideQuote }));
   await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Từ chối báo giá phiên bản 1'));
-  expect(await screen.findByText('Báo giá này đã hết hạn. Hãy chờ báo giá mới.')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Xác nhận từ chối báo giá phiên bản 1'));
+  expect(await screen.findByText('Báo giá đã hết hạn. Chờ báo giá mới.')).toBeTruthy();
   expect(decideQuote).toHaveBeenCalledWith({ id: 'q1', version: 1 }, 'rejected');
 });
 
@@ -396,7 +400,7 @@ test('a definitive rejection leaves a verified-price quote reviewable and preser
   expect(accept.props.accessibilityState).toMatchObject({ disabled: false });
   expect(screen.queryByText('Chấp nhận đang khoá')).toBeNull();
   await fireEvent(accept, 'accessibilityAction', activate);
-  expect(await screen.findByText('Bạn không thể thực hiện việc này với yêu cầu hiện tại.')).toBeTruthy();
+  expect(await screen.findByText('Bạn không có quyền làm việc này.')).toBeTruthy();
   expect(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1')).toBeTruthy();
   expect(screen.queryByText('Đã chấp nhận')).toBeNull();
   expect(decideQuote).toHaveBeenCalledTimes(1);
@@ -442,7 +446,7 @@ test('a cancelled request moves to the finished tab with a cancelled status', as
   expect(screen.queryByText('Sửa vòi nước')).toBeNull();
   await fireEvent.press(screen.getByRole('tab', { name: /^Đã xong/ }));
   expect(screen.getByText('Đã hủy yêu cầu')).toBeTruthy();
-  expect(screen.getByText('Đã hủy')).toBeTruthy();
+  expect(screen.queryByLabelText(/^(Bước|Đủ) /)).toBeNull();
   expect(screen.queryByLabelText('Mời thợ lại cho Sửa vòi nước')).toBeNull();
 });
 
@@ -496,8 +500,35 @@ test('a verified price without a decision handler shows no stuck slider and does
   const quote = { ...sampleQuotes[1]!, status: 'pending' as const, basis: 'production_catalog', productionPriceVerified: true };
   await render(<QuotesScreen items={[quote]} onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 2'));
-  expect(screen.getByText('Chưa thể cập nhật báo giá. Hãy mở lại mục này để thử lại.')).toBeTruthy();
+  expect(screen.getByText('Chưa cập nhật được. Mở lại mục này nhé.')).toBeTruthy();
   expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
   expect(screen.queryByText('Chấp nhận đang khoá')).toBeNull();
   expect(screen.queryByText(/Chưa thể chấp nhận báo giá/)).toBeNull();
+});
+
+test('a quote without a verified price says so instead of silently leaving the price out, and a verified one shows it', async () => {
+  const quote = { ...sampleQuotes[1]!, status: 'pending' as const, basis: 'production_catalog', productionPriceVerified: false };
+  const view = await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText('Chưa có giá chính thức')).toBeTruthy();
+  expect(screen.queryByText(/450[.]000/)).toBeNull();
+  await view.rerender(<QuotesScreen items={[{ ...quote, productionPriceVerified: true }]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText(/450[.]000/)).toBeTruthy();
+  expect(screen.queryByText('Chưa có giá chính thức')).toBeNull();
+});
+
+test('declining a quote asks first, can be backed out of, and is sent once', async () => {
+  let finish!: () => void;
+  const onDecide = jest.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  await render(<QuotesScreen items={[{ ...sampleQuotes[1]!, status: 'pending' }]} onBack={jest.fn()} onDecide={onDecide} />);
+  await fireEvent.press(screen.getByLabelText('Từ chối báo giá phiên bản 2'));
+  expect(screen.getByText('Từ chối báo giá này?')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Giữ lại báo giá'));
+  expect(screen.queryByText('Từ chối báo giá này?')).toBeNull();
+  expect(onDecide).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText('Từ chối báo giá phiên bản 2'));
+  await act(async () => { void fireEvent.press(screen.getByLabelText('Xác nhận từ chối báo giá phiên bản 2')); });
+  await act(async () => { void fireEvent.press(screen.getByLabelText('Xác nhận từ chối báo giá phiên bản 2')); });
+  expect(onDecide).toHaveBeenCalledTimes(1);
+  expect(onDecide).toHaveBeenCalledWith(expect.objectContaining({ id: 'q-1b' }), 'rejected');
+  await act(async () => { finish(); });
 });
