@@ -1446,6 +1446,38 @@ test('only the release workflow may write contents, and only from its release jo
   assert.throws(() => checkWorkflowPolicy(repository), /Unsafe working workflow .*extra\.yml.*read-only/);
 }));
 
+const reviewFile = '.github/workflows/claude-review.yml';
+const reviewSource = readFileSync(path.join(root, reviewFile), 'utf8');
+const unsafeReviewMutations = {
+  'extra job permission': text => text.replace('      id-token: write\n', '      id-token: write\n      actions: write\n'),
+  'contents write': text => text.replace('      contents: read\n      pull-requests: write', '      contents: write\n      pull-requests: write'),
+  'write-all job permission': text => text.replace('    permissions:\n      contents: read\n      pull-requests: write\n      id-token: write\n', '    permissions: write-all\n'),
+  'pull_request_target trigger': text => text.replace('  pull_request:\n', '  pull_request_target:\n'),
+  'extra trigger': text => text.replace('on:\n', 'on:\n  workflow_dispatch:\n'),
+  'edited comment trigger': text => text.replace('types: [created]', 'types: [created, edited]'),
+  'renamed job': text => text.replace('jobs:\n  review:', 'jobs:\n  other:'),
+  'extra job': text => `${text}  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo other\n`,
+  'any commenter': text => text.replace('"COLLABORATOR"', '"COLLABORATOR","NONE"'),
+  'broadened condition': text => text.replace('github.event.comment.author_association)))', 'github.event.comment.author_association))) || true'),
+  'review on every push': text => text.replace('types: [opened, ready_for_review]', 'types: [opened, ready_for_review, synchronize]'),
+  'default pull request activity': text => text.replace('    types: [opened, ready_for_review]\n', ''),
+  'mutable action tag': text => text.replace(/claude-code-action@[a-f0-9]{40}/, 'claude-code-action@v1'),
+};
+
+test('only the review workflow may comment on pull requests, and only for trusted commenters', () => fixture(({ repository, write }) => {
+  write(reviewFile, reviewSource);
+  assert.doesNotThrow(() => checkWorkflowPolicy(repository));
+  for (const [label, mutate] of Object.entries(unsafeReviewMutations)) {
+    const mutated = mutate(reviewSource);
+    assert.notEqual(mutated, reviewSource, label);
+    write(reviewFile, mutated);
+    assert.throws(() => checkWorkflowPolicy(repository), /Unsafe working workflow/, label);
+  }
+  write(reviewFile, reviewSource);
+  write('.github/workflows/extra.yml', reviewSource);
+  assert.throws(() => checkWorkflowPolicy(repository), /Unsafe working workflow .*extra\.yml.*untrusted trigger: issue_comment/);
+}));
+
 test('workflow lint rejects policy violations that actionlint accepts', () => fixture(({ repository, write }) => {
   write('.github/workflows/ci.yml', workflowSource.replace('contents: read', 'contents: write'));
   assert.throws(() => checkWorkflows(repository, 'pipe'), /Unsafe working workflow .*read-only/);

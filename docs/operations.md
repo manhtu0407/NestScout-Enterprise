@@ -37,6 +37,15 @@ GitHub's included limits can change: consult
 [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 Do not change account-wide budgets or payment methods as part of repo maintenance.
 
+`claude-review.yml` reviews a pull request when it opens or leaves draft, and when an
+owner, member or collaborator comments `@claude review`. It is the only workflow that
+may comment on pull requests; `check-tools.mjs` pins its triggers and permissions.
+It authenticates with the `CLAUDE_CODE_OAUTH_TOKEN` secret from `claude setup-token`,
+which expires after one year, and never with an API key. Turn usage credits off in the
+Claude account that issued the token, otherwise usage past the plan limit is billed.
+The allowed-Actions list needs both SHA-pinned actions it runs, including the Bun setup
+action that `claude-code-action` calls; update both entries with every pin change.
+
 ## Version and release procedure
 
 No iOS store release is evidenced. The mobile app now contains Customer/Worker,
