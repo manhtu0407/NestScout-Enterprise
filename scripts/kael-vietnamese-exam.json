@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "approved": { "practice": null, "sealed": null },
+  "approved": { "practice": { "hash": "31515f218882888f5d64cb9509b0b39ebd38910287d7b3fa9c496436391ec1b3", "at": "2026-12-24" }, "sealed": { "hash": "66293bd809bb3f21e27b8e1881aa0c23913a43ff9e7808cf5cbec8c7b759df28", "at": "2026-12-24" } },
   "questions": [
     {"id": "P-electric-01", "split": "practice", "service": "electric", "styles": ["binh_thuong"], "text": "Nhà mình muốn thay 2 cái ổ cắm cũ sang loại mới, giá công khoảng bao nhiêu vậy?", "expect": {"scope": "service", "service": "electric", "danger": "none", "quantity": 2, "unit": "cái", "coverage": null, "ask": [], "price": "now", "fact": null, "docs": ["electrical.outlet-replace"], "why": "Đủ việc và số lượng, không có dấu hiệu nguy hiểm."}},
     {"id": "P-electric-02", "split": "practice", "service": "electric", "styles": ["khong_dau", "viet_tat"], "text": "thay 3 cai cong tac den phong ngu het bn tien z shop", "expect": {"scope": "service", "service": "electric", "danger": "none", "quantity": 3, "unit": "cái", "coverage": null, "ask": [], "price": "now", "fact": null, "docs": ["electrical.switch-replace"], "why": "Không dấu nhưng việc và số lượng rõ."}},

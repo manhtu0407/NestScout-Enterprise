@@ -77,7 +77,7 @@ test('registry is deterministic, content-bound and committed separately from mut
     assert.ok(existsSync(new URL(`../${source.source_uri.slice(5)}`, import.meta.url)), source.source_uri);
     assert.equal(source.review_state, 'repository_verified');
   }
-  assert.equal(knowledgeSources.filter(item => item.publication === 'published').length, 194);
+  assert.equal(knowledgeSources.filter(item => item.publication === 'published').length, 252);
   assert.equal(knowledgeSources.filter(item => item.publication === 'draft_unapproved').length, 9);
 });
 
@@ -112,8 +112,8 @@ test('provenance alias revision retains the immutable original and bootstraps it
   assert.equal(revisions[1].content_hash, 'a6e99e42ac94736158350b78bd50a167d09954dd36425b0108d281e8bb756159');
   assert.equal(revisions[1].corpus_version, 'kael-vi-2026-11-05-v2');
   const added = ['electrical.outlet-replace', 'electrical.switch-replace', 'cleaning.whole-home', 'minor_repairs.lock-replace'];
-  assert.ok(snapshot.filter(source => source.source_id !== previous.source_id).every(source => source.revision === 1
-    && source.corpus_version === (added.includes(source.source_id) ? 'kael-vi-2026-12-23-v4' : original.corpus_version)));
+  const version = source => source.provenance === 'public_source' ? 'kael-vi-2026-12-24-v5' : added.includes(source.source_id) ? 'kael-vi-2026-12-23-v4' : original.corpus_version;
+  assert.ok(snapshot.filter(source => source.source_id !== previous.source_id).every(source => source.revision === 1 && source.corpus_version === version(source)));
 });
 
 test('source validator rejects ambiguous scope and fabricated policy approval', () => {
@@ -137,6 +137,9 @@ test('source validator rejects ambiguous scope and fabricated policy approval', 
 });
 
 test('public sources need an owner review, an expiry date and an official address for a rule', () => {
+  const approved = knowledgeSources.filter(item => item.provenance === 'public_source');
+  assert.deepEqual([approved.length, approved.filter(item => item.source_kind === 'government_rule').length, new Set(approved.map(item => item.source_uri)).size], [58, 8, 58]);
+  assert.ok(approved.every(item => item.review_state === 'owner_approved' && item.aliases.length === 0));
   const rule = { ...clone(knowledgeSources.find(item => item.source_kind === 'product_fact')), source_id: 'rule.gas-safety', source_kind: 'government_rule', provenance: 'public_source',
     review_state: 'owner_approved', visibility: 'public', publication: 'published', source_uri: 'https://pccc.gov.vn/an-toan-gas', effective_at: '2026-12-01T00:00:00Z', reviewed_at: '2026-12-24T00:00:00Z', expires_at: '2027-12-01T00:00:00Z' };
   assert.doesNotThrow(() => validateSources([rule]));
@@ -440,8 +443,16 @@ test('teaching pays only for approved practice questions within the limit and ne
     return json({ model: body.model, data: body.input_type === 'query' ? [{ embedding: vector }] : body.input.slice(complete ? 0 : 1).map(parts => ({ data: parts.map(() => ({ embedding: vector })) })) });
   };
   const teach = (limitUsd, apiKey = 'fixture') => learnMemory(database, evaluate, exam, 'pplx-embed-v2-context-0.6b', { apiKey, limitUsd, fetcher });
+  assert.deepEqual([(await examApproved(exam, 'practice')).approved, (await examApproved(exam, 'sealed')).approved], [true, true]);
+  const [first] = exam.questions.filter(item => item.split === 'practice');
+  const words = first.text;
+  first.text = `${words} nhé`;
   await assert.rejects(teach(1), /not approved/);
-  exam.approved.practice = { hash: (await examApproved(exam, 'practice')).hash };
+  first.text = words;
+  const { practice } = exam.approved;
+  exam.approved.practice = null;
+  await assert.rejects(teach(1), /not approved/);
+  exam.approved.practice = practice;
   await assert.rejects(teach(1, ''), /PERPLEXITY_API_KEY/);
   await assert.rejects(teach(0.0000001), /approved limit/);
   assert.equal(inputs.length, 0);

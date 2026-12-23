@@ -207,9 +207,11 @@ are unchanged; new tool activity travels through the existing tool event contrac
 
 ## Data and provenance
 
-Corpus version: `kael-vi-2026-12-23-v4`. There are **203 sources**: **184 synthetic
-cases**, **10 repository-derived product facts**, and **9 unpublished policy
-slots**. Exactly 194 sources are published for permitted signed-in accounts.
+Corpus version: `kael-vi-2026-12-24-v5`. There are **261 sources**: **184 synthetic
+cases**, **10 repository-derived product facts**, **58 owner-approved public pages**
+(8 government rules and 50 Vietnamese articles, each a short summary with its link,
+date and one-year expiry), and **9 unpublished policy
+slots**. Exactly 252 sources are published for permitted signed-in accounts.
 There are zero verified jobs, worker histories, customer reviews, public market
 price references, verified transactions or human-reviewed technical directions
 in this corpus. None are added to existing business seed fixtures.
