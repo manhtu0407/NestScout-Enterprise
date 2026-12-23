@@ -58,7 +58,7 @@ in the existing module. Do not add a source file merely to split a short functio
 | Mobile application | `apps/mobile/{package,app,tsconfig}.json`, `eslint.config.mjs`, `.env.example`; `apps/mobile/src/**/<kebab-name>[.test].ts[x]`; routes `apps/mobile/src/app/**/<kebab-name>.tsx`, `_layout.tsx` and `(group)` directories only under `src/app` |
 | Kael backend sources | Rust uses lowercase snake_case names in the existing durable and Edge Vision crates. Crate sources may use `lib.rs`, `main.rs` and `mod.rs`. The language manifest inventories the legacy TypeScript adapters |
 | Kael backend manifests | Cargo and Rust toolchain manifests belong at the roots of the existing crates |
-| Mobile visual assets | `apps/mobile/assets/feature/semantic-purpose.ext` (PNG, JPEG, WebP or JSON); lowercase kebab-case, no standalone numeric or temporary/revision labels |
+| Mobile visual assets | `apps/mobile/assets/feature/semantic-purpose.ext` (PNG, JPEG, WebP, JSON or GLB 3D model); lowercase kebab-case, no standalone numeric or temporary/revision labels |
 | Empty process folder | `docs/processes/.gitkeep`, exactly 0 bytes; nothing else may live in `docs/processes/` |
 | Workflows and Issue Forms | `.github/workflows/<kebab-name>.yml`, `.github/ISSUE_TEMPLATE/<kebab-name>.yml` |
 | Supabase migrations | `supabase/migrations/<14-digit-timestamp>_<snake_case_name>.sql` |
