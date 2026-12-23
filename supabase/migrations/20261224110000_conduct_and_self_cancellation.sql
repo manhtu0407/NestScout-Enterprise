@@ -68,7 +68,7 @@ begin
     values (p_user, 'conduct_notice', p_request, 'Bạn bị ghi ' || p_points || ' điểm vi phạm',
       case p_kind when 'no_show' then 'Lý do: không tới làm việc đã nhận. ' else 'Lý do: rút khỏi việc sát giờ hẹn. ' end
         || 'Tổng trong 30 ngày: ' || nestscout_private.worker_conduct_points(p_user, clock_timestamp()) || ' điểm. '
-        || case when v_paused is null then 'Đủ 3 điểm, bạn tạm dừng nhận việc mới 7 ngày. '
+        || case when v_paused is null then 'Hiện bạn vẫn nhận việc bình thường. Đủ 3 điểm trong 30 ngày thì sẽ bị tạm dừng 7 ngày. '
           else 'Bạn tạm dừng nhận việc mới đến ' || to_char(v_paused at time zone 'Asia/Ho_Chi_Minh', 'HH24:MI DD/MM/YYYY') || '; việc đang làm không bị ảnh hưởng. ' end
         || 'Nếu thấy chưa đúng, bạn có thể khiếu nại trong App.');
 end;

@@ -212,6 +212,12 @@ select is((select count(*) from public.service_jobs where request_id = current_s
 
 select results_eq($$select kind, points::integer from nestscout_private.conduct_events where user_id = '00000000-0000-4000-8000-00000000a4d2' order by occurred_at$$,
   $$values ('late_withdrawal', 1), ('no_show', 2)$$, 'Withdrawing on the way costs one point and a no-show two');
+select ok((select body like '%Hiện bạn vẫn nhận việc bình thường.%' and body not like '%tạm dừng nhận việc mới đến%' from public.notifications
+  where recipient_id = '00000000-0000-4000-8000-00000000a4d2' and kind = 'conduct_notice' and title = 'Bạn bị ghi 1 điểm vi phạm'),
+  'Below three points the notice says the Worker can still take work');
+select ok((select body like '%Bạn tạm dừng nhận việc mới đến %' and body not like '%vẫn nhận việc bình thường%' from public.notifications
+  where recipient_id = '00000000-0000-4000-8000-00000000a4d2' and kind = 'conduct_notice' and title = 'Bạn bị ghi 2 điểm vi phạm'),
+  'At three points the notice says until when new work is paused');
 select ok(nestscout_private.worker_paused_until('00000000-0000-4000-8000-00000000a4d2') > now() + interval '6 days', 'Three points pause new work for seven days');
 select is(nestscout_private.worker_paused_until('00000000-0000-4000-8000-00000000a4d1'), null, 'A Worker without points is not paused');
 select ok(not nestscout_private.fixture_worker_dispatchable('00000000-0000-4000-8000-00000000a4d2')
