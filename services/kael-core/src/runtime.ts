@@ -168,6 +168,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     const guarded = (sovereign ?? referenceGuard)?.evaluate<typeof event>({ operation: 'order_reference_event', event });
     if (guarded) input.emit(guarded);
   };
+  const opened = performance.now();
   const deadline = AbortSignal.timeout(config.limits.runDeadlineMs);
   const signal = AbortSignal.any([input.signal, deadline]);
   const outcome: RunOutcome = { status: 'failed', text: '', complete: false, provider: null, model: null, requestedModel: null, inputTokens: 0, outputTokens: 0, steps: 0, error: null };
@@ -207,6 +208,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       outcome.text = sovereign?.evaluate<string>({ operation: 'unanswered', tasks: [...tasks.values()], conversation: input.conversationId, reading, english }) ?? '';
       return outcome.text ? done() : fail('provider_error');
     };
+    const spare = (reserve: number) => AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.round(opened + config.limits.runDeadlineMs - reserve - performance.now())))]);
     const judge = async (purpose: string, system: string, payload: unknown, maxOutputTokens = 24, reviewer = sovereign?.review, clock = signal) => {
       if (!reviewer) throw new Error('Kael review is unavailable.');
       const started = performance.now();
@@ -230,7 +232,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         if (way === 'rescue') rescued = true;
         try {
           const text = await judge(way === 'first' ? purpose : `${purpose}_${way === 'rescue' ? 'rescue' : 'retry'}`, way === 'first' ? system : system + reminder,
-            way === 'rescue' ? payload : shield(payload, payload), way === 'rescue' ? maxOutputTokens * 2 : maxOutputTokens, reviewer, AbortSignal.any([signal, AbortSignal.timeout(judgeTimeoutMs)]));
+            way === 'rescue' ? payload : shield(payload, payload), way === 'rescue' ? maxOutputTokens * 2 : maxOutputTokens, reviewer, AbortSignal.any([spare(3000), AbortSignal.timeout(judgeTimeoutMs)]));
           const value = read(way === 'rescue' ? text : restore(text));
           if (value !== null) return { value, blank: false };
           blank = text === '';
@@ -333,7 +335,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if (photoStep) offered.push(...sovereign.evaluate<ToolContract[]>({ operation: 'photo_tools' }) ?? []);
       const tools = offered.map(tool => ({ id: tool.id, read_only: tool.executionClass === 'authorized_read' }));
       const inputState = { operation: 'admit', latest: message, tools, mode: actor.mode, ...(actor.mode === 'client' ? { tasks: context.tasks, conversation: input.conversationId,
-        previous: context.history.slice(-9, -1).filter(row => row.role === 'user').map(row => row.content) } : {}) };
+        previous: context.history.slice(0, -1).filter(row => row.role === 'user').map(row => row.content) } : {}) };
       type Admission = { scope: string; tools: string[]; reply: string | null; reading: Reading | null };
       const urgent = sovereign.evaluate<Admission>({ ...inputState, verdict: '' });
       let admission = urgent;
@@ -376,7 +378,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       input.log?.({ event: 'kael_domain_admission', run_id: input.runId, scope, runtime: 'edge_wasm', source: admissionSource,
         read: Number(reading?.full === true), danger: String(reading?.danger ?? 'none'), price: String(reading?.price ?? 'none') });
       if (reading && actor.mode === 'client' && !photoStep?.answer) {
-        const noted = sovereign.evaluate<{ task_id: string; artifact: TaskArtifact; resume: string | null; settled: string | null }>({
+        const noted = sovereign.evaluate<{ task_id: string; artifact: TaskArtifact; resume: string | null; reading: Reading; settled: string | null }>({
           operation: 'understanding_note', tasks: context.tasks, conversation: input.conversationId, reading, latest: message, run_id: input.runId });
         const task = noted ? tasks.get(noted.task_id) : undefined;
         if (noted && task) {
@@ -388,6 +390,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
           emit({ type: 'task_updated', task: toTaskView(saved.task) });
           if (noted.settled) input.log?.({ event: 'kael_question_settled', run_id: input.runId, topic: noted.settled, resumed: Number(Boolean(noted.resume)) });
           message = noted.resume ?? message;
+          reading = noted.reading;
         }
       }
       if (admission.reply) {
@@ -976,7 +979,7 @@ ${line}` : null);
       const modelStarted = performance.now();
       const prompt = rescuing ? { system, transcript: retryTranscript } : shield([retryTranscript.filter(item => item.role === 'user'), [...tasks.values()].map(task => task.artifact.draft?.location ?? '')], { system, transcript: retryTranscript });
       const completed = await completeWithFallback(rescuing && sovereign?.rescue ? [sovereign.rescue] : providers, {
-        ...prompt, tools: offered.map(toDefinition), maxOutputTokens: config.limits.maxOutputTokens, signal,
+        ...prompt, tools: offered.map(toDefinition), maxOutputTokens: config.limits.maxOutputTokens, signal: sovereign ? spare(sovereign.rescue && !rescued ? 15_000 : 3000) : signal,
       }, delta => {
         if (mismatch) return;
         if (checked) { publish(delta); return; }

@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -17,29 +18,38 @@ pub(crate) const ADDRESS: &str = "[địa chỉ]";
 const PLACE_MARKERS: [(&str, &str); 14] = [("đường", "duong"), ("phố", "pho"), ("hẻm", "hem"), ("ngõ", "ngo"), ("ngách", "ngach"), ("kiệt", "kiet"),
     ("chung cư", "chung cu"), ("tòa", "toa"), ("toà", "toa"), ("block", "block"), ("số nhà", "so nha"), ("địa chỉ", "dia chi"), ("mặt tiền", "mat tien"), ("cư xá", "cu xa")];
 const PLACE_WORDS: [&str; 9] = ["ở", "o", "tại", "tai", "gần", "gan", "trên", "tren", "đ"];
-const STREETS: [&str; 34] = ["hoang sa", "truong sa", "dien bien phu", "cach mang thang tam", "cach mang thang 8", "cmt8", "hai ba trung", "xo viet nghe tinh",
-    "nam ky khoi nghia", "dong khoi", "bach dang", "3 thang 2", "ba thang hai", "30 thang 4", "pasteur", "calmette", "lac long quan", "au co", "hung vuong",
-    "an duong vuong", "kinh duong vuong", "tran hung dao", "vo van kiet", "vo van tan", "ton duc thang", "pham van dong", "nguyen thi minh khai", "nguyen dinh chieu",
-    "hoa binh", "thong nhat", "cong hoa", "song hanh", "xa lo ha noi", "quoc lo 13"];
+const STREETS: &str = "3 thang 2, 30 thang 4, an binh, an duong vuong, an khanh, an loc, an nhon, an phu, au co, ba dinh, ba gia, ba hat, ba hom, ba huyen thanh quan, ba thang hai, ba trieu, ba van, bach dang, bau bang,
+    bau cat, ben binh dong, ben chuong duong, ben nghe, ben van don, binh gia, binh loi, binh long, binh phu, binh quoi, binh thoi, binh tien, binh trung, bui dinh tuy, bui huu nghia, bui minh truc,
+    bui thi xuan, bui vien, ca van thinh, cach mang thang 8, cach mang thang tam, calmette, cao dat, cao lo, cao thang, cay keo, cay tram, chien thang, chu manh trinh, chu van an, cmt8, co bac, co giang,
+    cong hoa, cong quynh, cu lao, cuu long, da nam, dang dung, dang tat, dang thuy tram, dang van bi, dang van ngu, dao duy anh, dao duy tu, de tham, dien bien phu, dinh bo linh, dinh tien hoang,
+    do phap thuan, do xuan hop, doan van bo, doc lap, dong den, dong ho, dong khoi, dong nai, duong ba trac, duong dinh hoi, duong quang ham, duong tu giang, go dau, go o moi, hai ba trung, ham nghi,
+    han hai nguyen, han thuyen, hau giang, hiep binh, hiep binh chanh, hiep binh phuoc, hiep thanh, ho ba kien, ho dac di, ho hao hon, ho tung mau, ho van hue, hoa binh, hoa hao, hoa hung, hoa lan,
+    hoa mai, hoa su, hoa thanh, hoang dieu, hoang hoa tham, hoang sa, hoang van thu, hoang viet, hong bang, hong ha, hung phu, hung vuong, huynh dinh hai, huynh man dat, huynh tan phat, huynh van banh,
+    kha van can, khanh hoi, kinh duong vuong, ky dong, lac long quan, lam van ben, lanh binh thang, le dai hanh, le duc tho, le hong phong, le lai, le loi, le quang dinh, le thanh ton, le trong tan,
+    le van khuong, le van luong, le van sy, le van viet, linh chieu, linh dong, linh trung, linh xuan, luy ban bich, ly chinh thang, ly thai to, ly thuong kiet, ly tu trong, mac dinh chi, man thien,
+    minh phung, nam cao, nam ky khoi nghia, ngo gia tu, ngo quyen, ngo tat to, ngo thoi nhiem, nguyen anh thu, nguyen binh khiem, nguyen canh chan, nguyen cong tru, nguyen cu trinh, nguyen dinh chieu,
+    nguyen duy trinh, nguyen gia tri, nguyen huu canh, nguyen huu tho, nguyen khoai, nguyen kiem, nguyen oanh, nguyen son, nguyen thai binh, nguyen thai son, nguyen thi dinh, nguyen thi minh khai,
+    nguyen thi thap, nguyen thong, nguyen trai, nguyen tri phuong, nguyen trong tuyen, nguyen van cu, nguyen van dau, nguyen van linh, nguyen van qua, nguyen xi, nhat tao, nhieu loc, no trang long,
+    ong ich khiem, pasteur, pham hung, pham ngoc thach, pham phu thu, pham the hien, pham van chieu, pham van dong, pham viet chanh, phan chu trinh, phan dang luu, phan dinh phung, phan huy ich,
+    phan van tri, phan xich long, pho co dieu, pho quang, phu dinh, phu lam, phu my hung, phu tho, phu tho hoa, quang trung, quoc huong, quoc lo 13, song hanh, su van hanh, suong nguyet anh, ta quang buu,
+    ta uyen, tan chanh hiep, tan dinh, tan hoa dong, tan huong, tan ky tan quy, tan quy, tan son, tan son nhat, tan son nhi, tan thoi hiep, tay hoa, tay thanh, thach lam, thang long, thanh cong, thanh loc,
+    thanh my loi, thanh thai, thanh xuan, thao dien, thich quang duc, thong nhat, to hien thanh, to ky, to ngoc van, ton dan, ton duc thang, ton that thuyet, tran binh trong, tran hung dao, tran huy lieu,
+    tran nao, tran quang dieu, tran quang khai, tran quoc thao, tran van dang, tran van kieu, tran xuan soan, trung my tay, truong chinh, truong dinh, truong phuoc phan, truong sa, truong son, truong tho,
+    truong vinh ky, tu xuong, tung thien vuong, ung van khiem, ut tich, van cao, van kiep, vinh khanh, vinh vien, vo oanh, vo thanh trang, vo thi sau, vo van kiet, vo van ngan, vo van tan, vu tung,
+    vuon chuoi, vuon lai, xa lo ha noi, xo viet nghe tinh, xom chieu, xom cui, xom dat, yen the";
 const SURNAMES: [&str; 34] = ["nguyễn", "trần", "lê", "phạm", "huỳnh", "hoàng", "phan", "vũ", "võ", "đặng", "bùi", "đỗ", "hồ", "ngô", "dương", "lý", "trương",
     "đinh", "tôn", "mạc", "cao", "lương", "lâm", "phùng", "trịnh", "đào", "đoàn", "chu", "châu", "tạ", "thái", "quách", "tống", "la"];
-const AREAS: [&str; 96] = ["tan son nhi", "tan son nhat", "thao dien", "hau giang", "su van hanh", "tan quy", "tan huong", "tan ky tan quy", "tan dinh", "tan thoi hiep", "tan chanh hiep", "phu tho hoa",
-    "phu tho", "phu lam", "phu my hung", "phu dinh", "hiep binh chanh", "hiep binh phuoc", "hiep thanh", "linh trung", "linh dong", "linh xuan", "linh chieu", "truong tho", "binh trung", "an phu", "an khanh",
-    "an loc", "an nhon", "thanh loc", "thanh xuan", "thanh my loi", "trung my tay", "hoa hung", "hoa hao", "hoa thanh", "to hien thanh", "to ngoc van", "to ky", "le van sy", "le van luong", "le van khuong", "le duc tho", "le quang dinh",
-    "le hong phong", "le loi", "le lai", "le trong tan", "ly thuong kiet", "ly thai to", "ly chinh thang", "ba hat", "bau cat", "ut tich", "cu lao", "dong nai", "dong den", "dong ho", "doc lap", "go dau", "go o moi", "nhat tao", "nhieu loc",
-    "ngo gia tu", "ngo tat to", "no trang long", "phan xich long", "phan dang luu", "phan van tri", "quang trung", "quoc huong", "tay thanh", "tay hoa", "tran nao", "truong chinh", "tung thien vuong", "van kiep", "vinh vien", "vuon chuoi", "vuon lai",
-    "xom chieu", "xom dat", "xom cui", "ben van don", "ben nghe", "bui vien", "cao thang", "ca van thinh", "ky dong", "kha van can", "do xuan hop", "man thien", "nguyen trai", "duong ba trac", "huynh tan phat", "pham hung"];
-const COUNTED: [&str; 71] = ["phut", "giay", "lan", "tuan", "do", "kg", "ki", "lit", "l", "inch", "in", "btu", "hp", "ngua", "w", "kw", "watt", "v", "volt", "a", "ampe", "cm", "mm", "m", "m3", "dong", "vnd", "usd", "k", "tr", "ty", "cu",
-    "hang", "loai", "kieu", "mau", "cho", "phan", "nua", "tuoi", "gach", "vien", "mieng", "thanh", "soi", "doan", "lop", "khoi", "hop", "chai", "thung", "xe", "dua", "cap", "doi", "hom", "am", "h", "g", "sang", "chieu", "toi", "trua", "ban", "le", "size", "li", "ly", "buoc", "phan tram", "tieng"];
+const COUNTED: &str = "phút giây lần tuần độ kg kí lít l inch in btu hp ngựa w kw watt v volt a ampe cm mm m m3 mét met đồng vnd usd k tr tỷ tỉ củ cũ hàng loại kiểu mẫu chỗ phần nửa tuổi gạch viên miếng thanh sợi đoạn lớp khối hộp chai thùng xe đứa cặp đôi
+    hôm am h g sáng chiều tối trưa bàn lẻ size li ly bước tiếng bóng chậu cây cục tờ con ốc vít quả trái lon bao bức dãy ô khung thợ bé thanh bậc mái lỗ bản samsung lg sony tcl casper panasonic daikin toshiba sharp electrolux aqua midea gree mitsubishi hitachi";
+const SIZED: [&str; 9] = ["tivi", "tv", "lanh", "giat", "inch", "samsung", "lg", "sony", "model"];
+const DISTRICTS: [&str; 14] = ["phu nhuan", "binh thanh", "go vap", "tan binh", "tan phu", "binh tan", "thu duc", "binh chanh", "nha be", "hoc mon", "cu chi", "can gio", "sai gon", "ho chi minh"];
 const CUES: [&str; 26] = ["nha", "em", "minh", "toi", "tui", "anh", "chi", "so", "o", "tai", "qua", "den", "ghe", "gan", "tren", "sang", "ve", "phong", "tho", "co", "chu", "bac", "dc", "tret", "goc", "cho"];
 const STREET_MARKERS: usize = 6;
 const DIVISIONS: [&str; 7] = ["quận", "quan", "phường", "huyện", "tp", "q", "p"];
-const HOME_WORDS: [&str; 110] = ["o", "cam", "cong", "tac", "den", "quat", "cau", "dao", "day", "dien", "chuong", "voi", "bon", "ong", "nuoc", "sen", "lavabo", "bep", "may",
-    "lanh", "dieu", "giat", "sofa", "nem", "tham", "rem", "ghe", "ke", "tu", "cua", "khoa", "son", "tranh", "gia", "tivi", "tv", "wifi", "camera", "nha", "phong",
-    "tang", "lau", "can", "cai", "chiec", "bo", "tam", "canh", "m2", "met", "ngang", "dan", "ngan", "trieu", "nghin", "nguoi", "ngay", "gio", "thang", "nam",
-    "bi", "dang", "da", "khong", "ko", "em", "minh", "toi", "anh", "chi", "thay", "sua", "lap", "treo", "ve", "sinh", "hu", "hong", "ro", "ri", "nghet", "chay",
-    "co", "con", "muon", "nho", "giup", "va", "voi", "cho", "thoat", "nay", "thi", "ma", "het", "bao",
-    "mot", "hai", "ba", "bon", "sau", "bay", "chin", "muoi", "dai", "ngan", "goi", "tua", "nem", "chan"];
+const HOME_WORDS: &str = "ổ ở cắm công tắc đèn quạt cầu dao dây điện chuông vòi bồn ống nước sen lavabo bếp máy lạnh điều giặt sofa nệm thảm rèm ghế kệ tủ cửa khóa khoá sơn tranh giá tivi tv wifi camera nhà phòng tầng lầu căn cái chiếc bộ tấm cánh m2 mét ngang dàn giàn
+    ngàn triệu nghìn người ngày giờ tháng năm bị đang đã không ko em mình tôi anh chị thay sửa lắp treo vệ sinh hư hỏng rò rỉ nghẹt chảy có còn muốn nhờ giúp và với cho thoát này thì mà hết bao một hai ba bốn sáu bảy tám chín mười dài ngắn gối tựa chân kính bóng gỗ nhôm";
+const LEADING_NAMES: [&str; 10] = ["ba", "hai", "nam", "sau", "bay", "tam", "co", "an", "dan", "gia"];
+const MIDDLE_NAMES: &str = "văn thị thùy thuỳ duy công hữu đức minh ngọc quang đình xuân tri trí thế";
 
 struct Word {
     start: usize,
@@ -57,12 +67,28 @@ fn house_number(word: &str) -> bool {
     word.starts_with(|ch: char| ch.is_ascii_digit()) && !(word.len() > 4 && word.chars().all(|ch| ch.is_ascii_digit())) && word.chars().filter(char::is_ascii_alphabetic).count() <= 2 && word != "m2" && !word.ends_with("m2")
 }
 
+struct Known {
+    marked: HashSet<&'static str>,
+    bare: HashSet<String>,
+}
+
+impl Known {
+    fn of(list: &'static str) -> Self { Known { marked: list.split_whitespace().collect(), bare: list.split_whitespace().map(normalize).collect() } }
+
+    fn has(&self, raw: &str, plain: &str, unaccented: bool) -> bool { self.marked.contains(raw.to_lowercase().as_str()) || unaccented && self.bare.contains(plain) }
+}
+
 fn same(raw: &str, plain: &str, (marked, unmarked): (&str, &str)) -> bool {
     let raw = raw.to_lowercase();
     raw == marked || (raw.is_ascii() && plain == unmarked)
 }
 
 fn address_spans(text: &str) -> Vec<(usize, usize)> {
+    static HOME: OnceLock<Known> = OnceLock::new();
+    static COUNTS: OnceLock<Known> = OnceLock::new();
+    static MIDDLES: OnceLock<Known> = OnceLock::new();
+    static STREET_NAMES: OnceLock<HashMap<&str, Vec<Vec<&str>>>> = OnceLock::new();
+    let (home, counts, middles) = (HOME.get_or_init(|| Known::of(HOME_WORDS)), COUNTS.get_or_init(|| Known::of(COUNTED)), MIDDLES.get_or_init(|| Known::of(MIDDLE_NAMES)));
     let words = split(text);
     let raw = |index: usize| &text[words[index].start..words[index].end];
     let adjoining = |index: usize| index + 1 < words.len() && !text[words[index].end..words[index + 1].start].contains(['.', ',', ';', '?', '!', '\n', ':', '(', ')']);
@@ -71,10 +97,13 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         while end < words.len() && end - from < limit && keep(end) && (end == from || adjoining(end - 1)) { end += 1; }
         end
     };
-    let known = |from: usize| STREETS.iter().chain(&AREAS).filter_map(|street| {
-        let parts: Vec<&str> = street.split(' ').collect();
-        (from + parts.len() <= words.len() && parts.iter().enumerate().all(|(offset, part)| words[from + offset].plain == *part)).then_some(from + parts.len())
-    }).max();
+    let streets = STREET_NAMES.get_or_init(|| STREETS.split(',').fold(HashMap::new(), |mut names: HashMap<&str, Vec<Vec<&str>>>, street| {
+        let parts: Vec<&str> = street.split_whitespace().collect();
+        names.entry(parts[0]).or_default().push(parts);
+        names
+    }));
+    let known = |from: usize| streets.get(words.get(from)?.plain.as_str())?.iter().filter(|parts| from + parts.len() <= words.len()
+        && parts.iter().enumerate().all(|(offset, part)| words[from + offset].plain == *part)).map(|parts| from + parts.len()).max();
     let capitalised = |index: usize| raw(index).starts_with(char::is_uppercase);
     let marker_at = |index: usize| PLACE_MARKERS.iter().enumerate().find_map(|(kind, (marked, unmarked))| {
         let marks: Vec<&str> = marked.split(' ').collect();
@@ -86,42 +115,64 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         let word = raw(index).to_lowercase();
         DIVISIONS.contains(&word.as_str()) || word.strip_prefix(['q', 'p']).is_some_and(|number| !number.is_empty() && number.chars().all(|ch| ch.is_ascii_digit()))
     };
-    let ordinary = |index: usize| words[index].plain.ends_with("m2") || HOME_WORDS.contains(&words[index].plain.as_str()) || division(index);
+    let unaccented = text.is_ascii();
+    let place_name = |index: usize| capitalised(index) && index + 1 < words.len() && adjoining(index) && capitalised(index + 1) && !unaccented && LEADING_NAMES.contains(&raw(index).to_lowercase().as_str());
+    let surname = |index: usize| { let lowered = raw(index).to_lowercase(); SURNAMES.iter().any(|name| *name == lowered || lowered.is_ascii() && normalize(name) == lowered) };
+    let full_name = |index: usize| surname(index) && index + 2 < words.len() && adjoining(index) && middles.has(raw(index + 1), &words[index + 1].plain, raw(index + 1).is_ascii());
+    let ordinary = |index: usize| words[index].plain.ends_with("m2") || home.has(raw(index), &words[index].plain, raw(index).is_ascii()) && !place_name(index) && !full_name(index) || division(index);
+    let counted = |index: usize| counts.has(raw(index), &words[index].plain, unaccented);
+    let district = |index: usize| division(index) || DISTRICTS.iter().any(|name| name.split(' ').enumerate().all(|(offset, part)| index + offset < words.len() && words[index + offset].plain == part));
+    let unit = |index: usize| -> Option<usize> {
+        let from = index + if words[index].plain == "can" && index + 1 < words.len() && words[index + 1].plain == "ho" { 2 } else { 1 };
+        let code = words.get(from).filter(|_| matches!(words[index].plain.as_str(), "can" | "phong") && adjoining(index))?.plain.as_str();
+        let digits = code.chars().filter(char::is_ascii_digit).count();
+        let letters = code.chars().filter(char::is_ascii_alphabetic).count();
+        let next = adjoining(from).then_some(from + 1);
+        (letters <= 2 && !code.ends_with('m') && !code.ends_with("m2") && (digits >= 3 && digits <= 6 || letters > 0 && digits > 0 && code.starts_with(|ch: char| ch.is_ascii_alphabetic()))
+            && !next.is_some_and(|next| counted(next) || words[next].plain == "m2")).then_some(from)
+    };
     let named = |from: usize, sure: bool| -> usize {
         if from >= words.len() { return from; }
         if let Some(end) = known(from) { return end; }
         if ordinary(from) || marker_at(from).is_some() { return from; }
+        if full_name(from) { return run(from, 4, &|index| index < from + 3 || !ordinary(index) && !house_number(&words[index].plain)); }
         if capitalised(from) { return run(from, NAME_REACH, &|index| capitalised(index) && !house_number(&words[index].plain)); }
-        let lowered = raw(from).to_lowercase();
-        let surname = SURNAMES.iter().any(|name| *name == lowered || (lowered.is_ascii() && normalize(name) == lowered));
+        let surname = surname(from);
         if !surname && !sure { return from; }
         let end = run(from, if surname { 4 } else { 2 }, &|index| !ordinary(index) && !house_number(&words[index].plain));
         if sure || end > from + 1 { end } else { from }
     };
     let unmarked = |number: usize| -> usize {
         let from = number + 1;
-        let counted = |index: usize| ordinary(index) || COUNTED.contains(&words[index].plain.as_str());
+        let counted = |index: usize| ordinary(index) || counted(index);
+        if number > 0 && adjoining(number - 1) && SIZED.contains(&words[number - 1].plain.as_str()) { return from; }
         if from >= words.len() || !adjoining(number) || counted(from) { return from; }
-        let end = (from + 1..words.len().min(from + 5)).take_while(|index| adjoining(index - 1)).find(|index| division(*index))
+        let end = (from + 1..words.len().min(from + 5)).take_while(|index| adjoining(index - 1)).find(|index| district(*index))
             .unwrap_or_else(|| run(from, 4, &|index| !counted(index) && !house_number(&words[index].plain)));
         let cued = number == 0 || !adjoining(number - 1) || CUES.contains(&words[number - 1].plain.as_str());
-        let placed = end < words.len() && division(end);
+        let placed = end < words.len() && district(end);
         let long = words[number].plain.chars().filter(char::is_ascii_digit).count() >= 2;
         if end > from + 1 && (placed || cued && long) || end == from + 1 && placed && cued && long { end } else { from }
     };
     let mut hidden: Vec<(usize, usize)> = Vec::new();
     let mut index = 0;
     while index < words.len() {
+        if let Some(code) = unit(index) {
+            let end = if adjoining(code) && code + 1 < words.len() && capitalised(code + 1) { named(code + 1, false) } else { code + 1 };
+            hidden.push((words[code].start, words[end - 1].end));
+            index = end;
+            continue;
+        }
         let marker = marker_at(index);
         let on_street = marker.is_some_and(|(_, street)| street);
         let marker = marker.map(|(end, _)| end);
         let ordered = marker.filter(|at| on_street && at + 1 < words.len() && words[*at].plain == "so" && house_number(&words[at + 1].plain)).map(|at| at + 1);
         let start = ordered.or(marker).or_else(|| PLACE_WORDS.contains(&raw(index).to_lowercase().as_str()).then_some(index + 1)).unwrap_or(index);
-        let measured = start + 1 < words.len() && marker.is_none() && COUNTED.contains(&words[start + 1].plain.as_str()) && known(start + 1).is_none();
+        let measured = start + 1 < words.len() && marker.is_none() && counted(start + 1) && (known(start + 1).is_none() || words[start].plain.len() < 2 && !capitalised(start + 1));
         let numbered = if start < words.len() && house_number(&words[start].plain) && !measured && known(start).is_none() { start + 1 } else { start };
         let has_number = numbered > start;
         if start == index && !has_number { index += 1; continue; }
-        let street = PLACE_MARKERS.iter().take(STREET_MARKERS).any(|marker| numbered < words.len() && same(raw(numbered), &words[numbered].plain, *marker));
+        let street = known(numbered).is_none() && PLACE_MARKERS.iter().take(STREET_MARKERS).any(|marker| numbered < words.len() && same(raw(numbered), &words[numbered].plain, *marker));
         let from = if has_number && street { numbered + 1 } else { numbered };
         let located = marker.is_some() || street;
         let end = if has_number && !adjoining(start) { from } else if marker.is_some() || has_number || known(from).is_some() || (from < words.len() && capitalised(from) && start > index) {
@@ -331,6 +382,23 @@ mod tests {
             ("sửa giúp 7 lạc hồng quận 11 nha", "sửa giúp [địa chỉ] quận 11 nha"),
             ("Đường số 10 quận 7, thay vòi", "[địa chỉ] quận 7, thay vòi"),
             ("qua 90 charner q1 sửa đèn", "qua [địa chỉ] q1 sửa đèn"),
+            ("Nhà em ở 34 Đặng Văn Bi, thay vòi", "Nhà em ở [địa chỉ], thay vòi"),
+            ("Nhà em ở 34 Bà Hom, thay vòi", "Nhà em ở [địa chỉ], thay vòi"),
+            ("Nhà em ở 34 Cô Giang, thay vòi", "Nhà em ở [địa chỉ], thay vòi"),
+            ("Nhà em ở 34 Thành Thái, thay vòi", "Nhà em ở [địa chỉ], thay vòi"),
+            ("Nhà em ở 34 Ba Vân, thay vòi", "Nhà em ở [địa chỉ], thay vòi"),
+            ("nha em o 34 dang van bi, thay voi", "nha em o [địa chỉ], thay voi"),
+            ("nha em o 34 pho co dieu, thay voi", "nha em o [địa chỉ], thay voi"),
+            ("Nhà em ở 34 Nam Thắng Lợi, thay vòi", "Nhà em ở [địa chỉ], thay vòi"),
+            ("nhà em ở 34 đặng văn sơn, thay vòi", "nhà em ở [địa chỉ], thay vòi"),
+            ("nha em o 34 dang van son, thay voi", "nha em o [địa chỉ], thay voi"),
+            ("nhà em ở 34 điền hải, thay vòi", "nhà em ở [địa chỉ], thay vòi"),
+            ("nhà em ở 34 bông sao, thay vòi", "nhà em ở [địa chỉ], thay vòi"),
+            ("em 7 kênh tẻ phú nhuận, thay vòi", "em [địa chỉ] phú nhuận, thay vòi"),
+            ("nhà em 34 cây keo thay vòi", "nhà em [địa chỉ] thay vòi"),
+            ("12 hoa lan phú nhuận, thay vòi", "[địa chỉ] phú nhuận, thay vòi"),
+            ("Em ở căn 1205 chung cư Sunrise City", "Em ở căn [địa chỉ] chung cư [địa chỉ]"),
+            ("căn hộ A12-05 Vinhomes, sửa vòi", "căn hộ [địa chỉ], sửa vòi"),
             ("số nhà 12, block b nha", "[địa chỉ], [địa chỉ] nha"),
             ("Gọi em 0909 123 456 hoặc tu.an@gmail.com nha", "Gọi em [liên hệ] hoặc [liên hệ] nha"),
         ] {
@@ -342,7 +410,7 @@ mod tests {
     fn job_details_survive_the_address_mask() {
         for text in ["Đường ống nước bị nghẹt", "duong ong nuoc bi nghet", "Đường dây điện nóng", "Thay 2 Ổ Cắm phòng khách", "Giặt 1 bộ sofa 3 chỗ, 2 nệm 1m6",
             "Tổng vệ sinh nhà 60 m2, 2 tầng", "Máy lạnh báo lỗi E5", "Hoàng Sa là của nước nào", "Tủ trên bếp bị sệ, thay 2 bản lề", "Nhà ở tầng 12, cửa kính bị kẹt",
-            "Tổng vệ sinh căn hộ chung cư 60m2 một tầng", "Giặt 4 vỏ gối tựa sofa", "giat 4 vo goi tua sofa", "Cửa kính nứt một đường dài", "Daikin 12000 BTU không mát", "Máy lạnh Panasonic 9000 BTU", "Mã máy 45678 Samsung không lạnh", "Nhà em 45 mét vuông một tầng", "em cần gấp trong 30 phút nữa",
+            "Tổng vệ sinh căn hộ chung cư 60m2 một tầng", "Giặt 4 vỏ gối tựa sofa", "giat 4 vo goi tua sofa", "Cửa kính nứt một đường dài", "Daikin 12000 BTU không mát", "Máy lạnh Panasonic 9000 BTU", "Thay giúp cho 12 bóng downlight", "Em có 30 chậu cây cần dọn", "Bơm 2 cây keo quanh bồn rửa", "Ve sinh 12 Dan Lanh May Lanh", "tivi 65 coocaa treo quận 7", "tivi 55 samsung treo tường quận 7", "Thay 2 Cửa Kính phòng tắm", "Dọn căn 120 mét vuông", "Sơn phòng 20 m2", "Mã máy 45678 Samsung không lạnh", "Nhà em 45 mét vuông một tầng", "em cần gấp trong 30 phút nữa",
             "Tủ cao 2 m, 15 bản lề bị gỉ", "nhà 12 năm chưa sơn", "tới 12 giờ trưa thợ mới qua", "Có 20 phần trăm gạch bị bong", "Máy bơm 1 HP kêu to", "Rò gas thì gọi 114. Nấu xong nhớ khóa van bình"] {
             assert_eq!(query(text).as_deref(), Some(text));
         }

@@ -121,10 +121,7 @@ fn denials(text: &str) -> (usize, BTreeSet<String>) {
 
 fn said_alike(claim: &str, quote: &str) -> bool {
     let ((claim_count, claim_denied), (quote_count, quote_denied)) = (denials(claim), denials(quote));
-    let says = |text: &str, word: &String| normalize(text).split(|ch: char| !ch.is_alphanumeric()).any(|known| known == word);
-    claim_count == quote_count
-        && quote_denied.difference(&claim_denied).all(|word| !says(claim, word))
-        && claim_denied.difference(&quote_denied).all(|word| !says(quote, word))
+    claim_count == quote_count && (!vietnamese(quote) || claim_denied == quote_denied)
 }
 
 fn terms(text: &str) -> BTreeSet<String> {
@@ -301,6 +298,7 @@ mod tests {
             ("Không nên vệ sinh máy 3 đến 6 tháng một lần.", real),
             ("Nên dùng nước xịt trực tiếp vào bo mạch.", "Không dùng nước xịt trực tiếp vào bo mạch."),
             ("Nên dùng nước xịt vào bo mạch khi chưa ngắt điện.", "Không dùng nước xịt vào bo mạch khi chưa ngắt điện."),
+            ("Nên phun nước xịt vào bo mạch khi chưa ngắt điện, không khó.", "Không dùng nước xịt vào bo mạch khi chưa ngắt điện."),
             ("Nên dùng nước xịt vào bo mạch khi chưa bật máy.", "Không dùng nước xịt vào bo mạch khi đã lau khô."),
             ("Lau bo mạch khi chưa khô hẳn.", "Không dùng nước xịt vào bo mạch khi đã lau khô."),
             ("Gọi thợ trám lại chân tường để hết ẩm mốc.", real),

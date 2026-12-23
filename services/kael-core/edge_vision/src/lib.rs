@@ -158,7 +158,7 @@ pub extern "C" fn kael_request_input(size: usize) -> *mut u8 {
         buffers.encoded_request.fill(0);
         buffers.request.clear();
         buffers.encoded_request.clear();
-        if size == 0 || size > 128 * 1024 { return std::ptr::null_mut(); }
+        if size == 0 || size > 512 * 1024 { return std::ptr::null_mut(); }
         buffers.request.resize(size, 0);
         buffers.request.as_mut_ptr()
     })
@@ -235,7 +235,7 @@ pub extern "C" fn kael_agent_eval() -> usize {
         let Ok(input) = serde_json::from_slice(&buffers.request) else { return 0 };
         let Some(result) = agent::evaluate(&input) else { return 0 };
         let Ok(encoded) = serde_json::to_vec(&result) else { return 0 };
-        if encoded.len() > 128 * 1024 { return 0; }
+        if encoded.len() > 512 * 1024 { return 0; }
         buffers.encoded_request = encoded;
         buffers.encoded_request.len()
     })

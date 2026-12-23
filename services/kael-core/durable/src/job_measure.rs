@@ -230,23 +230,60 @@ pub(crate) fn electrical_items(text: &str) -> HashSet<&'static str> {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+const SUBJECTS: [(&str, &str, &str, &str); 50] = [
+    ("sofa", "sofa", "sofa", "sofa"), ("nệm", "nem", "nem", "sofa"), ("thảm", "tham", "tham", "sofa"), ("rèm", "rem", "rem", "sofa"),
+    ("máy lạnh", "may lanh", "may lanh", "aircon"), ("điều hòa", "dieu hoa", "may lanh", "aircon"), ("điều hoà", "", "may lanh", "aircon"),
+    ("cục nóng", "cuc nong", "may lanh", "aircon"), ("dàn lạnh", "dan lanh", "may lanh", "aircon"),
+    ("bồn cầu", "bon cau", "bon cau", "water"), ("toilet", "toilet", "bon cau", "water"), ("bệt", "", "bon cau", "water"),
+    ("vòi", "", "voi", "water"), ("vòi nước", "voi nuoc", "voi", "water"), ("vòi bếp", "voi bep", "voi", "water"), ("vòi sen", "voi sen", "voi", "water"),
+    ("vòi rửa", "voi rua", "voi", "water"), ("thay vòi", "thay voi", "voi", "water"), ("sửa vòi", "sua voi", "voi", "water"),
+    ("ống nước", "ong nuoc", "ong nuoc", "water"), ("ống thoát", "ong thoat", "ong nuoc", "water"), ("bồn rửa", "bon rua", "bon rua", "water"),
+    ("chậu rửa", "chau rua", "bon rua", "water"), ("lavabo", "lavabo", "bon rua", "water"), ("máy bơm", "may bom", "may bom", "water"), ("bồn nước", "bon nuoc", "bon nuoc", "water"),
+    ("nóng lạnh", "nong lanh", "nuoc nong", "water"), ("bình nước nóng", "binh nuoc nong", "nuoc nong", "water"), ("máy nước nóng", "may nuoc nong", "nuoc nong", "water"),
+    ("gas", "gas", "gas", ""), ("bếp ga", "bep ga", "gas", ""), ("bình ga", "binh ga", "gas", ""), ("mùi ga", "mui ga", "gas", ""),
+    ("bếp từ", "bep tu", "bep dien", "electric"), ("bếp điện", "bep dien", "bep dien", "electric"), ("tủ lạnh", "tu lanh", "tu lanh", "minor-repair"),
+    ("máy giặt", "may giat", "may giat", "minor-repair"), ("tivi", "tivi", "tivi", "minor-repair"), ("ti vi", "ti vi", "tivi", "minor-repair"), ("tv", "tv", "tivi", "minor-repair"),
+    ("khóa", "khoa", "khoa", "minor-repair"), ("khoá", "", "khoa", "minor-repair"), ("bản lề", "ban le", "ban le", "minor-repair"), ("kệ", "ke", "ke", "minor-repair"),
+    ("đèn", "bong den", "bong den", "electric"), ("aptomat", "aptomat", "cau dao", "electric"), ("cb", "cb", "cau dao", "electric"),
+    ("máy hút mùi", "may hut mui", "may hut mui", "electric"), ("lò vi sóng", "lo vi song", "lo vi song", "electric"), ("nồi cơm", "noi com", "noi com", "electric"),
+];
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn subjects(text: &str) -> HashSet<(&'static str, &'static str)> {
+    let shown = written(text);
+    SUBJECTS.iter().filter(|(marked, bare, _, _)| has_phrase(&shown, marked) || shown.is_ascii() && !bare.is_empty() && has_phrase(&shown, bare)).map(|(_, _, item, service)| (*item, *service))
+        .chain(electrical_items(text).into_iter().map(|item| (item, "electric"))).collect()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn warned(text: &str) -> bool {
+    let stands = standing(text);
+    grave_sign(&stands) && at_home(&stands) || electrical_doubt(&stands, if electrical_items(text).is_empty() { "none" } else { "electric" }, true)
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn grave_sign(text: &str) -> bool {
     static GRAVE: OnceLock<Regex> = OnceLock::new();
     static HEATER: OnceLock<Regex> = OnceLock::new();
     static CALM: OnceLock<Regex> = OnceLock::new();
+    static CRACKLE: OnceLock<Regex> = OnceLock::new();
     let calm = CALM.get_or_init(|| Regex::new(
-        r"\b(?:giật (?:nước|xả|mình|hình|lag|cục|dây|rèm|bồn)|(?:nút|cần|dây|tay) giật|(?:hút|ống|báo|thoát|ám|thuốc) khói|khói (?:thuốc|bếp|bụi)|(?:hut|ong|bao|thoat|am) khoi|khoi (?:thuoc|bep|bui)|smoke (?:detector|alarm)s?)\b"
+        concat!(r"\b(?:giật (?:nước|xả|mình|hình|lag|cục|dây|rèm|bồn)|(?:nút|cần|dây) giật|(?:toilet|bồn cầu|bệt|xí|rèm|màn)(?: (?:nhà|em|mình|này|cứ|hay|bị|ko|không|phải)){0,2} giật (?:không|ko|hoài|mãi|xuống|lên|mới)",
+        r"|(?:hút|ống|báo|thoát|ám|thuốc|nhang|hương|vết|bám) khói|khói (?:thuốc|bếp|bụi|nhang|hương)|bếp(?: ga[sz]?)?(?: \p{L}+)? ra lửa",
+        r"|(?:hut|ong|bao|thoat|am) khoi|khoi (?:thuoc|bep|bui)|boc khoi (?:tuong|tran|san|cua|giay|nen|ke)|bi no (?:ket|hu|chay nuoc|ri|nghet|tac|lam|cu|khong|ko)|smoke (?:detector|alarm)s?)\b")
     ).expect("words that only sound like danger"));
     let grave = GRAVE.get_or_init(|| Regex::new(concat!(
-        r"\b(?:tê tay|tê tê|tê rần|tê người|tê chân|tê buốt|bị tê|thấy tê|giật|giựt|khét|khen khét|(?:tia|tóe|toé|bén|phát|bắt|phựt|xẹt|nẹt|ra|có) lửa|(?:bốc|có|ra|lên|thấy|mùi|nhả|đầy|tỏa|toả) khói|khói (?:bốc|bay|lên|đen|trắng|mù|nghi)|(?:bốc|phát|đang|mùi) cháy|cháy (?:dây|nổ)",
-        r"|(?:chạm|chập|rò|hở|nhiễm|rỉ|xẹt) điện|điện (?:rò|chạm|hở)|chập mạch|đoản mạch|lách tách|(?:phát|tiếng|bị) nổ|nổ (?:bụp|đùng|lốp bốp|lẹt đẹt)",
-        r"|te tay|te ran|te nguoi|dien giat|giat dien|bi giat|giat te|khet|(?:tia|toe|ben|phat|xet|net|co) lua|(?:boc|co|thay|mui|len) khoi|(?:boc|phat|mui) chay|(?:cham|chap|ro|ho|nhiem|ri|xet) dien|dien (?:ro|cham)|chap mach|doan mach|lach tach|(?:phat|tieng|bi) no",
-        r"|(?:mùi|xì|rò|rỉ|hở|thoát|nồng|hơi|mui|xi|ro|ri|ho|thoat|nong|hoi)(?: (?:rỉ|ra|khí|hơi|bếp|của|bình|nồng|ri|khi|hoi|bep|cua|binh|nong)){0,2} ga[sz]?|ga[sz]? (?:bị |đang |có |bi |dang |co )?(?:rò|xì|hở|rỉ|nồng|thoát|ro|xi|ho|ri|nong|thoat)",
+        r"\b(?:tê tay|tê tê|tê rần|tê người|tê chân|tê buốt|bị tê|thấy tê|giật|giựt|khét|khen khét|(?:tia|tóe|toé|bén|phát|bắt|phựt|xẹt|nẹt|ra|có) lửa|(?:bốc|có|ra|lên|thấy|mùi|nhả|đầy|tỏa|toả) khói|khói|(?:bốc|phát|đang|mùi) cháy|cháy (?:dây|nổ)",
+        r"|(?:chạm|chập|rò|hở|nhiễm|rỉ|xẹt) điện|điện (?:rò|chạm|hở)|chập mạch|đoản mạch|(?:phát|tiếng|bị) nổ|nổ (?:bụp|đùng|lốp bốp|lẹt đẹt)",
+        r"|te tay|te ran|te nguoi|dien giat|giat dien|bi giat|giat te|khet|(?:tia|toe|ben|phat|xet|net|co) lua|(?:boc|co|thay|mui|len) khoi|(?:boc|phat|mui) chay|(?:cham|chap|ro|ho|nhiem|ri|xet) dien|dien (?:ro|cham)|chap mach|doan mach|(?:phat|tieng|bi) no",
+        r"|(?:mùi|xì|rò|rỉ|hở|thoát|nồng|hơi|mui|xi|ro|ri|ho|thoat|nong|hoi)(?: (?:rỉ|ra|khí|hơi|bếp|của|bình|nồng|như|giống|ri|khi|hoi|bep|cua|binh|nong|nhu|giong)){0,2} ga[sz]?|ga[sz]? (?:bị |đang |có |bi |dang |co )?(?:rò|xì|hở|rỉ|nồng|thoát|ro|xi|ho|ri|nong|thoat)",
         r"|gas (?:leak(?:s|ing)?|smell)|leak(?:s|ing)? gas|smell(?:s|ing)? (?:of |like )?gas|spark(?:s|ing)?|smok(?:e|es|ing|y)|burn(?:ing|t) smell|smell(?:s|ing)? burn(?:ing|t)|on fire|catch(?:es|ing)? fire|electric(?:al)? shocks?|shock(?:s|ed) me|electrocuted)\b"
     )).expect("signs that are dangerous on any job"));
+    let crackle = CRACKLE.get_or_init(|| Regex::new(r"\b(?:lách tách|lach tach)\b").expect("a crackling sound"));
     let heater = HEATER.get_or_init(|| Regex::new(r"\b(?:nuoc nong|nong lanh|voi sen|voi nuoc|bon tam)(?: (?:no|hay|cu|lai|dang)){0,2} giat\b").expect("a heater that shocks"));
     let text = calm.replace_all(&written(text), " ").into_owned();
     grave.is_match(&harmless_removed(&text)) || heater.is_match(&text)
+        || crackle.is_match(&text) && (has_phrase(&normalize(&text), "dien") || subjects(&text).iter().any(|(_, service)| matches!(*service, "electric" | "aircon")))
 }
 
 #[cfg(any(target_arch = "wasm32", test))]

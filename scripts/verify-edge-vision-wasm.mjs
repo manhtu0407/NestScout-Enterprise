@@ -943,16 +943,23 @@ const tokenOpening = await blockedChat([{ stop: 'content_filter' }, 'You live at
 assert.equal(tokenOpening.text, answerText);
 const lateReading = await blockedChat([answerText], { judge: role => role === 'admission' ? 'timeout' : undefined, rescue: () => '{"scope":"service"}' });
 assert.deepEqual([lateReading.text, lateReading.named('admission').length, lateReading.named('haiku').length], [answerText, 1, 1]);
-const hungStore = memoryStore(createDb(), users.customer.id);
-const hungOpening = await hungStore.startRun(crypto.randomUUID(), null, 'client', islandHome);
 const wait = AbortSignal.timeout;
-AbortSignal.timeout = ms => wait.call(AbortSignal, ms > 5000 && ms < 20_000 ? 20 : ms);
-const hung = await runAgentTurn({ actor: customer, config: readKaelConfig(baseEnv), store: hungStore, rest: async () => Response.json([]), providers: [scriptedProvider('deepseek', [{ text: [answerText] }])],
-  sovereign: { ...domain.agent, rescue: countingReview(), review: { ...countingReview(), complete: request => domain.agent.admission === request.system
-    ? new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new ProviderError('deepseek', 'cancelled', 'The run was cancelled.')))) : countingReview().complete(request, () => {}) } },
-  runId: hungOpening.run_id, conversationId: hungOpening.conversation_id, emit: () => {}, signal: AbortSignal.any([wait.call(AbortSignal, 4000)]), fetcher: async () => assert.fail('No network'), today: '2026-12-24' })
-  .finally(() => { AbortSignal.timeout = wait; });
+const never = request => new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new ProviderError('deepseek', 'cancelled', 'The run was cancelled.'))));
+const hungTurn = async (provider, short) => {
+  const hungStore = memoryStore(createDb(), users.customer.id);
+  const hungOpening = await hungStore.startRun(crypto.randomUUID(), null, 'client', islandHome);
+  AbortSignal.timeout = ms => wait.call(AbortSignal, short(ms) ? 20 : ms);
+  return await runAgentTurn({ actor: customer, config: readKaelConfig(baseEnv), store: hungStore, rest: async () => Response.json([]), providers: [provider],
+    sovereign: { ...domain.agent, rescue: countingReview(), review: { ...countingReview(), complete: request => domain.agent.admission === request.system ? never(request) : countingReview().complete(request, () => {}) } },
+    runId: hungOpening.run_id, conversationId: hungOpening.conversation_id, emit: () => {}, signal: AbortSignal.any([wait.call(AbortSignal, 4000)]), fetcher: async () => assert.fail('No network'), today: '2026-12-24' })
+    .finally(() => { AbortSignal.timeout = wait; });
+};
+const slowReading = ms => ms > 5000 && ms < 20_000;
+const hung = await hungTurn(scriptedProvider('deepseek', [{ text: [answerText] }]), slowReading);
 assert.deepEqual([hung.status, hung.text], ['completed', answerText]);
+const outage = await hungTurn({ ...scriptedProvider('deepseek', []), complete: never }, ms => slowReading(ms) || ms > 50_000 && ms < 60_000);
+assert.equal(outage.status, 'completed');
+assert.match(outage.text, /chưa trả lời được tin nhắn này/);
 const readAs = readings => (role, body) => {
   if (role !== 'admission') return undefined;
   const latest = JSON.parse(body.messages.at(-1).content).latest;
@@ -974,6 +981,13 @@ assert.deepEqual([outletTask?.artifact.draft.service_id, outletTask?.artifact.un
 await besideWater.send({ type: 'message', text: 'Có dấu hiệu đó' }, ['Mình gửi thợ xem giúp bạn nhé.']);
 assert.equal(besideWater.db.tasks.get(outletTask.id).artifact.understanding.danger, 'confirmed');
 assert.deepEqual(besideWater.task().artifact, waterBefore);
+const pricedOutlet = await photoChat({ judge: readAs({ [looseOutlet]: { ...calmOutlet, job: 'thay ổ cắm', quantity_quote: '1 cái' } }), web: { search: twoSites, extract: () => ({ claims: [], foreign_queries: [] }), translate: () => ({ faithful: [] }) } });
+await pricedOutlet.send({ type: 'message', text: looseOutlet }, [['ask_user_choice', { question: 'Ổ cắm giờ sao rồi bạn?', options: [], topic: 'danger', job: 'Thay 1 ổ cắm' }], 'Bạn trả lời giúp Kael nhé.']);
+await pricedOutlet.send({ type: 'message', text: 'Không, vẫn bình thường' }, [['knowledge_search', { query: 'thay ổ cắm' }], 'Mình xem giá cho bạn nhé.']);
+assert.deepEqual(pricedOutlet.logs.filter(event => event.event === 'kael_question_settled').map(event => [event.topic, event.resumed]), [['danger', 1]]);
+assert.equal(pricedOutlet.named('search').length, 0);
+const crowded = Array.from({ length: 12 }, (_, index) => ({ id: crypto.randomUUID(), kind: 'service_request', status: 'waiting_for_input', conversation_id: 'other', artifact: { draft: { description: 'Việc '.repeat(2600), service_id: 'water' }, index } }));
+assert.equal(domain.agent.evaluate({ operation: 'admit', latest: 'Ổ cắm bếp có mùi khét', tools: [], mode: 'client', tasks: crowded, conversation: 'c1', previous: [], verdict: '' })?.scope, 'hazard');
 console.log('Kael rescue: one shielded retry, one Haiku turn, then an honest reply with the draft kept');
 console.log('Kael memory', remembered.evidence.method, 'then words, then keyword search');
 
