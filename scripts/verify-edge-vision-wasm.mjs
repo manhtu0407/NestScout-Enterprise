@@ -552,7 +552,7 @@ assert.equal(await photoBuild(Array.from({ length: 4 }, () => first.bytes), phot
 assert.equal(await photoBuild([first.bytes, new Uint8Array([1, 2, 3])], photoDraft, 100_000, 99_999), null);
 assert.equal(await photoBuild([first.bytes], photoDraft, 200_000, 1), null);
 
-const photoChat = async ({ features = ['photo_request'], reading = null, haiku = 'ok', photoAudit = 'allow', draft = {}, media = {} } = {}) => {
+const photoChat = async ({ features = ['photo_request'], reading = null, haiku = 'ok', photoAudit = 'allow', draft = {}, media = {}, memory = null } = {}) => {
   const db = createDb();
   const actor = users.customer.id;
   const pilot = '00000000-0000-4000-8000-000000000001';
@@ -582,6 +582,10 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
     if (target.pathname.includes('/storage/v1/object/authenticated/kael-media/scene/')) return new Response(first.bytes);
     const body = JSON.parse(init.body);
     if (target.hostname === 'api.deepseek.com') return deepseek(body);
+    if (target.hostname === 'api.perplexity.ai' && target.pathname === '/v1/embeddings') {
+      calls.push({ operation: 'embedding', body });
+      return memory.vector ? Response.json({ model: body.model, data: [{ embedding: memory.vector }] }) : new Response(null, { status: 503 });
+    }
     if (target.hostname === 'api.anthropic.com') {
       calls.push({ operation: 'haiku', body, payload: init.body });
       if (haiku === 'down') return new Response(null, { status: 500 });
@@ -596,6 +600,9 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
     }
     if (operation === 'kael_vision_authorize_photos') return Response.json(haiku === 'denied' ? null : { price_checked_at: Math.floor(Date.now() / 1000) - 60 });
     if (operation === 'kael_media_for_run') return Response.json({ id: body.p_media_id, path: `scene/${body.p_media_id}.png`, byte_size: first.bytes.length, content_hash: sha, ...media });
+    if (operation === 'kael_memory_open') return Response.json(memory?.release ?? null);
+    if (operation === 'kael_memory_search') return Response.json(memory.found);
+    if (operation === 'kael_knowledge_search') return Response.json(dripKnowledge);
     if (operation === 'kael_durable_release') return Response.json({ status: 'released' });
     if (['kael_native_model_attempt', 'kael_vision_close_photos'].includes(operation)) return Response.json(true);
     throw new Error(`Unexpected request ${target.pathname}`);
@@ -603,7 +610,7 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
   const handle = createKaelHandler({
     env: { ...baseEnv, SUPABASE_URL: 'https://enrnsldktcgccgsqewqv.supabase.co', KAEL_SOVEREIGNTY: 'enabled', DEEPSEEK_API_KEY: 'fixture-deepseek', KAEL_MODEL_ROUTE: 'deepseek',
       KAEL_DEEPSEEK_MODEL: 'deepseek-flash', ANTHROPIC_API_KEY: 'fixture-anthropic', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5', KAEL_CANARY_EDGE_AGENT_PILOT_ID: pilot,
-      KAEL_ENABLED_EFFECTS: 'service_request_submit' },
+      KAEL_ENABLED_EFFECTS: 'service_request_submit', ...(memory ? { KAEL_WEB_SEARCH: 'enabled', PERPLEXITY_API_KEY: 'fixture-perplexity' } : {}) },
     fetcher, store: (_rest, owner) => memoryStore(db, owner), log: event => logs.push(event), providers: () => assert.fail('Legacy provider selection is forbidden'),
     edgeVision: { normalize: async () => null, inference: { checkedAt: 0, build: async () => null, domain: async () => domain, photos: photoBuild } },
   });
@@ -697,6 +704,31 @@ assert.ok(unchanged.approval);
 assert.equal(unchanged.box, undefined);
 assert.ok(olderApp.seen.every(request => !request.tools.includes('service_request_photos') && !/Scene photos/.test(request.system)));
 assert.equal((await olderApp.send({ type: 'photos', task_id: olderApp.taskId, media_ids: scene }, [])).status, 400);
+const sparkCase = serviceCases.find(item => item.case_id === 'electrical.outlet-spark') ?? serviceCases.find(item => item.case_id.startsWith('electrical.'));
+const memoryFound = { items: [{ item: { ...knowledgeOf(sparkCase).items[0], retrieval_method: undefined, relevance_score: undefined },
+  signals: { meaning: 0.86, coverage: 0, spelling: 0.1, marked: 0, named: false, age_days: 20 } }], examples: [],
+weights: { meaning: 0.6, keyword: 0.25, trust: 0.1, freshness: 0.05, minimum: 0.45 } };
+const sparkQuery = 'nhà 245/12 đường Hoàng Sa, ổ điện nó xẹt xẹt, gọi 0909 123 456';
+const askMemory = async memory => {
+  const chat = await photoChat({ memory });
+  const reply = await chat.send({ type: 'message', text: 'Vòi bếp mà ổ điện gần đó cứ xẹt xẹt là sao?' }, [['knowledge_search', { query: sparkQuery }], 'Bạn ngừng dùng ổ đó và để thợ kiểm tra nhé.']);
+  assert.equal(reply.last.type, 'run_completed');
+  return { ...chat, evidence: JSON.parse(chat.seen.at(-1).messages.findLast(entry => entry.role === 'tool').content) };
+};
+const release = { release: 3, model: 'pplx-embed-v2-context-0.6b', embed: true };
+const signed = Buffer.from(Int8Array.from({ length: 1024 }, (_, index) => index % 2 ? -3 : 5)).toString('base64');
+const remembered = await askMemory({ release, found: memoryFound, vector: signed });
+assert.deepEqual(remembered.named('embedding').map(entry => entry.body.input).filter(text => /xẹt/.test(text) && /liên hệ/.test(text)), ['nhà [địa chỉ], ổ điện nó xẹt xẹt, gọi [liên hệ]']);
+assert.deepEqual(JSON.parse(remembered.named('kael_memory_search').at(-1).body.p_embedding).slice(0, 2), [5, -3]);
+assert.deepEqual([remembered.evidence.method, remembered.evidence.items[0].source_id, remembered.named('kael_knowledge_search').length], ['hybrid', sparkCase.case_id, 0]);
+const wordsOnly = await askMemory({ release, found: { ...memoryFound, items: [{ ...memoryFound.items[0], signals: { ...memoryFound.items[0].signals, meaning: null, coverage: 0.9 } }] }, vector: null });
+assert.deepEqual([wordsOnly.named('kael_memory_search').at(-1).body.p_embedding, wordsOnly.evidence.items[0].source_id], [null, sparkCase.case_id]);
+const untaught = await askMemory({ release: null });
+assert.deepEqual([untaught.named('embedding').length, untaught.named('kael_memory_search').length, untaught.evidence.items[0].source_id], [0, 0, dripCase.case_id]);
+const tampered = await askMemory({ release, vector: signed, found: { ...memoryFound, items: [{ ...memoryFound.items[0], item: { ...memoryFound.items[0].item, content_hash: 'changed' } }] } });
+assert.equal(tampered.evidence.items[0].source_id, dripCase.case_id);
+console.log('Kael memory', remembered.evidence.method, 'then words, then keyword search');
+
 const body = { model: 'claude-haiku-5-5', max_tokens: 2048, stream: true, system: 'Trả lời bằng tiếng Việt.',
   messages: [{ role: 'user', content: 'Bạn nhìn thấy gì?' }] };
 const build = createEdgeVisionRequestBuilder(async () => new Uint8Array(await readFile(file)));

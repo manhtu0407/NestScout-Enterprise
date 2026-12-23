@@ -7,7 +7,7 @@ import { runAgentTurn } from '../services/kael-core/src/runtime.ts';
 import { buildSystemPrompt, buildTranscript } from '../services/kael-core/src/context.ts';
 import { createDeepSeekProvider, deepseekEndpoint } from '../services/kael-core/src/deepseek.ts';
 import { completeWithFallback, ProviderError } from '../services/kael-core/src/model.ts';
-import { perplexitySearchEndpoint, searchWeb } from '../services/kael-core/src/perplexity.ts';
+import { embedDocuments, embedQuery, perplexityEmbeddingEndpoint, perplexitySearchEndpoint, searchWeb } from '../services/kael-core/src/perplexity.ts';
 import { canonicalJson, confirmableTools, evaluateCall, fingerprint, selectTools } from '../services/kael-core/src/policy.ts';
 import { createRest, createServerRpc, createSupabaseStore, kaelServerOperations } from '../services/kael-core/src/store.ts';
 import { readSse } from '../services/kael-core/src/sse.ts';
@@ -1215,6 +1215,28 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
   assert.deepEqual(market.calls[0].body, { query: 'giá công sửa vòi TP.HCM', max_results: 5, max_tokens_per_page: 1024, country: 'VN', search_language_filter: ['vi'] });
   const limited = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, 'q', new AbortController().signal, recordingFetch(new Response('{}', { status: 429 })).fetcher);
   assert.deepEqual(limited, { status: 'failed', reason: 'rate_limit' });
+});
+
+test('embeddings accept only complete vectors from the requested model and never carry contact details', async () => {
+  const signal = new AbortController().signal;
+  const vector = Buffer.from(Int8Array.from({ length: 1024 }, (_, index) => index === 0 ? -128 : 1)).toString('base64');
+  const calls = [];
+  const answer = body => async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return new Response(JSON.stringify(body), { status: 200 }); };
+  const model = 'pplx-embed-v2-context-0.6b';
+  const embed = (body, text = 'ổ điện xẹt xẹt', named = model) => embedQuery({ apiKey: 'test-perplexity-key' }, named, text, signal, answer(body));
+  const embedded = await embed({ model, data: [{ embedding: vector }] });
+  assert.deepEqual([embedded.length, embedded[0], embedded[1]], [1024, -128, 1]);
+  assert.deepEqual([calls[0].url, calls[0].body.input_type, calls[0].body.encoding_format, calls[0].body.dimensions], [perplexityEmbeddingEndpoint, 'query', 'base64_int8', 1024]);
+  for (const body of [{ model: 'pplx-embed-v2-context-9b', data: [{ embedding: vector }] }, { model, data: [{ embedding: vector.slice(0, 400) }] }, { model, data: [] }, { model, data: [{ embedding: '!' }] }, null]) {
+    assert.equal(await embed(body), null);
+  }
+  const asked = calls.length;
+  assert.equal(await embed({ model, data: [{ embedding: vector }] }, 'gọi em 0909 123 4567'), null);
+  assert.equal(await embed({ model, data: [{ embedding: vector }] }, 'ổ điện', 'text-embedding-3'), null);
+  assert.equal(calls.length, asked);
+  assert.equal(await embedQuery({ apiKey: 'k' }, model, 'ổ điện', signal, async () => { throw new TypeError('offline'); }), null);
+  assert.equal(await embedDocuments({ apiKey: 'k' }, model, [['a', 'b']], answer({ model, data: [{ data: [{ embedding: vector }] }] })), null);
+  assert.equal((await embedDocuments({ apiKey: 'k' }, model, [['a', 'b']], answer({ model, data: [{ data: [{ embedding: vector }, { embedding: vector }] }] })))[0].length, 2);
 });
 
 test('Perplexity blocks contact and access data before egress while public queries still work', async () => {

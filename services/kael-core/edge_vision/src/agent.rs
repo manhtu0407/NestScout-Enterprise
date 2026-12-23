@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
 use crate::market_evidence::{acknowledgement_only, answers_open_draft, counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, verified_amounts};
+use crate::memory;
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::order_reference;
 use crate::photo_evidence;
@@ -50,6 +51,8 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             Retrieval::Unavailable(reason) => json!({"kind":"unavailable","error":reason}),
         }),
         "knowledge_queries" => Some(json!(knowledge_queries(input["query"].as_str()?))),
+        "memory_query" => Some(json!(memory::query(input["text"].as_str()?)?)),
+        "memory_recall" => memory::recall(&input["result"]),
         "market_case" => {
             let (case_id, title) = research_case(input["latest"].as_str()?)?;
             Some(json!({"case_id":case_id,"query":title}))

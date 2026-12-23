@@ -55,7 +55,7 @@ function hasSensitiveQueryPattern(query: string): boolean {
   return false;
 }
 
-function hasSensitiveQueryContent(query: string, depth = 0): boolean {
+export function hasSensitiveQueryContent(query: string, depth = 0): boolean {
   const normalized = normalizeSensitiveQuery(query);
   const variants = new Set([query, normalized, normalized.replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufffd]/gu, '')]);
   return [...variants].some(variant => {
@@ -131,4 +131,52 @@ export async function searchWeb(config: PerplexityConfig, query: string, signal:
         lastUpdated: optionalText(item.last_updated), ...(snippetTruncated ? { snippetTruncated } : {}) }];
     }),
   };
+}
+
+export const perplexityEmbeddingEndpoint = 'https://api.perplexity.ai/v1/embeddings';
+export const embeddingModels = ['pplx-embed-v2-context-0.6b', 'pplx-embed-v2-context-9b'] as const;
+const embeddingSize = 1024;
+const queryEmbeddingTimeoutMs = 1500;
+
+function signedBytes(value: unknown): number[] | null {
+  if (typeof value !== 'string' || value.length > embeddingSize * 2) return null;
+  try {
+    const vector = Array.from(atob(value), character => (character.charCodeAt(0) << 24) >> 24);
+    return vector.length === embeddingSize && vector.some(Boolean) ? vector : null;
+  } catch {
+    return null;
+  }
+}
+
+async function requestEmbeddings(apiKey: string, body: Record<string, unknown>, signal: AbortSignal, fetcher: Fetcher): Promise<unknown[] | null> {
+  try {
+    const response = await fetcher(perplexityEmbeddingEndpoint, {
+      method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ ...body, encoding_format: 'base64_int8', dimensions: embeddingSize }), signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    const payload = await response.json() as { model?: unknown; data?: unknown } | null;
+    return payload && payload.model === body.model && Array.isArray(payload.data) ? payload.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function embedQuery(config: Pick<PerplexityConfig, 'apiKey'>, model: string, query: string, signal: AbortSignal, fetcher: Fetcher = fetch,
+  timeoutMs = queryEmbeddingTimeoutMs): Promise<number[] | null> {
+  if (!(embeddingModels as readonly string[]).includes(model) || hasSensitiveQueryContent(query)) return null;
+  const rows = await requestEmbeddings(config.apiKey, { model, input_type: 'query', input: query },
+    AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]), fetcher);
+  return rows?.length === 1 ? signedBytes((rows[0] as { embedding?: unknown } | null)?.embedding) : null;
+}
+
+export async function embedDocuments(config: Pick<PerplexityConfig, 'apiKey'>, model: string, documents: readonly (readonly string[])[], fetcher: Fetcher = fetch): Promise<number[][][] | null> {
+  const rows = await requestEmbeddings(config.apiKey, { model, input_type: 'document', input: documents }, AbortSignal.timeout(60_000), fetcher);
+  if (rows?.length !== documents.length) return null;
+  const vectors = rows.map(row => (row as { data?: unknown } | null)?.data).map(parts => Array.isArray(parts)
+    ? parts.map(part => signedBytes((part as { embedding?: unknown } | null)?.embedding)) : []);
+  return vectors.every((parts, index) => parts.length === documents[index]?.length && parts.every(Boolean)) ? vectors as number[][][] : null;
 }

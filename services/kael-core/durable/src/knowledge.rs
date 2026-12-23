@@ -75,7 +75,7 @@ pub fn valid_item(value: &Value) -> bool {
         && text("locale") == Some("vi-VN")
         && date_pattern().is_match(as_of)
         && row.get("relevance_score").and_then(Value::as_f64).is_some_and(f64::is_finite)
-        && matches!(text("retrieval_method"), Some("lexical" | "exact_alias"));
+        && matches!(text("retrieval_method"), Some("lexical" | "exact_alias" | "hybrid"));
     if !common {
         return false;
     }

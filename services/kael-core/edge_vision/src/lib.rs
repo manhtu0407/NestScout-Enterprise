@@ -22,6 +22,9 @@ mod photo_step;
 #[path = "../../durable/src/knowledge.rs"]
 mod knowledge;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/memory.rs"]
+mod memory;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/policy.rs"]
 mod policy;
 #[cfg(target_arch = "wasm32")]

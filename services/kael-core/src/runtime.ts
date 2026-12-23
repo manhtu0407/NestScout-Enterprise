@@ -40,6 +40,8 @@ export type PhotoAnswer = {
 
 type PhotoOutcome = { outcome: string; artifact?: TaskArtifact; view?: KaelPhotoRequestView; reply?: string; lead?: string; latest?: string | null; context?: string; written?: string | null };
 
+export type Recall = { response: { status: string; items: Record<string, unknown>[]; method: string }; enough: boolean; examples: { message: string; reading: Record<string, unknown> }[] };
+
 export type RunInput = {
   actor: Actor;
   config: KaelConfig;
@@ -58,6 +60,7 @@ export type RunInput = {
     evaluate<T>(fields: Record<string, unknown>): T | null;
     review: ModelProvider;
     commercial?: Commercial;
+    memory?: { recall(text: string, signal: AbortSignal): Promise<Recall | null> };
     research?: {
       previous(caseId: string, units: number, signal: AbortSignal): Promise<Record<string, unknown>[] | null>;
       search(query: string, signal: AbortSignal): Promise<Record<string, unknown> | null>;
@@ -209,6 +212,12 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if ((sovereign || referenceGuard) && outcome.text) emit({ type: 'message_delta', text: outcome.text });
       return outcome;
     };
+    const recalls = new Map<string, Promise<Recall | null>>();
+    const recall = (text: string) => {
+      const known = recalls.get(text) ?? (sovereign?.memory ? sovereign.memory.recall(text, signal).catch(() => { signal.throwIfAborted(); return null; }) : Promise.resolve(null));
+      recalls.set(text, known);
+      return known;
+    };
     const photoStep = sovereign && actor.mode === 'client' && actor.capabilities.has('customer') ? input.photoStep : undefined;
     const answerPhotos = async (answer: PhotoAnswer): Promise<RunOutcome | null> => {
       if (!sovereign) return fail('internal');
@@ -355,6 +364,8 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       const exact = Boolean(target || source);
       const queries = exact || typeof args.query !== 'string' ? [target?.query ?? args.query]
         : sovereign?.evaluate<string[]>({ operation: 'knowledge_queries', query: args.query }) ?? [args.query];
+      const recalled = exact || typeof args.query !== 'string' ? null : await recall(args.query);
+      if (recalled) return { outcome: 'succeeded', content: { ...recalled.response }, taskId: null };
       let result: Record<string, unknown> | null = null;
       for (const query of queries) {
         const response = await input.rest('rpc/kael_knowledge_search', {
@@ -848,7 +859,7 @@ ${line}` : null);
           const refs = items.map(item => String(item.citation_ref));
           const evidenceRefs = Array.isArray(execution.content.evidence_refs) ? execution.content.evidence_refs as string[] : [];
           input.log?.({ event: 'kael_knowledge', run_id: input.runId, tool: tool.id, source_refs: JSON.stringify([...refs, ...evidenceRefs]),
-            method: execution.content.kind === 'disabled' ? 'not_run' : 'lexical-v1', latency_ms: Math.round((performance.now() - toolStarted) * 1000) / 1000,
+            method: execution.content.kind === 'disabled' ? 'not_run' : execution.content.method === 'hybrid' ? 'hybrid' : 'lexical-v1', latency_ms: Math.round((performance.now() - toolStarted) * 1000) / 1000,
             outcome: execution.outcome, validation_status: String(execution.content.status ?? execution.content.kind ?? execution.content.error ?? 'unknown') });
         }
         emit({ type: 'tool_completed', call_id: call.id, tool: call.name.slice(0, 64), outcome: execution.outcome, label });

@@ -8,7 +8,8 @@ import { knowledgeToolResult, localEstimateEvidence, observeLearning, previewEst
 import { readKaelConfig } from '../services/kael-core/src/config.ts';
 import { selectTools, evaluateCall, confirmableTools } from '../services/kael-core/src/policy.ts';
 import { call, harness, lastToolResults, scriptedProvider, terminal, users, baseEnv, effectsCount } from './kael-test-harness.mjs';
-import { scoreRetrieval } from './kael-knowledge.mjs';
+import { chooseWeights, learnMemory, passages, scoreRetrieval } from './kael-knowledge.mjs';
+import { examApproved, loadExam } from './kael-live-evaluation.mjs';
 
 const snapshot = await knowledgeSnapshot();
 const probes = JSON.parse(readFileSync(new URL('./kael-retrieval-probes.json', import.meta.url), 'utf8'));
@@ -406,4 +407,57 @@ test('metric calculation distinguishes recall, rank, empty precision and duplica
   assert.equal(score.mrr_at_10, 0.25);
   assert.equal(score.no_result_precision, 0.5);
   assert.equal(score.duplicate_source_rate, 0);
+});
+
+test('teaching pays only for approved practice questions within the limit and never touches a sealed question', async () => {
+  const exam = loadExam();
+  const vector = Buffer.from(Int8Array.from({ length: 1024 }, (_, index) => index % 7)).toString('base64');
+  const statements = [];
+  const inputs = [];
+  const database = { query(sql) {
+    statements.push(sql);
+    if (sql.includes('public_source ||')) return JSON.stringify([{ source_id: 'wash.sofa', revision: 1, title: 'Giặt sofa', aliases: ['sofa bẩn'], content: 'Giặt sofa vải tại nhà.', case_data: null }]);
+    if (sql.includes('jsonb_object_agg')) return '{}';
+    if (sql.includes('kael_memory_find')) return JSON.stringify(exam.questions.filter(item => item.split === 'practice' && item.expect.docs.length).map(() => ({ items: [], examples: [] })));
+    return sql.includes('kael_lesson') ? '7' : '';
+  } };
+  const evaluate = fields => fields.operation === 'memory_query' ? fields.text.replace(/[0-9]+/gu, 'n') : { response: { items: [] } };
+  let complete = true;
+  const fetcher = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    inputs.push(...body.input);
+    return json({ model: body.model, data: body.input_type === 'query' ? [{ embedding: vector }] : body.input.slice(complete ? 0 : 1).map(parts => ({ data: parts.map(() => ({ embedding: vector })) })) });
+  };
+  const teach = (limitUsd, apiKey = 'fixture') => learnMemory(database, evaluate, exam, 'pplx-embed-v2-context-0.6b', { apiKey, limitUsd, fetcher });
+  await assert.rejects(teach(1), /not approved/);
+  exam.approved.practice = { hash: (await examApproved(exam, 'practice')).hash };
+  await assert.rejects(teach(1, ''), /PERPLEXITY_API_KEY/);
+  await assert.rejects(teach(0.0000001), /approved limit/);
+  assert.equal(inputs.length, 0);
+  complete = false;
+  await assert.rejects(teach(1), /every vector/);
+  assert.ok(statements.every(sql => !/insert into|kael_memory_activate/.test(sql)));
+  complete = true;
+  assert.equal((await teach(1)).status, 'ACTIVE');
+  const lesson = statements.find(sql => sql.includes('kael_lesson'));
+  assert.equal(lesson.match(/kael_memory_add_example\(/g).length, 210);
+  assert.doesNotMatch(lesson, /'S-/);
+  const sealed = new Set(exam.questions.filter(item => item.split === 'sealed').map(item => evaluate({ operation: 'memory_query', text: item.text })));
+  assert.ok(inputs.flat().every(text => !sealed.has(text)));
+  assert.ok(statements.some(sql => sql.includes('kael_memory_activate')));
+});
+
+test('every published source is cut into passages that keep its facts', () => {
+  for (const source of knowledgeSources.filter(item => item.publication === 'published')) {
+    const parts = passages(source);
+    assert.ok(parts.every(part => part.length <= 1200), source.source_id);
+    if (source.case_data) assert.ok([...source.case_data.hypotheses, ...source.case_data.questions].every(fact => parts.some(part => part.includes(fact))), source.source_id);
+  }
+});
+
+test('ranking weights follow the practice questions and prefer the stricter gate when scores tie', () => {
+  const evaluate = ({ result }) => ({ response: { items: result.items.filter(item => item.meaning * result.weights.meaning >= result.weights.minimum) } });
+  const probe = (id, meaning) => ({ expected: [id], found: { items: [{ source_id: id, meaning }] } });
+  const chosen = chooseWeights(evaluate, [probe('a', 0.9), probe('b', 0.7)]);
+  assert.deepEqual([chosen.score, chosen.weights.meaning, chosen.weights.minimum], [1, 0.75, 0.5]);
 });

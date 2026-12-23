@@ -10,6 +10,8 @@ mod job_measure;
 pub mod journal;
 pub mod knowledge;
 pub mod media;
+#[cfg(test)]
+mod memory;
 pub mod models;
 mod order_reference;
 mod photo_evidence;

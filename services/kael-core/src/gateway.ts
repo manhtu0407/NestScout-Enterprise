@@ -7,12 +7,12 @@ import { encodeEvent, isTerminalEvent, kaelProtocolVersion } from './events.ts';
 import type { KaelEventBody, KaelFailureCode } from './events.ts';
 import { ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider } from './model.ts';
-import { searchWeb } from './perplexity.ts';
+import { embedQuery, searchWeb } from './perplexity.ts';
 import type { Actor, Autonomy } from './policy.ts';
 import { failureMessage, isRetryable, resolveApproval, runAgentTurn } from './runtime.ts';
-import type { PhotoAnswer, RunInput, RunOutcome } from './runtime.ts';
+import type { PhotoAnswer, Recall, RunInput, RunOutcome } from './runtime.ts';
 import { createRest, createServerRpc, createSupabaseStore, StoreError } from './store.ts';
-import type { KaelStore, Rest, RunStart, ServerRpc } from './store.ts';
+import type { KaelServerOperation, KaelStore, Rest, RunStart, ServerRpc } from './store.ts';
 import type { Capability, KaelMode } from './tools.ts';
 
 type VisionRequestBuilder = (image: Uint8Array, body: string, imageMessage: number, now: number, checkedAt: number) => Promise<{ body: string; reservation: bigint } | null>;
@@ -1071,8 +1071,31 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
             record: (evidence: Record<string, unknown>) => charge('record', { p_evidence: evidence }),
           };
         })() : undefined;
+        const memory = core && meter && runConfig.knowledgeEnabled ? {
+          async recall(text: string, recallSignal: AbortSignal): Promise<Recall | null> {
+            const query = core.evaluate<string>({ operation: 'memory_query', text });
+            if (!query) return null;
+            const read = async <T>(name: KaelServerOperation, fields: Record<string, unknown>): Promise<T | null> => {
+              const response = await rpc(name, { p_actor: userId, p_run_id: runId, ...fields }, AbortSignal.any([recallSignal, AbortSignal.timeout(2000)]));
+              if (response.ok) return await response.json() as T | null;
+              await response.body?.cancel();
+              return null;
+            };
+            const started = performance.now();
+            const release = await read<{ release: number; model: string; embed: boolean }>('kael_memory_open', {});
+            if (!release) return null;
+            const vector = release.embed && perplexity ? await embedQuery(perplexity, release.model, query, recallSignal, fetcher) : null;
+            const embedded = Math.round(performance.now() - started);
+            const result = await read('kael_memory_search', { p_release: release.release, p_model: release.model, p_query: query,
+              p_embedding: vector ? JSON.stringify(vector) : null });
+            const recalled = result ? core.evaluate<Recall>({ operation: 'memory_recall', result }) : null;
+            log({ event: 'kael_memory_recall', run_id: runId, release: release.release, embedded: Number(Boolean(vector)), embed_ms: embedded,
+              total_ms: Math.round(performance.now() - started), sources: recalled?.response.items.length ?? 0, examples: recalled?.examples.length ?? 0, enough: Number(recalled?.enough === true) });
+            return recalled;
+          },
+        } : undefined;
         const sovereign = core && meter && runConfig.deepseek
-          ? { ...core, research, commercial, review: campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'review') } : undefined;
+          ? { ...core, research, commercial, memory, review: campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'review') } : undefined;
         const answer: PhotoAnswer | undefined = turn.action.type === 'photos_skip' ? { taskId: turn.action.task_id, mediaIds: null, read: async () => null }
           : turn.action.type === 'photos' ? { taskId: turn.action.task_id, mediaIds: turn.action.media_ids,
             read: draft => turn.action.type === 'photos' && readsPhotos && config
