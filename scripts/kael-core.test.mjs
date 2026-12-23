@@ -635,6 +635,7 @@ test('reads asked together run together, while a write waits for them and a repe
   const provider = scriptedProvider('deepseek', [{ tools: calls }, { text: ['Đã xem xong.'] }]);
   const base = memoryStore(createDb(), users.customer.id);
   const steps = [];
+  const waits = [];
   const searched = Promise.withResolvers();
   const started = await base.startRun(crypto.randomUUID(), null, 'client', 'Xem yêu cầu và tìm cách xử lý máy lạnh chảy nước.');
   const outcome = await runAgentTurn({
@@ -644,13 +645,17 @@ test('reads asked together run together, while a write waits for them and a repe
       const search = path === 'rpc/kael_knowledge_search';
       steps.push(search ? 'search' : 'requests');
       if (search) searched.resolve(true);
-      else assert.equal(await Promise.race([searched.promise, new Promise(resolve => setTimeout(resolve, 2000, false))]), true, 'The second read waited for the first');
+      else {
+        waits.push(await Promise.race([searched.promise, new Promise(resolve => setTimeout(resolve, 2000, false))]));
+        await new Promise(resolve => setTimeout(resolve, 30));
+      }
       return Response.json(search ? { status: 'no_reliable_match', items: [], method: 'lexical' } : []);
     },
     providers: [provider], runId: started.run_id, conversationId: started.conversation_id,
     emit: () => {}, signal: new AbortController().signal, fetcher: async () => assert.fail('No network'), today: '2026-12-24',
   });
   assert.equal(outcome.status, 'completed');
+  assert.ok(waits.length > 0 && waits.every(Boolean), 'The second read waited for the first');
   assert.equal(steps.filter(step => step === 'search').length, 2);
   assert.ok(steps.indexOf('write') > steps.lastIndexOf('requests') && steps.indexOf('write') < steps.lastIndexOf('search'), steps.join(' '));
   const results = provider.requests[1].transcript.at(-1).results;
