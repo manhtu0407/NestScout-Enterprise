@@ -1,4 +1,4 @@
-export const familyCounts = { electrical: 30, plumbing: 30, air_conditioning: 35, cleaning: 30, upholstery: 25, minor_repairs: 30 } as const;
+export const familyCounts = { electrical: 32, plumbing: 30, air_conditioning: 35, cleaning: 31, upholstery: 25, minor_repairs: 31 } as const;
 export type ServiceFamily = keyof typeof familyCounts;
 export const scopeMaterials = ['tile', 'laminate', 'glass', 'fabric', 'coated_wood', 'metal'] as const;
 export type ScopeMaterial = typeof scopeMaterials[number];
@@ -114,7 +114,7 @@ export function validateCase(value: unknown): asserts value is ServiceCase {
 }
 
 export function validateCases(cases: readonly ServiceCase[]): void {
-  requireValue(cases.length === 180, 'expected exactly 180 service cases');
+  requireValue(cases.length === 184, 'expected exactly 184 service cases');
   const ids = new Set<string>();
   const problems = new Set<string>();
   for (const item of cases) {

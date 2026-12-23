@@ -24,6 +24,7 @@ export type ToolContext = {
   orderReferences?: boolean;
   reviseDraftArtifact?: (artifact: TaskArtifact, draft: NonNullable<TaskArtifact['draft']>) => TaskArtifact | null;
   submissionPriceSummary?: (artifact: TaskArtifact) => string | null;
+  submissionPhotos?: (artifact: TaskArtifact) => { args: Record<string, unknown>; details: Record<string, string> } | null;
 };
 
 export type ToolExecution = {
@@ -629,13 +630,15 @@ async function requestSubmitApproval(ctx: ToolContext, args: Record<string, unkn
   if (task.artifact.pricing_recovery) return failed('service_request_already_submitted', task.id, 'denied');
   const draft = task.artifact.draft;
   if (task.kind !== 'service_request' || !draft || draft.missing.length > 0 || draft.description === '') return failed('draft_incomplete', task.id);
-  const approvalArgs = { task_id: task.id, description: draft.description, location: draft.location, preferred_time: draft.preferred_time, service_id: draft.service_id ?? '' };
+  const photos = ctx.submissionPhotos?.(task.artifact);
+  const approvalArgs = { task_id: task.id, description: draft.description, location: draft.location, preferred_time: draft.preferred_time, service_id: draft.service_id ?? '', ...photos?.args };
   const bound = await fingerprint({ tool, actor: ctx.actor.userId, task_id: task.id, base_version: task.version, args: approvalArgs });
   const details = {
     'Mô tả': draft.description,
     'Danh mục dịch vụ': serviceCategoryLabels[draft.service_id ?? ''] ?? 'Chưa xác định',
     'Địa điểm': draft.location || 'Chưa cung cấp',
     'Thời gian mong muốn': draft.preferred_time || 'Chưa cung cấp',
+    ...photos?.details,
   };
   const price = ctx.submissionPriceSummary?.(task.artifact);
   const result = await ctx.store.requestApproval({

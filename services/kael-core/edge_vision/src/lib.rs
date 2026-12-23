@@ -7,8 +7,17 @@ mod domain_contract;
 #[path = "../../durable/src/order_reference.rs"]
 mod order_reference;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/job_measure.rs"]
+mod job_measure;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/market_evidence.rs"]
 mod market_evidence;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/photo_evidence.rs"]
+mod photo_evidence;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/photo_step.rs"]
+mod photo_step;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/knowledge.rs"]
 mod knowledge;
@@ -33,6 +42,8 @@ struct Buffers {
     output: Vec<u8>,
     request: Vec<u8>,
     encoded_request: Vec<u8>,
+    photos: Vec<Vec<u8>>,
+    max_output: u64,
     width: u32,
     height: u32,
     decoded_width: u32,
@@ -41,7 +52,7 @@ struct Buffers {
 
 impl Buffers {
     const fn new() -> Self {
-        Self { input: Vec::new(), output: Vec::new(), request: Vec::new(), encoded_request: Vec::new(),
+        Self { input: Vec::new(), output: Vec::new(), request: Vec::new(), encoded_request: Vec::new(), photos: Vec::new(), max_output: 0,
             width: 0, height: 0, decoded_width: 0, decoded_height: 0 }
     }
 
@@ -54,10 +65,27 @@ impl Buffers {
         self.output.clear();
         self.request.clear();
         self.encoded_request.clear();
+        self.max_output = 0;
         self.width = 0;
         self.height = 0;
         self.decoded_width = 0;
         self.decoded_height = 0;
+    }
+
+    fn clear_photos(&mut self) {
+        for photo in &mut self.photos { photo.fill(0); }
+        self.photos.clear();
+    }
+
+    fn encoded(&mut self, built: Option<(Vec<u8>, u64)>) -> usize {
+        self.encoded_request.fill(0);
+        self.encoded_request.clear();
+        self.max_output = 0;
+        if let Some((body, max_output)) = built {
+            self.encoded_request = body;
+            self.max_output = max_output;
+        }
+        self.encoded_request.len()
     }
 }
 
@@ -124,11 +152,28 @@ pub extern "C" fn kael_request_input(size: usize) -> *mut u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn kael_request_build(image_message: usize) -> usize {
     BUFFERS.with_borrow_mut(|buffers| {
-        buffers.encoded_request.fill(0);
-        buffers.encoded_request.clear();
-        let Some(encoded) = provider::image_request(&buffers.request, &buffers.output, image_message) else { return 0 };
-        buffers.encoded_request = encoded;
-        buffers.encoded_request.len()
+        let max_output = serde_json::from_slice::<serde_json::Value>(&buffers.request).ok().and_then(|body| body["max_tokens"].as_u64());
+        let built = provider::image_request(&buffers.request, &buffers.output, image_message).zip(max_output);
+        buffers.encoded(built)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_photo_keep() -> usize {
+    BUFFERS.with_borrow_mut(|buffers| {
+        if buffers.output.is_empty() || buffers.photos.len() >= provider::MAX_PHOTOS { return 0; }
+        let photo = std::mem::take(&mut buffers.output);
+        buffers.photos.push(photo);
+        buffers.photos.len()
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn kael_photos_build() -> usize {
+    BUFFERS.with_borrow_mut(|buffers| {
+        let built = provider::photos_request(&buffers.request, &buffers.photos, photo_step::INSTRUCTION, photo_step::schema());
+        buffers.encoded(built)
     })
 }
 
@@ -139,14 +184,17 @@ pub extern "C" fn kael_request_output() -> *const u8 { BUFFERS.with_borrow(|buff
 pub extern "C" fn kael_canary_max_reservation(now: u64, checked_at: u64, input_rate: u64, cache_write_rate: u64, output_rate: u64) -> u64 {
     BUFFERS.with_borrow(|buffers| {
         if buffers.encoded_request.is_empty() { return 0; }
-        let Ok(body) = serde_json::from_slice::<serde_json::Value>(&buffers.request) else { return 0 };
-        let Some(max_output) = body.get("max_tokens").and_then(serde_json::Value::as_u64) else { return 0 };
-        pricing::reservation(now, checked_at, input_rate, cache_write_rate, output_rate, max_output).unwrap_or(0)
+        pricing::reservation(now, checked_at, input_rate, cache_write_rate, output_rate, buffers.max_output).unwrap_or(0)
     })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kael_image_clear() { BUFFERS.with_borrow_mut(Buffers::clear); }
+pub extern "C" fn kael_image_clear() {
+    BUFFERS.with_borrow_mut(|buffers| {
+        buffers.clear();
+        buffers.clear_photos();
+    });
+}
 
 #[cfg(target_arch = "wasm32")]
 fn domain_policy(kind: u32) -> &'static str {
@@ -209,7 +257,7 @@ mod tests {
 
     use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 
-    use super::{BUFFERS, kael_image_clear, kael_image_height, kael_image_input, kael_image_normalize, kael_image_width};
+    use super::{BUFFERS, kael_image_clear, kael_image_height, kael_image_input, kael_image_normalize, kael_image_width, kael_photo_keep};
 
     #[test]
     fn abi_normalizes_and_clears_image_state() {
@@ -227,5 +275,25 @@ mod tests {
         kael_image_clear();
         BUFFERS.with_borrow(|buffers| assert!(buffers.input.is_empty()));
         assert!(kael_image_input(5 * 1024 * 1024 + 1).is_null());
+    }
+
+    #[test]
+    fn at_most_three_normalized_photos_are_kept_until_the_state_is_cleared() {
+        let input = DynamicImage::ImageRgb8(RgbImage::from_pixel(2, 3, Rgb([31, 120, 210])));
+        let mut encoded = Cursor::new(Vec::new());
+        input.write_to(&mut encoded, ImageFormat::Png).expect("encode image");
+        let bytes = encoded.into_inner();
+        assert_eq!(kael_photo_keep(), 0);
+        let load = || {
+            assert!(!kael_image_input(bytes.len()).is_null());
+            BUFFERS.with_borrow_mut(|buffers| buffers.input.copy_from_slice(&bytes));
+            assert!(kael_image_normalize(1) > 0);
+        };
+        for expected in [1, 2, 3, 0] {
+            load();
+            assert_eq!(kael_photo_keep(), expected);
+        }
+        kael_image_clear();
+        BUFFERS.with_borrow(|buffers| assert!(buffers.photos.is_empty()));
     }
 }

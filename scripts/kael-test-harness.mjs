@@ -142,6 +142,7 @@ export function memoryStore(db, owner) {
       if (task.version !== input.expectedVersion) return { status: 'stale' };
       const draft = task.artifact.draft;
       if (!draft || draft.missing.length > 0 || input.args.description !== draft.description || input.args.location !== draft.location || input.args.preferred_time !== draft.preferred_time) return { status: 'invalid' };
+      if (JSON.stringify(input.args.photos ?? []) !== JSON.stringify(task.artifact.photos?.media_ids ?? []) || (input.args.photo_note ?? '') !== (task.artifact.photos?.note ?? '')) return { status: 'invalid' };
       for (const approval of db.approvals.values()) if (approval.task_id === task.id && approval.status === 'pending') approval.status = 'superseded';
       touch(task, 'waiting_for_approval', 'Đang chờ bạn xác nhận gửi yêu cầu');
       const approval = { id: randomUUID(), owner, task_id: task.id, tool: input.tool, args: clone(input.args), fingerprint: input.fingerprint, summary: input.summary, details: clone(input.details), task_version: task.version, status: 'pending', outcome: null, result: null, effect_run_id: null, effect_task_version: null, expires_at: new Date(Date.now() + input.ttlSeconds * 1000).toISOString() };

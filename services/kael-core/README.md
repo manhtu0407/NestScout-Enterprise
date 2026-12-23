@@ -425,7 +425,7 @@ starts. See `scripts/kael-evaluation.test.mjs` for the deterministic scenarios; 
 use scripted providers and do not measure model quality.
 
 The local Intelligence foundation adds real PostgreSQL lexical retrieval with
-180 provisional synthetic service cases. Its two tools are read-only and preserve
+184 provisional synthetic service cases. Its two tools are read-only and preserve
 the same Runtime and business authority. See [Intelligence operations and evidence](../../docs/kael-intelligence.md)
 for provenance, default-off pricing, inactive learning, benchmark commands and
 the distinction between actual SQL retrieval and scripted response tests.

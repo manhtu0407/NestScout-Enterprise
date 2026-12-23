@@ -40,6 +40,14 @@ declare
   priced_artifact jsonb;
   invitation uuid;
   job jsonb;
+  area_task uuid := gen_random_uuid();
+  area_request uuid := gen_random_uuid();
+  area_run uuid := gen_random_uuid();
+  area_scope text := 'Clean one home by floor area';
+  area_ref text := 'kael:cleaning.whole-home@1#' || repeat('a',64);
+  area_evidence jsonb;
+  area_artifact jsonb;
+  probe record;
 begin
   assert has_function_privilege('service_role', 'public.kael_issue_evidence_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text,jsonb)', 'execute')
     and not has_function_privilege('authenticated', 'public.kael_issue_evidence_quote(uuid,uuid,uuid,integer,uuid,uuid,bigint,text,jsonb)', 'execute')
@@ -131,12 +139,69 @@ begin
   result := public.kael_issue_evidence_quote(customer,active_run,task,task_version,request_id,unit_run,600000,scope);
   assert result->>'status'='proposed' and result->>'version'='2', 'Three units are priced against three times each comparable range: ' || result::text;
   assert (select q.amount_minor from public.service_quotes q where q.request_id=probe_request and q.version=2)=600000, 'The persisted quote carries the proposed amount';
+  assert (select q.scope from public.service_quotes q where q.request_id=probe_request and q.version=2)=scope || ' · 3 hạng mục. No gas', 'A quote without a size reads as before';
   assert public.kael_issue_evidence_quote(customer,active_run,task,task_version,request_id,unit_run,600000,scope)=result, 'Exact retry of the unit quote returns the same quote';
   assert (select count(*) from public.service_quotes q where q.request_id=probe_request)=2, 'Retries create no further quote';
   update public.kael_tasks k set artifact = jsonb_set(k.artifact,'{price_offer,amount_minor}','650000') where k.id=task;
   result := public.kael_issue_evidence_quote(customer,active_run,task,task_version,request_id,unit_run,650000,scope);
   assert result->>'status'='stale_proposal', 'The same request with a different amount must not return the earlier quote as proposed: ' || result::text;
   assert (select count(*) from public.service_quotes q where q.request_id=probe_request)=2, 'A stale replay creates no quote';
+
+  assert (select count(*) from nestscout_private.kael_priced_jobs())=13
+    and (select array_agg(distinct j.service_id order by j.service_id) from nestscout_private.kael_priced_jobs() j)
+      = array['aircon','electric','house-cleaning','minor-repair','sofa','water'], 'Thirteen jobs in six categories may carry a price';
+  begin
+    insert into public.kael_knowledge_sources(source_id,revision,source_kind,publication,visibility,locale,region,provenance,review_state,effective_at,content_hash,corpus_version,source,normalized_text,normalized_aliases)
+    select 'cleaning.whole-home',k.revision,k.source_kind,k.publication,k.visibility,k.locale,k.region,k.provenance,k.review_state,k.effective_at,k.content_hash,k.corpus_version,
+      jsonb_set(k.source,'{case_data,case_id}','"cleaning.whole-home"'),'whole home cleaning',array[]::text[]
+      from public.kael_knowledge_sources k where k.source_id='air_conditioning.deep-clean' and k.is_current;
+    insert into public.kael_runs(id,conversation_id,owner_id,request_id,status,finished_at)
+    values(area_run,conversation,customer,gen_random_uuid(),'completed',clock_timestamp());
+    area_evidence := jsonb_build_object('kind','market_estimate','binding',false,'currency','VND','scope',area_scope,'units',60,'exclusions','No sofa',
+      'min_vnd',720000,'max_vnd',900000,'perplexity_id','area-test','formula','hcm-labor-v2','knowledge_ref',area_ref,'case_id','cleaning.whole-home',
+      'selected',jsonb_build_array(jsonb_build_object('url',urls->>0,'min_vnd',12000,'max_vnd',15000),jsonb_build_object('url',urls->>1,'min_vnd',15000,'max_vnd',15000)));
+    insert into nestscout_private.kael_pilot_search_attempts(run_id,pilot_id,actor_id,outcome,provider_request_id,market_evidence)
+    values(area_run,pilot,customer,'ok','area-test',area_evidence);
+    insert into public.service_requests(id,owner_id,submission_key,service_id,description,location)
+    values(area_request,customer,gen_random_uuid(),'house-cleaning','Clean one home of 60 m2','District 7');
+    area_artifact := jsonb_build_object('draft',jsonb_build_object('description','Clean one home of 60 m2','preferred_time','','location','District 7'),
+      'effect_result',jsonb_build_object('status','succeeded','resource_kind','service_request','resource_id',area_request),
+      'price_offer',jsonb_build_object('kind','kael_price_proposal','algorithm','comparable-labor-v1','binding',false,'amount_minor',900000,'scope',area_scope,
+        'research_run_id',area_run,'draft_fingerprint',price_fingerprint,'rationale','Two independent published prices per square metre support this exact area.','comparable_urls',urls),
+      'diagnostic_readiness',jsonb_build_object('research_run_id',area_run,'draft_fingerprint',price_fingerprint,'market_evidence_persisted',true,'comparable_market_evidence',true,
+        'scope',area_scope,'units',60,'min_vnd',720000,'max_vnd',900000,'price_rule','hcm-labor-v2','knowledge_ref',area_ref,'provider_request_id','area-test','case_id','cleaning.whole-home'));
+    insert into public.kael_tasks(id,conversation_id,owner_id,title,kind,status,artifact)
+    values(area_task,conversation,customer,'Whole home cleaning','service_request','completed',area_artifact);
+    assert public.kael_issue_evidence_quote(customer,active_run,area_task,1,area_request,area_run,900000,area_scope)->>'status'='no_eligible_reviewer',
+      'A Worker without the category cannot review the price';
+    update public.worker_public_profiles set service_ids=array['aircon','house-cleaning'] where worker_id=worker;
+    for probe in select * from (values
+      ('water',60,15000,'cleaning.whole-home',null,'stale_evidence','A cleaning price cannot attach to a plumbing request'),
+      ('house-cleaning',60,15000,'cleaning.weekly-floor',null,'stale_evidence','A job outside the priced list cannot carry a price'),
+      ('house-cleaning',301,15000,'cleaning.whole-home',null,'insufficient_comparables','The area is limited to 300 square metres'),
+      ('house-cleaning',19,15000,'cleaning.whole-home',null,'insufficient_comparables','The area starts at 20 square metres'),
+      ('house-cleaning',60,1500,'cleaning.whole-home',null,'insufficient_comparables','A price below the square metre floor is not a comparable'),
+      ('house-cleaning',60,250000,'cleaning.whole-home',null,'insufficient_comparables','A price above the square metre ceiling is not a comparable'),
+      ('house-cleaning',60,15000,'cleaning.whole-home','Large','evidence_unavailable','A price researched for one size cannot serve another'),
+      ('house-cleaning',60,15000,'cleaning.whole-home','Small','proposed','Sixty square metres are priced against sixty times each comparable')
+    ) as probes(service_id,units,unit_vnd,case_id,variant,expected,reason) loop
+      update public.service_requests set service_id=probe.service_id where id=area_request;
+      update nestscout_private.kael_pilot_search_attempts set market_evidence=area_evidence || jsonb_build_object('units',probe.units,'case_id',probe.case_id,'variant',probe.variant,
+        'selected',jsonb_build_array(jsonb_build_object('url',urls->>0,'min_vnd',probe.unit_vnd,'max_vnd',probe.unit_vnd),
+          jsonb_build_object('url',urls->>1,'min_vnd',probe.unit_vnd,'max_vnd',probe.unit_vnd))) where run_id=area_run;
+      update public.kael_tasks set artifact=area_artifact || jsonb_build_object(
+        'price_offer',area_artifact->'price_offer' || jsonb_build_object('amount_minor',probe.units*probe.unit_vnd),
+        'diagnostic_readiness',area_artifact->'diagnostic_readiness' || jsonb_build_object('units',probe.units,'case_id',probe.case_id,'variant',case when probe.variant is not null then 'Small' end)) where id=area_task;
+      select k.version into task_version from public.kael_tasks k where k.id=area_task;
+      result := public.kael_issue_evidence_quote(customer,active_run,area_task,task_version,area_request,area_run,probe.units*probe.unit_vnd,area_scope);
+      assert result->>'status'=probe.expected, probe.reason || ': ' || result::text;
+    end loop;
+    assert (select q.amount_minor=900000 and q.scope=area_scope || ' (Small) · 60 m². No sofa' from public.service_quotes q where q.request_id=area_request),
+      'The quote names the size and the area and carries its total';
+    raise sqlstate 'PRA04';
+  exception when sqlstate 'PRA04' then
+    null;
+  end;
   perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
   assert jsonb_array_length(public.kael_open_conversation(conversation,'client')->'approvals')=0, 'Issued quote clears the recovery control';
 
@@ -181,7 +246,10 @@ begin
   assert exists(select 1 from jsonb_array_elements(public.kael_context_tasks(conversation,'client')) t where t->>'id'=unpriced_task::text),
     'An eligible older assessment remains visible to recovery';
   perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+  update public.kael_tasks set artifact=artifact||'{"photo_danger":"scorch"}' where id=unpriced_task;
   result := public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1);
+  assert result #>> '{task,artifact,photo_danger}'='scorch', 'A danger seen in the photos follows the request into a new pricing attempt';
+  update public.kael_tasks set artifact=artifact-'photo_danger' where id=unpriced_task;
   assert result->>'status'='ready' and result #>> '{task,artifact,pricing_recovery,attempt_version}'='1', result::text;
   assert result #>> '{task,artifact,pricing_recovery,request_id}'=unpriced_request::text
     and not (result #> '{task,artifact}' ?| array['price_offer','diagnostic_readiness','effect_result']), 'Attempt starts on the same request without prior proof or approvals';

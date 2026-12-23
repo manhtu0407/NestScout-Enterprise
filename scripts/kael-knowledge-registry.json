@@ -1,21 +1,21 @@
 {
-  "corpus_version": "kael-vi-2026-11-05-v3",
-  "source_count": 199,
-  "synthetic_cases": 180,
+  "corpus_version": "kael-vi-2026-12-23-v4",
+  "source_count": 203,
+  "synthetic_cases": 184,
   "family_counts": {
-    "electrical": 30,
+    "electrical": 32,
     "plumbing": 30,
     "air_conditioning": 35,
-    "cleaning": 30,
+    "cleaning": 31,
     "upholstery": 25,
-    "minor_repairs": 30
+    "minor_repairs": 31
   },
   "exemplars": 18,
   "product_facts": 10,
   "unpublished_slots": 9,
   "numeric_priors": 18,
   "review": "agent_authored_and_agent_validated_not_human_reviewed",
-  "content_hash": "781bb2e41439a4c8a21cfdc2bbc0c24a6c7441a8963bf687d5dfb6a80421f3cd",
+  "content_hash": "457029ea597af33ee1a42e066d52c971843d1dc8ab8a85b88eeb996eaa900ff1",
   "sources": [
     {
       "source_id": "air_conditioning.burning",
@@ -452,6 +452,13 @@
       "provenance": "synthetic_seed"
     },
     {
+      "source_id": "cleaning.whole-home",
+      "revision": 1,
+      "content_hash": "62362617f0aade95f238c78d0c7943156c522a304f54ffef26244ff37991bd60",
+      "publication": "published",
+      "provenance": "synthetic_seed"
+    },
+    {
       "source_id": "cleaning.window-inside",
       "revision": 1,
       "content_hash": "679af0a4362b80f022ac13d5e2a8097281cacbdaf35cae699b4671823597d292",
@@ -634,6 +641,13 @@
       "provenance": "synthetic_seed"
     },
     {
+      "source_id": "electrical.outlet-replace",
+      "revision": 1,
+      "content_hash": "66ba5ab1325dc32e86c2955ee9cc5c6df033834470a3e2aeb6a1a0ca21865138",
+      "publication": "published",
+      "provenance": "synthetic_seed"
+    },
+    {
       "source_id": "electrical.power-after-drill",
       "revision": 1,
       "content_hash": "bf4eb03a7b2f09235dd130797b90278b12b62379acc3002878d854a407ad9ac1",
@@ -665,6 +679,13 @@
       "source_id": "electrical.switch-hot",
       "revision": 1,
       "content_hash": "8872668eb8e44f3638615be5f4179378ea437f53d6a625584e1d3ed144c4690a",
+      "publication": "published",
+      "provenance": "synthetic_seed"
+    },
+    {
+      "source_id": "electrical.switch-replace",
+      "revision": 1,
+      "content_hash": "fd8b2c6d2c7e2b2df0da63f1d1644eba03573073025940a31d5e2cc59db53424",
       "publication": "published",
       "provenance": "synthetic_seed"
     },
@@ -784,6 +805,13 @@
       "source_id": "minor_repairs.glass-crack",
       "revision": 1,
       "content_hash": "f611ede65b07c3eb6b9d5fd7aee8a16f2ad50512b2f0a2287c16d56c29b6f4ea",
+      "publication": "published",
+      "provenance": "synthetic_seed"
+    },
+    {
+      "source_id": "minor_repairs.lock-replace",
+      "revision": 1,
+      "content_hash": "c4e36c054d7ab0cbe3ea70fb2af644ec5fa2b0a9eafd717a8dd79a4de1f8d95a",
       "publication": "published",
       "provenance": "synthetic_seed"
     },

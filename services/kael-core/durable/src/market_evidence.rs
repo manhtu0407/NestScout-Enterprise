@@ -1,10 +1,12 @@
 use std::collections::HashSet;
+use std::ops::RangeInclusive;
 use std::sync::OnceLock;
 
 use regex::Regex;
 use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
+use crate::job_measure::{INCHES, SEATS, Sizing, acts_on, area_ranges, by_place, counted, has_phrase, inch_ranges, listed_together, names_another_job, per_part, seat_ranges, plain_electrical_swap, shows_electrical_fault, supplied, without_names, without_past_marker, written};
 use crate::util::{fingerprint, iso_from_ms, parse_iso_ms, sha256_hex};
 
 pub(crate) const RULE: &str = "hcm-labor-v2";
@@ -19,15 +21,26 @@ enum Unit {
     Machine,
     Faucet,
     LinearMeter,
+    Piece,
+    Set,
+    SquareMeter,
 }
 
 impl Unit {
+    const ALL: [Self; 6] = [Self::Machine, Self::Faucet, Self::LinearMeter, Self::Piece, Self::Set, Self::SquareMeter];
+
     fn key(self) -> &'static str {
-        match self { Self::Machine => "may", Self::Faucet => "voi", Self::LinearMeter => "met" }
+        match self {
+            Self::Machine => "may", Self::Faucet => "voi", Self::LinearMeter => "met",
+            Self::Piece => "cai", Self::Set => "bo", Self::SquareMeter => "m2",
+        }
     }
 
     fn label(self) -> &'static str {
-        match self { Self::Machine => "máy", Self::Faucet => "vòi", Self::LinearMeter => "mét tới" }
+        match self {
+            Self::Machine => "máy", Self::Faucet => "vòi", Self::LinearMeter => "mét tới",
+            Self::Piece => "cái", Self::Set => "bộ", Self::SquareMeter => "m²",
+        }
     }
 
     fn aliases(self) -> &'static [&'static str] {
@@ -35,10 +48,27 @@ impl Unit {
             Self::Machine => &["may", "bo"],
             Self::Faucet => &["voi", "cai", "chiec"],
             Self::LinearMeter => &["met", "met toi", "m", "m dai"],
+            Self::Piece | Self::Set => &["cai", "chiec", "bo"],
+            Self::SquareMeter => &["m2", "met vuong"],
         }
     }
 
+    fn price_bounds(self) -> RangeInclusive<u64> {
+        if self == Self::SquareMeter { 2_000..=200_000 } else { 10_000..=10_000_000 }
+    }
+
     fn matches(self, value: &str) -> bool { self.aliases().contains(&value) }
+}
+
+fn unit_label(key: &Value) -> Option<&'static str> {
+    Unit::ALL.into_iter().find(|unit| key == unit.key()).map(Unit::label)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phrasing {
+    Contains,
+    Words,
+    ActsOn,
 }
 
 pub(crate) struct Scope {
@@ -47,14 +77,23 @@ pub(crate) struct Scope {
     focus: &'static str,
     pub(crate) title: &'static str,
     unit: Unit,
+    units: RangeInclusive<u64>,
     actions: &'static [&'static str],
     subjects: &'static [&'static str],
+    counted: &'static [&'static str],
+    supplied: &'static [&'static str],
     variants: &'static [(&'static str, &'static str)],
     exclusions: &'static str,
     service_labor: bool,
     excluded: &'static [&'static str],
-    capacity: bool,
+    sizing: Sizing,
+    phrasing: Phrasing,
 }
+
+const BASE: Scope = Scope {
+    case: "", service: "", focus: "", title: "", unit: Unit::Piece, units: 1..=10, actions: &[], subjects: &[], counted: &[], supplied: &[],
+    variants: &[], exclusions: "", service_labor: false, excluded: &[], sizing: Sizing::Free, phrasing: Phrasing::Contains,
+};
 
 const WALL_CAPACITIES: [(u32, &str); 4] = [(10, "1 HP"), (15, "1.5 HP"), (20, "2 HP"), (25, "2.5 HP")];
 const WALL_CAPACITY_LIMIT: u32 = 25;
@@ -71,7 +110,7 @@ const SCOPES: &[Scope] = &[
         unit: Unit::Machine, actions: &["thong tac", "thong ong", "thong duong"],
         subjects: &[], variants: &[],
         exclusions: "Không gồm vật tư, thay bơm, nạp gas, sửa điện hoặc làm việc ở vị trí khó tiếp cận.",
-        service_labor: false, excluded: &[], capacity: false,
+        ..BASE
     },
     Scope {
         case: "air_conditioning.deep-clean", service: "aircon",
@@ -84,7 +123,7 @@ const SCOPES: &[Scope] = &[
         excluded: &["am tran", "tu dung", "ap tran", "cassette", "giau tran", "ong gio", "multi", "trung tam",
             "cong nghiep", "di dong", "cua so", "noi ong", "gas", "inverter", "thao lap", "di doi", "sua ", "thay ",
             "co ban", "chuyen sau", "tay dan", "hoa chat", "combo", "dinh ky", "rieng le"],
-        capacity: true,
+        sizing: Sizing::Horsepower, ..BASE
     },
     Scope {
         case: "plumbing.tap-drip", service: "water",
@@ -93,7 +132,7 @@ const SCOPES: &[Scope] = &[
         unit: Unit::Faucet, actions: &["sua voi", "thay gioang", "thay loi van"],
         subjects: &[], variants: &[("voi bep", "vòi bếp"), ("lavabo", "vòi lavabo")],
         exclusions: "Không gồm giá gioăng, lõi van, thay cả vòi hoặc sửa đường ống âm.",
-        service_labor: false, excluded: &[], capacity: false,
+        ..BASE
     },
     Scope {
         case: "plumbing.tap-replace", service: "water",
@@ -102,7 +141,7 @@ const SCOPES: &[Scope] = &[
         unit: Unit::Faucet, actions: &["thay voi", "lap voi"],
         subjects: &[], variants: &[("voi bep", "vòi bếp"), ("lavabo", "vòi lavabo")],
         exclusions: "Không gồm vòi mới, vật tư, thay dây cấp hoặc sửa đường ống.",
-        service_labor: false, excluded: &[], capacity: false,
+        ..BASE
     },
     Scope {
         case: "plumbing.sink-seal", service: "water",
@@ -111,26 +150,134 @@ const SCOPES: &[Scope] = &[
         unit: Unit::LinearMeter, actions: &["thay keo", "thay silicon", "cao keo cu va tram", "cao keo cu va ban"],
         subjects: &["chau rua", "bon rua", "chau bep"], variants: &[],
         exclusions: "Không gồm keo, vật tư, nâng hoặc thay chậu, xử lý mặt bàn mục hoặc sửa ống.",
-        service_labor: false, excluded: &[], capacity: false,
+        ..BASE
+    },
+    Scope {
+        case: "electrical.outlet-replace", service: "electric",
+        focus: "thay ổ cắm điện cùng loại, khách có sẵn ổ cắm mới",
+        title: "Thay ổ cắm điện bằng ổ cắm cùng loại do khách chuẩn bị",
+        actions: &["thay"], subjects: &["o cam", "o dien"], counted: &["o cam", "o dien"],
+        supplied: &["o cam", "o dien", "thiet bi"],
+        exclusions: "Không gồm ổ cắm mới, vật tư, đi dây mới, sửa dây âm tường hoặc xử lý chỗ cháy, ẩm. Nếu chỗ đó nóng, khét, tóe lửa, giật hoặc dính nước, hãy ngừng dùng và để thợ kiểm tra trước.",
+        excluded: &["am san", "di day", "di lai day", "keo day", "keo dai", "noi dai", "di doi", "3 pha", "thong minh", "nha xuong"],
+        phrasing: Phrasing::ActsOn, ..BASE
+    },
+    Scope {
+        case: "electrical.switch-replace", service: "electric",
+        focus: "thay công tắc đèn cùng loại, khách có sẵn công tắc mới",
+        title: "Thay công tắc điện bằng công tắc cùng loại do khách chuẩn bị",
+        actions: &["thay"], subjects: &["cong tac"], counted: &["cong tac"], supplied: &["cong tac", "thiet bi"],
+        exclusions: "Không gồm công tắc mới, vật tư, đi dây mới, sửa dây âm tường hoặc xử lý chỗ cháy, ẩm. Nếu chỗ đó nóng, khét, tóe lửa, giật hoặc dính nước, hãy ngừng dùng và để thợ kiểm tra trước.",
+        excluded: &["cam ung", "thong minh", "wifi", "hen gio", "cam bien", "quat", "may bom", "binh nong", "di day", "di lai day", "keo day", "di doi", "nha xuong"],
+        phrasing: Phrasing::ActsOn, ..BASE
+    },
+    Scope {
+        case: "cleaning.whole-home", service: "house-cleaning",
+        focus: "tổng vệ sinh nhà ở, căn hộ đang ở",
+        title: "Tổng vệ sinh nhà ở theo diện tích sàn",
+        unit: Unit::SquareMeter, units: 20..=300,
+        actions: &["tong ve sinh"], subjects: &["tong ve sinh"],
+        exclusions: "Chỉ tính đúng số m² đã nêu, chưa gồm tầng, căn, sân hoặc ban công nằm ngoài số đó. Không gồm giặt sofa, rèm, thảm, vệ sinh máy lạnh, lau kính mặt ngoài hoặc chuyển đồ nặng.",
+        service_labor: true,
+        excluded: &["sau xay", "sau khi xay", "sau sua", "sau khi sua", "sau thi cong", "sau khi thi cong", "sau cai tao", "sau hoan thien",
+            "dinh ky", "theo gio", "van phong", "nha xuong", "khach san", "truong hoc", "mat ngoai", "combo"],
+        sizing: Sizing::Area, phrasing: Phrasing::Words, ..BASE
+    },
+    Scope {
+        case: "cleaning.after-renovation", service: "house-cleaning",
+        focus: "vệ sinh nhà ở sau xây dựng, sau sửa chữa",
+        title: "Vệ sinh nhà ở sau xây sửa theo diện tích sàn",
+        unit: Unit::SquareMeter, units: 20..=300,
+        actions: &["ve sinh", "don dep", "don", "lau don", "lau"],
+        subjects: &["sau xay", "sau khi xay", "sau sua", "sau khi sua", "sau thi cong", "sau khi thi cong", "sau cai tao", "sau hoan thien"],
+        exclusions: "Chỉ tính đúng số m² đã nêu, chưa gồm tầng, căn, sân hoặc ban công nằm ngoài số đó. Không gồm chở xà bần, tẩy sơn hoặc xi măng bám cứng, lau kính mặt ngoài hoặc chuyển đồ nặng.",
+        service_labor: true,
+        excluded: &["dinh ky", "theo gio", "van phong", "nha xuong", "khach san", "truong hoc", "mat ngoai", "xa ban", "combo"],
+        sizing: Sizing::Area, phrasing: Phrasing::Words, ..BASE
+    },
+    Scope {
+        case: "upholstery.sofa-dust", service: "sofa",
+        focus: "giặt ghế sofa vải, sofa nỉ tại nhà",
+        title: "Giặt sofa vải tại nhà",
+        unit: Unit::Set, units: 1..=5,
+        actions: &["giat", "ve sinh", "lam sach"],
+        subjects: &["sofa vai", "sofa ni", "sofa boc vai", "sofa bang vai", "sofa chat lieu vai", "salon vai", "salon ni"],
+        counted: &["sofa", "ghe sofa"],
+        exclusions: "Không gồm tẩy vết cố định, khử mùi chuyên sâu, bọc lại, sửa khung đệm hoặc sofa nhung, lụa.",
+        service_labor: true,
+        excluded: &["nhung", "lua", "giuong", "boc lai", "boc moi", "thay vo", "dinh ky", "van phong", "xe hoi", "o to", "combo"],
+        sizing: Sizing::Seats, phrasing: Phrasing::Words, ..BASE
+    },
+    Scope {
+        case: "upholstery.sofa-leather", service: "sofa",
+        focus: "vệ sinh ghế sofa da tại nhà",
+        title: "Vệ sinh sofa da tại nhà",
+        unit: Unit::Set, units: 1..=5,
+        actions: &["ve sinh", "lam sach", "giat"],
+        subjects: &["sofa da", "sofa gia da", "sofa simili", "sofa boc da", "sofa bang da", "sofa chat lieu da", "salon da"],
+        counted: &["sofa", "ghe sofa"],
+        exclusions: "Không gồm nhuộm, phục hồi lớp da bong tróc, tẩy vết cố định, bọc lại hoặc sửa khung đệm.",
+        service_labor: true,
+        excluded: &["da nang", "nhuom", "phuc hoi", "bong troc", "giuong", "boc lai", "boc moi", "thay vo", "dinh ky", "van phong", "xe hoi", "o to", "combo"],
+        sizing: Sizing::Seats, phrasing: Phrasing::Words, ..BASE
+    },
+    Scope {
+        case: "minor_repairs.tv-bracket", service: "minor-repair",
+        focus: "treo tivi lên tường, khách có sẵn khung treo",
+        title: "Treo tivi lên tường gạch bằng khung khách chuẩn bị",
+        actions: &["treo", "lap"], subjects: &["tivi", "ti vi", "tv"], counted: &["tivi", "ti vi", "tv"],
+        supplied: &["khung", "gia treo", "gia do", "thiet bi"],
+        exclusions: "Không gồm khung treo, vật tư, tháo tivi cũ, đi dây âm tường, tường thạch cao hoặc ốp đá.",
+        excluded: &["thao", "di doi", "thach cao", "am tuong", "op da", "tran", "khung xoay", "man hinh ghep", "man hinh led"],
+        sizing: Sizing::Inches, phrasing: Phrasing::ActsOn, ..BASE
+    },
+    Scope {
+        case: "minor_repairs.lock-replace", service: "minor-repair",
+        focus: "thay ổ khóa, tay nắm cửa phòng cùng loại, khách có sẵn khóa mới",
+        title: "Thay ổ khóa hoặc tay nắm cửa phòng do khách chuẩn bị",
+        actions: &["thay"], subjects: &["o khoa", "khoa cua", "khoa phong", "khoa tay", "tay nam", "tay gat"],
+        counted: &["o khoa", "khoa", "tay nam", "tay gat"], supplied: &["o khoa", "khoa", "tay nam", "thiet bi"],
+        exclusions: "Không gồm khóa, tay nắm mới, vật tư, mở khóa khẩn cấp, sửa cánh cửa hoặc khóa điện tử.",
+        excluded: &["dien tu", "van tay", "thong minh", "the tu", "cua cuon", "cua sat", "cua kinh", "cua cong", "khoa cong", "khoa xe", "ket sat",
+            "tu bep", "tu quan ao", "ngan keo", "mo khoa", "pin"],
+        phrasing: Phrasing::ActsOn, ..BASE
     },
 ];
+
+#[cfg(any(target_arch = "wasm32", test))]
+const SERVICE_WORDS: [(&str, &[&str]); 6] = [
+    ("aircon", &["may lanh", "dieu hoa"]),
+    ("water", &["voi", "nuoc", "keo", "chau", "ong"]),
+    ("electric", &["dien", "o cam", "cong tac"]),
+    ("house-cleaning", &["tong ve sinh", "ve sinh nha", "don nha", "don dep", "sau xay", "sau sua"]),
+    ("sofa", &["sofa", "salon"]),
+    ("minor-repair", &["tivi", "ti vi", "tv", "khoa", "tay nam", "tay gat"]),
+];
+
+pub(crate) const ELECTRICAL_DOUBT: &str = "electrical_condition_requires_inspection";
 
 pub(crate) fn scope_for(case: &str) -> Option<&'static Scope> {
     SCOPES.iter().find(|scope| scope.case == case)
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn research_case(latest: &str) -> Option<(&'static str, &'static str)> {
     static COUNTED: OnceLock<Regex> = OnceLock::new();
     let normalized = normalize(latest);
     let action = COUNTED.get_or_init(|| Regex::new(r"\b(?:(?:[1-9]|10|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+)?(?:(?:cai|chiec)[ \t]+)?(voi|may)\b")
         .expect("counted service subject")).replace_all(&normalized, "$1");
     let mut eligible = SCOPES.iter().filter(|scope| {
-        scope.matches(&action) && explicit_quantity(scope, &normalized).into_iter()
-            .any(|units| request_matches_quantity(scope, latest, units))
+        let named = if scope.phrasing == Phrasing::Contains { scope.matches(&action) } else { scope.requested(latest) };
+        named && stated_quantity(scope, latest).into_iter().any(|units| request_matches_quantity(scope, latest, units))
     });
     let scope = eligible.next()?;
     eligible.next().is_none().then_some((scope.case, scope.title))
+}
+
+fn shares_request(scope: &Scope, text: &str) -> bool {
+    (scope.phrasing != Phrasing::Contains
+        && names_another_job(text, &[scope.subjects, scope.counted].concat(), scope.sizing == Sizing::Area)) || SCOPES.iter().any(|other| other.case != scope.case && !other.subjects.is_empty()
+        && (other.phrasing != Phrasing::Contains || scope.phrasing != Phrasing::Contains) && other.asked(text))
 }
 
 pub(crate) fn case_pricing_route(case: &str, tags: &Value) -> &'static str {
@@ -153,22 +300,87 @@ pub(crate) fn case_pricing_route(case: &str, tags: &Value) -> &'static str {
 
 impl Scope {
     fn matches(&self, text: &str) -> bool {
-        self.actions.iter().any(|value| text.contains(value))
-            && (self.subjects.is_empty() || self.subjects.iter().any(|value| text.contains(value)))
+        match self.phrasing {
+            Phrasing::Contains => self.actions.iter().any(|value| text.contains(value))
+                && (self.subjects.is_empty() || self.subjects.iter().any(|value| text.contains(value))),
+            Phrasing::Words => self.actions.iter().any(|value| has_phrase(text, value)) && self.subjects.iter().any(|value| has_phrase(text, value)),
+            Phrasing::ActsOn => acts_on(text, self.actions, self.subjects),
+        }
+    }
+
+    fn read(&self, text: &str) -> String {
+        static NEARBY: OnceLock<Regex> = OnceLock::new();
+        if self.phrasing == Phrasing::Contains { return normalize(text); }
+        NEARBY.get_or_init(|| Regex::new(r"\b(?:gan|canh|doi dien|sau lung)[ \t]+(?:truong hoc|van phong|khach san|nha xuong)\b").expect("places beside the home"))
+            .replace_all(&normalize(&without_past_marker(&without_names(text))), " ").into_owned()
+    }
+
+    fn ruled_out(&self, text: &str) -> Option<&'static str> {
+        if self.phrasing == Phrasing::Contains { return None; }
+        let electric = self.service == "electric";
+        if electric && shows_electrical_fault(text) { return Some(ELECTRICAL_DOUBT); }
+        let read = self.read(text);
+        if self.matches(&read) && self.barred(&read) { return Some("professional_assessment_required"); }
+        (electric && !plain_electrical_swap(text)).then(|| if shares_request(self, text) { "one_job_per_price_required" } else { ELECTRICAL_DOUBT })
+    }
+
+    fn requested(&self, text: &str) -> bool {
+        (self.service != "electric" || plain_electrical_swap(text)) && self.asked(text)
+    }
+
+    fn asked(&self, text: &str) -> bool {
+        let text = self.read(text);
+        self.matches(&text) && (self.phrasing == Phrasing::Contains || !self.barred(&text))
+    }
+
+    fn barred(&self, text: &str) -> bool {
+        if self.phrasing == Phrasing::Contains {
+            self.excluded.iter().any(|word| text.contains(word))
+        } else {
+            self.excluded.iter().any(|word| has_phrase(text, word))
+        }
+    }
+
+    fn counts(&self, unit: &str) -> bool {
+        self.counted.contains(&unit) || (self.unit.matches(unit) && (unit != "bo" || self.unit == Unit::Set))
+    }
+
+    fn labor_only(&self, text: &str) -> bool { labor_only(text) || supplied(text, self.supplied, false) }
+
+    fn incompatible_price(&self, text: &str) -> bool { incompatible_price(text) || supplied(text, self.supplied, true) }
+
+    fn size_ranges(&self, text: &str) -> Vec<(u32, u32)> {
+        match self.sizing {
+            Sizing::Free => Vec::new(),
+            Sizing::Horsepower => capacity_ranges(text),
+            Sizing::Seats => seat_ranges(text),
+            Sizing::Inches => inch_ranges(text),
+            Sizing::Area => area_ranges(text),
+        }
+    }
+
+    fn known_sizes(&self) -> &'static [(u32, &'static str)] {
+        match self.sizing {
+            Sizing::Horsepower => &WALL_CAPACITIES,
+            Sizing::Seats => &SEATS,
+            Sizing::Inches => &INCHES,
+            Sizing::Free | Sizing::Area => &[],
+        }
     }
 
     #[cfg(any(target_arch = "wasm32", test))]
     fn describes(&self, text: &str) -> bool {
-        self.matches(text) || (self.case == "plumbing.tap-drip" && text.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == "voi")
-            && !SHOWER_OR_FIXED_FIXTURES.iter().any(|word| text.contains(word))
-            && ["ro ri", "ro nuoc", "chay nuoc", "nho giot", "ri nuoc"].iter().any(|word| text.contains(word)))
+        let normalized = normalize(text);
+        self.requested(text) || (self.case == "plumbing.tap-drip" && normalized.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == "voi")
+            && !SHOWER_OR_FIXED_FIXTURES.iter().any(|word| normalized.contains(word))
+            && ["ro ri", "ro nuoc", "chay nuoc", "nho giot", "ri nuoc"].iter().any(|word| normalized.contains(word)))
     }
 
     fn variant(&self, text: &str) -> Option<&'static str> {
         let text = normalize(text);
-        if self.capacity {
-            let [(low, high)] = capacity_ranges(&text)[..] else { return None };
-            return WALL_CAPACITIES.iter().find(|(tenths, _)| low == high && *tenths == low).map(|(_, name)| *name);
+        if self.sizing != Sizing::Free {
+            let [(low, high)] = self.size_ranges(&text)[..] else { return None };
+            return self.known_sizes().iter().find(|(size, _)| low == high && *size == low).map(|(_, name)| *name);
         }
         let mut variants = self.variants.iter().filter(|(marker, _)| text.contains(marker));
         let (_, name) = variants.next()?;
@@ -176,25 +388,31 @@ impl Scope {
     }
 
     fn matches_row(&self, label: &str, line: &str, heading: Option<&str>, variant: Option<&str>) -> bool {
-        if !self.service_labor {
-            return self.matches_market(label, variant);
-        }
-        let subject = self.subjects.iter().any(|value| label.contains(value)) || label.contains("treo tuong");
-        let action = self.actions.iter().any(|value| label.contains(value))
-            || heading.is_some_and(|heading| self.actions.iter().any(|value| heading.contains(value)));
-        if !subject || !action || self.excluded.iter().any(|word| label.contains(word)) {
+        let named = match self.phrasing {
+            Phrasing::Contains if !self.service_labor => return self.matches_market(label, variant),
+            Phrasing::Contains => (self.subjects.iter().any(|value| label.contains(value)) || label.contains("treo tuong"))
+                && (self.actions.iter().any(|value| label.contains(value))
+                    || heading.is_some_and(|heading| self.actions.iter().any(|value| heading.contains(value)))),
+            Phrasing::Words => self.matches(label) || (self.subjects.iter().any(|value| has_phrase(label, value))
+                && heading.is_some_and(|heading| self.actions.iter().any(|value| has_phrase(heading, value)))),
+            Phrasing::ActsOn => self.matches(label),
+        };
+        if !named || self.barred(label) {
             return false;
         }
-        let ranges = capacity_ranges(line);
-        if !self.capacity || ranges.is_empty() {
-            return true;
+        let ranges = self.size_ranges(line);
+        if ranges.is_empty() {
+            return self.sizing != Sizing::Seats;
         }
-        if ranges.iter().any(|(low, _)| *low > WALL_CAPACITY_LIMIT) {
+        let wall = self.sizing == Sizing::Horsepower;
+        if wall && ranges.iter().any(|(low, _)| *low > WALL_CAPACITY_LIMIT) {
             return false;
         }
-        let requested = variant.and_then(|name| WALL_CAPACITIES.iter().find(|(_, label)| *label == name)).map(|(tenths, _)| *tenths);
-        requested.map_or(ranges.iter().all(|(_, high)| *high <= WALL_CAPACITY_LIMIT),
-            |tenths| ranges.iter().any(|(low, high)| (*low..=*high).contains(&tenths)))
+        let requested = variant.and_then(|name| if self.sizing == Sizing::Area { name.parse().ok() } else {
+            self.known_sizes().iter().find(|(_, label)| *label == name).map(|(size, _)| *size)
+        });
+        requested.map_or(wall && ranges.iter().all(|(_, high)| *high <= WALL_CAPACITY_LIMIT),
+            |size| ranges.iter().any(|(low, high)| (*low..=*high).contains(&size)))
     }
 
     fn faucet(&self) -> bool { self.unit == Unit::Faucet && !self.service_labor }
@@ -264,9 +482,9 @@ fn capacity_ranges(text: &str) -> Vec<(u32, u32)> {
     }).collect()
 }
 
-fn normalize(text: &str) -> String {
+pub(crate) fn normalize(text: &str) -> String {
     text.nfd().filter(|ch| !is_combining_mark(*ch)).flat_map(char::to_lowercase)
-        .map(|ch| if ch == 'đ' { 'd' } else { ch }).collect()
+        .map(|ch| match ch { 'đ' => 'd', '²' => '2', _ => ch }).collect()
 }
 
 fn source_host(url: &str) -> Option<String> {
@@ -287,7 +505,7 @@ fn amounts(line: &str, unit: Unit, table: bool, header_currency: bool) -> Option
     let pattern = PRICE.get_or_init(|| Regex::new(
         r"(?x)(?:^|[\s|:])([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[\x20\t]*(vnd|dong|d|₫|k|nghin|ngan)?
         (?:[\x20\t]*(?:-|–|—|den)[\x20\t]*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,8})[\x20\t]*(vnd|dong|d|₫|k|nghin|ngan)?)?
-        [\x20\t]*(?:(?:/|moi[\x20\t]+|tren[\x20\t]+)[\x20\t]*(met[\x20]+toi|m[\x20]+dai|may|voi|cai|chiec|bo|met|m)\b|$)"
+        [\x20\t]*(?:(?:/|moi[\x20\t]+|tren[\x20\t]+)[\x20\t]*(met[\x20]+toi|m[\x20]+dai|met[\x20]+vuong|m2|may|voi|cai|chiec|bo|met|m)\b|$)"
     ).expect("explicit VND price format"));
     let mut matches = pattern.captures_iter(line);
     let found = matches.next()?;
@@ -307,7 +525,7 @@ fn amounts(line: &str, unit: Unit, table: bool, header_currency: bool) -> Option
             if amount.contains(['.', ',']) { return None; }
             1000
         } else { 1 };
-        number.checked_mul(factor).filter(|value| (10_000..=10_000_000).contains(value))
+        number.checked_mul(factor).filter(|value| unit.price_bounds().contains(value))
     };
     let low = parse(found.get(1)?.as_str(), first.or(last))?;
     let high = found.get(3).map_or(Some(low), |n| parse(n.as_str(), last.or(first)))?;
@@ -407,12 +625,12 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
     let mut saw_blocked = false;
     let lines: Vec<_> = snippet.lines().collect();
     for (index, &original) in lines.iter().enumerate() {
-        let line = normalize(original);
+        let line = scope.read(original);
         let cells: Vec<_> = table_cells(&line).collect();
         let label = if cells.len() >= 2 {
             cells.iter().find(|cell| cell.contains(|ch: char| ch.is_ascii_alphabetic())).copied().unwrap_or_default()
         } else { &line };
-        let heading = header.map(|(_, _, _, heading, ..)| normalize(heading));
+        let heading = header.map(|(_, _, _, heading, ..)| scope.read(heading));
         let matched = scope.matches_row(label, &line, heading.as_deref(), variant);
         saw_scope |= matched;
         saw_price |= matched && line.chars().filter(char::is_ascii_digit).count() >= 4;
@@ -423,10 +641,10 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
             let has_currency = |column: &str| ["vnd", "dong", "₫"].iter().any(|currency| column.contains(currency));
             let mut price_columns = cells.iter().enumerate().filter(|(_, column)| matches!(**column, "gia" | "don gia")
                 || (has_currency(column) && (labor_only(column) || column.contains("gia")))
-                || (column.starts_with("gia ") && per_unit(column)));
+                || ((column.starts_with("gia ") || column.starts_with("don gia")) && per_unit(column)));
             let price_column = price_columns.next().filter(|_| price_columns.next().is_none()).map(|(position, _)| position);
             if unit_column.is_some() || price_column.is_some() { header = None; }
-            let capacity_keyed = scope.capacity && cells.iter().any(|column| column.contains("cong suat") || column.contains("loai may"));
+            let capacity_keyed = cells.iter().any(|column| scope.sizing.headings().iter().any(|heading| column.contains(heading)));
             if let Some(price_column) = price_column.filter(|_| unique_unit)
                 && (unit_column.is_some() || per_unit(cells[price_column]) || capacity_keyed) {
                 let preface = lines[..index].iter().rev().find(|line| !line.trim().is_empty())
@@ -436,12 +654,12 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
                 continue;
             }
             if let Some((price_column, unit_column, columns, heading, preface, heading_index, header_currency, needs_capacity)) = header
-                && columns == cells.len() && matched && !incompatible_price(&line)
-                && (!needs_capacity || !capacity_ranges(&line).is_empty())
-                && !incompatible_price(&normalize(heading))
+                && columns == cells.len() && matched && !scope.incompatible_price(&line)
+                && (!needs_capacity || !scope.size_ranges(&line).is_empty())
+                && !scope.incompatible_price(&scope.read(heading))
                 && unit_column.is_none_or(|index| cells.get(index).is_some_and(|cell| scope.unit.matches(cell)))
                 && let Some((low, high)) = cells.get(price_column).and_then(|cell| amounts(cell, scope.unit, true, header_currency)) {
-                let excerpt = if scope.service_labor || labor_only(&line) || labor_only(&normalize(heading)) {
+                let excerpt = if scope.service_labor || scope.labor_only(&line) || scope.labor_only(&scope.read(heading)) {
                     Some(format!("{heading}\n{original}"))
                 } else if let Some(preface) = preface {
                     Some(format!("{preface}\n{heading}\n{original}"))
@@ -460,7 +678,7 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
         } else {
             header = None;
         }
-        if matched && (scope.service_labor || labor_only(&line)) && !incompatible_price(&line)
+        if matched && (scope.service_labor || scope.labor_only(&line)) && !scope.incompatible_price(&line)
             && let Some((low, high)) = amounts(&line, scope.unit, false, false) {
             candidates.push((low, high, original.to_owned(), Vec::new()));
         }
@@ -534,6 +752,9 @@ pub(crate) fn market_public(evidence: &Value) -> Value {
 }
 
 pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u64, result: &Value, now: i64, variant: Option<&str>) -> Value {
+    let size = variant;
+    let area = (scope.sizing == Sizing::Area).then(|| units.to_string());
+    let variant = area.as_deref().or(variant);
     let mut hosts = HashSet::new();
     let mut source_texts = HashSet::new();
     let mut catalog_rows: Vec<HashSet<String>> = Vec::new();
@@ -610,6 +831,7 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
     deficiencies.sort_unstable();
     deficiencies.dedup();
     evidence["sources_examined"] = json!(selected.len() + rejected.len());
+    if let Some(size) = size { evidence["variant"] = json!(size); }
     if !sufficient {
         evidence["deficiencies"] = json!(deficiencies);
     }
@@ -692,7 +914,8 @@ fn check_offer(market: &Value, args: &Value) -> Result<Value, &'static str> {
     }
     let rationale = args["rationale"].as_str().map(str::trim)
         .filter(|text| (35..=500).contains(&text.chars().count())).ok_or("rationale_length_35_to_500")?;
-    let units = market["units"].as_u64().filter(|units| (1..=10).contains(units)).ok_or("incompatible_research_scope_or_units")?;
+    let bounds = SCOPES.iter().find(|scope| market["scope"] == scope.title).map_or(BASE.units, |scope| scope.units.clone());
+    let units = market["units"].as_u64().filter(|units| bounds.contains(units)).ok_or("incompatible_research_scope_or_units")?;
     let amount = args["amount_minor"].as_u64().filter(|amount| (10_000..=100_000_000).contains(amount))
         .ok_or("amount_outside_supported_totals")?;
     let selected = market["selected"].as_array().ok_or("insufficient_independent_scope_comparables")?;
@@ -730,40 +953,52 @@ fn check_offer(market: &Value, args: &Value) -> Result<Value, &'static str> {
 }
 
 fn explicit_quantity(scope: &Scope, input: &str) -> HashSet<u64> {
-    static QUANTITY: OnceLock<Regex> = OnceLock::new();
-    QUANTITY.get_or_init(|| Regex::new(r"\b([1-9]|10|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+(met toi|m dai|may|voi|cai|chiec|met|m)\b")
-        .expect("explicit service unit count")).captures_iter(input)
-        .filter(|found| found.get(2).is_some_and(|value| scope.unit.matches(value.as_str())))
-        .filter_map(|found| {
-            let value = found.get(1)?.as_str();
-            let words = ["mot", "hai", "ba", "bon", "nam", "sau", "bay", "tam", "chin", "muoi"];
-            value.parse::<u64>().ok().or_else(|| words.iter().position(|word| *word == value).map(|index| index as u64 + 1))
-        }).collect()
+    if scope.phrasing != Phrasing::Contains && scope.counts("cai") {
+        let (rest, placed) = by_place(input);
+        if placed > 0 {
+            let stated = explicit_quantity(scope, &rest);
+            return if stated.is_empty() || stated == HashSet::from([placed]) { HashSet::from([placed]) } else { HashSet::from([0]) };
+        }
+    }
+    let found: Vec<u64> = counted(input).into_iter().filter(|(_, unit)| scope.counts(unit)).map(|(units, _)| units).collect();
+    let summed = scope.phrasing != Phrasing::Contains && ((found.len() > 1 && listed_together(input))
+        || (scope.unit == Unit::SquareMeter && found.len() > 1));
+    if summed && !found.is_empty() { HashSet::from([0]) } else { found.into_iter().collect() }
 }
 
-fn price_requested(request: &str) -> bool {
+fn whole_area(scope: &Scope, text: &str, found: HashSet<u64>) -> HashSet<u64> {
+    if scope.unit == Unit::SquareMeter && !found.is_empty() && per_part(text) { HashSet::from([0]) } else { found }
+}
+
+fn stated_quantity(scope: &Scope, text: &str) -> HashSet<u64> { whole_area(scope, text, explicit_quantity(scope, &normalize(text))) }
+
+fn price_requested(text: &str) -> bool {
     static PRICE_REQUEST: OnceLock<Regex> = OnceLock::new();
-    PRICE_REQUEST.get_or_init(|| Regex::new(r"\b(gia|chi phi|tien cong|bao nhieu|uoc tinh)\b").expect("pricing request words")).is_match(request)
+    let request = normalize(text);
+    (PRICE_REQUEST.get_or_init(|| Regex::new(r"\b(gia|chi phi|tien cong|bao nhieu|uoc tinh|nhiu|bnhiu|bn tien|het bn|nhieu tien|(?:het|cong tho|tam|khoang) nhieu)\b").expect("pricing request words")).is_match(&request) || has_phrase(&written(text), "nhiêu"))
         && !["khong tra gia", "chua tra gia", "khong bao gia", "chua bao gia", "dung tra gia", "dung bao gia", "khong can tra gia", "khong can bao gia"]
             .iter().any(|phrase| request.contains(phrase))
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn price_question(text: &str) -> bool { price_requested(text) }
+
 pub(crate) fn request_matches_quantity(scope: &Scope, latest_text: &str, units: u64) -> bool {
     let request = normalize(latest_text);
-    if !price_requested(&request) {
+    if !price_requested(latest_text) {
         return false;
     }
     let quantity = request.split_once("doi tu ").and_then(|(_, rest)| rest.split_once(" sang "))
         .filter(|(previous, _)| explicit_quantity(scope, previous).len() == 1)
         .map_or(request.as_str(), |(_, revised)| revised);
-    let confirmed_units = explicit_quantity(scope, quantity);
+    let confirmed_units = whole_area(scope, latest_text, explicit_quantity(scope, quantity));
     confirmed_units.len() == 1 && confirmed_units.contains(&units)
 }
 
 fn description_units(scope: &Scope, description: &str) -> Option<u64> {
-    let mut found = explicit_quantity(scope, &normalize(description)).into_iter().filter(|units| (1..=10).contains(units));
-    let units = found.next()?;
-    found.next().is_none().then_some(units)
+    let found: Vec<u64> = stated_quantity(scope, description).into_iter().collect();
+    let [units] = found[..] else { return None; };
+    scope.units.contains(&units).then_some(units)
 }
 
 fn confirmed_quantity_reused(task: &Value, scope: &Scope, units: u64, latest: &str, conversation: &str, case: &str) -> bool {
@@ -772,7 +1007,7 @@ fn confirmed_quantity_reused(task: &Value, scope: &Scope, units: u64, latest: &s
     let recovery = task["artifact"]["pricing_recovery"].is_object();
     description_units(scope, description) == Some(units)
         && explicit_quantity(scope, &request).is_empty()
-        && (recovery || price_requested(&request))
+        && (recovery || price_requested(latest))
         && draft_matches(task, conversation, case)
 }
 
@@ -783,7 +1018,7 @@ pub(crate) fn draft_matches(task: &Value, conversation: &str, case: &str) -> boo
         && matches!(task["status"].as_str(), Some("running" | "waiting_for_input"))
         && draft["service_id"] == scope.service
         && draft["description"].as_str().is_some_and(|description| {
-            !description.trim().is_empty() && (scope.subjects.is_empty() || scope.matches(&normalize(description)))
+            !description.trim().is_empty() && (scope.subjects.is_empty() || scope.requested(description))
         })
         && draft["missing"].as_array().is_some_and(Vec::is_empty)
 }
@@ -798,6 +1033,9 @@ pub(crate) struct ResearchIntent<'a> {
 
 impl ResearchIntent<'_> {
     pub fn query(&self, refined: bool) -> String { self.scope.query(self.variant, refined) }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn service(&self) -> &'static str { self.scope.service }
 
     #[cfg(any(target_arch = "wasm32", test))]
     pub fn next_query(&self, refined: bool, previous: &Value) -> Option<(String, &'static str)> {
@@ -868,9 +1106,12 @@ pub(crate) fn research_intent<'a, 'b>(
     if scope_for(case).is_none() {
         return Err(case_pricing_route(case, &item["safety_tags"]));
     }
-    let units = args["units"].as_u64().filter(|units| (1..=10).contains(units));
-    let (scope, units) = scope_for(case).zip(units).filter(|_| args["scope_confirmed"] == true)
+    let (scope, units) = scope_for(case).zip(args["units"].as_u64())
+        .filter(|(scope, units)| scope.units.contains(units) && args["scope_confirmed"] == true)
         .ok_or("bounded_scope_or_quantity_required")?;
+    if task.is_some_and(|task| crate::photo_evidence::hazardous(&task["artifact"])) { return Err("photo_hazard_requires_inspection"); }
+    let drafted = task.map(|task| &task["artifact"]["draft"]).filter(|draft| draft["service_id"] == scope.service).and_then(|draft| draft["description"].as_str());
+    if let Some(reason) = [Some(latest), drafted].into_iter().flatten().find_map(|text| scope.ruled_out(text)) { return Err(reason); }
     if !request_matches_quantity(scope, latest, units) && !task.is_some_and(|task| confirmed_quantity_reused(task, scope, units, latest, conversation, case)) && !task.is_some_and(|task| {
         let draft = &task["artifact"]["draft"];
         let readiness = &task["artifact"]["diagnostic_readiness"];
@@ -891,15 +1132,17 @@ pub(crate) fn research_intent<'a, 'b>(
     }
     let description = task.and_then(|task| task["artifact"]["draft"]["description"].as_str());
     if description.is_some_and(|desc| {
-        let confirmed = explicit_quantity(scope, &normalize(desc));
+        let confirmed = stated_quantity(scope, desc);
         !confirmed.is_empty() && (confirmed.len() != 1 || !confirmed.contains(&units))
     }) { return Err("update_service_draft_quantity_first"); }
-    if !scope.subjects.is_empty() && !scope.matches(&normalize(description.unwrap_or(latest))) {
+    let requested = description.unwrap_or(latest);
+    if !scope.subjects.is_empty() && !scope.requested(requested) {
         return Err("current_matching_service_draft_required");
     }
-    let requested = description.unwrap_or(latest);
+    if shares_request(scope, requested) { return Err("one_job_per_price_required"); }
     let variant = scope.variant(requested);
-    if scope.capacity {
+    if variant.is_none() && let Some(reason) = scope.sizing.missing() { return Err(reason); }
+    if scope.sizing == Sizing::Horsepower {
         let text = normalize(requested);
         if (!capacity_ranges(&text).is_empty() && variant.is_none())
             || UNSUPPORTED_EQUIPMENT.iter().any(|word| text.contains(word)) {
@@ -961,10 +1204,9 @@ fn recovery_source(task: &Value) -> bool {
 fn recovery_scope(task: &Value) -> Result<(&'static Scope, u64), &'static str> {
     let draft = &task["artifact"]["draft"];
     let description = draft["description"].as_str().filter(|text| !text.trim().is_empty()).ok_or("request_description_missing")?;
-    let text = normalize(description);
-    let mut scopes = SCOPES.iter().filter(|scope| draft["service_id"] == scope.service && scope.describes(&text));
+    let mut scopes = SCOPES.iter().filter(|scope| draft["service_id"] == scope.service && scope.describes(description));
     let scope = scopes.next().ok_or("unsupported_service_scope")?;
-    if scopes.next().is_some() { return Err("service_scope_not_unique"); }
+    if scopes.next().is_some() || shares_request(scope, description) { return Err("service_scope_not_unique"); }
     let units = description_units(scope, description).ok_or("quantity_not_confirmed_in_request")?;
     Ok((scope, units))
 }
@@ -984,7 +1226,7 @@ pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) ->
     let skip = |reason: &str| json!({"route":"none","reason":reason});
     let request = normalize(latest);
     let explicit = ["bao gia", "tra gia", "tim lai gia", "tra lai gia", "gia cong", "tien cong", "chi phi", "uoc tinh"].iter().any(|phrase| request.contains(phrase));
-    if !explicit || price_refused(&request) || !price_requested(&request) { return skip("price_intent_absent"); }
+    if !explicit || price_refused(&request) || !price_requested(latest) { return skip("price_intent_absent"); }
     let mine = || tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation);
     let sources: Vec<&Value> = mine().filter(|task| recovery_source(task)).collect();
     let active: Vec<&Value> = mine().filter(|task| task["artifact"]["pricing_recovery"].is_object()
@@ -993,18 +1235,14 @@ pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) ->
     let drafting = mine().any(|task| task["kind"] == "service_request" && matches!(task["status"].as_str(), Some("running" | "waiting_for_input"))
         && !task["artifact"]["pricing_recovery"].is_object());
     if drafting { return skip("another_draft_in_progress"); }
-    let wanted = |task: &&Value| {
-        let aircon = ["may lanh", "dieu hoa"].iter().any(|word| request.contains(word));
-        let water = ["voi", "nuoc", "keo", "chau", "ong"].iter().any(|word| request.split(|ch: char| !ch.is_alphanumeric()).any(|part| part == *word));
-        match task["artifact"]["draft"]["service_id"].as_str() {
-            Some("aircon") => aircon || !water,
-            Some("water") => water || !aircon,
-            _ => false,
-        }
-    };
+    let named: Vec<&str> = SERVICE_WORDS.iter().filter(|(_, words)| words.iter().any(|word| has_phrase(&request, word))).map(|(service, _)| *service).collect();
+    let wanted = |task: &&Value| task["artifact"]["draft"]["service_id"].as_str().is_some_and(|service| {
+        SCOPES.iter().any(|scope| scope.service == service) && (named.is_empty() || named.contains(&service))
+    });
     let pool: Vec<&Value> = if sources.is_empty() { active } else { sources };
     let narrowed: Vec<&Value> = if pool.len() > 1 { pool.iter().copied().filter(wanted).collect() } else { pool };
     let [task] = narrowed.as_slice() else { return skip("multiple_eligible_requests"); };
+    if crate::photo_evidence::hazardous(&task["artifact"]) { return skip("photo_hazard_requires_inspection"); }
     let (scope, units) = match recovery_scope(task) {
         Ok(found) => found,
         Err(reason) => return skip(reason),
@@ -1073,6 +1311,7 @@ pub(crate) fn research_artifact(task: &Value, evidence: &Value, run_id: &str, pe
     artifact.as_object_mut()?.remove("price_offer");
     artifact["diagnostic_readiness"] = json!({
         "case_id": evidence["case_id"], "knowledge_ref": evidence["knowledge_ref"], "scope": evidence["scope"], "units": evidence["units"],
+        "variant": evidence["variant"],
         "draft_fingerprint": fingerprint(&artifact["draft"]), "research_run_id": persisted.then_some(run_id), "price_rule": RULE,
         "provider_request_id": evidence["perplexity_id"], "min_vnd": evidence["min_vnd"], "max_vnd": evidence["max_vnd"],
         "uncertainty": evidence["uncertainty"], "exclusions": evidence["exclusions"], "market_evidence_persisted": persisted,
@@ -1088,6 +1327,10 @@ pub(crate) fn revise_draft_artifact(artifact: &Value, draft: &Value) -> Value {
     if fields.get("draft") != Some(draft) {
         fields.remove("diagnostic_readiness");
         fields.remove("price_offer");
+        if let Some(photos) = fields.remove("photos")
+            && let Some(kept) = crate::photo_evidence::after_revision(&photos, &artifact["draft"], draft) {
+            fields.insert("photos".into(), kept);
+        }
     }
     fields.insert("draft".into(), draft.clone());
     Value::Object(fields)
@@ -1101,7 +1344,9 @@ pub(crate) fn submission_price_summary(artifact: &Value) -> String {
         && offer["draft_fingerprint"] == readiness["draft_fingerprint"]
         && offer["draft_fingerprint"] == fingerprint(&artifact["draft"]);
     if current && let Some(amount) = offer["amount_minor"].as_u64() {
-        return format!("Đề xuất {} VND để thợ xem xét. Chưa chốt giá hoặc đặt lịch.", vnd(amount));
+        let counted = readiness["units"].as_u64().zip(readiness["case_id"].as_str().and_then(scope_for)).map(|(units, scope)| format!(" cho {units} {}", scope.unit.label())).unwrap_or_default();
+        let covered = offer["scope"].as_str().map(|scope| format!(", việc: {scope}")).unwrap_or_default();
+        return format!("Đề xuất {} VND{counted}{covered}, để thợ xem xét. Chưa chốt giá hoặc đặt lịch.", vnd(amount));
     }
     "Gửi yêu cầu chưa có báo giá. Chưa chốt giá hoặc đặt lịch.".into()
 }
@@ -1120,6 +1365,7 @@ pub(crate) fn prepare_offer_artifact(task: &Value, evidence: &Value, args: &Valu
         || draft["description"].as_str().is_none_or(|description| description.trim().is_empty()) {
         return Err("draft_incomplete");
     }
+    if crate::photo_evidence::hazardous(&artifact) { return Err("photo_hazard_requires_inspection"); }
     if ready["market_evidence_persisted"] != true {
         return Err("task_bound_research_required");
     }
@@ -1197,12 +1443,15 @@ pub(crate) fn render_market_summary(evidence: &Value) -> Option<String> {
     let low = source["min_vnd"].as_u64()?;
     let high = source["max_vnd"].as_u64()?;
     let price = if low == high { low.to_string() } else { format!("{low}–{high}") };
-    let unit = match evidence["unit"].as_str()? {
-        "may" => "máy", "voi" => "vòi", "met" => "mét tới", _ => return Some(summary),
-    };
-    let scope = evidence["scope"].as_str()?;
+    let Some(unit) = unit_label(&evidence["unit"]) else { return Some(summary); };
+    let scope = scope_label(evidence)?;
     let exclusions = evidence["exclusions"].as_str()?;
     Some(format!("**Giá công bố từ một nguồn:** {host} ({date}) niêm yết {price} VND/{unit} cho hạng mục {scope}. {exclusions} Giá áp dụng theo điều kiện trong bảng giá và có thể thay đổi sau khi thợ kiểm tra. [Xem bảng giá]({url})\n\n{summary}"))
+}
+
+fn scope_label(evidence: &Value) -> Option<String> {
+    let scope = evidence["scope"].as_str()?;
+    Some(evidence["variant"].as_str().map_or_else(|| scope.to_owned(), |size| format!("{scope} ({size})")))
 }
 
 fn vnd(amount: u64) -> String {
@@ -1249,7 +1498,8 @@ pub(crate) fn render_offer(market: &Value, offer: &Value) -> Option<String> {
     }
     let amount = offer["amount_minor"].as_u64()?;
     let units = market["units"].as_u64()?;
-    let unit = match market["unit"].as_str() { Some("may") => "máy", Some("voi") => "vòi", Some("met") => "mét tới", _ => "hạng mục" };
+    let unit = unit_label(&market["unit"]).unwrap_or("hạng mục");
+    let covered = scope_label(market).map(|scope| format!(", chỉ tính việc: {scope}")).unwrap_or_default();
     let mut hosts: Vec<String> = offer["comparable_urls"].as_array()?.iter().filter_map(|url| source_host(url.as_str()?)).collect();
     hosts.dedup();
     let next = match offer["pricing_recovery_status"].as_str() {
@@ -1260,7 +1510,7 @@ pub(crate) fn render_offer(market: &Value, offer: &Value) -> Option<String> {
         Some(_) => "Đề xuất đã lưu trên yêu cầu hiện tại nhưng chưa gửi được cho thợ. Bạn có thể tiếp tục bước tra giá trên cùng yêu cầu.",
         None => "Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.",
     };
-    (hosts.len() >= 2).then(|| format!("**Mức Kael đề xuất:** {} VND cho {units} {unit}. Mức này nằm trong giá công bố của cả {} nguồn độc lập ({}) cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc. {next}",
+    (hosts.len() >= 2).then(|| format!("**Mức Kael đề xuất:** {} VND cho {units} {unit}{covered}. Mức này nằm trong giá công bố của cả {} nguồn độc lập ({}) cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc. {next}",
         vnd(amount), hosts.len(), hosts.join(", ")))
 }
 
@@ -1268,10 +1518,15 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     if estimate["kind"] != "market_estimate" {
         return Some(match estimate["reason"].as_str() {
             Some("assess_immediate_safety") => "Kael cần làm rõ dấu hiệu nguy hiểm trước khi xem xét giá. Nếu nguy hiểm đang xảy ra, hãy rời vị trí không an toàn và gọi hỗ trợ khẩn cấp từ nơi an toàn.",
+            Some("photo_hazard_requires_inspection") => "Ảnh bạn gửi có dấu hiệu nguy hiểm nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp trước khi báo giá.",
+            Some(ELECTRICAL_DOUBT) => "Kael chưa chắc tình trạng điện ở chỗ này nên không tra giá. Thợ cần kiểm tra trực tiếp trước khi báo giá. Nếu chỗ đó nóng, khét, tóe lửa, giật hoặc dính nước, hãy ngừng dùng.",
             Some("professional_assessment_required") => "Hạng mục này cần người có chuyên môn kiểm tra điều kiện thực tế trước khi có thể ước tính chi phí.",
             Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required"
                 | "unsupported_capacity_or_equipment") =>
                 "Kael chưa tra giá cho yêu cầu này. Cần làm rõ phạm vi, điều kiện và số lượng để tìm mức giá phù hợp.",
+            Some("seat_count_required") => "Kael cần biết sofa có mấy chỗ ngồi để tra đúng mức giá.",
+            Some("screen_size_required") => "Kael cần biết tivi bao nhiêu inch để tra đúng mức giá.",
+            Some("one_job_per_price_required") => "Yêu cầu này đang có nhiều hơn một việc nên Kael chưa tra giá. Hãy tách riêng từng việc để có mức giá đúng.",
             Some("current_matching_service_draft_required" | "update_service_draft_quantity_first") =>
                 "Kael chưa tra giá. Hãy xác nhận phạm vi và số lượng trong bản nháp hiện tại trước khi tiếp tục.",
             Some("bounded_research_completed") => "Kael đã dùng hết các hướng tra cứu khác nhau cho phạm vi này. Hãy xác nhận phạm vi và tiền công trực tiếp với thợ.",
@@ -1281,12 +1536,12 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     }
     let min = estimate["min_vnd"].as_u64()?;
     let max = estimate["max_vnd"].as_u64()?;
-    let scope = estimate["scope"].as_str()?;
+    let scope = scope_label(estimate)?;
     let units = estimate["units"].as_u64()?;
     let excluded = estimate["exclusions"].as_str()?;
     let uncertainty = estimate["uncertainty"].as_str()?;
     let urls: Vec<_> = estimate["selected"].as_array()?.iter().filter_map(|row| row["url"].as_str()).collect();
-    let unit = match estimate["unit"].as_str() { Some("may") => "máy", Some("voi") => "vòi", Some("met") => "mét tới", _ => "hạng mục" };
+    let unit = unit_label(&estimate["unit"]).unwrap_or("hạng mục");
     let bands = estimate["observed_bands"].as_array().filter(|bands| bands.len() > 1);
     let span = |low: u64, high: u64| if low == high { format!("{} VND", vnd(low)) } else { format!("{}–{} VND", vnd(low), vnd(high)) };
     let price = bands.map_or_else(|| span(min, max), |bands| {
@@ -1824,7 +2079,7 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let evaluate = |task: &Value, evidence: &Value, run: &str| prepare_offer_artifact(task, evidence, &args, "conversation-1", run);
         let prepared = evaluate(&task, &evidence, "run-1").unwrap();
         assert_eq!(prepared["price_offer"]["amount_minor"], 130000);
-        assert!(submission_price_summary(&prepared).contains("130.000 VND"));
+        assert!(submission_price_summary(&prepared).contains("130.000 VND cho 1 máy, việc: "));
         assert!(submission_price_summary(&task["artifact"]).starts_with("Gửi yêu cầu chưa có báo giá"));
         assert_eq!(evaluate(&task, &evidence, "run-2").unwrap_err(), "pricing_research_run_mismatch");
         assert_eq!(evaluate(&task, &Value::Null, "run-1").unwrap_err(), "current_market_evidence_required");
@@ -1860,13 +2115,77 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
     }
 
     #[test]
+    fn photos_follow_the_job_they_were_taken_for() {
+        let read = json!({"status":"read","asks":1,"media_ids":["a"],"note":"Một vòi bếp","seen":{"service_id":"water"}});
+        let revised = |photos: &Value, before: &str, after: &str| {
+            let draft = |service: &str| json!({"description":format!("Việc {service}"),"service_id":service,"missing":[]});
+            revise_draft_artifact(&json!({"draft":draft(before),"photos":photos}), &draft(after))["photos"].clone()
+        };
+        for (before, after) in [("water", "water"), ("", "aircon"), ("other", "aircon"), ("minor-repair", "water")] {
+            assert_eq!(revised(&read, before, after), read, "{before} -> {after}");
+        }
+        assert_eq!(revised(&read, "water", "aircon"), Value::Null);
+        assert_eq!(revised(&json!({"status":"skipped","asks":1,"media_ids":[],"note":""}), "water", "other"), Value::Null);
+        let open = json!({"status":"requested","asks":2,"media_ids":[],"note":"","view":{"id":"box"},"request":"Thay vòi giá bao nhiêu?","previous":read});
+        let kept = revised(&open, "water", "aircon");
+        assert_eq!((&kept["view"], &kept["asks"]), (&open["view"], &open["asks"]));
+        assert_eq!((&kept["previous"], &kept["request"]), (&Value::Null, &Value::Null));
+        for photos in [&read, &open] {
+            let blank = revised(photos, "water", "");
+            assert_eq!(revised(&blank, "", "water"), *photos, "a cleared category that comes back keeps the photos");
+            let moved = revised(&blank, "", "electric");
+            assert_eq!((&moved["previous"], moved["media_ids"].as_array().map_or(0, Vec::len)), (&Value::Null, 0), "photos never slip onto another job through a cleared category");
+        }
+    }
+
+    #[test]
+    fn a_price_asked_without_naming_the_draft_still_meets_the_danger_in_its_photos() {
+        let near = |status: &str, service: &str, danger: &str, conversation: &str| crate::photo_evidence::hazard_near(&json!([{"conversation_id":"c1","kind":"service_request","status":status,
+            "artifact":{"photo_danger":danger,"draft":{"service_id":service}}}]), conversation, "electric") == Some("photo_hazard_requires_inspection");
+        for (status, service) in [("running", "electric"), ("waiting_for_approval", "electric"), ("waiting_for_input", "aircon"), ("completed", "electric"), ("completed", "other"), ("completed", "")] {
+            assert!(near(status, service, "scorch", "c1"), "{status} {service}");
+        }
+        for (status, service, danger, conversation) in [("completed", "aircon", "scorch", "c1"), ("cancelled", "electric", "scorch", "c1"), ("running", "electric", "none", "c1"), ("running", "electric", "scorch", "c2")] {
+            assert!(!near(status, service, danger, conversation), "{status} {service} {danger} {conversation}");
+        }
+        let described = |service: &str, description: &str, asked: &str| crate::photo_evidence::hazard_near(&json!([{"conversation_id":"c1","kind":"service_request","status":"running",
+            "artifact":{"draft":{"service_id":service,"description":description}}}]), "c1", asked);
+        assert_eq!(described("electric", "Thay 1 ổ cắm bị cháy đen", "electric"), Some("electrical_condition_requires_inspection"));
+        assert_eq!(described("electric", "Thay 1 ổ cắm bị lỏng", "electric"), None);
+        assert_eq!(described("electric", "Thay 1 ổ cắm bị cháy đen", "aircon"), None);
+        for filed in ["", "other", "minor-repair"] {
+            assert_eq!(described(filed, "Ổ cắm bị cháy đen", "electric"), Some("electrical_condition_requires_inspection"), "{filed}");
+        }
+        assert_eq!(described("other", "Ổ cắm dính nước mưa", "electric"), Some("electrical_condition_requires_inspection"));
+        assert_eq!(described("electric", "Thay 1 ổ cắm ở Phòng Khách Cháy Đen", "electric"), Some("electrical_condition_requires_inspection"));
+        assert_eq!(described("minor-repair", "Treo 1 tivi cạnh ổ cắm", "electric"), None);
+        for (filed, description) in [("electric", "Nhà bị chập điện, cắm vào là khét"), ("electric", "Điện bếp bị chập cháy"), ("other", "Nhà bị chập điện"), ("water", "Ổ cắm bị dính nước mưa"), ("minor-repair", "Ổ cắm bị dính nước mưa")] {
+            assert_eq!(described(filed, description, "electric"), Some("electrical_condition_requires_inspection"), "{filed} {description}");
+        }
+        assert_eq!(described("electric", "Lắp đèn chùm phòng khách", "electric"), None);
+        assert_eq!(described("other", "Nệm có mùi ẩm", "electric"), None);
+        let sent = |artifact: Value, asked: &str| crate::photo_evidence::hazard_near(&json!([{"conversation_id":"c1","kind":"service_request","status":"completed","artifact":artifact}]), "c1", asked);
+        assert_eq!(sent(json!({"draft":{"service_id":"electric","description":"Thay 2 ổ cắm và lắp đèn chùm phòng khách"}}), "electric"), None);
+        assert_eq!(sent(json!({"draft":{"service_id":"electric","description":"Thay 1 ổ cắm bị cháy"}}), "electric"), Some("electrical_condition_requires_inspection"));
+        let burnt = json!({"photo_danger":"scorch","photos":{"status":"read","seen":{"service_id":"electric"}},"draft":{"service_id":"other","description":"Xem giúp chỗ này"}});
+        assert_eq!((sent(burnt.clone(), "water"), sent(burnt, "electric")), (None, Some("photo_hazard_requires_inspection")));
+        let unrelated = crate::photo_evidence::hazard_near(&json!([{"conversation_id":"c1","kind":"service_request","status":"completed",
+            "artifact":{"photo_danger":"scorch","draft":{"service_id":"other"}}}]), "c1", "sofa");
+        assert_eq!(unrelated, None);
+        assert_eq!(described("aircon", "Máy lạnh thổi hơi nóng", "electric"), None);
+        for reason in ["photo_hazard_requires_inspection", "electrical_condition_requires_inspection"] {
+            assert!(render_market_estimate(&json!({"kind":"insufficient","reason":reason})).unwrap().contains("kiểm tra trực tiếp"), "{reason}");
+        }
+    }
+
+    #[test]
     fn a_validated_offer_renders_from_trusted_fields_only() {
-        let market = json!({"kind":"market_estimate","units":2,"unit":"may"});
+        let market = json!({"kind":"market_estimate","units":2,"unit":"may","scope":"Vệ sinh máy lạnh treo tường"});
         let offer = json!({"kind":"kael_price_proposal","binding":false,"amount_minor":300000,
             "rationale":"untrusted model text is not rendered here",
             "comparable_urls":["https://dienlanhquanly.com.vn/dich-vu/bang-gia","https://suadienlanhsaigonlimosa.com/bang-gia/"]});
         let text = render_offer(&market, &offer).unwrap();
-        assert!(text.contains("300.000 VND cho 2 máy") && text.contains("2 nguồn độc lập") && text.contains("chưa ràng buộc"), "{text}");
+        assert!(text.contains("300.000 VND cho 2 máy, chỉ tính việc: Vệ sinh máy lạnh treo tường") && text.contains("2 nguồn độc lập") && text.contains("chưa ràng buộc"), "{text}");
         assert!(text.contains("dienlanhquanly.com.vn") && !text.contains("untrusted"));
         assert!(render_offer(&market, &json!({"kind":"kael_price_proposal","binding":true,"amount_minor":300000,"comparable_urls":["https://a.vn/x","https://b.vn/y"]})).is_none());
         assert!(render_offer(&market, &json!({"kind":"kael_price_proposal","binding":false,"amount_minor":300000,"comparable_urls":["https://a.vn/x","https://a.vn/y"]})).is_none());
@@ -2038,5 +2357,315 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         assert_eq!(actual["production_price_verified"], false);
         assert_eq!(actual["binding"], false);
         assert_eq!(actual["quote_created"], false);
+    }
+
+    const JOBS: [(&str, &str, u64, &str); 13] = [
+        ("air_conditioning.indoor-water", "aircon", 1, "Thông tắc ống thoát nước 1 máy lạnh giá bao nhiêu?"),
+        ("air_conditioning.deep-clean", "aircon", 2, "Vệ sinh 2 máy lạnh treo tường 1HP giá bao nhiêu?"),
+        ("plumbing.tap-drip", "water", 2, "Sửa 2 vòi đang rỉ thì tiền công bao nhiêu?"),
+        ("plumbing.tap-replace", "water", 1, "Thay 1 vòi bếp thì tiền công bao nhiêu?"),
+        ("plumbing.sink-seal", "water", 2, "Cạo keo cũ và trám lại viền chậu rửa bếp 2 mét giá bao nhiêu?"),
+        ("electrical.outlet-replace", "electric", 2, "Thay giúp mình 2 cái ổ cắm ở phòng khách giá bao nhiêu?"),
+        ("electrical.switch-replace", "electric", 3, "Thay 3 công tắc đèn giá bao nhiêu?"),
+        ("cleaning.whole-home", "house-cleaning", 60, "Tổng vệ sinh căn hộ 60m² giá bao nhiêu?"),
+        ("cleaning.after-renovation", "house-cleaning", 80, "Dọn nhà sau xây sửa, diện tích 80 m2, giá bao nhiêu?"),
+        ("upholstery.sofa-dust", "sofa", 1, "Giặt 1 bộ sofa vải 3 chỗ giá bao nhiêu?"),
+        ("upholstery.sofa-leather", "sofa", 1, "Vệ sinh 1 sofa da 2 chỗ giá bao nhiêu?"),
+        ("minor_repairs.tv-bracket", "minor-repair", 1, "Treo 1 tivi 55 inch lên tường giá bao nhiêu?"),
+        ("minor_repairs.lock-replace", "minor-repair", 2, "Thay 2 ổ khóa cửa phòng giá bao nhiêu?"),
+    ];
+
+    fn intent_for<'a>(args: &'a Value, latest: &str, task: Option<&Value>) -> Result<ResearchIntent<'a>, &'static str> {
+        let case = json!({"source_id":args["case_id"],"source_kind":"synthetic_case","citation_ref":"kael:example"});
+        research_intent(args, latest, [&case].into_iter(), task, "conversation")
+    }
+
+    #[test]
+    fn thirteen_priced_jobs_are_told_apart_and_never_priced_together() {
+        assert_eq!(SCOPES.len(), JOBS.len());
+        for (case, service, units, latest) in JOBS {
+            assert_eq!(research_case(latest).map(|(case, _)| case), Some(case), "{latest}");
+            assert_eq!(scope_for(case).unwrap().service, service);
+            let args = json!({"case_id":case,"units":units,"scope_confirmed":true});
+            assert_eq!(intent_for(&args, latest, None).map(|intent| intent.units), Ok(units), "{latest}");
+            for (other, ..) in JOBS.iter().filter(|(other, ..)| *other != case && !scope_for(other).unwrap().subjects.is_empty()) {
+                let mixed = json!({"case_id":other,"units":units,"scope_confirmed":true});
+                assert!(intent_for(&mixed, latest, None).is_err(), "{other} must not price: {latest}");
+            }
+        }
+        for (case, latest) in [
+            ("electrical.outlet-replace", "Thay 1 ổ cắm và 1 công tắc giá bao nhiêu?"),
+            ("upholstery.sofa-dust", "Giặt 1 sofa vải 3 chỗ, tổng vệ sinh nhà 60 m2 giá bao nhiêu?"),
+            ("cleaning.whole-home", "Tổng vệ sinh nhà 60 m2 và thay 1 ổ khóa cửa giá bao nhiêu?"),
+            ("minor_repairs.tv-bracket", "Treo 1 tivi 55 inch và thay 1 công tắc giá bao nhiêu?"),
+        ] {
+            assert_eq!(research_case(latest).map(|(case, _)| case).filter(|found| *found != case), None, "{latest}");
+            let units = if case == "cleaning.whole-home" { 60 } else { 1 };
+            let args = json!({"case_id":case,"units":units,"scope_confirmed":true});
+            assert_eq!(intent_for(&args, latest, None).err(), Some("one_job_per_price_required"), "{latest}");
+        }
+    }
+
+    #[test]
+    fn unsafe_electronic_or_different_work_keeps_its_own_assessment() {
+        for (case, latest, reason) in [
+            ("electrical.outlet-replace", "Thay 1 ổ cắm bị cháy xém giá bao nhiêu?", "electrical_condition_requires_inspection"),
+            ("electrical.switch-replace", "Thay 1 công tắc cảm ứng wifi giá bao nhiêu?", "professional_assessment_required"),
+            ("minor_repairs.lock-replace", "Thay 1 ổ khóa vân tay điện tử giá bao nhiêu?", "professional_assessment_required"),
+            ("minor_repairs.tv-bracket", "Treo 1 tivi 55 inch lên vách thạch cao giá bao nhiêu?", "professional_assessment_required"),
+            ("cleaning.whole-home", "Tổng vệ sinh văn phòng 60 m2 giá bao nhiêu?", "professional_assessment_required"),
+        ] {
+            let asked = json!({"case_id":case,"units":if case == "cleaning.whole-home" { 60 } else { 1 },"scope_confirmed":true});
+            assert_eq!(intent_for(&asked, latest, None).err(), Some(reason), "{latest}");
+            let draft = json!({"id":"draft","conversation_id":"conversation","kind":"service_request","status":"running",
+                "artifact":{"draft":{"service_id":scope_for(case).unwrap().service,"description":latest,"missing":[]}}});
+            let plain = latest.replace(" bị cháy xém", "").replace(" cảm ứng wifi", "").replace(" vân tay điện tử", "").replace(" lên vách thạch cao", "").replace(" văn phòng", " nhà");
+            assert_eq!(intent_for(&asked, &plain, None).err(), None, "{plain}");
+            let mut named = asked.clone();
+            named["task_id"] = json!("draft");
+            assert_eq!(intent_for(&named, &plain, Some(&draft)).err(), Some(reason), "{plain} against {latest}");
+        }
+        for (case, latest) in [
+            ("electrical.outlet-replace", "Thay 1 công tắc, không thay ổ cắm nào, giá 1 cái bao nhiêu?"),
+            ("upholstery.sofa-leather", "Vệ sinh 1 sofa vải đã cũ 3 chỗ giá bao nhiêu?"),
+            ("upholstery.sofa-leather", "Vệ sinh 1 bộ sofa đã cũ 3 chỗ giá bao nhiêu?"),
+        ] {
+            let units = if case == "cleaning.whole-home" { 60 } else { 1 };
+            let args = json!({"case_id":case,"units":units,"scope_confirmed":true});
+            assert_eq!(intent_for(&args, latest, None).err(), Some("current_matching_service_draft_required"), "{latest}");
+        }
+    }
+
+    #[test]
+    fn an_electrical_item_is_priced_only_when_every_word_about_it_is_understood() {
+        let args = |case: &str| json!({"case_id":case,"units":1,"scope_confirmed":true});
+        for latest in ["Thay 1 ổ cắm bị dính nước mưa giá bao nhiêu?", "Thay 1 ổ cắm bị vô nước giá bao nhiêu?", "Thay 1 ổ cắm chạm mạch giá bao nhiêu?", "Thay 1 ổ cắm bị đoản mạch giá bao nhiêu?",
+            "Thay 1 o cam bi chap gia bao nhieu?", "Thay 1 o cam da chay gia bao nhieu?", "Thay 1 o cam bi no gia bao nhieu?", "Thay 1 o cam ra khoi gia bao nhieu?", "Thay 1 o cam co mui la gia bao nhieu?",
+            "Thay 1 ổ cắm lúc có lúc không giá bao nhiêu?", "Thay 1 ổ cắm không có điện giá bao nhiêu?", "Thay 1 Ổ Cắm Bị Cháy Đen giá bao nhiêu?", "THAY 1 Ổ CẮM BỊ RỈ GIÁ BAO NHIÊU?", "Thay 1 ổ cắm bị ố vàng giá bao nhiêu?", "Thay 1 ổ cắm nứt vỏ giá bao nhiêu?", "Thay 1 ổ cắm hết điện, giá bao nhiêu?", "Thay 1 ổ cắm điện lúc có lúc không, giá bao nhiêu?",
+            "Thay 1 ổ cắm ở Phòng Khách Cháy Đen giá bao nhiêu?", "Thay 1 ổ cắm ở Phòng Khách Bị Rỉ giá bao nhiêu?", "Thay 1 o cam bi den gia bao nhieu?",
+            "Thay 1 ổ cắm ở Bếp Dính Nước giá bao nhiêu?", "Thay 1 ổ cắm ở Phòng Khách Vô Nước giá bao nhiêu?", "Thay 1 ổ cắm ở Phòng Khách Cong Vênh giá bao nhiêu?", "Thay 1 ổ cắm nhà chị Thảo Vô Nước giá bao nhiêu?", "Thay 1 ổ cắm nhà chị Thảo Lòi Dây giá bao nhiêu?", "Thay 1 ổ cắm bị điện vào tay giá bao nhiêu?", "Thay 1 ổ cắm bị chuyển màu đen giá bao nhiêu?", "Thay 1 ổ cắm bị đổi màu giá bao nhiêu?",
+            "Thay 1 ổ cắm, cắm máy lạnh vào là mất hết, giá bao nhiêu?", "Thay 1 ổ cắm, cắm tivi vào là hết, giá bao nhiêu?", "Thay 1 ổ cắm bị rơi ra ngoài giá bao nhiêu?", "Thay 1 ổ cắm khi cắm tủ lạnh thì hết giá bao nhiêu?", "Thay 1 o cam bi roi ra gia bao nhieu?",
+            "Thay 1 o cam bi dinh mua gia bao nhieu?", "Thay 1 o cam bi phong gia bao nhieu?", "Thay 1 o cam bi lo day ra ngoai gia bao nhieu?", "Thay 1 o cam co cho den gia bao nhieu?", "Thay 1 o cam bi hoi gia bao nhieu?", "Thay 1 o cam bi mua gia bao nhieu?"] {
+            assert_eq!(intent_for(&args("electrical.outlet-replace"), latest, None).err(), Some("electrical_condition_requires_inspection"), "{latest}");
+            let draft = json!({"id":"draft","conversation_id":"conversation","kind":"service_request","status":"running","artifact":{"draft":{"service_id":"electric","description":latest,"missing":[]}}});
+            let mut named = args("electrical.outlet-replace");
+            named["task_id"] = json!("draft");
+            assert_eq!(intent_for(&named, "Thay 1 ổ cắm giá bao nhiêu?", Some(&draft)).err(), Some("electrical_condition_requires_inspection"), "draft {latest}");
+        }
+        for (case, latest) in [("electrical.outlet-replace", "Thay 1 ổ cắm cho máy hút mùi giá bao nhiêu?"), ("electrical.outlet-replace", "Thay 1 ổ cắm ở 12 Trần Hưng Đạo giá bao nhiêu?"),
+            ("electrical.outlet-replace", "thay giúp mình 1 o cam phong giat gia bao nhieu"), ("electrical.outlet-replace", "Thay 1 o cam o go vap gia bao nhieu"), ("electrical.switch-replace", "Thay 1 cong tac den phong khach gia bao nhieu?"), ("electrical.outlet-replace", "Cho e hỏi thay 1 ổ cắm cũ bằng ổ mới mua sẵn hết nhiêu tiền vậy shop"),
+            ("electrical.outlet-replace", "Thay 1 ổ cắm điện màu đen giá bao nhiêu?"), ("electrical.outlet-replace", "Thay 1 ổ cắm ở nhà 12 Trần Hưng Đạo giá bao nhiêu?"), ("electrical.outlet-replace", "cho em hoi dinh thay 1 o cam dien phong khach da mua san o cam gia bao nhieu"),
+            ("electrical.outlet-replace", "Thay 1 ổ cắm cho máy hút ẩm giá bao nhiêu?"), ("electrical.outlet-replace", "Thay 1 o cam canh chuong bao chay gia bao nhieu"), ("electrical.outlet-replace", "Thay 1 ổ cắm mất bao nhiêu ạ?"), ("electrical.outlet-replace", "thay 1 ổ cắm nhiu ạ"), ("electrical.outlet-replace", "thay 1 ổ cắm bn tiền ạ"), ("electrical.outlet-replace", "thay 1 ổ cắm nhiêu vậy em"), ("electrical.outlet-replace", "thay 1 o cam het nhieu a"),
+            ("minor_repairs.tv-bracket", "Treo 1 tivi 55 inch ở 12 Trần Hưng Đạo cho chị Thảo giá bao nhiêu?")] {
+            assert_eq!(intent_for(&args(case), latest, None).err(), None, "{latest}");
+        }
+        for (case, latest) in [("plumbing.tap-drip", "Vòi bếp rò nước nhiều em ơi, sửa 1 vòi giúp chị"), ("air_conditioning.deep-clean", "Vệ sinh 1 máy lạnh, máy bám bụi nhiều anh ơi")] {
+            assert_eq!(intent_for(&args(case), latest, None).err(), Some("explicit_current_price_request_and_quantity_required"), "{latest}");
+        }
+        let home = json!({"case_id":"cleaning.whole-home","units":60,"scope_confirmed":true});
+        assert_eq!(intent_for(&home, "Tổng vệ sinh nhà 60m2 gần trường học giá bao nhiêu?", None).err(), None);
+        let water = json!({"id":"draft","conversation_id":"conversation","kind":"service_request","status":"running","artifact":{"draft":{"service_id":"water","description":"Vòi bếp bị rò nước","missing":[]}}});
+        let mut named = args("electrical.outlet-replace");
+        named["task_id"] = json!("draft");
+        assert_eq!(intent_for(&named, "Thay 1 ổ cắm giá bao nhiêu?", Some(&water)).err(), Some("current_matching_service_draft_required"));
+        assert_eq!(intent_for(&args("minor_repairs.tv-bracket"), "Cần thay ổ cắm bị rỉ. Treo 1 tivi 55 inch giá bao nhiêu?", None).err(), Some("one_job_per_price_required"));
+        assert_eq!(intent_for(&args("minor_repairs.tv-bracket"), "Treo 1 tivi 55 inch lên trần giá bao nhiêu?", None).err(), Some("professional_assessment_required"));
+    }
+
+    #[test]
+    fn floor_area_is_priced_only_from_one_exact_number_inside_its_own_limit() {
+        let ask = |text: &str, units: u64| {
+            let latest = format!("Tổng vệ sinh nhà {text} giá bao nhiêu?");
+            intent_for(&json!({"case_id":"cleaning.whole-home","units":units,"scope_confirmed":true}), &latest, None).err()
+        };
+        for (text, units) in [("60 m2", 60), ("60m²", 60), ("60 mét vuông", 60), ("diện tích sàn 300 m2", 300), ("20 m2", 20)] {
+            assert_eq!(ask(text, units), None, "{text}");
+        }
+        for (text, units) in [("sáu mươi mét vuông", 10), ("sáu mươi mét vuông", 60), ("45,5 m2", 5), ("1.200 m2", 200), ("50-60 m2", 60), ("50 đến 60 m2", 60),
+            ("4 x 25 m2", 25), ("2 tầng, mỗi tầng 60 m2", 60), ("400 m2, phòng khách 40 m2", 40), ("60 m2 và thêm 30 m2 sân", 60), ("60", 60)] {
+            assert!(ask(text, units).is_some(), "{text} must not be priced as {units}");
+        }
+        for case in ["cleaning.whole-home", "cleaning.after-renovation"] {
+            let scope = scope_for(case).unwrap();
+            let shown = render_market_estimate(&json!({"kind":"market_estimate","units":100,"unit":scope.unit.key(),"scope":"Tổng vệ sinh","min_vnd":1_000_000,"max_vnd":1_200_000,
+                "exclusions":scope.exclusions,"uncertainty":"","selected":[{"url":"https://a.vn/gia"}]})).unwrap();
+            assert!(shown.contains("cho 100 m²") && shown.contains("Chỉ tính đúng số m² đã nêu, chưa gồm tầng, căn, sân hoặc ban công nằm ngoài số đó."), "{shown}");
+        }
+        assert_eq!(ask("301 m2", 301), Some("bounded_scope_or_quantity_required"));
+        assert_eq!(ask("19 m2", 19), Some("bounded_scope_or_quantity_required"));
+        let outlets = json!({"case_id":"electrical.outlet-replace","units":11,"scope_confirmed":true});
+        assert_eq!(intent_for(&outlets, "Thay 11 ổ cắm giá bao nhiêu?", None).err(), Some("bounded_scope_or_quantity_required"));
+        let taps = json!({"case_id":"plumbing.tap-replace","units":2,"scope_confirmed":true});
+        assert!(intent_for(&taps, "Thay mười hai vòi bếp giá bao nhiêu?", None).is_err(), "twelve taps must not be priced as two");
+        assert_eq!(render_market_estimate(&json!({"kind":"insufficient","reason":"one_job_per_price_required"})).unwrap().matches("nhiều hơn một việc").count(), 1);
+    }
+
+    #[test]
+    fn floor_area_prices_multiply_square_metre_rows_that_cover_the_requested_area() {
+        let scope = scope_for("cleaning.whole-home").unwrap();
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        let table = |label: &str, unit: &str, price: &str| format!("| Dịch vụ | ĐVT | Đơn giá (VNĐ) |\n| {label} | {unit} | {price} |");
+        let first = fixture("https://first.vn/gia", &table("Tổng vệ sinh nhà ở", "m²", "12.000 - 15.000"));
+        let second = fixture("https://second.vn/gia", "| Dịch vụ | Đơn giá/m2 |\n| Tổng vệ sinh căn hộ dưới 100m2 | 15.000đ |\n| Tổng vệ sinh căn hộ trên 100m2 | 12.000đ |");
+        let evidence = proposal(scope, scope.case, "kael:x", 60, &json!({"search_id":"fixture-a","results":[first, second]}), now, None);
+        assert_eq!((evidence["kind"].as_str(), evidence["min_vnd"].as_u64(), evidence["max_vnd"].as_u64()), (Some("market_estimate"), Some(720_000), Some(900_000)), "{evidence}");
+        assert!(render_market_estimate(&evidence).unwrap().contains("720.000–900.000 VND cho 60 m²"));
+        let offer = json!({"amount_minor":900_000,"standard_scope_confirmed":true,"comparable_urls":["https://first.vn/gia","https://second.vn/gia"],
+            "rationale":"Hai nguồn độc lập cùng công bố 15.000 đồng mỗi mét vuông cho căn hộ dưới 100 m²."});
+        assert_eq!(validated_offer(&evidence, &offer).unwrap()["amount_minor"], 900_000);
+        let mut oversized = evidence.clone();
+        oversized["units"] = json!(301);
+        assert_eq!(offer_denial(&oversized, &offer)["reason"], "incompatible_research_scope_or_units");
+        for (label, unit, price) in [
+            ("Tổng vệ sinh nhà ở", "m2", "1.500.000"), ("Tổng vệ sinh nhà ở", "căn", "12.000"), ("Tổng vệ sinh nhà ở", "m2", "1.500"),
+            ("Tổng vệ sinh nhà ở trên 100 m2", "m2", "12.000"), ("Tổng vệ sinh nhà ở tối thiểu 80m2", "m2", "12.000"),
+            ("Tổng vệ sinh nhà sau xây dựng", "m2", "12.000"), ("Vệ sinh nhà định kỳ", "m2", "12.000"),
+        ] {
+            assert!(compare_source(scope, &fixture("https://reject.vn/gia", &table(label, unit, price)), now, Some("60")).is_err(), "{label} {unit} {price}");
+        }
+    }
+
+    #[test]
+    fn sofa_and_tv_prices_need_a_known_size_and_compare_only_that_size() {
+        let missing = |case: &str, latest: &str| intent_for(&json!({"case_id":case,"units":1,"scope_confirmed":true}), latest, None).err();
+        assert_eq!(missing("upholstery.sofa-dust", "Giặt 1 bộ sofa vải giá bao nhiêu?"), Some("seat_count_required"));
+        assert_eq!(missing("minor_repairs.tv-bracket", "Treo 1 tivi lên tường giá bao nhiêu?"), Some("screen_size_required"));
+        assert_eq!(missing("minor_repairs.tv-bracket", "Treo 1 tivi 50-55 inch lên tường giá bao nhiêu?"), Some("screen_size_required"));
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        let sofa = fixture("https://sofa.vn/gia", "| Giặt ghế sofa | ĐVT | Đơn giá (VNĐ) |\n| Sofa vải, nỉ 2 chỗ | Bộ | 250.000 |\n| Sofa vải, nỉ 3 chỗ | Bộ | 350.000 |\n| Sofa da 3 chỗ | Bộ | 450.000 |");
+        let price = |case: &str, row: &Value, size: &str| compare_source(scope_for(case).unwrap(), row, now, Some(size)).map(|(_, source)| source["min_vnd"].as_u64());
+        assert_eq!(price("upholstery.sofa-dust", &sofa, "3 chỗ"), Ok(Some(350_000)));
+        assert_eq!(price("upholstery.sofa-dust", &sofa, "2 chỗ"), Ok(Some(250_000)));
+        assert!(price("upholstery.sofa-dust", &sofa, "4 chỗ").is_err());
+        assert_eq!(price("upholstery.sofa-leather", &sofa, "3 chỗ"), Ok(Some(450_000)));
+        let flat = fixture("https://flat.vn/gia", "| Dịch vụ | ĐVT | Đơn giá (VNĐ) |\n| Giặt sofa vải | Bộ | 300.000 |");
+        assert!(price("upholstery.sofa-dust", &flat, "3 chỗ").is_err());
+        let tv = |label: &str| fixture("https://tv.vn/gia", &format!("| Dịch vụ | ĐVT | Đơn giá (VNĐ) |\n| {label} | Cái | 200.000 |"));
+        assert_eq!(price("minor_repairs.tv-bracket", &tv("Treo tivi 50 - 60 inch, chưa bao gồm khung treo"), "55 inch"), Ok(Some(200_000)));
+        for label in ["Treo tivi dưới 50 inch, chưa bao gồm khung treo", "Treo tivi 65 inch trở lên, chưa bao gồm khung treo", "Treo tivi 50 - 60 inch",
+            "Treo tivi 50 - 60 inch, đã bao gồm khung treo, chỉ tính công", "Tháo và treo lại tivi 50 - 60 inch, chưa gồm khung"] {
+            assert!(price("minor_repairs.tv-bracket", &tv(label), "55 inch").is_err(), "{label}");
+        }
+    }
+
+    #[test]
+    fn replacement_labor_needs_proof_that_the_part_is_not_in_the_price() {
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        let row = |label: &str| fixture("https://row.vn/gia", &format!("| Hạng mục | ĐVT | Đơn giá (VNĐ) |\n| {label} | Cái | 60.000 |"));
+        for (case, label, accepted) in [
+            ("electrical.outlet-replace", "Thay công tắc, ổ cắm (chưa bao gồm vật tư)", true),
+            ("electrical.switch-replace", "Thay công tắc, ổ cắm (chưa bao gồm vật tư)", true),
+            ("electrical.outlet-replace", "Thay ổ cắm, không gồm thiết bị", true),
+            ("electrical.outlet-replace", "Thay ổ cắm", false),
+            ("electrical.outlet-replace", "Thay ổ cắm trọn gói, chưa gồm vật tư", false),
+            ("electrical.outlet-replace", "Lắp đặt ổ cắm mới, chưa gồm vật tư", false),
+            ("electrical.switch-replace", "Thay ổ cắm, chưa gồm vật tư", false),
+            ("minor_repairs.lock-replace", "Thay ổ khóa tay nắm tròn, chưa gồm khóa", true),
+            ("minor_repairs.lock-replace", "Thay ổ khóa cửa cuốn, chưa gồm khóa", false),
+            ("minor_repairs.lock-replace", "Thay ổ khóa kèm khóa mới, chỉ tính công", false),
+        ] {
+            assert_eq!(compare_source(scope_for(case).unwrap(), &row(label), now, None).is_ok(), accepted, "{case}: {label}");
+        }
+    }
+
+    #[test]
+    fn a_new_job_follows_its_draft_into_an_offer_and_into_recovery() {
+        let task = json!({"id":"task-1","version":3,"conversation_id":"conversation","kind":"service_request","status":"running","artifact":{
+            "draft":{"service_id":"electric","description":"Thay 2 ổ cắm phòng khách, ổ cũ đã lỏng","location":"Quận 7","missing":[]}}});
+        let args = json!({"task_id":"task-1","case_id":"electrical.outlet-replace","units":2,"scope_confirmed":true});
+        assert_eq!(intent_for(&args, "Đúng rồi, tra giá giúp mình", Some(&task)).map(|intent| intent.units), Ok(2));
+        let mut other = task.clone();
+        other["artifact"]["draft"]["service_id"] = json!("other");
+        assert_eq!(intent_for(&args, "Đúng rồi, tra giá giúp mình", Some(&other)).err(), Some("explicit_current_price_request_and_quantity_required"),
+            "a request filed under another category must be moved to its own category first");
+        let sent = submitted("task-2", "electric", "Thay 2 ổ cắm phòng khách");
+        let water = submitted("task-3", "water", "Thay 1 vòi bếp");
+        let routed = recovery_route(&json!([sent, water]), "c1", "Báo giá thay ổ cắm giúp mình");
+        assert_eq!((routed["case_id"].as_str(), routed["units"].as_u64()), (Some("electrical.outlet-replace"), Some(2)), "{routed}");
+        let both = submitted("task-4", "electric", "Thay 1 ổ cắm và 1 công tắc");
+        assert_eq!(recovery_route(&json!([both]), "c1", "Báo giá giúp mình")["reason"], "service_scope_not_unique");
+        let mut burnt = submitted("task-5", "electric", "Thay 2 ổ cắm phòng khách");
+        burnt["artifact"]["photo_danger"] = json!("scorch");
+        assert_eq!(recovery_route(&json!([burnt]), "c1", "Báo giá giúp mình")["reason"], "photo_hazard_requires_inspection",
+            "a burnt outlet stays without a price after the request was sent");
+    }
+
+    #[test]
+    fn a_second_job_without_a_price_of_its_own_still_stops_the_price() {
+        let ask = |case: &str, units: u64, latest: &str| intent_for(&json!({"case_id":case,"units":units,"scope_confirmed":true}), latest, None).err();
+        for (case, latest) in [
+            ("upholstery.sofa-dust", "Giặt 1 bộ sofa vải 3 chỗ, nệm và rèm giá bao nhiêu?"), ("upholstery.sofa-dust", "Giặt 1 sofa vải 3 chỗ, giặt nệm luôn giá bao nhiêu?"),
+            ("upholstery.sofa-dust", "Giat 1 sofa vai 3 cho va nem gia bao nhieu?"), ("minor_repairs.tv-bracket", "Treo 1 tivi 55 inch và kệ sách giá bao nhiêu?"),
+            ("minor_repairs.tv-bracket", "Treo 1 tivi 55 inch, lắp kệ sách giá bao nhiêu?"), ("minor_repairs.lock-replace", "Thay 1 ổ khóa và bản lề giá bao nhiêu?"),
+            ("electrical.outlet-replace", "Thay 1 ổ cắm và 2 bóng đèn giá bao nhiêu?"), ("electrical.outlet-replace", "Thay 1 ổ cắm + quạt trần giá bao nhiêu?"),
+            ("cleaning.whole-home", "Tổng vệ sinh nhà 60 m2 và giặt rèm giá bao nhiêu?"), ("upholstery.sofa-leather", "Vệ sinh 1 sofa da 3 chỗ, ghế massage giá bao nhiêu?"),
+            ("upholstery.sofa-dust", "Giặt 1 sofa vải 3 chỗ, rèm giá bao nhiêu?"), ("electrical.outlet-replace", "Thay 1 ổ cắm, quạt trần bao nhiêu tiền?"),
+            ("electrical.switch-replace", "Thay 1 công tắc, thay luôn bóng đèn giá bao nhiêu?"), ("cleaning.whole-home", "Tổng vệ sinh nhà 60 m2 và giặt luôn bộ sofa giá bao nhiêu?"),
+            ("cleaning.whole-home", "Tổng vệ sinh nhà 60 m2 và diệt côn trùng giá bao nhiêu?"), ("minor_repairs.lock-replace", "Thay 1 ổ khóa, sửa cửa bị xệ giá bao nhiêu?"),
+            ("minor_repairs.tv-bracket", "Treo 1 tivi 50 inch xong lắp luôn dàn karaoke giá bao nhiêu?"),
+            ("minor_repairs.tv-bracket", "Treo 1 tivi 43 inch với 1 loa thanh giá bao nhiêu?"), ("minor_repairs.lock-replace", "Thay 1 ổ khóa và làm thêm 2 chìa giá bao nhiêu?"),
+        ] {
+            let units = if case == "cleaning.whole-home" { 60 } else { 1 };
+            assert_eq!(ask(case, units, latest), Some("one_job_per_price_required"), "{latest}");
+        }
+        assert!(ask("electrical.outlet-replace", 1, "Thay ổ cắm, một cái phòng khách, một cái nhà tắm giá bao nhiêu?").is_some());
+        assert!(ask("electrical.outlet-replace", 3, "Thay 4 ổ cắm, 2 cái phòng khách, 1 cái phòng ngủ giá bao nhiêu?").is_some());
+        for (case, units, latest) in [
+            ("electrical.outlet-replace", 2, "Thay ổ cắm, một cái phòng khách, một cái nhà tắm giá bao nhiêu?"),
+            ("electrical.outlet-replace", 2, "Thay 2 ổ cắm phòng khách và bếp giá bao nhiêu?"), ("electrical.outlet-replace", 1, "Thay 1 ổ cắm cho tủ lạnh và máy giặt giá bao nhiêu?"),
+            ("electrical.outlet-replace", 2, "Thay 2 ổ cắm, một cái phòng khách, một cái ở bếp giá bao nhiêu?"),
+            ("electrical.outlet-replace", 1, "Thay 1 ổ cắm, đến sớm và gọi trước nhé, giá bao nhiêu?"), ("electrical.outlet-replace", 1, "Thay 1 ổ cắm và chốt giá luôn, bao nhiêu?"),
+            ("minor_repairs.lock-replace", 2, "Thay 2 ổ khóa cửa chính và cửa phụ giá bao nhiêu?"), ("upholstery.sofa-dust", 1, "Giặt 1 sofa vải 3 chỗ và tranh thủ làm sớm giá bao nhiêu?"),
+            ("minor_repairs.tv-bracket", 1, "Treo 1 tivi 55 inch, lắp khung có sẵn giá bao nhiêu?"), ("electrical.outlet-replace", 1, "Thay 1 ổ cắm, thay giúp mình sớm và lắp cho chắc, giá bao nhiêu?"),
+            ("electrical.outlet-replace", 1, "Tháo cái cũ, lắp cái mới, thay 1 ổ cắm giá bao nhiêu?"), ("electrical.outlet-replace", 1, "Thay 1 ổ cắm màu đen giá bao nhiêu?"),
+            ("cleaning.whole-home", 60, "Tổng vệ sinh nhà 60 m2, lau cửa và tủ bếp giá bao nhiêu?"),
+        ] {
+            assert_eq!(ask(case, units, latest), None, "{latest}");
+        }
+    }
+
+    #[test]
+    fn a_floor_area_of_one_storey_is_not_taken_for_the_whole_house() {
+        let ask = |text: &str, units: u64| {
+            let latest = format!("Tổng vệ sinh nhà {text} giá bao nhiêu?");
+            let priced = intent_for(&json!({"case_id":"cleaning.whole-home","units":units,"scope_confirmed":true}), &latest, None).is_ok();
+            assert!(!priced || research_case(&latest).is_some(), "{latest}");
+            priced
+        };
+        for text in ["60m2 x 3 tầng", "60 m2 x 3", "3 lầu, 1 lầu 60m2", "60m2/tầng, có 3 tầng", "3 tầng 60m2", "ba tầng, 60 m2", "1 trệt 1 lầu 60m2", "2 lau 60m2", "1 tret 1 lau 60m2", "2 LẦU, lau sàn 60m2", "2 lau cua kinh 60m2", "hai lau don 60m2", "1 tang 2 lau cua kinh 60m2", "2 căn hộ 60m2", "2 căn hộ, 60m2 một căn", "tầng 1 và tầng 2, 60m2", "tầng 1 và 2, 60m2", "trệt và lầu 1, 60m2", "60m2 và 40m2", "60m2 và 60m2", "60m2 có gác lửng", "phòng nào cũng 60m2", "60m2 và căn kế bên, cả hai", "60m2 chưa tính nhà bếp riêng", "trọ 8 phòng, một phòng 60m2",
+            "nguyên căn 3 tầng 60m2", "trong hẻm 3 tầng 60m2", "tòa 3 tầng 60 m2", "tổng cộng 3 tầng, sàn 60m2", "tong cong 3 tang 60m2", "3tầng 60m2", "có lầu 60m2", "co lau 60m2", "tầng dưới 60m2, tầng trên nữa", "60m2, tầng trên cũng vậy", "60m2, còn ban công lớn nữa", "60m2 và thêm hành lang chung", "em 60m2, dọn luôn nhà má em"] {
+            assert!(!ask(text, 60), "{text}");
+        }
+        for (text, units) in [("1 tầng 60m2", 60), ("60m2 ở tầng 3", 60), ("60m2, 2 phòng ngủ", 60), ("trệt 60 m2, lau kính luôn", 60), ("60m2 tầng 3 lau sàn kỹ", 60), ("tret 60m2 lau kinh", 60), ("60 m2 thứ 7 lau kính giúp", 60), ("60m2, phía sau lau kính", 60), ("quận 3 nhà 60m2", 60), ("60m2, cả 2 phòng ngủ", 60), ("60m2 có 2 nhà vệ sinh", 60), ("trệt không có lầu, khoảng 60m2", 60), ("trọ 1 phòng 60m2", 60), ("căn 3 tầng 5 60m2", 60), ("hẻm 3 tầng trệt 60m2", 60), ("60m2 có 2 phòng ngủ và ban công", 60), ("má em 60m2", 60), ("60m2 co lau kinh", 60), ("3 tầng, tổng cộng khoảng 180 m2", 180), ("3 tầng, tổng diện tích 180m2", 180), ("3 tầng tổng cộng 180 m2", 180)] {
+            assert!(ask(text, units), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_outlet_or_switch_with_signs_of_a_fault_is_never_priced_as_a_plain_swap() {
+        for (case, part) in [("electrical.outlet-replace", "ổ cắm"), ("electrical.switch-replace", "công tắc")] {
+            let args = json!({"case_id":case,"units":1,"scope_confirmed":true});
+            for sign in ["bị nẹt lửa", "bị chập", "đánh lửa", "nóng ran, có mùi nhựa cháy", "chạm vào tê tay", "chập chờn", "tóe lửa", "bị chảy nhựa", "có khói", "rờ vô bị giựt", "sờ vào thấy nóng",
+                "bấm vô là giật", "xẹt xẹt khi dùng", "bị ám khói", "bị ướt do mưa tạt", "bi xet dien", "nong qua", "bốc mùi lạ", "đen một góc", "cứ cắm là mất điện cả nhà", "so vao bi giat"] {
+                assert!(intent_for(&args, &format!("Thay 1 {part} {sign} giá bao nhiêu?"), None).is_err(), "{part} {sign}");
+            }
+            for plain in ["bị lỏng, giá nào mình cũng chấp nhận,", "cạnh máy nước nóng", "gần máy giặt, nhờ thợ xem xét giúp,", "canh may giat va may nuoc nong", "dùng không được, trời nóng nên đến sớm nhé,"] {
+                assert!(intent_for(&args, &format!("Thay 1 {part} {plain} giá bao nhiêu?"), None).is_ok(), "{part} {plain}");
+            }
+            assert!(scope_for(case).unwrap().exclusions.contains("hãy ngừng dùng và để thợ kiểm tra trước"), "{part}");
+            assert!(intent_for(&args, &format!("Cái cũ dùng không được, thay 1 {part} giá bao nhiêu?"), None).is_ok(), "{part}");
+        }
+    }
+
+    #[test]
+    fn the_priced_size_is_written_into_the_evidence_and_shown_to_the_customer() {
+        let scope = scope_for("upholstery.sofa-dust").unwrap();
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        let row = |url: &str| fixture(url, &format!("| Giặt ghế sofa | ĐVT | Đơn giá (VNĐ) |\n| Sofa vải, nỉ 3 chỗ {url} | Bộ | 350.000 |"));
+        let evidence = proposal(scope, scope.case, "kael:x", 1, &json!({"search_id":"fixture-a","results":[row("https://first.vn/gia"), row("https://second.vn/gia")]}), now, Some("3 chỗ"));
+        assert_eq!((evidence["kind"].as_str(), evidence["variant"].as_str()), (Some("market_estimate"), Some("3 chỗ")), "{evidence}");
+        assert!(render_market_estimate(&evidence).unwrap().contains("3 chỗ"));
+        let task = json!({"artifact":{"draft":{"service_id":"sofa","description":"Giặt 1 sofa vải 3 chỗ","missing":[]}}});
+        assert_eq!(research_artifact(&task, &evidence, "run-1", true).unwrap()["diagnostic_readiness"]["variant"], "3 chỗ");
     }
 }

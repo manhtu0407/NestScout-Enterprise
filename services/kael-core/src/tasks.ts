@@ -21,6 +21,8 @@ export type TaskArtifact = {
   draft?: { description: string; location: string; preferred_time: string; service_id?: string; missing: string[] };
   diagnostic_readiness?: Record<string, unknown>;
   price_offer?: Record<string, unknown>;
+  photos?: Record<string, unknown>;
+  photo_danger?: string;
   pricing_recovery?: { request_id: string; attempt_version: number };
   effect_required?: boolean;
   effect_result?: { status: 'succeeded'; resource_kind: string; resource_id: string };

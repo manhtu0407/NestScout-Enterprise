@@ -68,11 +68,12 @@ pub fn normalize_image_for_edge(bytes: &[u8], declared_mime: &str, output_side: 
         if image.width() > side || image.height() > side {
             image = image.thumbnail(side, side);
         }
-        let rgba = image.into_rgba8();
-        let (width, height) = rgba.dimensions();
+        let (width, height) = image.dimensions();
+        let (pixels, color) = if image.color().has_alpha() { (image.into_rgba8().into_raw(), image::ExtendedColorType::Rgba8) }
+            else { (image.into_rgb8().into_raw(), image::ExtendedColorType::Rgb8) };
         let mut bytes = Vec::new();
-        PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::NoFilter)
-            .write_image(rgba.as_raw(), width, height, image::ExtendedColorType::Rgba8).map_err(|_| ImageError::InvalidImage)?;
+        PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::Paeth)
+            .write_image(&pixels, width, height, color).map_err(|_| ImageError::InvalidImage)?;
         if bytes.len() > MAX_OUTPUT_BYTES { return Err(ImageError::InvalidSize); }
         return Ok((NormalizedImage { bytes, width, height }, decoded));
     }
@@ -90,9 +91,9 @@ pub fn normalize_image_for_edge(bytes: &[u8], declared_mime: &str, output_side: 
 mod tests {
     use std::io::Cursor;
 
-    use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+    use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 
-    use super::{ImageError, MAX_INPUT_BYTES, normalize_image};
+    use super::{ImageError, MAX_INPUT_BYTES, normalize_image, normalize_image_for_edge};
 
     fn encoded(width: u32, height: u32, format: ImageFormat) -> Vec<u8> {
         let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(width, height, Rgb([25, 120, 210])));
@@ -120,6 +121,23 @@ mod tests {
         assert!(matches!(normalize_image(&png()[..16], "image/png"), Err(ImageError::InvalidImage)));
         assert!(matches!(normalize_image(&encoded(4097, 1, ImageFormat::Png), "image/png"), Err(ImageError::InvalidDimensions)));
         assert!(matches!(normalize_image(&encoded(3000, 3000, ImageFormat::Png), "image/png"), Err(ImageError::InvalidDimensions)));
+    }
+
+    #[test]
+    fn stored_scene_photos_stay_small_and_keep_every_pixel() {
+        let photo = RgbImage::from_fn(640, 480, |x, y| Rgb([(x / 4) as u8, (y / 3) as u8, ((x + y) / 8) as u8]));
+        let mut input = Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(photo.clone()).write_to(&mut input, ImageFormat::Png).expect("encode photo");
+        let (stored, _) = normalize_image_for_edge(input.get_ref(), "image/png", Some(1120)).expect("stored photo");
+        let decoded = image::load_from_memory(&stored.bytes).expect("decode");
+        assert_eq!(decoded.color(), image::ColorType::Rgb8);
+        assert_eq!(decoded.into_rgb8(), photo);
+        assert!(stored.bytes.len() < photo.as_raw().len() / 4, "{} bytes", stored.bytes.len());
+        let clear = RgbaImage::from_pixel(8, 8, Rgba([25, 120, 210, 40]));
+        let mut input = Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(clear.clone()).write_to(&mut input, ImageFormat::Png).expect("encode transparent");
+        let (stored, _) = normalize_image_for_edge(input.get_ref(), "image/png", Some(1120)).expect("stored transparent");
+        assert_eq!(image::load_from_memory(&stored.bytes).expect("decode").into_rgba8(), clear);
     }
 
     #[test]

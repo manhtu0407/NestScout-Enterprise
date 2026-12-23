@@ -7,7 +7,7 @@ The reconciliation baseline is PR #97 merge
 The owner-supplied
 `Kael_Intelligence_Evaluation_Input.md` is its dataset, safety and acceptance
 contract. It adds evaluation tooling and tests around the existing runtime;
-business commands, approval/reconciliation, BPMN, the 180 service cases and the
+business commands, approval/reconciliation, BPMN, the 184 service cases and the
 72 original retrieval probes retain their original ownership and content.
 
 The implementation retains PR #97's versioned fixtures and source history without
@@ -186,7 +186,7 @@ confirmation, exact-payload fingerprinting, reconciliation and actor checks rema
 | Source | Responsibility |
 | --- | --- |
 | `services/kael-core/src/knowledge-contract.ts` | Typed cases/sources, family distribution, normalization and deterministic invalid-data checks |
-| `services/kael-core/src/knowledge-cases.ts` | 180 curated problem rows, common family fields, 18 exemplar markers and 18 synthetic labor priors |
+| `services/kael-core/src/knowledge-cases.ts` | 184 curated problem rows, common family fields, 18 exemplar markers and 18 synthetic labor priors |
 | `services/kael-core/src/knowledge-sources.ts` | Repository facts, unpublished policy slots, source snapshot and registry hashes |
 | `services/kael-core/src/intelligence.ts` | Caller-JWT retrieval, citation validation, bounded model context, estimate calculation and inactive observation boundary |
 | `services/kael-core/src/tools.ts`, `policy.ts`, `executor.ts` | Central tool definitions, access/gate checks and the existing executor dispatch |
@@ -207,22 +207,22 @@ are unchanged; new tool activity travels through the existing tool event contrac
 
 ## Data and provenance
 
-Corpus version: `kael-vi-2026-11-04-v1`. There are **199 sources**: **180 synthetic
+Corpus version: `kael-vi-2026-12-23-v4`. There are **203 sources**: **184 synthetic
 cases**, **10 repository-derived product facts**, and **9 unpublished policy
-slots**. Exactly 190 sources are published for permitted signed-in accounts.
+slots**. Exactly 194 sources are published for permitted signed-in accounts.
 There are zero verified jobs, worker histories, customer reviews, public market
 price references, verified transactions or human-reviewed technical directions
 in this corpus. None are added to existing business seed fixtures.
 
 | Knowledge family | Cases | Numeric synthetic priors |
 | --- | ---: | ---: |
-| Electrical | 30 | 0 |
+| Electrical | 32 | 0 |
 | Plumbing | 30 | 0 |
 | Air conditioning / ventilation | 35 | 0 |
-| Cleaning | 30 | 11 |
+| Cleaning | 31 | 11 |
 | Upholstery / surfaces | 25 | 3 |
-| Minor repairs | 30 | 4 |
-| Total | 180 | 18 |
+| Minor repairs | 31 | 4 |
+| Total | 184 | 18 |
 
 Each family has three marked structural exemplars. Every case includes multiple
 Vietnamese expressions, accent-free aliases, hypothetical causes, two diagnostic
@@ -337,7 +337,7 @@ client-controlled pricing flag or service-role read bypass is introduced.
 
 The 18 priors are agent-generated coarse VND labor-only ranges for one small task
 with safe floor access and known material. They have no market/transaction source,
-no receipt, and no verified event. The other 162 require inspection or more scope.
+no receipt, and no verified event. The other 166 require inspection or more scope.
 Even local preview needs a currently permitted source and structured user-declared
 area (rounded up), quantity, material, floor access, clear surface and no visible
 damage. Each prior has its own maximum area (1–40 m²), one-unit limit and material

@@ -6,11 +6,15 @@ pub mod context;
 pub mod domain;
 mod domain_contract;
 pub mod events;
+mod job_measure;
 pub mod journal;
 pub mod knowledge;
 pub mod media;
 pub mod models;
 mod order_reference;
+mod photo_evidence;
+#[cfg(test)]
+mod photo_step;
 pub mod policy;
 mod market_evidence;
 pub mod pricing;

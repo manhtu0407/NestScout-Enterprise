@@ -35,6 +35,23 @@ test('request admission rejects unsupported media fields instead of dropping med
   assert.equal(parseTurnRequest(JSON.stringify({ ...image, mode: 'worker' }), 4000), null);
 });
 
+test('scene photo answers need the photo feature, a conversation and one to three distinct photos', () => {
+  const [task_id, first, second, third, fourth] = Array.from({ length: 5 }, () => crypto.randomUUID());
+  const base = { request_id: crypto.randomUUID(), conversation_id: crypto.randomUUID(), mode: 'client', features: ['photo_request'] };
+  const parse = (action, changes = {}) => parseTurnRequest(JSON.stringify({ ...base, action, ...changes }), 4000);
+  assert.deepEqual(parse({ type: 'photos', task_id, media_ids: [first.toUpperCase(), second, third] }).action, { type: 'photos', task_id, media_ids: [first, second, third] });
+  assert.deepEqual(parse({ type: 'photos_skip', task_id }).action, { type: 'photos_skip', task_id });
+  for (const media_ids of [undefined, [], [first, first], [first, second, third, fourth], [first, 'x'], first]) assert.equal(parse({ type: 'photos', task_id, media_ids }), null);
+  for (const changes of [{ features: undefined }, { features: ['other'] }, { features: 'photo_request' }, { conversation_id: null }, { mode: 'worker' }]) {
+    assert.equal(parse({ type: 'photos', task_id, media_ids: [first] }, changes), null);
+    assert.equal(parse({ type: 'photos_skip', task_id }, changes), null);
+  }
+  assert.equal(parse({ type: 'photos_skip', task_id, media_ids: [first] }), null);
+  assert.equal(parse({ type: 'photos', task_id: 'x', media_ids: [first] }), null);
+  assert.equal(parse({ type: 'message', text: 'Xin chào' }).photoRequests, true);
+  assert.equal('photoRequests' in parse({ type: 'message', text: 'Xin chào' }, { features: undefined }), false);
+});
+
 test('an image turn never falls back to the legacy text runtime', async () => {
   const provider = scriptedProvider('deepseek', [{ text: ['unexpected'] }]);
   const handle = createKaelHandler({ env: baseEnv, providers: () => [provider], log: () => {} });
@@ -180,12 +197,14 @@ test('the isolated Edge media path binds storage to the verified customer and ha
   let existing = normalized;
   let authId = users.customer.id;
   let capability = true;
+  let scenePath = `scene/${mediaId}.png`;
   const fetcher = async (url, init = {}) => {
     const path = new URL(String(url)).pathname;
     calls.push({ path, init });
     if (path === '/auth/v1/user') return Response.json({ id: authId, is_anonymous: false });
     if (path.endsWith('/kael_actor_capabilities')) return Response.json({ customer: capability });
     if (path.endsWith('/kael_media_reserve')) return Response.json({ status: reservationStatus, id: mediaId, path: `${users.customer.id}/${mediaId}.png` });
+    if (path.endsWith('/kael_photo_reserve')) return Response.json({ status: reservationStatus, id: mediaId, path: scenePath });
     if (path.endsWith('/kael_media_uploaded')) return Response.json(true);
     if (path.includes('/storage/v1/object/authenticated/')) return new Response(existing);
     if (path.includes('/storage/v1/object/kael-media/')) return new Response(null, { status: storageStatus });
@@ -193,10 +212,11 @@ test('the isolated Edge media path binds storage to the verified customer and ha
   };
   const handle = createKaelHandler({ env: baseEnv, fetcher, log: () => {}, edgeVision: {
     userId: users.customer.id, normalize: async () => ({ bytes: normalized.slice(), width: 2, height: 3 }),
+    inference: { checkedAt: 0, build: async () => null, photos: async () => null },
   } });
-  const send = () => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST',
-    headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload',
-      'x-kael-request-id': requestId, 'x-kael-conversation-id': conversationId, 'x-kael-mode': 'client', 'content-type': 'image/png' },
+  const send = (operation = 'media-upload', conversation = conversationId) => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST',
+    headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': operation,
+      'x-kael-request-id': requestId, ...(conversation ? { 'x-kael-conversation-id': conversation } : {}), 'x-kael-mode': 'client', 'content-type': 'image/png' },
     body: new Uint8Array([1, 2, 3]) }));
   assert.deepEqual(await (await send()).json(), { id: mediaId, width: 2, height: 3 });
   const reserve = calls.find(call => call.path.endsWith('/kael_media_reserve'));
@@ -204,6 +224,15 @@ test('the isolated Edge media path binds storage to the verified customer and ha
     p_conversation_id: conversationId, p_mode: 'client', p_content_hash: Buffer.from(await crypto.subtle.digest('SHA-256', normalized)).toString('hex'), p_byte_size: normalized.length });
   assert.equal(reserve.init.headers.authorization, `Bearer ${baseEnv.SUPABASE_SERVICE_ROLE_KEY}`);
   assert.equal(calls.find(call => call.path.includes('/storage/v1/object/kael-media/')).init.headers['x-upsert'], 'false');
+  const beforeScene = calls.length;
+  assert.deepEqual(await (await send('photo-upload')).json(), { id: mediaId, width: 2, height: 3 });
+  const scene = calls.slice(beforeScene);
+  assert.equal('p_mode' in JSON.parse(scene.find(call => call.path.endsWith('/kael_photo_reserve')).init.body), false);
+  assert.ok(scene.some(call => call.path.endsWith(`/storage/v1/object/kael-media/scene/${mediaId}.png`)));
+  assert.equal(scene.some(call => call.path.endsWith('/kael_media_reserve')), false);
+  assert.equal((await send('photo-upload', null)).status, 400);
+  scenePath = `${users.customer.id}/${mediaId}.png`;
+  assert.equal((await send('photo-upload')).status, 503);
   storageStatus = 409;
   assert.equal((await send()).status, 200);
   existing = new Uint8Array([1]);
@@ -1610,6 +1639,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   await store.concludeEffect(id, id);
   await store.rejectApproval(id, id, 'b'.repeat(64));
   await server('kael_media_reserve', { p_actor: users.customer.id });
+  await server('kael_photo_reserve', { p_actor: users.customer.id });
   await server('kael_media_uploaded', { p_actor: users.customer.id });
   await server('kael_media_for_run', { p_actor: users.customer.id });
   await server('kael_vision_authorize', { p_actor: users.customer.id, p_run_id: id, p_media_id: id });
@@ -1637,6 +1667,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   assert.deepEqual(bodyOf('kael_request_approval').p_details, { 'Mô tả': 'x' });
   assert.throws(() => server('service_requests', {}), /HTTP 403/, 'the server credential cannot reach an arbitrary table');
   assert.throws(() => server('submit_service_request', {}), /HTTP 403/, 'the server credential cannot run a business command');
+  for (const leased of ['kael_edge_start_photos_run', 'kael_vision_authorize_photos', 'kael_vision_close_photos']) assert.throws(() => server(leased, {}), /HTTP 403/, leased);
 });
 
 test('an opaque sb_secret_ key is refused instead of being sent as a bearer JWT', () => {

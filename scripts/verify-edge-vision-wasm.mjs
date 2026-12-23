@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { copyFile, readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 import { serviceCases } from '../services/kael-core/src/knowledge-cases.ts';
-import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionRequestBuilder } from '../services/kael-core/src/gateway.ts';
+import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionPhotosBuilder, createEdgeVisionRequestBuilder, createKaelHandler } from '../services/kael-core/src/gateway.ts';
 import { readKaelConfig } from '../services/kael-core/src/config.ts';
 import { runAgentTurn } from '../services/kael-core/src/runtime.ts';
+import { parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, call, createDb, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
 
 const file = process.argv[2];
@@ -206,7 +207,7 @@ for (const row of serviceCases) {
   assert.equal(compact.citation_ref, item.citation_ref);
   routes.set(route, (routes.get(route) ?? 0) + 1);
 }
-assert.equal(serviceCases.length, 180);
+assert.equal(serviceCases.length, 184);
 const marketCase = latest => domain.agent.evaluate({ operation: 'market_case', latest });
 assert.equal(marketCase('Ở TP.HCM, tra giá công thay vòi bếp cho đúng 1 cái giúp tôi.')?.case_id, 'plumbing.tap-replace');
 assert.equal(marketCase('Tra giá công sửa vòi nước rò cho 2 vòi.')?.case_id, 'plumbing.tap-drip');
@@ -244,9 +245,10 @@ const offerLine = domain.agent.evaluate({ operation: 'offer_summary', evidence: 
 assert.match(offerLine, /300\.000 VND cho 2 máy.*2 nguồn độc lập/);
 assert.equal(domain.agent.evaluate({ operation: 'offer_summary', evidence: { kind: 'market_estimate', units: 2, unit: 'may' },
   offer: { kind: 'kael_price_proposal', binding: true, amount_minor: 300000, comparable_urls: ['https://a.example.vn/gia', 'https://b.vn/gia'] } }), null);
-const tapResearch = latest => domain.agent.evaluate({
+const tapResearch = (latest, tasks) => domain.agent.evaluate({
   operation: 'market_intent',
   latest,
+  tasks,
   args: { case_id: 'plumbing.tap-replace', units: 1, scope_confirmed: true },
   items: [{ source_id: 'plumbing.tap-replace', source_kind: 'synthetic_case', citation_ref: 'kael:plumbing.tap-replace@1' }],
   conversation: 'test-conversation',
@@ -254,6 +256,9 @@ const tapResearch = latest => domain.agent.evaluate({
 const tapPlan = tapResearch('Thay 1 vòi bếp thì giá công bao nhiêu?');
 const tapRefinement = tapResearch('Tìm thêm nguồn khác về giá công thay 1 vòi bếp. Nhà ở 424 đường thử nghiệm.');
 assert.equal(tapPlan?.kind, 'research_plan');
+const burntDraft = { conversation_id: 'test-conversation', kind: 'service_request', status: 'running', artifact: { photo_danger: 'scorch', draft: { service_id: 'water' } } };
+assert.equal(tapResearch('Thay 1 vòi bếp thì giá công bao nhiêu?', [burntDraft])?.reason, 'photo_hazard_requires_inspection');
+assert.equal(tapResearch('Thay 1 vòi bếp thì giá công bao nhiêu?', [{ ...burntDraft, conversation_id: 'another' }])?.kind, 'research_plan');
 assert.equal(tapRefinement?.kind, 'research_plan');
 assert.notEqual(tapRefinement.query, tapPlan.query);
 assert.ok(tapRefinement.query.includes('vòi bếp'));
@@ -277,7 +282,7 @@ assert.ok(independentPlan.query.includes('khác nhau'));
 const termsPlan = planWithHistory([...history, { query: tablePlan.query }, { query: independentPlan.query }], 'independent');
 assert.ok(termsPlan.query.includes('chỉ tính công'));
 assert.equal(planWithHistory([...history, ...[tablePlan, independentPlan, termsPlan].map(({ query }) => ({ query }))], 'table').kind, 'insufficient');
-assert.equal(routes.get('potentially_standardized_scope'), 5);
+assert.equal(routes.get('potentially_standardized_scope'), 13);
 for (const expected of ['assess_immediate_safety', 'scope_details_required', 'professional_assessment_required']) {
   assert.ok(routes.get(expected) > 0);
 }
@@ -297,10 +302,11 @@ const countingReview = () => {
 };
 const customer = { mode: 'client', userId: users.customer.id, capabilities: new Set(['customer']), autonomy: 'ask' };
 const dripCase = serviceCases.find(item => item.case_id === 'plumbing.tap-drip');
-const dripKnowledge = { status: 'matched', items: [{ source_id: dripCase.case_id, source_revision: dripCase.revision, title: dripCase.canonical_problem,
-  excerpt: dripCase.canonical_problem, corpus_version: 'fixture', content_hash: 'a'.repeat(64), valid_as_of: '2026-11-04', locale: 'vi-VN', relevance_score: 1,
-  citation_ref: `kael:${dripCase.case_id}@${dripCase.revision}#${'a'.repeat(64)}`, retrieval_method: 'exact_alias', source_kind: 'synthetic_case',
-  provenance: 'synthetic_seed', trust_tier: 'provisional', source_uri: null, case_data: { ...dripCase, price_prior: null } }] };
+const knowledgeOf = found => ({ status: 'matched', items: [{ source_id: found.case_id, source_revision: found.revision, title: found.canonical_problem,
+  excerpt: found.canonical_problem, corpus_version: 'fixture', content_hash: 'a'.repeat(64), valid_as_of: '2026-11-04', locale: 'vi-VN', relevance_score: 1,
+  citation_ref: `kael:${found.case_id}@${found.revision}#${'a'.repeat(64)}`, retrieval_method: 'exact_alias', source_kind: 'synthetic_case',
+  provenance: 'synthetic_seed', trust_tier: 'provisional', source_uri: null, case_data: { ...found, price_prior: null } }] });
+const dripKnowledge = knowledgeOf(dripCase);
 const priceRow = (host, price, label = 'Sửa vòi bếp rò rỉ') => ({ url: `https://${host}/bang-gia`, title: 'Bảng giá dịch vụ TP.HCM', date: '2026-11-20',
   snippet: `Hạng mục | ĐVT | Đơn giá (VNĐ)\n${label} chưa bao gồm vật tư | Cái | ${price}` });
 const modelCalls = async (text, setup, steps) => {
@@ -333,7 +339,7 @@ assert.deepEqual(injected.review, ['admission', 'audit']);
 const claimed = await modelCalls('Máy lạnh nhà tôi bị nhỏ nước, cần thợ xem giúp.', null, [{ text: ['Lịch đã được đặt và thợ đã nhận việc.'] }]);
 assert.deepEqual([claimed.main, claimed.review], [1, ['admission']]);
 assert.doesNotMatch(claimed.turn.text, /đã được đặt|đã nhận việc/);
-const researchTurn = async (searches, steps, text, recoveryRpc = null, setup = null) => {
+const researchTurn = async (searches, steps, text, recoveryRpc = null, setup = null, knowledge = dripKnowledge) => {
   const db = createDb();
   const turnStore = memoryStore(db, users.customer.id);
   const opening = await turnStore.startRun(crypto.randomUUID(), null, 'client', 'Sửa 1 vòi bếp đang rò rỉ nước ở Quận 7');
@@ -348,7 +354,7 @@ const researchTurn = async (searches, steps, text, recoveryRpc = null, setup = n
     const main = scriptedProvider('deepseek', steps.splice(0));
     const turn = await runAgentTurn({
       actor: customer, config: readKaelConfig({ ...baseEnv, KAEL_ENABLED_EFFECTS: 'service_quote_decision' }), store: turnStore,
-      rest: async path => path === 'rpc/kael_knowledge_search' ? Response.json(dripKnowledge) : Response.json([]),
+      rest: async path => path === 'rpc/kael_knowledge_search' ? Response.json(knowledge) : Response.json([]),
       sovereign: { ...domain.agent, review, ...(recoveryRpc ? { commercial: { evaluate: domain.agent.evaluate, rpc: recoveryRpc(db, context) } } : {}), research: {
         previous: async () => [],
         search: async query => { queries.push(query); const batch = searches.shift(); return batch ? { search_id: `fixture-${queries.length}`, results: batch } : null; },
@@ -360,7 +366,7 @@ const researchTurn = async (searches, steps, text, recoveryRpc = null, setup = n
     await turnStore.finishRun({ runId: next.run_id, status: turn.status, provider: 'x', steps: turn.steps, text: turn.text, complete: true });
     return { turn, calls: main.requests.length + review.purposes.length, logs };
   };
-  return { run: () => run(text), again: run, queries, recorded, db, context };
+  return { run: () => run(text), again: run, queries, recorded, db, context, steps };
 };
 const priceFlow = () => [{ tools: [call('knowledge_search', { query: 'giá công sửa vòi bếp rò rỉ' })] },
   { tools: [call('price_estimate_preview', { case_id: 'plumbing.tap-drip', units: 1, scope_confirmed: true })] }, { text: ['Mình đã tra giá công tham khảo cho bạn.'] }];
@@ -427,6 +433,44 @@ const recoveryRpc = (db, context) => async (name, body) => {
   return Response.json({ status: 'stale_draft' });
 };
 const recoveryAsk = 'Tra giá lại giúp tôi cho yêu cầu vòi bếp này.';
+const burntOrder = (db, opening) => {
+  const context = submitted(db, opening);
+  db.tasks.get(context.sourceId).artifact.photo_danger = 'scorch';
+  return context;
+};
+const endangered = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], priceFlow(), priceAsk, null, burntOrder);
+const endangeredRun = await endangered.run();
+assert.deepEqual([endangered.queries, endangered.recorded], [[], []]);
+assert.doesNotMatch(endangeredRun.turn.text, /VND|chưa có đủ nguồn/);
+const outletKnowledge = knowledgeOf(serviceCases.find(item => item.case_id === 'electrical.outlet-replace'));
+const outletPrice = async (description, named = 'electric') => {
+  let id = '';
+  const turn = await researchTurn([[priceRow('giasua.vn', '80.000', 'Thay ổ cắm điện')], [priceRow('thonuoc.com.vn', '90.000', 'Thay ổ cắm điện')]], [], 'Thay 1 ổ cắm giá bao nhiêu?', null, (db, opening) => {
+    const context = submitted(db, opening);
+    const draft = db.tasks.get(context.sourceId);
+    id = draft.id;
+    Object.assign(draft, { status: 'running', artifact: { draft: { ...draft.artifact.draft, description, service_id: 'electric' } } });
+    if (named !== 'electric') {
+      id = crypto.randomUUID();
+      db.tasks.set(id, { ...structuredClone(draft), id, artifact: { draft: { ...draft.artifact.draft, description: 'Vòi bếp bị rò nước', service_id: named } } });
+    }
+    return context;
+  }, outletKnowledge);
+  const steps = [{ tools: [call('knowledge_search', { query: 'thay ổ cắm' })] }, { tools: [call('price_estimate_preview', { task_id: id, case_id: 'electrical.outlet-replace', units: 1, scope_confirmed: true })] }, { text: ['Mình đã xem giá cho bạn.'] }];
+  turn.steps.push(...steps);
+  const result = await turn.run();
+  return { searches: turn.queries.length, reply: result.turn.text };
+};
+assert.ok((await outletPrice('Thay 1 ổ cắm bị lỏng')).searches > 0);
+assert.ok((await outletPrice('Thay 1 ổ cắm bị lỏng', 'water')).searches > 0);
+for (const [description, named] of [['Thay 1 ổ cắm bị cháy đen', 'electric'], ['Thay 1 ổ cắm dính nước mưa', 'electric'], ['Thay 1 ổ cắm bị cháy đen', 'water']]) {
+  const refused = await outletPrice(description, named);
+  assert.equal(refused.searches, 0, description);
+  assert.match(refused.reply, /tình trạng điện/, description);
+}
+const unresearched = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')]], [], recoveryAsk, recoveryRpc, burntOrder);
+await unresearched.run();
+assert.deepEqual([unresearched.queries, unresearched.context.attempts, unresearched.context.quotes], [[], [], []]);
 const recovered = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], [], recoveryAsk, recoveryRpc, submitted);
 const recoveredRun = await recovered.run();
 assert.equal(recoveredRun.calls, 0);
@@ -491,6 +535,168 @@ const cancelledRun = await cancelled.run();
 assert.equal(cancelled.queries.length, 0);
 assert.equal(cancelled.context.quotes.length, 0);
 assert.deepEqual(cancelledRun.logs.filter(event => event.event === 'kael_recovery_route').map(event => event.reason), ['no_eligible_submitted_request']);
+const photoBuild = createEdgeVisionPhotosBuilder(async () => new Uint8Array(await readFile(file)));
+const photoDraft = { description: 'Vòi bếp rỉ nước', service_id: 'water' };
+for (const count of [1, 2, 3]) {
+  const reading = await photoBuild(Array.from({ length: count }, () => first.bytes), photoDraft, 100_000, 99_999);
+  assert.ok(reading.reservation > 0n && reading.reservation <= 333_333n);
+  const payload = JSON.parse(reading.body);
+  assert.equal(payload.model, 'claude-haiku-5-5');
+  assert.equal(payload.output_config.format.type, 'json_schema');
+  const images = payload.messages[0].content.filter(block => block.type === 'image');
+  assert.equal(images.length, count);
+  for (const block of images) assert.deepEqual(Buffer.from(block.source.data, 'base64'), Buffer.from(first.bytes));
+}
+assert.equal(await photoBuild([], photoDraft, 100_000, 99_999), null);
+assert.equal(await photoBuild(Array.from({ length: 4 }, () => first.bytes), photoDraft, 100_000, 99_999), null);
+assert.equal(await photoBuild([first.bytes, new Uint8Array([1, 2, 3])], photoDraft, 100_000, 99_999), null);
+assert.equal(await photoBuild([first.bytes], photoDraft, 200_000, 1), null);
+
+const photoChat = async ({ features = ['photo_request'], reading = null, haiku = 'ok', photoAudit = 'allow', draft = {}, media = {} } = {}) => {
+  const db = createDb();
+  const actor = users.customer.id;
+  const pilot = '00000000-0000-4000-8000-000000000001';
+  const calls = [];
+  const logs = [];
+  let script = [];
+  const seen = [];
+  const sha = Buffer.from(await crypto.subtle.digest('SHA-256', first.bytes)).toString('hex');
+  const frames = list => new Response(list.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  const deepseek = body => {
+    const system = body.messages[0].content;
+    const usage = { prompt_tokens: 100, completion_tokens: 10, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 100, total_tokens: 110 };
+    const reply = (delta, finish_reason) => frames([{ model: 'deepseek-flash', choices: [{ delta, finish_reason: null }] }, { model: 'deepseek-flash', choices: [{ delta: {}, finish_reason }] },
+      { model: 'deepseek-flash', choices: [], usage }]);
+    if (system.startsWith(domain.agent.admission.slice(0, 40))) return reply({ content: '{"scope":"service"}' }, 'stop');
+    if (system.startsWith(domain.agent.audit.slice(0, 40))) return reply({ content: body.messages.at(-1).content.includes(reading?.summary ?? '\0') && !db.current ? photoAudit : 'allow' }, 'stop');
+    db.current = true;
+    seen.push({ system, tools: (body.tools ?? []).map(tool => tool.function.name), messages: body.messages });
+    const step = script.shift();
+    assert.ok(step, 'Unexpected generation call');
+    if (typeof step === 'string') return reply({ content: step }, 'stop');
+    return reply({ tool_calls: [{ index: 0, id: `call_${seen.length}`, type: 'function', function: { name: step[0], arguments: JSON.stringify(step[1]) } }] }, 'tool_calls');
+  };
+  const fetcher = async (url, init = {}) => {
+    const target = new URL(String(url));
+    if (target.pathname === '/auth/v1/user') return Response.json({ id: actor, is_anonymous: false });
+    if (target.pathname.includes('/storage/v1/object/authenticated/kael-media/scene/')) return new Response(first.bytes);
+    const body = JSON.parse(init.body);
+    if (target.hostname === 'api.deepseek.com') return deepseek(body);
+    if (target.hostname === 'api.anthropic.com') {
+      calls.push({ operation: 'haiku', body, payload: init.body });
+      if (haiku === 'down') return new Response(null, { status: 500 });
+      return new Response([{ type: 'message_start', message: { model: body.model, usage: { input_tokens: 900 } } }, { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify(reading) } }, { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 60 } }, { type: 'message_stop' }].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join(''));
+    }
+    const operation = target.pathname.split('/rpc/')[1];
+    calls.push({ operation, body, lease: init.headers['x-kael-lease'] });
+    if (operation === 'kael_edge_start_leased_run' || operation === 'kael_edge_start_photos_run') {
+      return Response.json({ ...await memoryStore(db, actor).startRun(body.p_request_id, body.p_conversation_id, 'client', body.p_user_text), runtime: 'edge_wasm' });
+    }
+    if (operation === 'kael_vision_authorize_photos') return Response.json(haiku === 'denied' ? null : { price_checked_at: Math.floor(Date.now() / 1000) - 60 });
+    if (operation === 'kael_media_for_run') return Response.json({ id: body.p_media_id, path: `scene/${body.p_media_id}.png`, byte_size: first.bytes.length, content_hash: sha, ...media });
+    if (operation === 'kael_durable_release') return Response.json({ status: 'released' });
+    if (['kael_native_model_attempt', 'kael_vision_close_photos'].includes(operation)) return Response.json(true);
+    throw new Error(`Unexpected request ${target.pathname}`);
+  };
+  const handle = createKaelHandler({
+    env: { ...baseEnv, SUPABASE_URL: 'https://enrnsldktcgccgsqewqv.supabase.co', KAEL_SOVEREIGNTY: 'enabled', DEEPSEEK_API_KEY: 'fixture-deepseek', KAEL_MODEL_ROUTE: 'deepseek',
+      KAEL_DEEPSEEK_MODEL: 'deepseek-flash', ANTHROPIC_API_KEY: 'fixture-anthropic', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5', KAEL_CANARY_EDGE_AGENT_PILOT_ID: pilot,
+      KAEL_ENABLED_EFFECTS: 'service_request_submit' },
+    fetcher, store: (_rest, owner) => memoryStore(db, owner), log: event => logs.push(event), providers: () => assert.fail('Legacy provider selection is forbidden'),
+    edgeVision: { normalize: async () => null, inference: { checkedAt: 0, build: async () => null, domain: async () => domain, photos: photoBuild } },
+  });
+  let conversation = null;
+  const send = async (action, steps, turnFeatures = features) => {
+    script = [...steps];
+    db.current = action.type === 'message';
+    const response = await handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` },
+      body: JSON.stringify({ request_id: crypto.randomUUID(), conversation_id: conversation, mode: 'client', action, ...(turnFeatures ? { features: turnFeatures } : {}) }) }));
+    if (response.status !== 200) return { status: response.status, events: [] };
+    const events = (await response.text()).trim().split('\n').map(line => parseKaelEvent(line));
+    assert.ok(events.every(Boolean), 'the app understands every event');
+    conversation = events[0].conversation_id;
+    assert.equal(script.length, 0, 'every scripted step ran');
+    return { status: 200, events, text: events.at(-1).text, last: events.at(-1), box: events.find(event => event.type === 'photo_request')?.photoRequest,
+      approval: events.find(event => event.type === 'approval_required')?.approval };
+  };
+  const opening = await memoryStore(db, actor).startRun(crypto.randomUUID(), null, 'client', 'Vòi bếp nhà mình rỉ nước');
+  conversation = opening.conversation_id;
+  const { task } = await memoryStore(db, actor).saveTask({ taskId: null, conversationId: conversation, runId: opening.run_id, expectedVersion: 0, title: 'Sửa vòi bếp', kind: 'service_request',
+    status: 'running', summary: 'Đủ thông tin', event: 'created', artifact: { draft: { description: 'Vòi bếp rỉ nước ở chân vòi', service_id: 'water', location: 'Quận 1', preferred_time: '', missing: [], ...draft } } });
+  await memoryStore(db, actor).finishRun({ runId: opening.run_id, status: 'completed', provider: 'x', steps: 1, text: 'Mình đã ghi nhận.', complete: true });
+  const submit = ['service_request_submit', { task_id: task.id }];
+  return { db, calls, logs, seen, send, task: () => db.tasks.get(task.id), taskId: task.id, submit, named: name => calls.filter(entry => entry.operation === name) };
+};
+const scene = ['70000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000002'];
+const clearReading = { clear: true, relevant: true, summary: 'Một vòi bếp đọng nước ở chân vòi.', device: 'Vòi bếp', count: 1, service_id: 'water', danger: 'none', retake: 'none' };
+const seenPhotos = await photoChat({ reading: clearReading });
+const gated = await seenPhotos.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [seenPhotos.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
+assert.deepEqual([gated.last.type, gated.box?.taskId, gated.box?.max, gated.approval], ['run_completed', seenPhotos.taskId, 3, undefined]);
+assert.equal(seenPhotos.db.approvals.size, 0);
+const evidence = await seenPhotos.send({ type: 'photos', task_id: seenPhotos.taskId, media_ids: scene }, ['Kael thấy một vòi bếp đọng nước ở chân, đúng chỗ bạn cần sửa không?']);
+assert.match(evidence.text, /đọng nước ở chân/);
+assert.deepEqual([seenPhotos.task().artifact.photos.status, seenPhotos.task().artifact.photos.media_ids, seenPhotos.task().artifact.photos.note], ['read', scene, clearReading.summary]);
+assert.match(seenPhotos.seen.at(-1).system, /Outcome: read/);
+assert.match(seenPhotos.seen.at(-1).system, /visible_count_unconfirmed/);
+const photosRun = seenPhotos.named('kael_edge_start_photos_run')[0];
+assert.deepEqual([photosRun.body.p_media_ids, photosRun.body.p_user_text], [scene, 'Mình gửi 2 ảnh hiện trường.']);
+const order = seenPhotos.calls.map(entry => entry.operation).filter(name => /photos$|haiku|media_for_run/.test(name));
+assert.deepEqual(order, ['kael_vision_authorize_photos', 'kael_media_for_run', 'kael_media_for_run', 'kael_vision_authorize_photos', 'haiku', 'kael_vision_close_photos']);
+const [precheck, reserved] = seenPhotos.named('kael_vision_authorize_photos');
+const paid = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seenPhotos.named('haiku')[0].payload))).toString('hex');
+assert.deepEqual([precheck.body.p_payload_hash, reserved.body.p_payload_hash, seenPhotos.named('kael_vision_close_photos')[0].body.p_payload_hash], [null, paid, paid]);
+assert.ok(seenPhotos.named('kael_vision_close_photos')[0].lease.startsWith('edge-'));
+const confirmed = await seenPhotos.send({ type: 'message', text: 'Đúng rồi, gửi yêu cầu giúp mình' }, [seenPhotos.submit, 'Bạn kiểm tra và xác nhận nhé.']);
+assert.equal(confirmed.approval.details['Kael thấy trong ảnh'], clearReading.summary);
+assert.deepEqual([...seenPhotos.db.approvals.values()].map(item => [item.args.photos, item.args.photo_note]), [[scene, clearReading.summary]]);
+assert.equal(seenPhotos.db.requests.size, 0);
+
+const declinedPhotos = await photoChat();
+await declinedPhotos.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [declinedPhotos.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
+const passed = await declinedPhotos.send({ type: 'photos_skip', task_id: declinedPhotos.taskId }, [declinedPhotos.submit, 'Bạn kiểm tra và xác nhận nhé.']);
+assert.ok(passed.approval);
+assert.equal('Kael thấy trong ảnh' in passed.approval.details, false);
+assert.deepEqual([declinedPhotos.named('haiku').length, declinedPhotos.task().artifact.photos.status], [0, 'skipped']);
+const staleSkip = await declinedPhotos.send({ type: 'photos_skip', task_id: declinedPhotos.taskId }, []);
+assert.match(staleSkip.text, /không còn hiệu lực/);
+
+for (const [haiku, media, spent] of [['down', {}, 1], ['denied', {}, 0], ['ok', { content_hash: 'a'.repeat(64) }, 0], ['ok', { path: `${users.other.id}/x.png` }, 0]]) {
+  const unread = await photoChat({ haiku, media, reading: clearReading });
+  await unread.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [unread.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
+  const kept = await unread.send({ type: 'photos', task_id: unread.taskId, media_ids: scene }, [unread.submit, 'Bạn kiểm tra và xác nhận nhé.']);
+  assert.match(kept.text, /^Kael chưa đọc được ảnh lúc này/);
+  assert.ok(kept.approval);
+  assert.equal('Kael thấy trong ảnh' in kept.approval.details, false);
+  assert.deepEqual([unread.task().artifact.photos.status, unread.task().artifact.photos.media_ids], ['unread', scene]);
+  assert.equal(unread.named('kael_vision_close_photos').length, spent);
+}
+const audited = await photoChat({ reading: clearReading, photoAudit: 'deny' });
+await audited.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [audited.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
+await audited.send({ type: 'photos', task_id: audited.taskId, media_ids: scene }, ['Mình tiếp tục yêu cầu nhé.']);
+assert.deepEqual([audited.task().artifact.photos.status, audited.task().artifact.photos.note], ['unread', '']);
+const dangerous = await photoChat({ reading: { ...clearReading, summary: 'Ổ cắm có vết cháy đen.', danger: 'scorch' } });
+await dangerous.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [dangerous.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
+const warned = await dangerous.send({ type: 'photos', task_id: dangerous.taskId, media_ids: scene }, []);
+assert.match(warned.text, /an toàn/);
+assert.equal(dangerous.task().artifact.photo_danger, 'scorch');
+const turnedDown = await photoChat();
+await turnedDown.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [turnedDown.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
+const closed = await turnedDown.send({ type: 'message', text: 'Mình không có ảnh đâu' }, [['service_request_photos', { task_id: turnedDown.taskId, action: 'skip' }], 'Không sao, mình đi tiếp nhé.']);
+assert.deepEqual([closed.box, turnedDown.task().artifact.photos.status], [null, 'skipped']);
+const blurred = await photoChat({ reading: { ...clearReading, clear: false, retake: 'blurry' } });
+await blurred.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [blurred.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
+const retake = await blurred.send({ type: 'photos', task_id: blurred.taskId, media_ids: scene.slice(0, 1) }, []);
+assert.match(retake.box.prompt, /mờ/);
+const settledUnclear = await blurred.send({ type: 'photos', task_id: blurred.taskId, media_ids: scene.slice(1) }, [blurred.submit, 'Bạn kiểm tra và xác nhận nhé.']);
+assert.equal(settledUnclear.approval.details['Kael thấy trong ảnh'], 'Ảnh chưa đủ rõ để nhận định.');
+const olderApp = await photoChat({ features: null });
+const unchanged = await olderApp.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [olderApp.submit, 'Bạn kiểm tra và xác nhận nhé.']);
+assert.ok(unchanged.approval);
+assert.equal(unchanged.box, undefined);
+assert.ok(olderApp.seen.every(request => !request.tools.includes('service_request_photos') && !/Scene photos/.test(request.system)));
+assert.equal((await olderApp.send({ type: 'photos', task_id: olderApp.taskId, media_ids: scene }, [])).status, 400);
 const body = { model: 'claude-haiku-5-5', max_tokens: 2048, stream: true, system: 'Trả lời bằng tiếng Việt.',
   messages: [{ role: 'user', content: 'Bạn nhìn thấy gì?' }] };
 const build = createEdgeVisionRequestBuilder(async () => new Uint8Array(await readFile(file)));

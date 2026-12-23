@@ -58,7 +58,7 @@ test('pilot selects versioned canonical scenarios and retains synthetic and hist
   assert.equal(scenarios.find(s => s.id === 'grounded_knowledge.015').version, 2);
   assert.equal(scenarios.find(s => s.id === 'grounded_knowledge.015').ground_truth.knowledge_expected, 'optional');
   assert.equal(loadFixture('kael-retrieval-probes').length, 72);
-  assert.equal((await knowledgeSnapshot()).filter(s => s.source_kind === 'synthetic_case').length, 180);
+  assert.equal((await knowledgeSnapshot()).filter(s => s.source_kind === 'synthetic_case').length, 184);
   assert.deepEqual((await knowledgeSeedSnapshot()).filter(s => s.source_id === 'product.provenance').map(s => s.revision), [1, 2, 3]);
 });
 

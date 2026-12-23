@@ -58,8 +58,12 @@ export const knowledgeSources: readonly KnowledgeSource[] = [
 ].sort((a, b) => a.source_id.localeCompare(b.source_id, 'en'));
 
 const initialCorpusVersion = 'kael-vi-2026-11-04-v1';
-export const corpusVersion = 'kael-vi-2026-11-05-v3';
-const sourceCorpusVersions: Readonly<Record<string, string>> = { 'product.provenance@2': 'kael-vi-2026-11-05-v2', 'product.provenance@3': 'kael-vi-2026-11-05-v3' };
+export const corpusVersion = 'kael-vi-2026-12-23-v4';
+const sourceCorpusVersions: Readonly<Record<string, string>> = {
+  'product.provenance@2': 'kael-vi-2026-11-05-v2', 'product.provenance@3': 'kael-vi-2026-11-05-v3',
+  'electrical.outlet-replace@1': corpusVersion, 'electrical.switch-replace@1': corpusVersion,
+  'cleaning.whole-home@1': corpusVersion, 'minor_repairs.lock-replace@1': corpusVersion,
+};
 
 export async function knowledgeSnapshot(sources: readonly KnowledgeSource[] = knowledgeSources) {
   validateCases(serviceCases);

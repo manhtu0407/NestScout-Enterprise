@@ -43,7 +43,7 @@ test('corpus has exactly the six required distributions, eighteen exemplars and 
   assert.deepEqual(Object.fromEntries(Object.keys(familyCounts).map(family => [family, serviceCases.filter(item => item.family === family).length])), familyCounts);
   assert.equal(serviceCases.filter(item => item.exemplar).length, 18);
   assert.equal(serviceCases.filter(item => item.price_prior).length, 18);
-  assert.equal(serviceCases.filter(item => !item.price_prior).length, 162);
+  assert.equal(serviceCases.filter(item => !item.price_prior).length, 166);
   for (const item of serviceCases) {
     assert.equal(item.service_taxonomy_ref, null, 'knowledge tags assert no business availability');
     assert.ok(item.hypotheses.every(text => text.startsWith('Có thể')));
@@ -76,7 +76,7 @@ test('registry is deterministic, content-bound and committed separately from mut
     assert.ok(existsSync(new URL(`../${source.source_uri.slice(5)}`, import.meta.url)), source.source_uri);
     assert.equal(source.review_state, 'repository_verified');
   }
-  assert.equal(knowledgeSources.filter(item => item.publication === 'published').length, 190);
+  assert.equal(knowledgeSources.filter(item => item.publication === 'published').length, 194);
   assert.equal(knowledgeSources.filter(item => item.publication === 'draft_unapproved').length, 9);
 });
 
@@ -110,7 +110,9 @@ test('provenance alias revision retains the immutable original and bootstraps it
   assert.deepEqual(revisions.map(source => source.revision), [1, 2, 3]);
   assert.equal(revisions[1].content_hash, 'a6e99e42ac94736158350b78bd50a167d09954dd36425b0108d281e8bb756159');
   assert.equal(revisions[1].corpus_version, 'kael-vi-2026-11-05-v2');
-  assert.ok(snapshot.filter(source => source.source_id !== previous.source_id).every(source => source.revision === 1 && source.corpus_version === original.corpus_version));
+  const added = ['electrical.outlet-replace', 'electrical.switch-replace', 'cleaning.whole-home', 'minor_repairs.lock-replace'];
+  assert.ok(snapshot.filter(source => source.source_id !== previous.source_id).every(source => source.revision === 1
+    && source.corpus_version === (added.includes(source.source_id) ? 'kael-vi-2026-12-23-v4' : original.corpus_version)));
 });
 
 test('source validator rejects ambiguous scope and fabricated policy approval', () => {

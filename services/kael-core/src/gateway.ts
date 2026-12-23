@@ -10,19 +10,20 @@ import type { Fetcher, ModelProvider } from './model.ts';
 import { searchWeb } from './perplexity.ts';
 import type { Actor, Autonomy } from './policy.ts';
 import { failureMessage, isRetryable, resolveApproval, runAgentTurn } from './runtime.ts';
-import type { RunInput, RunOutcome } from './runtime.ts';
+import type { PhotoAnswer, RunInput, RunOutcome } from './runtime.ts';
 import { createRest, createServerRpc, createSupabaseStore, StoreError } from './store.ts';
-import type { KaelStore, Rest, RunStart } from './store.ts';
+import type { KaelStore, Rest, RunStart, ServerRpc } from './store.ts';
 import type { Capability, KaelMode } from './tools.ts';
 
 type VisionRequestBuilder = (image: Uint8Array, body: string, imageMessage: number, now: number, checkedAt: number) => Promise<{ body: string; reservation: bigint } | null>;
+type PhotosRequestBuilder = (photos: readonly Uint8Array[], request: { description: string; service_id: string }, now: number, checkedAt: number) => Promise<{ body: string; reservation: bigint } | null>;
 type EdgeAgentCore = Omit<NonNullable<RunInput['sovereign']>, 'review'> & { memoryBytes?(): number };
 type VisionDomain = { instruction: string; audit: string; redirect: string; allowsReply(verdict: string): boolean; outletHazardReply?(text: string): string | null;
   agent?: EdgeAgentCore };
 type MediaStage = (phase: string, details?: Record<string, string | number | null>) => void;
 
 type EdgeVision = { userId?: string; normalize: (bytes: Uint8Array, mime: string, stage?: MediaStage) => Promise<{ bytes: Uint8Array<ArrayBuffer>; width: number; height: number } | null>;
-  inference?: { sessionId?: string; signingKey?: Uint8Array<ArrayBuffer>; checkedAt: number; build: VisionRequestBuilder;
+  inference?: { sessionId?: string; signingKey?: Uint8Array<ArrayBuffer>; checkedAt: number; build: VisionRequestBuilder; photos?: PhotosRequestBuilder;
     domain?: () => Promise<VisionDomain>;
     reviewPilotId?: string;
     authorize?: (actor: string, run: string, media: string, payloadHash?: string) => Promise<number | null> } };
@@ -42,9 +43,11 @@ export type GatewayDependencies = {
 
 type Action =
   | { type: 'message'; text: string; media_id?: string }
+  | { type: 'photos'; task_id: string; media_ids: string[] }
+  | { type: 'photos_skip'; task_id: string }
   | { type: 'approve' | 'reject' | 'reconcile'; approval_id: string; fingerprint: string };
 
-type TurnRequest = { request_id: string; conversation_id: string | null; mode: KaelMode; action: Action };
+type TurnRequest = { request_id: string; conversation_id: string | null; mode: KaelMode; action: Action; photoRequests?: true };
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const canaryProjectUrl = 'https://enrnsldktcgccgsqewqv.supabase.co';
@@ -52,6 +55,7 @@ const productionProjectUrl = 'https://axpdymbusiwxfzurfclg.supabase.co';
 export const accountQuotaReply = 'Bạn đã dùng hết hạn mức 500.000 token xử lý của Kael trong tháng này. '
   + 'Hạn mức sẽ được làm mới lúc 00:00 ngày 1 tháng sau (giờ Việt Nam). Các bước đã ghi nhận trước đó vẫn được giữ.';
 const maxBodyChars = 16_384;
+const maxPhotos = 3;
 const probeTtlMs = 60_000;
 const probeTimeoutMs = 8_000;
 
@@ -89,7 +93,10 @@ export function parseTurnRequest(raw: string, maxInputChars: number): TurnReques
   if (record.mode !== 'client' && record.mode !== 'worker') return null;
   if (!action || typeof action !== 'object') return null;
   const mode: KaelMode = record.mode;
-  const base = { request_id: record.request_id.toLowerCase(), conversation_id: record.conversation_id === null ? null : String(record.conversation_id).toLowerCase(), mode };
+  if (record.features !== undefined && !(Array.isArray(record.features) && record.features.length <= 8 && record.features.every(feature => typeof feature === 'string'))) return null;
+  const photoRequests = mode === 'client' && Array.isArray(record.features) && record.features.includes('photo_request');
+  const base = { request_id: record.request_id.toLowerCase(), conversation_id: record.conversation_id === null ? null : String(record.conversation_id).toLowerCase(), mode,
+    ...(photoRequests ? { photoRequests } : {}) };
   if (action.type === 'message') {
     if (['attachment_id', 'attachments', 'image', 'images'].some(key => Object.hasOwn(action, key))) return null;
     if (action.text !== undefined && typeof action.text !== 'string') return null;
@@ -99,6 +106,16 @@ export function parseTurnRequest(raw: string, maxInputChars: number): TurnReques
     if ((text.length === 0 && media === undefined) || text.length > maxInputChars) return null;
     if (typeof media === 'string') return { ...base, action: { type: 'message', text, media_id: media.toLowerCase() } };
     return { ...base, action: { type: 'message', text } };
+  }
+  if ((action.type === 'photos' || action.type === 'photos_skip') && photoRequests && base.conversation_id !== null
+    && typeof action.task_id === 'string' && uuidPattern.test(action.task_id)
+    && Object.keys(action).every(key => key === 'type' || key === 'task_id' || (key === 'media_ids' && action.type === 'photos'))) {
+    const task_id = action.task_id.toLowerCase();
+    if (action.type === 'photos_skip') return { ...base, action: { type: action.type, task_id } };
+    const media: unknown[] = Array.isArray(action.media_ids) ? action.media_ids : [];
+    const media_ids = media.flatMap(id => typeof id === 'string' && uuidPattern.test(id) ? [id.toLowerCase()] : []);
+    if (media_ids.length < 1 || media_ids.length > maxPhotos || media_ids.length !== media.length || new Set(media_ids).size !== media_ids.length) return null;
+    return { ...base, action: { type: action.type, task_id, media_ids } };
   }
   if ((action.type === 'approve' || action.type === 'reject' || action.type === 'reconcile') && (base.conversation_id !== null || action.type === 'reconcile')
     && !['attachment_id', 'attachments', 'image', 'images', 'media_id'].some(key => Object.hasOwn(action, key))
@@ -194,23 +211,47 @@ export function createEdgeVisionRequestBuilder(load: () => Promise<Uint8Array<Ar
     if (!request.length || request.length > 128 * 1024) return null;
     module ??= load().then(binary => WebAssembly.compile(binary));
     const instance = await WebAssembly.instantiate(await module, {});
-    const wasm = instance.exports as unknown as { memory: WebAssembly.Memory; kael_image_input(size: number): number;
-      kael_image_normalize(kind: number): number; kael_request_input(size: number): number; kael_request_build(index: number): number;
-      kael_request_output(): number; kael_canary_max_reservation(now: bigint, checkedAt: bigint, input: bigint, cacheWrite: bigint, output: bigint): bigint;
-      kael_image_clear(): void };
+    const wasm = instance.exports as unknown as RequestExports;
     try {
-      const imagePtr = wasm.kael_image_input(image.length);
-      if (!imagePtr) return null;
-      new Uint8Array(wasm.memory.buffer, imagePtr, image.length).set(image);
-      if (!wasm.kael_image_normalize(1)) return null;
-      const requestPtr = wasm.kael_request_input(request.length);
-      if (!requestPtr) return null;
-      new Uint8Array(wasm.memory.buffer, requestPtr, request.length).set(request);
-      const length = wasm.kael_request_build(imageMessage);
-      if (!length) return null;
-      const reservation = wasm.kael_canary_max_reservation(BigInt(now), BigInt(checkedAt), 500_000n, 625_000n, 2_500_000n);
-      if (!reservation || reservation > 333_333n) return null;
-      return { body: new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(wasm.memory.buffer, wasm.kael_request_output(), length)), reservation };
+      return loadImage(wasm, image) && loadRequest(wasm, request) ? priced(wasm, wasm.kael_request_build(imageMessage), now, checkedAt) : null;
+    } finally { wasm.kael_image_clear(); }
+  };
+}
+
+type RequestExports = { memory: WebAssembly.Memory; kael_image_input(size: number): number; kael_image_normalize(kind: number): number;
+  kael_photo_keep(): number; kael_photos_build(): number; kael_request_input(size: number): number; kael_request_build(index: number): number;
+  kael_request_output(): number; kael_canary_max_reservation(now: bigint, checkedAt: bigint, input: bigint, cacheWrite: bigint, output: bigint): bigint;
+  kael_image_clear(): void };
+
+function loadImage(wasm: RequestExports, image: Uint8Array): boolean {
+  const pointer = wasm.kael_image_input(image.length);
+  if (!pointer) return false;
+  new Uint8Array(wasm.memory.buffer, pointer, image.length).set(image);
+  return wasm.kael_image_normalize(1) > 0;
+}
+
+function loadRequest(wasm: RequestExports, request: Uint8Array): boolean {
+  const pointer = wasm.kael_request_input(request.length);
+  if (pointer) new Uint8Array(wasm.memory.buffer, pointer, request.length).set(request);
+  return pointer > 0;
+}
+
+function priced(wasm: RequestExports, length: number, now: number, checkedAt: number): { body: string; reservation: bigint } | null {
+  if (!length) return null;
+  const reservation = wasm.kael_canary_max_reservation(BigInt(now), BigInt(checkedAt), 500_000n, 625_000n, 2_500_000n);
+  if (!reservation || reservation > 333_333n) return null;
+  return { body: new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(wasm.memory.buffer, wasm.kael_request_output(), length)), reservation };
+}
+
+export function createEdgeVisionPhotosBuilder(load: () => Promise<Uint8Array<ArrayBuffer>>): PhotosRequestBuilder {
+  let module: Promise<WebAssembly.Module> | undefined;
+  return async (photos, request, now, checkedAt) => {
+    if (photos.length < 1 || photos.length > maxPhotos || !Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(checkedAt) || checkedAt <= 0) return null;
+    module ??= load().then(binary => WebAssembly.compile(binary)).catch(error => { module = undefined; throw error; });
+    const wasm = (await WebAssembly.instantiate(await module, {})).exports as unknown as RequestExports;
+    try {
+      const kept = photos.every((photo, index) => loadImage(wasm, photo) && wasm.kael_photo_keep() === index + 1);
+      return kept && loadRequest(wasm, new TextEncoder().encode(JSON.stringify(request))) ? priced(wasm, wasm.kael_photos_build(), now, checkedAt) : null;
     } finally { wasm.kael_image_clear(); }
   };
 }
@@ -268,6 +309,83 @@ export function createEdgeVisionDomain(load: () => Promise<Uint8Array<ArrayBuffe
   };
 }
 
+async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function runMedia(config: KaelConfig, fetcher: Fetcher, rpc: ServerRpc, userId: string, runId: string, mediaId: string, path: string,
+  signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
+  const response = await rpc('kael_media_for_run', { p_actor: userId, p_run_id: runId, p_media_id: mediaId }, signal);
+  if (!response.ok) { await response.body?.cancel(); return null; }
+  const media = await response.json() as { id?: unknown; path?: unknown; byte_size?: unknown; content_hash?: unknown } | null;
+  if (!media || media.id !== mediaId || media.path !== path || typeof media.byte_size !== 'number'
+    || !Number.isSafeInteger(media.byte_size) || media.byte_size < 1 || media.byte_size > maxMediaBytes
+    || typeof media.content_hash !== 'string' || !/^[0-9a-f]{64}$/.test(media.content_hash)) return null;
+  const headers = { apikey: config.supabaseServiceKey,
+    ...(!config.supabaseServiceKey.startsWith('sb_secret_') ? { authorization: `Bearer ${config.supabaseServiceKey}` } : {}) };
+  const object = await fetcher(`${config.supabaseUrl}/storage/v1/object/authenticated/kael-media/${path}`, { headers, redirect: 'error', signal });
+  if (!object.ok) { await object.body?.cancel(); return null; }
+  const image = await readMediaBody(object);
+  if (image && image.length === media.byte_size && await sha256(image) === media.content_hash) return image;
+  image?.fill(0);
+  return null;
+}
+
+async function readPhotos(config: KaelConfig, fetcher: Fetcher, rpc: ServerRpc, userId: string, runId: string, mediaIds: readonly string[],
+  request: { description: string; service_id: string }, build: PhotosRequestBuilder, signal: AbortSignal, now: () => Date,
+  log: (event: Record<string, string | number | null>) => void): Promise<string | null> {
+  const photos: Uint8Array<ArrayBuffer>[] = [];
+  const started = performance.now();
+  let stage = 'configuration';
+  let reserved: string | null = null;
+  const authorize = async (payloadHash: string | null): Promise<number | null> => {
+    const response = await rpc('kael_vision_authorize_photos', { p_actor: userId, p_run_id: runId, p_media_ids: mediaIds, p_payload_hash: payloadHash },
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+    if (!response.ok) { await response.body?.cancel(); return null; }
+    const result = await response.json() as { price_checked_at?: unknown } | null;
+    return typeof result?.price_checked_at === 'number' && Number.isSafeInteger(result.price_checked_at) ? result.price_checked_at : null;
+  };
+  try {
+    if (!config.anthropic) return null;
+    stage = 'allowance';
+    const checkedAt = await authorize(null);
+    if (!checkedAt) return null;
+    stage = 'media';
+    for (const id of mediaIds) {
+      const photo = await runMedia(config, fetcher, rpc, userId, runId, id, `scene/${id}.png`, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+      if (!photo) return null;
+      photos.push(photo);
+    }
+    stage = 'request';
+    const built = await build(photos, request, Math.floor(now().getTime() / 1000), checkedAt);
+    if (!built) return null;
+    stage = 'reservation';
+    const payloadHash = await sha256(new TextEncoder().encode(built.body));
+    if (!await authorize(payloadHash)) return null;
+    reserved = payloadHash;
+    stage = 'provider';
+    const provider = createAnthropicProvider({ ...config.anthropic, model: 'claude-haiku-5-5', effort: 'low', serverFallback: false },
+      (url, init) => fetcher(url, { ...init, body: built.body, redirect: 'error' }));
+    const turn = await provider.complete({ system: '', transcript: [], tools: [], maxOutputTokens: 1,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]) }, () => undefined);
+    stage = turn.stopReason;
+    log({ event: 'kael_model_call', run_id: runId, purpose: 'photo_reading', provider: turn.provider, model: turn.model, input_tokens: turn.usage.inputTokens,
+      output_tokens: turn.usage.outputTokens, latency_ms: Math.round(performance.now() - started), photos: photos.length });
+    return turn.stopReason === 'end_turn' && !turn.toolCalls.length ? turn.text : null;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return null;
+  } finally {
+    for (const photo of photos) photo.fill(0);
+    log({ event: 'kael_photo_reading', run_id: runId, stage, latency_ms: Math.round(performance.now() - started) });
+    if (reserved) {
+      const closed = await rpc('kael_vision_close_photos', { p_actor: userId, p_run_id: runId, p_payload_hash: reserved }, AbortSignal.timeout(5000)).catch(() => null);
+      if (!closed?.ok) log({ event: 'kael_photo_reservation_open', run_id: runId });
+      await closed?.body?.cancel();
+    }
+  }
+}
+
 async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: string, userId: string, runId: string, mediaId: string,
   text: string, settings: NonNullable<EdgeVision['inference']>, signal: AbortSignal, now: () => Date, scopeRequired: boolean, log: (event: Record<string, string | number | null>) => void): Promise<ModelProvider & { dispose(): void }> {
   if (!config.anthropic || config.anthropic.model !== 'claude-haiku-5-5') throw new ProviderError('anthropic', 'unavailable', 'Vision provider is unavailable.');
@@ -280,25 +398,11 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
   if (scopeRequired && (!domain || !judge)) throw new ProviderError('anthropic', 'unavailable', 'Vision scope protection is unavailable.');
   const checkedAt = settings.authorize ? await settings.authorize(userId, runId, mediaId) : settings.checkedAt;
   if (!checkedAt) throw new ProviderError('anthropic', 'budget', 'Vision allowance is unavailable.');
-  const setup = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-  const response = await createServerRpc(config, fetcher)('kael_media_for_run', { p_actor: userId, p_run_id: runId, p_media_id: mediaId }, setup);
-  if (!response.ok) throw new ProviderError('anthropic', 'unavailable', 'Vision media is unavailable.');
-  const media = await response.json() as { id?: unknown; path?: unknown; byte_size?: unknown; content_hash?: unknown } | null;
-  if (!media || media.id !== mediaId || media.path !== `${userId}/${mediaId}.png` || typeof media.byte_size !== 'number'
-    || !Number.isSafeInteger(media.byte_size) || media.byte_size < 1 || media.byte_size > maxMediaBytes
-    || typeof media.content_hash !== 'string' || !/^[0-9a-f]{64}$/.test(media.content_hash)) {
-    throw new ProviderError('anthropic', 'unavailable', 'Vision media is unavailable.');
-  }
-  const headers = { apikey: config.supabaseServiceKey,
-    ...(!config.supabaseServiceKey.startsWith('sb_secret_') ? { authorization: `Bearer ${config.supabaseServiceKey}` } : {}) };
-  const object = await fetcher(`${config.supabaseUrl}/storage/v1/object/authenticated/kael-media/${media.path}`, { headers, redirect: 'error', signal: setup });
-  const image = object.ok ? await readMediaBody(object) : null;
-  if (!image || image.length !== media.byte_size) { image?.fill(0); throw new ProviderError('anthropic', 'unavailable', 'Vision media is unavailable.'); }
-  const digest = (bytes: Uint8Array<ArrayBuffer>) => crypto.subtle.digest('SHA-256', bytes).then(hash =>
-    [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join(''));
+  const image = await runMedia(config, fetcher, createServerRpc(config, fetcher), userId, runId, mediaId, `${userId}/${mediaId}.png`,
+    AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+  if (!image) throw new ProviderError('anthropic', 'unavailable', 'Vision media is unavailable.');
   let key: CryptoKey | undefined;
   try {
-    if (await digest(image) !== media.content_hash) throw new ProviderError('anthropic', 'unavailable', 'Vision media is unavailable.');
     if (!settings.authorize) {
       if (!settings.signingKey || !settings.sessionId) throw new ProviderError('anthropic', 'budget', 'Vision reservation is unavailable.');
       key = await crypto.subtle.importKey('raw', settings.signingKey, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -314,7 +418,7 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
     const epoch = Math.floor(now().getTime() / 1000);
     const built = await settings.build(image, init.body, index, epoch, checkedAt);
     if (!built || built.reservation > 333_333n || built.reservation <= 0n) throw new ProviderError('anthropic', 'budget', 'Vision cost cannot be bounded.');
-    const payloadHash = await digest(new TextEncoder().encode(built.body));
+    const payloadHash = await sha256(new TextEncoder().encode(built.body));
     const authorize = settings.authorize;
     if (config.canaryVisionActor && (!authorize || !await authorize(userId, runId, mediaId, payloadHash))) {
       throw new ProviderError('anthropic', 'budget', 'Vision reservation was refused.');
@@ -442,10 +546,11 @@ async function proxyMedia(url: string, request: Request, token: string, fetcher:
 }
 
 async function edgeMedia(request: Request, token: string, userId: string, config: KaelConfig, fetcher: Fetcher,
-  normalize: NonNullable<GatewayDependencies['edgeVision']>['normalize'], signal: AbortSignal, stage: MediaStage): Promise<Response> {
+  normalize: NonNullable<GatewayDependencies['edgeVision']>['normalize'], scene: boolean, signal: AbortSignal, stage: MediaStage): Promise<Response> {
   stage('body');
   const input = await mediaInput(request, signal);
   if (input instanceof Response) return input;
+  if (scene && !input.conversation) return failure(400, 'invalid_request');
   let normalized: Uint8Array<ArrayBuffer> | undefined;
   const rest = createRest(config, token, fetcher);
   const server = createServerRpc(config, fetcher);
@@ -460,16 +565,16 @@ async function edgeMedia(request: Request, token: string, userId: string, config
     if (!image || image.bytes.length === 0 || image.bytes.length > maxMediaBytes
       || !Number.isInteger(image.width) || image.width < 1 || !Number.isInteger(image.height) || image.height < 1) return failure(400, 'invalid_request');
     stage('hash', { normalized_bytes: image.bytes.length, width: image.width, height: image.height });
-    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', image.bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const digest = await sha256(image.bytes);
     stage('reservation');
-    const reservation = await server('kael_media_reserve', { p_actor: userId, p_request_id: input.requestId,
-      p_conversation_id: input.conversation, p_mode: 'client', p_content_hash: digest, p_byte_size: image.bytes.length }, signal);
+    const fields = { p_actor: userId, p_request_id: input.requestId, p_conversation_id: input.conversation, p_content_hash: digest, p_byte_size: image.bytes.length };
+    const reservation = scene ? await server('kael_photo_reserve', fields, signal) : await server('kael_media_reserve', { ...fields, p_mode: 'client' }, signal);
     if (!reservation.ok) return unavailable();
     const item = await reservation.json() as { status?: unknown; id?: unknown; path?: unknown };
     if (item.status === 'consent_required') return failure(403, 'consent_required');
     if (item.status === 'quota') return failure(429, 'rate_limited');
     if (!['reserved', 'uploaded', 'attached'].includes(String(item.status))) return failure(400, 'invalid_request');
-    if (typeof item.id !== 'string' || !uuidPattern.test(item.id) || item.path !== `${userId}/${item.id}.png`) return unavailable();
+    if (typeof item.id !== 'string' || !uuidPattern.test(item.id) || item.path !== `${scene ? 'scene' : userId}/${item.id}.png`) return unavailable();
     if (item.status !== 'attached') {
       stage('storage');
       const serviceHeaders = { apikey: config.supabaseServiceKey,
@@ -537,6 +642,8 @@ async function proxyDurableTurn(url: string, request: Request, token: string, ra
 
 function userTextFor(action: Action): string {
   if (action.type === 'message') return action.text;
+  if (action.type === 'photos') return `Mình gửi ${action.media_ids.length} ảnh hiện trường.`;
+  if (action.type === 'photos_skip') return 'Mình bỏ qua bước gửi ảnh.';
   if (action.type === 'reconcile') return 'Kiểm tra lại thao tác đã xác nhận trước đó.';
   return action.type === 'approve' ? 'Đồng ý thực hiện thao tác Kael đề xuất.' : 'Không thực hiện thao tác Kael đề xuất.';
 }
@@ -642,8 +749,11 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const token = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/.exec(request.headers.get('authorization') ?? '')?.[1];
     if (!token) return failure(401, 'unauthenticated');
     const accessToken = token;
-    if (request.method === 'POST' && request.headers.get('x-kael-operation') === 'media-upload') {
+    const operation = request.headers.get('x-kael-operation');
+    if (request.method === 'POST' && (operation === 'media-upload' || operation === 'photo-upload')) {
       if (dependencies.textOnly) return failure(403, 'invalid_request');
+      const scene = operation === 'photo-upload';
+      if (scene && !dependencies.edgeVision?.inference?.photos) return failure(503, 'provider_unavailable');
       if ((!durableUrl && !dependencies.edgeVision) || (config.developerPilotId && !config.canaryVisionActor)) {
         log({ event: 'kael_media_route_unavailable', deployment, reason: config.developerPilotId ? 'pilot' : dependencies.env.KAEL_DURABLE_URL?.trim() ? 'invalid_route' : 'missing_route' });
         return failure(503, 'provider_unavailable');
@@ -675,7 +785,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           if (verdict.kind === 'unavailable') response = failure(signal.aborted ? 504 : 503, 'internal');
           else if (verdict.kind !== 'verified') response = failure(401, 'unauthenticated');
           else if (dependencies.edgeVision.userId && verdict.userId !== dependencies.edgeVision.userId) response = failure(403, 'invalid_request');
-          else response = await edgeMedia(request, token, verdict.userId, config, fetcher, dependencies.edgeVision.normalize, signal, stage);
+          else response = await edgeMedia(request, token, verdict.userId, config, fetcher, dependencies.edgeVision.normalize, scene, signal, stage);
         } catch {
           response = failure(signal.aborted ? 504 : 503, 'internal');
         }
@@ -748,6 +858,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     const turn: TurnRequest = parsed;
     if (dependencies.textOnly && turn.action.type === 'message' && turn.action.media_id) return failure(403, 'invalid_request');
     const imageTurn = turn.action.type === 'message' && turn.action.media_id !== undefined;
+    const photoTurn = turn.action.type === 'photos' || turn.action.type === 'photos_skip';
     if (config.canaryTextPilot && imageTurn && (!config.canaryVisionActor
       || dependencies.edgeVision?.userId !== config.canaryVisionActor || !dependencies.edgeVision.inference?.authorize)) {
       return failure(503, 'provider_unavailable');
@@ -775,6 +886,9 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
     if (verdict.kind !== 'verified') return failure(401, 'unauthenticated');
     const userId = verdict.userId;
     if (edgeImage && dependencies.edgeVision?.userId && userId !== dependencies.edgeVision.userId) return failure(403, 'invalid_request');
+    const readsPhotos = edgeAgent && turn.photoRequests && !dependencies.textOnly && !(config.developerPilotId && !config.canaryVisionActor)
+      && (!dependencies.edgeVision?.userId || dependencies.edgeVision.userId === userId) ? dependencies.edgeVision?.inference?.photos : undefined;
+    if (photoTurn && !readsPhotos) return failure(503, 'provider_unavailable');
     if (!edgeAgent && config.developerPilotId && (turn.action.type !== 'message'
       || (!config.canaryTextPilot && request.headers.has('origin') && !/^http:\/\/(?:localhost|127\.0\.0\.1):8085$/.test(request.headers.get('origin') ?? '')))) {
       return failure(403, 'invalid_request');
@@ -810,7 +924,10 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
       if (holder && edgeAgent) {
         const admitted = { p_actor: userId, p_request_id: turn.request_id, p_conversation_id: turn.conversation_id,
           p_mode: turn.mode, p_user_text: userTextFor(turn.action), p_holder: holder };
-        const admission = intelligence === 'production'
+        const admission = turn.action.type === 'photos'
+          ? await rpc('kael_edge_start_photos_run', { p_actor: userId, p_pilot: intelligence === 'production' ? null : edgePilot, p_request_id: turn.request_id,
+            p_conversation_id: turn.conversation_id, p_user_text: userTextFor(turn.action), p_media_ids: turn.action.media_ids, p_holder: holder }, setup)
+          : intelligence === 'production'
           ? await rpc('kael_edge_start_account_run', admitted, setup)
           : await rpc('kael_edge_start_leased_run', { ...admitted, p_pilot: edgePilot }, setup);
         if (!admission.ok) { await admission.body?.cancel(); return failure(503, 'internal'); }
@@ -956,16 +1073,22 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         })() : undefined;
         const sovereign = core && meter && runConfig.deepseek
           ? { ...core, research, commercial, review: campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'review') } : undefined;
-        const outcome = turn.action.type === 'message'
+        const answer: PhotoAnswer | undefined = turn.action.type === 'photos_skip' ? { taskId: turn.action.task_id, mediaIds: null, read: async () => null }
+          : turn.action.type === 'photos' ? { taskId: turn.action.task_id, mediaIds: turn.action.media_ids,
+            read: draft => turn.action.type === 'photos' && readsPhotos && config
+              ? readPhotos(config, fetcher, rpc, userId, runId, turn.action.media_ids, draft, readsPhotos, signal, now, log) : Promise.resolve(null) }
+          : undefined;
+        const outcome = turn.action.type === 'message' || turn.action.type === 'photos' || turn.action.type === 'photos_skip'
           ? await runAgentTurn({
             actor, config: sovereign ? { ...runConfig, limits: { ...runConfig.limits, maxModelCalls: sovereignMaxModelCalls } } : runConfig, store, rest,
             sovereign,
             referenceGuard,
+            ...(readsPhotos ? { photoStep: { answer } } : {}),
             imageEvidence: edgeImage,
             scopeProtectedImage: edgeImage && scopeRequired,
             providers: sovereign && meter && runConfig.deepseek ? [campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'generation')]
               : imageProvider ? [imageProvider] : config?.developerPilotId
-              ? developerPilotProviders(config, actor.userId, runId, turn.action.text, fetcher,
+              ? developerPilotProviders(config, actor.userId, runId, userTextFor(turn.action), fetcher,
                 (kind, httpStatus) => log({ event: 'kael_pilot_provider_failure', run_id: runId, kind, http_status: httpStatus ?? null }), pilotGeneration)
               : (dependencies.providers ?? (value => configuredProviders(value, fetcher)))(config as KaelConfig),
             fetcher,
