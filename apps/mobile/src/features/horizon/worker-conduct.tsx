@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { appealConductEvent, conductAppealLimit, PressScale, readWorkerConduct, type ConductEvent, type ConductState, type WorkerConductRecord } from '@/features/shared';
+import { appealConductEvent, conductAppealLimit, PressScale, readWorkerConduct, RuleArt, type ConductEvent, type ConductState, type WorkerConductRecord } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -69,18 +69,18 @@ export function WorkerConduct({ userId }: { userId: string }) {
 
   if (failed && conduct === null) {
     return <SupportSection title="Điểm vi phạm">
-      <SupportCard><SupportRow icon="clock" title="Chưa tải được điểm vi phạm" detail="Bấm để thử lại." onPress={reload} /></SupportCard>
+      <SupportCard><SupportRow leading={<RuleArt id="retry" />} title="Chưa tải được điểm vi phạm" detail="Bấm để thử lại." onPress={reload} /></SupportCard>
     </SupportSection>;
   }
   if (conduct === null) return null;
   const paused = conduct.pausedUntil !== null;
   return <SupportSection title="Điểm vi phạm">
     <SupportCard>
-      <SupportRow icon={conduct.points > 0 ? 'clock' : 'check'} danger={paused} title={`${conduct.points} điểm trong 30 ngày`}
+      <SupportRow leading={<RuleArt id={paused ? 'light-paused' : conduct.points > 0 ? 'light-warn' : 'light-clear'} />} danger={paused} title={`${conduct.points} điểm trong 30 ngày`}
         detail={paused ? `Tạm dừng nhận việc mới đến ${formatVisit(conduct.pausedUntil ?? '')}. Việc đang nhận vẫn làm bình thường.`
           : 'Rút việc khi còn dưới 2 giờ hoặc sau khi bấm Đang đến: 1 điểm. Không tới nơi hẹn: 2 điểm. Đủ 3 điểm sẽ tạm dừng nhận việc mới 7 ngày.'} />
       {conduct.events.map(event => <View key={event.id}>
-        <SupportRow icon="help" title={kindLabels[event.kind] ?? 'Vi phạm khi nhận việc'} detail={eventDetail(event)} />
+        <SupportRow leading={<RuleArt id={event.kind === 'no_show' ? 'no-show' : 'late-withdrawal'} />} title={kindLabels[event.kind] ?? 'Vi phạm khi nhận việc'} detail={eventDetail(event)} />
         {event.state !== 'active' || event.points === 0 ? null : appealing === event.id ? <View style={styles.form}>
           <TextInput accessibilityLabel="Lý do khiếu nại điểm" value={note} onChangeText={setNote} multiline maxLength={conductAppealLimit} editable={!busy}
             placeholder="Chuyện gì đã xảy ra?" placeholderTextColor={colors.faint} style={styles.input} />

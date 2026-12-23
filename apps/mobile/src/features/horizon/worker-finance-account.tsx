@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { financeRpc } from '@/features/shared';
+import { financeRpc, RuleArt } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -84,13 +84,13 @@ export function WorkerFinanceAccount({ userId }: { userId: string }) {
       body={failed ? 'Kiểm tra kết nối và thử lại.' : 'Vui lòng chờ trong giây lát.'} /></>}
     {account?.debt_warning || account?.debt_obligations?.length ? <SupportCard>
       {notice ? <SupportRow leading={<PayoutArt id="alert" />} title={notice.title} detail={notice.detail} /> : null}
-      {account.debt_obligations?.map(debt => <SupportRow key={debt.job} leading={<PayoutArt id="receipt" />} title={money(debt.outstanding)}
+      {account.debt_obligations?.map(debt => <SupportRow key={debt.job} leading={<RuleArt id="debt-due" />} title={money(debt.outstanding)}
         detail={(debt.due_on < today() ? 'Quá hạn từ ' : 'Hạn trả ') + debt.due_on.split('-').reverse().join('/')} />)}
     </SupportCard> : null}
     <WorkerDebtRepayment key={userId} userId={userId} available={account?.debt_repayment_available === true}
       onChange={() => setRevision(value => value + 1)} />
     {account && account.debt_limit != null && account.debt !== '0' && account.debt_repayment_available !== true ? <SupportCard>
-      <SupportRow leading={<PayoutArt id="wait" />} title="Trả nợ cho NestScout qua QR" detail="Sắp có. Khoản nợ vẫn được ghi rõ ở đây." />
+      <SupportRow leading={<RuleArt id="qr-soon" />} title="Trả nợ cho NestScout qua QR" detail="Sắp có. Khoản nợ vẫn được ghi rõ ở đây." />
     </SupportCard> : null}
     {account?.entries.length ? <SupportCard>
       {account.entries.map(entry => <SupportRow key={entry.job} leading={<PayoutArt id="receipt" />} title={money(entry.delta)}

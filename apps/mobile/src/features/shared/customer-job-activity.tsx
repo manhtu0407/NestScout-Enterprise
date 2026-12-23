@@ -12,6 +12,7 @@ import { canApproveScope, type ScopeChange } from './scope-changes';
 import type { JobTerms } from './job-terms';
 import { isFixtureBasis, isItemizedBasis } from './fixture-basis';
 import { ReceiptImages } from './ui/receipt-images';
+import { RuleLine } from './ui/rule-art';
 import { failureMessage, isDefinitiveFailure } from './workflow-error';
 import { useDraftRecovery } from './use-draft-recovery';
 import { deviceStorage } from '@/lib/device-storage';
@@ -71,11 +72,11 @@ const dayLabel = (iso: string, vi: boolean) => new Intl.DateTimeFormat(vi ? 'vi-
 function WarrantyTerms({ terms, expired, vi }: { terms: JobTerms; expired: boolean; vi: boolean }) {
   return (
     <>
-      {terms.auto_accepted ? <BodyText>{vi ? 'Công việc được tự động nghiệm thu sau 48 giờ không có phản hồi.' : 'This work was accepted automatically after 48 hours without a response.'}</BodyText> : null}
-      {terms.warranty_until === null ? null : <BodyText>{expired
+      {terms.auto_accepted ? <RuleLine id="deadline"><BodyText>{vi ? 'Công việc được tự động nghiệm thu sau 48 giờ không có phản hồi.' : 'This work was accepted automatically after 48 hours without a response.'}</BodyText></RuleLine> : null}
+      {terms.warranty_until === null ? null : <RuleLine id="warranty"><BodyText>{expired
         ? vi ? `Đã hết bảo hành từ ${dayLabel(terms.warranty_until, vi)}.` : `The warranty ended on ${dayLabel(terms.warranty_until, vi)}.`
         : vi ? `Bảo hành đến ${dayLabel(terms.warranty_until, vi)}. Lỗi tay nghề được thợ làm lại miễn phí; vật tư theo bảo hành của hãng.`
-          : `Under warranty until ${dayLabel(terms.warranty_until, vi)}. The Worker redoes faulty workmanship for free; materials follow the manufacturer warranty.`}</BodyText>}
+          : `Under warranty until ${dayLabel(terms.warranty_until, vi)}. The Worker redoes faulty workmanship for free; materials follow the manufacturer warranty.`}</BodyText></RuleLine>}
     </>
   );
 }

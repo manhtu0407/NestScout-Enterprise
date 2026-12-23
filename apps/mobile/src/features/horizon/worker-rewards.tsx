@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
-import { financeRpc, PressScale } from '@/features/shared';
+import { financeRpc, PressScale, RuleArt } from '@/features/shared';
 import { authenticatedFunctionRequest } from '@/lib/authenticated-rest';
 import { horizonColors } from '@/theme/palette';
 
 import { vnd } from './booking-views';
+import { PayoutArt } from './payout-art';
 import { SupportCard, SupportRow, SupportSection, supportStyles } from './support-shell';
 
 type Progress = { points: string; released: string; claim_available: boolean; orders?: string; cycle?: string };
@@ -56,13 +57,13 @@ export function WorkerRewards({ userId }: { userId: string }) {
   if (!current) return null;
   return <SupportSection title="Thưởng theo đơn đã thanh toán">
     <SupportCard>
-      {current.orders !== undefined && current.cycle ? <SupportRow icon="check"
+      {current.orders !== undefined && current.cycle ? <SupportRow leading={<RuleArt id="monthly-orders" />}
         title={'Đơn đủ điều kiện tháng ' + current.cycle.slice(5, 7) + '/' + current.cycle.slice(0, 4)}
         detail={Number(current.orders).toLocaleString('vi-VN') + ' đơn · Các mốc 5, 25, 50 và 100'} /> : null}
-      {current.orders !== undefined ? <SupportRow icon="star" title="Mốc thưởng tháng"
+      {current.orders !== undefined ? <SupportRow leading={<RuleArt id="milestones" />} title="Mốc thưởng tháng"
         detail="Tổng thưởng cả tháng: đủ 5 đơn 100.000 ₫, 25 đơn 300.000 ₫, 50 đơn 500.000 ₫, 100 đơn 1.000.000 ₫. Đơn cần có tiền công từ 150.000 ₫, tối đa 2 đơn mỗi khách mỗi tháng." /> : null}
-      <SupportRow icon="star" title={current.orders === undefined ? 'Điểm đủ điều kiện' : 'Điểm giới thiệu'} detail={Number(current.points).toLocaleString('vi-VN')} />
-      <SupportRow icon="wallet" title="Thưởng đã ghi vào quyết toán" detail={vnd(Number(current.released))} />
+      <SupportRow leading={<RuleArt id="referral-points" />} title={current.orders === undefined ? 'Điểm đủ điều kiện' : 'Điểm giới thiệu'} detail={Number(current.points).toLocaleString('vi-VN')} />
+      <SupportRow leading={<PayoutArt id="cash" />} title="Thưởng đã ghi vào quyết toán" detail={vnd(Number(current.released))} />
       {current.claim_available ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
         disabled={busy} onPress={() => void claim()} style={supportStyles.secondary}>
         <Text style={supportStyles.secondaryLabel}>Nhận thưởng</Text>

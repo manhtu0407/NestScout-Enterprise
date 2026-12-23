@@ -33,6 +33,7 @@ export { acceptQuote, readCustomerBookingHolds, readQuotes, readRequests, reject
 export { consentResume, decideScope, decideSubmission, openAftercare, readCustomerActivity, type CaseOutcome, type CustomerActivity, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
 export { consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, type BookingPhase, type CustomerBookingStatus, type CustomerSettlementStatus, type DepositTerms } from './booking-repository';
 export { ReceiptImages } from './ui/receipt-images';
+export { RuleArt, RuleLine, type RuleArtId } from './ui/rule-art';
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
 export { FIXTURE_BASIS, hasCommercialQuoteTerms, hasVerifiedProductionPricing, isFixtureBasis, isItemizedBasis } from './fixture-basis';

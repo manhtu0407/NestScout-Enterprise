@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { materialReceiptThreshold, type MaterialDraft } from '@/features/shared';
+import { materialReceiptThreshold, RuleLine, type MaterialDraft } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -72,7 +72,7 @@ export function ScopeProposalForm({ formKey, currentAmount, busy, error, onCance
 
   return (
     <View style={styles.form}>
-      <Text style={styles.title}>Đề xuất phạm vi và giá</Text>
+      <RuleLine id="labour-quote"><Text style={styles.title}>Đề xuất phạm vi và giá</Text></RuleLine>
       <Text style={styles.hint}>{`Giá đang áp dụng ${formatMoney(currentAmount, 'VND')}. Đề xuất này thay cho giá đó khi khách đồng ý.`}</Text>
       {field('Phần việc cần làm', scope, setScope, { multiline: true })}
       {field('Tiền công (VND)', labour, setLabour, { number: true, limit: 10 })}
@@ -95,7 +95,7 @@ export function ScopeProposalForm({ formKey, currentAmount, busy, error, onCance
       {field('Lý do', rationale, setRationale, { multiline: true })}
       <Text accessibilityLiveRegion="polite" style={styles.title}>{`Tổng khách trả ${formatMoney(total, 'VND')}`}</Text>
       <Text style={styles.hint}>Hoa hồng NestScout chỉ tính trên tiền công. Chờ khách đồng ý rồi hãy mua vật tư.</Text>
-      {materialTotal >= materialReceiptThreshold ? <Text style={styles.hint}>{`Vật tư từ ${formatMoney(materialReceiptThreshold, 'VND')} cần có ảnh hóa đơn. Món thiếu ảnh sẽ bị tính hoa hồng như tiền công.`}</Text> : null}
+      {materialTotal >= materialReceiptThreshold ? <RuleLine id="receipt-photo"><Text style={styles.hint}>{`Vật tư từ ${formatMoney(materialReceiptThreshold, 'VND')} cần có ảnh hóa đơn. Món thiếu ảnh sẽ bị tính hoa hồng như tiền công.`}</Text></RuleLine> : null}
       {error ? <Text accessibilityRole="alert" style={styles.problem}>{error}</Text> : null}
       <View style={styles.pair}>
         <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel="Hủy đề xuất" onPress={onCancel} />

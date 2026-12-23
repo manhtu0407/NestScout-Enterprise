@@ -2,7 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { acceptedImageTypes, materialReceiptThreshold, PressScale, type ScopeMaterial } from '@/features/shared';
+import { acceptedImageTypes, materialReceiptThreshold, PressScale, RuleLine, type ScopeMaterial } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -40,7 +40,7 @@ export function MaterialReceipts({ title, changeId, materials, closed, busy, onR
 
   return (
     <View style={styles.block}>
-      <Text style={styles.title}>{`Vật tư ${formatMoney(total, 'VND')}`}</Text>
+      <RuleLine id="materials"><Text style={styles.title}>{`Vật tư ${formatMoney(total, 'VND')}`}</Text></RuleLine>
       {materials.map(item => {
         const text = `${item.name} · ${item.quantity} × ${formatMoney(item.unit_price_minor, 'VND')} = ${formatMoney(item.amount_minor, 'VND')}`;
         if (!required || closed || item.receipt_path !== null) return <Text key={item.position} style={styles.line}>{item.receipt_path !== null ? `${text} · Có ảnh hóa đơn` : required ? `${text} · Thiếu ảnh` : text}</Text>;
@@ -53,7 +53,7 @@ export function MaterialReceipts({ title, changeId, materials, closed, busy, onR
         );
       })}
       {required && !closed && missing.length > 0 ? <>
-        <Text style={styles.hint}>Chọn các món có trong hóa đơn rồi thêm ảnh. Hãy thêm trước khi khách mở thanh toán; món thiếu ảnh bị tính hoa hồng như tiền công.</Text>
+        <RuleLine id="receipt-photo"><Text style={styles.hint}>Chọn các món có trong hóa đơn rồi thêm ảnh. Hãy thêm trước khi khách mở thanh toán; món thiếu ảnh bị tính hoa hồng như tiền công.</Text></RuleLine>
         <ActionButton wide secondary disabled={busy || chosen.length === 0} label={busy ? 'Đang tải lên…' : 'Thêm ảnh hóa đơn'} accessibilityLabel={`Thêm ảnh hóa đơn cho ${title}`} onPress={() => void attach()} />
       </> : null}
     </View>

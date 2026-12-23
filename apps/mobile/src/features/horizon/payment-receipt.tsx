@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { RuleLine } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -30,7 +31,7 @@ function Row({ label, value }: { label: string; value: string }) {
 
 export function PaymentReceipt({ receipt, settled }: { receipt: Receipt; settled: boolean }) {
   return <View style={styles.block}>
-    <Text accessibilityRole="header" style={styles.title}>{settled ? 'Phiếu thanh toán' : 'Chi tiết đơn'}</Text>
+    <RuleLine id="payment-receipt"><Text accessibilityRole="header" style={styles.title}>{settled ? 'Phiếu thanh toán' : 'Chi tiết đơn'}</Text></RuleLine>
     <Row label="Tiền công" value={vnd(Number(receipt.labour))} />
     {receipt.lines.map((line, index) => <Row key={index} label={`${line.name} · ${line.quantity} × ${vnd(Number(line.unit_price))}${line.evidenced ? ' · Có ảnh hóa đơn' : ''}`} value={vnd(Number(line.amount))} />)}
     {receipt.reduction !== null && receipt.reduction !== '0' ? <Row label="Giảm sau khi xử lý khiếu nại" value={'−' + vnd(Number(receipt.reduction))} /> : null}

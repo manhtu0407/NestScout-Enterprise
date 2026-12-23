@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { PressScale } from '@/features/shared';
+import { PressScale, RuleLine } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { formatVisit } from './preferred-visit-picker';
@@ -46,7 +46,7 @@ export function SubmissionDecisionPanel({ evidence, reviewDueAt = null, revision
   return <View style={styles.root}>
     <Text accessibilityRole="header" style={styles.title}>Kết quả thợ gửi</Text>
     <Text style={styles.evidence}>{evidence}</Text>
-    {reviewDueAt !== null ? <Text style={styles.caption}>{`Hãy quyết định trước ${formatVisit(reviewDueAt)}. Quá hạn mà bạn chưa phản hồi, công việc sẽ được tự động nghiệm thu.`}</Text> : null}
+    {reviewDueAt !== null ? <RuleLine id="deadline"><Text style={styles.caption}>{`Hãy quyết định trước ${formatVisit(reviewDueAt)}. Quá hạn mà bạn chưa phản hồi, công việc sẽ được tự động nghiệm thu.`}</Text></RuleLine> : null}
     {mode === 'idle' ? <>
       <PressScale accessibilityRole="button" accessibilityLabel="Nghiệm thu công việc" onPress={() => open('accept')} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>Nghiệm thu</Text>
