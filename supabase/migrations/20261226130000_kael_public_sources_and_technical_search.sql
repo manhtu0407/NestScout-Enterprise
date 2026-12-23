@@ -11,7 +11,7 @@ alter table public.kael_knowledge_sources add constraint kael_knowledge_sources_
   check (((source_kind in ('government_rule', 'vietnamese_article')) = (provenance = 'public_source')
     and (provenance = 'public_source' or review_state <> 'owner_approved')
     and (provenance <> 'public_source' or (visibility = 'public' and expires_at is not null
-      and expires_at <= effective_at + interval '2 years' and jsonb_typeof(source -> 'case_data') = 'null'
+      and (source ->> 'reviewed_at')::timestamptz >= effective_at and expires_at <= (source ->> 'reviewed_at')::timestamptz + interval '2 years' and jsonb_typeof(source -> 'case_data') = 'null'
       and source ->> 'source_uri' ~ '^https://[a-z0-9.-]+[.][a-z]{2,}(/[^[:space:]]*)?$'
       and review_state in ('owner_approved', 'unapproved')
       and (source_kind <> 'government_rule' or source ->> 'source_uri' ~ '^https://([a-z0-9-]+[.])*(gov[.]vn|chinhphu[.]vn)(/|$)')))) is true);
@@ -48,11 +48,15 @@ begin
     where s.is_current and s.publication = 'published' and s.locale = 'vi-VN' and s.region = 'Ho Chi Minh City'
       and (p_source_id is null or s.source_id = p_source_id)
       and (p_source_id is not null or s.search_vector @@ v_tsquery)
-  ), ranked as (
+  ), scored as (
     select *, coverage + case when alias_match then 1 else 0 end + coalesce(ts_rank_cd(search_vector, v_tsquery), 0) * 0.05 as score
     from eligible
     where p_source_id is not null or alias_match or (p_strategy = 'lexical' and cardinality(v_terms) >= 2 and coverage >= 0.45)
-    order by provenance = 'public_source' desc, score desc, source_id limit p_limit
+  ), tiered as (
+    select *, case when provenance <> 'public_source' then 1 when row_number() over (partition by provenance order by score desc, source_id) <= 2 then 0 else 2 end as tier
+    from scored
+  ), ranked as (
+    select * from tiered order by tier, score desc, source_id limit p_limit
   )
   select coalesce(jsonb_agg(jsonb_build_object(
     'source_id', source_id, 'source_revision', revision, 'source_kind', source_kind,
@@ -61,7 +65,7 @@ begin
     'provenance', provenance, 'source_uri', source -> 'source_uri', 'content_hash', content_hash, 'corpus_version', corpus_version,
     'citation_ref', 'kael:' || source_id || '@' || revision || '#' || content_hash,
     'retrieval_method', p_strategy, 'relevance_score', score, 'valid_as_of', effective_at,
-    'case_data', source -> 'case_data') order by provenance = 'public_source' desc, score desc, source_id), '[]'::jsonb) into v_items from ranked;
+    'case_data', source -> 'case_data') order by tier, score desc, source_id), '[]'::jsonb) into v_items from ranked;
   return jsonb_build_object('status', case when jsonb_array_length(v_items) > 0 then 'matched' else 'no_reliable_match' end, 'items', v_items, 'method', p_strategy);
 end;
 $$;

@@ -130,7 +130,7 @@ select throws_ok($$ select nestscout_private.ingest_kael_knowledge(((pg_temp.kno
 create function pg_temp.public_fixture(p_id text, p_change jsonb default '{}') returns text language sql as $$
   select nestscout_private.ingest_kael_knowledge((pg_temp.knowledge_fixture(p_id) || jsonb_build_object('source_kind', 'government_rule', 'provenance', 'public_source',
     'review_state', 'owner_approved', 'source_uri', 'https://moit.gov.vn/an-toan-dien', 'title', 'Quy định an toàn điện', 'content', 'Ngắt điện trước khi sửa chữa.',
-    'effective_at', to_char(now() - interval '1 day', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'expires_at', to_char(now() + interval '1 year', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) || p_change)::text,
+    'effective_at', to_char(now() - interval '9 years', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'reviewed_at', to_char(now() - interval '1 day', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'expires_at', to_char(now() + interval '1 year', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) || p_change)::text,
     'ngat dien truoc khi sua chua', array['an toan dien'], 'isolated-fixture');
 $$;
 select lives_ok($$ select pg_temp.public_fixture('rule.power') $$, 'An owner-approved government rule can be stored');
@@ -143,6 +143,8 @@ select throws_ok(format('select pg_temp.public_fixture(%L, %L)', 'rule.refused',
   ('{"source_uri":null}', 'A public source needs its address'),
   ('{"expires_at":null}', 'A public source needs an expiry date'),
   ('{"expires_at":"2099-01-01T00:00:00Z"}', 'A public source must be checked again within two years'),
+  ('{"reviewed_at":null}', 'A public source needs its review date'),
+  ('{"reviewed_at":"2000-01-01T00:00:00Z"}', 'A review cannot come before the page itself'),
   ('{"provenance":"synthetic_seed"}', 'A synthetic case cannot pose as a government rule'),
   ('{"source_kind":"synthetic_case"}', 'A public source cannot pose as a synthetic case'),
   ('{"source_kind":"product_fact","provenance":"repository_contract","source_uri":"repo:fixture"}', 'Owner approval belongs to public sources only'),
@@ -245,6 +247,19 @@ select nestscout_private.kael_memory_restore(current_setting('test.first')::bigi
 select is(public.kael_memory_open('00000000-0000-4000-8000-00000000ab01', '00000000-0000-4000-8000-00000000ad01') ->> 'release', current_setting('test.first'), 'The earlier release can be restored');
 insert into public.consent_events (user_id, purpose, granted, policy_version, recorded_at) values ('00000000-0000-4000-8000-00000000ab01', 'ai_sharing', false, '2026-11-09', clock_timestamp() + interval '1 second');
 select is(public.kael_memory_open('00000000-0000-4000-8000-00000000ab01', '00000000-0000-4000-8000-00000000ad01'), null, 'Without AI sharing consent nothing is embedded');
+
+select pg_temp.public_fixture('article.crowd-' || n, jsonb_build_object('source_kind', 'vietnamese_article', 'source_uri', 'https://dienlanh.example.vn/bai-' || n)) from generate_series(1, 9) n;
+select nestscout_private.ingest_kael_knowledge((pg_temp.knowledge_fixture('fixture.warned') || jsonb_build_object('source_kind', 'synthetic_case', 'provenance', 'synthetic_seed',
+  'review_state', 'agent_validated_provisional', 'source_uri', null, 'case_data', jsonb_build_object('case_id', 'fixture.warned', 'revision', 1, 'provenance_type', 'synthetic_seed',
+    'review_state', 'agent_validated_provisional', 'safety_tags', jsonb_build_array('stop_and_inspect'), 'questions', jsonb_build_array('Isolated test question'), 'price_prior', null)))::text,
+  'ngat dien an toan', array['canh bao rieng'], 'isolated-fixture');
+select ok(exists (select 1 from jsonb_array_elements(nestscout_private.kael_memory_find(current_setting('test.first')::bigint, 'pplx-embed-v2-context-0.6b', 'ngắt điện an toàn điện', null) -> 'items')
+  where value #>> '{item,source_id}' = 'fixture.warned'), 'A crowd of approved pages cannot push a warning case out of memory');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000ab01","role":"authenticated"}', true);
+select is(array(select split_part(value ->> 'source_id', '.', 1) from jsonb_array_elements(public.kael_knowledge_search('ngắt điện an toàn điện') -> 'items') with ordinality found(value, at) order by at),
+  array['article', 'article', 'fixture', 'fixture', 'article'], 'Word search keeps two approved pages first and leaves room for the matching cases');
+reset role;
 
 select * from finish();
 rollback;

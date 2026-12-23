@@ -562,7 +562,7 @@ chooses the first certificate and can remove the later assertion's named target.
 The unchanged full-suite rerun passed. No business implementation or test
 assertion was altered to hide that ordering-sensitive result.
 
-The refreshed [raw benchmark](../scripts/kael-retrieval-benchmark.json), measured
+The refreshed [raw benchmark](https://github.com/manhtu0407/NestScout-Enterprise/blob/2d700c1695e04feea4e7fe3396b70fe16977d700/scripts/kael-retrieval-benchmark.json), measured
 on 2026-11-04 at 21:23 Asia/Ho_Chi_Minh, has the exact same source order and status
 for all 144 SQL calls as `3069eab`. All retrieval quality metrics, miss lists,
 false positives and duplicate rates are unchanged. Corpus and probe hashes are

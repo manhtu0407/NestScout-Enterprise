@@ -196,10 +196,10 @@ begin
     where s.is_current and s.publication = 'published' and s.visibility = 'public' and s.locale = 'vi-VN' and s.region = 'Ho Chi Minh City'
       and s.effective_at <= clock_timestamp() and (s.expires_at is null or s.expires_at > clock_timestamp())
   ), placed as (
-    select *, row_number() over (order by meaning desc nulls last, source_id) as by_meaning,
-      row_number() over (order by named desc, greatest(coverage, spelling) desc, source_id) as by_words from eligible
+    select *, row_number() over (partition by source_kind = 'synthetic_case' order by meaning desc nulls last, source_id) as by_meaning,
+      row_number() over (partition by source_kind = 'synthetic_case' order by named desc, greatest(coverage, spelling) desc, source_id) as by_words from eligible
   ), chosen as (
-    select * from placed where (by_meaning <= 8 and meaning is not null) or (by_words <= 8 and (named or greatest(coverage, spelling) > 0.2))
+    select * from placed where (by_meaning <= 5 and meaning is not null) or (by_words <= 5 and (named or greatest(coverage, spelling) > 0.2))
   )
   select coalesce(jsonb_agg(jsonb_build_object('item', jsonb_build_object(
     'source_id', source_id, 'source_revision', revision, 'source_kind', source_kind,

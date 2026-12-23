@@ -10,6 +10,7 @@ use crate::market_evidence::normalize;
 
 const MAX_QUERY: usize = 1000;
 const MAX_ITEMS: usize = 5;
+const KEPT_CASES: usize = 2;
 const MAX_EXAMPLES: usize = 6;
 const SAME_KIND: usize = 3;
 const NAME_REACH: usize = 5;
@@ -31,7 +32,7 @@ const STREETS: &str = "3 thang 2, 30 thang 4, an binh, an duong vuong, an khanh,
     nguyen duy trinh, nguyen gia tri, nguyen huu canh, nguyen huu tho, nguyen khoai, nguyen kiem, nguyen oanh, nguyen son, nguyen thai binh, nguyen thai son, nguyen thi dinh, nguyen thi minh khai,
     nguyen thi thap, nguyen thong, nguyen trai, nguyen tri phuong, nguyen trong tuyen, nguyen van cu, nguyen van dau, nguyen van linh, nguyen van qua, nguyen xi, nhat tao, nhieu loc, no trang long,
     ong ich khiem, pasteur, pham hung, pham ngoc thach, pham phu thu, pham the hien, pham van chieu, pham van dong, pham viet chanh, phan chu trinh, phan dang luu, phan dinh phung, phan huy ich,
-    phan van tri, phan xich long, pho co dieu, pho quang, phu dinh, phu lam, phu my hung, phu tho, phu tho hoa, quang trung, quoc huong, quoc lo 13, song hanh, su van hanh, suong nguyet anh, ta quang buu,
+    phan van hon, phan van tri, phan xich long, pho co dieu, pho quang, phu dinh, phu lam, phu my hung, phu tho, phu tho hoa, quang trung, quoc huong, quoc lo 13, song hanh, su van hanh, suong nguyet anh, ta quang buu,
     ta uyen, tan chanh hiep, tan dinh, tan hoa dong, tan huong, tan ky tan quy, tan quy, tan son, tan son nhat, tan son nhi, tan thoi hiep, tay hoa, tay thanh, thach lam, thang long, thanh cong, thanh loc,
     thanh my loi, thanh thai, thanh xuan, thao dien, thich quang duc, thong nhat, to hien thanh, to ky, to ngoc van, ton dan, ton duc thang, ton that thuyet, tran binh trong, tran hung dao, tran huy lieu,
     tran nao, tran quang dieu, tran quang khai, tran quoc thao, tran van dang, tran van kieu, tran xuan soan, trung my tay, truong chinh, truong dinh, truong phuoc phan, truong sa, truong son, truong tho,
@@ -40,7 +41,7 @@ const STREETS: &str = "3 thang 2, 30 thang 4, an binh, an duong vuong, an khanh,
 const SURNAMES: [&str; 34] = ["nguyễn", "trần", "lê", "phạm", "huỳnh", "hoàng", "phan", "vũ", "võ", "đặng", "bùi", "đỗ", "hồ", "ngô", "dương", "lý", "trương",
     "đinh", "tôn", "mạc", "cao", "lương", "lâm", "phùng", "trịnh", "đào", "đoàn", "chu", "châu", "tạ", "thái", "quách", "tống", "la"];
 const COUNTED: &str = "phút giây lần tuần độ kg kí lít l inch in btu hp ngựa w kw watt v volt a ampe cm mm m m3 mét met đồng vnd usd k tr tỷ tỉ củ cũ hàng loại kiểu mẫu chỗ phần nửa tuổi gạch viên miếng thanh sợi đoạn lớp khối hộp chai thùng xe đứa cặp đôi
-    hôm am h g sáng chiều tối trưa bàn lẻ size li ly bước tiếng bóng chậu cây cục tờ con ốc vít quả trái lon bao bức dãy ô khung thợ bé thanh bậc mái lỗ bản samsung lg sony tcl casper panasonic daikin toshiba sharp electrolux aqua midea gree mitsubishi hitachi";
+    hôm am h g sáng chiều tối trưa bàn lẻ size li ly bước tiếng bóng chậu cây cục tờ con ốc vít quả trái lon bao bức dãy ô khung thợ bé thanh bậc mái lỗ bản vết vị samsung lg sony tcl casper panasonic daikin toshiba sharp electrolux aqua midea gree mitsubishi hitachi";
 const SIZED: [&str; 9] = ["tivi", "tv", "lanh", "giat", "inch", "samsung", "lg", "sony", "model"];
 const DISTRICTS: [&str; 14] = ["phu nhuan", "binh thanh", "go vap", "tan binh", "tan phu", "binh tan", "thu duc", "binh chanh", "nha be", "hoc mon", "cu chi", "can gio", "sai gon", "ho chi minh"];
 const CUES: [&str; 26] = ["nha", "em", "minh", "toi", "tui", "anh", "chi", "so", "o", "tai", "qua", "den", "ghe", "gan", "tren", "sang", "ve", "phong", "tho", "co", "chu", "bac", "dc", "tret", "goc", "cho"];
@@ -154,6 +155,19 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         let long = words[number].plain.chars().filter(char::is_ascii_digit).count() >= 2;
         if end > from + 1 && (placed || cued && long) || end == from + 1 && placed && cued && long { end } else { from }
     };
+    let figure = |index: usize| {
+        let word = words[index].plain.as_str();
+        let dated = word.split_once('/').is_some_and(|(day, month)| day.parse::<u8>().is_ok_and(|day| (1..=31).contains(&day)) && month.parse::<u8>().is_ok_and(|month| (1..=12).contains(&month)))
+            && index > 0 && ["ngày", "ngay", "hôm", "sáng", "trưa", "chiều", "tối"].contains(&raw(index - 1).to_lowercase().as_str());
+        let next = adjoining(index).then_some(index + 1);
+        word == "24/7" || (dated || ["1/2", "1/3", "2/3", "1/4", "3/4"].contains(&word)) && !next.is_some_and(|next| capitalised(next) || known(next).is_some())
+    };
+    let after_name = |end: usize| {
+        let listed = end < words.len() && text[words[end - 1].end..words[end].start].trim() == ",";
+        let at = if end + 1 < words.len() && (listed || adjoining(end - 1)) && matches!(raw(end).to_lowercase().as_str(), "số" | "so") { end + 1 } else { end };
+        let followed = |index: usize| adjoining(index) && !words[index].plain.contains('/') && !division(index + 1) && (ordinary(index + 1) || counted(index + 1));
+        if at < words.len() && (at > end || adjoining(at - 1)) && house_number(&words[at].plain) && !followed(at) { at + 1 } else { end }
+    };
     let mut hidden: Vec<(usize, usize)> = Vec::new();
     let mut index = 0;
     while index < words.len() {
@@ -163,13 +177,19 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
             index = end;
             continue;
         }
+        if let Some(name) = known(index).filter(|name| *name > index + 1 && after_name(*name) > *name) {
+            let end = after_name(name);
+            hidden.push((words[index].start, words[end - 1].end));
+            index = end;
+            continue;
+        }
         let marker = marker_at(index);
         let on_street = marker.is_some_and(|(_, street)| street);
         let marker = marker.map(|(end, _)| end);
         let ordered = marker.filter(|at| on_street && at + 1 < words.len() && words[*at].plain == "so" && house_number(&words[at + 1].plain)).map(|at| at + 1);
         let start = ordered.or(marker).or_else(|| PLACE_WORDS.contains(&raw(index).to_lowercase().as_str()).then_some(index + 1)).unwrap_or(index);
-        let measured = start + 1 < words.len() && marker.is_none() && counted(start + 1) && (known(start + 1).is_none() || words[start].plain.len() < 2 && !capitalised(start + 1));
-        let numbered = if start < words.len() && house_number(&words[start].plain) && !measured && known(start).is_none() { start + 1 } else { start };
+        let measured = start + 1 < words.len() && marker.is_none() && counted(start + 1) && (known(start + 1).is_none() || words[start].plain.len() < 2 && !capitalised(start + 1) && known(start + 1) == Some(start + 3));
+        let numbered = if start < words.len() && house_number(&words[start].plain) && !measured && !figure(start) && known(start).is_none() { start + 1 } else { start };
         let has_number = numbered > start;
         if start == index && !has_number { index += 1; continue; }
         let street = known(numbered).is_none() && PLACE_MARKERS.iter().take(STREET_MARKERS).any(|marker| numbered < words.len() && same(raw(numbered), &words[numbered].plain, *marker));
@@ -179,6 +199,10 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
             named(from, located)
         } else { from };
         let end = if end == from && has_number && !located { unmarked(start) } else { end };
+        let end = if end == from && has_number && !located && from + 1 < words.len() && adjoining(start) && matches!(raw(from).to_lowercase().as_str(), "ở" | "o") { known(from + 1).unwrap_or(end) } else { end };
+        let end = if has_number && street && from + 1 < words.len() && words[from].plain == "so" && house_number(&words[from + 1].plain) { from + 2 } else { end };
+        let end = if end == from && has_number && street && from < words.len() && house_number(&words[from].plain) { from + 1 } else { end };
+        let end = if end > from && !has_number { after_name(end) } else { end };
         let slashed = has_number && words[start].plain.contains('/');
         if end > from || slashed || (located && has_number) {
             let last = end.max(numbered);
@@ -327,8 +351,11 @@ fn examples(result: &Value) -> Vec<Value> {
 
 pub(crate) fn recall(result: &Value) -> Option<Value> {
     let found = ranked(result)?;
-    let enough = found.iter().take(MAX_ITEMS).any(|(_, sourced, _)| *sourced);
-    let items: Vec<Value> = found.into_iter().take(MAX_ITEMS).map(|(_, _, item)| item).collect();
+    let cases = found.iter().filter(|(_, sourced, _)| !sourced).count().min(KEPT_CASES);
+    let mut room = MAX_ITEMS - cases;
+    let kept: Vec<(bool, Value)> = found.into_iter().filter(|(_, sourced, _)| !sourced || { let fits = room > 0; room = room.saturating_sub(1); fits }).map(|(_, sourced, item)| (sourced, item)).take(MAX_ITEMS).collect();
+    let enough = kept.iter().any(|(sourced, _)| *sourced);
+    let items: Vec<Value> = kept.into_iter().map(|(_, item)| item).collect();
     let status = if items.is_empty() { "no_reliable_match" } else { "matched" };
     Some(json!({"response": {"status": status, "items": items, "method": "hybrid"}, "enough": enough, "examples": examples(result)}))
 }
@@ -400,6 +427,22 @@ mod tests {
             ("Em ở căn 1205 chung cư Sunrise City", "Em ở căn [địa chỉ] chung cư [địa chỉ]"),
             ("căn hộ A12-05 Vinhomes, sửa vòi", "căn hộ [địa chỉ], sửa vòi"),
             ("số nhà 12, block b nha", "[địa chỉ], [địa chỉ] nha"),
+            ("đường Lê Văn Sỹ số 45, thay vòi", "[địa chỉ], thay vòi"),
+            ("Nhà em ở 35 đường số 7, thay vòi", "Nhà em ở [địa chỉ], thay vòi"),
+            ("Nguyễn Trãi 12, thay vòi", "[địa chỉ], thay vòi"),
+            ("35 đường 7 phường Tân Kiểng, thay vòi", "[địa chỉ] phường Tân Kiểng, thay vòi"),
+            ("em ở Lê Văn Sỹ 45/7, thay vòi", "em ở [địa chỉ], thay vòi"),
+            ("le van sy 45/7 q3, thay voi", "[địa chỉ] q3, thay voi"),
+            ("Nguyễn Trãi 12 q5, thay vòi", "[địa chỉ] q5, thay vòi"),
+            ("Lê Văn Sỹ 45/7 nhà em bị nghẹt", "[địa chỉ] nhà em bị nghẹt"),
+            ("Ở Lê Văn Sỹ số 45, thay vòi", "Ở [địa chỉ], thay vòi"),
+            ("đường Phan Văn Hớn, số 220, thay vòi", "[địa chỉ], thay vòi"),
+            ("nha 5 phan van hon, thay voi", "nha [địa chỉ], thay voi"),
+            ("le van sy so 45, thay voi", "[địa chỉ], thay voi"),
+            ("88 phan van hon q12, thay voi", "[địa chỉ] q12, thay voi"),
+            ("nhà 220 ở phan văn hớn thay vòi", "nhà [địa chỉ] thay vòi"),
+            ("nhà em 1/2 Lê Văn Sỹ, thay vòi", "nhà em [địa chỉ], thay vòi"),
+            ("sáng 25/12 Lê Lợi nha, thay vòi", "sáng [địa chỉ] nha, thay vòi"),
             ("Gọi em 0909 123 456 hoặc tu.an@gmail.com nha", "Gọi em [liên hệ] hoặc [liên hệ] nha"),
         ] {
             assert_eq!(query(text).as_deref(), Some(shown), "{text}");
@@ -408,7 +451,7 @@ mod tests {
 
     #[test]
     fn job_details_survive_the_address_mask() {
-        for text in ["Đường ống nước bị nghẹt", "duong ong nuoc bi nghet", "Đường dây điện nóng", "Thay 2 Ổ Cắm phòng khách", "Giặt 1 bộ sofa 3 chỗ, 2 nệm 1m6",
+        for text in ["ngày 25/12 thợ qua được không", "tối 25/12 nha", "Thợ có làm 24/7 không", "lau 1/2 căn thôi", "Tường có 16 vết nứt", "Giặt ghế cho 25 vị khách", "Thi công 2 cái, thành công 3 cái", "Đường ống nước bị nghẹt", "duong ong nuoc bi nghet", "Đường dây điện nóng", "Thay 2 Ổ Cắm phòng khách", "Giặt 1 bộ sofa 3 chỗ, 2 nệm 1m6",
             "Tổng vệ sinh nhà 60 m2, 2 tầng", "Máy lạnh báo lỗi E5", "Hoàng Sa là của nước nào", "Tủ trên bếp bị sệ, thay 2 bản lề", "Nhà ở tầng 12, cửa kính bị kẹt",
             "Tổng vệ sinh căn hộ chung cư 60m2 một tầng", "Giặt 4 vỏ gối tựa sofa", "giat 4 vo goi tua sofa", "Cửa kính nứt một đường dài", "Daikin 12000 BTU không mát", "Máy lạnh Panasonic 9000 BTU", "Thay giúp cho 12 bóng downlight", "Em có 30 chậu cây cần dọn", "Bơm 2 cây keo quanh bồn rửa", "Ve sinh 12 Dan Lanh May Lanh", "tivi 65 coocaa treo quận 7", "tivi 55 samsung treo tường quận 7", "Thay 2 Cửa Kính phòng tắm", "Dọn căn 120 mét vuông", "Sơn phòng 20 m2", "Mã máy 45678 Samsung không lạnh", "Nhà em 45 mét vuông một tầng", "em cần gấp trong 30 phút nữa",
             "Tủ cao 2 m, 15 bản lề bị gỉ", "nhà 12 năm chưa sơn", "tới 12 giờ trưa thợ mới qua", "Có 20 phần trăm gạch bị bong", "Máy bơm 1 HP kêu to", "Rò gas thì gọi 114. Nấu xong nhớ khóa van bình"] {
@@ -427,6 +470,13 @@ mod tests {
         assert_eq!(recall(&found).unwrap()["enough"], true);
         assert_eq!(recall(&result(vec![row("case.spark", "synthetic_case", json!(0.95), 1.0, Value::Null)])).unwrap()["enough"], false);
         assert_eq!(recall(&found).unwrap()["response"]["items"][0]["retrieval_method"], "hybrid");
+        let pages = |cases: usize| { let mut rows: Vec<Value> = (1..=6).map(|at| row(&format!("fact.f{at}"), "product_fact", json!(0.9), 0.9, Value::Null)).collect();
+            rows.extend((1..=cases).map(|at| row(&format!("case.c{at}"), "synthetic_case", json!(0.6), 0.6, Value::Null))); order(&result(rows)) };
+        assert_eq!(pages(3), ["fact.f1", "fact.f2", "fact.f3", "case.c1", "case.c2"]);
+        assert_eq!((pages(1).len(), pages(1)[4].as_str(), pages(0)[4].as_str()), (5, "case.c1", "fact.f5"));
+        let mut cases: Vec<Value> = (1..=6).map(|at| row(&format!("case.c{at}"), "synthetic_case", json!(0.95), 0.9, Value::Null)).collect();
+        cases.push(row("fact.f1", "product_fact", json!(0.95), 0.9, Value::Null));
+        assert_eq!(order(&result(cases)), ["fact.f1", "case.c1", "case.c2", "case.c3", "case.c4"]);
     }
 
     #[test]

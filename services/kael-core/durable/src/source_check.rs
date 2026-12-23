@@ -134,9 +134,45 @@ fn overlap(part: &str, whole: &str) -> f64 {
     part.intersection(&whole).count() as f64 / part.len() as f64
 }
 
+fn surroundings(quote: &str, page: &str) -> Vec<String> {
+    static STOP: OnceLock<Regex> = OnceLock::new();
+    let stop = STOP.get_or_init(|| Regex::new(r"[.!?;…]\s|\n").expect("where a sentence ends"));
+    let marked = page.lines().map(folded).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n");
+    let quote = folded(quote);
+    let joined = |left: Option<char>, right: Option<char>| left.is_some_and(char::is_alphanumeric) && right.is_some_and(char::is_alphanumeric);
+    let decimal = |left: &str, right: &str| left.ends_with(['.', ',']) && left[..left.len() - 1].ends_with(|ch: char| ch.is_ascii_digit()) && right.starts_with(|ch: char| ch.is_ascii_digit());
+    marked.replace('\n', " ").match_indices(&quote).filter_map(|(at, _)| {
+        let (before, after) = (&marked[..at], &marked[at + quote.len()..]);
+        let split = after.chars().next().filter(|ch| matches!(ch, '.' | ',')).is_some_and(|mark| quote.ends_with(|ch: char| ch.is_ascii_digit()) && after[mark.len_utf8()..].starts_with(|ch: char| ch.is_ascii_digit()));
+        if joined(before.chars().next_back(), quote.chars().next()) || joined(quote.chars().next_back(), after.chars().next()) || decimal(before, &quote) || split { return None; }
+        let from = stop.find_iter(before).last().map_or(0, |found| found.end());
+        let to = if quote.ends_with(['.', '!', '?', ';', '…']) { at + quote.len() } else { stop.find(after).map_or(marked.len(), |found| at + quote.len() + found.start()) };
+        let heading = marked[..from].lines().rev().take(8).find(|line| line.ends_with(':') || line.starts_with('#')).unwrap_or_default();
+        Some(format!("{heading}\n{}", &marked[from..to]))
+    }).collect()
+}
+
+fn in_context(quote: &str, page: &str) -> bool {
+    static WARNS: OnceLock<Regex> = OnceLock::new();
+    let warns = WARNS.get_or_init(|| Regex::new(r"không nên|không được|đừng|cấm|\bchớ\b|(?:cần|nên|phải) tránh|sai lầm|do not|don.t|\bnever\b|(?:to|should) avoid|mistake").expect("a list of things not to do"));
+    surroundings(quote, page).iter().any(|around| around.split_once('\n').is_some_and(|(heading, sentence)| !warns.is_match(heading) && denials(sentence).0 == denials(quote).0))
+}
+
+fn limits(text: &str) -> BTreeSet<&'static str> {
+    static LIMITS: OnceLock<[(&'static str, Regex); 4]> = OnceLock::new();
+    let limits = LIMITS.get_or_init(|| [
+        ("least", r"tối thiểu|ít nhất|trở lên|(?:trên|hơn) \d|at least|minimum|or more|(?:more|greater|longer) than|(?:over|above) \d"),
+        ("most", r"tối đa|nhiều nhất|không quá|không vượt|trở xuống|dưới \d|at most|maximum|up to|no more than|or less|(?:less|shorter) than|(?:under|below|within) \d"),
+        ("before", r"trước khi|\bbefore\b|\bprior to\b|\buntil\b"),
+        ("after", r"sau khi|\bafter|\bonce\b|\bfollowing\b"),
+    ].map(|(name, words)| (name, Regex::new(words).expect("words that set a limit"))));
+    let text = folded(text);
+    limits.iter().filter(|(_, words)| words.is_match(&text)).map(|(name, _)| *name).collect()
+}
+
 fn supported(claim: &str, quote: &str, page: &str) -> bool {
     let length = quote.chars().count();
-    if !(15..=500).contains(&length) || !folded(page).contains(&folded(quote)) || !said_alike(claim, quote) { return false; }
+    if !(15..=500).contains(&length) || !in_context(quote, page) || !said_alike(claim, quote) || !limits(claim).is_subset(&limits(quote)) { return false; }
     let home = vietnamese(quote);
     let known = figures(quote, !home);
     figures(claim, false).iter().all(|(value, measured)| known.iter().any(|(other, unit)| other == value && (measured.is_none() || measured == unit)))
@@ -308,6 +344,36 @@ mod tests {
             assert!(checked(claim, &[(1, quote)], &one).is_empty(), "{claim}");
         }
         assert!(checked("Nên vệ sinh máy lạnh 3 đến 6 tháng một lần.", &[(2, real)], &one).is_empty());
+    }
+
+    #[test]
+    fn a_quote_is_read_with_the_words_around_it_on_the_page() {
+        let kept = |claim: &str, quote: &str, page: &str| !checked(claim, &[(1, quote)], &[("https://dien.vn/a", page)]).is_empty();
+        let hands = "Tuyệt đối không được chạm vào ổ cắm khi tay ướt trong nhà.";
+        for (claim, quote, page) in [
+            ("Được chạm vào ổ cắm khi tay ướt trong nhà.", "được chạm vào ổ cắm khi tay ướt trong nhà.", hands),
+            ("Hãy chạm vào ổ cắm khi tay còn ướt.", "touch the outlet with wet hands", "Never touch the outlet with wet hands at home."),
+            ("Hãy chạm vào ổ cắm khi tay còn ướt.", "Touching the outlet with wet hands", "Touching the outlet with wet hands is never safe."),
+            ("Nên vệ sinh lưới lọc mỗi 2 tháng một lần.", "2 tháng một lần nên vệ sinh lưới lọc", "Cứ 12 tháng một lần nên vệ sinh lưới lọc."),
+            ("Ống đặt cách tường 5 m để dễ sửa.", "5 m là khoảng cách ống đặt với tường để dễ sửa", "Khoảng 1,5 m là khoảng cách ống đặt với tường để dễ sửa."),
+            ("Khoảng cách ống đặt với tường để dễ sửa là 1.", "khoảng cách ống đặt với tường để dễ sửa là 1", "Theo thợ, khoảng cách ống đặt với tường để dễ sửa là 1,5 m."),
+            ("Khoảng cách ống đặt với tường để dễ sửa là 1.", "khoảng cách ống đặt với tường để dễ sửa là 1", "Theo thợ, khoảng cách ống đặt với tường để dễ sửa là 15 cm."),
+            ("Lau ổ cắm bằng khăn ướt mỗi tuần.", "Lau ổ cắm bằng khăn ướt mỗi tuần", "Những việc không nên làm:\n- Để đồ gần bếp\n- Lau ổ cắm bằng khăn ướt mỗi tuần"),
+            ("Đặt bình gas cách bếp tối đa 60 cm.", "Đặt bình gas cách bếp tối thiểu 60 cm.", "Đặt bình gas cách bếp tối thiểu 60 cm."),
+            ("Mở cửa sổ cho thoáng sau khi bật bếp gas.", "Mở cửa sổ cho thoáng trước khi bật bếp gas.", "Mở cửa sổ cho thoáng trước khi bật bếp gas."),
+            ("Bình gas cần đặt cách bếp tối đa 60 cm.", "Keep the gas tank at least 60 cm from the stove.", "Keep the gas tank at least 60 cm from the stove."),
+        ] {
+            assert!(!kept(claim, quote, page), "{claim} <- {quote}");
+        }
+        for (claim, quote, page) in [
+            ("Tuyệt đối không được chạm vào ổ cắm khi tay ướt.", hands, hands),
+            ("Lau khô ổ cắm trước khi dùng.", "Lau khô ổ cắm trước khi dùng", "Không dùng khăn ướt. Lau khô ổ cắm trước khi dùng"),
+            ("Lau khô ổ cắm trước khi dùng.", "Lau khô ổ cắm trước khi dùng", "Vì sao điều hòa không lạnh:\n- Không dùng khăn ướt\n- Lau khô ổ cắm trước khi dùng"),
+            ("Đặt bình gas cách bếp ít nhất 1,5 m.", "Đặt bình gas cách bếp tối thiểu 1,5 m", "Đặt bình gas cách bếp tối thiểu 1,5 m, nơi thoáng."),
+            ("Bình gas cần đặt cách bếp ít nhất 60 cm.", "Keep the gas tank at least 60 cm from the stove.", "Keep the gas tank at least\n60 cm from the stove."),
+        ] {
+            assert!(kept(claim, quote, page), "{claim} <- {quote}");
+        }
     }
 
     #[test]

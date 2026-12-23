@@ -1021,6 +1021,10 @@ fn confirmed_quantity_reused(task: &Value, scope: &Scope, units: u64, latest: &s
 }
 
 pub(crate) fn draft_matches(task: &Value, conversation: &str, case: &str) -> bool {
+    drafted_for(task, conversation, case) && task["artifact"]["draft"]["missing"].as_array().is_some_and(Vec::is_empty)
+}
+
+fn drafted_for(task: &Value, conversation: &str, case: &str) -> bool {
     let draft = &task["artifact"]["draft"];
     let Some(scope) = scope_for(case) else { return false; };
     task["conversation_id"] == conversation && task["kind"] == "service_request"
@@ -1029,7 +1033,7 @@ pub(crate) fn draft_matches(task: &Value, conversation: &str, case: &str) -> boo
         && draft["description"].as_str().is_some_and(|description| {
             !description.trim().is_empty() && (scope.subjects.is_empty() || scope.requested(description, cleared(&task["artifact"])))
         })
-        && draft["missing"].as_array().is_some_and(Vec::is_empty)
+        && draft["missing"].as_array().is_some_and(|missing| missing.iter().all(|field| matches!(field.as_str(), Some("location" | "preferred_time"))))
 }
 
 pub(crate) struct ResearchIntent<'a> {
@@ -1163,7 +1167,7 @@ pub(crate) fn priced_intent<'a, 'b>(
         return Err("explicit_current_price_request_and_quantity_required");
     }
     if let Some(id) = args.get("task_id")
-        && !task.is_some_and(|task| task["id"] == *id && draft_matches(task, conversation, case)) {
+        && !task.is_some_and(|task| task["id"] == *id && drafted_for(task, conversation, case)) {
         return Err("current_matching_service_draft_required");
     }
     let description = task.and_then(|task| task["artifact"]["draft"]["description"].as_str());
@@ -2537,6 +2541,10 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let mut named = args("electrical.outlet-replace");
         named["task_id"] = json!("draft");
         assert_eq!(intent_for(&named, "Thay 1 ổ cắm giá bao nhiêu?", Some(&water)).err(), Some("current_matching_service_draft_required"));
+        for (missing, refused) in [(json!(["location", "preferred_time"]), None), (json!(["description"]), Some("current_matching_service_draft_required")), (Value::Null, Some("current_matching_service_draft_required"))] {
+            let outlet = json!({"id":"draft","conversation_id":"conversation","kind":"service_request","status":"running","artifact":{"draft":{"service_id":"electric","description":"Thay ổ cắm phòng khách","missing":missing}}});
+            assert_eq!(intent_for(&named, "Thay 1 ổ cắm giá bao nhiêu?", Some(&outlet)).err(), refused, "{missing}");
+        }
         assert_eq!(intent_for(&args("minor_repairs.tv-bracket"), "Cần thay ổ cắm bị rỉ. Treo 1 tivi 55 inch giá bao nhiêu?", None).err(), Some("one_job_per_price_required"));
         assert_eq!(intent_for(&args("minor_repairs.tv-bracket"), "Treo 1 tivi 55 inch lên trần giá bao nhiêu?", None).err(), Some("professional_assessment_required"));
     }

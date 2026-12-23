@@ -131,6 +131,12 @@ export function validateCases(cases: readonly ServiceCase[]): void {
   }
 }
 
+function withinTwoYears(from: string, to: string): boolean {
+  const limit = new Date(from);
+  limit.setUTCFullYear(limit.getUTCFullYear() + 2);
+  return Date.parse(to) <= limit.getTime();
+}
+
 export function validateSources(sources: readonly KnowledgeSource[]): void {
   const ids = new Set<string>();
   for (const source of sources) {
@@ -155,8 +161,8 @@ export function validateSources(sources: readonly KnowledgeSource[]): void {
     if (source.source_kind === 'product_fact') requireValue(source.provenance === 'repository_contract' && source.review_state === 'repository_verified' && source.source_uri?.startsWith('repo:'), 'product fact requires repository evidence');
     const isPublic = source.source_kind === 'government_rule' || source.source_kind === 'vietnamese_article';
     requireValue(isPublic === (source.provenance === 'public_source') && (isPublic || source.review_state !== 'owner_approved'), 'public source misclassification');
-    if (isPublic) requireValue(source.visibility === 'public' && source.reviewed_at !== null && source.expires_at !== null && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?$/.test(source.source_uri ?? '')
-      && (source.source_kind !== 'government_rule' || /^https:\/\/(?:[a-z0-9-]+\.)*(?:gov\.vn|chinhphu\.vn)(?:\/|$)/.test(source.source_uri ?? '')), 'public source requires its address, review and expiry dates');
+    if (isPublic) requireValue(source.visibility === 'public' && source.reviewed_at !== null && source.expires_at !== null && withinTwoYears(source.reviewed_at, source.expires_at) && Date.parse(source.reviewed_at) >= Date.parse(source.effective_at ?? '') && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?$/.test(source.source_uri ?? '')
+      && (source.source_kind !== 'government_rule' || /^https:\/\/(?:[a-z0-9-]+\.)*(?:gov\.vn|chinhphu\.vn)(?:\/|$)/.test(source.source_uri ?? '')), 'public source requires its address, review and an expiry date within two years of it');
     if (source.source_kind === 'policy_placeholder') requireValue(source.publication !== 'published' && source.provenance === 'agent_draft', 'unapproved policy publication');
   }
 }
