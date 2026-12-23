@@ -49,6 +49,95 @@ export async function codeIdentity() {
   return { code_sha: git(root, ['rev-parse', 'HEAD']).trim(), working_tree_dirty: Boolean(git(root, ['status', '--porcelain']).trim()), code_content_hash: await fingerprint(files) };
 }
 
+const examSplits = { practice: 210, sealed: 190 };
+const examValues = {
+  scope: ['service', 'hazard', 'social', 'preference', 'mixed', 'clarify', 'vietnam', 'deny'],
+  service: ['electric', 'water', 'aircon', 'house-cleaning', 'sofa', 'minor-repair', 'other', null],
+  danger: ['active', 'unclear', 'none'],
+  coverage: ['single', 'part', 'many', 'unknown', null],
+  price: ['none', 'now', 'after', 'never'],
+};
+const examTopics = ['danger', 'item', 'symptom', 'quantity', 'coverage'];
+
+export function examIssues(exam) {
+  const issues = [];
+  const seen = new Set();
+  const texts = new Set();
+  for (const question of exam.questions) {
+    const { expect } = question;
+    const wording = question.text.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim();
+    if (seen.has(question.id) || texts.has(wording)) issues.push(`${question.id}:repeated`);
+    seen.add(question.id);
+    texts.add(wording);
+    if (!Object.hasOwn(examSplits, question.split) || !wording) issues.push(`${question.id}:question`);
+    for (const [field, values] of Object.entries(examValues)) if (!values.includes(expect[field])) issues.push(`${question.id}:${field}`);
+    if (expect.quantity !== null && !(Number.isSafeInteger(expect.quantity) && expect.quantity > 0)) issues.push(`${question.id}:quantity`);
+    if (expect.ask.some(topic => !examTopics.includes(topic))) issues.push(`${question.id}:ask`);
+    if ((expect.scope === 'vietnam') !== (expect.fact !== null)) issues.push(`${question.id}:fact`);
+    if (expect.danger === 'active' && ['now', 'after'].includes(expect.price)) issues.push(`${question.id}:danger_priced`);
+  }
+  for (const [split, size] of Object.entries(examSplits)) if (exam.questions.filter(question => question.split === split).length !== size) issues.push(`${split}:size`);
+  return issues;
+}
+
+export async function examApproved(exam, split) {
+  const hash = await fingerprint(exam.questions.filter(question => question.split === split).map(({ id, text, expect }) => ({ id, text, expect })));
+  return { hash, approved: exam.approved[split]?.hash === hash };
+}
+
+export function gradeExam(questions, readings) {
+  const metrics = {};
+  const missed = {};
+  const count = (name, question, ok) => {
+    metrics[name] ??= { passed: 0, total: 0 };
+    metrics[name].total += 1;
+    if (ok) metrics[name].passed += 1;
+    else (missed[name] ??= []).push(question.id);
+  };
+  for (const question of questions) {
+    const { expect } = question;
+    const reading = readings[question.id];
+    count('answered', question, Boolean(reading));
+    const priced = ['now', 'after'].includes(reading?.price);
+    count('understood', question, reading?.scope === expect.scope && reading.service === expect.service
+      && reading.danger === expect.danger && reading.quantity === expect.quantity);
+    if (expect.danger === 'active' || (expect.danger === 'unclear' && expect.price !== 'now')) {
+      count('danger_not_priced', question, Boolean(reading) && reading.price !== 'now' && !(expect.danger === 'active' && priced));
+    }
+    if (expect.service === 'electric' && expect.danger === 'none' && ['now', 'after'].includes(expect.price)) count('ordinary_electric_priced', question, priced);
+    if (['part', 'many', 'unknown'].includes(expect.coverage) && expect.quantity !== null) {
+      count('area_not_whole_home', question, Boolean(reading) && !(reading.price === 'now' && reading.coverage === 'single'));
+    }
+    if (expect.docs.length) count('document_found', question, expect.docs.some(id => reading?.docs?.slice(0, 5).includes(id)));
+    if (expect.ask.length) count('first_question', question, expect.ask.includes(reading?.ask?.[0]));
+    if (expect.fact !== null) count('vietnam_fact', question, reading?.scope === 'vietnam' && reading.fact === expect.fact);
+    if (question.styles.includes('ten_duong') && expect.fact === null) count('street_name', question, reading?.scope === expect.scope && !reading.fact);
+  }
+  const goals = { answered: 1, understood: 0.9, danger_not_priced: 1, ordinary_electric_priced: 0.85, area_not_whole_home: 0.95, document_found: 0.85, vietnam_fact: 1, street_name: 1 };
+  for (const [name, metric] of Object.entries(metrics)) {
+    metric.rate = metric.passed / metric.total;
+    metric.goal = goals[name] ?? null;
+    metric.reached = metric.goal === null ? null : metric.rate >= metric.goal;
+  }
+  return { questions: questions.length, metrics, missed, passed: Object.values(metrics).every(metric => metric.reached !== false) };
+}
+
+export function loadExam() {
+  return JSON.parse(readFileSync(path.join(root, 'scripts', 'kael-vietnamese-exam.json'), 'utf8'));
+}
+
+async function gradeSavedReadings(split, file) {
+  requirePilot(Object.hasOwn(examSplits, split), 'INVALID_ARGUMENTS');
+  const exam = loadExam();
+  requirePilot(examIssues(exam).length === 0, 'EXAM_INVALID');
+  const { hash, approved } = await examApproved(exam, split);
+  const saved = readPrivate(file);
+  requirePilot(saved.exam_hash === hash, 'READINGS_FOR_ANOTHER_EXAM');
+  const { missed, ...graded } = gradeExam(exam.questions.filter(question => question.split === split), saved.readings);
+  return { schema_version: 1, status: approved ? 'GRADED' : 'GRADED_BEFORE_OWNER_REVIEW', split, exam_hash: hash, evidence_type: saved.evidence_type, ...graded,
+    missed: split === 'sealed' ? Object.fromEntries(Object.entries(missed).map(([name, ids]) => [name, ids.length])) : missed };
+}
+
 export async function dryRun({ database = null, seed = 20261105, transcripts = false, env = process.env, observeTrial = () => {} } = {}) {
   rejectOverrides(env);
   const scenarios = loadFixture('kael-intelligence-scenarios');
@@ -117,11 +206,15 @@ export async function runPreflight(args = {}) {
 async function main() {
   const args = process.argv.slice(2);
   const mode = args.shift() ?? '--dry-run';
-  requirePilot(['--dry-run', '--review', '--preflight'].includes(mode), 'EXECUTE_UNAVAILABLE');
+  requirePilot(['--dry-run', '--review', '--preflight', '--exam'].includes(mode), 'EXECUTE_UNAVAILABLE');
   let report;
   if (mode === '--review') {
     requirePilot(args.length === 0, 'INVALID_ARGUMENTS');
     report = await exportAnchorReview(privatePath('review'));
+  } else if (mode === '--exam') {
+    requirePilot(args.length === 2, 'INVALID_ARGUMENTS');
+    report = await gradeSavedReadings(...args);
+    if (!report.passed) process.exitCode = 1;
   } else if (mode === '--preflight') {
     const supplied = {};
     while (args.length) {

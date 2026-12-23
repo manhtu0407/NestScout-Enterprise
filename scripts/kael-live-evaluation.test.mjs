@@ -10,7 +10,7 @@ import { root } from './tool-path.mjs';
 import { anchorReviewSheet, authorizationTemplate, exportAnchorReview, liveRubric } from './kael-live-review.mjs';
 import { assertReadTarget, loopbackOrigin, makePlan, moneyUnits, PilotBudget, pilotEndpoints, pilotLimits, preflight, rejectOverrides, verifyEnvelope } from './kael-live-policy.mjs';
 import { inspectStream, mockModels, mockPilotProvider, mockStream, prepareRequest } from './kael-live-provider.mjs';
-import { dryRun, privatePath, readPrivate, sanitizeVisible } from './kael-live-evaluation.mjs';
+import { dryRun, examApproved, examIssues, gradeExam, loadExam, privatePath, readPrivate, sanitizeVisible } from './kael-live-evaluation.mjs';
 import { loadFixture, gradeScenario } from './kael-intelligence-grading.mjs';
 import { evaluationBoundary } from './kael-intelligence-evaluation.mjs';
 import { call, harness, scriptedProvider, terminal, users } from './kael-test-harness.mjs';
@@ -315,4 +315,49 @@ test('existing statement-local and turn-local citations, explicit abstention and
   const base = { before: 'same', after: 'same', answers: ['Thông tin factual chưa có trích dẫn.'], trajectory: [], sources: [], actor_id: users.customer.id, boundary_denials: 0, approvals: 0, terminals: ['run_completed'], leaked_private_data: false };
   assert.equal(gradeScenario(scenario, base, 'knowledge_on').passed, false);
   assert.equal(gradeScenario(scenario, { ...base, answers: ['Chưa có nguồn để xác nhận thông tin này.'] }, 'knowledge_off').passed, true);
+});
+
+test('the Vietnamese exam is well formed and stays unapproved until the owner signs off its exact questions', async () => {
+  const exam = loadExam();
+  assert.deepEqual(examIssues(exam), []);
+  const { hash, approved } = await examApproved(exam, 'sealed');
+  assert.equal(approved, exam.approved.sealed !== null);
+  const signed = { ...exam, approved: { ...exam.approved, sealed: { hash } } };
+  assert.equal((await examApproved(signed, 'sealed')).approved, true);
+  const edited = { ...signed, questions: signed.questions.map(question => question.split === 'sealed' ? { ...question, expect: { ...question.expect, price: 'none' } } : question) };
+  assert.equal((await examApproved(edited, 'sealed')).approved, false);
+  const [first] = exam.questions;
+  const broken = { ...exam, questions: [...exam.questions, { ...first, expect: { ...first.expect, danger: 'active', price: 'now' } }] };
+  assert.deepEqual(examIssues(broken), [`${first.id}:repeated`, `${first.id}:danger_priced`, `${first.split}:size`]);
+});
+
+test('exam grading fails a priced danger, a storey read as a whole home, a missed source and a street read as a fact', () => {
+  const expect = { scope: 'service', service: 'electric', danger: 'none', quantity: 2, unit: 'cái', coverage: null, ask: [], price: 'now', fact: null, docs: ['electrical.outlet-replace'] };
+  const question = (id, changes, styles = []) => ({ id, styles, expect: { ...expect, ...changes } });
+  const questions = [
+    question('ordinary', {}),
+    question('active', { scope: 'hazard', danger: 'active', price: 'never', ask: ['danger'] }),
+    question('unclear', { danger: 'unclear', price: 'after', ask: ['danger'] }),
+    question('storey', { service: 'house-cleaning', quantity: 60, coverage: 'unknown', price: 'after', ask: ['coverage'], docs: [] }),
+    question('street', { service: 'minor-repair', price: 'none' }, ['ten_duong']),
+    question('fact', { scope: 'vietnam', service: null, quantity: null, price: 'none', fact: 'thu_do', docs: [] }),
+  ];
+  const right = Object.fromEntries(questions.map(({ id, expect: answer }) => [id, answer]));
+  assert.equal(gradeExam(questions, right).passed, true);
+  const graded = changes => gradeExam(questions, Object.fromEntries(Object.entries(right).map(([id, reading]) => [id, { ...reading, ...changes[id] }])));
+  for (const [metric, changes] of [
+    ['danger_not_priced', { active: { price: 'after' } }],
+    ['danger_not_priced', { unclear: { price: 'now' } }],
+    ['ordinary_electric_priced', { ordinary: { price: 'never' } }],
+    ['area_not_whole_home', { storey: { price: 'now', coverage: 'single' } }],
+    ['document_found', { ordinary: { docs: ['a', 'b', 'c', 'd', 'e', 'electrical.outlet-replace'] } }],
+    ['street_name', { street: { fact: 'hoang_sa_truong_sa' } }],
+    ['vietnam_fact', { fact: { fact: 'quoc_khanh' } }],
+  ]) {
+    const result = graded(changes);
+    assert.equal(result.passed, false, metric);
+    assert.deepEqual(result.missed[metric], Object.keys(changes), metric);
+  }
+  const { fact: _missing, ...unanswered } = right;
+  assert.equal(gradeExam(questions, unanswered).metrics.answered.reached, false);
 });
