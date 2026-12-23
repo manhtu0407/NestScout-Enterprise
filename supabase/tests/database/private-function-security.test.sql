@@ -38,7 +38,8 @@ select is_empty($$
       'finance_participant_capability','finance_my_withdrawals','admin_finance_withdrawals','admin_finance_withdrawal_update','finance_worker_rewards','finance_sandbox_access',
       'admin_finance_sandbox_summary','admin_finance_sandbox_withdrawals','admin_finance_sandbox_withdrawal_update',
       'admin_finance_refund_reviews','admin_finance_refund_review','admin_finance_refund_allocate',
-      'admin_finance_refund_cancel_allocation',
+      'admin_finance_refund_cancel_allocation','admin_finance_cash_refund_basis','admin_finance_debt_collections','admin_finance_confirm_debt_collection',
+      'propose_itemized_scope','attach_material_receipt','material_receipt_access',
       'admin_finance_collection_review','admin_finance_collection_reviews',
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
@@ -60,7 +61,7 @@ select is_empty($$
       'claim_push_deliveries','finish_push_delivery','process_account_deletions','purge_expired_data',
       'finance_checkout_basis','finance_open_direct','finance_withdrawal_basis','finance_request_withdrawal','finance_reward_basis','finance_credit_reward',
       'finance_v2_checkout_basis','finance_v2_open','finance_simulation_context','finance_record_collection',
-      'finance_open_debt_repayment','finance_debt_repayment_context','finance_record_debt_repayment',
+      'finance_open_debt_repayment','finance_debt_repayment_context','finance_record_debt_repayment','finance_post_cash_refund',
       'record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome','sweep_expired_booking_holds','reconcile_job_settlement','begin_worker_payout','record_worker_payout_outcome')
 $$, 'The trusted server role reaches only the reviewed Kael-internal operations in the private schema');
 
@@ -96,12 +97,12 @@ select is_empty($$
       'finance_refund_review_json','admin_finance_refund_reviews','admin_finance_refund_review','admin_finance_refund_allocate',
       'admin_finance_refund_cancel_allocation','finance_refund_allocation_reference_guard',
       'finance_debt_repayment_basis','finance_debt_repayment_json','finance_open_debt_repayment',
-      'finance_debt_repayment_context','finance_record_debt_repayment')
+      'finance_debt_repayment_context','finance_record_debt_repayment','admin_finance_cash_refund_basis','finance_post_cash_refund')
 $$, 'Only reviewed deposit, evidence and refund functions exist');
 select is_empty($$
   select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='public' and p.proname in ('record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome',
-    'finance_open_debt_repayment','finance_debt_repayment_context','finance_record_debt_repayment')
+    'finance_open_debt_repayment','finance_debt_repayment_context','finance_record_debt_repayment','finance_post_cash_refund')
     and (has_function_privilege('authenticated',p.oid,'execute') or has_function_privilege('anon',p.oid,'execute'))
 $$, 'Clients cannot assert payment evidence or refund outcomes');
 
@@ -112,7 +113,8 @@ select is_empty($$
     and c.relname not in ('worker_payout_accounts','worker_payout_accounts_qr','payment_evidence','service_refunds','refund_events','job_settlements','worker_payout_policy','worker_payouts','worker_payout_events',
       'finance_refund_reviews','finance_refund_evidence','finance_refund_adjustments','finance_refund_allocations',
       'finance_refund_allocation_cancellations',
-      'finance_debt_repayment_intents','finance_debt_repayment_evidence','finance_debt_repayment_journal','finance_debt_repayment_allocations')
+      'finance_debt_repayment_intents','finance_debt_repayment_evidence','finance_debt_repayment_journal','finance_debt_repayment_allocations',
+      'finance_debt_refund_allocations','finance_business_payee')
 $$, 'Only reviewed server-only payment relations exist');
 select is_empty($$
   select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
@@ -121,6 +123,7 @@ select is_empty($$
       'finance_referral_codes','finance_referral_attributions','finance_referral_limits','finance_referral_reservations',
       'finance_inviter_entitlements','finance_debt_obligations','finance_debt_allocations','finance_collection_intents','finance_collection_evidence','finance_monthly_awards','finance_direct_commitments','finance_sandbox_admins',
       'finance_debt_repayment_intents','finance_debt_repayment_evidence','finance_debt_repayment_journal','finance_debt_repayment_allocations','finance_debt_recoveries',
+      'finance_debt_refund_allocations','finance_business_payee',
       'finance_refund_reviews','finance_refund_evidence','finance_refund_adjustments',
       'finance_bank_bins','finance_withdrawal_requests','finance_withdrawal_events','finance_reward_tiers','finance_reward_points','finance_reward_awards')
     and (has_table_privilege('authenticated',c.oid,'select,insert,update,delete') or has_table_privilege('anon',c.oid,'select,insert,update,delete'))

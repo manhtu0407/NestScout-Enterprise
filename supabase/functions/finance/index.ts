@@ -11,18 +11,24 @@ type Basis = {
 type Withdrawal = { key: string; amount: string };
 type PaymentMethod = 'direct' | 'enterprise_qr';
 type Repayment = { repayment: 'open' } | { repayment: 'simulate'; reference: string };
-type Command = { job: string; method?: PaymentMethod; simulate?: true } | Withdrawal | { reward: true } | Repayment;
+type CashRefund = { refund: string; amount: string; labour: string; note: string };
+type Command = { job: string; method?: PaymentMethod; simulate?: true } | Withdrawal | { reward: true } | Repayment | CashRefund;
 
 type FinanceWasm = {
   reward_increment(target: bigint, released: bigint, cap: bigint, remaining: bigint): bigint;
   withdrawal_allowed(balance: bigint, reserved: bigint, held: bigint, requested: bigint): number;
   checkout_commission(gross: bigint, discount: bigint): bigint;
   checkout_discount(gross: bigint, promotion: number): bigint;
+  commissionable_labour(gross: bigint, materials: bigint, evidenced: bigint): bigint;
+  labour_discount(labour: bigint, promotion: number): bigint;
+  labour_commission(gross: bigint, labour: bigint, discount: bigint): bigint;
+  commission_refund(commission: bigint, discount: bigint, labour: bigint, refunded: bigint): bigint;
   checkout_direct_allowed(balance: bigint, reserved: bigint, held: bigint, commission: bigint, limit: bigint): number;
 };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const integer = /^-?\d{1,19}$/u;
+const money = /^(?:0|[1-9]\d{0,15})$/u;
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
@@ -56,10 +62,25 @@ function validBasis(value: unknown): value is Basis {
     typeof row[key] === 'string' && integer.test(row[key]));
 }
 
+function validMoney(value: unknown): value is string {
+  return typeof value === 'string' && money.test(value) && Number.isSafeInteger(Number(value));
+}
+
+function orderTerms(core: FinanceWasm, basis: Record<string, unknown>) {
+  const gross = BigInt(String(basis.gross));
+  const promotion = Number(basis.promotion);
+  if (basis.revision !== 3) return { commission: core.checkout_commission(gross, 0n), discount: core.checkout_discount(gross, promotion) };
+  if (!validMoney(basis.materials) || !validMoney(basis.evidenced)) return { commission: -1n, discount: -1n };
+  const labour = core.commissionable_labour(gross, BigInt(basis.materials), BigInt(basis.evidenced));
+  if (labour < 0n) return { commission: -1n, discount: -1n };
+  const discount = core.labour_discount(labour, promotion);
+  return { commission: discount < 0n ? -1n : core.labour_commission(gross, labour, discount), discount };
+}
+
 async function readCommand(request: Request): Promise<Command | null> {
   const stream = request.body?.getReader();
   if (!stream) return null;
-  const buffer = new Uint8Array(256);
+  const buffer = new Uint8Array(2560);
   let length = 0;
   try {
     for (;;) {
@@ -87,6 +108,11 @@ async function readCommand(request: Request): Promise<Command | null> {
         return { job: body.job_id, method: body.method };
       }
       if (fields === 2 && body.action === 'simulate_qr') return { job: body.job_id, simulate: true };
+    }
+    if (Object.keys(body).length === 5 && body.action === 'cash_refund' && typeof body.job_id === 'string' && uuid.test(body.job_id)
+      && validMoney(body.amount) && validMoney(body.labour) && typeof body.note === 'string'
+      && body.note.trim().length >= 4 && body.note.trim().length <= 500) {
+      return { refund: body.job_id, amount: body.amount, labour: body.labour, note: body.note.trim() };
     }
     if (Object.keys(body).length === 3 && body.action === 'withdraw' && typeof body.key === 'string' && uuid.test(body.key)
       && typeof body.amount === 'string' && /^[1-9][0-9]{0,15}$/u.test(body.amount) && Number.isSafeInteger(Number(body.amount))) {
@@ -191,7 +217,23 @@ Deno.serve(async request => {
       if (fault?.code === '40001' || fault?.code === '22023') return problem(409, 'reward_unavailable');
       return problem(503, 'reward_unavailable');
     }
-
+    if ('refund' in command) {
+      const context = await rpc('admin_finance_cash_refund_basis', { p_job: command.refund }, publicKey, authorization);
+      if (!context.ok) return problem(context.status === 401 || context.status === 403 ? 403 : 503, 'refund_unavailable');
+      const basis = record(await context.json());
+      if (!basis || !['commission', 'discount', 'labour', 'payable'].every(key => validMoney(basis[key]))) {
+        return problem(409, 'refund_unavailable');
+      }
+      const returned = (await wasm()).commission_refund(BigInt(String(basis.commission)), BigInt(String(basis.discount)),
+        BigInt(String(basis.labour)), BigInt(command.labour));
+      if (returned < 0n) return problem(409, 'refund_unavailable');
+      const posted = await rpc('finance_post_cash_refund', {
+        p_actor: actor, p_job: command.refund, p_refund: command.amount, p_labour: command.labour,
+        p_returned: returned.toString(), p_note: command.note,
+      }, serviceKey, serviceAuthorization);
+      if (posted.ok) return response(200, await posted.json());
+      return problem(posted.status >= 500 ? 503 : 409, 'refund_unavailable');
+    }
 
     const { job, method, simulate } = command;
     if (simulate) {
@@ -214,16 +256,13 @@ Deno.serve(async request => {
     }
     if (order?.state !== 'ready') return problem(409, 'checkout_unavailable');
 
-    if (order.synthetic_qr === true) {
+    if (order.synthetic_qr === true || order.revision === 3) {
       const context = await rpc('finance_v2_checkout_basis', { p_job: job, p_actor: actor }, serviceKey, serviceAuthorization);
       if (!context.ok) return problem(503, 'checkout_unavailable');
       const basis = record(await context.json());
       if (!basis || typeof basis.gross !== 'string' || !integer.test(basis.gross)
         || typeof basis.promotion !== 'number') return problem(409, 'checkout_changed');
-      const core = await wasm();
-      const gross = BigInt(basis.gross);
-      const commission = core.checkout_commission(gross, 0n);
-      const discount = core.checkout_discount(gross, basis.promotion);
+      const { commission, discount } = orderTerms(await wasm(), basis);
       if (commission < 0n || discount < 0n) return problem(409, 'checkout_unavailable');
       const opened = await rpc('finance_v2_open', {
         p_job: job, p_actor: actor, p_method: method ?? 'direct', p_basis: basis,

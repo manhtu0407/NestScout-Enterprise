@@ -883,14 +883,14 @@ isOneToOne: false
                   ]
                 },"service_scope_changes": {
                   Row: {
-                    "basis": string,"created_at": string,"currency": string,"decided_at": string | null,"decided_by": string | null,"decided_from_version": number | null,"decision": string,"id": string,"job_id": string,"new_amount_minor": number,"new_scope": string,"old_amount_minor": number,"old_scope": string,"proposal_key": string,"proposed_by": string,"proposed_from_version": number,"rationale": string,"sequence": number
+                    "basis": string,"created_at": string,"currency": string,"decided_at": string | null,"decided_by": string | null,"decided_from_version": number | null,"decision": string,"id": string,"job_id": string,"labour_minor": number | null,"new_amount_minor": number,"new_scope": string,"old_amount_minor": number,"old_scope": string,"proposal_key": string,"proposed_by": string,"proposed_from_version": number,"rationale": string,"sequence": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "basis": string,"created_at"?: string,"currency": string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"id"?: string,"job_id": string,"new_amount_minor": number,"new_scope": string,"old_amount_minor": number,"old_scope": string,"proposal_key": string,"proposed_by": string,"proposed_from_version": number,"rationale": string,"sequence": number
+                    "basis": string,"created_at"?: string,"currency": string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"id"?: string,"job_id": string,"labour_minor"?: number | null,"new_amount_minor": number,"new_scope": string,"old_amount_minor": number,"old_scope": string,"proposal_key": string,"proposed_by": string,"proposed_from_version": number,"rationale": string,"sequence": number
                   }
                   Update: {
-                    "basis"?: string,"created_at"?: string,"currency"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"id"?: string,"job_id"?: string,"new_amount_minor"?: number,"new_scope"?: string,"old_amount_minor"?: number,"old_scope"?: string,"proposal_key"?: string,"proposed_by"?: string,"proposed_from_version"?: number,"rationale"?: string,"sequence"?: number
+                    "basis"?: string,"created_at"?: string,"currency"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"id"?: string,"job_id"?: string,"labour_minor"?: number | null,"new_amount_minor"?: number,"new_scope"?: string,"old_amount_minor"?: number,"old_scope"?: string,"proposal_key"?: string,"proposed_by"?: string,"proposed_from_version"?: number,"rationale"?: string,"sequence"?: number
                   }
                   Relationships: [
                     {
@@ -898,6 +898,26 @@ isOneToOne: false
       columns: ["job_id"]
 isOneToOne: false
       referencedRelation: "service_jobs"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"service_scope_materials": {
+                  Row: {
+                    "amount_minor": number | null,"name": string,"position": number,"quantity": number,"receipt_attached_at": string | null,"receipt_path": string | null,"scope_change_id": string,"unit_price_minor": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_minor"?: never,"name": string,"position": number,"quantity": number,"receipt_attached_at"?: string | null,"receipt_path"?: string | null,"scope_change_id": string,"unit_price_minor": number
+                  }
+                  Update: {
+                    "amount_minor"?: never,"name"?: string,"position"?: number,"quantity"?: number,"receipt_attached_at"?: string | null,"receipt_path"?: string | null,"scope_change_id"?: string,"unit_price_minor"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_scope_materials_scope_change_id_fkey"
+      columns: ["scope_change_id"]
+isOneToOne: false
+      referencedRelation: "service_scope_changes"
       referencedColumns: ["id"]
     }
                   ]
@@ -1084,10 +1104,19 @@ isOneToOne: false
 "admin_decide_worker_qualification":
 { Args: { "p_decision": string,"p_reason": string,"p_version": number,"p_worker": string }; Returns: Json
                            },
+"admin_finance_cash_refund_basis":
+{ Args: { "p_job": string }; Returns: Json
+                           },
 "admin_finance_collection_review":
 { Args: { "p_action": string,"p_event": string,"p_note": string,"p_reconcile": boolean }; Returns: string
                            },
 "admin_finance_collection_reviews":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_finance_confirm_debt_collection":
+{ Args: { "p_amount": number,"p_bank_reference": string,"p_reference": string }; Returns: Json
+                           },
+"admin_finance_debt_collections":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "admin_finance_refund_allocate":
@@ -1152,6 +1181,9 @@ isOneToOne: false
                            },
 "approve_worker_payout":
 { Args: { "p_payout_id": string }; Returns: Json
+                           },
+"attach_material_receipt":
+{ Args: { "p_path": string,"p_positions": (number)[],"p_scope_change": string }; Returns: number
                            },
 "begin_service_refund":
 { Args: { "p_refund_id": string }; Returns: Json
@@ -1302,6 +1334,9 @@ isOneToOne: false
                            },
 "finance_participant_capability":
 { Args: { "p_audience": string }; Returns: string
+                           },
+"finance_post_cash_refund":
+{ Args: { "p_actor": string,"p_job": string,"p_labour": number,"p_note": string,"p_refund": number,"p_returned": number }; Returns: Json
                            },
 "finance_reconfirm_direct":
 { Args: { "p_amount": number,"p_job": string,"p_reference": string }; Returns: Json
@@ -1647,6 +1682,9 @@ isOneToOne: false
                            },
 "process_account_deletions":
 { Args: { "p_grace": string }; Returns: number
+                           },
+"propose_itemized_scope":
+{ Args: { "p_job_id": string,"p_key": string,"p_labour": number,"p_materials": Json,"p_rationale": string,"p_scope": string,"p_version": number }; Returns: string
                            },
 "propose_service_scope":
 { Args: { "p_amount": number,"p_job_id": string,"p_key": string,"p_rationale": string,"p_scope": string,"p_version": number }; Returns: string

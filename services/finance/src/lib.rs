@@ -1,6 +1,7 @@
 const COMMISSION_BPS: i64 = 1_500;
 const FIRST_ORDER_BPS: i64 = 1_499;
 const CUSTOMER_INVITER_BPS: i64 = 1_000;
+const MATERIAL_RECEIPT_THRESHOLD: i64 = 200_000;
 
 fn rounded_bps(amount: i64, basis_points: i64) -> i64 {
     (amount / 10_000) * basis_points + ((amount % 10_000) * basis_points + 5_000) / 10_000
@@ -16,6 +17,26 @@ pub extern "C" fn checkout_discount(gross: i64, promotion: i32) -> i64 {
         1 => rounded_bps(gross, FIRST_ORDER_BPS),
         2 => rounded_bps(gross, CUSTOMER_INVITER_BPS),
         _ => -1,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn labour_discount(labour: i64, promotion: i32) -> i64 {
+    match (labour, promotion) {
+        (0, 0..=2) => 0,
+        _ => checkout_discount(labour, promotion),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn commissionable_labour(gross: i64, materials: i64, evidenced: i64) -> i64 {
+    if gross <= 0 || !(0..=gross).contains(&materials) || !(0..=materials).contains(&evidenced) {
+        return -1;
+    }
+    if materials < MATERIAL_RECEIPT_THRESHOLD {
+        gross - materials
+    } else {
+        gross - evidenced
     }
 }
 
@@ -60,6 +81,24 @@ impl Checkout {
         }
 
         let commission = rounded_bps(gross, COMMISSION_BPS);
+        Some(Self {
+            gross,
+            commission,
+            worker_earnings: gross - commission,
+            discount,
+            payable: gross - discount,
+        })
+    }
+
+    pub fn on_labour(gross: i64, labour: i64, discount: i64) -> Option<Self> {
+        if gross <= 0 || !(0..=gross).contains(&labour) {
+            return None;
+        }
+
+        let commission = rounded_bps(labour, COMMISSION_BPS);
+        if !(0..=commission).contains(&discount) {
+            return None;
+        }
         Some(Self {
             gross,
             commission,
@@ -115,6 +154,34 @@ pub fn can_withdraw(balance: i64, reserved: i64, held: i64, requested: i64) -> b
 #[no_mangle]
 pub extern "C" fn checkout_commission(gross: i64, discount: i64) -> i64 {
     Checkout::new(gross, discount).map_or(-1, |checkout| checkout.commission)
+}
+
+#[no_mangle]
+pub extern "C" fn labour_commission(gross: i64, labour: i64, discount: i64) -> i64 {
+    Checkout::on_labour(gross, labour, discount).map_or(-1, |checkout| checkout.commission)
+}
+
+#[no_mangle]
+pub extern "C" fn commission_refund(
+    commission: i64,
+    discount: i64,
+    labour: i64,
+    refunded_labour: i64,
+) -> i64 {
+    if commission < 0
+        || !(0..=commission).contains(&discount)
+        || labour < 0
+        || !(0..=labour).contains(&refunded_labour)
+    {
+        return -1;
+    }
+    if labour == 0 {
+        return 0;
+    }
+    let retained = i128::from(commission - discount);
+    let labour = i128::from(labour);
+    let returned = (retained * i128::from(refunded_labour) * 2 + labour) / (labour * 2);
+    returned as i64
 }
 
 #[no_mangle]
@@ -180,6 +247,81 @@ mod tests {
             assert_eq!(enterprise.worker_balance_change, 850_000);
             assert_eq!(enterprise.platform_contribution, retained);
         }
+    }
+
+    #[test]
+    fn labour_rules_match_the_approved_examples() {
+        let cases = [
+            (400_000, 0, 600_000, 90_000, 0, 1_000_000, -90_000),
+            (400_000, 1, 600_000, 90_000, 89_940, 910_060, -60),
+            (400_000, 2, 600_000, 90_000, 60_000, 940_000, -30_000),
+            (0, 0, 1_000_000, 150_000, 0, 1_000_000, -150_000),
+        ];
+        for (evidenced, promotion, base, commission, discount, payable, worker_change) in cases {
+            assert_eq!(commissionable_labour(1_000_000, 400_000, evidenced), base);
+            assert_eq!(checkout_discount(base, promotion), discount);
+            let terms = Checkout::on_labour(1_000_000, base, discount).unwrap();
+            assert_eq!(terms.commission, commission);
+            assert_eq!(terms.payable, payable);
+            assert_eq!(terms.worker_earnings, 1_000_000 - commission);
+            assert_eq!(
+                terms.posting(PaymentMethod::Direct).worker_balance_change,
+                worker_change
+            );
+        }
+    }
+
+    #[test]
+    fn material_receipts_are_required_from_the_threshold() {
+        assert_eq!(commissionable_labour(500_000, 199_999, 0), 300_001);
+        assert_eq!(commissionable_labour(500_000, 200_000, 0), 500_000);
+        assert_eq!(commissionable_labour(500_000, 200_000, 150_000), 350_000);
+        assert_eq!(commissionable_labour(500_000, 200_000, 200_000), 300_000);
+        assert_eq!(commissionable_labour(500_000, 500_000, 500_000), 0);
+        for (gross, materials, evidenced) in [
+            (0, 0, 0),
+            (500_000, 500_001, 0),
+            (500_000, -1, 0),
+            (500_000, 200_000, 200_001),
+            (500_000, 200_000, -1),
+        ] {
+            assert_eq!(commissionable_labour(gross, materials, evidenced), -1);
+        }
+    }
+
+    #[test]
+    fn labour_promotions_never_exceed_the_commission() {
+        for labour in (0..=20_000).chain([1_000_003, 9_007_199_254_740_991]) {
+            let gross = labour.max(1);
+            for promotion in 0..=2 {
+                let discount = labour_discount(labour, promotion);
+                let terms = Checkout::on_labour(gross, labour, discount).unwrap();
+                assert!(discount <= terms.commission);
+                assert!(terms.posting(PaymentMethod::Direct).worker_balance_change <= 0);
+            }
+        }
+        assert!(Checkout::on_labour(1_000_000, 600_000, 90_001).is_none());
+        assert!(Checkout::on_labour(1_000_000, 1_000_001, 0).is_none());
+        assert!(Checkout::on_labour(1_000_000, -1, 0).is_none());
+        assert_eq!(labour_discount(-1, 1), -1);
+        assert_eq!(labour_discount(600_000, 3), -1);
+    }
+
+    #[test]
+    fn refunds_return_the_retained_commission_in_proportion() {
+        assert_eq!(commission_refund(90_000, 0, 600_000, 600_000), 90_000);
+        assert_eq!(commission_refund(90_000, 0, 600_000, 200_000), 30_000);
+        assert_eq!(commission_refund(90_000, 89_940, 600_000, 600_000), 60);
+        assert_eq!(commission_refund(90_000, 60_000, 600_000, 300_000), 15_000);
+        assert_eq!(commission_refund(90_000, 0, 600_000, 0), 0);
+        assert_eq!(commission_refund(0, 0, 0, 0), 0);
+        assert_eq!(commission_refund(90_000, 0, 600_000, 600_001), -1);
+        assert_eq!(commission_refund(90_000, 90_001, 600_000, 1), -1);
+        assert_eq!(commission_refund(90_000, 0, 600_000, -1), -1);
+        assert_eq!(
+            commission_refund(i64::MAX, 0, i64::MAX, i64::MAX),
+            i64::MAX
+        );
     }
 
     #[test]
