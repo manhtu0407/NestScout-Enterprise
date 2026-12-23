@@ -1,3 +1,4 @@
+import { fieldText } from '@/features/shared';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -34,10 +35,10 @@ export function IntakeFieldInput({ field, value, error, onChange }: Props) {
           })}
         </View>
       ) : (
-        <View style={[styles.box, field.kind === 'multiline' && styles.boxMultiline]}>
+        <View style={styles.box}>
           <TextInput
             accessibilityLabel={label}
-            style={[styles.input, field.kind === 'multiline' && styles.inputMultiline, webInputStyle]}
+            style={[field.kind === 'multiline' ? fieldText.area : fieldText.line, styles.input, field.kind === 'multiline' && styles.inputMultiline, webInputStyle]}
             value={value}
             onChangeText={onChange}
             placeholder={field.placeholder === undefined ? undefined : intakeText(field.placeholder, language)}
@@ -58,9 +59,8 @@ const styles = StyleSheet.create({
   field: { marginBottom: metrics.fieldGap },
   label: { color: colors.sectionTitle, fontSize: metrics.fieldLabelSize, fontWeight: metrics.fieldLabelWeight, marginBottom: metrics.fieldLabelGap, marginLeft: metrics.sectionTitleInset },
   box: { minHeight: metrics.fieldHeight, borderRadius: metrics.fieldRadius, paddingHorizontal: metrics.fieldPaddingHorizontal, backgroundColor: colors.searchFill, justifyContent: 'center' },
-  boxMultiline: { paddingVertical: metrics.consentPadding },
   input: { color: horizonColors.text, fontSize: metrics.fieldFontSize, minHeight: metrics.fieldHeight },
-  inputMultiline: { minHeight: metrics.supportBodyMinHeight, textAlignVertical: 'top' },
+  inputMultiline: { minHeight: metrics.supportBodyMinHeight },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: metrics.skillChipGap },
   chip: { minHeight: metrics.buttonHeight, paddingHorizontal: metrics.skillChipPaddingHorizontal, borderRadius: metrics.buttonRadius, backgroundColor: colors.secondaryFill, justifyContent: 'center' },
   chipSelected: { backgroundColor: colors.primaryFill },

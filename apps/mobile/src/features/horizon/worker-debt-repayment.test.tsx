@@ -34,8 +34,8 @@ test('a real repayment shows the business account and never offers to confirm th
   await render(<WorkerDebtRepayment userId="worker" available onChange={refresh} />);
   await fireEvent.press(screen.getByRole('button', { name: 'Mở mã QR trả hoa hồng' }));
   expect(await screen.findByLabelText('Mã QR trả hoa hồng cho NestScout')).toBeTruthy();
-  expect(screen.getByText('Vietcombank · 0123456789 · NESTSCOUT')).toBeTruthy();
-  expect(screen.getByText('Nội dung chuyển khoản: NS0123456789ABCDEF0123')).toBeTruthy();
+  expect(screen.getByLabelText('Số tài khoản 0123456789')).toBeTruthy();
+  expect(screen.getByLabelText('Nội dung NS0123456789ABCDEF0123')).toBeTruthy();
   expect(screen.queryByText(/thử nghiệm/)).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Tải lại số nợ' }));
   expect(refresh).toHaveBeenCalledTimes(1);

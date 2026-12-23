@@ -4,6 +4,7 @@ import { Animated, Easing, StyleSheet, Text, TextInput, View, type ColorValue, t
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { fieldText } from './field-text';
 import { useGlassAccessibility } from './glass-interaction';
 
 const metrics = horizonLayout.floatingField;
@@ -17,13 +18,14 @@ type Props = Omit<TextInputProps, 'style'> & {
   hint?: string;
   error?: string;
   invalid?: boolean;
+  compact?: boolean;
   accent?: ColorValue;
   leading?: ReactNode;
   trailing?: ReactNode;
   ref?: Ref<ComponentRef<typeof TextInput>>;
 };
 
-export function FloatingField({ label, value, hint, error, invalid = false, accent, leading, trailing, placeholder, multiline, editable = true, onFocus, onBlur, ref, ...props }: Props) {
+export function FloatingField({ label, value, hint, error, invalid = false, compact = false, accent, leading, trailing, placeholder, multiline, editable = true, onFocus, onBlur, ref, accessibilityLabel = label, ...props }: Props) {
   const { reduceMotion } = useGlassAccessibility();
   const [focused, setFocused] = useState(false);
   const floated = focused || value !== '' || Boolean(leading);
@@ -41,12 +43,12 @@ export function FloatingField({ label, value, hint, error, invalid = false, acce
 
   return (
     <View style={styles.field}>
-      <View style={[styles.box, multiline && styles.boxMultiline, focused && styles.boxActive, focused && accent !== undefined && { borderColor: accent }, wrong && styles.boxError, !editable && styles.boxLocked]}>
+      <View style={[styles.box, multiline && styles.boxMultiline, multiline && compact && styles.boxCompact, focused && styles.boxActive, focused && accent !== undefined && { borderColor: accent }, wrong && styles.boxError, !editable && styles.boxLocked]}>
         {leading}
         <TextInput
           {...props}
           ref={ref}
-          accessibilityLabel={label}
+          accessibilityLabel={accessibilityLabel}
           accessibilityHint={error ?? hint}
           accessibilityState={{ disabled: !editable }}
           editable={editable}
@@ -56,7 +58,7 @@ export function FloatingField({ label, value, hint, error, invalid = false, acce
           placeholderTextColor={colors.placeholder}
           onFocus={event => { setFocused(true); onFocus?.(event); }}
           onBlur={event => { setFocused(false); onBlur?.(event); }}
-          style={[styles.input, multiline && styles.inputMultiline, webInputStyle]}
+          style={[multiline ? fieldText.area : fieldText.line, styles.input, multiline && styles.inputMultiline, multiline && compact && styles.inputCompact, webInputStyle]}
         />
         {trailing}
         <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.labelSlot, { transform: [{ translateY: lift }, { scale: shrink }] }]}>
@@ -74,15 +76,17 @@ const styles = StyleSheet.create({
   field: { paddingTop: metrics.topRoom },
   box: { minHeight: metrics.height, flexDirection: 'row', alignItems: 'center', gap: metrics.gap, paddingHorizontal: metrics.paddingHorizontal, borderRadius: metrics.radius, borderWidth: metrics.border, borderColor: colors.border, backgroundColor: colors.fill },
   boxMultiline: { minHeight: metrics.multilineHeight, alignItems: 'flex-start' },
+  boxCompact: { minHeight: metrics.compactHeight },
   boxActive: { borderColor: colors.borderActive },
   boxError: { borderColor: colors.borderError },
   boxLocked: { opacity: metrics.lockedOpacity },
   input: { flex: 1, minWidth: 0, minHeight: metrics.inputHeight, color: colors.value, fontSize: metrics.fontSize },
-  inputMultiline: { minHeight: metrics.multilineInputHeight, paddingTop: metrics.multilinePaddingTop, textAlignVertical: 'top' },
+  inputMultiline: { minHeight: metrics.multilineInputHeight, paddingVertical: metrics.multilinePaddingTop },
+  inputCompact: { minHeight: metrics.compactInputHeight },
   labelSlot: { position: 'absolute', top: metrics.labelTop, left: metrics.labelLeft, paddingHorizontal: metrics.labelPadding, backgroundColor: colors.labelFill, transformOrigin: 'left' },
   label: { color: colors.label, fontSize: metrics.fontSize, lineHeight: metrics.labelLine },
   labelActive: { color: colors.labelActive },
   labelError: { color: colors.error },
-  hint: { color: colors.label, fontSize: metrics.hintSize, lineHeight: metrics.hintLine, marginTop: metrics.hintGap, marginLeft: metrics.labelLeft },
-  error: { color: colors.error, fontSize: metrics.hintSize, lineHeight: metrics.hintLine, marginTop: metrics.hintGap, marginLeft: metrics.labelLeft },
+  hint: { color: colors.label, fontSize: metrics.hintSize, lineHeight: metrics.hintLine, marginTop: metrics.hintGap, marginLeft: metrics.paddingHorizontal + metrics.border },
+  error: { color: colors.error, fontSize: metrics.hintSize, lineHeight: metrics.hintLine, marginTop: metrics.hintGap, marginLeft: metrics.paddingHorizontal + metrics.border },
 });

@@ -1,6 +1,6 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 
-import { RuleLine } from '@/features/shared';
+import { MoneyRow, PanelRule, RulePanel } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -22,30 +22,33 @@ export function isReceipt(value: unknown): value is Receipt {
     });
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return <View accessible accessibilityLabel={`${label} ${value}`} style={styles.row}>
-    <Text style={styles.label}>{label}</Text>
-    <Text style={styles.value}>{value}</Text>
-  </View>;
+type Props = { receipt?: Receipt; settled: boolean; gross: string; saving: { label: string; amount: string } | null; earnings: string | null; reference: string };
+
+export function PaymentReceipt({ receipt, settled, gross, saving, earnings, reference }: Props) {
+  const reduced = receipt?.reduction != null && receipt.reduction !== '0';
+  return <RulePanel>
+    {receipt ? <>
+      <Text accessibilityRole="header" style={styles.title}>{settled ? 'Phiếu thanh toán' : 'Chi tiết đơn'}</Text>
+      <MoneyRow label="Tiền công" value={vnd(Number(receipt.labour))} {...(reduced ? { note: `Đã giảm ${vnd(Number(receipt.reduction))} sau khi xử lý khiếu nại` } : {})} />
+      {receipt.lines.map((line, index) => <MoneyRow key={index} label={line.name} value={vnd(Number(line.amount))}
+        note={`${line.quantity} × ${vnd(Number(line.unit_price))}${line.evidenced ? ' · Có ảnh hóa đơn' : ''}`} />)}
+      <PanelRule />
+    </> : null}
+    <MoneyRow strong label="Giá đã thỏa thuận" value={vnd(Number(gross))} />
+    {saving ? <MoneyRow tone="good" label={saving.label} value={'−' + vnd(Number(saving.amount))} /> : null}
+    {receipt && receipt.commission !== null && receipt.commission_base !== null
+      ? <MoneyRow label="Hoa hồng NestScout" note={`Tính trên ${vnd(Number(receipt.commission_base))}`} value={vnd(Number(receipt.commission))} /> : null}
+    {earnings !== null ? <MoneyRow tone="good" label="Thu nhập theo đơn" value={vnd(Number(earnings))} /> : null}
+    {settled ? <>
+      <PanelRule />
+      <Text selectable style={styles.note}>{`Mã thanh toán ${reference}`}</Text>
+      {receipt ? <Text style={styles.note}>Đây là biên nhận của NestScout, không phải hóa đơn thuế.</Text> : null}
+    </> : null}
+  </RulePanel>;
 }
 
-export function PaymentReceipt({ receipt, settled }: { receipt: Receipt; settled: boolean }) {
-  return <View style={styles.block}>
-    <RuleLine id="payment-receipt"><Text accessibilityRole="header" style={styles.title}>{settled ? 'Phiếu thanh toán' : 'Chi tiết đơn'}</Text></RuleLine>
-    <Row label="Tiền công" value={vnd(Number(receipt.labour))} />
-    {receipt.lines.map((line, index) => <Row key={index} label={`${line.name} · ${line.quantity} × ${vnd(Number(line.unit_price))}${line.evidenced ? ' · Có ảnh hóa đơn' : ''}`} value={vnd(Number(line.amount))} />)}
-    {receipt.reduction !== null && receipt.reduction !== '0' ? <Row label="Giảm sau khi xử lý khiếu nại" value={'−' + vnd(Number(receipt.reduction))} /> : null}
-    {receipt.commission !== null && receipt.commission_base !== null
-      ? <Row label={`Hoa hồng NestScout, tính trên ${vnd(Number(receipt.commission_base))}`} value={vnd(Number(receipt.commission))} /> : null}
-    {settled ? <Text style={styles.label}>Đây là biên nhận của NestScout, không phải hóa đơn thuế.</Text> : null}
-  </View>;
-}
-
-const metrics = horizonLayout.requestsScreen;
+const parts = horizonLayout.ruleParts;
 const styles = StyleSheet.create({
-  block: { gap: metrics.blockGap },
-  title: { color: horizonColors.text, fontSize: metrics.cardTitleSize, fontWeight: metrics.cardTitleWeight },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: metrics.cardGap },
-  label: { flex: 1, minWidth: 0, color: horizonColors.muted, fontSize: metrics.metaSize },
-  value: { color: horizonColors.text, fontSize: metrics.metaSize, fontVariant: ['tabular-nums'] },
+  title: { color: horizonColors.text, fontSize: horizonLayout.requestsScreen.cardTitleSize, fontWeight: horizonLayout.requestsScreen.cardTitleWeight },
+  note: { color: horizonColors.muted, fontSize: parts.noteSize, lineHeight: parts.noteLine },
 });

@@ -4,7 +4,7 @@ import { Animated, Dimensions, KeyboardAvoidingView, Platform, ScrollView, Style
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ComposerMenu, usePopoverAnchor, type ComposerMenuAnchor, type ComposerMenuItem } from '@/features/horizon';
-import { GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { fieldText, GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { nativeDriver } from '@/lib/native-driver';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -145,7 +145,7 @@ function ReplyComposer({ text, mention, autoFocus, canSend, notice, sticker, loc
           <View style={styles.field}>
             <ScrollView ref={scroller} style={[styles.inputScroll, expanded && styles.inputScrollExpanded]} keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
               <View>
-                <Text style={styles.input}>
+                <Text style={[fieldText.area, styles.input]}>
                   {mention ? <Text style={styles.mention}>{mention}</Text> : null}
                   {text.length > 0 ? text : <Text style={styles.placeholder}>{mention ? localize('Trả lời…', 'Reply…') : localize('Viết bình luận…', 'Write a comment…')}</Text>}
                 </Text>
@@ -160,7 +160,7 @@ function ReplyComposer({ text, mention, autoFocus, canSend, notice, sticker, loc
                     onChangeText(bodyOf(next, mention));
                   }}
                   selectionColor={horizonColors.text}
-                  style={[styles.input, styles.entry, styles.entryField, webInputStyle]}
+                  style={[fieldText.area, styles.input, styles.entry, styles.entryField, webInputStyle]}
                 />
               </View>
             </ScrollView>

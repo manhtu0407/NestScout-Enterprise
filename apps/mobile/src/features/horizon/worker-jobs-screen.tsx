@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { counterQuoteScope, decideQuoteScope, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, readQuoteScopeProposals, type IconName, type QuoteScopeProposal, SwipeView } from '@/features/shared';
+import { counterQuoteScope, decideQuoteScope, fieldText, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, readQuoteScopeProposals, type IconName, type QuoteScopeProposal, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -262,8 +262,8 @@ function QuoteScopeReviews({ userId }: { userId: string }) {
         </View>
         {proposal.basis === 'kael_evidence' && (counter?.quoteId === proposal.quote_id ? (
           <View style={styles.form}>
-            <TextInput style={styles.field} editable={!busy} keyboardType="number-pad" accessibilityLabel="Tổng tiền đề xuất lại (VND)" placeholder="Tổng tiền đề xuất lại (VND)" value={counter.amount} onChangeText={amount => setCounter({ ...counter, amount })} />
-            <TextInput style={[styles.field, styles.fieldMultiline]} editable={!busy} multiline accessibilityLabel="Lý do đề xuất lại" placeholder="Lý do đề xuất lại" maxLength={500} value={counter.reason} onChangeText={reason => setCounter({ ...counter, reason })} />
+            <TextInput placeholderTextColor={colors.placeholder} style={[fieldText.line, styles.field]} editable={!busy} keyboardType="number-pad" accessibilityLabel="Tổng tiền đề xuất lại (VND)" placeholder="Tổng tiền đề xuất lại (VND)" value={counter.amount} onChangeText={amount => setCounter({ ...counter, amount })} />
+            <TextInput placeholderTextColor={colors.placeholder} style={[fieldText.area, styles.field, styles.fieldMultiline]} editable={!busy} multiline accessibilityLabel="Lý do đề xuất lại" placeholder="Lý do đề xuất lại" maxLength={500} value={counter.reason} onChangeText={reason => setCounter({ ...counter, reason })} />
             <ActionButton disabled={busy} label="Gửi giá đề xuất lại" accessibilityLabel="Gửi giá đề xuất lại" onPress={() => void decide(proposal, 'counter')} />
             <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel="Hủy đề xuất lại" onPress={() => setCounter(null)} />
           </View>
@@ -322,7 +322,7 @@ function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormPro
     <View style={styles.form}>
       <Text style={styles.formTitle}>{title}</Text>
       <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={colors.placeholder} value={text} onChangeText={setText}
-        editable={!busy} multiline maxLength={maxText} style={[styles.field, styles.fieldMultiline]} />
+        editable={!busy} multiline maxLength={maxText} style={[fieldText.area, styles.field, styles.fieldMultiline]} />
       {hint ? <Text style={styles.footnoteInline}>{hint}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={styles.problemText}>{error}</Text> : null}
       <View style={styles.actions}>
@@ -552,8 +552,8 @@ const styles = StyleSheet.create({
   problemText: { color: colors.waitingText, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight },
   form: { gap: metrics.composerGap },
   formTitle: { color: horizonColors.text, fontSize: card.statusSize, fontWeight: card.statusWeight },
-  field: { ...webField, minHeight: metrics.fieldHeight, paddingHorizontal: metrics.fieldPaddingHorizontal, paddingVertical: metrics.composerPadding, borderRadius: metrics.fieldRadius, backgroundColor: colors.fieldFill, color: colors.fieldText, fontSize: metrics.fieldFontSize },
-  fieldMultiline: { minHeight: metrics.fieldMultilineHeight, textAlignVertical: 'top' },
+  field: { ...webField, minHeight: metrics.fieldHeight, paddingHorizontal: metrics.fieldPaddingHorizontal, borderRadius: metrics.fieldRadius, backgroundColor: colors.fieldFill, color: colors.fieldText, fontSize: metrics.fieldFontSize },
+  fieldMultiline: { minHeight: metrics.fieldMultilineHeight },
   correction: { padding: metrics.noticePadding, borderRadius: metrics.noticeRadius, backgroundColor: colors.waitingFill },
   correctionText: { color: colors.waitingText, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight },
   footnoteInline: { color: horizonColors.muted, fontSize: metrics.footnoteSize, lineHeight: metrics.footnoteLineHeight },

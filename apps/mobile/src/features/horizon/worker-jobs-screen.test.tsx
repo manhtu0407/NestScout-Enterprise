@@ -166,7 +166,7 @@ test('a labour and material proposal validates every line, shows the total and s
   expect(screen.queryByText(/cần có ảnh hóa đơn/)).toBeNull();
   await fireEvent.changeText(screen.getByLabelText('Số lượng 1'), '2');
   await fireEvent.changeText(screen.getByLabelText('Đơn giá 1 (VND)'), '200000');
-  expect(screen.getByText(/Tổng khách trả 1\.000\.000/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Tổng khách trả 1\.000\.000/)).toBeTruthy();
   expect(screen.getByText(/cần có ảnh hóa đơn/)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Gửi đề xuất cho khách'));
   await waitFor(() => expect(perform).toHaveBeenCalledWith('job-a1', { type: 'propose', scope: 'Thay cả ổ khoá và tay nắm', labour: 600000,
@@ -198,7 +198,7 @@ test('a receipt photo is attached only to the material lines the worker left sel
 test('once the customer has opened the checkout a missing receipt is stated but can no longer be added', async () => {
   const lines = [{ position: 1, name: 'Vòi inox', quantity: 1, unit_price_minor: 400000, amount_minor: 400000, receipt_path: null }];
   await render(<MaterialReceipts closed title={activeJob} changeId="change-1" materials={lines} busy={false} onRun={jest.fn()} onInvalid={jest.fn()} />);
-  expect(screen.getByText(/^Vòi inox .* · Thiếu ảnh$/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Vòi inox · 1 × 400\.000.* · Thiếu ảnh 400\.000/)).toBeTruthy();
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByLabelText(`Thêm ảnh hóa đơn cho ${activeJob}`)).toBeNull();
 });

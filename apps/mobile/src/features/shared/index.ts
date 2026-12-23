@@ -35,11 +35,13 @@ export { consentResume, decideScope, decideSubmission, openAftercare, readCustom
 export { consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, type BookingPhase, type CustomerBookingStatus, type CustomerSettlementStatus, type DepositTerms } from './booking-repository';
 export { ReceiptImages } from './ui/receipt-images';
 export { RuleArt, RuleLine, type RuleArtId } from './ui/rule-art';
+export { AmountHero, bareDigits, CheckMark, groupDigits, MoneyRow, PanelRule, RuleButton, RuleMeter, RuleNote, RulePanel, SmallPill } from './ui/rule-parts';
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
 export { FIXTURE_BASIS, hasCommercialQuoteTerms, hasVerifiedProductionPricing, isFixtureBasis, isItemizedBasis } from './fixture-basis';
 export { useDraftRecovery } from './use-draft-recovery';
 export { WorkflowError, workflowErrorFrom, failureMessage, isDefinitiveFailure, type WorkflowFailure } from './workflow-error';
+export { fieldText } from './ui/field-text';
 export { FloatingField } from './ui/floating-field';
 export { Surface, Divider } from './ui/surface';
 export { StatusIndicator, StateView } from './ui/status-view';

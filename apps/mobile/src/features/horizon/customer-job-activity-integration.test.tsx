@@ -40,8 +40,8 @@ test('a customer sees labour and every material line and can approve them on arr
   jest.mocked(decideScope).mockResolvedValue();
   const onRefresh = jest.fn();
   await render(<RequestsScreen requests={[request]} focusId={request.id} onBack={jest.fn()} activity={{ userId: 'customer-1', data, onRefresh }} />);
-  expect(screen.getByText('Tiền công: 600.000 ₫')).toBeTruthy();
-  expect(screen.getByText('Vòi inox: 2 × 200.000 ₫ = 400.000 ₫')).toBeTruthy();
+  expect(screen.getByLabelText('Tiền công 600.000 ₫')).toBeTruthy();
+  expect(screen.getByLabelText('Vòi inox · 2 × 200.000 ₫ 400.000 ₫')).toBeTruthy();
   expect(screen.queryByText(/Chưa có giá chính thức đã xác minh/)).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Đồng ý phạm vi' }));
   await waitFor(() => expect(decideScope).toHaveBeenCalledWith('customer-1', 'scope-1', 7, 1, 'approved', expect.any(AbortSignal)));

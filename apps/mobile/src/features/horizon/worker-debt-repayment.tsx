@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { PressScale } from '@/features/shared';
+import { MoneyRow, PressScale } from '@/features/shared';
 import { authenticatedFunctionRequest } from '@/lib/authenticated-rest';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -73,13 +73,15 @@ export function WorkerDebtRepayment({ userId, available, onChange }: { userId: s
       ? <SyntheticFinanceCode label="Mã QR trả hoa hồng cho NestScout" payload={transferPayload(transfer, repayment.amount)} />
       : <SyntheticFinanceCode payload={'NS-SYNTHETIC:DEBT:' + repayment.reference} />}</View> : null}
     {waiting && transfer ? <>
-      <Text selectable style={styles.text}>{`${transfer.bank_name} · ${transfer.account_number} · ${transfer.account_holder}`}</Text>
-      <Text selectable style={styles.text}>{`Nội dung chuyển khoản: ${transfer.memo}`}</Text>
+      <MoneyRow selectable label="Ngân hàng" value={transfer.bank_name} />
+      <MoneyRow selectable label="Số tài khoản" value={transfer.account_number} />
+      <MoneyRow selectable label="Chủ tài khoản" value={transfer.account_holder} />
+      <MoneyRow selectable label="Nội dung" value={transfer.memo} />
       <Text style={styles.text}>Chuyển đúng số tiền và nội dung. NestScout đối soát rồi mới trừ nợ, nên đừng chuyển lần hai trong lúc chờ.</Text>
     </> : null}
     {!repayment || waiting ? <PressScale accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy}
-      onPress={() => void submit()} style={[supportStyles.secondary, busy && styles.disabled]}>
-      <Text style={supportStyles.secondaryLabel}>{action}</Text>
+      onPress={() => void submit()} style={[transfer ? supportStyles.secondary : supportStyles.primary, busy && styles.disabled]}>
+      <Text style={transfer ? supportStyles.secondaryLabel : supportStyles.primaryLabel}>{action}</Text>
     </PressScale> : null}
     {failure ? <Text accessibilityRole="alert" style={styles.text}>
       Chưa xác định được kết quả trả hoa hồng. Thử lại để kiểm tra giao dịch này.
@@ -93,5 +95,5 @@ const styles = StyleSheet.create({
   body: { padding: metrics.workerCardPadding, gap: metrics.workerCardGap },
   code: { alignItems: 'center' },
   disabled: { opacity: metrics.saveDisabledOpacity },
-  text: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
+  text: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
 });

@@ -3,7 +3,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 
 import { useAccess } from '@/features/access';
-import { PressScale, operatorNoteLimit, readOperatorCases, resolveOperatorCase, reviewOperatorCase, type EscalationResolution, type JobStage, type OperatorCase } from '@/features/shared';
+import { fieldText, PressScale, operatorNoteLimit, readOperatorCases, resolveOperatorCase, reviewOperatorCase, type EscalationResolution, type JobStage, type OperatorCase } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -83,7 +83,7 @@ function OperatorCaseCard({ item, now, onReview, onResolve }: CardProps) {
       </> : <>
         <TextInput
           accessibilityLabel={`Ghi chú gửi khách và thợ cho ${item.description}`}
-          style={[styles.noteInput, webInputStyle]}
+          style={[fieldText.area, styles.noteInput, webInputStyle]}
           value={note}
           onChangeText={setNote}
           placeholder="Ghi chú gửi khách và thợ (không bắt buộc)"

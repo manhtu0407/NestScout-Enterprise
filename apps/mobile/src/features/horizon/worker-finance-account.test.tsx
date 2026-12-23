@@ -17,7 +17,8 @@ test('debt at the limit warns, marks overdue items and says work continues', asy
   await render(<WorkerFinanceAccount userId="worker" />);
   expect(await screen.findByText(/Nợ hoa hồng đã tới mức 500\.000/)).toBeTruthy();
   expect(screen.getByText(/Bạn vẫn nhận việc bình thường/)).toBeTruthy();
-  expect(screen.getByText(/520\.000.* · Hạn mức 500\.000/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Nợ hoa hồng 520\.000/)).toBeTruthy();
+  expect(screen.getByText(/^Hạn mức 500\.000/)).toBeTruthy();
   expect(screen.getByText('Quá hạn từ 31/01/2020')).toBeTruthy();
   expect(screen.getByText('Hạn trả 31/01/2999')).toBeTruthy();
   expect(screen.getByText('Trả nợ cho NestScout qua QR')).toBeTruthy();
@@ -32,4 +33,15 @@ test('debt near the limit uses the softer warning, and an older policy keeps its
   serve({ ...account, debt_limit: null });
   await render(<WorkerFinanceAccount userId="worker" />);
   expect(await screen.findByText('Hoa hồng đang gần hoặc đã chạm hạn mức')).toBeTruthy();
+});
+
+test('each ledger entry names its reason and shows a signed amount', async () => {
+  const entry = { job: 'job-1', at: '2026-12-23T03:00:00Z', delta: '-90000', commission: '90000', promotion: '20000' };
+  serve({ ...account, entries: [entry, { ...entry, job: 'job-2', kind: 'refund', delta: '15000', commission: '0', promotion: '0' }] });
+  await render(<WorkerFinanceAccount userId="worker" />);
+  expect(await screen.findByText(/^Hoa hồng 90\.000/)).toBeTruthy();
+  expect(screen.getByText(/^-90\.000/)).toBeTruthy();
+  expect(screen.getByText(/NestScout hỗ trợ 20\.000/)).toBeTruthy();
+  expect(screen.getByText('Điều chỉnh hoàn tiền')).toBeTruthy();
+  expect(screen.getByText(/^\+15\.000/)).toBeTruthy();
 });

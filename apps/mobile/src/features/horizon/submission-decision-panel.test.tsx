@@ -45,7 +45,8 @@ test('a stale decision keeps its classified message at the form boundary', async
 
 test('the deadline is shown and a used free rework leaves only acceptance or a dispute', async () => {
   const view = await render(<SubmissionDecisionPanel evidence="Xong" reviewDueAt="2026-12-25T07:30:00.000Z" onDecide={jest.fn()} />);
-  expect(screen.getByText(/Hãy quyết định trước 14:30.*tự động nghiệm thu/)).toBeTruthy();
+  expect(screen.getByText(/Hạn 14:30/)).toBeTruthy();
+  expect(screen.getByText(/Quá hạn, công việc được tự động nghiệm thu/)).toBeTruthy();
   expect(screen.getByLabelText('Yêu cầu thợ sửa lại')).toBeTruthy();
   await view.rerender(<SubmissionDecisionPanel evidence="Xong" revisionUsed onDecide={jest.fn()} />);
   expect(screen.queryByLabelText('Yêu cầu thợ sửa lại')).toBeNull();

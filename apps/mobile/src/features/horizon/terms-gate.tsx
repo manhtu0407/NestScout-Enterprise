@@ -3,7 +3,7 @@ import { AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, Text
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAccess } from '@/features/access';
-import { acceptTerms, PressScale, readTermsAcceptance, RuleArt } from '@/features/shared';
+import { acceptTerms, CheckMark, PressScale, readTermsAcceptance, RuleArt, type RuleArtId } from '@/features/shared';
 import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -11,23 +11,28 @@ import { horizonColors } from '@/theme/palette';
 import { legalDocument, type LegalDocumentId } from './legal-content';
 import { LegalView } from './legal-view';
 import { settingsStrings } from './settings-strings';
-import { SupportCard, SupportRow, SupportSection, supportStyles } from './support-shell';
+import { SupportCard, SupportRow, supportStyles } from './support-shell';
 
 const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
+const parts = horizonLayout.ruleParts;
 
 export const requiredTermsVersion = legalDocument('vi', 'terms').versionId;
+
+type ConsentPoint = { art: RuleArtId; title: string; detail: string };
 
 const consentCopy = {
   vi: {
     title: 'Trước khi tiếp tục',
-    intro: 'NestScout đã cập nhật luật cho Khách hàng và Thợ. Bạn đọc và đồng ý một lần cho phiên bản này.',
+    intro: 'NestScout đã cập nhật luật. Bạn chỉ cần đồng ý một lần cho phiên bản này.',
     points: [
-      'Bạn từ đủ 18 tuổi, dù là Khách hàng hay Thợ.',
-      'Tiền công và vật tư được tách riêng, Khách hàng duyệt trước khi làm.',
-      'Khách hàng có 48 giờ để kiểm tra sau khi Thợ báo xong. Quá hạn mà không phản hồi thì đơn tự nghiệm thu.',
-      'Khách hàng tự hủy được trước khi Thợ lên đường. Thợ hủy sát giờ hoặc không tới sẽ bị tính điểm.',
-    ],
+      { art: 'adult', title: 'Từ đủ 18 tuổi', detail: 'Áp dụng cho cả Khách hàng và Thợ.' },
+      { art: 'labour-quote', title: 'Tách tiền công và vật tư', detail: 'Khách hàng duyệt giá trước khi làm.' },
+      { art: 'deadline', title: '48 giờ để kiểm tra', detail: 'Thợ báo xong mà Khách hàng không phản hồi thì đơn tự nghiệm thu.' },
+      { art: 'late-withdrawal', title: 'Hủy đúng lúc', detail: 'Khách hàng tự hủy trước khi Thợ lên đường. Thợ hủy sát giờ hoặc không tới bị tính điểm.' },
+    ] satisfies readonly ConsentPoint[],
+    terms: 'Điều khoản',
+    privacy: 'Quyền riêng tư',
     check: 'Tôi đủ 18 tuổi và đồng ý với Điều khoản dịch vụ',
     confirm: 'Đồng ý và tiếp tục',
     saving: 'Đang lưu…',
@@ -37,13 +42,15 @@ const consentCopy = {
   },
   en: {
     title: 'Before you continue',
-    intro: 'NestScout has updated its rules for customers and workers. Read and agree once for this version.',
+    intro: 'NestScout has updated its rules. You only need to agree once for this version.',
     points: [
-      'You are at least 18, whether you are a customer or a worker.',
-      'Labour and materials are listed separately, and the customer approves them before work starts.',
-      'Customers have 48 hours to check the work after the worker reports it done. With no reply, the order is accepted automatically.',
-      'Customers can cancel before the worker sets off. Workers who cancel late or do not show up receive conduct points.',
-    ],
+      { art: 'adult', title: 'Aged 18 or over', detail: 'This applies to customers and workers.' },
+      { art: 'labour-quote', title: 'Labour and materials shown apart', detail: 'Customers approve the price before work starts.' },
+      { art: 'deadline', title: '48 hours to check the work', detail: 'Finished work is accepted automatically if the customer does not respond.' },
+      { art: 'late-withdrawal', title: 'Cancel in good time', detail: 'Customers can cancel before the worker sets off. Workers who cancel late or do not show up receive points.' },
+    ] satisfies readonly ConsentPoint[],
+    terms: 'Terms',
+    privacy: 'Privacy',
     check: 'I am at least 18 and agree to the Terms of Service',
     confirm: 'Agree and continue',
     saving: 'Saving…',
@@ -84,38 +91,41 @@ function TermsConsent({ onAccept, onSignOut }: { onAccept: () => Promise<void>; 
 
   if (reading) return <LegalView id={reading} language={language} strings={strings} onBack={() => setReading(null)} />;
   const blocked = !checked || busy;
+  const link = (id: LegalDocumentId, label: string, name: string) => (
+    <PressScale accessibilityRole="button" accessibilityLabel={name} onPress={() => setReading(id)} wrapperStyle={styles.link} style={[supportStyles.secondary, styles.linkButton]}>
+      <Text style={styles.linkLabel}>{label}</Text>
+    </PressScale>
+  );
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-      <View style={styles.head}>
-        <RuleArt id="agreement" />
-        <Text accessibilityRole="header" style={styles.title}>{copy.title}</Text>
-      </View>
-      <Text style={styles.intro}>{copy.intro}</Text>
-      <SupportSection>
-        <SupportCard flush>
-          {copy.points.map(point => <Text key={point} style={styles.point}>{point}</Text>)}
+    <View style={styles.sheet}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.head}>
+          <RuleArt id="agreement" hero />
+          <Text accessibilityRole="header" style={styles.title}>{copy.title}</Text>
+          <Text style={styles.intro}>{copy.intro}</Text>
+        </View>
+        <SupportCard>
+          {copy.points.map(point => <SupportRow key={point.art} leading={<RuleArt id={point.art} />} title={point.title} detail={point.detail} />)}
         </SupportCard>
-      </SupportSection>
-      <SupportSection>
-        <SupportCard flush>
-          <SupportRow title={strings.terms} onPress={() => setReading('terms')} />
-          <SupportRow title={strings.privacyPolicy} onPress={() => setReading('privacy')} />
-        </SupportCard>
-      </SupportSection>
-      <PressScale accessibilityRole="checkbox" accessibilityLabel={copy.check} accessibilityState={{ checked, disabled: busy }} aria-checked={checked} disabled={busy} onPress={() => setChecked(current => !current)} style={styles.choice}>
-        <Text style={styles.mark}>{checked ? '☑' : '☐'}</Text>
-        <Text style={styles.choiceLabel}>{copy.check}</Text>
-      </PressScale>
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        <View style={styles.links}>
+          {link('terms', copy.terms, strings.terms)}
+          {link('privacy', copy.privacy, strings.privacyPolicy)}
+        </View>
+      </ScrollView>
       <View style={styles.actions}>
+        <PressScale accessibilityRole="checkbox" accessibilityLabel={copy.check} accessibilityState={{ checked, disabled: busy }} aria-checked={checked} disabled={busy} onPress={() => setChecked(current => !current)} style={styles.choice}>
+          <CheckMark checked={checked} />
+          <Text style={styles.choiceLabel}>{copy.check}</Text>
+        </PressScale>
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <PressScale accessibilityRole="button" accessibilityLabel={copy.confirm} accessibilityState={{ disabled: blocked, busy }} disabled={blocked} onPress={() => void run(() => onAccept().then(() => true), copy.acceptError)} style={[supportStyles.primary, blocked && styles.blocked]}>
           <Text style={supportStyles.primaryLabel}>{busy ? copy.saving : copy.confirm}</Text>
         </PressScale>
-        <PressScale accessibilityRole="button" accessibilityLabel={copy.signOut} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void run(onSignOut, copy.signOutError)} style={supportStyles.secondary}>
-          <Text style={supportStyles.secondaryLabel}>{copy.signOut}</Text>
+        <PressScale accessibilityRole="button" accessibilityLabel={copy.signOut} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void run(onSignOut, copy.signOutError)} style={styles.quiet}>
+          <Text style={styles.quietLabel}>{copy.signOut}</Text>
         </PressScale>
       </View>
-    </ScrollView>
+    </View>
   );
 }
 
@@ -178,16 +188,21 @@ export function TermsGate({ children, hosts }: { children: ReactNode; hosts?: Re
 const styles = StyleSheet.create({
   app: { flex: 1 },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: horizonColors.bg },
+  sheet: { flex: 1 },
   scroll: { flex: 1 },
-  content: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: metrics.contentPaddingTop, paddingBottom: metrics.scrollBottom },
-  head: { flexDirection: 'row', alignItems: 'center', gap: metrics.headerGap },
-  title: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight },
-  intro: { color: horizonColors.muted, fontSize: metrics.subtitleSize, lineHeight: metrics.subtitleLineHeight, marginTop: metrics.headerGap, marginBottom: metrics.sectionGap },
-  point: { color: horizonColors.text, fontSize: metrics.reviewTextSize, lineHeight: metrics.reviewTextLineHeight, paddingHorizontal: metrics.rowPaddingHorizontal, paddingVertical: metrics.rowPaddingVertical },
-  choice: { minHeight: metrics.rowMinHeight, flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap },
-  mark: { color: horizonColors.text, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight },
-  choiceLabel: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
+  content: { gap: metrics.workerCardGap, paddingHorizontal: metrics.paddingHorizontal, paddingTop: metrics.contentPaddingTop, paddingBottom: parts.footPadding },
+  head: { alignItems: 'center', gap: metrics.emptyGap, marginBottom: metrics.workerCardGap },
+  title: { color: horizonColors.text, fontSize: metrics.titleSize, lineHeight: metrics.titleLineHeight, fontWeight: metrics.titleWeight, textAlign: 'center' },
+  intro: { color: horizonColors.muted, fontSize: metrics.subtitleSize, lineHeight: metrics.subtitleLineHeight, textAlign: 'center' },
+  links: { flexDirection: 'row', gap: metrics.buttonGap },
+  link: { flex: 1 },
+  linkButton: { minHeight: metrics.buttonHeight },
+  linkLabel: { color: colors.secondaryLabel, fontSize: metrics.rowDetailSize, fontWeight: metrics.primaryWeight },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: parts.gap, minHeight: metrics.buttonHeight },
+  choiceLabel: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: metrics.rowTitleSize, lineHeight: metrics.subtitleLineHeight, fontWeight: metrics.rowTitleWeight },
   error: { color: colors.danger, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
-  actions: { gap: metrics.primaryGap, marginTop: metrics.sectionTitleGap },
+  actions: { gap: metrics.primaryGap, paddingHorizontal: metrics.paddingHorizontal, paddingTop: metrics.workerCardGap, paddingBottom: metrics.sectionTitleGap, borderTopWidth: parts.hair, borderTopColor: colors.separator, backgroundColor: horizonColors.bg },
+  quiet: { minHeight: metrics.buttonHeight, alignItems: 'center', justifyContent: 'center' },
+  quietLabel: { color: horizonColors.muted, fontSize: metrics.primarySize, fontWeight: metrics.rowTitleWeight },
   blocked: { opacity: metrics.saveDisabledOpacity },
 });

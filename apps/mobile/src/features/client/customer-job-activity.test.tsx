@@ -262,9 +262,9 @@ test('aftercare is offered during the warranty and closed once it has ended', as
   const view = await render(<CustomerJobActivity userId="customer-a" job={{ ...completed, terms: { ...terms, warranty_until: '2999-01-01T00:00:00Z' } }} submissions={[]} cases={[]} onRefresh={() => undefined} />);
   expect(await screen.findByRole('button', { name: 'Open support case' })).toBeTruthy();
   expect(screen.getByText(/Under warranty until/)).toBeTruthy();
-  expect(screen.getByText(/accepted automatically after 48 hours/)).toBeTruthy();
+  expect(screen.getByText('Accepted automatically')).toBeTruthy();
   await view.rerender(<CustomerJobActivity userId="customer-a" job={{ ...completed, terms: { ...terms, warranty_until: '2020-01-01T00:00:00Z' } }} submissions={[]} cases={[]} onRefresh={() => undefined} />);
-  expect(screen.getByText(/The warranty ended on/)).toBeTruthy();
+  expect(screen.getByText('Warranty ended')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Open support case' })).toBeNull();
 });
 

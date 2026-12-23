@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { prepareRequestPlace, PressScale, readServiceAreas, RuleArt, type ServiceArea } from '@/features/shared';
+import { PanelRule, prepareRequestPlace, readServiceAreas, RuleArt, RulePanel, SmallPill, type ServiceArea } from '@/features/shared';
 import { readCurrentPosition, type Position, type PositionResult } from '@/lib/current-position';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -98,17 +98,19 @@ export function RequestPlaceConfirm({ userId, submissionKey, location, label, ac
   const locked = disabled || saving;
   const waiting = areas === null || (listed && area === undefined) || nearby.status === 'reading';
   return <>
-    {listed ? <View style={styles.place}>
+    {listed ? <RulePanel>
       {area !== undefined && !changing ? <View style={styles.row}>
         <RuleArt id="district" />
-        <Text style={[styles.label, styles.text]}>Quận, huyện: <Text style={styles.value}>{area.label}</Text></Text>
-        <PressScale accessibilityRole="button" accessibilityLabel="Đổi quận, huyện" disabled={locked} onPress={() => setChanging(true)} style={styles.change}>
-          <Text style={styles.value}>Đổi</Text>
-        </PressScale>
+        <View style={styles.text}>
+          <Text style={styles.note}>Quận, huyện</Text>
+          <Text style={styles.value}>{area.label}</Text>
+        </View>
+        <SmallPill label="Đổi" accessibilityLabel="Đổi quận, huyện" disabled={locked} onPress={() => setChanging(true)} />
       </View> : <>
-        <Text style={styles.label}>Nơi cần làm thuộc quận, huyện nào?</Text>
+        <Text style={styles.value}>Nơi cần làm thuộc quận, huyện nào?</Text>
         <AreaChips areas={areas} selected={area === undefined ? [] : [area.code]} role="radio" disabled={locked} onToggle={choose}/>
       </>}
+      <PanelRule />
       <View style={styles.row}>
         <RuleArt id="nearby" />
         <View style={styles.text}>
@@ -118,19 +120,16 @@ export function RequestPlaceConfirm({ userId, submissionKey, location, label, ac
         <LiquidSwitch accessibilityLabel="Tìm thợ gần chỗ tôi" value={nearby.status === 'reading' || nearby.status === 'found'} onValueChange={wanted => { if (!locked) void locate(wanted); }}/>
       </View>
       {nearby.status === 'found' ? <Text style={styles.note}>Vị trí được làm tròn khoảng 100 m, không hiện cho thợ và tự xóa 30 ngày sau khi đơn xong hoặc hủy.</Text> : null}
-    </View> : null}
+    </RulePanel> : null}
     {failures > 0 && !saving ? <Text accessibilityRole="alert" style={styles.error}>Chưa lưu được khu vực nên yêu cầu chưa được gửi. Trượt lại để thử.</Text> : null}
     <SlideToConfirm key={failures} label={label} accessibilityLabel={accessibilityLabel} disabled={locked || waiting} onConfirm={() => { void confirm(); }}/>
   </>;
 }
 
 const styles = StyleSheet.create({
-  place: { gap: metrics.cardGap },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: metrics.taskRowGap },
-  text: { flex: 1 },
-  label: { flexShrink: 1, color: colors.detailLabel, fontSize: metrics.taskTitleSize, lineHeight: metrics.taskTitleLineHeight },
+  text: { flex: 1, minWidth: 0 },
   value: { color: colors.taskTitle, fontSize: metrics.taskTitleSize, lineHeight: metrics.taskTitleLineHeight, fontWeight: metrics.declineWeight },
-  change: { minHeight: metrics.declineHeight, justifyContent: 'center' },
   note: { color: colors.detailLabel, fontSize: metrics.detailLabelSize, lineHeight: metrics.detailLabelLineHeight },
   error: { color: colors.failed, fontSize: metrics.detailLabelSize, lineHeight: metrics.detailLabelLineHeight },
 });

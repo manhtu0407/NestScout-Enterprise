@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { financeRpc, PressScale, signJobCompletion } from '@/features/shared';
+import { AmountHero, bareDigits, fieldText, financeRpc, groupDigits, MoneyRow, PressScale, RuleArt, RuleButton, RulePanel, signJobCompletion, SmallPill } from '@/features/shared';
 import { authenticatedFunctionRequest } from '@/lib/authenticated-rest';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -124,8 +124,8 @@ export function ActiveCheckout({ userId, jobId }: { userId: string; jobId: strin
     {state === 'reserved' ? <Text accessibilityLiveRegion="polite" style={styles.copy}>Đã giữ lựa chọn thanh toán tiền mặt theo giá hiện tại.</Text> : null}
     {state === 'qr_available' ? <Text accessibilityLiveRegion="polite" style={styles.copy}>Đơn này có thể thanh toán bằng QR thử nghiệm sau khi ký xác nhận.</Text> : null}
     {state === 'eligible' ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
-      disabled={busy} onPress={() => void reserve()} style={styles.action}>
-      <Text style={styles.copy}>Giữ trước lựa chọn thanh toán tiền mặt</Text>
+      disabled={busy} onPress={() => void reserve()} style={[styles.primary, styles.secondary]}>
+      <Text style={[styles.primaryLabel, styles.secondaryLabel]}>Giữ trước lựa chọn thanh toán tiền mặt</Text>
     </PressScale> : null}
     {failed ? <Text accessibilityRole="alert" style={styles.copy}>Chưa xác nhận được lựa chọn. Vui lòng thử lại.</Text> : null}
   </View>;
@@ -224,83 +224,69 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
   const needsSignature = checkout?.state === 'signature_required' && !worker;
   const canConfirm = order?.method === 'direct' && (order.state === 'awaiting_payment' || order.cash_review === true) && !order.confirmed;
   const canSimulate = !worker && order?.method === 'enterprise_qr' && order.state === 'awaiting_payment' && order.qr_payload;
-  const promotion = order?.promotion_bps === 1499 ? '14,99%' : order?.promotion_bps === 1000 ? '10%' : '';
+  const promotion = order?.promotion_bps === 1499 ? ' 14,99%' : order?.promotion_bps === 1000 ? ' 10%' : '';
+  const saving = !worker && order && order.discount !== '0' ? { label: `Ưu đãi NestScout${promotion}`, amount: order.discount } : null;
+  const status = order === null
+    ? worker ? collecting ? 'Đã tự động nghiệm thu' : 'Chưa có giao dịch để xác nhận.' : needsSignature ? 'Ký xác nhận trước khi trả tiền.' : 'Chọn cách trả tiền cho thợ.'
+    : order.method === 'enterprise_qr' && order.state === 'awaiting_payment' ? 'Chờ xác minh khoản thanh toán QR'
+      : order.state === 'awaiting_payment' && order.confirmed ? `Bạn đã xác nhận. Đang chờ ${worker ? 'khách' : 'thợ'} xác nhận.`
+        : order.state === 'awaiting_payment' && order.auto_accepted === true ? worker ? 'Chờ bạn xác nhận đã nhận tiền' : 'Chờ thợ xác nhận đã nhận tiền' : stateLabel[order.state];
+  const payable = order && (!worker || order.method === 'direct') ? order.payable : ready || collecting ? checkout.gross : null;
+  const payableLabel = order?.state === 'settled' ? 'Đã thanh toán' : worker ? 'Số tiền cần nhận' : 'Số tiền cần trả';
+  const method = order === null ? '' : order.method === 'enterprise_qr' ? ' · QR thử nghiệm' : ' · Tiền mặt';
+  const amountLabel = worker ? 'Số tiền thực nhận' : 'Số tiền đã trả';
 
   return <View style={styles.card}>
-    <Text accessibilityRole="header" style={styles.title}>Thanh toán sau khi hoàn tất</Text>
-    {ready ? <Text style={styles.copy}>Giá đã thỏa thuận {vnd(Number(checkout.gross))}</Text> : null}
-    {ready && checkout.terms && checkout.terms.materials !== '0' ? <Text style={styles.copy}>
-      {`Gồm tiền công ${vnd(Number(checkout.terms.labour))} và vật tư ${vnd(Number(checkout.terms.materials))}`}
-    </Text> : null}
-    {collecting ? <Text style={styles.copy}>
-      {`Khách không phản hồi trong 48 giờ nên công việc đã được tự động nghiệm thu. Số tiền theo đơn là ${vnd(Number(checkout.gross))}. Chỉ ghi nhận khi bạn đã cầm đủ tiền; nếu chưa nhận được, hãy gửi yêu cầu hỗ trợ.`}
-    </Text> : null}
-    {needsSignature ? <PressScale accessibilityRole="button" disabled={busy} accessibilityState={{ busy, disabled: busy }}
-      onPress={() => void submit()} style={styles.primary}><Text style={styles.primaryLabel}>Ký xác nhận hoàn tất dịch vụ</Text></PressScale> : null}
+    <View style={styles.head}>
+      <RuleArt id="payment-receipt" />
+      <View style={styles.headCopy}>
+        <Text accessibilityRole="header" style={styles.title}>Thanh toán</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.copy}>{status}</Text>
+      </View>
+      {order?.state !== 'settled' ? <SmallPill label="Tải lại" accessibilityLabel="Tải lại thanh toán" disabled={busy} onPress={refresh} /> : null}
+    </View>
+    {payable !== null ? <AmountHero label={payableLabel + method} value={vnd(Number(payable))} /> : null}
+    {ready && checkout.terms && checkout.terms.materials !== '0' ? <RulePanel>
+      <MoneyRow label="Tiền công" value={vnd(Number(checkout.terms.labour))} />
+      <MoneyRow label="Vật tư" value={vnd(Number(checkout.terms.materials))} />
+    </RulePanel> : null}
+    {collecting ? <Text style={styles.copy}>Khách không phản hồi trong 48 giờ. Chỉ ghi nhận khi bạn đã cầm đủ tiền; nếu chưa nhận được, hãy gửi yêu cầu hỗ trợ.</Text> : null}
     {order ? <>
+      <PaymentReceipt settled={order.state === 'settled'} gross={order.gross} saving={saving} earnings={order.worker_earnings} reference={order.reference} {...(order.receipt ? { receipt: order.receipt } : {})} />
       {order.sandbox ? <Text style={styles.copy}>Giao dịch thử nghiệm</Text> : null}
-      <Text accessibilityLiveRegion="polite" style={styles.copy}>{order.method === 'enterprise_qr' && order.state === 'awaiting_payment'
-        ? 'Chờ xác minh khoản thanh toán QR'
-        : order.state === 'awaiting_payment' && order.confirmed ? `Bạn đã xác nhận. Đang chờ ${worker ? 'khách' : 'thợ'} xác nhận.`
-          : order.state === 'awaiting_payment' && order.auto_accepted === true ? worker ? 'Chờ bạn xác nhận đã nhận tiền' : 'Chờ thợ xác nhận đã nhận tiền' : stateLabel[order.state]}</Text>
-      <Text style={styles.copy}>{order.method === 'enterprise_qr' ? 'Thanh toán QR thử nghiệm' : 'Thanh toán tiền mặt'}</Text>
-      <Text style={styles.copy}>Giá đã thỏa thuận {vnd(Number(order.gross))}</Text>
-      {!worker && order.discount !== '0' ? <Text style={styles.copy}>
-        {promotion ? `Ưu đãi NestScout ${promotion}` : 'Ưu đãi NestScout'} {vnd(Number(order.discount))}
-      </Text> : null}
-      {!worker || order.method === 'direct' ? <Text style={styles.title}>{order.state === 'settled' ? 'Đã thanh toán' : worker ? 'Số tiền cần nhận' : 'Số tiền cần trả'} {vnd(Number(order.payable))}</Text> : null}
-      {order.worker_earnings ? <Text style={styles.copy}>Thu nhập theo đơn {vnd(Number(order.worker_earnings))}</Text> : null}
-      {order.state === 'settled' ? <Text selectable style={styles.copy}>Mã thanh toán {order.reference}</Text> : null}
-      {order.receipt ? <PaymentReceipt receipt={order.receipt} settled={order.state === 'settled'} /> : null}
-      {order.refund ? <Text accessibilityLiveRegion="polite" style={styles.copy}>
-        {(order.refund.state === 'posted' ? 'Đã ghi nhận hoàn tiền' : 'Hoàn tiền đang được xem xét') + (order.sandbox ? ' thử nghiệm' : '')}
-        {' · ' + vnd(Number(order.refund.amount))}
-      </Text> : null}
+      {order.refund ? <View accessibilityLiveRegion="polite"><MoneyRow value={vnd(Number(order.refund.amount))}
+        label={(order.refund.state === 'posted' ? 'Đã ghi nhận hoàn tiền' : 'Hoàn tiền đang được xem xét') + (order.sandbox ? ' thử nghiệm' : '')} /></View> : null}
     </> : null}
-    {checkout?.state === 'unavailable' && worker ? <Text style={styles.copy}>Chưa có giao dịch để xác nhận.</Text> : null}
     {order?.cash_review ? <Text accessibilityLiveRegion="polite" style={styles.copy}>{order.confirmed
       ? 'Đã ghi nhận xác nhận lại. Đang chờ bên còn lại.' : 'Hai bên cần xác nhận lại đúng số tiền của đơn.'}</Text> : null}
-    {canConfirm ? <TextInput accessibilityLabel={worker ? 'Số tiền thực nhận' : 'Số tiền đã trả'}
-      editable={!busy} keyboardType="number-pad" maxLength={16} onChangeText={setAmount} placeholder={worker ? 'Số tiền thực nhận' : 'Số tiền đã trả'}
-      placeholderTextColor={horizonColors.muted} style={styles.input} value={amount} /> : null}
-    {ready ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
-      onPress={() => void submit('direct')} disabled={busy} style={styles.primary}>
-      <Text style={styles.primaryLabel}>Chọn thanh toán tiền mặt</Text>
-    </PressScale> : null}
-    {collecting ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
-      onPress={() => void submit('direct')} disabled={busy} style={styles.primary}>
-      <Text style={styles.primaryLabel}>Ghi nhận khách trả tiền mặt</Text>
-    </PressScale> : null}
-    {ready && checkout.syntheticQr ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
-      onPress={() => void submit('enterprise_qr')} disabled={busy} style={styles.primary}>
-      <Text style={styles.primaryLabel}>Chọn thanh toán QR thử nghiệm</Text>
-    </PressScale> : null}
-    {canSimulate ? <>
-      <SyntheticFinanceCode payload={canSimulate} />
-      <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
-        onPress={() => void submit('simulate')} disabled={busy} style={styles.primary}>
-        <Text style={styles.primaryLabel}>Xác nhận giao dịch thử nghiệm</Text>
-      </PressScale>
-    </> : null}
-    {canConfirm ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy || !isMoney(amount) }}
-      onPress={() => void submit()} disabled={busy || !isMoney(amount)} style={[styles.primary, !isMoney(amount) && styles.locked]}>
-      <Text style={styles.primaryLabel}>{order?.cash_review ? 'Xác nhận lại số tiền' : worker ? 'Xác nhận đã nhận tiền' : 'Xác nhận đã trả tiền'}</Text>
-    </PressScale> : null}
-    {failure ? <Text accessibilityRole="alert" style={styles.copy}>{failure}</Text> : null}
-    {order?.state !== 'settled' ? <PressScale accessibilityRole="button" accessibilityState={{ disabled: busy }}
-      onPress={refresh} disabled={busy} style={styles.action}><Text style={styles.copy}>Tải lại thanh toán</Text></PressScale> : null}
+    {canSimulate ? <View style={styles.code}><SyntheticFinanceCode payload={canSimulate} /></View> : null}
+    {canConfirm ? <TextInput accessibilityLabel={amountLabel} editable={!busy} keyboardType="number-pad" maxLength={amountLength} placeholder={amountLabel}
+      onChangeText={value => setAmount(bareDigits(value))} placeholderTextColor={horizonColors.muted} style={[fieldText.line, styles.input]} value={groupDigits(amount)} /> : null}
+    {failure ? <Text accessibilityRole="alert" style={styles.problem}>{failure}</Text> : null}
+    {needsSignature ? <RuleButton label="Ký xác nhận hoàn tất dịch vụ" busy={busy} onPress={() => void submit()} /> : null}
+    {ready ? <RuleButton label="Chọn thanh toán tiền mặt" busy={busy} onPress={() => void submit('direct')} /> : null}
+    {collecting ? <RuleButton label="Ghi nhận khách trả tiền mặt" busy={busy} onPress={() => void submit('direct')} /> : null}
+    {ready && checkout.syntheticQr ? <RuleButton label="Chọn thanh toán QR thử nghiệm" busy={busy} secondary onPress={() => void submit('enterprise_qr')} /> : null}
+    {canSimulate ? <RuleButton label="Xác nhận giao dịch thử nghiệm" busy={busy} onPress={() => void submit('simulate')} /> : null}
+    {canConfirm ? <RuleButton label={order?.cash_review ? 'Xác nhận lại số tiền' : worker ? 'Xác nhận đã nhận tiền' : 'Xác nhận đã trả tiền'} busy={busy} blocked={!isMoney(amount)} onPress={() => void submit()} /> : null}
     {signature ? <SignatureSheet {...signature} paymentPending onClose={() => setSignature(undefined)} onSign={sign} /> : null}
   </View>;
 }
 
+const amountLength = 21;
 const metrics = horizonLayout.requestsScreen;
 const styles = StyleSheet.create({
-  card: { gap: metrics.cardGap, padding: metrics.cardPadding, borderRadius: metrics.cardRadius, backgroundColor: horizonColors.requestsScreen.cardFill },
+  card: { gap: metrics.cardGap, paddingVertical: metrics.cardGap },
   title: { color: horizonColors.text, fontSize: metrics.cardTitleSize, fontWeight: metrics.cardTitleWeight },
-  copy: { color: horizonColors.text, fontSize: metrics.metaSize },
-  action: { paddingVertical: metrics.cardPadding, minHeight: metrics.actionHeight, justifyContent: 'center' },
+  head: { flexDirection: 'row', alignItems: 'center', gap: metrics.cardGap },
+  headCopy: { flex: 1, minWidth: 0, gap: metrics.metaGap },
+  copy: { color: horizonColors.muted, fontSize: metrics.metaSize, lineHeight: metrics.stateTextLineHeight },
+  problem: { color: horizonColors.designKit.dangerFg, fontSize: metrics.metaSize, lineHeight: metrics.stateTextLineHeight },
+  code: { alignItems: 'center' },
   primary: { minHeight: metrics.actionHeight, borderRadius: metrics.actionRadius, alignItems: 'center', justifyContent: 'center', backgroundColor: horizonColors.requestsScreen.actionFill },
   primaryLabel: { color: horizonColors.requestsScreen.actionLabel, fontSize: metrics.actionSize, fontWeight: metrics.actionWeight },
+  secondary: { backgroundColor: horizonColors.requestsScreen.actionSecondaryFill },
+  secondaryLabel: { color: horizonColors.requestsScreen.actionSecondaryLabel },
   locked: { opacity: metrics.actionLockedOpacity },
-  input: { color: horizonColors.text, padding: metrics.cardPadding, minHeight: metrics.actionHeight, borderRadius: metrics.cardRadius, backgroundColor: horizonColors.requestsScreen.tileFill },
+  input: { color: horizonColors.text, paddingHorizontal: metrics.cardPadding, minHeight: metrics.actionHeight, borderRadius: horizonLayout.ruleParts.panelRadius, backgroundColor: horizonColors.requestsScreen.tileFill, fontSize: horizonLayout.ruleParts.strongSize, fontVariant: ['tabular-nums'] },
 });

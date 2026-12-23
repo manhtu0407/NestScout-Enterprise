@@ -29,7 +29,9 @@ beforeEach(() => jest.clearAllMocks());
 test('a worker adds a district and must keep at least one', async () => {
   serve();
   await render(<WorkerAreas userId="worker" />);
-  expect(await screen.findByText('Quận, huyện nhận việc · 1/2')).toBeTruthy();
+  expect(await screen.findByText('Nơi nhận việc')).toBeTruthy();
+  expect(screen.getByText('Chỉ nhận việc ở 1/2 quận, huyện.')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Chọn quận, huyện'));
   await fireEvent.press(screen.getByLabelText('Quận 1'));
   expect(screen.getByLabelText('Lưu quận, huyện nhận việc').props.accessibilityState).toMatchObject({ disabled: true });
   await fireEvent.press(screen.getByLabelText('Quận 1'));
@@ -43,14 +45,14 @@ test('the starting point is saved only from a usable position and can be deleted
   serve();
   jest.mocked(readCurrentPosition).mockResolvedValueOnce({ status: 'denied' }).mockResolvedValueOnce({ status: 'found', position: { latitude: 10.735, longitude: 106.72 } });
   await render(<WorkerAreas userId="worker" />);
-  await fireEvent.press(await screen.findByText('Dùng vị trí hiện tại'));
+  await fireEvent.press(await screen.findByLabelText('Dùng vị trí hiện tại'));
   expect(await screen.findByText(/Chưa được phép dùng vị trí/)).toBeTruthy();
   expect(sent('rpc/save_work_location')).toEqual([]);
-  await fireEvent.press(screen.getByText('Dùng vị trí hiện tại'));
+  await fireEvent.press(screen.getByLabelText('Dùng vị trí hiện tại'));
   expect(await screen.findByText('Xóa vị trí đã lưu')).toBeTruthy();
   expect(sent('rpc/save_work_location')).toEqual([{ p_latitude: 10.735, p_longitude: 106.72 }]);
   await fireEvent.press(screen.getByText('Xóa vị trí đã lưu'));
-  expect(await screen.findByText('Dùng vị trí hiện tại')).toBeTruthy();
+  expect(await screen.findByLabelText('Dùng vị trí hiện tại')).toBeTruthy();
   expect(sent('rpc/forget_my_locations')).toHaveLength(1);
 });
 
@@ -58,11 +60,11 @@ test('a backend without districts shows nothing and an unreadable answer offers 
   serve({ 'rpc/my_work_areas': () => respond(404, {}) });
   const view = await render(<WorkerAreas userId="worker" />);
   await waitFor(() => expect(authenticatedRequest).toHaveBeenCalledTimes(2));
-  expect(screen.queryByText(/Quận, huyện nhận việc/)).toBeNull();
+  expect(screen.queryByText('Nơi nhận việc')).toBeNull();
   serve({ 'rpc/my_work_areas': () => respond(200, [{ area_codes: 'all', located_at: null }]) });
   await view.rerender(<WorkerAreas key="broken" userId="worker" />);
   expect(await screen.findByText('Chưa tải được khu vực')).toBeTruthy();
   serve();
   await fireEvent.press(screen.getByText('Chưa tải được khu vực'));
-  expect(await screen.findByText('Quận, huyện nhận việc · 1/2')).toBeTruthy();
+  expect(await screen.findByText('Chỉ nhận việc ở 1/2 quận, huyện.')).toBeTruthy();
 });

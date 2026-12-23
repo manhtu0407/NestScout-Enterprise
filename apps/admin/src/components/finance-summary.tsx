@@ -1,3 +1,5 @@
+import { StatusTag } from './status-tag';
+
 const metrics = [
   ['gmv', 'Giá trị đơn đã quyết toán'],
   ['commission_accrued', 'Hoa hồng phát sinh'],
@@ -53,13 +55,21 @@ export function FinanceSummary({ data }: { data: FinanceSummaryData }) {
       <p className="text-2xl font-semibold tabular-nums">{currency.format(BigInt(data.refunds_verified))}</p>
       <p className="text-sm text-muted-foreground">{count.format(data.refunds_manual_review ?? 0)} hồ sơ cần xem xét thủ công</p>
     </div> : null}
-    {data.debtors?.length ? <section className="grid gap-3 rounded-xl border bg-card p-4 sm:col-span-2 xl:col-span-4">
-      <h2 className="text-sm font-semibold">Thợ nợ gần hoặc quá hạn mức</h2>
-      <p className="text-sm text-muted-foreground">Thợ vượt hạn mức chỉ được cảnh báo và vẫn nhận việc bình thường.</p>
-      <ul className="grid gap-3">
-        {data.debtors.map(item => <li key={item.worker} className="flex flex-wrap justify-between gap-2 border-t pt-3 text-sm">
-          <span className="font-medium">{item.name ?? 'Thợ ' + item.worker.slice(0, 8)}{item.over_limit ? ' · Vượt hạn mức' : ''}</span>
-          <span className="tabular-nums">{currency.format(BigInt(item.debt))}{item.due_on ? ' · Hạn gần nhất ' + item.due_on.split('-').reverse().join('/') : ''}</span>
+    {data.debtors?.length ? <section className="overflow-hidden rounded-xl border bg-card sm:col-span-2 xl:col-span-4">
+      <header className="grid gap-1 px-4 py-3">
+        <h2 className="text-sm font-semibold">Thợ nợ gần hoặc quá hạn mức</h2>
+        <p className="text-sm text-muted-foreground">Chỉ cảnh báo. Thợ vẫn nhận việc bình thường.</p>
+      </header>
+      <ul className="divide-y border-t text-sm">
+        {data.debtors.map(item => <li key={item.worker} className="flex items-center justify-between gap-3 px-4 py-3">
+          <div className="grid min-w-0 gap-0.5">
+            <p className="truncate font-medium">{item.name ?? 'Thợ ' + item.worker.slice(0, 8)}</p>
+            {item.due_on ? <p className="text-muted-foreground">Hạn gần nhất {item.due_on.split('-').reverse().join('/')}</p> : null}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {item.over_limit ? <StatusTag alert>Vượt hạn mức</StatusTag> : null}
+            <span className="font-semibold tabular-nums">{currency.format(BigInt(item.debt))}</span>
+          </div>
         </li>)}
       </ul>
     </section> : null}

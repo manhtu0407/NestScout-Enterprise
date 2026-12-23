@@ -27,9 +27,17 @@ test('the worker receipt states the commission and what it was charged on, with 
   jest.mocked(financeRpc).mockResolvedValue({ ...order, worker_earnings: '910000', refund: { state: 'posted', amount: '100000' },
     receipt: { ...receipt, commission: '90000', commission_base: '600000' } });
   await render(<FinalCheckout userId="worker" jobId="job" audience="worker" />);
-  expect(await screen.findByLabelText(/^Hoa hồng NestScout, tính trên 600\.000.* 90\.000/)).toBeTruthy();
-  expect(screen.getByText(/Đã ghi nhận hoàn tiền · 100\.000/)).toBeTruthy();
+  expect(await screen.findByLabelText(/^Hoa hồng NestScout · Tính trên 600\.000.* 90\.000/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Đã ghi nhận hoàn tiền 100\.000/)).toBeTruthy();
   expect(screen.queryByText(/thử nghiệm/)).toBeNull();
+});
+
+test('a labour reduction is explained once and never listed as a second deduction', async () => {
+  jest.mocked(financeRpc).mockResolvedValue({ ...order, gross: '900000', discount: '0', payable: '900000', receipt: { ...receipt, labour: '500000', reduction: '100000' } });
+  await render(<FinalCheckout userId="customer" jobId="job" audience="customer" />);
+  expect(await screen.findByLabelText(/^Tiền công · Đã giảm 100\.000 ₫ sau khi xử lý khiếu nại 500\.000/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Giá đã thỏa thuận 900\.000/)).toBeTruthy();
+  expect(screen.queryByText(/^−/)).toBeNull();
 });
 
 test('a worker sees who still has to confirm, and the job learns that the checkout is open', async () => {
@@ -44,7 +52,8 @@ test('a worker sees who still has to confirm, and the job learns that the checko
 test('the customer sees labour and materials before choosing how to pay', async () => {
   jest.mocked(financeRpc).mockResolvedValue({ state: 'ready', gross: '1000000', synthetic_qr: false, revision: 3, labour: '600000', materials: '400000' });
   await render(<FinalCheckout userId="customer" jobId="job" audience="customer" />);
-  expect(await screen.findByText(/Gồm tiền công 600\.000.* và vật tư 400\.000/)).toBeTruthy();
+  expect(await screen.findByLabelText(/^Tiền công 600\.000/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Vật tư 400\.000/)).toBeTruthy();
   expect(screen.queryByText(/QR thử nghiệm/)).toBeNull();
 });
 
@@ -59,12 +68,13 @@ test('a worker can record cash only on an automatically accepted order', async (
   const ready = { state: 'ready', gross: '1000000', synthetic_qr: false, revision: 3, labour: '600000', materials: '400000' };
   jest.mocked(financeRpc).mockResolvedValue({ ...ready, auto_accepted: false });
   const view = await render(<FinalCheckout userId="worker" jobId="job" audience="worker" />);
-  await screen.findByText('Tải lại thanh toán');
+  await screen.findByLabelText('Tải lại thanh toán');
   expect(screen.queryByText('Ghi nhận khách trả tiền mặt')).toBeNull();
   jest.mocked(financeRpc).mockResolvedValue({ ...ready, auto_accepted: true });
   await view.rerender(<FinalCheckout userId="worker" jobId="job-2" audience="worker" />);
   expect(await screen.findByText('Ghi nhận khách trả tiền mặt')).toBeTruthy();
-  expect(screen.getByText(/Khách không phản hồi trong 48 giờ.*1\.000\.000/)).toBeTruthy();
+  expect(screen.getByText(/Khách không phản hồi trong 48 giờ/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Số tiền cần nhận 1\.000\.000/)).toBeTruthy();
   expect(screen.queryByText('Chọn thanh toán tiền mặt')).toBeNull();
   jest.mocked(financeRpc).mockResolvedValue({ ...order, state: 'awaiting_payment', confirmed: false, auto_accepted: true, receipt });
   await view.rerender(<FinalCheckout userId="worker" jobId="job-3" audience="worker" />);

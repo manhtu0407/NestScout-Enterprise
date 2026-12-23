@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Icon, isDefinitiveFailure, PressScale, type JobReview } from '@/features/shared';
+import { fieldText, Icon, isDefinitiveFailure, PressScale, type JobReview } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -106,7 +106,7 @@ export function WorkerReviewPanel({ worker, finished, onToggleSave, onReview }: 
             <View style={styles.box}>
               <TextInput
                 accessibilityLabel="Nhận xét về thợ"
-                style={[styles.input, webInputStyle]}
+                style={[fieldText.area, styles.input, webInputStyle]}
                 value={body}
                 onChangeText={setBody}
                 placeholder="Chia sẻ trải nghiệm của bạn (không bắt buộc)"
@@ -161,8 +161,8 @@ const styles = StyleSheet.create({
   tagSelected: { backgroundColor: colors.primaryFill },
   tagLabel: { color: colors.chipText, fontSize: metrics.skillChipSize, fontWeight: metrics.heroChipWeight },
   tagLabelSelected: { color: colors.primaryLabel },
-  box: { minHeight: metrics.supportBodyMinHeight, borderRadius: metrics.fieldRadius, paddingHorizontal: metrics.fieldPaddingHorizontal, paddingVertical: metrics.rowPaddingVertical, backgroundColor: colors.searchFill },
-  input: { color: horizonColors.text, fontSize: metrics.fieldFontSize, minHeight: metrics.supportBodyMinHeight, textAlignVertical: 'top' },
+  box: { minHeight: metrics.supportBodyMinHeight, borderRadius: metrics.fieldRadius, paddingHorizontal: metrics.fieldPaddingHorizontal, backgroundColor: colors.searchFill },
+  input: { color: horizonColors.text, fontSize: metrics.fieldFontSize, minHeight: metrics.supportBodyMinHeight },
   disabled: { opacity: metrics.saveDisabledOpacity },
   error: { color: colors.danger, fontSize: requestMetrics.noteSize, lineHeight: requestMetrics.noteLineHeight },
   note: { color: requestColors.infoLabel, fontSize: requestMetrics.noteSize, lineHeight: requestMetrics.noteLineHeight },

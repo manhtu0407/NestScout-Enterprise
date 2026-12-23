@@ -209,7 +209,38 @@ test('feature styles use theme values for guarded visual properties', () => {
   expect(violations).toEqual([]);
 });
 
-const iconArtDirectories = ['sidebar-icons', 'help-art', 'settings-art'];
+const hiddenInputs = ['access/sign-in/code-cells.tsx', 'shared/ui/otp-input.tsx'];
+
+function unalignedInputs(source: string): number[] {
+  const file = ts.createSourceFile('screen.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const lines: number[] = [];
+  function visit(node: ts.Node) {
+    if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && node.tagName.getText(file) === 'TextInput') {
+      const attributes = new Map(node.attributes.properties.filter(ts.isJsxAttribute).map((item) => [item.name.getText(file), item.initializer?.getText(file) ?? '{true}']));
+      const style = attributes.get('style') ?? '';
+      const multiline = attributes.get('multiline') ?? '{false}';
+      const needed = multiline === '{true}' ? ['fieldText.area'] : multiline === '{false}' ? ['fieldText.line'] : ['fieldText.area', 'fieldText.line'];
+      if (!needed.every((name) => style.includes(name)) || attributes.has('textAlignVertical')) lines.push(file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  return lines;
+}
+
+test('text inputs share one placeholder alignment', () => {
+  expect(unalignedInputs('const a = <TextInput style={[fieldText.line, styles.a]} />; const b = <TextInput multiline style={[fieldText.area, styles.b]} />;')).toEqual([]);
+  expect(unalignedInputs('const a = <TextInput multiline={long} style={[long ? fieldText.area : fieldText.line, styles.a]} />;')).toEqual([]);
+  expect(unalignedInputs('const a = <TextInput />;\nconst b = <TextInput multiline style={[fieldText.line, styles.b]} />;\nconst c = <TextInput multiline={long} style={fieldText.line} />;')).toEqual([1, 2, 3]);
+  const root = path.resolve(__dirname, '../features');
+  const violations = sourceFiles(root).flatMap((file) => {
+    const relative = path.relative(root, file).split(path.sep).join('/');
+    return hiddenInputs.includes(relative) ? [] : unalignedInputs(readFileSync(file, 'utf8')).map((line) => `features/${relative}:${line}`);
+  });
+  expect(violations).toEqual([]);
+});
+
+const iconArtDirectories = ['sidebar-icons', 'help-art', 'settings-art', 'rule-icons'];
 
 test('app icon art files are pairwise distinct images', () => {
   const assets = path.resolve(__dirname, '../../assets');

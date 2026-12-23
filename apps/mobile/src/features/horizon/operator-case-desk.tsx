@@ -4,7 +4,7 @@ import { randomUUID } from 'expo-crypto';
 
 import { useAccess } from '@/features/access';
 import {
-  PressScale, caseNoteLimit, caseOutcomesByKind, escalationNoteLimit, claimOperatorServiceCase, escalateOperatorServiceCase, readOperatorCaseAudit, readOperatorServiceCases,
+  CheckMark, fieldText, PressScale, caseNoteLimit, caseOutcomesByKind, escalationNoteLimit, claimOperatorServiceCase, escalateOperatorServiceCase, readOperatorCaseAudit, readOperatorServiceCases,
   releaseOperatorServiceCase, resolveOperatorServiceCase,
   type CaseAuditEntry, type CaseResolutionInput, type CaseResolutionOutcome, type JobStage, type OperatorServiceCase,
 } from '@/features/shared';
@@ -143,7 +143,7 @@ function CaseCard({ item, now, onClaim, onRelease, onEscalate, onResolve, onAudi
         <Text style={styles.caption}>{`Bạn đang giữ hồ sơ này${leaseMinutes === null ? '' : ` thêm khoảng ${leaseMinutes} phút`}. Mọi bước được ghi vào nhật ký.`}</Text>
         <TextInput
           accessibilityLabel={`Ghi chú xử lý hồ sơ ${item.reason}`}
-          style={[styles.noteInput, webInputStyle]}
+          style={[fieldText.area, styles.noteInput, webInputStyle]}
           value={note}
           onChangeText={setNote}
           placeholder="Ghi chú gửi khách (bắt buộc)"
@@ -174,15 +174,18 @@ function CaseCard({ item, now, onClaim, onRelease, onEscalate, onResolve, onAudi
           ))}
           {asksFault ? <>
             <PressScale accessibilityRole="checkbox" accessibilityLabel="Lỗi tay nghề của thợ" accessibilityState={{ checked: workerFault, disabled: busy }} disabled={busy}
-              onPress={() => setWorkerFault(fault => !fault)} style={workerFault ? supportStyles.primary : supportStyles.secondary}>
-              <Text style={workerFault ? supportStyles.primaryLabel : supportStyles.secondaryLabel}>{workerFault ? 'Đã chọn: lỗi tay nghề của thợ' : 'Đánh dấu lỗi tay nghề của thợ'}</Text>
+              onPress={() => setWorkerFault(fault => !fault)} style={styles.fault}>
+              <CheckMark checked={workerFault} />
+              <View style={styles.faultCopy}>
+                <Text style={styles.faultTitle}>Lỗi tay nghề của thợ</Text>
+                <Text style={styles.caption}>Chỉ chọn khi đã xác minh. Đơn này sẽ không tính vào mốc thưởng tháng.</Text>
+              </View>
             </PressScale>
-            <Text style={styles.caption}>Chỉ đánh dấu khi đã xác minh. Đơn này sẽ không được tính vào mốc thưởng tháng của thợ.</Text>
           </> : null}
           {money !== null ? <>
             <TextInput
               accessibilityLabel={money.label}
-              style={[styles.noteInput, webInputStyle]}
+              style={[fieldText.line, styles.noteInput, webInputStyle]}
               value={amount}
               onChangeText={setAmount}
               placeholder={money.label}
@@ -335,6 +338,9 @@ const styles = StyleSheet.create({
   caption: { color: colors.muted, fontSize: metrics.captionSize, lineHeight: metrics.captionLine },
   disabled: { opacity: metrics.lockedOpacity },
   error: { color: colors.dangerFg, fontSize: metrics.captionSize },
+  fault: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap, minHeight: fieldMetrics.searchHeight },
+  faultCopy: { flex: 1, minWidth: 0 },
+  faultTitle: { color: horizonColors.text, fontSize: fieldMetrics.searchFontSize },
   noteInput: {
     borderRadius: fieldMetrics.searchRadius, paddingHorizontal: fieldMetrics.searchPaddingHorizontal, backgroundColor: fieldColors.searchFill,
     color: horizonColors.text, fontSize: fieldMetrics.searchFontSize, minHeight: fieldMetrics.searchHeight,
