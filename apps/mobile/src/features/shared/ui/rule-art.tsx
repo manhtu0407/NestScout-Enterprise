@@ -4,6 +4,7 @@ import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native'
 import { horizonLayout } from '@/theme/layout';
 
 const ruleImages = {
+  agreement: require('../../../../assets/rule-icons/agreement.png') as ImageSourcePropType,
   deadline: require('../../../../assets/rule-icons/deadline.png') as ImageSourcePropType,
   'debt-due': require('../../../../assets/rule-icons/debt-due.png') as ImageSourcePropType,
   district: require('../../../../assets/rule-icons/district.png') as ImageSourcePropType,

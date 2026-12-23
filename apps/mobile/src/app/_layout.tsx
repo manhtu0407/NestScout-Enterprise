@@ -1,8 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
-import { View } from 'react-native';
 
 import { AccessProvider, AccessStack, AppUsageTracker, getDefaultAccessServices } from '@/features/access';
-import { JobSignoffHost } from '@/features/horizon';
+import { JobSignoffHost, TermsGate } from '@/features/horizon';
 import { PreferencesProvider, usePreferences } from '@/lib/preferences-provider';
 import { useTypeface } from '@/theme/use-typeface';
 import { hideWebScrollbars } from '@/theme/web-scrollbars';
@@ -23,10 +22,9 @@ export default function RootLayout() {
       <AccessProvider services={getDefaultAccessServices()}>
         <AppStatusBar />
         <AppUsageTracker />
-        <View style={{ flex: 1 }}>
+        <TermsGate hosts={<JobSignoffHost />}>
           <AccessStack />
-        </View>
-        <JobSignoffHost />
+        </TermsGate>
       </AccessProvider>
     </PreferencesProvider>
   );
