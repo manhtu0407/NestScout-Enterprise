@@ -234,10 +234,10 @@ select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L,
 select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L, gen_random_uuid(), 0, 0, true)', current_setting('test.case2'), 'declined', 'x'),
   '22023', null, 'Worker fault cannot be recorded on a declined case');
 select set_config('test.res2', public.operator_resolve_service_case(current_setting('test.case2')::uuid, 'resolved', 'Goodwill after repair visit',
-  '95900000-0000-4000-8000-000000000006', 20000, 0)::text, true);
+  '95900000-0000-4000-8000-000000000006', 20000, 0, true)::text, true);
 select is(current_setting('test.res2')::jsonb ->> 'duplicate', 'false', 'An operator resolves the warranty claim with a refund request');
 select is(public.operator_resolve_service_case(current_setting('test.case2')::uuid, 'resolved', 'Goodwill after repair visit',
-  '95900000-0000-4000-8000-000000000006', 20000, 0) ->> 'refund_id', current_setting('test.res2')::jsonb ->> 'refund_id',
+  '95900000-0000-4000-8000-000000000006', 20000, 0, true) ->> 'refund_id', current_setting('test.res2')::jsonb ->> 'refund_id',
   'A repeated resolution returns the same refund');
 reset role;
 select is((select count(*)::integer from nestscout_private.service_refunds r join public.service_deposit_intents i on i.id = r.intent_id
@@ -248,6 +248,11 @@ select is((select r.status || '/' || r.reason || '/' || r.amount_minor || '/' ||
 select is((select count(*)::integer from public.notifications where recipient_id = '95000000-0000-4000-8000-000000000001' and kind = 'case_resolved'
   and request_id = '95100000-0000-4000-8000-000000000002' and body like '%chưa phải xác nhận đã hoàn tiền%'), 1,
   'The Customer is told the refund is requested, not paid');
+select ok((select r.worker_fault from nestscout_private.service_case_resolutions r where r.case_id = current_setting('test.case2')::uuid),
+  'The operator decision records the workmanship fault that removes the job from the reward');
+select is((select string_agg(recipient_id::text, ',') from public.notifications where kind = 'case_resolved'
+  and request_id = '95100000-0000-4000-8000-000000000002' and body like '%quay lại sửa miễn phí cho khách%'), '95000000-0000-4000-8000-000000000002',
+  'Only the Worker of that job is told once to return and repair for free');
 select is((select count(*)::integer from public.notifications where kind = 'refund_update' and request_id = '95100000-0000-4000-8000-000000000002'), 0,
   'A case refund sends no second notification');
 
