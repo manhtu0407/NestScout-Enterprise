@@ -98,6 +98,11 @@ export function SettingsScreen({ onBack, guest = false, onOpenPrivacy, settings,
   const [saveError, setSaveError] = useState<string | null>(null);
   const [view, setView] = useState<ScreenView>('main');
   const [mainMemory] = useState(createScrollMemory);
+  const [adopted, setAdopted] = useState(settings);
+  if (settings !== adopted && !saving) {
+    setAdopted(settings);
+    if (settings) setToggles(settings);
+  }
   const syncedMotion = settings?.reduce_motion;
   const { update, resolvedAppearance } = preferences;
 

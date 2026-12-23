@@ -101,16 +101,33 @@ test('a verified request stays visible while its details load and after they fai
   expect(refresh).toHaveBeenCalled();
 });
 
-test('an opened request shows its attached photos with their request headers', async () => {
+test('site photos head the request card before it is opened, and the details say what Kael saw', async () => {
   const headers = { apikey: 'key', Authorization: 'Bearer token' };
   const photos = new Map([['r1', [{ uri: 'https://x/request-photos/u/r1/a.jpg', headers }, { uri: 'https://x/request-photos/u/r1/b.jpg', headers }]]]);
-  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], photos } }));
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [{ ...request, photo_note: 'Vòi bếp rỉ ở chân vòi.' }], photos } }));
   await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.queryByLabelText('Ảnh đính kèm 1')).toBeNull();
+  expect(screen.getByLabelText('Ảnh hiện trường 1/2, Sửa vòi nước').props.source).toEqual({ uri: 'https://x/request-photos/u/r1/a.jpg', headers });
+  expect(screen.getByLabelText('Ảnh hiện trường 2/2, Sửa vòi nước').props.source).toBeUndefined();
+  await fireEvent(screen.getByTestId('scene-photos'), 'scrollBeginDrag');
+  expect(screen.getByLabelText('Ảnh hiện trường 2/2, Sửa vòi nước').props.source).toEqual({ uri: 'https://x/request-photos/u/r1/b.jpg', headers });
+  expect(screen.queryByText('Vòi bếp rỉ ở chân vòi.')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: /^Sửa vòi nước,/ }));
   expect(screen.getByText('2 ảnh')).toBeTruthy();
-  expect(screen.getByLabelText('Ảnh đính kèm 1').props.source).toEqual({ uri: 'https://x/request-photos/u/r1/a.jpg', headers });
-  expect(screen.getByLabelText('Ảnh đính kèm 2').props.source).toEqual({ uri: 'https://x/request-photos/u/r1/b.jpg', headers });
+  expect(screen.getByText('Kael thấy trong ảnh')).toBeTruthy();
+  expect(screen.getByText('Vòi bếp rỉ ở chân vòi.')).toBeTruthy();
+});
+
+test('a site photo that failed to load is tried again after the requests reload', async () => {
+  const headers = { apikey: 'key', Authorization: 'Bearer token' };
+  const load = () => jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], photos: new Map([['r1', [{ uri: 'https://x/request-photos/u/r1/a.jpg', headers }]]]) } }));
+  const section = () => <CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />;
+  load();
+  await render(section());
+  await fireEvent(screen.getByLabelText('Ảnh hiện trường 1/1, Sửa vòi nước'), 'error');
+  expect(screen.queryByTestId('scene-photos')).toBeNull();
+  load();
+  await screen.rerender(section());
+  expect(screen.getByLabelText('Ảnh hiện trường 1/1, Sửa vòi nước')).toBeTruthy();
 });
 
 test('an unread notification is marked read when opened and leads to its request', async () => {
@@ -141,6 +158,25 @@ test('a text-only profile save sends the edited fields, leaves the stored avatar
   expect(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' })).toBeTruthy();
   expect(changeAvatar).not.toHaveBeenCalled();
   expect(clearAvatar).not.toHaveBeenCalled();
+});
+
+test('fields left alone keep the values that arrived while the editor was open, and settings adopt a fresh read', async () => {
+  const saveProfile = jest.fn().mockResolvedValue(undefined);
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: storedProfile }, saveProfile }));
+  const view = await render(<CustomerSection id="personal-info" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
+  await fireEvent.changeText(screen.getByLabelText('Họ và tên'), 'Minh Anh');
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, profile: { ...storedProfile, address: 'Quận 7' } }, saveProfile }));
+  await view.rerender(<CustomerSection id="personal-info" onBack={() => undefined} onNavigate={() => undefined} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(saveProfile).toHaveBeenCalledWith({ display_name: 'Minh Anh', email: '', address: 'Quận 7' });
+  await view.unmount();
+  const settings = { push: true, quotes: true, messages: true, promotions: false, reduce_motion: false };
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, settings } }));
+  const page = await render(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, settings: { ...settings, promotions: true } } }));
+  await page.rerender(<CustomerSection id="settings" onBack={() => undefined} onNavigate={() => undefined} />);
+  expect(screen.getByRole('switch', { name: 'Ưu đãi và tin tức' }).props.accessibilityState).toMatchObject({ checked: true });
 });
 
 test('an optional bio and contact phone are saved, and a malformed phone blocks saving', async () => {

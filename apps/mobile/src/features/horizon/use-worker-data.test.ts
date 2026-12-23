@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 import * as shared from '@/features/shared';
 
-import { useWorkerData } from './use-worker-data';
+import { forgetWorkerData, useWorkerData } from './use-worker-data';
 
 jest.mock('@/features/shared', () => ({
   ...jest.requireActual('@/features/shared'),
@@ -68,7 +68,31 @@ function workerProfile(displayName: string): shared.WorkerProfileRecord {
   return { profile_id: 'profile-1', display_name: displayName, trade: 'Điện', area: 'Quận 1', experience_years: 3, skills: [], about: '', radius_km: 5, accepting_jobs: true, service_ids: [], listed: true, certificates: [], review_count: 0, rating_average: 0, completed_jobs: 0, strengths: [], reviews: [], documents: [], missing_items: [] };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  forgetWorkerData();
+});
+
+test('a reopened view shows the last notifications and profile at once, keeps job and earnings state unverified, and never crosses accounts', async () => {
+  mockSources('working', [{ id: 'earning-1' }] as never);
+  jest.mocked(shared.readWorkerProfile).mockResolvedValue(workerProfile('Tu'));
+  jest.mocked(shared.readNotifications).mockResolvedValue([{ id: 'n1', read_at: null }] as never);
+  const first = await renderHook(() => useWorkerData('worker-1'));
+  await waitFor(() => expect(first.result.current.data.pending).toEqual([]));
+  await first.unmount();
+  for (const read of [shared.readWorkerSnapshot, shared.readWorkerJobCards, shared.readWorkerProfile, shared.readWorkerEarnings, shared.readNotifications]) (read as jest.Mock).mockImplementation(() => new Promise(() => undefined));
+  const again = await renderHook(() => useWorkerData('worker-1'));
+  expect(again.result.current.data.profile?.display_name).toBe('Tu');
+  expect(again.result.current.data.notifications).toHaveLength(1);
+  expect(again.result.current.data.notificationsLoaded).toBe(true);
+  expect(again.result.current.data.earnings).toEqual([]);
+  expect(again.result.current.data.snapshot.jobs).toEqual([]);
+  expect(again.result.current.data.pending).toEqual(expect.arrayContaining(['snapshot', 'earnings']));
+  const other = await renderHook(() => useWorkerData('worker-2'));
+  expect(other.result.current.data.profile).toBeNull();
+  expect(other.result.current.data.notifications).toEqual([]);
+  expect(other.result.current.data.notificationsLoaded).toBe(false);
+});
 
 test('without a signed-in worker nothing is loaded', async () => {
   const view = await mount('working', null);

@@ -71,6 +71,7 @@ export async function authenticatedFunctionRequest(userId: string, name: string,
 
 export async function authenticatedImageFunctionRequest(
   userId: string, name: string, body: Blob, requestId: string, conversationId: string | null, signal: AbortSignal,
+  operation: 'media-upload' | 'photo-upload' = 'media-upload',
 ): Promise<Response> {
   const { session, config } = await sessionFor(userId, signal);
   const functionName = resolveFunctionName(config, name);
@@ -78,7 +79,7 @@ export async function authenticatedImageFunctionRequest(
     method: 'POST', signal, body,
     headers: {
       apikey: publishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': body.type,
-      'x-kael-operation': 'media-upload', 'x-kael-request-id': requestId, 'x-kael-mode': 'client',
+      'x-kael-operation': operation, 'x-kael-request-id': requestId, 'x-kael-mode': 'client',
       ...(conversationId === null ? {} : { 'x-kael-conversation-id': conversationId }),
     },
   });

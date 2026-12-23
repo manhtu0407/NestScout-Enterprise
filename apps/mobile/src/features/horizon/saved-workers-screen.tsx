@@ -47,7 +47,7 @@ export function SavedWorkersScreen({ items = [], onBack, onAskKael, onRemove, re
   return (
     <SupportShell title={localize("Thợ đã lưu", "Saved professionals")} onBack={onBack}>
       {visible.length === 0 ? (
-        <SupportEmpty icon="heart" title={localize("Chưa lưu thợ nào", "No saved professionals yet")} body={localize("Nhấn biểu tượng trái tim ở hồ sơ thợ để lưu lại.", "Tap the heart on a professional’s profile to save it.")} />
+        <SupportEmpty art="saved" title={localize("Chưa lưu thợ nào", "No saved professionals yet")} body={localize("Nhấn trái tim ở hồ sơ thợ để lưu.", "Tap the heart on a profile to save it.")} />
       ) : (
         <View style={styles.list}>
           {visible.map((item, position) => (

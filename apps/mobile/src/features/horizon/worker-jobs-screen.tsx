@@ -2,17 +2,21 @@ import { randomUUID } from 'expo-crypto';
 import { GuideTarget } from '@/features/onboarding';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { counterQuoteScope, decideQuoteScope, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, readQuoteScopeProposals, type IconName, type QuoteScopeProposal, SwipeView } from '@/features/shared';
+import { counterQuoteScope, decideQuoteScope, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, PressScale, readQuoteScopeProposals, type QuoteScopeProposal, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { formatMoney } from './content';
+import { FadeIn } from './earnings-motion';
+import { jobArt, type JobArtId } from './job-art';
+import { JobPhotoHeader } from './job-photo-header';
 import { Presence, useRetained } from './motion-presence';
 import { SlideToConfirm } from './slide-to-confirm';
+import { serviceIconImage, sidebarIconImageFor } from './sidebar-icon-assets';
 import { SlidingChips } from './sliding-chips';
-import { ScreenHeader } from './support-shell';
+import { ScreenHeader, SupportEmpty } from './support-shell';
 import { ActionButton } from './worker-action-button';
 import { workerJobStages, workerJobStepActions, workerJobSteps, type WorkerCommand, type WorkerJob, type WorkerJobStage, type WorkerPerform } from './worker-jobs';
 import { workflowMessage } from './workflow-messages';
@@ -25,7 +29,8 @@ const metrics = horizonLayout.workerJobs;
 const colors = horizonColors.workerJobs;
 const card = horizonLayout.requestsScreen;
 const cardColors = horizonColors.requestsScreen;
-const scopePricingUnavailable = 'Chưa thể gửi: hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử. Cần có giá chính thức đã xác minh và hệ thống hỗ trợ gửi giá đó; chưa có thay đổi nào được ghi.';
+const settlementArt = sidebarIconImageFor('worker-earnings');
+const scopePricingUnavailable = 'Chưa gửi được: đổi phạm vi cần có giá chính thức.';
 
 type Props = {
   financeEnabled?: boolean;
@@ -46,7 +51,6 @@ type FormState = { jobId: string; kind: FormKind; key: string };
 type Actions = {
   busy: boolean;
   refusals: number;
-  sample: boolean;
   onAccept: () => void;
   onDecline: () => void;
   onReleaseHold: () => void;
@@ -129,7 +133,6 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
   const actionsFor = (job: WorkerJob): Actions => ({
     busy: busyId !== null,
     refusals,
-    sample,
     onAccept: () => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       void run(job.id, { type: 'accept' });
@@ -169,6 +172,12 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
             <Text style={styles.problemText}>{error}</Text>
           </View>
         ) : null}
+        {stage === 'done' && visible.length > 0 && settlementArt ? (
+          <View style={styles.strip}>
+            <Image accessibilityIgnoresInvertColors source={settlementArt} style={styles.factArt} />
+            <Text style={styles.stripText}>Tiền đã về chưa? Xem ở Rút tiền.</Text>
+          </View>
+        ) : null}
         {stage === 'offer' && quoteReviewerId ? <QuoteScopeReviews userId={quoteReviewerId} /> : null}
         {visible.length > 0 ? (
           visible.map((job, position) => (
@@ -187,13 +196,10 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
             </GuideTarget>
           ))
         ) : (
-          <View accessibilityLiveRegion="polite" style={styles.empty}>
-            <Icon name={current?.emptyIcon ?? 'bolt'} size={card.emptyIconSize} color={cardColors.emptyIcon} />
-            <Text style={styles.emptyTitle}>{current?.emptyTitle}</Text>
-            <Text style={styles.emptyBody}>{current?.emptyBody}</Text>
-          </View>
+          <SupportEmpty art={current?.emptyArt ?? 'invite'} title={current?.emptyTitle ?? ''} body={current?.emptyBody ?? ''} />
         )}
-        {sample ? <Text style={styles.footnote}>Dữ liệu mẫu. Lời mời, giá và thanh toán chưa được kết nối.</Text> : null}
+        {stage === 'holding' && visible.length > 0 ? <DepositComingSoon audience="worker" /> : null}
+        {sample ? <Text style={styles.footnote}>Dữ liệu mẫu, không gửi đi đâu.</Text> : null}
       </ScrollView>
     </SwipeView>
   );
@@ -248,13 +254,13 @@ function QuoteScopeReviews({ userId }: { userId: string }) {
   return <>
     {message ? <Text accessibilityLiveRegion="polite" style={styles.noticeText}>{message}</Text> : null}
     {proposals.map(proposal => (
-      <View key={proposal.quote_id} style={styles.card}>
-        <Text style={styles.formTitle}>Xác nhận phạm vi và giá</Text>
-        <Text>{proposal.scope}</Text>
-        <Text>Số lượng {proposal.units}</Text>
-        <Text>{proposal.exclusions}</Text>
-        <Text>{formatMoney(proposal.amount_minor, proposal.currency)}</Text>
-        <Text>Bước này chỉ xác nhận phạm vi và giá đề xuất.</Text>
+      <View key={proposal.quote_id} style={[styles.card, styles.body]}>
+        <Text style={styles.cardTitle}>Xác nhận phạm vi và giá</Text>
+        <Text style={styles.description}>{proposal.scope}</Text>
+        <Text style={styles.cardMeta}>Số lượng {proposal.units}</Text>
+        <Text style={styles.cardMeta}>{proposal.exclusions}</Text>
+        <Text style={styles.amount}>{formatMoney(proposal.amount_minor, proposal.currency)}</Text>
+        <Text style={styles.footnoteInline}>Bước này chỉ xác nhận phạm vi và giá đề xuất.</Text>
         <View style={styles.actions}>
           <ActionButton disabled={busy} label="Đồng ý" accessibilityLabel={`Đồng ý phạm vi và giá: ${proposal.scope}`} onPress={() => void decide(proposal, true)} />
           <ActionButton secondary disabled={busy} label="Từ chối" accessibilityLabel={`Từ chối phạm vi và giá: ${proposal.scope}`} onPress={() => void decide(proposal, false)} />
@@ -311,89 +317,98 @@ function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormPro
   };
   if (form.kind === 'release') {
     return (
-      <View style={styles.form}>
+      <FadeIn style={styles.form}>
         <Text style={styles.formTitle}>Vì sao bạn rút khỏi việc?</Text>
-        <ActionButton secondary disabled={busy} label="Tôi không rảnh nữa" accessibilityLabel={`Rút khỏi việc vì không rảnh ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'unavailable', key: form.key })} />
-        <ActionButton secondary disabled={busy} label="Trùng lịch" accessibilityLabel={`Rút khỏi việc vì trùng lịch ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'schedule_conflict', key: form.key })} />
-        <ActionButton secondary disabled={busy} label="Không thể đến nơi" accessibilityLabel={`Rút khỏi việc vì không thể đến ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'cannot_reach', key: form.key })} />
-        <ActionButton secondary disabled={busy} label="Lý do khác" accessibilityLabel={`Rút khỏi việc vì lý do khác ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'other', key: form.key })} />
-        <Text style={styles.footnoteInline}>Việc sẽ được mời cho thợ khác và khách được báo ngay. Bạn sẽ không được mời lại việc này. Chỉ rút được trước khi đến nơi.</Text>
+        <Choice art="busy" disabled={busy} label="Tôi không rảnh nữa" accessibilityLabel={`Rút khỏi việc vì không rảnh ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'unavailable', key: form.key })} />
+        <Choice art="visit" disabled={busy} label="Trùng lịch" accessibilityLabel={`Rút khỏi việc vì trùng lịch ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'schedule_conflict', key: form.key })} />
+        <Choice art="barrier" disabled={busy} label="Không thể đến nơi" accessibilityLabel={`Rút khỏi việc vì không thể đến ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'cannot_reach', key: form.key })} />
+        <Choice art="other" disabled={busy} label="Lý do khác" accessibilityLabel={`Rút khỏi việc vì lý do khác ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'other', key: form.key })} />
+        <Text style={styles.footnoteInline}>Khách được báo ngay. Bạn sẽ không được mời lại việc này.</Text>
         {error ? <Text accessibilityRole="alert" style={styles.problemText}>{error}</Text> : null}
         <ActionButton secondary disabled={busy} label="Đóng" accessibilityLabel="Đóng lựa chọn rút khỏi việc" onPress={onCancel} />
-      </View>
+      </FadeIn>
     );
   }
   if (form.kind === 'pause') {
     return (
-      <View style={styles.form}>
+      <FadeIn style={styles.form}>
         <Text style={styles.formTitle}>Vì sao bạn tạm dừng?</Text>
-        <ActionButton secondary disabled={busy} label="Gián đoạn thông thường" accessibilityLabel={`Tạm dừng thông thường ${job.title}`} onPress={() => onRun({ type: 'pause', category: 'ordinary_interruption' })} />
-        <ActionButton secondary disabled={busy} label="Lo ngại về an toàn" accessibilityLabel={`Tạm dừng vì an toàn ${job.title}`} onPress={() => onRun({ type: 'pause', category: 'safety_concern' })} />
-        <Text style={styles.footnoteInline}>Tạm dừng vì an toàn là quyết định cuối: việc đó không thể làm tiếp.</Text>
+        <Choice art="paused" disabled={busy} label="Gián đoạn thông thường" accessibilityLabel={`Tạm dừng thông thường ${job.title}`} onPress={() => onRun({ type: 'pause', category: 'ordinary_interruption' })} />
+        <Choice art="safety" disabled={busy} label="Lo ngại về an toàn" hint="Bạn không thể tự làm tiếp." accessibilityLabel={`Tạm dừng vì an toàn ${job.title}`} onPress={() => onRun({ type: 'pause', category: 'safety_concern' })} />
         {error ? <Text accessibilityRole="alert" style={styles.problemText}>{error}</Text> : null}
         <ActionButton secondary disabled={busy} label="Đóng" accessibilityLabel="Đóng lựa chọn tạm dừng" onPress={onCancel} />
-      </View>
+      </FadeIn>
     );
   }
   const title = form.kind === 'submit' ? 'Mô tả công việc đã làm' : form.kind === 'propose' ? 'Đề xuất đổi phạm vi hoặc giá' : reportKind === 'delay' ? 'Báo chậm' : 'Khách không trả lời';
   const hint = form.kind === 'propose'
     ? scopePricingUnavailable
-    : form.kind === 'report' ? 'Ghi nhận này chưa được xác minh độc lập và không hứa giờ đến cụ thể.' : null;
+    : form.kind === 'report' ? 'Chỉ là ghi nhận, không tự đổi lịch hẹn.' : null;
   return (
-    <View style={styles.form}>
+    <FadeIn style={styles.form}>
       <Text style={styles.formTitle}>{title}</Text>
       {form.kind === 'propose' ? field('Phạm vi mới', text, setText) : field(form.kind === 'submit' ? 'Kết quả công việc' : 'Nội dung báo', text, setText)}
       {form.kind === 'propose' ? field('Tổng tiền mới (VND)', amount, setAmount, false, 'number-pad') : null}
       {form.kind === 'propose' ? field('Lý do thay đổi', reason, setReason) : null}
-      {hint ? <Text style={styles.footnoteInline}>{hint}</Text> : null}
+      {hint && hint !== error ? <Text style={styles.footnoteInline}>{hint}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={styles.problemText}>{error}</Text> : null}
       <View style={styles.actions}>
         <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel={`Hủy ${title}`} onPress={onCancel} />
         <ActionButton disabled={busy} label={busy ? 'Đang gửi…' : form.kind === 'propose' ? 'Kiểm tra điều kiện' : 'Gửi'} accessibilityLabel={`${form.kind === 'propose' ? 'Kiểm tra điều kiện gửi' : 'Gửi'}: ${title}`} onPress={send} />
       </View>
-    </View>
+    </FadeIn>
   );
 }
 
-function Fact({ icon, text }: { icon: IconName; text: string }) {
+function Choice({ art, label, hint, accessibilityLabel, disabled, onPress }: { art: JobArtId; label: string; hint?: string; accessibilityLabel: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <PressScale accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityHint={hint} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.choice, disabled && styles.choiceDisabled]}>
+      <Image accessibilityIgnoresInvertColors source={jobArt[art]} style={styles.choiceArt} />
+      <View style={styles.cardCopy}>
+        <Text style={styles.choiceLabel}>{label}</Text>
+        {hint ? <Text style={styles.footnoteInline}>{hint}</Text> : null}
+      </View>
+    </PressScale>
+  );
+}
+
+function Fact({ art, text }: { art: JobArtId; text: string }) {
   return (
     <View style={styles.fact}>
-      <Icon name={icon} size={metrics.factIconSize} color={colors.factIcon} />
+      <Image accessibilityIgnoresInvertColors source={jobArt[art]} style={styles.factArt} />
       <Text style={styles.factText}>{text}</Text>
     </View>
   );
 }
 
-type Tag = { label: string; waiting: boolean };
+function detailOf({ title, description }: WorkerJob): string {
+  const [first = '', ...rest] = description.split('\n');
+  return first.trim() === title ? rest.join('\n').trim() : description;
+}
 
-function statusOf(job: WorkerJob): string {
+function metaOf(job: WorkerJob): string {
+  const step = job.step ?? 0;
   switch (job.stage) {
     case 'offer': return job.expiresLabel ?? '';
     case 'holding': return job.expiresLabel ?? 'Đang giữ chỗ';
-    case 'assigned': return workerJobSteps[job.step ?? 0] ?? '';
+    case 'assigned': return `Bước ${step + 1}/${workerJobSteps.length} · ${workerJobSteps[step] ?? ''}`;
     case 'active': return job.pause === 'paused' ? 'Đang tạm dừng' : job.pause === 'cleared' ? 'Hỗ trợ đã gỡ dừng an toàn' : job.pause === 'resume' ? 'Chờ khách đồng ý làm tiếp' : job.pause === 'safety' ? 'Đã tạm dừng vì an toàn' : job.stageLabel ?? 'Đang thực hiện';
     case 'review': return job.stageLabel ?? 'Chờ khách duyệt';
-    default: return `Hoàn tất · ${job.stageLabel ?? ''}`.trim();
+    default: return ['Hoàn tất', job.stageLabel].filter(Boolean).join(' · ');
   }
 }
 
-function tagOf(job: WorkerJob): Tag | null {
-  if (job.stage === 'offer') return job.photoCount > 0 ? { label: `${job.photoCount} ảnh`, waiting: false } : null;
-  if (job.stage === 'assigned') return job.delayReported ? { label: 'Đã báo chậm', waiting: true } : null;
-  if (job.stage === 'active') return job.pause ? { label: job.pause === 'resume' ? 'Chờ khách' : 'Tạm dừng', waiting: true } : null;
-  if (job.stage === 'review') return { label: job.correctionNote ? 'Cần sửa' : 'Chờ khách', waiting: true };
-  return null;
-}
+type Note = { art: JobArtId; text: string };
 
-function noteOf(job: WorkerJob): string | null {
+function noteOf(job: WorkerJob): Note | null {
   switch (job.stage) {
     case 'offer': return hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified) ? null : isFixtureBasis(job.priceBasis ?? '')
-      ? 'Lời mời dùng giá thử, chưa có giá chính thức đã xác minh. Bạn chỉ nhận được việc sau khi có giá chính thức.'
-      : 'Giá của lời mời chưa được xác minh là giá chính thức. Bạn chỉ nhận được việc sau khi giá được xác minh.';
-    case 'holding': return 'Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.';
-    case 'active': return job.pause === 'safety' ? 'Việc đã tạm dừng vì lo ngại an toàn. Chỉ nhân viên hỗ trợ mới có thể gỡ dừng hoặc chấm dứt việc này.' : job.pause === 'cleared' ? 'Nhân viên hỗ trợ đã xác nhận có thể làm tiếp. Bạn vẫn cần xin làm tiếp và khách phải đồng ý.' : job.pause ? 'Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.' : null;
-    case 'review': return job.correctionNote ? null : 'Kết quả đã nộp. Khách sẽ nghiệm thu hoặc yêu cầu chỉnh sửa. Nếu có tranh chấp, hồ sơ được chuyển cho người vận hành xem xét.';
-    case 'done': return 'Nghiệm thu chưa xác nhận thanh toán. Xem trạng thái quyết toán ở mục Rút tiền.';
+      ? { art: 'price', text: 'Lời mời dùng giá thử, chưa thể nhận.' }
+      : { art: 'price', text: 'Giá chưa được xác minh, chưa thể nhận.' };
+    case 'holding': return { art: 'barrier', text: 'Chưa được giao việc, đừng di chuyển vội.' };
+    case 'active': return job.pause === 'safety' ? { art: 'safety', text: 'Chỉ nhân viên hỗ trợ mới gỡ được.' }
+      : job.pause === 'paused' || job.pause === 'cleared' ? { art: 'paused', text: 'Cần khách đồng ý mới làm tiếp.' } : null;
+    case 'review': return job.correctionNote ? { art: 'revise', text: job.correctionNote } : null;
     default: return null;
   }
 }
@@ -403,11 +418,12 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
   const { busy } = actions;
   const advanceLabel = workerJobStepActions[job.step ?? 0] ?? '';
   const delayLabel = job.step === 2 ? 'Khách không trả lời' : 'Báo chậm';
+  const reportedLabel = job.step === 2 ? 'Đã ghi nhận' : 'Đã báo chậm';
   switch (job.stage) {
     case 'offer':
       return (
         <View style={styles.offerActions}>
-          <SlideToConfirm key={actions.refusals} label="Trượt để đồng ý nhận" accessibilityLabel={`Nhận việc ${title}` } disabled={busy || actions.sample || !hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified)} onConfirm={actions.onAccept} />
+          <SlideToConfirm key={actions.refusals} label="Trượt để đồng ý nhận" accessibilityLabel={`Nhận việc ${title}` } disabled={busy || !hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified)} onConfirm={actions.onAccept} />
           <ActionButton secondary disabled={busy} label="Từ chối" accessibilityLabel={`Từ chối ${title}`} onPress={actions.onDecline} />
         </View>
       );
@@ -419,10 +435,12 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
       );
     case 'assigned':
       return (
-        <View style={styles.actions}>
-          <ActionButton secondary disabled={busy || job.delayReported === true} label={job.delayReported ? 'Đã ghi nhận' : delayLabel} accessibilityLabel={`${delayLabel} ${title}`} onPress={() => actions.onOpen('report')} />
+        <View style={styles.offerActions}>
           <ActionButton disabled={busy} label={advanceLabel} accessibilityLabel={`${advanceLabel}, ${title}`} onPress={actions.onAdvance} />
-          {(job.step ?? 0) < 2 ? <ActionButton secondary disabled={busy} label="Rút khỏi việc" accessibilityLabel={`Rút khỏi việc ${title}`} onPress={() => actions.onOpen('release')} /> : null}
+          <View style={styles.actions}>
+            <ActionButton secondary disabled={busy || job.delayReported === true} label={job.delayReported ? reportedLabel : delayLabel} accessibilityLabel={`${delayLabel} ${title}`} onPress={() => actions.onOpen('report')} />
+            {(job.step ?? 0) < 2 ? <ActionButton secondary disabled={busy} label="Rút khỏi việc" accessibilityLabel={`Rút khỏi việc ${title}`} onPress={() => actions.onOpen('release')} /> : null}
+          </View>
         </View>
       );
     case 'active':
@@ -445,16 +463,15 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
       }
       return (
         <View style={styles.offerActions}>
+          <ActionButton disabled={busy} label="Nộp kết quả" accessibilityLabel={`Nộp kết quả ${title}`} onPress={() => actions.onOpen('submit')} />
           <View style={styles.actions}>
             <ActionButton secondary disabled={busy} label="Tạm dừng" accessibilityLabel={`Tạm dừng ${title}`} onPress={() => actions.onOpen('pause')} />
-            <ActionButton disabled={busy} label="Nộp kết quả" accessibilityLabel={`Nộp kết quả ${title}`} onPress={() => actions.onOpen('submit')} />
+            {job.canPropose === false ? null : <ActionButton secondary disabled={busy} label="Đổi phạm vi" accessibilityLabel={`Đề xuất đổi phạm vi ${title}`} onPress={() => actions.onOpen('propose')} />}
           </View>
-          {job.canPropose === false ? null : (
-            <ActionButton secondary disabled={busy} label="Đề xuất đổi phạm vi" accessibilityLabel={`Đề xuất đổi phạm vi ${title}`} onPress={() => actions.onOpen('propose')} />
-          )}
         </View>
       );
     case 'review':
+      if (!actions.onAskKael && !job.correctionNote) return null;
       return (
         <View style={styles.actions}>
           {actions.onAskKael ? <ActionButton secondary label="Hỏi Kael" accessibilityLabel={`Hỏi Kael về ${title}`} onPress={actions.onAskKael} /> : null}
@@ -470,64 +487,72 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
   const { stage } = job;
   const step = job.step ?? 0;
   const amount = formatMoney(job.amountMinor, 'VND');
+  const deciding = stage === 'offer' || stage === 'holding';
+  const onTheWay = stage === 'assigned' || stage === 'active';
   const showPrice = stage !== 'offer' || hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified);
-  const tag = tagOf(job);
+  const photos = deciding || stage === 'assigned' ? job.photos ?? [] : [];
   const note = noteOf(job);
-  const caption = `Bước ${step + 1}/${workerJobSteps.length} · ${workerJobSteps[step]}`;
+  const meta = metaOf(job);
+  const detail = detailOf(job);
   return (
     <View style={styles.card}>
-      <View style={styles.cardTop}>
-        <View style={styles.iconSlot}>
-          <Icon name={job.icon} size={card.tileIconSize} />
-        </View>
-        <View style={styles.cardCopy}>
-          <Text numberOfLines={2} style={styles.cardTitle}>{job.title}</Text>
-          <Text numberOfLines={1} style={styles.cardMeta}>{job.area || (stage === 'offer' ? 'Địa chỉ hiện sau khi nhận việc' : '')}</Text>
-        </View>
-      </View>
-      <View style={styles.cardBottom}>
-        <Text style={styles.status}>{statusOf(job)}</Text>
-        {tag ? (
-          <View style={[styles.chipTag, tag.waiting && styles.chipTagWaiting]}>
-            <Text style={[styles.chipTagText, tag.waiting && styles.chipTagWaitingText]}>{tag.label}</Text>
+      {photos.length > 0 ? <JobPhotoHeader photos={photos} title={job.title} /> : null}
+      <View style={styles.body}>
+        <View style={styles.cardTop}>
+          <Image accessibilityIgnoresInvertColors source={serviceIconImage(job.service)} style={styles.serviceArt} />
+          <View style={styles.cardCopy}>
+            <Text numberOfLines={2} style={styles.cardTitle}>{job.title}</Text>
+            <Text style={styles.cardMeta}>{meta}</Text>
           </View>
-        ) : null}
-      </View>
-      {job.orderReference ? <OrderReference key={job.orderReference} reference={job.orderReference} language="vi" /> : null}
-      {stage === 'offer' ? <Text numberOfLines={3} style={styles.description}>{job.description}</Text> : null}
-      {job.preferredVisitLabel ? <Text style={styles.description}>{`Khách mong muốn: ${job.preferredVisitLabel} · chưa phải lịch hẹn đã xác nhận`}</Text> : null}
-      <View style={styles.amountBlock}>
-        {showPrice ? <>
-        <Text style={styles.amountLabel}>Giá khách đã chấp nhận</Text>
-        <Text accessibilityLabel={`Giá khách đã chấp nhận ${amount}`} style={styles.amount}>{amount}</Text>
-      </> : <Text style={styles.amountLabel}>Giá chưa xác minh</Text>}
-      </View>
-      {stage === 'assigned' || stage === 'active' ? (
-        <View style={styles.facts}>
-          <Fact icon="pin" text={job.address} />
-          <Fact icon="user" text={job.clientName} />
+          {deciding ? null : <Text accessibilityLabel={`Giá khách đã chấp nhận ${amount}`} style={styles.headAmount}>{amount}</Text>}
+          {stage === 'offer' && photos.length === 0 && job.photoCount > 0 ? (
+            <View style={styles.chipTag}>
+              <Text style={styles.chipTagText}>{`${job.photoCount} ảnh`}</Text>
+            </View>
+          ) : null}
         </View>
-      ) : null}
-      {(stage === 'assigned' || stage === 'active') && jobChanges ? <JobChangePanel jobId={job.id} userId={jobChanges.userId} counterpart="customer" api={jobChanges.api} /> : null}
-      {stage === 'assigned' ? (
-        <View style={styles.block}>
-          <View accessibilityRole="progressbar" accessibilityLabel={caption} style={styles.segments}>
+        {stage === 'assigned' ? (
+          <View accessibilityRole="progressbar" accessibilityLabel={meta} style={styles.segments}>
             {workerJobSteps.map((label, index) => (
               <View key={label} style={[styles.segment, index <= step && styles.segmentDone]} />
             ))}
           </View>
-          <Text style={styles.caption}>{caption}</Text>
-        </View>
-      ) : null}
-      {job.correctionNote ? (
-        <View style={styles.correction}>
-          <Text style={styles.correctionText}>{`Khách yêu cầu chỉnh sửa: ${job.correctionNote}`}</Text>
-        </View>
-      ) : null}
-      {stage === 'assigned' ? <DepositComingSoon audience="worker" /> : null}
-      {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" /> : null}
-      {note ? <Text style={styles.footnoteInline}>{note}</Text> : null}
-      {form ? <JobForm key={form.key} job={job} form={form} busy={busy} error={error} onCancel={onCancelForm} onRun={onRun} onInvalid={onInvalid} /> : <JobActions job={job} actions={actions} />}
+        ) : null}
+        {stage === 'offer' && detail ? <Text numberOfLines={3} style={styles.description}>{detail}</Text> : null}
+        {job.photoNote && (deciding || onTheWay) ? (
+          <View style={styles.seen}>
+            <Text style={styles.seenLabel}>Kael thấy trong ảnh</Text>
+            <Text style={styles.description}>{job.photoNote}</Text>
+          </View>
+        ) : null}
+        {onTheWay || stage === 'offer' || job.preferredVisitLabel ? (
+          <View style={styles.facts}>
+            {job.preferredVisitLabel ? <Fact art="visit" text={`${job.preferredVisitLabel} (chưa chốt)`} /> : null}
+            {stage === 'offer' ? <Fact art="locked" text="Địa chỉ hiện sau khi nhận việc" /> : null}
+            {onTheWay ? <Fact art="address" text={job.address} /> : null}
+            {onTheWay ? <Fact art="customer" text={job.clientName} /> : null}
+          </View>
+        ) : null}
+        {deciding ? (
+          <View style={styles.priceRow}>
+            <Image accessibilityIgnoresInvertColors source={jobArt.price} style={styles.priceArt} />
+            {showPrice ? <>
+              <Text accessibilityLabel={`Giá khách đã chấp nhận ${amount}`} style={styles.amount}>{amount}</Text>
+              <Text style={styles.amountLabel}>Khách đã đồng ý</Text>
+            </> : <Text style={styles.amountLabel}>Giá chưa xác minh</Text>}
+          </View>
+        ) : null}
+        {onTheWay && jobChanges ? <JobChangePanel jobId={job.id} userId={jobChanges.userId} counterpart="customer" api={jobChanges.api} /> : null}
+        {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" /> : null}
+        {note ? (
+          <View accessible accessibilityLabel={stage === 'review' ? `Khách yêu cầu chỉnh sửa: ${note.text}` : note.text} style={styles.strip}>
+            <Image accessibilityIgnoresInvertColors source={jobArt[note.art]} style={styles.factArt} />
+            <Text style={styles.stripText}>{note.text}</Text>
+          </View>
+        ) : null}
+        {form ? <JobForm key={form.key} job={job} form={form} busy={busy} error={error} onCancel={onCancelForm} onRun={onRun} onInvalid={onInvalid} /> : <JobActions job={job} actions={actions} />}
+        {job.orderReference ? <OrderReference compact key={job.orderReference} reference={job.orderReference} language="vi" /> : null}
+      </View>
     </View>
   );
 }
@@ -540,43 +565,44 @@ const styles = StyleSheet.create({
   listContent: { gap: card.listGap, paddingHorizontal: card.paddingHorizontal, paddingTop: card.listPaddingTop, paddingBottom: card.listPaddingBottom },
   notice: { flexDirection: 'row', alignItems: 'center', gap: metrics.noticeGap, padding: metrics.noticePadding, borderRadius: metrics.noticeRadius, backgroundColor: colors.noticeFill },
   noticeText: { flex: 1, minWidth: 0, color: colors.noticeText, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight, fontWeight: card.stepCaptionWeight },
-  card: { padding: card.cardPadding, gap: card.cardGap, borderRadius: card.cardRadius, backgroundColor: cardColors.cardFill },
+  card: { overflow: 'hidden', borderRadius: card.cardRadius, backgroundColor: cardColors.cardFill },
+  body: { padding: card.cardPadding, gap: card.cardGap },
+  serviceArt: { width: card.tileSize, height: card.tileSize },
+  headAmount: { color: horizonColors.text, fontSize: metrics.headAmountSize, fontWeight: metrics.amountWeight, fontVariant: ['tabular-nums'] },
+  priceRow: { flexDirection: 'row', alignItems: 'center', gap: metrics.priceGap },
+  priceArt: { width: metrics.priceArtSize, height: metrics.priceArtSize },
+  strip: { flexDirection: 'row', alignItems: 'center', gap: metrics.factGap, padding: metrics.noticePadding, borderRadius: metrics.noticeRadius, backgroundColor: colors.waitingFill },
+  stripText: { flex: 1, minWidth: 0, color: colors.waitingText, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight },
+  choice: { minHeight: metrics.choiceHeight, flexDirection: 'row', alignItems: 'center', gap: metrics.choiceGap, paddingHorizontal: metrics.choicePadding, paddingVertical: metrics.factsGap, borderRadius: metrics.choiceRadius, backgroundColor: cardColors.actionSecondaryFill },
+  choiceDisabled: { opacity: metrics.disabledOpacity },
+  choiceArt: { width: metrics.choiceArtSize, height: metrics.choiceArtSize },
+  choiceLabel: { color: horizonColors.text, fontSize: metrics.choiceSize, fontWeight: metrics.choiceWeight },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: card.cardGap },
-  iconSlot: { width: card.tileSize, height: card.tileSize, alignItems: 'center', justifyContent: 'center' },
   cardCopy: { flex: 1, minWidth: 0 },
   cardTitle: { color: horizonColors.text, fontSize: card.cardTitleSize, fontWeight: card.cardTitleWeight },
   cardMeta: { color: horizonColors.muted, fontSize: card.metaSize, marginTop: card.metaGap },
-  cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: card.cardGap },
-  status: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: card.statusSize, fontWeight: card.statusWeight },
-  chipTag: { height: card.chipHeight, paddingHorizontal: card.chipPaddingHorizontal, borderRadius: card.chipRadius, backgroundColor: cardColors.chipFill, justifyContent: 'center' },
+  chipTag: { alignSelf: 'flex-start', height: card.chipHeight, paddingHorizontal: card.chipPaddingHorizontal, borderRadius: card.chipRadius, backgroundColor: cardColors.chipFill, justifyContent: 'center' },
   chipTagText: { color: cardColors.chipText, fontSize: card.chipFontSize, fontWeight: card.chipFontWeight },
-  chipTagWaiting: { backgroundColor: colors.waitingFill },
-  chipTagWaitingText: { color: colors.waitingText },
   description: { color: horizonColors.text, fontSize: metrics.descriptionSize, lineHeight: metrics.descriptionLineHeight },
-  amountBlock: { gap: metrics.amountGap },
+  seen: { gap: metrics.seenGap },
+  seenLabel: { color: cardColors.infoLabel, fontSize: metrics.seenLabelSize, fontWeight: card.stepCaptionWeight },
   amountLabel: { color: cardColors.infoLabel, fontSize: metrics.amountLabelSize, fontWeight: card.stepCaptionWeight },
   amount: { color: horizonColors.text, fontSize: metrics.amountSize, fontWeight: metrics.amountWeight, letterSpacing: metrics.amountTracking, fontVariant: ['tabular-nums'] },
   facts: { gap: metrics.factsGap },
   fact: { flexDirection: 'row', alignItems: 'center', gap: metrics.factGap },
+  factArt: { width: metrics.factArtSize, height: metrics.factArtSize },
   factText: { flex: 1, minWidth: 0, color: horizonColors.muted, fontSize: metrics.factSize, lineHeight: metrics.factLineHeight },
-  block: { gap: card.blockGap },
   segments: { flexDirection: 'row', gap: card.stepSegmentGap },
   segment: { flex: 1, height: card.stepSegmentHeight, borderRadius: card.stepSegmentRadius, backgroundColor: cardColors.stepTrack },
   segmentDone: { backgroundColor: cardColors.stepFill },
-  caption: { color: cardColors.stepCaption, fontSize: card.stepCaptionSize, fontWeight: card.stepCaptionWeight },
   problem: { padding: metrics.noticePadding, borderRadius: metrics.noticeRadius, backgroundColor: colors.waitingFill },
   problemText: { color: colors.waitingText, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight },
   form: { gap: metrics.composerGap },
   formTitle: { color: horizonColors.text, fontSize: card.statusSize, fontWeight: card.statusWeight },
   field: { ...webField, minHeight: metrics.fieldHeight, paddingHorizontal: metrics.fieldPaddingHorizontal, paddingVertical: metrics.composerPadding, borderRadius: metrics.fieldRadius, backgroundColor: colors.fieldFill, color: colors.fieldText, fontSize: metrics.fieldFontSize },
   fieldMultiline: { minHeight: metrics.fieldMultilineHeight, textAlignVertical: 'top' },
-  correction: { padding: metrics.noticePadding, borderRadius: metrics.noticeRadius, backgroundColor: colors.waitingFill },
-  correctionText: { color: colors.waitingText, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight },
   footnoteInline: { color: horizonColors.muted, fontSize: metrics.footnoteSize, lineHeight: metrics.footnoteLineHeight },
   actions: { flexDirection: 'row', gap: card.actionGap },
   offerActions: { gap: card.actionGap },
-  empty: { alignItems: 'center', paddingTop: card.emptyPaddingTop, paddingHorizontal: card.emptyPaddingHorizontal, gap: card.emptyGap },
-  emptyTitle: { color: horizonColors.text, fontSize: card.emptyTitleSize, fontWeight: card.emptyTitleWeight, textAlign: 'center' },
-  emptyBody: { color: horizonColors.muted, fontSize: card.emptyBodySize, lineHeight: card.emptyBodyLineHeight, textAlign: 'center' },
   footnote: { color: horizonColors.muted, fontSize: metrics.footnoteSize, lineHeight: metrics.footnoteLineHeight, textAlign: 'center' },
 });

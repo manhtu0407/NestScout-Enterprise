@@ -58,7 +58,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   if (userId !== null && id === workerKaelSectionId && onAskKael) return <WorkerKaelScreen onBack={onBack} onAsk={onAskKael} />;
   if (userId === null || (stage === null && profileTab === null && earningsMode === null && !notices)) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="user" title={localize("Chỉ dành cho Thợ", "For professionals only")} body={localize("Đăng nhập bằng tài khoản Thợ đã được cấp quyền để xem mục này.", "Sign in with an authorized professional account to view this section.")} />
+      <SupportEmpty art="worker" title={localize("Chỉ dành cho Thợ", "For professionals only")} body={localize("Cần tài khoản Thợ để xem mục này.", "Use a professional account to view this.")} />
     </StateShell>;
   }
 
@@ -74,9 +74,9 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
         .map(card => ({ id: card.ref_id, title: card.title || card.description }))
       : jobs.filter(job => job.stage === stage).map(job => ({ id: job.id, title: job.title }));
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock"
+      <SupportEmpty art={failed ? 'offline' : 'loading'}
         title={data.snapshotChanged ? localize('Dữ liệu vừa thay đổi', "The information has changed") : failed ? localize('Không tải được dữ liệu', "Could not load data") : localize('Đang tải', "Loading")}
-        body={failed ? localize('Tải lại để kiểm tra trạng thái mới nhất và tiếp tục.', "Reload to check the latest status and continue.") : localize('Đang kiểm tra trạng thái công việc. Bạn có thể xem tóm tắt trong lúc chờ.', "Checking job status. You can read the summary while you wait.")}
+        body={failed ? localize('Tải lại để xem trạng thái mới nhất.', "Reload to see the latest status.") : localize('Đang kiểm tra trạng thái công việc.', "Checking job status.")}
       />
       {previews.length > 0 ? <SupportSection title={localize("Tóm tắt công việc", "Job summary")}>
         <SupportCard>{previews.map(preview => <SupportRow key={preview.id} icon="briefcase" title={preview.title} />)}</SupportCard>
@@ -89,14 +89,14 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
 
   const waitingSource = profileTab !== null ? pending.includes('profile') && data.profile === null
       : earningsMode === 'overview' ? pending.includes('earnings')
-        : notices ? pending.includes('notifications') : false;
+        : notices ? pending.includes('notifications') && data.notificationsLoaded !== true : false;
   const missingSource = profileTab !== null ? unavailable.includes('profile')
       : earningsMode === 'overview' ? unavailable.includes('earnings')
         : notices ? unavailable.includes('notifications') : false;
 
   if ((worker.status === 'error' && !worker.loaded) || (worker.loaded && missingSource)) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title={localize("Không tải được dữ liệu", "Could not load data")} body={localize("Kiểm tra kết nối rồi thử lại.", "Check your connection and try again.")} />
+      <SupportEmpty art="offline" title={localize("Không tải được dữ liệu", "Could not load data")} body={localize("Kiểm tra kết nối rồi thử lại.", "Check your connection and try again.")} />
       <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={worker.refresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>{localize("Tải lại", "Reload")}</Text>
       </PressScale>
@@ -105,7 +105,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
 
   if (!worker.loaded || waitingSource) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
+      <SupportEmpty art="loading" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
   }
 

@@ -157,15 +157,15 @@ export function OperatorFinanceDeskScreen({ exceptions, payouts, settlements, lo
   const empty = refunds.length === 0 && watched.length === 0 && payouts.length === 0 && settlements.length === 0;
   return <SupportShell title="Tài chính" subtitle="Duyệt hoàn tiền, chi trả cho thợ và theo dõi các khoản cần đối soát." onBack={onBack}>
     {failure !== null && !loaded ? <>
-      <SupportEmpty icon="clock" title="Không mở được dữ liệu tài chính" body={failure} />
+      <SupportEmpty art="offline" title="Không mở được dữ liệu tài chính" body={failure} />
       <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={onRefresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>Tải lại</Text>
       </PressScale>
-    </> : !loaded ? <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
+    </> : !loaded ? <SupportEmpty art="loading" title="Đang tải" body="Vui lòng chờ trong giây lát." />
       : <>
-        {failure !== null ? <SupportEmpty icon="clock" title="Không tải được một phần dữ liệu" body={failure} /> : null}
-        {pending.length > 0 ? <SupportEmpty icon="clock" title="Đang tải thêm dữ liệu" body={`Đang tải: ${pending.join(', ')}.`} /> : null}
-        {empty && failure === null && pending.length === 0 ? <SupportEmpty icon="check" title="Không có khoản nào cần xử lý" body="Khi có hoàn tiền, chi trả hoặc khoản cần đối soát, chúng sẽ hiện ở đây." /> : null}
+        {failure !== null ? <SupportEmpty art="offline" title="Không tải được một phần dữ liệu" body={failure} /> : null}
+        {pending.length > 0 ? <SupportEmpty art="loading" title="Đang tải thêm dữ liệu" body={`Đang tải: ${pending.join(', ')}.`} /> : null}
+        {empty && failure === null && pending.length === 0 ? <SupportEmpty art="clear" title="Không có khoản nào cần xử lý" body="Hoàn tiền, chi trả sẽ hiện ở đây." /> : null}
         {refunds.length > 0 ? <SupportSection title="Hoàn tiền chờ duyệt">
           {refunds.map(item => <RefundCard key={item.subjectId} item={item} now={now} onApproveRefund={onApproveRefund} />)}
         </SupportSection> : null}
@@ -259,7 +259,7 @@ export function OperatorFinanceDeskSection({ onBack }: { onBack: () => void }) {
 
   if (userId === null) {
     return <SupportShell title="Tài chính" onBack={onBack}>
-      <SupportEmpty icon="user" title="Cần đăng nhập" body="Đăng nhập bằng tài khoản được cấp quyền vận hành để xem mục này." />
+      <SupportEmpty art="signIn" title="Cần đăng nhập" body="Cần tài khoản có quyền vận hành." />
     </SupportShell>;
   }
   const owned = snapshot.owner === userId && snapshot.generation === reads;

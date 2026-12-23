@@ -214,14 +214,14 @@ type ScreenProps = CaseDeskActions & {
 export function OperatorCaseDeskScreen({ cases, loaded, failure, now, onBack, onRefresh, ...actions }: ScreenProps) {
   return <SupportShell title="Hồ sơ khiếu nại và bảo hành" subtitle="Nhận hồ sơ, ghi kết quả và xem nhật ký. Mọi bước được lưu lại." onBack={onBack}>
     {failure !== null && !loaded ? <>
-      <SupportEmpty icon="clock" title="Không mở được hồ sơ" body={failure} />
+      <SupportEmpty art="offline" title="Không mở được hồ sơ" body={failure} />
       <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={onRefresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>Tải lại</Text>
       </PressScale>
-    </> : !loaded ? <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
+    </> : !loaded ? <SupportEmpty art="loading" title="Đang tải" body="Vui lòng chờ trong giây lát." />
       : <>
-        {failure !== null ? <SupportEmpty icon="clock" title="Chưa cập nhật được" body={failure} /> : null}
-        {cases.length === 0 ? <SupportEmpty icon="check" title="Không có hồ sơ nào đang chờ" body="Khi khách mở khiếu nại hoặc yêu cầu bảo hành, hồ sơ sẽ hiện ở đây." />
+        {failure !== null ? <SupportEmpty art="offline" title="Chưa cập nhật được" body={failure} /> : null}
+        {cases.length === 0 ? <SupportEmpty art="clear" title="Không có hồ sơ nào đang chờ" body="Khiếu nại, bảo hành sẽ hiện ở đây." />
           : cases.map(item => <CaseCard key={item.caseId} item={item} now={now} {...actions} />)}
         <PressScale accessibilityRole="button" accessibilityLabel="Tải lại hồ sơ" onPress={onRefresh} style={supportStyles.secondary}>
           <Text style={supportStyles.secondaryLabel}>Tải lại hồ sơ</Text>
@@ -313,7 +313,7 @@ export function OperatorCaseDeskSection({ onBack }: { onBack: () => void }) {
 
   if (userId === null) {
     return <SupportShell title="Hồ sơ khiếu nại và bảo hành" onBack={onBack}>
-      <SupportEmpty icon="user" title="Cần đăng nhập" body="Đăng nhập bằng tài khoản được cấp quyền vận hành để xem mục này." />
+      <SupportEmpty art="signIn" title="Cần đăng nhập" body="Cần tài khoản có quyền vận hành." />
     </SupportShell>;
   }
   return <OperatorCaseDeskScreen cases={cases} loaded={loaded} failure={failure} now={now} onBack={onBack} onRefresh={reload}

@@ -209,7 +209,7 @@ test('feature styles use theme values for guarded visual properties', () => {
   expect(violations).toEqual([]);
 });
 
-const iconArtDirectories = ['sidebar-icons', 'help-art', 'settings-art'];
+const iconArtDirectories = ['sidebar-icons', 'help-art', 'settings-art', 'sign-in-art', 'kael-guide-art', 'empty-art', 'job-art'];
 
 test('app icon art files are pairwise distinct images', () => {
   const assets = path.resolve(__dirname, '../../assets');

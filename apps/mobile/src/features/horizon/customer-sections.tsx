@@ -97,7 +97,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (userId === null && (access.phase === 'bootstrapping' || (access.userId !== null && access.identityPending))) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
+      <SupportEmpty art="loading" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
   }
 
@@ -105,13 +105,13 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (userId === null) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="user" title={localize("Cần đăng nhập", "Sign-in required")} body={localize("Đăng nhập để xem mục này.", "Sign in to view this section.")} />
+      <SupportEmpty art="signIn" title={localize("Cần đăng nhập", "Sign-in required")} body={localize("Đăng nhập để xem mục này.", "Sign in to view this section.")} />
     </StateShell>;
   }
 
   if (customer.status === 'error' && !customer.loaded) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title={localize("Không tải được dữ liệu", "Could not load data")} body={localize("Kiểm tra kết nối rồi thử lại.", "Check your connection and try again.")} />
+      <SupportEmpty art="offline" title={localize("Không tải được dữ liệu", "Could not load data")} body={localize("Kiểm tra kết nối rồi thử lại.", "Check your connection and try again.")} />
       <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={customer.refresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>{localize("Tải lại", "Reload")}</Text>
       </PressScale>
@@ -120,14 +120,14 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (!customer.loaded) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
+      <SupportEmpty art="loading" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
   }
 
   if (id === 'requests' && (data.requestDetailsPending || data.requestDetailsUnavailable)) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty icon="clock" title={data.requestDetailsPending ? localize('Đang tải trạng thái yêu cầu', "Loading request status") : localize('Không tải được trạng thái yêu cầu', "Could not load request status")}
-        body={data.requestDetailsPending ? localize('Danh sách đã tải; chi tiết và các thao tác sẽ hiện khi được xác minh.', "The list is ready. Details and actions will appear once verified.") : localize('Danh sách đã tải, nhưng chưa xác minh được chi tiết. Vui lòng thử lại.', "The list is ready, but we could not verify the details. Please try again.")} />
+      <SupportEmpty art={data.requestDetailsPending ? 'loading' : 'offline'} title={data.requestDetailsPending ? localize('Đang tải trạng thái yêu cầu', "Loading request status") : localize('Không tải được trạng thái yêu cầu', "Could not load request status")}
+        body={data.requestDetailsPending ? localize('Thao tác sẽ hiện khi tải xong.', "Actions appear once loaded.") : localize('Kiểm tra kết nối rồi thử lại.', "Check your connection and try again.")} />
       {data.requests.length > 0 ? <SupportCard>{data.requests.map(request => <SupportRow key={request.id} icon="clock" title={request.description} detail={localize("Chưa xác minh được trạng thái", "Status could not be verified")} />)}</SupportCard> : null}
       {data.requestDetailsUnavailable ? <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={customer.refresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>{localize("Tải lại", "Reload")}</Text>

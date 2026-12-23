@@ -20,6 +20,7 @@ import { QuestionCard } from './question-card';
 import { SelectionActions, selectionPrompt } from './selection-actions';
 import type { SelectionAction } from './selection-actions';
 import type { KaelChatMessage } from './use-kael-conversation';
+import { openWebImage } from './stored-image';
 
 const bubbles = horizonLayout.kaelHomeScreen;
 const rich = horizonLayout.kaelRichReply;
@@ -53,27 +54,23 @@ export type ReplyRowProps = {
   handlers: ReplyRowHandlers;
 };
 
-function ConversationImage({ userId, mediaId }: { userId: string; mediaId: string }) {
+function ConversationImage({ userId, mediaId, scene = false }: { userId: string; mediaId: string; scene?: boolean }) {
   const localize = useLocalizedCopy();
   const [source, setSource] = useState<{ key: string; value: StorageSource } | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl: string | null = null;
-    const path = `${userId}/${mediaId}.png`;
+    const path = `${scene ? 'scene' : userId}/${mediaId}.png`;
     const load = async () => {
       const authenticated = await storageSource(userId, 'kael-media', path, mediaId, controller.signal);
       if (Platform.OS !== 'web') return authenticated;
-      const response = await fetch(authenticated.uri, { headers: authenticated.headers, signal: controller.signal });
-      if (!response.ok) throw new Error('image unavailable');
-      const blob = await response.blob();
-      if (controller.signal.aborted) return null;
-      objectUrl = URL.createObjectURL(blob);
-      return { uri: objectUrl, headers: {} };
+      objectUrl = await openWebImage(authenticated, controller.signal);
+      return objectUrl === null ? null : { uri: objectUrl, headers: {} };
     };
     void load().then(value => { if (!controller.signal.aborted && value) setSource({ key: `${userId}/${mediaId}`, value }); }, () => { if (!controller.signal.aborted) setFailedKey(`${userId}/${mediaId}`); });
     return () => { controller.abort(); if (objectUrl !== null) URL.revokeObjectURL(objectUrl); };
-  }, [mediaId, userId]);
+  }, [mediaId, scene, userId]);
   if (failedKey === `${userId}/${mediaId}`) return <Text style={styles.imageNotice}>{localize("Không thể tải ảnh đính kèm.", "Could not load the attached photo.")}</Text>;
   if (source?.key !== `${userId}/${mediaId}`) return <Text style={styles.imageNotice}>{localize("Đang tải ảnh…", "Loading photo…")}</Text>;
   return <Image source={source.value} accessibilityLabel={localize("Ảnh đính kèm", "Attached photo")} style={styles.image} onError={() => setFailedKey(`${userId}/${mediaId}`)}/>;
@@ -81,8 +78,13 @@ function ConversationImage({ userId, mediaId }: { userId: string; mediaId: strin
 
 export const UserRow = memo(function UserRow({ message, userId }: { message: KaelChatMessage; userId?: string | null }) {
   const localize = useLocalizedCopy();
+  const { mediaIds, localImageUris } = message;
   return <View style={styles.user}>
-    {message.localImageUri
+    {mediaIds !== undefined ? <View style={styles.photos}>{mediaIds.map((id, index) => {
+      const uri = localImageUris?.[index];
+      return uri !== undefined ? <Image key={id} source={{ uri }} accessibilityLabel={localize('Ảnh hiện trường', 'Scene photo')} style={styles.image}/>
+        : userId ? <ConversationImage key={id} userId={userId} mediaId={id} scene/> : null;
+    })}</View> : message.localImageUri
       ? <Image source={{ uri: message.localImageUri }} accessibilityLabel={localize('Ảnh đã chọn', 'Selected photo')} style={styles.image}/>
       : message.mediaId && userId ? <ConversationImage userId={userId} mediaId={message.mediaId}/> : null}
     {message.text !== '' && <ChatMessage role="user" text={message.text} sentAt={message.sentAt}/>}
@@ -156,6 +158,7 @@ export const ReplyRow = memo(function ReplyRow({ message, running, latest, asked
 
 const styles = StyleSheet.create({
   user: { alignItems: 'flex-end', gap: bubbles.replyGap },
+  photos: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: horizonLayout.designKit.attachGap },
   image: { width: horizonLayout.designKit.attachConversation, height: horizonLayout.designKit.attachConversation, borderRadius: horizonLayout.designKit.attachRadius },
   imageNotice: { color: horizonColors.text, fontSize: bubbles.replyTextSize },
   reply: { alignSelf: 'stretch', paddingHorizontal: bubbles.replyInset, gap: bubbles.replyGap },

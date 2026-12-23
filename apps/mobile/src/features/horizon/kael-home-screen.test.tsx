@@ -5,7 +5,11 @@ import { KaelHomeScreen } from './kael-home-screen';
 import { kaelIntroSession } from './kael-intro-session';
 import { progressForRequest } from './kael-progress';
 import * as kaelStage from './kael-stage';
+import type { PhotoBox } from './photo-request-card';
 import { horizonLayout } from '@/theme/layout';
+
+const mockLibrary = jest.fn();
+jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: (...args: unknown[]) => mockLibrary(...args) }));
 
 beforeEach(() => kaelIntroSession.reset());
 afterEach(() => jest.restoreAllMocks());
@@ -113,6 +117,67 @@ test('skipping a Kael question tells Kael instead of leaving it unanswered', asy
   await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[{ id: 'a1', role: 'assistant', text: 'Mình cần thêm một chi tiết.', runId: 'r1' }]} question={question} onAnswer={onAnswer} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
   await fireEvent.press(screen.getByText('Bỏ qua'));
   expect(onAnswer).toHaveBeenCalledWith('Bỏ qua câu này.');
+});
+
+describe('the photo request box', () => {
+  const request = { id: '77777777-7777-4777-8777-777777777777', taskId: 't1', prompt: 'Cho mình xem chỗ rỉ nhé', hint: 'Một ảnh toàn cảnh, một ảnh cận cảnh', max: 3 };
+  const pick = (...names: string[]) => mockLibrary.mockResolvedValueOnce({ canceled: false, assets: names.map(name => ({ uri: `file:///${name}.jpg`, mimeType: 'image/jpeg', type: 'image' })) });
+  const show = async (photoBox: Omit<PhotoBox, 'request'>, busy = false) => render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[{ id: 'a1', role: 'assistant', text: 'Mình cần xem hiện trường.', runId: 'r1' }]} busy={busy} photoBox={{ request, ...photoBox }} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
+
+  test('uploads the chosen photos in order, then answers with all of them', async () => {
+    const onUpload = jest.fn(async (image: { uri: string }) => `id-${image.uri}`);
+    const onAnswer = jest.fn(async () => true);
+    await show({ onUpload, onAnswer });
+    expect(screen.getByText(request.prompt)).toBeTruthy();
+    expect(screen.getByText('Kael phân tích ảnh. Thợ được mời xem được ảnh này.')).toBeTruthy();
+    expect(screen.getByText('Gửi ảnh')).toBeDisabled();
+    pick('one', 'two', 'three', 'four');
+    await fireEvent.press(screen.getByText('Thư viện'));
+    expect(mockLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ selectionLimit: 3 }));
+    expect(screen.queryByText('Thư viện')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Xóa ảnh 2'));
+    await fireEvent.press(screen.getByText('Gửi ảnh'));
+    expect(onAnswer).toHaveBeenCalledWith([{ mediaId: 'id-file:///one.jpg', uri: 'file:///one.jpg' }, { mediaId: 'id-file:///three.jpg', uri: 'file:///three.jpg' }]);
+  });
+
+  test('a photo that fails to upload says so and only that one is sent again', async () => {
+    const onUpload = jest.fn(async (image: { uri: string }) => `id-${image.uri}`);
+    const onAnswer = jest.fn(async () => true);
+    await show({ onUpload, onAnswer });
+    pick('one', 'two');
+    await fireEvent.press(screen.getByText('Thư viện'));
+    onUpload.mockResolvedValueOnce('id-one').mockRejectedValueOnce(new Error('offline'));
+    await fireEvent.press(screen.getByText('Gửi ảnh'));
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Ảnh 1, đã tải lên')).toBeTruthy();
+    expect(screen.getByLabelText('Ảnh 2, chưa tải được')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Gửi lại'));
+    expect(onUpload.mock.calls.map(([image]) => image.uri)).toEqual(['file:///one.jpg', 'file:///two.jpg', 'file:///two.jpg']);
+    expect(onAnswer).toHaveBeenCalledWith([{ mediaId: 'id-one', uri: 'file:///one.jpg' }, { mediaId: 'id-file:///two.jpg', uri: 'file:///two.jpg' }]);
+  });
+
+  test('a refused turn uploads every photo again because the server used the first copies', async () => {
+    const onUpload = jest.fn(async () => 'id');
+    const onAnswer = jest.fn(async () => false);
+    await show({ onUpload, onAnswer });
+    pick('one');
+    await fireEvent.press(screen.getByText('Thư viện'));
+    await fireEvent.press(screen.getByText('Gửi ảnh'));
+    await fireEvent.press(screen.getByText('Gửi ảnh'));
+    expect(onUpload).toHaveBeenCalledTimes(2);
+    expect(onAnswer).toHaveBeenCalledTimes(2);
+  });
+
+  test('can be skipped, and waits while Kael is still replying', async () => {
+    const onAnswer = jest.fn(async () => true);
+    const view = await show({ onUpload: jest.fn(), onAnswer }, true);
+    await fireEvent.press(screen.getByText('Bỏ qua'));
+    expect(onAnswer).not.toHaveBeenCalled();
+    await view.unmount();
+    await show({ onUpload: jest.fn(), onAnswer });
+    await fireEvent.press(screen.getByText('Bỏ qua'));
+    expect(onAnswer).toHaveBeenCalledWith(null);
+  });
 });
 
 test('an open request draft shows what is missing, fills the message box, and only asks for confirmation when complete', async () => {

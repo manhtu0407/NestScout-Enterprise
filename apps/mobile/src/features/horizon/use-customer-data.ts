@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
-  WorkflowError, acceptQuote, cancelRequest, consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, clearKaelHistory, markNotificationsRead, readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards,
+  AuthSessionError, WorkflowError, acceptQuote, cancelRequest, consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, clearKaelHistory, markNotificationsRead, readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards,
   readAvatarSource, readCustomerBookingHolds, readNotifications, readPinnedRequestIds, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, rejectQuote, removeAvatar, escalateJob, requestReassignment, retryDispatchRequest, setRequestService,
   reviewJobWorker, saveCustomerProfile, uploadAvatar,
   saveCustomerSettings, saveWorker, setRequestPinned, unsaveWorker,
@@ -10,6 +10,7 @@ import {
   type SavedWorkerRecord, type ServiceQuote, type ServiceRequest, type StorageSource, type StoredCustomerProfile,
 } from '@/features/shared';
 
+import { forgetCustomerData, recallCustomerData, rememberCustomerData } from './customer-cache';
 import { announceProfileChange } from './profile-changes';
 
 export type CustomerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -68,10 +69,11 @@ export type CustomerDataController = {
 };
 
 async function loadAll(userId: string, signal: AbortSignal): Promise<CustomerData> {
-  const requests = await readRequests(userId, signal);
-  const [quotes, activity, pinned, notifications, profile, savedWorkers, settings, phone, jobWorkers, photos, summaries, holds, bookings, settlements] = await Promise.all([
+  const listed = readRequests(userId, signal);
+  const [requests, quotes, activity, pinned, notifications, profile, savedWorkers, settings, phone, jobWorkers, photos, summaries, holds, bookings, settlements] = await Promise.all([
+    listed,
     readQuotes(userId, signal),
-    readCustomerActivity(userId, requests.map(request => request.id), signal),
+    listed.then(items => readCustomerActivity(userId, items.map(request => request.id), signal)),
     readPinnedRequestIds(userId, signal),
     readNotifications(userId, signal),
     readCustomerProfile(userId, signal),
@@ -80,7 +82,7 @@ async function loadAll(userId: string, signal: AbortSignal): Promise<CustomerDat
     readAccountPhone(userId, signal),
     readJobWorkerCards(userId, signal),
     readRequestPhotos(userId, signal),
-    readDispatchSummaries(userId, requests.map(request => request.id), signal),
+    listed.then(items => readDispatchSummaries(userId, items.map(request => request.id), signal)),
     readCustomerBookingHolds(userId, signal),
     readCustomerBookingStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
     readCustomerSettlementStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
@@ -105,15 +107,21 @@ async function loadScope(userId: string, scope: CustomerDataScope, signal: Abort
     const avatar = profile && profile.avatar_path ? await readAvatarSource(userId, profile.avatar_path, profile.updated_at, signal) : null;
     return { ...emptyData, profile, settings, phone, avatar };
   }
-  const requests = await readRequests(userId, signal);
-  if (scope === 'quotes') return { ...emptyData, requests, quotes: await readQuotes(userId, signal) };
-  onRequests(requests);
-  const [quotes, activity, jobWorkers, photos, summaries, holds, bookings, settlements] = await Promise.all([
-    readQuotes(userId, signal), readCustomerActivity(userId, requests.map(request => request.id), signal), readJobWorkerCards(userId, signal),
-    readRequestPhotos(userId, signal), readDispatchSummaries(userId, requests.map(request => request.id), signal), readCustomerBookingHolds(userId, signal),
+  const listed = readRequests(userId, signal);
+  if (scope === 'quotes') {
+    const [requests, quotes] = await Promise.all([listed, readQuotes(userId, signal)]);
+    return { ...emptyData, requests, quotes };
+  }
+  const details = Promise.all([
+    readQuotes(userId, signal), listed.then(items => readCustomerActivity(userId, items.map(request => request.id), signal)), readJobWorkerCards(userId, signal),
+    readRequestPhotos(userId, signal), listed.then(items => readDispatchSummaries(userId, items.map(request => request.id), signal)), readCustomerBookingHolds(userId, signal),
     readCustomerBookingStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
     readCustomerSettlementStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
   ]);
+  details.catch(() => undefined);
+  const requests = await listed;
+  onRequests(requests);
+  const [quotes, activity, jobWorkers, photos, summaries, holds, bookings, settlements] = await details;
   return { ...emptyData, requests, quotes, activity, jobWorkers, photos, dispatch: new Map(summaries.map(item => [item.requestId, item])),
     ...(holds.length ? { holds } : {}), ...(bookings.ok ? { bookings: bookings.value } : { bookingStatusUnavailable: true }),
     ...(settlements.ok ? { settlements: settlements.value } : { settlementStatusUnavailable: true }) };
@@ -133,9 +141,19 @@ function nextDispatchDeadline(dispatch: ReadonlyMap<string, DispatchSummary>, no
   return earliest;
 }
 
-type Snapshot = { owner: string | null; scope: CustomerDataScope; data: CustomerData; loaded: boolean };
+type Snapshot = { owner: string | null; scope: CustomerDataScope; data: CustomerData; loaded: boolean; seeded?: boolean };
 
 const emptySnapshot: Snapshot = { owner: null, scope: 'all', data: emptyData, loaded: false };
+
+function seedSnapshot(owner: string, scope: CustomerDataScope): Snapshot | null {
+  const recalled = recallCustomerData(owner, scope);
+  if (recalled === null) return null;
+  return { owner, scope, data: { ...emptyData, ...recalled, ...(scope === 'requests' ? { requestDetailsPending: true } : {}) }, loaded: true, seeded: true };
+}
+
+function isDenied(error: unknown): boolean {
+  return error instanceof AuthSessionError || (error instanceof WorkflowError && error.failure === 'forbidden');
+}
 
 export function useCustomerData(userId: string | null, scope: CustomerDataScope = 'all'): CustomerDataController {
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot);
@@ -143,7 +161,12 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
   const [reloadKey, setReloadKey] = useState(0);
   const mounted = useRef(true);
   const profileOrigin = useRef({}).current;
-  const current = snapshot.owner === userId && snapshot.scope === scope ? snapshot : emptySnapshot;
+  const writes = useRef({ started: 0, pending: 0, reload: false });
+  const remembered = useRef<Snapshot | null>(null);
+  const matches = snapshot.owner === userId && snapshot.scope === scope;
+  const seed = userId === null || matches ? null : seedSnapshot(userId, scope);
+  if (seed !== null) setSnapshot(seed);
+  const current = matches ? snapshot : seed ?? emptySnapshot;
   const data = current.data;
   const failureKey = `${userId}:${scope}`;
   const status: CustomerDataStatus = userId === null ? 'idle' : failedFor === failureKey ? 'error' : current.loaded ? 'ready' : 'loading';
@@ -157,21 +180,57 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
     setReloadKey(key => key + 1);
   }, []);
 
+  const trackWrite = useCallback(async (write: Promise<void>) => {
+    const state = writes.current;
+    state.started += 1;
+    state.pending += 1;
+    let saved = false;
+    try {
+      await write;
+      saved = true;
+    } finally {
+      if (!saved || !mounted.current) forgetCustomerData();
+      state.pending -= 1;
+      if (state.pending === 0 && state.reload) {
+        state.reload = false;
+        refresh();
+      }
+    }
+  }, [refresh]);
+
+  useEffect(() => {
+    if (snapshot.owner === null || snapshot.owner !== userId || !snapshot.loaded || snapshot.seeded) return;
+    const previous = remembered.current;
+    rememberCustomerData(snapshot.owner, snapshot.scope, snapshot.data, previous?.owner === snapshot.owner && previous.scope === snapshot.scope ? previous.data : null);
+    remembered.current = snapshot;
+  }, [snapshot, userId]);
+
   useEffect(() => {
     mounted.current = true;
     if (userId === null) return undefined;
     const controller = new AbortController();
+    const state = writes.current;
+    const startedWrites = state.started;
     loadScope(userId, scope, controller.signal, requests => {
       if (!controller.signal.aborted) setSnapshot({ owner: userId, scope, data: { ...emptyData, requests, requestDetailsPending: true }, loaded: true });
     }).then(
       next => {
         if (controller.signal.aborted) return;
+        if (state.started !== startedWrites) {
+          if (state.pending > 0) state.reload = true;
+          else refresh();
+          return;
+        }
         setSnapshot({ owner: userId, scope, data: next, loaded: true });
         setFailedFor(null);
       },
-      () => {
+      (error: unknown) => {
         if (!controller.signal.aborted) {
           setFailedFor(failureKey);
+          if (isDenied(error)) {
+            forgetCustomerData();
+            setSnapshot(previous => previous.seeded ? { ...emptySnapshot, owner: userId, scope } : previous);
+          }
           setSnapshot(previous => previous.owner === userId && previous.scope === scope && previous.data.requestDetailsPending
             ? { ...previous, data: { ...previous.data, requestDetailsPending: false, requestDetailsUnavailable: true } } : previous);
         }
@@ -181,7 +240,7 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
       mounted.current = false;
       controller.abort();
     };
-  }, [userId, scope, failureKey, reloadKey]);
+  }, [userId, scope, failureKey, reloadKey, refresh]);
 
   useEffect(() => {
     const now = Date.now();
@@ -242,25 +301,26 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
       notifications: previous.notifications.map(item => (targets.has(item.id) && item.read_at === null ? { ...item, read_at: readAt } : item)),
     }));
     try {
-      await markNotificationsRead(id, ids, new AbortController().signal);
+      await trackWrite(markNotificationsRead(id, ids, new AbortController().signal));
     } catch (error) {
       refresh();
       throw error;
     }
-  }, [patch, refresh, requireOwner]);
+  }, [patch, refresh, requireOwner, trackWrite]);
 
   const saveProfile = useCallback(async (profile: CustomerProfile) => {
     const id = requireOwner();
-    await saveCustomerProfile(id, profile, new AbortController().signal);
+    await trackWrite(saveCustomerProfile(id, profile, new AbortController().signal));
     announceProfileChange(id, profileOrigin);
     if (mounted.current) patch(previous => ({ ...previous, profile: { avatar_path: '', updated_at: new Date().toISOString(), ...previous.profile, ...profile } }));
-  }, [patch, profileOrigin, requireOwner]);
+  }, [patch, profileOrigin, requireOwner, trackWrite]);
 
   const removeSavedWorker = useCallback(async (profileId: string) => {
     const id = requireOwner();
     try {
       await unsaveWorker(id, profileId, new AbortController().signal);
     } finally {
+      forgetCustomerData();
       refresh();
     }
   }, [refresh, requireOwner]);
@@ -270,6 +330,7 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
     try {
       await uploadAvatar(id, file, new AbortController().signal);
     } finally {
+      forgetCustomerData();
       announceProfileChange(id, profileOrigin);
       refresh();
     }
@@ -280,6 +341,7 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
     try {
       await removeAvatar(id, new AbortController().signal);
     } finally {
+      forgetCustomerData();
       announceProfileChange(id, profileOrigin);
       refresh();
     }
@@ -290,12 +352,12 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
     const previous = data.settings;
     patch(value => ({ ...value, settings }));
     try {
-      await saveCustomerSettings(id, settings, new AbortController().signal);
+      await trackWrite(saveCustomerSettings(id, settings, new AbortController().signal));
     } catch (error) {
       if (mounted.current) patch(value => ({ ...value, settings: previous }));
       throw error;
     }
-  }, [data.settings, patch, requireOwner]);
+  }, [data.settings, patch, requireOwner, trackWrite]);
 
   const clearChatHistory = useCallback(async () => {
     const id = requireOwner();
@@ -309,6 +371,7 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
       if (saved) await saveWorker(id, profileId, signal);
       else await unsaveWorker(id, profileId, signal);
     } finally {
+      forgetCustomerData();
       refresh();
     }
   }, [refresh, requireOwner]);

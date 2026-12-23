@@ -8,9 +8,9 @@ import { useGlassAccessibility } from '@/features/shared';
 
 const { ramp, blur } = horizonLayout.kaelCompanion.edgeFade;
 
-type Props = { edge: 'top' | 'bottom'; solid: number; fade: number; testID?: string; color?: string };
+type Props = { edge: 'top' | 'bottom'; solid: number; fade: number; testID?: string; color?: string; blurred?: boolean };
 
-export function ScrollEdgeFade({ edge, solid, fade, testID, color }: Props) {
+export function ScrollEdgeFade({ edge, solid, fade, testID, color, blurred = true }: Props) {
   const paletteBackground = useHorizonPalette().bg;
   const background = color ?? paletteBackground;
   const id = `edgeFade${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -20,7 +20,7 @@ export function ScrollEdgeFade({ edge, solid, fade, testID, color }: Props) {
   const stops = ramp.map(([position, opacity]) => ({ offset: solidShare + position * (1 - solidShare), opacity }));
   const fromTop = edge === 'top';
   return <View testID={testID} pointerEvents="none" style={[styles.edge, fromTop ? styles.top : styles.bottom, { height }]}>
-    {Platform.OS === 'web' && <EdgeBlur edge={edge} solidShare={solidShare}/>}
+    {blurred && Platform.OS === 'web' && <EdgeBlur edge={edge} solidShare={solidShare}/>}
     <Svg width="100%" height={height}>
       <Defs>
         <LinearGradient id={id} x1={0} y1={fromTop ? 0 : 1} x2={0} y2={fromTop ? 1 : 0}>

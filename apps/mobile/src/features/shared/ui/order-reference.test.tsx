@@ -54,3 +54,14 @@ test('a denied clipboard selects the reference text so it can be copied by hand'
     Reflect.deleteProperty(globalThis, 'getSelection');
   }
 });
+
+test('the compact row keeps the whole reference and still copies it', async () => {
+  jest.replaceProperty(Platform, 'OS', 'web');
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  stubClipboard(writeText);
+  await render(<OrderReference compact reference={reference} language="vi" />);
+  expect(screen.getByText(reference).props.numberOfLines).toBeUndefined();
+  await fireEvent.press(screen.getByLabelText('Sao chép mã đơn'));
+  expect(await screen.findByText('Đã sao chép mã đơn.')).toBeTruthy();
+  expect(writeText).toHaveBeenCalledWith(reference);
+});

@@ -1,5 +1,5 @@
 import { randomUUID } from 'expo-crypto';
-import { authenticatedRequest } from '@/lib/authenticated-rest';
+import { authenticatedRequest, storageSource, type StorageSource } from '@/lib/authenticated-rest';
 import { readJobReports, type JobReport } from './job-reports';
 import { readScopeChanges, type ScopeChange } from './scope-changes';
 import { WorkflowError, workflowErrorFrom } from './workflow-error';
@@ -56,6 +56,9 @@ export type WorkerJobCard = {
   customer_label: string;
   updated_at: string | null;
   preferred_visit_at?: string | null;
+  service_id?: string | null;
+  photo_note?: string | null;
+  photos?: readonly StorageSource[];
 };
 
 export type Pause = {
@@ -70,6 +73,7 @@ export type Pause = {
 const pauseCategories = ['ordinary_interruption', 'safety_concern'];
 const priorStages = ['assigned', 'en_route', 'arrived', 'working'];
 
+const scenePhotoPath = /^scene\/[0-9a-f-]{36}\.png$/;
 const apiRowLimit = 1000;
 
 function complete<T>(rows: T[]): T[] {
@@ -135,9 +139,13 @@ export async function readWorkerJobCards(userId: string, signal: AbortSignal): P
     const row = value as Record<string, unknown>;
     return (row.kind === 'offer' || row.kind === 'job') && typeof row.ref_id === 'string' && typeof row.title === 'string'
       && typeof row.description === 'string' && Number.isSafeInteger(row.photo_count) && typeof row.location === 'string'
-      && typeof row.customer_label === 'string' && (row.updated_at === null || typeof row.updated_at === 'string');
+      && typeof row.customer_label === 'string' && (row.updated_at === null || typeof row.updated_at === 'string')
+      && [row.service_id, row.photo_note].every(item => item === undefined || item === null || typeof item === 'string')
+      && (row.photos === undefined || (Array.isArray(row.photos) && row.photos.length <= 3 && row.photos.every(path => typeof path === 'string' && scenePhotoPath.test(path))));
   })) throw new Error('Invalid job cards');
-  return complete(result as WorkerJobCard[]);
+  return Promise.all(complete(result as (Omit<WorkerJobCard, 'photos'> & { photos?: readonly string[] })[]).map(async ({ photos = [], ...card }) => ({
+    ...card, photos: await Promise.all(photos.map(path => storageSource(userId, 'kael-media', path, path, signal))),
+  })));
 }
 
 export async function readJobs(userId: string, signal: AbortSignal): Promise<Job[]> {

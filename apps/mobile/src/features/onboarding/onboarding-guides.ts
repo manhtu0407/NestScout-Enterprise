@@ -311,15 +311,15 @@ export type ContextualGuideId = keyof typeof contextualGuides;
 export const journeyGuides = {
   client: journey('client', 'journey',
     { vi: 'Hướng dẫn cho Khách hàng', en: 'Customer guide' },
-    { vi: 'Từ kể việc cần làm đến khi hoàn tất và hậu mãi.', en: 'From describing the job to completion and aftercare.' },
+    { vi: 'Từ đặt việc đến hoàn tất, hậu mãi', en: 'From request to aftercare' },
     [customer.ask, customer.confirm, customer.dispatch, customer.quotes, customer.deposit, customer.track, customer.accept, customer.review, customer.aftercare, customer.notify]),
   worker: journey('worker', 'journey',
     { vi: 'Hướng dẫn cho Thợ', en: 'Service pro guide' },
-    { vi: 'Từ hoàn thiện hồ sơ đến hoàn tất việc và thu nhập.', en: 'From completing your profile to finishing jobs and earnings.' },
+    { vi: 'Từ hồ sơ nghề đến thu nhập', en: 'From profile to earnings' },
     [worker.access, worker.profile, worker.areas, worker.online, worker.offers, worker.hold, worker.progress, worker.submit, worker.earnings, worker.payout]),
   kael: journey('client', 'kael',
     { vi: 'Hướng dẫn dùng Kael', en: 'Using Kael' },
-    { vi: 'Kael làm được gì, không làm gì và bạn kiểm soát ra sao.', en: 'What Kael does, what it does not, and how you stay in control.' },
+    { vi: 'Kael làm gì và bạn kiểm soát ra sao', en: 'What Kael does, how you control it' },
     [kael.what, kael.consent, kael.confirm, kael.autonomy, kael.memory, kael.attention, kael.limits]),
 } as const;
 

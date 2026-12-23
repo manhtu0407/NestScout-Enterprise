@@ -8,6 +8,7 @@ import { horizonColors } from '@/theme/palette';
 import { authCopy } from '../auth/auth-messages';
 import { formatNational, toNationalDigits } from './phone-format';
 import type { SignInRole } from './sign-in-types';
+import { VietnamFlag } from './vietnam-flag';
 
 const metrics = horizonLayout.signIn;
 const colors = horizonColors.signIn;
@@ -41,6 +42,7 @@ export function PhoneField({ digits, onChange, onSubmit, role, invalid, disabled
       selectionColor={colors.accent[role]}
       leading={
         <View style={styles.prefix} accessible={false}>
+          <VietnamFlag stirredBy={digits} />
           <Text style={styles.prefixText}>{signInCopy.phonePrefix}</Text>
         </View>
       }
@@ -49,6 +51,6 @@ export function PhoneField({ digits, onChange, onSubmit, role, invalid, disabled
 }
 
 const styles = StyleSheet.create({
-  prefix: { height: metrics.prefixHeight, borderRadius: metrics.prefixRadius, paddingHorizontal: metrics.prefixPadding, justifyContent: 'center', backgroundColor: colors.prefixFill },
+  prefix: { flexDirection: 'row', alignItems: 'center', gap: metrics.prefixGap },
   prefixText: { fontSize: metrics.prefixSize, fontWeight: metrics.prefixWeight, color: colors.prefixText },
 });

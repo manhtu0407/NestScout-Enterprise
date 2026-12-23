@@ -9,7 +9,7 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { helpContent } from './content';
-import { helpContactArt, helpGuideArt, helpIntroArt } from './help-art';
+import { helpContactArt, helpFaqArt, helpGuideArt, helpIntroArt } from './help-art';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 
 const metrics = horizonLayout.supportScreens;
@@ -119,7 +119,7 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
             {journeyGuideIds.map(id => {
               const guide = journeyGuides[id];
               const locked = id === 'worker' && !guides.workerAccess;
-              const detail = locked ? `${guide.summary[language]} · ${guideStrings[language].needsAccess}` : guide.summary[language];
+              const detail = locked ? guideStrings[language].needsAccess : guide.summary[language];
               return <SupportRow key={id} leading={<Image accessibilityIgnoresInvertColors source={helpGuideArt[id]} style={styles.guideArt} />} title={guide.title[language]} detail={detail} onPress={() => setPlaying(id)} />;
             })}
           </SupportCard>
@@ -132,17 +132,23 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
           </SupportCard>
         </SupportSection>
       ) : null}
-      <SupportSection title={localize("Câu hỏi thường gặp", "Frequently asked questions")}>
+      <SupportSection>
+        <View style={styles.faqHead}>
+          <Image accessibilityIgnoresInvertColors source={helpFaqArt} style={styles.faqArt} />
+          <View style={styles.faqCopy}>
+            <Text accessibilityRole="header" style={styles.faqTitle}>{localize("Câu hỏi thường gặp", "Frequently asked questions")}</Text>
+            <Text style={styles.faqHint}>{localize("Chạm vào câu hỏi để xem trả lời", "Tap a question to see the answer")}</Text>
+          </View>
+        </View>
         {topics.length === 0 ? (
-          <SupportEmpty icon="search" title={localize("Không tìm thấy kết quả", "No results found")} body={localize("Thử từ khoá khác hoặc hỏi Kael.", "Try different words or ask Kael.")} />
+          <SupportEmpty art="search" title={localize("Không tìm thấy kết quả", "No results found")} body={localize("Thử từ khoá khác hoặc hỏi Kael.", "Try different words or ask Kael.")} />
         ) : (
-          <SupportCard>
+          <SupportCard flush>
             {topics.map(topic => {
               const open = topic.id === openId;
               return (
                 <View key={topic.id}>
                   <SupportRow
-                    icon="help"
                     title={topic.question}
                     accessibilityState={{ expanded: open }}
                     onPress={() => setOpenId(open ? null : topic.id)}
@@ -176,6 +182,11 @@ const styles = StyleSheet.create({
   guideArt: { width: metrics.guideArtSize, height: metrics.guideArtSize },
   contactLabel: { textAlign: 'center', color: horizonColors.text, fontSize: metrics.contactLabelSize, fontWeight: metrics.contactLabelWeight },
   contactDetail: { textAlign: 'center', color: horizonColors.muted, fontSize: metrics.contactDetailSize, overflowWrap: 'anywhere' } as TextStyle,
+  faqHead: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap, marginBottom: metrics.faqHeadGap, marginLeft: metrics.sectionTitleInset },
+  faqArt: { width: metrics.faqArtSize, height: metrics.faqArtSize },
+  faqCopy: { flex: 1, minWidth: 0, gap: metrics.rowDetailGap },
+  faqTitle: { color: horizonColors.text, fontSize: metrics.faqTitleSize, fontWeight: metrics.sectionTitleWeight },
+  faqHint: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
   chevronOpen: { transform: [{ rotate: metrics.faqChevronRotation }] },
   answer: { color: horizonColors.muted, fontSize: metrics.faqAnswerSize, lineHeight: metrics.faqAnswerLineHeight, paddingLeft: metrics.faqAnswerInset, paddingRight: metrics.rowPaddingHorizontal, paddingBottom: metrics.faqAnswerPaddingBottom },
 });

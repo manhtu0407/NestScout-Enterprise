@@ -71,7 +71,7 @@ export function WorkerFinanceAccount({ userId }: { userId: string }) {
       {account.debt !== '0' ? <SupportRow leading={<PayoutArt id="receipt" />} title="Hoa hồng còn phải trả" detail={money(account.debt)} /> : null}
       {account.reserved !== '0' ? <SupportRow leading={<PayoutArt id="wait" />} title="Hoa hồng đang chờ xác nhận" detail={money(account.reserved)} /> : null}
       {account.held !== '0' ? <SupportRow leading={<PayoutArt id="hold" />} title="Đang giữ để xử lý" detail={money(account.held)} /> : null}
-    </SupportCard> : <><Text accessibilityLabel="Số dư có thể rút chưa có thông tin" style={styles.text}>Chưa có số dư khả dụng</Text><SupportEmpty art={<PayoutArt id={failed ? 'alert' : 'wait'} hero />} title={failed ? 'Không tải được tài khoản quyết toán' : 'Đang tải tài khoản quyết toán'}
+    </SupportCard> : <><Text accessibilityLabel="Số dư có thể rút chưa có thông tin" style={styles.text}>Chưa có số dư khả dụng</Text><SupportEmpty art={failed ? 'offline' : 'loading'} title={failed ? 'Không tải được tài khoản quyết toán' : 'Đang tải tài khoản quyết toán'}
       body={failed ? 'Kiểm tra kết nối và thử lại.' : 'Vui lòng chờ trong giây lát.'} /></>}
     {account?.debt_warning || account?.debt_obligations?.length ? <SupportCard>
       {account.debt_warning ? <SupportRow leading={<PayoutArt id="alert" />} title="Hoa hồng đang gần hoặc đã chạm hạn mức"

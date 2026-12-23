@@ -111,7 +111,7 @@ test('a safety pause is final and offers no way to resume', async () => {
 test('a paused job cannot be submitted until work resumes and a job that reached the customer cannot be released', async () => {
   await render(<SampleWorkerJobsScreen initialStage="active" onBack={jest.fn()} />);
   expect(screen.queryByLabelText(`Rút khỏi việc ${activeJob}`)).toBeNull();
-  expect(screen.getByText('Việc đang tạm dừng. Cần khách đồng ý thì mới làm tiếp.')).toBeTruthy();
+  expect(screen.getByText('Cần khách đồng ý mới làm tiếp.')).toBeTruthy();
   expect(screen.queryByLabelText(`Nộp kết quả ${pausedJob}`)).toBeNull();
   expect(screen.getByLabelText(`Xin làm tiếp ${pausedJob}`)).toBeTruthy();
 });
@@ -145,7 +145,7 @@ test('a scope proposal validates every field and stays visible while production 
   const active = sampleWorkerJobs.filter(job => job.id === 'job-a1');
   await render(<WorkerJobsScreen initialStage="active" jobs={active} perform={perform} onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Đề xuất đổi phạm vi ${activeJob}`));
-  expect(screen.getByText(/hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử/)).toBeTruthy();
+  expect(screen.getByText(/Chưa gửi được: đổi phạm vi cần có giá chính thức/)).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText('Phạm vi mới'), 'Thay cả ổ khoá và tay nắm');
   await fireEvent.changeText(screen.getByLabelText('Tổng tiền mới (VND)'), '12abc');
   await fireEvent.changeText(screen.getByLabelText('Lý do thay đổi'), 'Tay nắm cũng hỏng');
@@ -154,7 +154,7 @@ test('a scope proposal validates every field and stays visible while production 
   expect(perform).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByLabelText('Tổng tiền mới (VND)'), '850000');
   await fireEvent.press(screen.getByLabelText('Kiểm tra điều kiện gửi: Đề xuất đổi phạm vi hoặc giá'));
-  expect(screen.getAllByText(/Chưa thể gửi: hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử/)).not.toHaveLength(0);
+  expect(screen.getAllByText(/Chưa gửi được: đổi phạm vi cần có giá chính thức/)).not.toHaveLength(0);
   expect(screen.getByLabelText('Phạm vi mới').props.value).toBe('Thay cả ổ khoá và tay nắm');
   expect(perform).not.toHaveBeenCalled();
 });
@@ -190,7 +190,7 @@ test('a refused command shows a definitive message without closing the screen', 
 test('sample finished work says it is sample and that no real payment exists yet', async () => {
   await render(<SampleWorkerJobsScreen initialStage="done" onBack={jest.fn()} />);
   expect(screen.getByText(/Dữ liệu mẫu/)).toBeTruthy();
-  expect(screen.getAllByText('Nghiệm thu chưa xác nhận thanh toán. Xem trạng thái quyết toán ở mục Rút tiền.')).toHaveLength(3);
+  expect(screen.getAllByText('Tiền đã về chưa? Xem ở Rút tiền.')).toHaveLength(1);
 });
 
 test('a worker who has not arrived can step back from a job and give a reason', async () => {
@@ -249,7 +249,7 @@ test('holding stage shows waiting-for-deposit and lets Worker release the reserv
   const perform = jest.fn(async () => 'Đã hủy giữ chỗ.');
   const hold = { ...sampleWorkerJobs[0]!, stage: 'holding' as const, stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' };
   await render(<WorkerJobsScreen initialStage="holding" jobs={[hold]} perform={perform} onBack={jest.fn()} />);
-  expect(screen.getByText('Bạn đã đồng ý và đang giữ lịch. Chưa có công việc được giao; không bắt đầu di chuyển trước khi xác nhận đơn. Bạn có thể hủy giữ chỗ.')).toBeTruthy();
+  expect(screen.getByText('Chưa được giao việc, đừng di chuyển vội.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText(`Hủy giữ chỗ ${hold.title}`));
   await waitFor(() => expect(perform).toHaveBeenCalledWith(hold.id, { type: 'releaseHold' }));
 });
@@ -267,4 +267,38 @@ test('swiping walks the job stages, and a rightward swipe on the first stage goe
   await swipe(screen.getByTestId('worker-jobs-pages'), 120, 0);
   expect(onBack).toHaveBeenCalledTimes(1);
   spy.mockRestore();
+});
+
+test('photos that cannot be opened leave the card compact, one by one', async () => {
+  const [first] = sampleWorkerJobs;
+  await render(<WorkerJobsScreen initialStage="offer" jobs={[{ ...first!, photos: [{ uri: 'site-1' }, { uri: 'site-2' }], photoNote: 'Vòi bếp rỉ ở chân vòi.' }]} perform={jest.fn()} onBack={jest.fn()} />);
+  expect(screen.getByText('Kael thấy trong ảnh')).toBeTruthy();
+  expect(screen.getByText('Vòi bếp rỉ ở chân vòi.')).toBeTruthy();
+  await fireEvent(screen.getByLabelText(`Ảnh hiện trường 1/2, ${offerJob}`), 'error');
+  expect(screen.getByLabelText(`Ảnh hiện trường 1/1, ${offerJob}`).props.source).toEqual({ uri: 'site-2' });
+  await fireEvent(screen.getByLabelText(`Ảnh hiện trường 1/1, ${offerJob}`), 'error');
+  expect(screen.queryByLabelText(/Ảnh hiện trường/)).toBeNull();
+  expect(screen.getByText(offerJob)).toBeTruthy();
+});
+
+test('an invitation does not repeat its title in the description', async () => {
+  const [first] = sampleWorkerJobs;
+  const view = await render(<WorkerJobsScreen initialStage="offer" jobs={[{ ...first!, description: `${offerJob}\nMong muốn: Chiều mai` }]} perform={jest.fn()} onBack={jest.fn()} />);
+  expect(screen.getAllByText(offerJob, { exact: false })).toHaveLength(1);
+  expect(screen.getByText('Mong muốn: Chiều mai')).toBeTruthy();
+  await view.rerender(<WorkerJobsScreen initialStage="offer" jobs={[{ ...first!, description: `${offerJob}, vòi bên trái` }]} perform={jest.fn()} onBack={jest.fn()} />);
+  expect(screen.getByText(`${offerJob}, vòi bên trái`)).toBeTruthy();
+});
+
+test('site photos head an invitation when they are available, otherwise the card only says how many exist', async () => {
+  const [first] = sampleWorkerJobs;
+  const withPhotos = { ...first!, photos: [{ uri: 'site-1' }, { uri: 'site-2' }] };
+  const view = await render(<WorkerJobsScreen initialStage="offer" jobs={[withPhotos]} perform={jest.fn()} onBack={jest.fn()} />);
+  expect(screen.getByLabelText(`Ảnh hiện trường 1/2, ${offerJob}`).props.source).toEqual({ uri: 'site-1' });
+  expect(screen.getByLabelText(`Ảnh hiện trường 2/2, ${offerJob}`).props.source).toBeUndefined();
+  expect(screen.getByText('1/2')).toBeTruthy();
+  expect(screen.queryByText('2 ảnh')).toBeNull();
+  await view.rerender(<WorkerJobsScreen initialStage="offer" jobs={[first!]} perform={jest.fn()} onBack={jest.fn()} />);
+  expect(screen.queryByLabelText(/Ảnh hiện trường/)).toBeNull();
+  expect(screen.getByText('2 ảnh')).toBeTruthy();
 });

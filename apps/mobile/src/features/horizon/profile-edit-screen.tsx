@@ -88,7 +88,12 @@ function ProfileEditSheet({ profile, onSave, onClose, avatarEnabled }: SheetProp
   const update = (field: EditableField) => (value: string) => setDraft(current => ({ ...current, [field]: value }));
   const save = async () => {
     if (!canSave) return;
-    const next = { ...draft, name: draft.name.trim(), email: draft.email.trim(), address: draft.address.trim(), bio: draft.bio.trim(), contactPhone: tidyPhone(draft.contactPhone) };
+    const latest = (field: EditableField) => draft[field] === initial[field] ? profile[field] : draft[field];
+    const photo = draft.avatarUri === initial.avatarUri ? profile : draft;
+    const next = {
+      ...draft, name: latest('name').trim(), email: latest('email').trim(), address: latest('address').trim(), bio: latest('bio').trim(), contactPhone: tidyPhone(latest('contactPhone')),
+      avatarUri: photo.avatarUri, avatarHeaders: photo.avatarHeaders, avatarMimeType: photo.avatarMimeType,
+    };
     setSaving(true);
     setSaveError(null);
     try {
