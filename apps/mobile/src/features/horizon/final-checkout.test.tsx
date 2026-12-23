@@ -54,3 +54,19 @@ test('a receipt with an unreadable amount is not shown as a payment', async () =
   expect(await screen.findByText('Chưa tải được thanh toán. Vui lòng thử lại.')).toBeTruthy();
   expect(screen.queryByText('Phiếu thanh toán')).toBeNull();
 });
+
+test('a worker can record cash only on an automatically accepted order', async () => {
+  const ready = { state: 'ready', gross: '1000000', synthetic_qr: false, revision: 3, labour: '600000', materials: '400000' };
+  jest.mocked(financeRpc).mockResolvedValue({ ...ready, auto_accepted: false });
+  const view = await render(<FinalCheckout userId="worker" jobId="job" audience="worker" />);
+  await screen.findByText('Tải lại thanh toán');
+  expect(screen.queryByText('Ghi nhận khách trả tiền mặt')).toBeNull();
+  jest.mocked(financeRpc).mockResolvedValue({ ...ready, auto_accepted: true });
+  await view.rerender(<FinalCheckout userId="worker" jobId="job-2" audience="worker" />);
+  expect(await screen.findByText('Ghi nhận khách trả tiền mặt')).toBeTruthy();
+  expect(screen.getByText(/Khách không phản hồi trong 48 giờ.*1\.000\.000/)).toBeTruthy();
+  expect(screen.queryByText('Chọn thanh toán tiền mặt')).toBeNull();
+  jest.mocked(financeRpc).mockResolvedValue({ ...order, state: 'awaiting_payment', confirmed: false, auto_accepted: true, receipt });
+  await view.rerender(<FinalCheckout userId="worker" jobId="job-3" audience="worker" />);
+  expect(await screen.findByText('Chờ bạn xác nhận đã nhận tiền')).toBeTruthy();
+});

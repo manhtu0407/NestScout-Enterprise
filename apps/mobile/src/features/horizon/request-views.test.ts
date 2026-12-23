@@ -244,6 +244,8 @@ test('an assigned job offers a handover only once the dispatch summary allows it
   expect(waiting.dispatch).toMatchObject({ canReassign: false, reassignAt: '2026-11-12T10:00:00.000Z' });
   const working = deriveRequestProgress([acceptedQuote], job('working'), now, summary({ state: 'assigned', canCancel: false, canRetry: false }));
   expect(working.dispatch).toBeUndefined();
+  const cancellable = deriveRequestProgress([acceptedQuote], job('assigned'), now, summary({ state: 'assigned', canCancel: true, canRetry: false }));
+  expect(cancellable.dispatch).toMatchObject({ canCancel: true, assigned: true });
 });
 
 test('a worker on site is never offered a handover and gets the escalation path instead', () => {

@@ -2,10 +2,11 @@ import { authenticatedRequest } from '@/lib/authenticated-rest';
 
 import { signoffEvents } from './signoff-events';
 import { readJobReports, type JobReport } from './job-reports';
+import { readJobTerms, type JobTerms } from './job-terms';
 import { readScopeChanges, type ScopeChange } from './scope-changes';
 import { workflowErrorFrom } from './workflow-error';
 
-export type CustomerJob = { id: string; request_id: string; stage: string; version: number; order_reference?: string | null };
+export type CustomerJob = { id: string; request_id: string; stage: string; version: number; order_reference?: string | null; terms?: JobTerms };
 export type Submission = { id: string; job_id: string; evidence: string; decision: string };
 export type CaseOutcome = 'accepted' | 'revision_requested' | 'resolved' | 'declined';
 export type SupportCase = { id: string; job_id: string; kind: string; reason: string; status?: 'open' | 'resolved'; outcome?: CaseOutcome | null };
@@ -81,13 +82,14 @@ export async function readCustomerActivity(userId: string, requestIds: string[],
   })) throw new Error('Invalid jobs');
   const jobIds = (jobs as CustomerJob[]).map(job => job.id);
   if (!jobIds.length) return { jobs: jobs as CustomerJob[], submissions: [], cases: [], changes: [], reports: [], pauses: [] };
-  const [submissions, caseRows, changes, reports, pauses, statuses] = await Promise.all([
+  const [submissions, caseRows, changes, reports, pauses, statuses, terms] = await Promise.all([
     list(userId, `service_submissions?select=id,job_id,evidence,decision&job_id=in.(${jobIds.join(',')})`, signal),
     list(userId, `service_cases?select=id,job_id,kind,reason&job_id=in.(${jobIds.join(',')})`, signal),
     readScopeChanges(userId, jobIds, signal),
     readJobReports(userId, jobIds, signal),
     readPauses(userId, jobs as CustomerJob[], signal),
     readCaseStatuses(userId, jobIds, signal),
+    readJobTerms(userId, jobIds, signal),
   ]);
   const cases = caseRows.map((value: unknown) => {
     const row = value as Record<string, unknown>;
@@ -111,7 +113,11 @@ export async function readCustomerActivity(userId: string, requestIds: string[],
     const current = value as Record<string, unknown>;
     return current.id === job.id && current.request_id === job.request_id && current.version === job.version && current.stage === job.stage && current.order_reference === job.order_reference;
   }))) throw new Error('Activity changed during refresh');
-  return { jobs: jobs as CustomerJob[], submissions: submissions as Submission[], cases: cases as SupportCase[], changes, reports, pauses };
+  const termed = (jobs as CustomerJob[]).map(job => {
+    const known = terms.get(job.id);
+    return known ? { ...job, terms: known } : job;
+  });
+  return { jobs: termed, submissions: submissions as Submission[], cases: cases as SupportCase[], changes, reports, pauses };
 }
 
 async function rpc(userId: string, name: string, body: object, signal: AbortSignal): Promise<void> {

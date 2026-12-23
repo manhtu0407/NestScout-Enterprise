@@ -49,12 +49,12 @@ export type ServiceRequest = {
   photos?: readonly PhotoSource[];
   worker?: RequestWorker;
   preferredVisitAt?: string | null;
-  pendingSubmission?: { id: string; evidence: string; jobVersion: number };
+  pendingSubmission?: { id: string; evidence: string; jobVersion: number; reviewDueAt?: string | null; revisionUsed?: boolean };
   bookingHold?: { expiresAt: string; agreedAmountMinor: number; currency: 'VND' };
   booking?: BookingView;
   settlement?: SettlementView;
   closed?: 'cancelled';
-  dispatch?: { canRetry: boolean; canCancel: boolean; canReclassify?: boolean; canReassign?: boolean; reassignAt?: string | null; canEscalate?: boolean; escalateAt?: string | null; escalatedAt?: string | null; escalationStatus?: EscalationStatus | null; escalationResolution?: EscalationResolution | null; nextRetryAt?: string | null; retriesLeft?: number };
+  dispatch?: { canRetry: boolean; canCancel: boolean; assigned?: boolean; canReclassify?: boolean; canReassign?: boolean; reassignAt?: string | null; canEscalate?: boolean; escalateAt?: string | null; escalatedAt?: string | null; escalationStatus?: EscalationStatus | null; escalationResolution?: EscalationResolution | null; nextRetryAt?: string | null; retriesLeft?: number };
 };
 
 export const workflowSteps: readonly string[] = ['Đã gửi', 'Có báo giá', 'Chấp nhận', 'Ghép thợ', 'Thực hiện', 'Nghiệm thu'];
@@ -148,7 +148,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
         {request.quoteCount && request.unverifiedProposal ? <Chip label={localize('Đề xuất giá', 'Price proposal')} /> : null}
       </View>
       {submission && onDecideSubmission ? expanded
-        ? <SubmissionDecisionPanel key={submission.id} evidence={submission.evidence} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} />
+        ? <SubmissionDecisionPanel key={submission.id} evidence={submission.evidence} reviewDueAt={submission.reviewDueAt} revisionUsed={submission.revisionUsed} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} />
         : <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem kết quả và nghiệm thu ${request.title}`, "Review and approve work for " + (request.title))} onPress={onToggle} style={styles.action}>
           <Text style={styles.actionLabel}>{localize("Xem kết quả và nghiệm thu", "Review completed work")}</Text>
         </PressScale> : null}
@@ -165,6 +165,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           title={request.title}
           canRetry={request.dispatch.canRetry}
           canCancel={request.dispatch.canCancel}
+          assigned={request.dispatch.assigned === true}
           canReclassify={request.dispatch.canReclassify === true && onSetRequestService !== undefined}
           canReassign={request.dispatch.canReassign === true && onReassign !== undefined}
           reassignAt={request.dispatch.reassignAt ?? null}

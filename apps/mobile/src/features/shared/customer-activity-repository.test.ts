@@ -168,3 +168,27 @@ test('refused consent keeps its classification', async () => {
   jest.mocked(authenticatedRequest).mockResolvedValue({ ok: false, status: 400, json: async () => ({ code: '40001', message: 'stale job' }) } as Response);
   await expect(consentResume('customer-a', pausedJob, new AbortController().signal)).rejects.toMatchObject({ failure: 'stale' });
 });
+
+const termsRow = (overrides: Record<string, unknown> = {}) => ({ job_id: jobId, review_due_at: '2026-12-25T07:30:00Z', auto_accepted: false, revision_used: true, warranty_until: null, ...overrides });
+const withTerms = (status: number, terms: unknown) => jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => {
+  if (path === 'rpc/service_job_terms') return { ok: status === 200, status, json: async () => terms } as Response;
+  return { ok: true, status: 200, json: async () => path.startsWith('service_jobs?') ? [{ id: jobId, request_id: requestId, stage: 'submitted', version: 3 }] : [] } as Response;
+});
+
+test('the acceptance deadline and used rework are attached to the job, and a backend without them still loads', async () => {
+  withTerms(200, [termsRow()]);
+  const known = await readCustomerActivity('customer-a', [requestId], new AbortController().signal);
+  expect(known.jobs[0]?.terms).toEqual({ review_due_at: '2026-12-25T07:30:00Z', auto_accepted: false, revision_used: true, warranty_until: null });
+  withTerms(404, {});
+  const older = await readCustomerActivity('customer-a', [requestId], new AbortController().signal);
+  expect(older.jobs[0]).not.toHaveProperty('terms');
+});
+
+test.each([
+  ['terms of a job outside the activity', termsRow({ job_id: '50000000-0000-4000-8000-0000000000ff' })],
+  ['a deadline that is not a time', termsRow({ review_due_at: 'soon' })],
+  ['a rework flag that is not a boolean', termsRow({ revision_used: 1 })],
+])('%s are rejected', async (_label, bad) => {
+  withTerms(200, [bad]);
+  await expect(readCustomerActivity('customer-a', [requestId], new AbortController().signal)).rejects.toThrow('Invalid job terms');
+});

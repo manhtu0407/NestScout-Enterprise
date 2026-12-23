@@ -139,9 +139,9 @@ export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: Cust
     const copy = jobStatus[job.stage] ?? { status: 'Đang xử lý', nextAction: 'Hệ thống đang cập nhật tiến trình.' };
     const step = job.stage === 'completed' ? workflowSteps.length : job.stage === 'submitted' ? 5 : 4;
     const recoverable = summary !== undefined && summary.state === 'assigned'
-      && (summary.canReassign || summary.reassignAt !== null || summary.canEscalate || summary.escalateAt !== null || summary.escalatedAt !== null);
+      && (summary.canCancel || summary.canReassign || summary.reassignAt !== null || summary.canEscalate || summary.escalateAt !== null || summary.escalatedAt !== null);
     const dispatch = recoverable ? {
-      canRetry: false, canCancel: false, canReassign: summary.canReassign, reassignAt: summary.reassignAt,
+      canRetry: false, canCancel: summary.canCancel, ...(summary.canCancel ? { assigned: true } : {}), canReassign: summary.canReassign, reassignAt: summary.reassignAt,
       canEscalate: summary.canEscalate, escalateAt: summary.escalateAt, escalatedAt: summary.escalatedAt,
       escalationStatus: summary.escalationStatus, escalationResolution: summary.escalationResolution,
     } : undefined;
@@ -213,10 +213,11 @@ function pendingScopeFor(activity: Records['activity'], requestId: string): type
   return job && activity.changes.some(change => change.job_id === job.id && change.decision === 'pending' && canApproveScope(change)) ? pendingScopeProgress : undefined;
 }
 
-function pendingSubmissionFor(activity: Records['activity'], requestId: string): { id: string; evidence: string; jobVersion: number } | undefined {
+function pendingSubmissionFor(activity: Records['activity'], requestId: string): ServiceRequest['pendingSubmission'] {
   const job = activity.jobs.find(item => item.request_id === requestId && item.stage === 'submitted');
   const submission = job ? activity.submissions.find(item => item.job_id === job.id && item.decision === 'pending') : undefined;
-  return job && submission ? { id: submission.id, evidence: submission.evidence, jobVersion: job.version } : undefined;
+  return job && submission ? { id: submission.id, evidence: submission.evidence, jobVersion: job.version,
+    ...(job.terms ? { reviewDueAt: job.terms.review_due_at, revisionUsed: job.terms.revision_used } : {}) } : undefined;
 }
 
 export function toRequestViews(records: Records, now: Date, language: Language = 'vi'): ServiceRequest[] {

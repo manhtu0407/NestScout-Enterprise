@@ -13,7 +13,7 @@ import type { Strokes } from './signature-strokes';
 import { SyntheticFinanceCode } from './synthetic-finance-code';
 
 type Method = 'direct' | 'enterprise_qr';
-type Ready = { state: 'ready'; gross: string; syntheticQr: boolean; terms?: { labour: string; materials: string } };
+type Ready = { state: 'ready'; gross: string; syntheticQr: boolean; autoAccepted?: boolean; terms?: { labour: string; materials: string } };
 type SignatureWindow = { deadline: number; summary: string; outcome: SignatureOutcome };
 type Order = {
   state: 'awaiting_payment' | 'review' | 'settled';
@@ -29,6 +29,7 @@ type Order = {
   promotion_bps?: number | null;
   refund?: { state: 'posted' | 'manual_review'; amount: string } | null;
   cash_review?: boolean;
+  auto_accepted?: boolean;
   receipt?: Receipt;
 };
 type Checkout = Ready | Order | { state: 'unavailable' | 'signature_required' };
@@ -52,7 +53,7 @@ function parseCheckout(value: unknown): Checkout {
   if (row.state === 'signature_required') return { state: 'signature_required' };
   if (row.state === 'ready' && isMoney(row.gross)) {
     const itemized = isMoney(row.labour) && isMoney(row.materials) ? { terms: { labour: row.labour, materials: row.materials } } : {};
-    return { state: 'ready', gross: row.gross, syntheticQr: row.synthetic_qr === true, ...itemized };
+    return { state: 'ready', gross: row.gross, syntheticQr: row.synthetic_qr === true, ...(row.auto_accepted === true ? { autoAccepted: true } : {}), ...itemized };
   }
   if ((row.state === 'awaiting_payment' || row.state === 'review' || row.state === 'settled')
     && (row.method === 'direct' || row.method === 'enterprise_qr') && typeof row.reference === 'string' && isMoney(row.gross)
@@ -219,6 +220,7 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
   const order = checkout && 'reference' in checkout ? checkout : null;
   const worker = audience === 'worker';
   const ready = checkout?.state === 'ready' && !worker;
+  const collecting = checkout?.state === 'ready' && worker && checkout.autoAccepted === true;
   const needsSignature = checkout?.state === 'signature_required' && !worker;
   const canConfirm = order?.method === 'direct' && (order.state === 'awaiting_payment' || order.cash_review === true) && !order.confirmed;
   const canSimulate = !worker && order?.method === 'enterprise_qr' && order.state === 'awaiting_payment' && order.qr_payload;
@@ -230,13 +232,17 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
     {ready && checkout.terms && checkout.terms.materials !== '0' ? <Text style={styles.copy}>
       {`Gồm tiền công ${vnd(Number(checkout.terms.labour))} và vật tư ${vnd(Number(checkout.terms.materials))}`}
     </Text> : null}
+    {collecting ? <Text style={styles.copy}>
+      {`Khách không phản hồi trong 48 giờ nên công việc đã được tự động nghiệm thu. Số tiền theo đơn là ${vnd(Number(checkout.gross))}. Chỉ ghi nhận khi bạn đã cầm đủ tiền; nếu chưa nhận được, hãy gửi yêu cầu hỗ trợ.`}
+    </Text> : null}
     {needsSignature ? <PressScale accessibilityRole="button" disabled={busy} accessibilityState={{ busy, disabled: busy }}
       onPress={() => void submit()} style={styles.primary}><Text style={styles.primaryLabel}>Ký xác nhận hoàn tất dịch vụ</Text></PressScale> : null}
     {order ? <>
       {order.sandbox ? <Text style={styles.copy}>Giao dịch thử nghiệm</Text> : null}
       <Text accessibilityLiveRegion="polite" style={styles.copy}>{order.method === 'enterprise_qr' && order.state === 'awaiting_payment'
         ? 'Chờ xác minh khoản thanh toán QR'
-        : order.state === 'awaiting_payment' && order.confirmed ? `Bạn đã xác nhận. Đang chờ ${worker ? 'khách' : 'thợ'} xác nhận.` : stateLabel[order.state]}</Text>
+        : order.state === 'awaiting_payment' && order.confirmed ? `Bạn đã xác nhận. Đang chờ ${worker ? 'khách' : 'thợ'} xác nhận.`
+          : order.state === 'awaiting_payment' && order.auto_accepted === true ? worker ? 'Chờ bạn xác nhận đã nhận tiền' : 'Chờ thợ xác nhận đã nhận tiền' : stateLabel[order.state]}</Text>
       <Text style={styles.copy}>{order.method === 'enterprise_qr' ? 'Thanh toán QR thử nghiệm' : 'Thanh toán tiền mặt'}</Text>
       <Text style={styles.copy}>Giá đã thỏa thuận {vnd(Number(order.gross))}</Text>
       {!worker && order.discount !== '0' ? <Text style={styles.copy}>
@@ -260,6 +266,10 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
     {ready ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
       onPress={() => void submit('direct')} disabled={busy} style={styles.primary}>
       <Text style={styles.primaryLabel}>Chọn thanh toán tiền mặt</Text>
+    </PressScale> : null}
+    {collecting ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
+      onPress={() => void submit('direct')} disabled={busy} style={styles.primary}>
+      <Text style={styles.primaryLabel}>Ghi nhận khách trả tiền mặt</Text>
     </PressScale> : null}
     {ready && checkout.syntheticQr ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
       onPress={() => void submit('enterprise_qr')} disabled={busy} style={styles.primary}>

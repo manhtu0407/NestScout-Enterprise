@@ -167,6 +167,7 @@ const notificationTargets: Readonly<Partial<Record<NotificationKind, string>>> =
   scope_rejected: 'worker-active',
   resume_agreed: 'worker-active',
   review_received: 'worker-reviews',
+  conduct_notice: 'worker-profile',
   debt_notice: 'worker-earnings',
   refund_update: 'worker-earnings',
   change_requested: 'worker-active',

@@ -137,12 +137,12 @@ test('worker notifications point at the tab where the news can be acted on', () 
     { ...base, id: 'd', kind: 'work_disputed' }, { ...base, id: 'e', kind: 'scope_approved' }, { ...base, id: 'f', kind: 'scope_rejected' },
     { ...base, id: 'g', kind: 'resume_agreed' }, { ...base, id: 'h', kind: 'review_received' }, { ...base, id: 'i', kind: 'job_auto_accepted' },
     { ...base, id: 'j', kind: 'job_escalated' }, { ...base, id: 'k', kind: 'escalation_resolved' }, { ...base, id: 'l', kind: 'job_withdrawn' },
-    { ...base, id: 'm', kind: 'debt_notice' }, { ...base, id: 'n', kind: 'refund_update' },
+    { ...base, id: 'm', kind: 'debt_notice' }, { ...base, id: 'n', kind: 'refund_update' }, { ...base, id: 'o', kind: 'conduct_notice' },
   ], now);
-  expect(items.map(item => item.target)).toEqual(['worker-offers', 'worker-history', 'worker-review', 'worker-review', 'worker-active', 'worker-active', 'worker-active', 'worker-reviews', 'worker-assigned', 'worker-assigned', 'worker-assigned', 'worker-offers', 'worker-earnings', 'worker-earnings']);
+  expect(items.map(item => item.target)).toEqual(['worker-offers', 'worker-history', 'worker-review', 'worker-review', 'worker-active', 'worker-active', 'worker-active', 'worker-reviews', 'worker-assigned', 'worker-assigned', 'worker-assigned', 'worker-offers', 'worker-earnings', 'worker-earnings', 'worker-profile']);
   expect(items.every(item => item.requestId === undefined && item.unread)).toBe(true);
-  expect(items.map(item => item.kind)).toEqual(['job_offered', 'work_approved', 'revision_requested', 'work_disputed', 'scope_approved', 'scope_rejected', 'resume_agreed', 'review_received', 'job_auto_accepted', 'job_escalated', 'escalation_resolved', 'job_withdrawn', 'debt_notice', 'refund_update']);
-  expect(items.slice(9).map(item => item.icon)).toEqual(['help', 'check', 'briefcase', 'receipt', 'receipt']);
+  expect(items.map(item => item.kind)).toEqual(['job_offered', 'work_approved', 'revision_requested', 'work_disputed', 'scope_approved', 'scope_rejected', 'resume_agreed', 'review_received', 'job_auto_accepted', 'job_escalated', 'escalation_resolved', 'job_withdrawn', 'debt_notice', 'refund_update', 'conduct_notice']);
+  expect(items.slice(9).map(item => item.icon)).toEqual(['help', 'check', 'briefcase', 'receipt', 'receipt', 'help']);
 });
 
 test('an offer shows the customer preferred visit time without presenting it as an appointment', () => {

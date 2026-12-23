@@ -9,6 +9,7 @@ import { DraftRecovery } from './ui/draft-recovery';
 import { consentResume, decideScope, decideSubmission, openAftercare, type CaseOutcome, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
 import type { JobReport } from './job-reports';
 import { canApproveScope, type ScopeChange } from './scope-changes';
+import type { JobTerms } from './job-terms';
 import { isFixtureBasis, isItemizedBasis } from './fixture-basis';
 import { ReceiptImages } from './ui/receipt-images';
 import { failureMessage, isDefinitiveFailure } from './workflow-error';
@@ -65,13 +66,30 @@ const caseOutcomeCopyVi: Record<CaseOutcome, string> = {
   declined: 'Nhân viên không chấp nhận yêu cầu bảo hành.',
 };
 
+const dayLabel = (iso: string, vi: boolean) => new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+
+function WarrantyTerms({ terms, expired, vi }: { terms: JobTerms; expired: boolean; vi: boolean }) {
+  return (
+    <>
+      {terms.auto_accepted ? <BodyText>{vi ? 'Công việc được tự động nghiệm thu sau 48 giờ không có phản hồi.' : 'This work was accepted automatically after 48 hours without a response.'}</BodyText> : null}
+      {terms.warranty_until === null ? null : <BodyText>{expired
+        ? vi ? `Đã hết bảo hành từ ${dayLabel(terms.warranty_until, vi)}.` : `The warranty ended on ${dayLabel(terms.warranty_until, vi)}.`
+        : vi ? `Bảo hành đến ${dayLabel(terms.warranty_until, vi)}. Lỗi tay nghề được thợ làm lại miễn phí; vật tư theo bảo hành của hãng.`
+          : `Under warranty until ${dayLabel(terms.warranty_until, vi)}. The Worker redoes faulty workmanship for free; materials follow the manufacturer warranty.`}</BodyText>}
+    </>
+  );
+}
+
 const stageVi: Record<string, string> = { assigned: 'Đã giao', en_route: 'Đang đến', arrived: 'Đã đến', working: 'Đang làm', paused: 'Tạm dừng', submitted: 'Chờ nghiệm thu', completed: 'Đã hoàn tất' };
 const decisionVi: Record<ScopeChange['decision'], string> = { pending: 'Chờ quyết định', approved: 'Đã đồng ý', rejected: 'Đã từ chối' };
 
 function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes = [], reports = [], pause, showSubmissionDecisions = true, language = 'en', onFailure, onRefresh }: Props & { storageKey: string }) {
   const vi = language === 'vi';
+  const [openedAt] = useState(() => Date.now());
+  const warrantyExpired = job.terms?.warranty_until != null && Date.parse(job.terms.warranty_until) <= openedAt;
   const [reason, setReason] = useState('');
   const [pendingCase, setPendingCase] = useState<PendingCase | null>(null);
+  const canOpenCase = (job.stage === 'completed' && !warrantyExpired) || pendingCase !== null;
   const [ready, setReady] = useState(false);
   const { attempt, unreadable, setUnreadable, retry } = useDraftRecovery();
   const [message, setMessage] = useState<string | null>(null);
@@ -192,6 +210,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
     <>
       {job.order_reference ? <OrderReference key={job.order_reference} reference={job.order_reference} language={language} /> : null}
       <BodyText>{vi ? `Trạng thái công việc: ${stageVi[job.stage] ?? job.stage}. Xem trạng thái thanh toán riêng.` : `Work stage: ${job.stage}. Check payment status separately.`}</BodyText>
+      {job.stage === 'completed' && job.terms ? <WarrantyTerms terms={job.terms} expired={warrantyExpired} vi={vi} /> : null}
       {submissions.map((submission) => (
         <BodyText key={submission.id}>{vi ? `Kết quả thợ gửi: ${submission.evidence}` : `Work evidence: ${submission.evidence}; decision: ${submission.decision}`}</BodyText>
       ))}
@@ -238,18 +257,18 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
           ) : null}
         </Fragment>
       ))}
-      {((showSubmissionDecisions && job.stage === 'submitted') || job.stage === 'completed' || pendingCase) ? (
+      {((showSubmissionDecisions && job.stage === 'submitted') || canOpenCase) ? (
         <TextInput accessibilityLabel={vi ? 'Nội dung yêu cầu hỗ trợ' : 'Correction or support details'} value={reason} onChangeText={setReason}
           editable={!busy && !pendingCase} multiline maxLength={4000} />
       ) : null}
       {submissions.filter((submission) => showSubmissionDecisions && submission.decision === 'pending' && job.stage === 'submitted').map((submission) => (
         <Fragment key={submission.id}>
           <ActionButton label="Accept submitted work" disabled={busy} onPress={() => decide(submission, 'accepted')} />
-          <ActionButton secondary label="Request correction" disabled={busy} onPress={() => decide(submission, 'revision_requested')} />
+          {job.terms?.revision_used ? null : <ActionButton secondary label="Request correction" disabled={busy} onPress={() => decide(submission, 'revision_requested')} />}
           <ActionButton secondary label="Open dispute" disabled={busy} onPress={() => decide(submission, 'disputed')} />
         </Fragment>
       ))}
-      {(job.stage === 'completed' || pendingCase) ? (
+      {canOpenCase ? (
         <ActionButton secondary label={vi ? pendingCase ? 'Thử gửi lại yêu cầu hỗ trợ' : 'Gửi yêu cầu hỗ trợ' : pendingCase ? 'Retry support case' : 'Open support case'} disabled={busy || !ready} onPress={aftercare} />
       ) : null}
       {unreadable ? vi ? <>

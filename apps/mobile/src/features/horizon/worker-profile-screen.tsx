@@ -19,6 +19,7 @@ import {
 } from './worker-profile';
 import { WorkerProfileForm, type WorkerFormSection } from './worker-profile-form';
 import { WorkerOtherServiceCheck } from './worker-other-service-check';
+import { WorkerConduct } from './worker-conduct';
 import { WorkerQualificationCard } from './worker-qualification-card';
 import { WorkerReadinessCard } from './worker-readiness-card';
 import { WorkerReviewsTab } from './worker-reviews-tab';
@@ -34,6 +35,7 @@ const kitColors = horizonColors.profileKit;
 
 type Props = {
   initialTab: WorkerProfileTab;
+  userId?: string;
   profile: WorkerProfileView | null;
   qualification: WorkerQualificationRecord | null;
   fallbackName: string;
@@ -45,7 +47,7 @@ type Run = (command: WorkerProfileCommand) => Promise<boolean>;
 
 type Coverage = { radiusKm: number; serviceIds: readonly string[] };
 
-export function WorkerProfileScreen({ initialTab, profile, qualification, fallbackName, perform, onBack }: Props) {
+export function WorkerProfileScreen({ initialTab, userId, profile, qualification, fallbackName, perform, onBack }: Props) {
   const tabsTarget = useOnboardingTarget('profile-tabs');
   const [tab, setTab] = useState(initialTab);
   const [notice, setNotice] = useState<string | null>(null);
@@ -128,7 +130,7 @@ export function WorkerProfileScreen({ initialTab, profile, qualification, fallba
             <Text style={styles.noticeText}>{retainedNotice}</Text>
           </View>
         </Presence>
-        {tab === 'profile' ? <ProfileTab profile={profile} qualification={qualification} busy={busy} onSubmit={() => { void run({ type: 'submitQualification' }); }} onEdit={openEditor} onAreas={() => select('areas')} /> : null}
+        {tab === 'profile' ? <ProfileTab userId={userId} profile={profile} qualification={qualification} busy={busy} onSubmit={() => { void run({ type: 'submitQualification' }); }} onEdit={openEditor} onAreas={() => select('areas')} /> : null}
         {tab === 'areas' ? <AreasTab profile={profile} busy={busy} error={error} run={run} onCreate={createProfile} /> : null}
         {tab === 'reviews' ? profile === null ? <EmptyProfile onCreate={createProfile} body="Tạo hồ sơ trước để nhận đánh giá từ khách sau mỗi việc hoàn tất." /> : <WorkerReviewsTab profile={profile} /> : null}
       </ScrollView>
@@ -152,9 +154,9 @@ function Problem({ message }: { message: string | null }) {
   );
 }
 
-type ProfileTabProps = { profile: WorkerProfileView | null; qualification: WorkerQualificationRecord | null; onSubmit: () => void; busy: boolean; onEdit: (section: WorkerFormSection) => void; onAreas: () => void };
+type ProfileTabProps = { userId?: string; profile: WorkerProfileView | null; qualification: WorkerQualificationRecord | null; onSubmit: () => void; busy: boolean; onEdit: (section: WorkerFormSection) => void; onAreas: () => void };
 
-function ProfileTab({ profile, qualification, onSubmit, busy, onEdit, onAreas }: ProfileTabProps) {
+function ProfileTab({ userId, profile, qualification, onSubmit, busy, onEdit, onAreas }: ProfileTabProps) {
   if (profile === null) return <EmptyProfile onCreate={() => onEdit('info')} body="Khách sẽ thấy nghề và khu vực của bạn sau khi hồ sơ được duyệt." />;
 
   const openStep = (step: ReadinessStep) => {
@@ -197,6 +199,7 @@ function ProfileTab({ profile, qualification, onSubmit, busy, onEdit, onAreas }:
       </View>
       {qualification !== null ? <WorkerQualificationCard qualification={qualification} busy={busy} onSubmit={onSubmit} /> : null}
       <WorkerReadinessCard missing={profile.missing} onStep={openStep} />
+      {userId ? <WorkerConduct key={userId} userId={userId} /> : null}
     </>
   );
 }

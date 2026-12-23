@@ -256,3 +256,20 @@ test('a no-answer report is shown as a manual recovery with no fee', async () =>
   await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, stage: 'arrived' }} submissions={[]} cases={[]} reports={[report]} onRefresh={() => undefined} />);
   await screen.findByText('A no-answer report was filed. No fee or cancellation was applied; work cannot start until a manual recovery process outside this app is available.');
 });
+
+test('aftercare is offered during the warranty and closed once it has ended', async () => {
+  const terms = { review_due_at: null, auto_accepted: true, revision_used: false };
+  const view = await render(<CustomerJobActivity userId="customer-a" job={{ ...completed, terms: { ...terms, warranty_until: '2999-01-01T00:00:00Z' } }} submissions={[]} cases={[]} onRefresh={() => undefined} />);
+  expect(await screen.findByRole('button', { name: 'Open support case' })).toBeTruthy();
+  expect(screen.getByText(/Under warranty until/)).toBeTruthy();
+  expect(screen.getByText(/accepted automatically after 48 hours/)).toBeTruthy();
+  await view.rerender(<CustomerJobActivity userId="customer-a" job={{ ...completed, terms: { ...terms, warranty_until: '2020-01-01T00:00:00Z' } }} submissions={[]} cases={[]} onRefresh={() => undefined} />);
+  expect(screen.getByText(/The warranty ended on/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Open support case' })).toBeNull();
+});
+
+test('a used free rework hides the correction request', async () => {
+  await render(<CustomerJobActivity userId="customer-a" job={{ ...submitted, terms: { review_due_at: null, auto_accepted: false, revision_used: true, warranty_until: null } }} submissions={[evidence]} cases={[]} onRefresh={() => undefined} />);
+  expect(await screen.findByRole('button', { name: 'Open dispute' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Request correction' })).toBeNull();
+});
