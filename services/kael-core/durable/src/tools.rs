@@ -960,7 +960,11 @@ fn plan_workflow_approval(ctx: &RunContext, tool: &str, task: &Value, args: &Val
                 summary: "Hủy yêu cầu dịch vụ".to_owned(),
                 details: json!({
                     "Yêu cầu": clip(&request["description"], 300), "Địa điểm": clip(&request["location"], 200),
-                    "Sau khi xác nhận": "Các lời mời đang mở cho thợ được đóng và yêu cầu không còn được tìm thợ.",
+                    "Sau khi xác nhận": if summary["state"] == "assigned" {
+                        "Thợ đã nhận việc được báo ngay. Không mất phí; hủy khi còn dưới 2 giờ tới giờ hẹn sẽ được ghi nhận."
+                    } else {
+                        "Các lời mời đang mở cho thợ được đóng và yêu cầu không còn được tìm thợ."
+                    },
                 }),
                 approval_args: json!({"task_id": task["id"], "request_id": request["id"]}),
             }));

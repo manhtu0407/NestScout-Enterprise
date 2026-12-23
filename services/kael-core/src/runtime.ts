@@ -855,8 +855,8 @@ function effectCopy(tool: string, args: Record<string, unknown>): EffectCopy {
   }
   if (tool === 'service_request_cancel') {
     return { label: 'Đang hủy yêu cầu', kind: 'service_request', uncertain: workflowUncertain,
-      refused: 'Hệ thống chưa hủy yêu cầu này vì đã có thợ nhận việc hoặc yêu cầu đã thay đổi. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.',
-      done: () => 'Đã hủy yêu cầu. Các lời mời đang mở cho thợ đã được đóng.' };
+      refused: 'Hệ thống chưa hủy yêu cầu này vì thợ đã lên đường hoặc yêu cầu đã thay đổi. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.',
+      done: () => 'Đã hủy yêu cầu. Các lời mời đang mở đã được đóng; thợ đã nhận việc, nếu có, được báo ngay.' };
   }
   if (tool === 'job_change_request') {
     return { label: 'Đang gửi đề nghị thay đổi', kind: 'job_change_request', uncertain: workflowUncertain,
