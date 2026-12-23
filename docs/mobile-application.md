@@ -530,6 +530,13 @@ automatically. No audio is recorded, stored or uploaded by the application. On i
 operating system may process the speech with Apple. Both features need a native
 rebuild for the permission strings; they have not been run on a device, and Vietnamese
 accuracy and on-device processing are not verified.
+
+The position (`expo-location`, `NSLocationWhenInUseUsageDescription`) is read once, only
+while the app is open and only when a customer turns on nearby matching on the request
+confirmation or a Worker saves a starting point. It is rounded to three decimals, is
+never shown to the other side and can be erased in the sign-in and security screen.
+Refusing it leaves matching by district. This also needs a native rebuild and has not
+been run on a device.
 Browser rendering does not verify the native iOS runtime.
 
 ### Liquid Glass controls

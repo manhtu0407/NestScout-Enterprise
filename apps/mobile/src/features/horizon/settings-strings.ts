@@ -64,6 +64,11 @@ export type SettingsStrings = {
   aiShare: string;
   aiShareDetail: string;
   aiShareFailed: string;
+  forgetLocations: string;
+  forgetLocationsDetail: string;
+  forgetLocationsBusy: string;
+  forgetLocationsDone: string;
+  forgetLocationsFailed: string;
   aiShareLoading: string;
   exportData: string;
   exportTitle: string;
@@ -144,6 +149,11 @@ const vi: SettingsStrings = {
   aiShare: 'Chia sẻ dữ liệu với Kael',
   aiShareDetail: 'Cần bật để Kael trả lời bạn',
   aiShareFailed: 'Chưa lưu được lựa chọn. Kiểm tra kết nối rồi thử lại.',
+  forgetLocations: 'Xóa vị trí đã lưu',
+  forgetLocationsDetail: 'Vị trí gửi kèm yêu cầu và điểm xuất phát của thợ',
+  forgetLocationsBusy: 'Đang xóa…',
+  forgetLocationsDone: 'Không còn vị trí nào được lưu.',
+  forgetLocationsFailed: 'Chưa xóa được. Bấm để thử lại.',
   aiShareLoading: 'Đang kiểm tra…',
   exportData: 'Tải dữ liệu của tôi',
   exportTitle: 'Tải dữ liệu của tôi',
@@ -226,6 +236,11 @@ const en: SettingsStrings = {
   aiShare: 'Share data with Kael',
   aiShareDetail: 'Turn on so Kael can reply',
   aiShareFailed: 'Could not save your choice. Check your connection and try again.',
+  forgetLocations: 'Delete saved locations',
+  forgetLocationsDetail: 'Locations sent with requests and your work starting point',
+  forgetLocationsBusy: 'Deleting…',
+  forgetLocationsDone: 'No saved locations remain.',
+  forgetLocationsFailed: 'Could not delete. Tap to try again.',
   aiShareLoading: 'Checking…',
   exportData: 'Download my data',
   exportTitle: 'Download my data',

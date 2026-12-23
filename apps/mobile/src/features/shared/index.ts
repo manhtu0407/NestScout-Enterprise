@@ -28,6 +28,7 @@ export {
 export { readWorkerSettlements, type WorkerPayoutTransferStatus, type WorkerSettlement, type WorkerSettlementStatus } from './worker-settlement-repository';
 export { operatorNoteLimit, readOperatorAccess, readOperatorCases, resolveOperatorCase, reviewOperatorCase, type OperatorAccess, type OperatorCase, type OperatorReviewState } from './operator-repository';
 export { cancelRequest, dispatchStates, escalateJob, escalationResolutions, escalationStatuses, jobStages, readDispatchSummaries, requestReassignment, retryDispatchRequest, retryOutcomes, setRequestService, type DispatchState, type DispatchSummary, type EscalationResolution, type EscalationStatus, type JobStage, type RetryOutcome, type RetryResult } from './dispatch-repository';
+export { forgetMyLocations, prepareRequestPlace, readServiceAreas, readWorkAreas, saveWorkAreas, saveWorkLocation, type ServiceArea, type WorkAreas } from './service-areas-repository';
 export { clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest } from './pending-request-store';
 export { acceptQuote, readCustomerBookingHolds, readQuotes, readRequests, rejectQuote, setPreferredVisit, submitRequest, type CustomerBookingHold, type ServiceQuote, type ServiceRequest } from './service-request-repository';
 export { consentResume, decideScope, decideSubmission, openAftercare, readCustomerActivity, type CaseOutcome, type CustomerActivity, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';

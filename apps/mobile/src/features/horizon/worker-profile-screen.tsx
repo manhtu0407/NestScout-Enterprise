@@ -19,6 +19,7 @@ import {
 } from './worker-profile';
 import { WorkerProfileForm, type WorkerFormSection } from './worker-profile-form';
 import { WorkerOtherServiceCheck } from './worker-other-service-check';
+import { WorkerAreas } from './worker-areas';
 import { WorkerConduct } from './worker-conduct';
 import { WorkerQualificationCard } from './worker-qualification-card';
 import { WorkerReadinessCard } from './worker-readiness-card';
@@ -131,7 +132,7 @@ export function WorkerProfileScreen({ initialTab, userId, profile, qualification
           </View>
         </Presence>
         {tab === 'profile' ? <ProfileTab userId={userId} profile={profile} qualification={qualification} busy={busy} onSubmit={() => { void run({ type: 'submitQualification' }); }} onEdit={openEditor} onAreas={() => select('areas')} /> : null}
-        {tab === 'areas' ? <AreasTab profile={profile} busy={busy} error={error} run={run} onCreate={createProfile} /> : null}
+        {tab === 'areas' ? <AreasTab userId={userId} profile={profile} busy={busy} error={error} run={run} onCreate={createProfile} /> : null}
         {tab === 'reviews' ? profile === null ? <EmptyProfile onCreate={createProfile} body="Tạo hồ sơ trước để nhận đánh giá từ khách sau mỗi việc hoàn tất." /> : <WorkerReviewsTab profile={profile} /> : null}
       </ScrollView>
       {editor !== null ? (
@@ -219,13 +220,13 @@ function rowArt(source: ImageSourcePropType) {
   return <Image accessibilityIgnoresInvertColors source={source} resizeMode="contain" style={styles.rowArt} />;
 }
 
-type AreasTabProps = { profile: WorkerProfileView | null; busy: boolean; error: string | null; run: Run; onCreate: () => void };
+type AreasTabProps = { userId?: string; profile: WorkerProfileView | null; busy: boolean; error: string | null; run: Run; onCreate: () => void };
 
 function coverageKey(radiusKm: number, serviceIds: readonly string[]): string {
   return `${radiusKm}|${[...serviceIds].sort().join(',')}`;
 }
 
-function AreasTab({ profile, busy, error, run, onCreate }: AreasTabProps) {
+function AreasTab({ userId, profile, busy, error, run, onCreate }: AreasTabProps) {
   const [pending, setPending] = useState<{ coverage: Coverage; base: string } | null>(null);
   const [askingOther, setAskingOther] = useState(false);
 
@@ -261,6 +262,7 @@ function AreasTab({ profile, busy, error, run, onCreate }: AreasTabProps) {
           <SlidingChips inset={false} role="radio" items={radiusOptionsKm.map(option => ({ key: String(option), label: `${option} km`, accessibilityLabel: `Bán kính ${option} km` }))} selectedKey={String(shown.radiusKm)} onSelect={key => void apply({ radiusKm: Number(key), serviceIds: shown.serviceIds })} />
         </View>
       </SupportSection>
+      {userId ? <WorkerAreas key={userId} userId={userId} /> : null}
       <SupportSection title={`Dịch vụ nhận · ${workerServiceOptions.filter(option => takesService(option, shown.serviceIds)).length}/${workerServiceOptions.length}`}>
         <SupportCard>
           {workerServiceOptions.map(option => (
