@@ -314,6 +314,17 @@ test('AI data sharing is a separate explicit privacy choice', async () => {
   expect(mockSetAiConsent).toHaveBeenCalledWith(true);
 });
 
+test('saved locations are deleted from the privacy section, and a failure can be tried again', async () => {
+  jest.mocked(useCustomerData).mockReturnValue(controller());
+  jest.mocked(authenticatedRequest).mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) } as Response).mockResolvedValueOnce({ ok: true, status: 200, json: async () => 2 } as Response);
+  await render(<CustomerSection id="security" onBack={() => undefined} onNavigate={jest.fn()} />);
+  await fireEvent.press(screen.getByText('Xóa vị trí đã lưu'));
+  expect(await screen.findByText('Chưa xóa được. Bấm để thử lại.')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Xóa vị trí đã lưu'));
+  expect(await screen.findByText('Không còn vị trí nào được lưu.')).toBeTruthy();
+  expect(jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/forget_my_locations')).toHaveLength(2);
+});
+
 const acceptedQuote = { id: 'q1', request_id: 'r1', version: 1, scope: 'Thay vòi', amount_minor: 250000, currency: 'VND' as const, expires_at: '2099-01-01T00:00:00.000Z', basis: 'local_fixture', accepted_at: '2026-11-12T08:00:00.000Z', rejected_at: null };
 const exhausted: DispatchSummary = { requestId: 'r1', state: 'exhausted', openInvites: 0, earliestExpiry: null, rounds: 3, canRetry: true, canCancel: true, canReclassify: false, canReassign: false, reassignAt: null, jobStage: null, canEscalate: false, escalateAt: null, escalatedAt: null, escalationStatus: null, escalationResolution: null, nextRetryAt: null, retriesLeft: 2, lastOutcome: 'invited' };
 const activate = { nativeEvent: { actionName: 'activate' } };

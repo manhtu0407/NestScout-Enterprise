@@ -251,5 +251,40 @@ select ok((select count(*) from nestscout_private.worker_qualification_decisions
   'The decision history keeps the deleted approver identifier');
 
 reset role;
+insert into auth.users (id, aud, role, email, email_confirmed_at, is_anonymous) values
+  ('b0500000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'qual-admin@example.invalid', now(), false);
+insert into nestscout_private.admin_read_grants (user_id) values ('b0500000-0000-4000-8000-000000000001') on conflict do nothing;
+insert into nestscout_private.admin_access_identity (user_id, email) values ('b0500000-0000-4000-8000-000000000001', 'qual-admin@example.invalid') on conflict do nothing;
+insert into nestscout_private.admin_qualification_grants (user_id) values ('b0500000-0000-4000-8000-000000000001') on conflict do nothing;
+insert into auth.sessions (id, user_id, created_at, not_after) values
+  ('b0500000-0000-4000-8000-000000000101', 'b0500000-0000-4000-8000-000000000001', now(), now() + interval '1 hour') on conflict (id) do nothing;
+insert into public.service_requests (id, owner_id, submission_key, description) values
+  ('b0520000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000003', gen_random_uuid(), 'Conduct review');
+insert into nestscout_private.conduct_events (id, user_id, role, kind, points, job_id, request_id, appeal_note, appealed_at) values
+  ('b0530000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000002', 'worker', 'no_show', 2, gen_random_uuid(), 'b0520000-0000-4000-8000-000000000001', 'I was there', now()),
+  ('b0530000-0000-4000-8000-000000000002', 'b0500000-0000-4000-8000-000000000002', 'worker', 'no_show', 2, gen_random_uuid(), 'b0520000-0000-4000-8000-000000000001', null, null),
+  ('b0530000-0000-4000-8000-000000000003', 'b0500000-0000-4000-8000-000000000002', 'worker', 'late_withdrawal', 1, gen_random_uuid(), 'b0520000-0000-4000-8000-000000000001', null, null),
+  ('b0530000-0000-4000-8000-000000000004', 'b0500000-0000-4000-8000-000000000001', 'worker', 'late_withdrawal', 1, gen_random_uuid(), 'b0520000-0000-4000-8000-000000000001', null, null),
+  ('b0530000-0000-4000-8000-000000000005', 'b0500000-0000-4000-8000-000000000003', 'customer', 'late_cancel', 0, gen_random_uuid(), 'b0520000-0000-4000-8000-000000000001', null, null);
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000003', 'b0500000-0000-4000-8000-000000000103');
+select throws_ok($$select public.admin_quality_review()$$, '42501', 'admin access required', 'A customer cannot open the quality review');
+reset role;
+select pg_temp.act_as('b0500000-0000-4000-8000-000000000001', 'b0500000-0000-4000-8000-000000000101');
+select set_config('test.review', public.admin_quality_review()::text, true);
+select is(current_setting('test.review')::jsonb -> 'appeals' -> 0 ->> 'note', 'I was there', 'The Admin sees the pending appeal');
+select results_eq($$select w ->> 'points', w ->> 'review_required' from jsonb_array_elements(current_setting('test.review')::jsonb -> 'workers') w
+  where w ->> 'worker_id' = 'b0500000-0000-4000-8000-000000000002'$$, $$values ('5', 'true')$$, 'Five points ask for an Admin review');
+select is(current_setting('test.review')::jsonb -> 'customers' -> 0 ->> 'late_cancels', '1', 'The Admin sees late customer cancellations');
+select results_eq($$select m ->> 'worker_no_shows', m ->> 'customer_late_cancels' from jsonb_array_elements(current_setting('test.review')::jsonb -> 'months') m limit 1$$,
+  $$values ('2', '1')$$, 'The current month counts both sides');
+select throws_ok($$select public.admin_decide_conduct_event('b0530000-0000-4000-8000-000000000004', 'voided', 'Mine')$$, '42501', 'self review not allowed', 'An Admin cannot clear their own points');
+select throws_ok($$select public.admin_decide_conduct_event('b0530000-0000-4000-8000-000000000002', 'kept', 'No appeal')$$, '22023', 'decision not allowed', 'Points without an appeal need no confirmation');
+select is(public.admin_decide_conduct_event('b0530000-0000-4000-8000-000000000001', 'voided', 'Photo proves arrival'), 'voided', 'The Admin removes the points');
+select throws_ok($$select public.admin_decide_conduct_event('b0530000-0000-4000-8000-000000000001', 'kept', 'Changed')$$, '22023', 'decision not allowed', 'A decision is final');
+reset role;
+select is(nestscout_private.worker_conduct_points('b0500000-0000-4000-8000-000000000002', clock_timestamp()), 3, 'Removed points no longer count');
+select is((select count(*)::integer from public.notifications where kind = 'conduct_notice' and recipient_id = 'b0500000-0000-4000-8000-000000000002'), 1, 'The Worker is told the decision');
+
+
 select * from finish();
 rollback;

@@ -4,7 +4,7 @@ import { randomUUID } from 'expo-crypto';
 
 import { useAccess } from '@/features/access';
 import {
-  PressScale, caseNoteLimit, caseOutcomesByKind, escalationNoteLimit, claimOperatorServiceCase, escalateOperatorServiceCase, readOperatorCaseAudit, readOperatorServiceCases,
+  CheckMark, fieldText, PressScale, caseNoteLimit, caseOutcomesByKind, escalationNoteLimit, claimOperatorServiceCase, escalateOperatorServiceCase, readOperatorCaseAudit, readOperatorServiceCases,
   releaseOperatorServiceCase, resolveOperatorServiceCase,
   type CaseAuditEntry, type CaseResolutionInput, type CaseResolutionOutcome, type JobStage, type OperatorServiceCase,
 } from '@/features/shared';
@@ -84,6 +84,7 @@ function CaseCard({ item, now, onClaim, onRelease, onEscalate, onResolve, onAudi
   const [note, setNote] = useState('');
   const [outcome, setOutcome] = useState<CaseResolutionOutcome | null>(null);
   const [amount, setAmount] = useState('');
+  const [workerFault, setWorkerFault] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [escalating, setEscalating] = useState(false);
   const [audit, setAudit] = useState<CaseAuditEntry[] | null>(null);
@@ -91,6 +92,7 @@ function CaseCard({ item, now, onClaim, onRelease, onEscalate, onResolve, onAudi
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
+  const asksFault = item.kind === 'aftercare' && outcome === 'resolved';
   const money = moneyFieldFor(item, outcome);
   const parsedAmount = money === null ? 0 : parseMinor(amount);
   const ready = outcome !== null && note.trim() !== '' && parsedAmount !== null;
@@ -109,6 +111,7 @@ function CaseCard({ item, now, onClaim, onRelease, onEscalate, onResolve, onAudi
     if (outcome === null || parsedAmount === null) return;
     const input: CaseResolutionInput = {
       outcome, note, refundMinor: money?.field === 'refund' ? parsedAmount : 0, adjustmentMinor: money?.field === 'adjustment' ? parsedAmount : 0,
+      ...(asksFault && workerFault ? { workerFault: true } : {}),
     };
     run(() => onResolve(item, input));
   };
@@ -140,7 +143,7 @@ function CaseCard({ item, now, onClaim, onRelease, onEscalate, onResolve, onAudi
         <Text style={styles.caption}>{`Bạn đang giữ hồ sơ này${leaseMinutes === null ? '' : ` thêm khoảng ${leaseMinutes} phút`}. Mọi bước được ghi vào nhật ký.`}</Text>
         <TextInput
           accessibilityLabel={`Ghi chú xử lý hồ sơ ${item.reason}`}
-          style={[styles.noteInput, webInputStyle]}
+          style={[fieldText.area, styles.noteInput, webInputStyle]}
           value={note}
           onChangeText={setNote}
           placeholder="Ghi chú gửi khách (bắt buộc)"
@@ -157,7 +160,7 @@ function CaseCard({ item, now, onClaim, onRelease, onEscalate, onResolve, onAudi
             <Text style={supportStyles.secondaryLabel}>Chưa chuyển</Text>
           </PressScale>
         </> : confirming ? <>
-          <Text style={styles.caption}>{`${outcome === null ? '' : outcomeLabels[outcome]}${money !== null && parsedAmount ? ` · ${parsedAmount.toLocaleString('vi-VN')} ₫` : ''}. Kết quả được gửi cho khách${item.kind === 'dispute' ? ' và thợ' : ''}, không thể hoàn tác. Tiền chỉ được ghi nhận khi nhà cung cấp thanh toán xác nhận.`}</Text>
+          <Text style={styles.caption}>{`${outcome === null ? '' : outcomeLabels[outcome]}${money !== null && parsedAmount ? ` · ${parsedAmount.toLocaleString('vi-VN')} ₫` : ''}${asksFault && workerFault ? ' · Lỗi tay nghề của thợ' : ''}. Kết quả được gửi cho khách${item.kind === 'dispute' ? ' và thợ' : ''}, không thể hoàn tác. Tiền chỉ được ghi nhận khi nhà cung cấp thanh toán xác nhận.`}</Text>
           <SlideToConfirm key={`resolve-${attempt}`} label="Trượt để ghi nhận kết quả" accessibilityLabel={`Xác nhận kết quả hồ sơ ${item.reason}`} disabled={busy || !ready} onConfirm={resolve} />
           <PressScale accessibilityRole="button" accessibilityLabel="Chưa ghi nhận kết quả" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { setConfirming(false); setError(null); }} style={supportStyles.secondary}>
             <Text style={supportStyles.secondaryLabel}>Chưa ghi nhận</Text>
@@ -165,14 +168,24 @@ function CaseCard({ item, now, onClaim, onRelease, onEscalate, onResolve, onAudi
         </> : <>
           {caseOutcomesByKind[item.kind].map(option => (
             <PressScale key={option} accessibilityRole="radio" accessibilityLabel={outcomeLabels[option]} accessibilityState={{ selected: outcome === option, disabled: busy }} disabled={busy}
-              onPress={() => { setOutcome(option); setAmount(''); }} style={outcome === option ? supportStyles.primary : supportStyles.secondary}>
+              onPress={() => { setOutcome(option); setAmount(''); setWorkerFault(false); }} style={outcome === option ? supportStyles.primary : supportStyles.secondary}>
               <Text style={outcome === option ? supportStyles.primaryLabel : supportStyles.secondaryLabel}>{outcomeLabels[option]}</Text>
             </PressScale>
           ))}
+          {asksFault ? <>
+            <PressScale accessibilityRole="checkbox" accessibilityLabel="Lỗi tay nghề của thợ" accessibilityState={{ checked: workerFault, disabled: busy }} disabled={busy}
+              onPress={() => setWorkerFault(fault => !fault)} style={styles.fault}>
+              <CheckMark checked={workerFault} />
+              <View style={styles.faultCopy}>
+                <Text style={styles.faultTitle}>Lỗi tay nghề của thợ</Text>
+                <Text style={styles.caption}>Chỉ chọn khi đã xác minh. Đơn này sẽ không tính vào mốc thưởng tháng.</Text>
+              </View>
+            </PressScale>
+          </> : null}
           {money !== null ? <>
             <TextInput
               accessibilityLabel={money.label}
-              style={[styles.noteInput, webInputStyle]}
+              style={[fieldText.line, styles.noteInput, webInputStyle]}
               value={amount}
               onChangeText={setAmount}
               placeholder={money.label}
@@ -300,7 +313,7 @@ export function OperatorCaseDeskSection({ onBack }: { onBack: () => void }) {
 
   const resolve = useCallback(async (item: OperatorServiceCase, input: CaseResolutionInput) => {
     if (userId === null) return;
-    const scope = `${item.caseId}:resolve:${input.outcome}:${input.refundMinor}:${input.adjustmentMinor}:${input.note.trim()}`;
+    const scope = `${item.caseId}:resolve:${input.outcome}:${input.refundMinor}:${input.adjustmentMinor}:${input.workerFault === true}:${input.note.trim()}`;
     await resolveOperatorServiceCase(userId, item.caseId, input, keyFor(keys.current, scope), new AbortController().signal);
     keys.current.delete(scope);
     reload();
@@ -325,6 +338,9 @@ const styles = StyleSheet.create({
   caption: { color: colors.muted, fontSize: metrics.captionSize, lineHeight: metrics.captionLine },
   disabled: { opacity: metrics.lockedOpacity },
   error: { color: colors.dangerFg, fontSize: metrics.captionSize },
+  fault: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap, minHeight: fieldMetrics.searchHeight },
+  faultCopy: { flex: 1, minWidth: 0 },
+  faultTitle: { color: horizonColors.text, fontSize: fieldMetrics.searchFontSize },
   noteInput: {
     borderRadius: fieldMetrics.searchRadius, paddingHorizontal: fieldMetrics.searchPaddingHorizontal, backgroundColor: fieldColors.searchFill,
     color: horizonColors.text, fontSize: fieldMetrics.searchFontSize, minHeight: fieldMetrics.searchHeight,

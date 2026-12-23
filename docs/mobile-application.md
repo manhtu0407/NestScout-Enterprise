@@ -530,6 +530,13 @@ automatically. No audio is recorded, stored or uploaded by the application. On i
 operating system may process the speech with Apple. Both features need a native
 rebuild for the permission strings; they have not been run on a device, and Vietnamese
 accuracy and on-device processing are not verified.
+
+The position (`expo-location`, `NSLocationWhenInUseUsageDescription`) is read once, only
+while the app is open and only when a customer turns on nearby matching on the request
+confirmation or a Worker saves a starting point. It is rounded to three decimals, is
+never shown to the other side and can be erased in the sign-in and security screen.
+Refusing it leaves matching by district. This also needs a native rebuild and has not
+been run on a device.
 Browser rendering does not verify the native iOS runtime.
 
 ### Liquid Glass controls
@@ -745,9 +752,13 @@ says so instead of reporting a connection failure.
 ### AI data sharing and legal documents
 
 Terms and Privacy remain available to read in Settings and are marked as drafts pending
-legal review. The beta does not ask users to accept them or record legal acceptance.
-Missing operator details in the draft therefore do not block account access or workflow
-testing.
+legal review. After sign-in, `TermsGate` reads the account's `terms_acceptances` record for
+the current Vietnamese Terms version. Without one, it covers the App with a screen where the
+user reads the documents, ticks that they are at least 18 and agree, and confirms through
+`accept_terms`, or signs out. Changing the Terms `versionId` asks every account once more.
+A failed read, including an older backend without the table, leaves the App open and is
+retried when the App returns to the foreground. The gate belongs to the App; the backend
+records the acceptance but does not refuse accounts without one.
 
 Authorizing Kael provider requests is a separate, explicit choice. A signed-in account
 without an `ai_sharing` record sees no card or dialog; sending a message sends nothing and

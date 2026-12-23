@@ -8,6 +8,7 @@ import { horizonColors } from '@/theme/palette';
 
 import { AgentThinking } from './agent-thinking';
 import { LedgerRow } from './ledger-row';
+import { RequestPlaceConfirm } from './request-place';
 import { SlideToConfirm } from './slide-to-confirm';
 import { supportStyles } from './support-shell';
 import type { KaelRunStep } from './use-kael-conversation';
@@ -95,7 +96,7 @@ export function KaelTaskList({ tasks, processingTaskId = null, processingLabel =
   </View>;
 }
 
-type ApprovalProps = { approval: KaelApproval; disabled: boolean; onDecide: (approval: KaelApproval, approve: boolean) => void };
+type ApprovalProps = { approval: KaelApproval; userId?: string | null; disabled: boolean; onDecide: (approval: KaelApproval, approve: boolean) => void };
 
 function ApprovalDetails({ approval }: { approval: KaelApproval }) {
   return <>
@@ -104,7 +105,7 @@ function ApprovalDetails({ approval }: { approval: KaelApproval }) {
   </>;
 }
 
-export function KaelApprovalCard({ approval, disabled, onDecide }: ApprovalProps) {
+export function KaelApprovalCard({ approval, userId, disabled, onDecide }: ApprovalProps) {
   if (approval.kind === 'reconcile') {
     return <View accessibilityLabel={`Cần kiểm tra lại: ${approval.summary}`} style={styles.card}>
       <ApprovalDetails approval={approval}/>
@@ -116,10 +117,13 @@ export function KaelApprovalCard({ approval, disabled, onDecide }: ApprovalProps
       </PressScale>
     </View>;
   }
+  const confirmation = { label: 'Trượt để xác nhận', accessibilityLabel: `Xác nhận ${approval.summary}`, disabled };
   return <View accessibilityLabel={`Cần xác nhận: ${approval.summary}`} style={styles.card}>
     <ApprovalDetails approval={approval}/>
     <Text style={styles.footnote}>{approval.tool === 'service_request_submit' ? 'Chưa gửi cho đến khi bạn xác nhận.' : 'Chưa làm gì cho đến khi bạn xác nhận.'}</Text>
-    <SlideToConfirm label="Trượt để xác nhận" accessibilityLabel={`Xác nhận ${approval.summary}`} disabled={disabled} onConfirm={() => onDecide(approval, true)}/>
+    {approval.tool === 'service_request_submit' && userId
+      ? <RequestPlaceConfirm key={userId} userId={userId} submissionKey={approval.id} location={approval.details['Địa điểm'] ?? ''} {...confirmation} onReady={() => onDecide(approval, true)}/>
+      : <SlideToConfirm {...confirmation} onConfirm={() => onDecide(approval, true)}/>}
     <PressScale accessibilityRole="button" accessibilityLabel="Không thực hiện" disabled={disabled} onPress={() => onDecide(approval, false)} style={styles.decline}>
       <Text style={styles.declineText}>Không thực hiện</Text>
     </PressScale>

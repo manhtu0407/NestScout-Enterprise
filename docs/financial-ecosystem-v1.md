@@ -1,35 +1,49 @@
 # Financial Ecosystem V1
 
-## Founder Policy V2
+## Founder policy, revision 3
 
 Use the customer-approved booked quote and the latest mutually approved scope
-change. The existing approved work event and completed job state establish
-completion. In V2 the customer must sign that price snapshot through the
-existing signature capture and validator before selecting cash or QR. The
-deposit-backed settlement and signature flow retains its existing rules.
+change. An approved work event, given by the customer or by the 48-hour
+automatic acceptance, and the completed job state establish completion.
 Kael intake, research, pricing, approval, dispatch and booking use their
 existing entry points.
 
-| Policy | V2 rule |
+| Policy | Revision 3 rule |
 | --- | --- |
-| Commission | 1,500 basis points of approved gross. VND amounts use integer arithmetic and half-up rounding. |
-| First referred order | 1,499 basis points funded by NestScout. Only the customer can see the offer at final checkout after signing. |
-| Customer inviter | One 1,000-basis-point entitlement per verified qualifying introduction. First-order discounts take precedence. At most one discount per order. |
+| Commission | 1,500 basis points of approved labour. VND amounts use integer arithmetic and half-up rounding. Materials carry no commission. |
+| Materials | Itemised and approved by the customer before use. From 200,000 VND in total each item needs a receipt photo; the part without one counts as labour. |
+| First referred order | 1,499 basis points of labour, taken out of the commission on that order. There is no separate budget. |
+| Customer inviter | One 1,000-basis-point entitlement of labour per verified qualifying introduction, also taken out of commission. First-order discounts take precedence. At most one discount per order. |
 | Worker inviter | An eligible worker's verified single-level introduction may earn configurable referral points. Referral points do not count as milestone orders. |
-| Monthly milestone | 5 orders earn 100,000 VND, 25 earn 300,000, 50 earn 500,000 and 100 earn 1,000,000 cumulatively. No accrual above 1,000,000 VND per worker per Vietnamese calendar month. |
-| Reward expense | Credit only eligible verified completed orders. Award in increments, once per worker, month and milestone. Earned liabilities carry forward and are eligible for withdrawal. |
-| Commission debt | Separate lots have a 30-calendar-day due date in Asia/Ho_Chi_Minh. Proposed Canary warning 400,000 VND and ceiling 500,000 VND. Same-worker QR proceeds reduce the oldest debt first. |
+| Monthly milestone | 5 orders earn 100,000 VND, 25 earn 300,000, 50 earn 500,000 and 100 earn 1,000,000 cumulatively, per worker per Vietnamese calendar month. An order counts from 150,000 VND of labour, at most two per customer. An aftercare case removes an order only when an operator finds the worker at fault. |
+| Commission debt | Separate lots have a 30-calendar-day due date in Asia/Ho_Chi_Minh. Notices at 400,000 VND and at the 500,000 VND limit. The limit warns and lists the worker for Admin; it never blocks new work or cash. |
+| Refund | Commission is returned in proportion to the refunded labour. Refunded orders do not count towards milestones. |
+| Payment document | Each settled order shows an in-app payment receipt. It is not a tax invoice. |
+| Business QR | The payee record exists and stays disabled until the enterprise account is approved. |
 | Withdrawal | Positive VND up to verified available balance. The inherited VietQR amount field has 13 digits. The request holds funds and snapshots the verified beneficiary. |
-| Provider activation | Each V2 policy requires an expiring synthetic run. Enterprise bank, provider and real reconciliation require separate authorization and verification. |
 
-For an approved 1,000,000 VND order the gross commission is 150,000 VND and
-worker earnings are 850,000 VND. The first-order subsidy is 149,900 VND,
-so the customer pays 850,100 VND. Direct payment leaves a 100 VND net
-debit in the worker account and zero enterprise receipts. For QR, NestScout
-records 850,100 VND in synthetic receipts and a worker credit of 850,000 VND
-before same-worker debt recovery. The inviter's 10% entitlement applies a
-100,000 VND subsidy and leaves 900,000 VND payable. Neither promotion changes
-the approved price or the worker's 850,000 VND earnings.
+For an approved 1,000,000 VND order with 600,000 VND of labour and 400,000 VND
+of evidenced materials:
+
+| Case | Commission | Discount | Customer pays | Worker owes |
+| --- | --- | --- | --- | --- |
+| No promotion | 90,000 | 0 | 1,000,000 | 90,000 |
+| First referred order | 90,000 | 89,940 | 910,060 | 60 |
+| Inviter entitlement | 90,000 | 60,000 | 940,000 | 30,000 |
+| Materials without receipt photos | 150,000 | 0 | 1,000,000 | 150,000 |
+
+No migration activates revision 3. After the Founder authorizes a target, the
+owner inserts one version with that approval as its reference:
+
+```sql
+insert into nestscout_private.finance_policy_versions
+  (policy_revision, direct_debt_limit, direct_debt_warning_minor, referral_enabled, approval_reference)
+values (3, 500000, 400000, true, '<approval reference>');
+```
+
+Orders keep the version they were priced with. Revision 2 remains only for
+expiring synthetic runs. It charges commission on the approved gross and
+requires a cash reservation above the debt limit; it cannot serve real accounts.
 
 ## Engineering and operations
 
@@ -60,7 +74,7 @@ gross order value, commission accrual or Worker earnings.
 Customers can reserve cash exposure against approved active work. On
 checkout, a valid reservation covers the terms it reserved. A later approved
 scope change requires a new exposure decision, and QR remains available to
-the scoped synthetic customer. A sign-off window binds the approved terms.
+the scoped synthetic customer. Revision 3 needs no reservation. A sign-off window binds the approved terms.
 Orders with existing deposit intents or legacy settlements use their existing
 workflow.
 
@@ -161,7 +175,7 @@ actual Worker and Admin views at each boundary. Fixture-derived work stages
 and scripted payments support financial evidence. The genuine Kael journey needs
 its own independent application evidence.
 
-See the [policy manifest](../scripts/financial-policy-v2.json) and
+See the [policy manifest](../scripts/financial-policy.json) and
 [Canary release governance](release-governance.md). Provider implementation
 references include the [Supabase API security guide][supabase-api] and
 [Supabase TOTP guidance][supabase-mfa].

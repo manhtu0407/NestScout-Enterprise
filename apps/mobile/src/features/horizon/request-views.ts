@@ -1,4 +1,5 @@
 import type { CustomerActivity, CustomerBookingHold, CustomerBookingStatus, CustomerSettlementStatus, CustomerJob, CustomerNotification, DispatchSummary, EscalationResolution, EscalationStatus, IconName, JobWorkerCard, NotificationKind, SavedWorkerRecord, ServiceQuote, ServiceRequest as RequestRecord } from '@/features/shared';
+import { canApproveScope } from '@/features/shared';
 import type { Language } from '@/lib/preferences';
 
 import { toBookingView, toSettlementView } from './booking-views';
@@ -138,9 +139,9 @@ export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: Cust
     const copy = jobStatus[job.stage] ?? { status: 'Đang xử lý', nextAction: 'Hệ thống đang cập nhật tiến trình.' };
     const step = job.stage === 'completed' ? workflowSteps.length : job.stage === 'submitted' ? 5 : 4;
     const recoverable = summary !== undefined && summary.state === 'assigned'
-      && (summary.canReassign || summary.reassignAt !== null || summary.canEscalate || summary.escalateAt !== null || summary.escalatedAt !== null);
+      && (summary.canCancel || summary.canReassign || summary.reassignAt !== null || summary.canEscalate || summary.escalateAt !== null || summary.escalatedAt !== null);
     const dispatch = recoverable ? {
-      canRetry: false, canCancel: false, canReassign: summary.canReassign, reassignAt: summary.reassignAt,
+      canRetry: false, canCancel: summary.canCancel, ...(summary.canCancel ? { assigned: true } : {}), canReassign: summary.canReassign, reassignAt: summary.reassignAt,
       canEscalate: summary.canEscalate, escalateAt: summary.escalateAt, escalatedAt: summary.escalatedAt,
       escalationStatus: summary.escalationStatus, escalationResolution: summary.escalationResolution,
     } : undefined;
@@ -205,10 +206,18 @@ function progressByRequest({ requests, quotes, activity, dispatch, holds }: Reco
   }));
 }
 
-function pendingSubmissionFor(activity: Records['activity'], requestId: string): { id: string; evidence: string; jobVersion: number } | undefined {
+const pendingScopeProgress = { status: 'Thợ gửi báo giá mới', nextAction: 'Mở yêu cầu để xem tiền công, vật tư và quyết định.', awaitingScope: true };
+
+function pendingScopeFor(activity: Records['activity'], requestId: string): typeof pendingScopeProgress | undefined {
+  const job = activity.jobs.find(item => item.request_id === requestId && ['arrived', 'working', 'paused'].includes(item.stage));
+  return job && activity.changes.some(change => change.job_id === job.id && change.decision === 'pending' && canApproveScope(change)) ? pendingScopeProgress : undefined;
+}
+
+function pendingSubmissionFor(activity: Records['activity'], requestId: string): ServiceRequest['pendingSubmission'] {
   const job = activity.jobs.find(item => item.request_id === requestId && item.stage === 'submitted');
   const submission = job ? activity.submissions.find(item => item.job_id === job.id && item.decision === 'pending') : undefined;
-  return job && submission ? { id: submission.id, evidence: submission.evidence, jobVersion: job.version } : undefined;
+  return job && submission ? { id: submission.id, evidence: submission.evidence, jobVersion: job.version,
+    ...(job.terms ? { reviewDueAt: job.terms.review_due_at, revisionUsed: job.terms.revision_used } : {}) } : undefined;
 }
 
 export function toRequestViews(records: Records, now: Date, language: Language = 'vi'): ServiceRequest[] {
@@ -245,6 +254,7 @@ export function toRequestViews(records: Records, now: Date, language: Language =
       createdLabel: sent,
       preferredVisitAt: request.preferred_visit_at ?? null,
       worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed } : undefined,
+      ...pendingScopeFor(records.activity, request.id),
       pendingSubmission: pendingSubmissionFor(records.activity, request.id),
       ...(booking ? { booking: toBookingView(booking, now) } : hold && !job
         ? { bookingHold: { expiresAt: hold.expires_at, agreedAmountMinor: hold.amount_minor, currency: hold.currency } } : {}),
@@ -334,6 +344,9 @@ const notificationIcons: Record<NotificationKind, IconName> = {
   scope_rejected: 'receipt',
   resume_agreed: 'briefcase',
   review_received: 'star',
+  debt_notice: 'receipt',
+  refund_update: 'receipt',
+  conduct_notice: 'help',
   change_requested: 'clock',
   change_decided: 'clock',
 };

@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { financeRpc, PressScale } from '@/features/shared';
+import { fieldText, financeRpc, PressScale } from '@/features/shared';
 import { deviceStorage } from '@/lib/device-storage';
 import { authenticatedFunctionRequest } from '@/lib/authenticated-rest';
 import { horizonLayout } from '@/theme/layout';
@@ -125,7 +125,7 @@ export function WorkerWithdrawals({ userId, onChange }: { userId: string; onChan
       {request ? <Text style={styles.text}>Kiểm tra yêu cầu {vnd(Number(request.amount))}.</Text> : <Text style={styles.text}>Từ {vnd(Number(minimum))} đến {vnd(Number(maximum))}</Text>}
       <TextInput accessibilityLabel="Số tiền muốn rút" editable={!busy && request === undefined} keyboardType="number-pad" maxLength={13}
         onChangeText={setAmount} placeholder="Số tiền muốn rút" placeholderTextColor={horizonColors.workerJobs.placeholder}
-        style={styles.field} value={amount} />
+        style={[fieldText.line, styles.field]} value={amount} />
       <PressScale accessibilityRole="button" accessibilityState={{ disabled: !canRequest || busy, busy }} disabled={!canRequest || busy}
         style={[supportStyles.secondary, (!canRequest || busy) && styles.disabled]} onPress={() => void submit()}><Text style={supportStyles.secondaryLabel}>Gửi yêu cầu</Text></PressScale>
     </View></SupportCard> : <PressScale accessibilityRole="button" accessibilityLabel="Rút về ngân hàng, chưa mở" accessibilityState={{ disabled: true }}

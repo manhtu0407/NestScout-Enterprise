@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Image, StyleSheet, Text, TextInput, View, type TextStyle } from 'react-native';
 
 import { GuidePlayer, journeyGuideIds, journeyGuides, type GuideCapabilities, type JourneyGuideId, type OnboardingRole } from '@/features/onboarding';
-import { Icon, PressScale } from '@/features/shared';
+import { fieldText, Icon, PressScale } from '@/features/shared';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -69,7 +69,7 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
         <Icon name="search" size={metrics.searchIconSize} color={colors.searchIcon} />
         <TextInput
           accessibilityLabel={localize("Tìm trong trợ giúp", "Search help")}
-          style={[styles.searchInput, webInputStyle]}
+          style={[fieldText.line, styles.searchInput, webInputStyle]}
           value={query}
           onChangeText={setQuery}
           placeholder={localize("Tìm câu hỏi...", "Search questions…")}
@@ -104,7 +104,7 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
         </View>
         {feedbackOpen && onSubmitSupport ? (
           <View style={styles.form}>
-            <TextInput accessibilityLabel={localize("Nội dung phản hồi", "Feedback message")} style={[styles.feedbackInput, webInputStyle]} value={feedback} onChangeText={edit} placeholder={localize("Bạn muốn góp ý điều gì?", "What would you like to tell us?")} placeholderTextColor={colors.searchPlaceholder} multiline maxLength={4000} textAlignVertical="top" />
+            <TextInput accessibilityLabel={localize("Nội dung phản hồi", "Feedback message")} style={[fieldText.area, styles.feedbackInput, webInputStyle]} value={feedback} onChangeText={edit} placeholder={localize("Bạn muốn góp ý điều gì?", "What would you like to tell us?")} placeholderTextColor={colors.searchPlaceholder} multiline maxLength={4000} />
             {outcome === 'sent' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Đã gửi phản hồi. Cảm ơn bạn!", "Thanks, your feedback was sent.")}</Text> : null}
             {outcome === 'failed' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Chưa gửi được. Nội dung vẫn được giữ, hãy thử lại.", "Could not send. Your message is still here, try again.")}</Text> : null}
             <PressScale accessibilityRole="button" accessibilityLabel={localize("Gửi phản hồi", "Send feedback")} accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={() => void send()} style={[supportStyles.primary, !canSend && styles.contactIdle]}>
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, minWidth: 0, color: horizonColors.text, fontSize: metrics.searchFontSize, height: metrics.searchHeight },
   contacts: { flexDirection: 'row', gap: metrics.contactGap },
   form: { gap: metrics.supportFormGap, marginTop: metrics.feedbackGap },
-  feedbackInput: { minHeight: metrics.feedbackMinHeight, borderRadius: metrics.contactRadius, padding: metrics.contactPadding, backgroundColor: colors.searchFill, color: horizonColors.text, fontSize: metrics.searchFontSize, lineHeight: metrics.feedbackLineHeight, textAlignVertical: 'top' },
+  feedbackInput: { minHeight: metrics.feedbackMinHeight, borderRadius: metrics.contactRadius, paddingHorizontal: metrics.contactPadding, backgroundColor: colors.searchFill, color: horizonColors.text, fontSize: metrics.searchFontSize, lineHeight: metrics.feedbackLineHeight },
   formStatus: { color: horizonColors.muted, fontSize: metrics.contactDetailSize },
   contactWrapper: { flex: 1 },
   contact: { flex: 1, minHeight: metrics.contactMinHeight, borderRadius: metrics.contactRadius, padding: metrics.contactPadding, backgroundColor: colors.cardFill, alignItems: 'center', justifyContent: 'center', gap: metrics.contactInnerGap },

@@ -113,8 +113,8 @@ disabled until their policies and providers are approved.
 | B03 | WORKER_DECLINED | Rematching requires approved dispatch policy |
 | B04 | MATCHING_UNAVAILABLE | No fabricated availability |
 | B5 | DEPOSIT_PAYMENT_FAILED | Failure is not settlement |
-| B05 | WORKER_DELAYED | ETA is an estimate; no invented penalty; delay report, agreed reschedule or agreed cancellation, no-show reassignment |
-| B06 | CUSTOMER_NO_SHOW | Evidence and policy precede any fee or cancellation; absence blocks start until an agreed reschedule resolves it |
+| B05 | WORKER_DELAYED | ETA is an estimate; no money penalty; a withdrawal under two hours before the visit or after `en_route` records one conduct point and a no-show two; delay report, agreed reschedule or agreed cancellation, no-show reassignment |
+| B06 | CUSTOMER_NO_SHOW | Counted for Admin without a fee or points; absence blocks start until an agreed reschedule resolves it |
 | B11 | SCOPE_CHANGE_REQUESTED | Exact revised scope and cost require owner consent |
 | B12 | WORK_UNSAFE_TO_CONTINUE | Safe pause dominates forward progress; only an operator clears or terminates it |
 | B13 | ACCEPTANCE_REJECTED | Preserve evidence and allow correction or dispute |
@@ -327,7 +327,7 @@ current version, atomic audit, and replay and wrong-actor tests as applicable.
 - Effect: Customer acceptance event.
 - Denials: DISPUTED; STALE_VERSION; FORBIDDEN.
 - Boundary tests: X14,X15.
-- Pending policy: No silent auto-acceptance.
+- Automatic acceptance: 48 hours after submission with reminders at 2, 24 and 42 hours; a separate system event, never recorded as the Customer's own decision, and never while a correction or dispute is open.
 
 ### requestCorrection
 
@@ -336,7 +336,7 @@ current version, atomic audit, and replay and wrong-actor tests as applicable.
 - Effect: Correction request, job still open.
 - Denials: INVALID_TRANSITION; FORBIDDEN.
 - Boundary tests: X14.
-- Pending policy: Time window policy pending.
+- Limit: one free correction per job; a later disagreement goes to an operator.
 
 ### openDispute
 
@@ -372,7 +372,7 @@ current version, atomic audit, and replay and wrong-actor tests as applicable.
 - Effect: Linked independent aftercare record.
 - Denials: FORBIDDEN; INELIGIBLE.
 - Boundary tests: X19.
-- Pending policy: Warranty and eligibility terms pending.
+- Warranty: 90 days for painting, 48 hours for house and sofa cleaning, 30 days for other services, counted from acceptance.
 
 ### kaelReadContext
 
@@ -405,9 +405,8 @@ current version, atomic audit, and replay and wrong-actor tests as applicable.
 
 Pricing authority, matching and invitation rules, independently established Worker
 eligibility, deposit and refund terms, payment provider and reconciliation,
-acceptance and revision windows, safety recovery, dispute authority, aftercare
-terms and Kael provider/data/approval policies are not established by this
-reference. Missing decisions do not authorize an automatic outcome.
+safety recovery, dispute authority and Kael provider/data/approval policies are
+not established by this reference. Missing decisions do not authorize an automatic outcome.
 
 ## Verification obligations
 

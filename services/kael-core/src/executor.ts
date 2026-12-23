@@ -467,7 +467,9 @@ async function planWorkflowApproval(ctx: ToolContext, tool: string, task: TaskRe
         summary: 'Hủy yêu cầu dịch vụ',
         details: {
           'Yêu cầu': clip(request.description, 300), 'Địa điểm': clip(request.location, 200),
-          'Sau khi xác nhận': 'Các lời mời đang mở cho thợ được đóng và yêu cầu không còn được tìm thợ.',
+          'Sau khi xác nhận': summary.state === 'assigned'
+            ? 'Thợ đã nhận việc được báo ngay. Không mất phí; hủy khi còn dưới 2 giờ tới giờ hẹn sẽ được ghi nhận.'
+            : 'Các lời mời đang mở cho thợ được đóng và yêu cầu không còn được tìm thợ.',
         },
         approvalArgs: { task_id: task.id, request_id: request.id },
       };

@@ -126,7 +126,7 @@ fn effect_copy(tool: &str, args: &Value) -> Copy {
         "service_request_cancel" => Copy {
             label: "Đang hủy yêu cầu",
             kind: "service_request",
-            refused: "Hệ thống chưa hủy yêu cầu này vì đã có thợ nhận việc hoặc yêu cầu đã thay đổi. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.",
+            refused: "Hệ thống chưa hủy yêu cầu này vì thợ đã lên đường hoặc yêu cầu đã thay đổi. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.",
             uncertain: WORKFLOW_UNCERTAIN,
         },
         _ => Copy {
@@ -190,7 +190,7 @@ fn effect_done(tool: &str, args: &Value, resource_id: &str) -> String {
             resource_id.chars().take(8).collect::<String>()
         ),
         "service_request_redispatch" => "Đã mời thêm thợ cho yêu cầu này. Chưa có thợ nhận việc: yêu cầu chỉ được giao khi một thợ xác nhận.".to_owned(),
-        "service_request_cancel" => "Đã hủy yêu cầu. Các lời mời đang mở cho thợ đã được đóng.".to_owned(),
+        "service_request_cancel" => "Đã hủy yêu cầu. Các lời mời đang mở đã được đóng; thợ đã nhận việc, nếu có, được báo ngay.".to_owned(),
         _ => format!(
             "Đã gửi yêu cầu dịch vụ (mã {}). Đây mới là bước gửi yêu cầu: chưa có thợ, báo giá hay lịch hẹn nào được xác nhận.",
             resource_id.chars().take(8).collect::<String>()

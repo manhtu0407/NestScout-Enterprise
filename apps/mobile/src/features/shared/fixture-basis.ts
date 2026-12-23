@@ -4,6 +4,10 @@ export function isFixtureBasis(basis: string): boolean {
   return basis === FIXTURE_BASIS;
 }
 
+export function isItemizedBasis(basis: unknown): boolean {
+  return basis === 'worker_itemized';
+}
+
 export function hasVerifiedProductionPricing(basis: unknown, verified: unknown): boolean {
   return basis === 'production_catalog' && verified === true;
 }

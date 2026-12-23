@@ -93,12 +93,13 @@ export async function escalateOperatorServiceCase(userId: string, caseId: string
   if (!isRecord(result) || result.case_id !== caseId || result.escalated !== true) throw new Error('Invalid escalation response');
 }
 
-export type CaseResolutionInput = { outcome: CaseResolutionOutcome; note: string; refundMinor: number; adjustmentMinor: number };
+export type CaseResolutionInput = { outcome: CaseResolutionOutcome; note: string; refundMinor: number; adjustmentMinor: number; workerFault?: boolean };
 
 export async function resolveOperatorServiceCase(userId: string, caseId: string, input: CaseResolutionInput, key: string, signal: AbortSignal): Promise<void> {
   const note = input.note.trim();
   if (note === '' || note.length > caseNoteLimit || !isMinor(input.refundMinor) || !isMinor(input.adjustmentMinor)) throw new Error('Invalid resolution');
-  const body = { p_case_id: caseId, p_outcome: input.outcome, p_note: note, p_key: key, p_refund_minor: input.refundMinor, p_adjustment_minor: input.adjustmentMinor };
+  const body = { p_case_id: caseId, p_outcome: input.outcome, p_note: note, p_key: key, p_refund_minor: input.refundMinor, p_adjustment_minor: input.adjustmentMinor,
+    ...(input.workerFault ? { p_worker_fault: true } : {}) };
   const result = await callRpc(userId, 'operator_resolve_service_case', body, signal);
   if (!isRecord(result) || result.case_id !== caseId || result.outcome !== input.outcome) throw new Error('Invalid resolution response');
 }

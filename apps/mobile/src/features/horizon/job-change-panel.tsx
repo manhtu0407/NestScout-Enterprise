@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { DateCalendar, PressScale, type JobChange, type JobChangeKind } from '@/features/shared';
+import { DateCalendar, fieldText, PressScale, type JobChange, type JobChangeKind } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -130,7 +130,7 @@ export function JobChangePanel({ jobId, userId, counterpart, api, now = () => ne
             </View>
           ) : null}
           <View style={styles.box}>
-            <TextInput accessibilityLabel="Lý do" placeholder="Lý do (không bắt buộc)" placeholderTextColor={horizonColors.muted} value={reason} onChangeText={setReason} maxLength={maxReason} multiline style={[styles.input, webInputStyle]} />
+            <TextInput accessibilityLabel="Lý do" placeholder="Lý do (không bắt buộc)" placeholderTextColor={horizonColors.muted} value={reason} onChangeText={setReason} maxLength={maxReason} multiline style={[fieldText.area, styles.input, webInputStyle]} />
           </View>
           <View style={styles.row}>
             <PressScale accessibilityRole="button" accessibilityLabel="Hủy soạn đề nghị" onPress={() => { setComposing(null); setError(null); }} wrapperStyle={styles.half} style={styles.action}>

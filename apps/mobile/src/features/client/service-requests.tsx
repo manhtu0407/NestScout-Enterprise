@@ -1,9 +1,8 @@
 import { randomUUID } from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { TextInput } from 'react-native';
 
-import { ActionButton, CustomerJobActivity, BasisNotice, BodyText, DraftRecovery, ErrorText, KaelStatus, acceptQuote, clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest, acceptedImageTypes, failureMessage, hasCommercialQuoteTerms, readCustomerActivity, readQuotes, readRequests, maxRequestPhotos, rejectQuote, submitRequest, toPendingPhoto, useDraftRecovery, type CustomerActivity, type MediaFile, type ServiceQuote, type ServiceRequest } from '@/features/shared';
+import { ActionButton, CustomerJobActivity, BasisNotice, BodyText, DraftRecovery, ErrorText, FloatingField, KaelStatus, acceptQuote, clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest, acceptedImageTypes, failureMessage, hasCommercialQuoteTerms, readCustomerActivity, readQuotes, readRequests, maxRequestPhotos, rejectQuote, submitRequest, toPendingPhoto, useDraftRecovery, type CustomerActivity, type MediaFile, type ServiceQuote, type ServiceRequest } from '@/features/shared';
 
 import { flushQueuedPhotos, loadQueuedPhotos, saveQueuedPhotos, type FlushResult, type QueuedPhoto } from './pending-photo-queue';
 
@@ -252,22 +251,22 @@ export function ServiceRequests({ userId, guestDraft = null, clearGuestDraft = (
   return (
     <>
       <BodyText>Describe what you need. Live pricing and Worker dispatch are not configured.</BodyText>
-      <TextInput
+      <FloatingField
+        label="Describe the problem"
         accessibilityLabel="Service request"
         value={description}
         onChangeText={setDescription}
         editable={!pending && !busy}
         multiline
         maxLength={4000}
-        placeholder="Describe the problem"
       />
-      <TextInput
+      <FloatingField
+        label="Location (optional)"
         accessibilityLabel="Service location"
         value={pending ? pending.location : location}
         onChangeText={setLocation}
         editable={!pending && !busy}
         maxLength={maxLocationLength}
-        placeholder="Location (optional)"
       />
       <ActionButton secondary label={photos.length === 0 ? 'Add photos' : `Add photos (${photos.length}/${maxRequestPhotos})`} onPress={() => void pickPhotos()} disabled={busy || photos.length >= maxRequestPhotos} />
       {photos.length > 0 ? <ActionButton secondary label="Clear photos" onPress={() => setPhotos([])} disabled={busy} /> : null}

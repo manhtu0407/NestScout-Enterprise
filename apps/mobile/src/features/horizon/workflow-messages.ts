@@ -9,6 +9,11 @@ const definitive: Record<Exclude<WorkflowFailure, 'unknown'>, string> = {
   capacity: 'Đã nhận đủ số việc hoặc trùng lịch.',
   early: 'Chưa đến lúc làm bước này.',
   invalid: 'Thông tin chưa hợp lệ. Kiểm tra lại nhé.',
+  revision_used: 'Bạn đã dùng lượt sửa lại miễn phí. Hãy nghiệm thu hoặc khiếu nại để NestScout xử lý.',
+  warranty_expired: 'Công việc này đã hết hạn bảo hành.',
+  worker_paused: 'Bạn đang tạm dừng nhận việc do điểm vi phạm.',
+  open_limit: 'Bạn đang có 5 yêu cầu chưa xong. Hoàn tất hoặc hủy bớt trước nhé.',
+  daily_limit: 'Bạn đã gửi đủ 10 yêu cầu trong ngày. Thử lại sau nhé.',
   rejected: 'Bước này không còn khả dụng. Làm mới nhé.',
 };
 

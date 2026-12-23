@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Image, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
-import { PressScale, WorkflowError } from '@/features/shared';
+import { PressScale, RuleArt, WorkflowError } from '@/features/shared';
 import { readSignInMethods, type SignInMethods } from '@/lib/authenticated-rest';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
@@ -79,11 +79,12 @@ type Props = {
   accountDeletion?: AccountDeletionApi;
   aiConsent?: AiConsent;
   dataExport?: DataExportApi;
+  forgetLocations?: () => Promise<unknown>;
 };
 
 type Methods = { userId: string; value: SignInMethods | null };
 
-export function SecurityScreen({ userId, phone, onBack, onClearHistory, accountDeletion, aiConsent, dataExport }: Props) {
+export function SecurityScreen({ userId, phone, onBack, onClearHistory, accountDeletion, aiConsent, dataExport, forgetLocations }: Props) {
   const localize = useLocalizedCopy();
   const { language } = usePreferences();
   const strings = settingsStrings(language);
@@ -91,6 +92,7 @@ export function SecurityScreen({ userId, phone, onBack, onClearHistory, accountD
   const [methods, setMethods] = useState<Methods | null>(null);
   const [locationError, setLocationError] = useState(false);
   const [aiError, setAiError] = useState(false);
+  const [forgetting, setForgetting] = useState<'forgetLocationsDetail' | 'forgetLocationsBusy' | 'forgetLocationsDone' | 'forgetLocationsFailed'>('forgetLocationsDetail');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -112,6 +114,16 @@ export function SecurityScreen({ userId, phone, onBack, onClearHistory, accountD
   const openLocationSettings = () => {
     setLocationError(false);
     Linking.openSettings().catch(() => setLocationError(true));
+  };
+  const forget = async () => {
+    if (!forgetLocations || forgetting === 'forgetLocationsBusy') return;
+    setForgetting('forgetLocationsBusy');
+    try {
+      await forgetLocations();
+      setForgetting('forgetLocationsDone');
+    } catch {
+      setForgetting('forgetLocationsFailed');
+    }
   };
   const toggleAiSharing = () => {
     if (!aiConsent || aiConsent.status !== 'ready') return;
@@ -144,6 +156,7 @@ export function SecurityScreen({ userId, phone, onBack, onClearHistory, accountD
         <SupportCard>
           {Platform.OS === 'web' ? null : <SupportRow leading={rowArt('location')} title={strings.location} detail={strings.locationDetail} onPress={openLocationSettings} />}
           {aiConsent ? <SupportRow leading={rowArt('ai-share')} title={strings.aiShare} detail={aiConsent.status === 'loading' ? strings.aiShareLoading : strings.aiShareDetail} trailing={<LiquidSwitch accessibilityLabel={strings.aiShare} value={aiConsent.granted} onValueChange={toggleAiSharing} />} /> : null}
+          {forgetLocations ? <SupportRow leading={<RuleArt id="forget-location" />} title={strings.forgetLocations} detail={strings[forgetting]} onPress={() => { void forget(); }} /> : null}
           <SupportRow leading={rowArt('export-data')} title={strings.exportData} onPress={() => setView('export')} />
           <SupportRow leading={rowArt('clear-history')} title={strings.clearHistory} danger onPress={() => setView('clear')} />
         </SupportCard>

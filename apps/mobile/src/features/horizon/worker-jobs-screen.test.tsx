@@ -1,12 +1,19 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
+import * as ImagePicker from 'expo-image-picker';
+
 import { WorkflowError } from '@/features/shared';
 
 import { listenForSwipes, swipe } from '@/testing/swipe';
 
 import { SampleWorkerJobsScreen } from './sample-worker-jobs-screen';
 import { sampleWorkerBadges, sampleWorkerJobs, workerBadgesFor, workerJobStageForSidebarId, workerJobStages, type WorkerPerform } from './worker-jobs';
+import { MaterialReceipts } from './material-receipts';
 import { WorkerJobsScreen } from './worker-jobs-screen';
+
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `key-${++mockKeys}` }));
+jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
 
 const offerJob = 'Sửa vòi nước bồn rửa';
 const assignedJob = 'Sửa ống thoát nước nhà tắm';
@@ -140,23 +147,60 @@ test('a correction request shows the customer note and can be resubmitted', asyn
   expect(screen.queryByLabelText(`Nộp lại ${correctionJob}`)).toBeNull();
 });
 
-test('a scope proposal validates every field and stays visible while production pricing is unavailable', async () => {
+test('a labour and material proposal validates every line, shows the total and sends the itemized terms', async () => {
   const perform = jest.fn<ReturnType<WorkerPerform>, Parameters<WorkerPerform>>().mockResolvedValue('Đã gửi đề xuất đổi phạm vi. Chờ khách quyết định.');
   const active = sampleWorkerJobs.filter(job => job.id === 'job-a1');
   await render(<WorkerJobsScreen initialStage="active" jobs={active} perform={perform} onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Đề xuất đổi phạm vi ${activeJob}`));
-  expect(screen.getByText(/hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử/)).toBeTruthy();
-  await fireEvent.changeText(screen.getByLabelText('Phạm vi mới'), 'Thay cả ổ khoá và tay nắm');
-  await fireEvent.changeText(screen.getByLabelText('Tổng tiền mới (VND)'), '12abc');
-  await fireEvent.changeText(screen.getByLabelText('Lý do thay đổi'), 'Tay nắm cũng hỏng');
-  await fireEvent.press(screen.getByLabelText('Kiểm tra điều kiện gửi: Đề xuất đổi phạm vi hoặc giá'));
-  expect(screen.getByText('Nhập phạm vi mới, số tiền (chỉ chữ số) và lý do thay đổi.')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Phần việc cần làm'), 'Thay cả ổ khoá và tay nắm');
+  await fireEvent.changeText(screen.getByLabelText('Tiền công (VND)'), '12abc');
+  await fireEvent.changeText(screen.getByLabelText('Lý do'), 'Tay nắm cũng hỏng');
+  await fireEvent.press(screen.getByLabelText('Gửi đề xuất cho khách'));
+  expect(screen.getByText('Nhập phần việc cần làm, tiền công (chỉ chữ số) và lý do.')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Tiền công (VND)'), '600000');
+  await fireEvent.press(screen.getByLabelText('Thêm vật tư'));
+  await fireEvent.changeText(screen.getByLabelText('Tên vật tư 1'), 'Tay nắm');
+  await fireEvent.press(screen.getByLabelText('Gửi đề xuất cho khách'));
+  expect(screen.getByText('Mỗi món vật tư cần có tên, số lượng và đơn giá.')).toBeTruthy();
   expect(perform).not.toHaveBeenCalled();
-  await fireEvent.changeText(screen.getByLabelText('Tổng tiền mới (VND)'), '850000');
-  await fireEvent.press(screen.getByLabelText('Kiểm tra điều kiện gửi: Đề xuất đổi phạm vi hoặc giá'));
-  expect(screen.getAllByText(/Chưa thể gửi: hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử/)).not.toHaveLength(0);
-  expect(screen.getByLabelText('Phạm vi mới').props.value).toBe('Thay cả ổ khoá và tay nắm');
+  expect(screen.queryByText(/cần có ảnh hóa đơn/)).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Số lượng 1'), '2');
+  await fireEvent.changeText(screen.getByLabelText('Đơn giá 1 (VND)'), '200000');
+  expect(screen.getByLabelText(/^Tổng khách trả 1\.000\.000/)).toBeTruthy();
+  expect(screen.getByText(/cần có ảnh hóa đơn/)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Gửi đề xuất cho khách'));
+  await waitFor(() => expect(perform).toHaveBeenCalledWith('job-a1', { type: 'propose', scope: 'Thay cả ổ khoá và tay nắm', labour: 600000,
+    materials: [{ name: 'Tay nắm', quantity: 2, unit_price: 200000 }], rationale: 'Tay nắm cũng hỏng', key: `key-${mockKeys}` }));
+});
+
+test('a sent quote stays visible on the job until the customer decides', async () => {
+  const active = sampleWorkerJobs.filter(job => job.id === 'job-a1').map(job => ({ ...job, canPropose: false, proposedMinor: 1000000 }));
+  await render(<WorkerJobsScreen initialStage="active" jobs={active} perform={jest.fn()} onBack={jest.fn()} />);
+  expect(screen.getByText(/^Đã gửi báo giá 1\.000\.000.* Đang chờ khách đồng ý\.$/)).toBeTruthy();
+});
+
+test('a receipt photo is attached only to the material lines the worker left selected', async () => {
+  const perform = jest.fn<ReturnType<WorkerPerform>, Parameters<WorkerPerform>>().mockResolvedValue('Đã thêm ảnh hóa đơn.');
+  const line = (position: number, name: string) => ({ position, name, quantity: 1, unit_price_minor: 100000, amount_minor: 100000, receipt_path: null });
+  const active = sampleWorkerJobs.filter(job => job.id === 'job-a1').map(job => ({ ...job, materials: { changeId: 'change-1', lines: [line(1, 'Ổ khoá'), line(2, 'Tay nắm')] } }));
+  const pick = jest.mocked(ImagePicker.launchImageLibraryAsync);
+  pick.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file://a.gif', mimeType: 'image/gif', width: 1, height: 1 }] })
+    .mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file://a.jpg', mimeType: 'image/jpeg', width: 1, height: 1 }] });
+  await render(<WorkerJobsScreen initialStage="active" jobs={active} perform={perform} onBack={jest.fn()} />);
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Ảnh này có Tay nắm' }));
+  await fireEvent.press(screen.getByLabelText(`Thêm ảnh hóa đơn cho ${activeJob}`));
+  await screen.findByText('Chỉ nhận ảnh JPG, PNG hoặc WebP.');
   expect(perform).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText(`Thêm ảnh hóa đơn cho ${activeJob}`));
+  await waitFor(() => expect(perform).toHaveBeenCalledWith('job-a1', { type: 'receipt', changeId: 'change-1', positions: [1], file: { uri: 'file://a.jpg', mimeType: 'image/jpeg' } }));
+});
+
+test('once the customer has opened the checkout a missing receipt is stated but can no longer be added', async () => {
+  const lines = [{ position: 1, name: 'Vòi inox', quantity: 1, unit_price_minor: 400000, amount_minor: 400000, receipt_path: null }];
+  await render(<MaterialReceipts closed title={activeJob} changeId="change-1" materials={lines} busy={false} onRun={jest.fn()} onInvalid={jest.fn()} />);
+  expect(screen.getByLabelText(/^Vòi inox · 1 × 400\.000.* · Thiếu ảnh 400\.000/)).toBeTruthy();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByLabelText(`Thêm ảnh hóa đơn cho ${activeJob}`)).toBeNull();
 });
 
 test('a failed submission keeps the form open and retries with the same key', async () => {

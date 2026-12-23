@@ -3,7 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { Check } from 'lucide-react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { DateCalendar, PressScale, dayLabel } from '@/features/shared';
+import { DateCalendar, fieldText, PressScale, dayLabel } from '@/features/shared';
 import { TimePicker } from './time-picker';
 
 const metrics = horizonLayout.designKit;
@@ -65,7 +65,7 @@ export function QuestionCard({ question, hint, options, date, onAnswer, onSkip }
         </Pressable>;
       })}
     </View>
-    {selected === otherId && <TextInput accessibilityLabel="Câu trả lời khác" value={other} onChangeText={setOther} placeholder="Mô tả thêm cho Kael" placeholderTextColor={colors.faint} autoFocus style={[styles.input, webReset]}/>}
+    {selected === otherId && <TextInput accessibilityLabel="Câu trả lời khác" value={other} onChangeText={setOther} placeholder="Mô tả thêm cho Kael" placeholderTextColor={colors.faint} autoFocus style={[fieldText.line, styles.input, webReset]}/>}
     </>}
     <View style={styles.actions}>
       {onSkip !== undefined && <PressScale accessibilityRole="button" onPress={onSkip} style={styles.skip}><Text style={styles.skipText}>Bỏ qua</Text></PressScale>}

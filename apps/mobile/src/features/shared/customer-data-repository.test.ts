@@ -1,5 +1,6 @@
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 
+import { acceptTerms, readTermsAcceptance } from './account-compliance-repository';
 import {
   markNotificationsRead, readAccountPhone, readCustomerProfile, readCustomerSettings, readJobWorkerCards, readNotifications, readPinnedRequestIds, readSavedWorkers,
   reviewJobWorker, saveCustomerProfile, saveCustomerSettings, saveWorker, setRequestPinned, submitSupportRequest, unsaveWorker,
@@ -236,4 +237,24 @@ test('the worker asks for the escalation, withdrawal and resolution notices and 
   expect(customer).not.toContain('job_escalated');
   respond([{ ...notification, kind: 'job_escalated' }]);
   await expect(readNotifications('u1', signal)).rejects.toThrow('Invalid notification response');
+});
+
+test('terms count as accepted only for the exact version asked about', async () => {
+  respond([]);
+  await expect(readTermsAcceptance('u1', '2026-12-23-v1.2', signal)).resolves.toBe(false);
+  expect(authenticatedRequest).toHaveBeenCalledWith('u1', 'terms_acceptances?select=version&document=eq.terms&version=eq.2026-12-23-v1.2&limit=1', { signal });
+  respond([{ version: '2026-12-23-v1.2' }]);
+  await expect(readTermsAcceptance('u1', '2026-12-23-v1.2', signal)).resolves.toBe(true);
+  respond([{ version: '2026-11-30-v1.1' }]);
+  await expect(readTermsAcceptance('u1', '2026-12-23-v1.2', signal)).rejects.toThrow('Invalid terms response');
+  respond({}, false, 404);
+  await expect(readTermsAcceptance('u1', '2026-12-23-v1.2', signal)).rejects.toThrow('Could not read terms acceptance');
+});
+
+test('accepting the terms needs the recorded time back', async () => {
+  respond('2026-12-23T10:00:00+00:00');
+  await acceptTerms('u1', '2026-12-23-v1.2', signal);
+  expect(authenticatedRequest).toHaveBeenCalledWith('u1', 'rpc/accept_terms', { method: 'POST', signal, body: JSON.stringify({ p_document: 'terms', p_version: '2026-12-23-v1.2' }) });
+  respond(null);
+  await expect(acceptTerms('u1', '2026-12-23-v1.2', signal)).rejects.toThrow('Invalid terms response');
 });

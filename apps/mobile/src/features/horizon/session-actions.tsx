@@ -3,7 +3,7 @@ import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
-import { GlassSurface, Icon, type IconName, type KaelSessionFailure, PressScale, useGlassAccessibility, SwipeView } from '@/features/shared';
+import { fieldText, GlassSurface, Icon, type IconName, type KaelSessionFailure, PressScale, useGlassAccessibility, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import type { TriggerFrame } from './popover-anchor';
@@ -152,7 +152,7 @@ export function SessionActions({ title, pinned, archived, trigger, onClose, onRe
             </PressScale>
           </View>}
           {step === 'rename' && <View style={styles.body}>
-            <TextInput accessibilityLabel={localize("Tên cuộc trò chuyện", "Conversation name")} autoFocus value={name} onChangeText={setName} maxLength={maxSessionTitleLength} placeholder={localize("Để trống để dùng tên mặc định", "Leave blank to use the default name")} placeholderTextColor={fieldColors.searchPlaceholder} style={[styles.input, webInputStyle]}/>
+            <TextInput accessibilityLabel={localize("Tên cuộc trò chuyện", "Conversation name")} autoFocus value={name} onChangeText={setName} maxLength={maxSessionTitleLength} placeholder={localize("Để trống để dùng tên mặc định", "Leave blank to use the default name")} placeholderTextColor={fieldColors.searchPlaceholder} style={[fieldText.line, styles.input, webInputStyle]}/>
             <View style={styles.actions}>
               <Pressable accessibilityRole="button" accessibilityLabel={localize("Hủy đổi tên", "Cancel renaming")} disabled={busy} onPress={() => setStep('menu')} style={styles.secondary}><Text style={styles.secondaryLabel}>{localize("Hủy", "Cancel")}</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={localize("Lưu tên", "Save name")} disabled={busy} onPress={() => void run(() => onRename(name.trim() === '' ? null : name.trim()))} style={styles.primary}><Text style={styles.primaryLabel}>{localize("Lưu", "Save")}</Text></Pressable>

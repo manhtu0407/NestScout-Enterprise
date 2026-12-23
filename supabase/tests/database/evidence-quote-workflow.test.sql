@@ -151,5 +151,16 @@ select ok(nestscout_private.sweep_expired_invitations(10) >= 1, 'The sweeper han
 select is((select count(*) from nestscout_private.service_quote_reviewer_handoffs where request_id = '10000000-0000-4000-8000-000000006308' and state = 'pending'), 0::bigint,
   'A lapsed replacement offer never stays pending when dispatch is disabled');
 select is(nestscout_private.sweep_expired_invitations(10), 0, 'The next sweep has nothing left to retry');
+reset role;
+insert into public.service_requests (id, owner_id, submission_key, service_id, description, location, area_code)
+  values ('10000000-0000-4000-8000-000000006398', '10000000-0000-4000-8000-000000006301', gen_random_uuid(), 'water', 'Repair one tap', 'Quận 7', 'hcm-quan-7');
+update public.worker_public_profiles set accepting_jobs = worker_id in ('10000000-0000-4000-8000-000000006304', '10000000-0000-4000-8000-000000006305'),
+  area_codes = case worker_id when '10000000-0000-4000-8000-000000006304' then array['hcm-quan-1'] else array['hcm-quan-7'] end;
+select is(nestscout_private.kael_evidence_reviewer('10000000-0000-4000-8000-000000006301', 'water', '10000000-0000-4000-8000-000000006398', null, null),
+  '10000000-0000-4000-8000-000000006305'::uuid, 'Kael asks a worker of the requested area');
+update public.worker_public_profiles set area_codes = array['hcm-quan-1'] where worker_id = '10000000-0000-4000-8000-000000006305';
+select is(nestscout_private.kael_evidence_reviewer('10000000-0000-4000-8000-000000006301', 'water', '10000000-0000-4000-8000-000000006398', null, null),
+  null, 'Kael finds nobody when every worker serves another area');
+
 select * from finish();
 rollback;

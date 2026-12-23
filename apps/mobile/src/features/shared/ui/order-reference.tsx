@@ -1,8 +1,10 @@
 import { type ComponentRef, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
-import { ActionButton } from './action-button';
-import { AppText, BodyText } from './text';
+import { horizonLayout } from '@/theme/layout';
+
+import { SmallPill } from './rule-parts';
+import { AppText } from './text';
 
 function selectContents(node: unknown) {
   const selection = globalThis.getSelection?.();
@@ -28,9 +30,18 @@ export function OrderReference({ reference, language }: { reference: string; lan
   }
 
   return <View>
-    <BodyText muted>{vi ? 'Mã đơn' : 'Order reference'}</BodyText>
-    <View ref={referenceText}><AppText selectable>{reference}</AppText></View>
-    {Platform.OS === 'web' && <ActionButton secondary label={vi ? 'Sao chép mã đơn' : 'Copy order reference'} onPress={() => void copy()} />}
-    {status ? <AppText accessibilityLiveRegion="polite">{status}</AppText> : null}
+    <View style={styles.row}>
+      <View style={styles.copy}>
+        <AppText variant="caption" muted>{vi ? 'Mã đơn' : 'Order reference'}</AppText>
+        <View ref={referenceText}><AppText selectable>{reference}</AppText></View>
+      </View>
+      {Platform.OS === 'web' && <SmallPill label={vi ? 'Sao chép' : 'Copy'} accessibilityLabel={vi ? 'Sao chép mã đơn' : 'Copy order reference'} onPress={() => void copy()} />}
+    </View>
+    {status ? <AppText variant="caption" accessibilityLiveRegion="polite">{status}</AppText> : null}
   </View>;
 }
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: horizonLayout.ruleParts.gap },
+  copy: { flex: 1, minWidth: 0 },
+});

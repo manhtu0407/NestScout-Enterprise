@@ -468,6 +468,18 @@ export async function openAccountSection({ page, expect, action, record = true }
   if (record) action('open-account');
 }
 
+export const awaitTermsRead = page => page.waitForResponse(response => new URL(response.url()).pathname === '/rest/v1/terms_acceptances' && response.request().method() === 'GET');
+
+export async function settleTerms({ page, expect, read }) {
+  const response = await read;
+  if (response.status() !== 200 || (await response.json()).length > 0) return false;
+  await page.getByRole('checkbox', { name: 'Tôi đủ 18 tuổi và đồng ý với Điều khoản dịch vụ', exact: true }).click();
+  const confirm = page.getByRole('button', { name: 'Đồng ý và tiếp tục', exact: true });
+  await confirm.click();
+  await expect(confirm).toBeHidden();
+  return true;
+}
+
 export async function driveApplication({ mode, port, credentials, observation }) {
   const require = createRequire(import.meta.url);
   const { chromium } = require('playwright-core');
@@ -535,12 +547,15 @@ export async function driveApplication({ mode, port, credentials, observation })
         await page.getByRole('textbox', { name: 'Email', exact: true }).fill(credentials.NS_EMAIL);
         await page.getByRole('textbox', { name: 'Mật khẩu', exact: true }).fill(credentials.NS_PASSWORD);
         const token = page.waitForResponse(response => response.url() === `${canary.origin}/auth/v1/token?grant_type=password` && response.request().method() === 'POST');
+        const terms = awaitTermsRead(page);
+        terms.catch(() => undefined);
         await press('Đăng nhập'); const response = await token;
         requireValue(response.status() === 200, `Canary sign-in returned ${response.status()}.`);
         const session = await response.json();
         const actor = { role: session.user?.app_metadata?.test_role, browserContext, subjectDigest: typeof session.user?.id === 'string' ? digest(session.user.id) : null, ownedRun: session.user?.app_metadata?.test_run };
         observation.authentication?.({ at: new Date().toISOString(), source: 'initial-password-response', actorProof: actor });
         observation.actor(actor);
+        await settleTerms({ page, expect, read: terms });
       } else if (step.op === 'checkpoint') {
         await capture(step.id);
         const snapshot = sanitize(await page.locator('body').ariaSnapshot());
@@ -641,6 +656,8 @@ export async function driveApplication({ mode, port, credentials, observation })
       await page.getByRole('textbox', { name: 'Email' }).fill(credentials.NS_EMAIL);
       await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(credentials.NS_PASSWORD);
       const token = page.waitForResponse(response => response.url() === `${canary.origin}/auth/v1/token?grant_type=password` && response.request().method() === 'POST');
+      const terms = awaitTermsRead(page);
+      terms.catch(() => undefined);
       await press('Đăng nhập');
       const tokenResponse = await token;
       const status = tokenResponse.status();
@@ -652,6 +669,7 @@ export async function driveApplication({ mode, port, credentials, observation })
       }
       action('sign-in');
       checks.push('synthetic-sign-in-against-canary');
+      await settleTerms({ page, expect, read: terms });
       await expect(page.getByRole('textbox', { name: 'Nhắn Kael' })).toBeVisible();
       await openAccountSection({ page, expect, action });
       await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();

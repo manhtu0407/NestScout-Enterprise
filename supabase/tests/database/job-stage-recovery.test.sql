@@ -36,8 +36,14 @@ select set_config('test.r2', public.submit_service_request('47000000-0000-4000-8
 select set_config('test.r3', public.submit_service_request('47000000-0000-4000-8000-000000000003', 'Sửa quạt trần', 'Quận 7', 'electric')::text, true);
 select set_config('test.r4', public.submit_service_request('47000000-0000-4000-8000-000000000004', 'Đổi công tắc', 'Quận 7', 'electric')::text, true);
 select set_config('test.r5', public.submit_service_request('47000000-0000-4000-8000-000000000005', 'Lắp đèn hành lang', 'Quận 7', 'electric')::text, true);
-select set_config('test.r6', public.submit_service_request('47000000-0000-4000-8000-000000000006', 'Kiểm tra cầu dao', 'Quận 7', 'electric')::text, true);
-select set_config('test.r7', public.submit_service_request('47000000-0000-4000-8000-000000000007', 'Lắp quạt hút', 'Quận 7', 'electric')::text, true);
+reset role;
+select set_config('request.jwt.claims', '', true);
+insert into public.service_requests (id, owner_id, submission_key, description, location, service_id) values
+  ('47100000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-00000000b5c1', gen_random_uuid(), 'Kiểm tra cầu dao', 'Quận 7', 'electric'),
+  ('47100000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-00000000b5c1', gen_random_uuid(), 'Lắp quạt hút', 'Quận 7', 'electric');
+select set_config('test.r6', '47100000-0000-4000-8000-000000000006', true), set_config('test.r7', '47100000-0000-4000-8000-000000000007', true);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated"}', true);
 select lives_ok($$select public.set_request_preferred_visit(current_setting('test.r2')::uuid, date_trunc('hour', clock_timestamp()) + interval '1 day')$$, 'A visit time is set on the scheduled request');
 select lives_ok($$select public.accept_service_quote((select id from public.service_quotes where request_id = current_setting('test.r1')::uuid), 1)$$, 'Quote one is accepted');
 select lives_ok($$select public.accept_service_quote((select id from public.service_quotes where request_id = current_setting('test.r2')::uuid), 1)$$, 'Quote two is accepted');

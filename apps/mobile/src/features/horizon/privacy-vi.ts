@@ -2,8 +2,8 @@ import type { LegalDocument } from './legal-content';
 
 export const privacyVi: LegalDocument = {
   title: "Chính sách quyền riêng tư",
-  versionId: "2026-11-09-v1.0",
-  version: "Phiên bản dự thảo 2026-11-09 (v1.0) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
+  versionId: "2026-12-23-v1.1",
+  version: "Phiên bản dự thảo 2026-12-23 (v1.1) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
   notice: "Bản dự thảo, chưa phải chính sách phát hành chính thức. Đang chờ kiểm kê dữ liệu thực tế, rà soát pháp lý và bổ sung thông tin đơn vị vận hành.",
   summary: [
     "NestScout là nền tảng hỗ trợ khách hàng kết nối với thợ cung cấp dịch vụ nhà ở và sử dụng trợ lý AI Kael. Để hoạt động, NestScout có thể cần thông tin liên hệ, thông tin yêu cầu dịch vụ, ảnh, nội dung trò chuyện và một số dữ liệu kỹ thuật.",
@@ -28,12 +28,13 @@ export const privacyVi: LegalDocument = {
       paragraphs: [
         "2.1. Thông tin tài khoản, xác thực: số điện thoại, tên hiển thị, email, ảnh đại diện, mã định danh tài khoản, thông tin xác thực qua OTP hoặc nhà cung cấp đăng nhập đang được kích hoạt. Mã OTP và thông tin đăng nhập được xử lý nhằm xác thực và bảo vệ tài khoản; NestScout không yêu cầu người dùng gửi OTP cho thợ hoặc người hỗ trợ qua tin nhắn.",
         "2.2. Thông tin yêu cầu dịch vụ của Khách hàng: địa chỉ hoặc khu vực cần phục vụ, mô tả vấn đề, ảnh/video/tệp do người dùng chủ động gửi (nếu tính năng hỗ trợ), lịch hẹn, thông tin về loại công việc, báo giá, thay đổi phát sinh, xác nhận, phản ánh và đánh giá.",
-        "2.3. Thông tin của Thợ: thông tin nhận diện và liên hệ, khu vực và loại dịch vụ cung cấp, hồ sơ năng lực hoặc giấy phép/chứng chỉ khi cần; thông tin công việc đã nhận, trạng thái thực hiện, phản ánh và đánh giá. Giấy tờ định danh, dữ liệu thanh toán, tài khoản ngân hàng hoặc tài liệu nhạy cảm chỉ được thu thập khi chức năng thực tế và căn cứ pháp lý cho phép, với thông báo riêng khi cần.",
+        "2.3. Thông tin của Thợ: thông tin nhận diện và liên hệ, khu vực và loại dịch vụ cung cấp, hồ sơ năng lực hoặc giấy phép/chứng chỉ khi cần; thông tin công việc đã nhận, trạng thái thực hiện, ảnh hóa đơn vật tư, sổ hoa hồng, điểm vi phạm, phản ánh và đánh giá. Giấy tờ định danh, dữ liệu thanh toán, tài khoản ngân hàng hoặc tài liệu nhạy cảm chỉ được thu thập khi chức năng thực tế và căn cứ pháp lý cho phép, với thông báo riêng khi cần.",
         "2.4. Dữ liệu trao đổi và tương tác: tin nhắn với Thợ, lịch sử tương tác với Kael, nội dung người dùng yêu cầu Kael xử lý, thông tin xác nhận hoặc từ chối một hành động, mã tham chiếu giao dịch và các bản ghi cần để đối soát trạng thái.",
         "2.5. Dữ liệu thiết bị và vận hành: phiên đăng nhập, phiên bản ứng dụng, hệ điều hành, địa chỉ IP, thời điểm sử dụng, nhật ký hoạt động, thông báo lỗi, sự kiện bảo mật hoặc dữ liệu kỹ thuật khác nếu được hệ thống/SDK thực tế thu thập. Dữ liệu này không mặc nhiên được dùng cho theo dõi quảng cáo. Ứng dụng hiện không tích hợp SDK phân tích, quảng cáo hoặc báo lỗi bên thứ ba riêng.",
-        "2.6. Vị trí: khi người dùng tự nhập địa chỉ/khu vực hoặc cấp quyền vị trí cho một tính năng cần thiết. NestScout chỉ yêu cầu quyền vị trí thiết bị trong phạm vi và thời điểm liên quan đến chức năng đang sử dụng; nếu có thể, người dùng được chọn cách nhập địa điểm thủ công. Hiện ứng dụng chưa yêu cầu quyền vị trí của thiết bị; địa điểm do người dùng tự nhập.",
-        "2.7. Dữ liệu người khác trong nội dung do người dùng cung cấp: ảnh căn nhà, hình ảnh người thân, thông tin liên hệ của người khác hoặc dữ liệu bên thứ ba có thể vô tình xuất hiện trong nội dung gửi lên. Người dùng được đề nghị không chia sẻ dữ liệu không cần thiết và chỉ cung cấp thông tin của người khác khi có căn cứ hợp pháp.",
-        "2.8. Dữ liệu thực tế phải được đối chiếu với ứng dụng, cơ sở dữ liệu, SDK, logs và đối tác đang hoạt động. Không được công bố mục này như một danh sách hoàn chỉnh trước khi có kết quả kiểm kê dữ liệu."
+        "2.6. Khu vực và vị trí: Khách hàng nhập địa chỉ và chọn quận, huyện; Thợ chọn các quận, huyện nhận việc. Vị trí thiết bị chỉ được đọc một lần khi Khách hàng bật “Tìm thợ gần chỗ tôi” hoặc khi Thợ lưu điểm xuất phát, và chỉ khi người dùng cho phép. Ứng dụng không theo dõi vị trí ở chế độ nền.",
+        "2.7. Vị trí được làm tròn khoảng 100 m, chỉ dùng để lọc khoảng cách và không hiển thị cho bên kia. Người dùng từ chối vẫn dùng được ứng dụng theo quận, huyện và có thể xóa vị trí đã lưu trong Đăng nhập và bảo mật.",
+        "2.8. Dữ liệu người khác trong nội dung do người dùng cung cấp: ảnh căn nhà, hình ảnh người thân, thông tin liên hệ của người khác hoặc dữ liệu bên thứ ba có thể vô tình xuất hiện trong nội dung gửi lên. Người dùng được đề nghị không chia sẻ dữ liệu không cần thiết và chỉ cung cấp thông tin của người khác khi có căn cứ hợp pháp.",
+        "2.9. Dữ liệu thực tế phải được đối chiếu với ứng dụng, cơ sở dữ liệu, SDK, logs và đối tác đang hoạt động. Không được công bố mục này như một danh sách hoàn chỉnh trước khi có kết quả kiểm kê dữ liệu."
       ]
     },
     {
@@ -111,7 +112,8 @@ export const privacyVi: LegalDocument = {
         "10.1. Dữ liệu được lưu trong thời hạn phù hợp với mục đích xử lý, căn cứ pháp lý và nghĩa vụ lưu trữ áp dụng. NestScout phải công bố thời hạn cụ thể hoặc tiêu chí xác định thời hạn cho từng nhóm dữ liệu quan trọng tại [Chờ cung cấp: BẢNG THỜI HẠN LƯU GIỮ ĐÃ ĐƯỢC PHÊ DUYỆT + LINK]. Không được dùng tuyên bố “chỉ giữ khi cần” để thay thế việc xác định thời hạn/tiêu chí thực tế.",
         "10.2. Nhóm dữ liệu cần có chính sách lưu giữ riêng gồm: dữ liệu tài khoản và xác thực; lịch sử giao dịch và bằng chứng xác nhận; tin nhắn/ảnh; bộ nhớ Kael; nhật ký lỗi, bảo mật và đồng ý; dữ liệu từ bên xử lý; bản sao lưu. Việc lưu trữ bằng chứng giao dịch phải tuân thủ nghĩa vụ pháp luật tương ứng và không có nghĩa toàn bộ lịch sử trò chuyện được lưu vô thời hạn.",
         "10.3. Khi nhận yêu cầu xóa hợp lệ, NestScout sẽ xác định loại dữ liệu, quyền chủ thể, nghĩa vụ giữ lại và phạm vi liên quan đến bên xử lý; tiến hành xóa/ẩn danh hoặc xử lý tương ứng trong thời hạn pháp luật quy định. Dữ liệu cần tiếp tục lưu giữ hợp pháp được tách biệt, giới hạn quyền truy cập và không dùng cho mục đích mới không phù hợp.",
-        "10.4. Việc xóa dữ liệu khỏi giao diện chưa chắc đồng nghĩa bản sao lưu, logs hoặc bản dữ liệu đã chuyển cho bên xử lý được xóa tức thời. NestScout phải công bố quy trình xử lý các bản sao này theo chính sách lưu giữ đã được xác minh, thay vì tuyên bố “xóa hoàn toàn ngay lập tức”."
+        "10.4. Vị trí của một yêu cầu được xóa 30 ngày sau khi công việc hoàn tất hoặc yêu cầu bị hủy, và sau 90 ngày nếu yêu cầu không có Thợ nhận. Điểm xuất phát của Thợ được giữ đến khi Thợ xóa hoặc xóa tài khoản.",
+        "10.5. Việc xóa dữ liệu khỏi giao diện chưa chắc đồng nghĩa bản sao lưu, logs hoặc bản dữ liệu đã chuyển cho bên xử lý được xóa tức thời. NestScout phải công bố quy trình xử lý các bản sao này theo chính sách lưu giữ đã được xác minh, thay vì tuyên bố “xóa hoàn toàn ngay lập tức”."
       ]
     },
     {
@@ -126,18 +128,17 @@ export const privacyVi: LegalDocument = {
     {
       heading: "12. Xóa tài khoản, lịch sử trò chuyện và rút đồng ý",
       paragraphs: [
-        "12.1. Người dùng có thể gửi yêu cầu xóa tài khoản trong Cài đặt › Xoá tài khoản và huỷ yêu cầu trước khi nó được xử lý. Yêu cầu được ghi nhận trong ứng dụng; việc xóa dữ liệu do NestScout xử lý theo pháp luật, chưa tự động. Trường hợp ứng dụng không truy cập được, người dùng có thể liên hệ qua Mục 15.",
+        "12.1. Người dùng gửi yêu cầu xóa tài khoản trong Cài đặt › Xoá tài khoản và có thể huỷ trong 15 ngày. Sau thời gian này, hệ thống tự động xóa dữ liệu cá nhân và khóa đăng nhập. Trường hợp ứng dụng không truy cập được, người dùng có thể liên hệ qua Mục 15.",
         "12.2. Xóa tài khoản, xóa lịch sử Kael, xóa bộ nhớ cá nhân hóa và rút lại đồng ý xử lý một mục đích cụ thể là những thao tác khác nhau. NestScout phải trình bày rõ hậu quả của từng thao tác, dữ liệu nào sẽ bị xóa hoặc giữ lại theo pháp luật và khả năng khôi phục (nếu có).",
-        "12.3. Nếu xóa tài khoản khi đang có giao dịch, khiếu nại hoặc nghĩa vụ hợp pháp chưa hoàn tất, NestScout xử lý các bản ghi liên quan theo pháp luật, đồng thời giới hạn việc tiếp tục sử dụng dữ liệu. Xóa tài khoản không tự động làm mất quyền khiếu nại hoặc nghĩa vụ hợp pháp của các bên.",
+        "12.3. Nếu còn công việc chưa hoàn tất, khoản thanh toán đang xem xét, khiếu nại hoặc yêu cầu bảo hành chưa giải quyết, việc xóa chờ đến khi các việc đó kết thúc. Nếu Thợ còn nợ hoa hồng, hồ sơ cá nhân vẫn được xóa; sổ nợ và chứng từ thanh toán được giữ lại trong thời hạn pháp luật cho phép và không dùng cho mục đích khác.",
         "12.4. Việc rút đồng ý đối với hoạt động không thiết yếu được tách khỏi các mục đích xử lý có căn cứ pháp luật độc lập. NestScout giải thích rõ những tính năng nào không thể vận hành nếu thiếu dữ liệu thiết yếu, không dùng cách thiết kế gây hiểu lầm để buộc người dùng đồng ý những mục đích khác."
       ]
     },
     {
       heading: "13. Dữ liệu liên quan đến trẻ em và người chưa đủ điều kiện",
       paragraphs: [
-        "13.1. NestScout được thiết kế để người dùng thực hiện yêu cầu và giao dịch dịch vụ tại nhà theo năng lực pháp luật và năng lực hành vi phù hợp. Người chưa đủ điều kiện tự mình tham gia giao dịch chỉ được sử dụng tính năng phù hợp trong phạm vi được pháp luật cho phép và có sự tham gia hoặc đồng ý hợp pháp của người đại diện khi cần.",
-        "13.2. Nếu thực tế NestScout lựa chọn chỉ phục vụ người từ một độ tuổi nhất định, [Chờ cung cấp: ĐỘ TUỔI TỐI THIỂU ĐƯỢC PHÊ DUYỆT] phải được công bố thống nhất với Điều khoản dịch vụ, đánh giá phân loại độ tuổi trên App Store và kiểm soát đăng ký thực tế; không tự đặt ngưỡng tuổi chỉ trong tài liệu.",
-        "13.3. Nếu phát hiện dữ liệu của trẻ em đã được xử lý không phù hợp, NestScout tiếp nhận và giải quyết yêu cầu của người có quyền đại diện hoặc chủ thể dữ liệu theo pháp luật, áp dụng biện pháp bảo vệ phù hợp với dữ liệu và hoàn cảnh."
+        "13.1. NestScout chỉ dành cho người từ đủ 18 tuổi. Người dùng xác nhận điều này khi đồng ý với Điều khoản dịch vụ; ứng dụng lưu phiên bản và thời điểm xác nhận, không yêu cầu ngày sinh.",
+        "13.2. Nếu phát hiện dữ liệu của trẻ em đã được xử lý không phù hợp, NestScout tiếp nhận và giải quyết yêu cầu của người có quyền đại diện hoặc chủ thể dữ liệu theo pháp luật, áp dụng biện pháp bảo vệ phù hợp với dữ liệu và hoàn cảnh."
       ]
     },
     {

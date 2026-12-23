@@ -39,6 +39,16 @@
           "speechRecognitionPermission": "NestScout dùng nhận dạng giọng nói của Apple để chuyển lời bạn nói thành chữ. Apple có thể xử lý âm thanh của bạn để thực hiện việc này."
         }
       ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "NestScout dùng vị trí khi bạn bật để tìm thợ gần nơi cần làm, hoặc để thợ nhận việc trong bán kính đã chọn.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false
+        }
+      ],
       "expo-font",
       "expo-secure-store",
       "expo-status-bar",

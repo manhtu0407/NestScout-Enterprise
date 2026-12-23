@@ -1,6 +1,13 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+import { authenticatedRequest } from '@/lib/authenticated-rest';
+import { readCurrentPosition } from '@/lib/current-position';
 
 import { KaelApprovalCard, KaelTaskList, KaelRunActivity } from './kael-run-panels';
+import { areaNamedIn } from './request-place';
+
+jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn() }));
+jest.mock('@/lib/current-position', () => ({ ...jest.requireActual('@/lib/current-position'), readCurrentPosition: jest.fn() }));
 
 afterEach(() => { jest.useRealTimers(); });
 
@@ -104,4 +111,86 @@ test('a task whose submission is uncertain asks for a check, not for another mes
   const tasks = [{ id: approval.task_id, title: 'Sửa vòi nước', kind: 'service_request' as const, status: 'running' as const, version: 2, summary: '' }];
   await render(<KaelTaskList tasks={tasks} approvals={[{ ...approval, kind: 'reconcile', expires_at: null }]} idle/>);
   expect(screen.getByLabelText('Sửa vòi nước: Chưa rõ kết quả')).toBeTruthy();
+});
+
+const areas = [{ code: 'hcm-quan-1', label: 'Quận 1' }, { code: 'hcm-quan-3', label: 'Quận 3' }, { code: 'hcm-quan-12', label: 'Quận 12' }, { code: 'hcm-tan-phu', label: 'Tân Phú' }];
+const answer = (status: number, body: unknown) => ({ ok: status === 200, status, json: async () => body } as Response);
+const prepared = () => jest.mocked(authenticatedRequest).mock.calls.filter(([, path]) => path === 'rpc/prepare_request_place').map(([, , init]) => JSON.parse(String(init?.body)) as unknown);
+const slide = async () => { await act(async () => { fireEvent(screen.getByLabelText('Xác nhận Gửi yêu cầu dịch vụ'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } }); }); };
+
+function serveAreas(prepare: () => Response = () => answer(200, true)) {
+  jest.mocked(authenticatedRequest).mockReset();
+  jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => (path === 'rpc/prepare_request_place' ? prepare() : answer(200, areas)));
+}
+
+test('the district named in the address is chosen and saved with the position before the request is approved', async () => {
+  serveAreas();
+  jest.mocked(readCurrentPosition).mockResolvedValue({ status: 'found', position: { latitude: 10.77, longitude: 106.69 } });
+  const onDecide = jest.fn(() => { expect(prepared()).toHaveLength(1); });
+  await render(<KaelApprovalCard approval={approval} userId="customer" disabled={false} onDecide={onDecide}/>);
+  expect(await screen.findByLabelText('Đổi quận, huyện')).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByLabelText('Tìm thợ gần chỗ tôi')); });
+  expect(await screen.findByText(/Đã có vị trí/)).toBeTruthy();
+  await slide();
+  expect(prepared()).toEqual([{ p_submission_key: approval.id, p_area_code: 'hcm-quan-3', p_latitude: 10.77, p_longitude: 106.69 }]);
+  expect(onDecide).toHaveBeenCalledWith(approval, true);
+});
+
+test('an address without a known district cannot be sent until one is chosen, and a refused position is not sent', async () => {
+  serveAreas();
+  jest.mocked(readCurrentPosition).mockResolvedValue({ status: 'denied' });
+  const onDecide = jest.fn();
+  await render(<KaelApprovalCard approval={{ ...approval, details: { 'Địa điểm': '12 Lê Lợi' } }} userId="customer" disabled={false} onDecide={onDecide}/>);
+  await screen.findByLabelText('Quận 12');
+  await slide();
+  expect(onDecide).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText('Quận 12'));
+  await act(async () => { fireEvent.press(screen.getByLabelText('Tìm thợ gần chỗ tôi')); });
+  expect(await screen.findByText(/Chưa được phép dùng vị trí/)).toBeTruthy();
+  await slide();
+  expect(prepared()).toEqual([{ p_submission_key: approval.id, p_area_code: 'hcm-quan-12' }]);
+  expect(onDecide).toHaveBeenCalledTimes(1);
+});
+
+test('a district that could not be saved keeps the request unsent and can be tried again', async () => {
+  let attempts = 0;
+  serveAreas(() => { attempts += 1; return attempts === 1 ? answer(503, {}) : answer(200, true); });
+  const onDecide = jest.fn();
+  await render(<KaelApprovalCard approval={approval} userId="customer" disabled={false} onDecide={onDecide}/>);
+  await screen.findByLabelText('Đổi quận, huyện');
+  await slide();
+  expect(await screen.findByText(/Chưa lưu được khu vực/)).toBeTruthy();
+  expect(onDecide).not.toHaveBeenCalled();
+  await slide();
+  await waitFor(() => expect(onDecide).toHaveBeenCalledTimes(1));
+});
+
+test('a chosen district is kept when the same confirmation comes back after a failed send', async () => {
+  serveAreas();
+  const returning = { ...approval, id: '77777777-7777-4777-8777-777777777777' };
+  const view = await render(<KaelApprovalCard key="first" approval={returning} userId="customer" disabled={false} onDecide={jest.fn()}/>);
+  await fireEvent.press(await screen.findByLabelText('Đổi quận, huyện'));
+  await fireEvent.press(screen.getByLabelText('Quận 12'));
+  await view.rerender(<KaelApprovalCard key="second" approval={returning} userId="customer" disabled={false} onDecide={jest.fn()}/>);
+  await screen.findByLabelText('Đổi quận, huyện');
+  await slide();
+  expect(prepared()).toEqual([{ p_submission_key: returning.id, p_area_code: 'hcm-quan-12' }]);
+});
+
+test('a backend without districts keeps the confirmation as it was', async () => {
+  jest.mocked(authenticatedRequest).mockReset();
+  jest.mocked(authenticatedRequest).mockResolvedValue(answer(404, {}));
+  const onDecide = jest.fn();
+  await render(<KaelApprovalCard approval={approval} userId="customer" disabled={false} onDecide={onDecide}/>);
+  await slide();
+  expect(screen.queryByText(/quận, huyện/i)).toBeNull();
+  expect(onDecide).toHaveBeenCalledWith(approval, true);
+  expect(prepared()).toEqual([]);
+});
+
+test('a district is read from an address only when it is unambiguous', () => {
+  expect(areaNamedIn(areas, '5 Lê Lợi, Quận 1')).toBe('hcm-quan-1');
+  expect(areaNamedIn(areas, '5 Hà Huy Giáp, Q12')).toBe('hcm-quan-12');
+  expect(areaNamedIn(areas, 'Phường Tân Phú, Quận 3')).toBeNull();
+  expect(areaNamedIn(areas, '3 Nguyễn Huệ')).toBeNull();
 });

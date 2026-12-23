@@ -567,6 +567,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"service_areas": {
+                  Row: {
+                    "code": string,"label": string,"position": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"label": string,"position": number
+                  }
+                  Update: {
+                    "code"?: string,"label"?: string,"position"?: number
+                  }
+                  Relationships: [
+
+                  ]
                 },"service_booking_holds": {
                   Row: {
                     "created_at": string,"expires_at": string,"hold_key": string,"id": string,"invitation_id": string,"owner_id": string,"quote_id": string,"quote_version": number,"request_id": string,"resolved_at": string | null,"state": string,"worker_id": string
@@ -817,14 +831,14 @@ isOneToOne: false
                   ]
                 },"service_jobs": {
                   Row: {
-                    "created_at": string,"id": string,"invitation_id": string,"order_reference": string | null,"quote_id": string,"request_id": string,"stage": string,"version": number,"worker_id": string
+                    "created_at": string,"id": string,"invitation_id": string,"order_reference": string | null,"quote_id": string,"request_id": string,"stage": string,"version": number,"warranty_until": string | null,"worker_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"invitation_id": string,"order_reference"?: string | null,"quote_id": string,"request_id": string,"stage"?: string,"version"?: number,"worker_id": string
+                    "created_at"?: string,"id"?: string,"invitation_id": string,"order_reference"?: string | null,"quote_id": string,"request_id": string,"stage"?: string,"version"?: number,"warranty_until"?: string | null,"worker_id": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"invitation_id"?: string,"order_reference"?: string | null,"quote_id"?: string,"request_id"?: string,"stage"?: string,"version"?: number,"worker_id"?: string
+                    "created_at"?: string,"id"?: string,"invitation_id"?: string,"order_reference"?: string | null,"quote_id"?: string,"request_id"?: string,"stage"?: string,"version"?: number,"warranty_until"?: string | null,"worker_id"?: string
                   }
                   Relationships: [
                     {
@@ -869,28 +883,34 @@ isOneToOne: false
                   ]
                 },"service_requests": {
                   Row: {
-                    "cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"owner_id": string,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
+                    "area_code": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"owner_id": string,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
                   }
                   Update: {
-                    "cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
                   }
                   Relationships: [
-
+                    {
+      foreignKeyName: "service_requests_area_code_fkey"
+      columns: ["area_code"]
+isOneToOne: false
+      referencedRelation: "service_areas"
+      referencedColumns: ["code"]
+    }
                   ]
                 },"service_scope_changes": {
                   Row: {
-                    "basis": string,"created_at": string,"currency": string,"decided_at": string | null,"decided_by": string | null,"decided_from_version": number | null,"decision": string,"id": string,"job_id": string,"new_amount_minor": number,"new_scope": string,"old_amount_minor": number,"old_scope": string,"proposal_key": string,"proposed_by": string,"proposed_from_version": number,"rationale": string,"sequence": number
+                    "basis": string,"created_at": string,"currency": string,"decided_at": string | null,"decided_by": string | null,"decided_from_version": number | null,"decision": string,"id": string,"job_id": string,"labour_minor": number | null,"new_amount_minor": number,"new_scope": string,"old_amount_minor": number,"old_scope": string,"proposal_key": string,"proposed_by": string,"proposed_from_version": number,"rationale": string,"sequence": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "basis": string,"created_at"?: string,"currency": string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"id"?: string,"job_id": string,"new_amount_minor": number,"new_scope": string,"old_amount_minor": number,"old_scope": string,"proposal_key": string,"proposed_by": string,"proposed_from_version": number,"rationale": string,"sequence": number
+                    "basis": string,"created_at"?: string,"currency": string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"id"?: string,"job_id": string,"labour_minor"?: number | null,"new_amount_minor": number,"new_scope": string,"old_amount_minor": number,"old_scope": string,"proposal_key": string,"proposed_by": string,"proposed_from_version": number,"rationale": string,"sequence": number
                   }
                   Update: {
-                    "basis"?: string,"created_at"?: string,"currency"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"id"?: string,"job_id"?: string,"new_amount_minor"?: number,"new_scope"?: string,"old_amount_minor"?: number,"old_scope"?: string,"proposal_key"?: string,"proposed_by"?: string,"proposed_from_version"?: number,"rationale"?: string,"sequence"?: number
+                    "basis"?: string,"created_at"?: string,"currency"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"id"?: string,"job_id"?: string,"labour_minor"?: number | null,"new_amount_minor"?: number,"new_scope"?: string,"old_amount_minor"?: number,"old_scope"?: string,"proposal_key"?: string,"proposed_by"?: string,"proposed_from_version"?: number,"rationale"?: string,"sequence"?: number
                   }
                   Relationships: [
                     {
@@ -901,16 +921,36 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"service_submissions": {
+                },"service_scope_materials": {
                   Row: {
-                    "correction_note": string | null,"created_at": string,"decided_at": string | null,"decided_by": string | null,"decided_from_version": number | null,"decision": string,"decision_reason": string | null,"evidence": string,"id": string,"job_id": string,"submission_key": string,"submitted_by": string,"submitted_from_version": number
+                    "amount_minor": number | null,"name": string,"position": number,"quantity": number,"receipt_attached_at": string | null,"receipt_path": string | null,"scope_change_id": string,"unit_price_minor": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "correction_note"?: string | null,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"decision_reason"?: string | null,"evidence": string,"id"?: string,"job_id": string,"submission_key": string,"submitted_by": string,"submitted_from_version": number
+                    "amount_minor"?: never,"name": string,"position": number,"quantity": number,"receipt_attached_at"?: string | null,"receipt_path"?: string | null,"scope_change_id": string,"unit_price_minor": number
                   }
                   Update: {
-                    "correction_note"?: string | null,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"decision_reason"?: string | null,"evidence"?: string,"id"?: string,"job_id"?: string,"submission_key"?: string,"submitted_by"?: string,"submitted_from_version"?: number
+                    "amount_minor"?: never,"name"?: string,"position"?: number,"quantity"?: number,"receipt_attached_at"?: string | null,"receipt_path"?: string | null,"scope_change_id"?: string,"unit_price_minor"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_scope_materials_scope_change_id_fkey"
+      columns: ["scope_change_id"]
+isOneToOne: false
+      referencedRelation: "service_scope_changes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"service_submissions": {
+                  Row: {
+                    "auto_accepted": boolean,"correction_note": string | null,"created_at": string,"decided_at": string | null,"decided_by": string | null,"decided_from_version": number | null,"decision": string,"decision_reason": string | null,"evidence": string,"id": string,"job_id": string,"review_due_at": string,"submission_key": string,"submitted_by": string,"submitted_from_version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auto_accepted"?: boolean,"correction_note"?: string | null,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"decision_reason"?: string | null,"evidence": string,"id"?: string,"job_id": string,"review_due_at"?: string,"submission_key": string,"submitted_by": string,"submitted_from_version": number
+                  }
+                  Update: {
+                    "auto_accepted"?: boolean,"correction_note"?: string | null,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decided_from_version"?: number | null,"decision"?: string,"decision_reason"?: string | null,"evidence"?: string,"id"?: string,"job_id"?: string,"review_due_at"?: string,"submission_key"?: string,"submitted_by"?: string,"submitted_from_version"?: number
                   }
                   Relationships: [
                     {
@@ -1007,14 +1047,14 @@ isOneToOne: false
                   ]
                 },"worker_public_profiles": {
                   Row: {
-                    "about": string,"accepting_jobs": boolean,"area": string,"basis": string,"display_name": string,"experience_years": number,"id": string,"listed": boolean,"radius_km": number,"service_areas": (string)[],"service_ids": (string)[],"skills": (string)[],"trade": string,"worker_id": string
+                    "about": string,"accepting_jobs": boolean,"area": string,"area_codes": (string)[],"basis": string,"display_name": string,"experience_years": number,"id": string,"listed": boolean,"radius_km": number,"service_areas": (string)[],"service_ids": (string)[],"skills": (string)[],"trade": string,"worker_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "about"?: string,"accepting_jobs"?: boolean,"area": string,"basis"?: string,"display_name": string,"experience_years": number,"id"?: string,"listed"?: boolean,"radius_km"?: number,"service_areas"?: (string)[],"service_ids"?: (string)[],"skills"?: (string)[],"trade": string,"worker_id": string
+                    "about"?: string,"accepting_jobs"?: boolean,"area": string,"area_codes"?: (string)[],"basis"?: string,"display_name": string,"experience_years": number,"id"?: string,"listed"?: boolean,"radius_km"?: number,"service_areas"?: (string)[],"service_ids"?: (string)[],"skills"?: (string)[],"trade": string,"worker_id": string
                   }
                   Update: {
-                    "about"?: string,"accepting_jobs"?: boolean,"area"?: string,"basis"?: string,"display_name"?: string,"experience_years"?: number,"id"?: string,"listed"?: boolean,"radius_km"?: number,"service_areas"?: (string)[],"service_ids"?: (string)[],"skills"?: (string)[],"trade"?: string,"worker_id"?: string
+                    "about"?: string,"accepting_jobs"?: boolean,"area"?: string,"area_codes"?: (string)[],"basis"?: string,"display_name"?: string,"experience_years"?: number,"id"?: string,"listed"?: boolean,"radius_km"?: number,"service_areas"?: (string)[],"service_ids"?: (string)[],"skills"?: (string)[],"trade"?: string,"worker_id"?: string
                   }
                   Relationships: [
 
@@ -1081,13 +1121,25 @@ isOneToOne: false
 "admin_access":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"admin_decide_conduct_event":
+{ Args: { "p_decision": string,"p_event": string,"p_note": string }; Returns: string
+                           },
 "admin_decide_worker_qualification":
 { Args: { "p_decision": string,"p_reason": string,"p_version": number,"p_worker": string }; Returns: Json
+                           },
+"admin_finance_cash_refund_basis":
+{ Args: { "p_job": string }; Returns: Json
                            },
 "admin_finance_collection_review":
 { Args: { "p_action": string,"p_event": string,"p_note": string,"p_reconcile": boolean }; Returns: string
                            },
 "admin_finance_collection_reviews":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_finance_confirm_debt_collection":
+{ Args: { "p_amount": number,"p_bank_reference": string,"p_reference": string }; Returns: Json
+                           },
+"admin_finance_debt_collections":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "admin_finance_refund_allocate":
@@ -1132,6 +1184,9 @@ isOneToOne: false
 "admin_overview":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"admin_quality_review":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "admin_support":
 { Args: { "p_from"?: string,"p_offset": number,"p_source": string,"p_to"?: string }; Returns: Json
                            },
@@ -1147,11 +1202,17 @@ isOneToOne: false
 "advance_service_job":
 { Args: { "p_job_id": string,"p_next": string,"p_version": number }; Returns: number
                            },
+"appeal_conduct_event":
+{ Args: { "p_event": string,"p_note": string }; Returns: string
+                           },
 "approve_service_refund":
 { Args: { "p_refund_id": string }; Returns: Json
                            },
 "approve_worker_payout":
 { Args: { "p_payout_id": string }; Returns: Json
+                           },
+"attach_material_receipt":
+{ Args: { "p_path": string,"p_positions": (number)[],"p_scope_change": string }; Returns: number
                            },
 "begin_service_refund":
 { Args: { "p_refund_id": string }; Returns: Json
@@ -1303,6 +1364,9 @@ isOneToOne: false
 "finance_participant_capability":
 { Args: { "p_audience": string }; Returns: string
                            },
+"finance_post_cash_refund":
+{ Args: { "p_actor": string,"p_job": string,"p_labour": number,"p_note": string,"p_refund": number,"p_returned": number }; Returns: Json
+                           },
 "finance_reconfirm_direct":
 { Args: { "p_amount": number,"p_job": string,"p_reference": string }; Returns: Json
                            },
@@ -1357,6 +1421,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "accepted_quote_id": string,"created_at": string,"description": string,"job_id": string,"latest_quote_id": string,"latest_quote_version": number,"location": string,"open_invitations": number,"quote_state": string,"request_id": string
             }[]
+                           },
+"forget_my_locations":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "get_dispatch_summary":
 { Args: { "p_request_ids": (string)[] }; Returns: {
@@ -1559,9 +1626,17 @@ isOneToOne: false
 "mark_notifications_read":
 { Args: { "p_ids": (string)[] }; Returns: number
                            },
+"my_conduct":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "my_service_cases":
 { Args: Record<PropertyKey, never>; Returns: {
               "case_id": string,"job_id": string,"kind": string,"opened_at": string,"outcome": string,"reason": string,"request_id": string,"resolved_at": string,"status": string
+            }[]
+                           },
+"my_work_areas":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "area_codes": (string)[],"located_at": string
             }[]
                            },
 "my_worker_payout_account":
@@ -1634,7 +1709,7 @@ isOneToOne: false
 { Args: { "p_key": string,"p_note": string,"p_settlement_id": string }; Returns: Json
                            },
 "operator_resolve_service_case":
-{ Args: { "p_adjustment_minor"?: number,"p_case_id": string,"p_key": string,"p_note": string,"p_outcome": string,"p_refund_minor"?: number }; Returns: Json
+{ Args: { "p_adjustment_minor"?: number,"p_case_id": string,"p_key": string,"p_note": string,"p_outcome": string,"p_refund_minor"?: number,"p_worker_fault"?: boolean }; Returns: Json
                            },
 "operator_terminate_safety_stop":
 { Args: { "p_job_id": string,"p_key": string,"p_note": string }; Returns: Json
@@ -1642,11 +1717,17 @@ isOneToOne: false
 "pause_service_job":
 { Args: { "p_category": string,"p_job_id": string,"p_version": number }; Returns: number
                            },
+"prepare_request_place":
+{ Args: { "p_area_code": string,"p_latitude"?: number,"p_longitude"?: number,"p_submission_key": string }; Returns: boolean
+                           },
 "prepare_service_deposit":
 { Args: { "p_hold_id": string }; Returns: Json
                            },
 "process_account_deletions":
 { Args: { "p_grace": string }; Returns: number
+                           },
+"propose_itemized_scope":
+{ Args: { "p_job_id": string,"p_key": string,"p_labour": number,"p_materials": Json,"p_rationale": string,"p_scope": string,"p_version": number }; Returns: string
                            },
 "propose_service_scope":
 { Args: { "p_amount": number,"p_job_id": string,"p_key": string,"p_rationale": string,"p_scope": string,"p_version": number }; Returns: string
@@ -1734,6 +1815,12 @@ isOneToOne: false
 "save_customer_settings":
 { Args: { "p_messages": boolean,"p_promotions": boolean,"p_push": boolean,"p_quotes": boolean,"p_reduce_motion": boolean }; Returns: string
                            },
+"save_work_areas":
+{ Args: { "p_area_codes": (string)[] }; Returns: (string)[]
+                           },
+"save_work_location":
+{ Args: { "p_latitude": number,"p_longitude": number }; Returns: string
+                           },
 "save_worker":
 { Args: { "p_profile_id": string }; Returns: string
                            },
@@ -1750,6 +1837,11 @@ isOneToOne: false
                            },
 "service_deposit_terms":
 { Args: { "p_intent_id": string }; Returns: Json
+                           },
+"service_job_terms":
+{ Args: { "p_jobs": (string)[] }; Returns: {
+              "auto_accepted": boolean,"job_id": string,"review_due_at": string,"revision_used": boolean,"warranty_until": string
+            }[]
                            },
 "set_consent":
 { Args: { "p_granted": boolean,"p_purpose": string,"p_version": string }; Returns: string

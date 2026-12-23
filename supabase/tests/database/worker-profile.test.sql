@@ -258,5 +258,30 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000
 select is((select review_count from public.my_worker_profile()), 0, 'Another worker does not see these reviews');
 
 reset role;
+update public.worker_public_profiles set accepting_jobs = true where worker_id = '00000000-0000-4000-8000-0000000000b2';
+select set_config('test.version', (select profile_version::text from nestscout_private.worker_qualifications where user_id = '00000000-0000-4000-8000-0000000000b2'), true);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","session_id":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+select is(public.save_work_areas(array['hcm-quan-7', 'hcm-quan-1']), array['hcm-quan-1', 'hcm-quan-7'], 'A worker chooses work areas');
+select throws_ok($$select public.save_work_areas(array['hcm-quan-1', 'elsewhere'])$$, '22023', 'invalid request', 'An unknown work area is refused');
+select throws_ok($$select public.save_work_areas('{}')$$, '22023', 'invalid request', 'An empty choice is refused');
+select isnt(public.save_work_location(10.7349, 106.7201), null, 'A worker saves a starting point');
+select throws_ok($$select public.save_work_location(21.03, 105.85)$$, '22023', 'invalid request', 'A starting point outside the served city is refused');
+select is((select area_codes from public.my_work_areas()), array['hcm-quan-1', 'hcm-quan-7'], 'The worker reads the saved areas');
+select isnt((select located_at from public.my_work_areas()), null, 'The worker sees that a starting point is stored');
+reset role;
+select is((select profile_version::text from nestscout_private.worker_qualifications where user_id = '00000000-0000-4000-8000-0000000000b2'), current_setting('test.version'), 'Changing areas does not send the profile back to review');
+set local role authenticated;
+select is(public.forget_my_locations(), 1, 'The worker erases the starting point');
+select is((select located_at from public.my_work_areas()), null, 'No starting point remains');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","session_id":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select throws_ok($$select public.save_work_areas(array['hcm-quan-1'])$$, '22023', 'profile required', 'An account without a worker profile cannot set work areas');
+select throws_ok($$select public.save_work_location(10.7, 106.7)$$, '22023', 'profile required', 'An account without a worker profile cannot store a starting point');
+select is_empty($$select * from public.my_work_areas()$$, 'An account without a worker profile reads no work areas');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","session_id":"00000000-0000-4000-8000-0000000000b2","role":"authenticated","is_anonymous":true}', true);
+select throws_ok($$select public.save_work_location(10.7, 106.7)$$, '42501', 'worker unavailable', 'A guest session cannot store a starting point');
+select throws_ok($$select * from public.my_work_areas()$$, '42501', 'worker unavailable', 'A guest session cannot read work areas');
+
+reset role;
 select * from finish();
 rollback;
