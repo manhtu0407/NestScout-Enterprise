@@ -5,7 +5,7 @@ import { ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider } from './model.ts';
 import type { ServerRpc } from './store.ts';
 
-export const pilotServedModels = [deepseekFlashModel, 'DeepSeek-V4.1-Flash-1017'] as const;
+export const pilotServedModels = [deepseekFlashModel, 'DeepSeek-V4.1-Flash-1214'] as const;
 
 export type ModelMeter = {
   reserve(attempt: string, model: string, purpose: 'review' | 'generation', maxOutput: number, inputBound: number): Promise<boolean>;

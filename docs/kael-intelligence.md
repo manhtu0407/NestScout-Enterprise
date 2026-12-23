@@ -972,7 +972,7 @@ An explicit request such as “suy nghĩ kỹ” or a comparison of risks/option
 selects thinking on the same Flash model. This inexpensive routing rule does
 not claim semantic difficulty detection. The original developer panel reported this selection; that panel is retired.
 The strict adapter checks actual served identity against `deepseek-flash` or
-the documented `DeepSeek-V4.1-Flash-1017`, refusing changes within a stream.
+the documented `DeepSeek-V4.1-Flash-1214`, refusing changes within a stream.
 Pro is unavailable until independent account/served-model evidence and new
 owner authorization exist. Anthropic precision/image use and Perplexity external
 search remain outside this pilot's approved provider budget.

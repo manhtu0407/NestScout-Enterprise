@@ -106,6 +106,7 @@ declare
   v_other uuid := '10000000-0000-4000-8000-000000007402';
   v_run uuid;
   v_attempt uuid := gen_random_uuid();
+  v_rescue uuid := gen_random_uuid();
   v_month date := nestscout_private.kael_quota_month(clock_timestamp());
 begin
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
@@ -125,7 +126,8 @@ begin
   if (select charged_tokens from nestscout_private.kael_account_token_usage where actor_id=v_actor and month=v_month) <> 964
     then raise exception 'The conservative bound was not charged'; end if;
   if public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'gpt-4o',p_input=>300,p_output=>20) is distinct from 'denied'
-    or public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'DeepSeek-V4.1-Flash-1017',p_input=>300,p_output=>20) is distinct from 'settled'
+    or public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'DeepSeek-V4.1-Flash-1017',p_input=>300,p_output=>20) is distinct from 'denied'
+    or public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'DeepSeek-V4.1-Flash-1214',p_input=>300,p_output=>20) is distinct from 'settled'
     or public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'deepseek-flash',p_input=>1,p_output=>1) is distinct from 'denied'
     then raise exception 'Settlement was not exact and unique'; end if;
   if (select charged_tokens from nestscout_private.kael_account_token_usage where actor_id=v_actor and month=v_month) <> 320
@@ -133,6 +135,12 @@ begin
   perform public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','deepseek-flash','fallback',900,100);
   if (select charged_tokens from nestscout_private.kael_account_token_usage where actor_id=v_actor and month=v_month) <> 1320
     then raise exception 'An unsettled fallback lost its reservation'; end if;
+  if public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','claude-haiku-5-5','generation',900,100) is distinct from 'denied'
+    or public.kael_account_model_attempt(v_actor,v_run,v_rescue,'reserve','claude-haiku-5-5','fallback',900,100) is distinct from 'reserved'
+    or public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','claude-haiku-5-5','fallback',900,100) is distinct from 'denied'
+    or public.kael_account_model_attempt(v_actor,v_run,v_rescue,'settle',p_served_model=>'deepseek-flash',p_input=>300,p_output=>20) is distinct from 'denied'
+    or public.kael_account_model_attempt(v_actor,v_run,v_rescue,'settle',p_served_model=>'claude-haiku-5-5',p_input=>300,p_output=>20) is distinct from 'settled'
+    then raise exception 'Haiku answered more than one refused turn or was charged under another name'; end if;
   update nestscout_private.kael_account_token_usage set charged_tokens = 500000 - 1000 where actor_id=v_actor and month=v_month;
   if public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','deepseek-flash','generation',901,100) is distinct from 'quota_exhausted'
     then raise exception 'A reservation crossed the monthly quota'; end if;

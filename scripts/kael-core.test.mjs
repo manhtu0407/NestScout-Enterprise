@@ -680,7 +680,7 @@ test('Anthropic Haiku omits unsupported effort settings', () => {
 const pilotEnv = { ...baseEnv, SUPABASE_URL: 'http://127.0.0.1:23624', KAEL_DEVELOPER_PILOT: 'local_8085',
   KAEL_DEVELOPER_PILOT_ID: '00000000-0000-4000-8000-000000008085', DEEPSEEK_API_KEY: 'test-deepseek-key' };
 
-function pilotStream(model = 'DeepSeek-V4.1-Flash-1017', usage = { prompt_tokens: 100, completion_tokens: 10, prompt_cache_hit_tokens: 40, prompt_cache_miss_tokens: 60, total_tokens: 110 }) {
+function pilotStream(model = 'DeepSeek-V4.1-Flash-1214', usage = { prompt_tokens: 100, completion_tokens: 10, prompt_cache_hit_tokens: 40, prompt_cache_miss_tokens: 60, total_tokens: 110 }) {
   return sse([['message', { model, choices: [{ delta: { content: 'Chào bạn' }, finish_reason: null }] }],
     ['message', { model, choices: [{ delta: {}, finish_reason: 'stop' }] }],
     ...(usage ? [['message', { model, choices: [], usage }]] : [])]) + 'data: [DONE]\n\n';
@@ -791,18 +791,18 @@ test('strict Flash streams validate actual identity and final cache-aware usage 
   const provider = createDeepSeekProvider(config, async () => pilotResponse(body));
   const turn = await provider.complete(request(), delta => { seen.push(delta); release(); });
   assert.deepEqual(seen, ['Chào bạn']);
-  assert.equal(turn.model, 'DeepSeek-V4.1-Flash-1017');
+  assert.equal(turn.model, 'DeepSeek-V4.1-Flash-1214');
   assert.equal(turn.requestedModel, 'deepseek-flash');
   assert.deepEqual(turn.usage, { inputTokens: 100, cachedInputTokens: 40, outputTokens: 10 });
 });
 
 test('strict Flash denies foreign models, absent or inconsistent usage and truncated SSE', async () => {
   const validUsage = { prompt_tokens: 100, completion_tokens: 10, prompt_cache_hit_tokens: 40, prompt_cache_miss_tokens: 60, total_tokens: 110 };
-  for (const payload of [pilotStream('deepseek-v4-pro'), pilotStream('', validUsage), pilotStream(undefined, null),
+  for (const payload of [pilotStream('deepseek-v4-pro'), pilotStream('DeepSeek-V4.1-Flash-1017'), pilotStream('', validUsage), pilotStream(undefined, null),
     pilotStream(undefined, { ...validUsage, total_tokens: 111 }), pilotStream(undefined, { ...validUsage, prompt_cache_hit_tokens: -1 }),
     pilotStream(undefined, { ...validUsage, completion_tokens: '10' }), pilotStream().replace('data: [DONE]\n\n', ''),
-    pilotStream().replace('DeepSeek-V4.1-Flash-1017', 'deepseek-flash'),
-    pilotStream().replace(/"model":"DeepSeek-V4\.1-Flash-1017","choices":\[\]/, '"model":"unexpected provider model","choices":[]')]) {
+    pilotStream().replace('DeepSeek-V4.1-Flash-1214', 'deepseek-flash'),
+    pilotStream().replace(/"model":"DeepSeek-V4\.1-Flash-1214","choices":\[\]/, '"model":"unexpected provider model","choices":[]')]) {
     const provider = createDeepSeekProvider({ ...deepseekConfig, verifiedModels: pilotServedModels }, async () => pilotResponse(streamOf([payload])));
     await assert.rejects(provider.complete(request(), () => {}), error => error instanceof ProviderError);
   }
@@ -834,7 +834,7 @@ test('pilot reserves before transport, records real served identity and reconcil
     if (url.endsWith('/kael_pilot_charge')) {
       actions.push(body.p_action);
       if (body.p_action === 'settle') {
-        assert.equal(body.p_model, 'DeepSeek-V4.1-Flash-1017');
+        assert.equal(body.p_model, 'DeepSeek-V4.1-Flash-1214');
         assert.equal(body.p_cached, 40);
       }
       return Response.json({ ok: true });
@@ -901,7 +901,7 @@ test('pilot diagnostics distinguish HTTP rejection, timeout and invalid SSE with
 });
 
 test('paid stream lifecycle violations retain reservations rather than settling a fabricated completion', async () => {
-  const model = 'DeepSeek-V4.1-Flash-1017';
+  const model = 'DeepSeek-V4.1-Flash-1214';
   const extraChoice = sse([['message', { model, choices: [{ delta: { content: ' forbidden after terminal' }, finish_reason: null }] }]]);
   const valid = pilotStream();
   const afterFinish = valid.indexOf('event: message', valid.indexOf('finish_reason":"stop"'));
@@ -923,7 +923,7 @@ test('paid stream lifecycle violations retain reservations rather than settling 
 });
 
 test('strict Flash accepts a consistent thinking tool stream without exposing reasoning as visible text', async () => {
-  const model = 'DeepSeek-V4.1-Flash-1017';
+  const model = 'DeepSeek-V4.1-Flash-1214';
   const payload = sse([
     ['message', { model, choices: [{ delta: { reasoning_content: 'private ephemeral reasoning' }, finish_reason: null }] }],
     ['message', { model, choices: [{ delta: { tool_calls: [{ index: 0, id: 'read-1', function: { name: 'knowledge_search', arguments: '{"query":"an toàn"}' } }] }, finish_reason: null }] }],
@@ -2639,7 +2639,7 @@ test('account metering reserves a conservative token bound before transport and 
   assert.equal(reserve.p_max_output, request().maxOutputTokens);
   assert.equal(reserve.p_pilot, undefined);
   assert.equal(settle.p_attempt, reserve.p_attempt);
-  assert.deepEqual([settle.p_served_model, settle.p_input, settle.p_output], ['DeepSeek-V4.1-Flash-1017', 100, 10]);
+  assert.deepEqual([settle.p_served_model, settle.p_input, settle.p_output], ['DeepSeek-V4.1-Flash-1214', 100, 10]);
 });
 
 test('exhausted, refused or unreachable account reservations never reach DeepSeek', async () => {
