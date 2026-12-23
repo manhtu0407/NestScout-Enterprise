@@ -62,5 +62,22 @@ select lives_ok($$select public.submit_service_request('10000000-0000-4000-8000-
 select is((select count(*)::integer from public.service_requests), 1, 'A Customer reads only their own requests');
 reset role;
 
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select public.submit_service_request(('10000000-0000-4000-8000-00000000010' || n)::uuid, 'Limit fixture') from generate_series(1, 3) n;
+select throws_ok($$select public.submit_service_request('10000000-0000-4000-8000-000000000104', 'Limit fixture')$$, '22023', 'open request limit', 'A sixth open request is refused');
+select throws_ok($$insert into public.service_requests (submission_key, description) values ('10000000-0000-4000-8000-000000000104', 'Limit fixture')$$,
+  '22023', 'open request limit', 'A direct insert meets the same limit');
+select lives_ok($$select public.submit_service_request('10000000-0000-4000-8000-000000000103', 'Limit fixture')$$, 'A retry of an existing request still succeeds at the limit');
+select public.cancel_service_request(id) from public.service_requests;
+select public.submit_service_request(('10000000-0000-4000-8000-00000000011' || n)::uuid, 'Limit fixture') from generate_series(1, 5) n;
+select public.cancel_service_request(id) from public.service_requests where cancelled_at is null;
+select throws_ok($$select public.submit_service_request('10000000-0000-4000-8000-000000000116', 'Limit fixture')$$, '22023', 'daily request limit', 'An eleventh request in one day is refused');
+reset role;
+update public.service_requests set created_at = created_at - interval '1 day' where owner_id = '00000000-0000-4000-8000-0000000000a1';
+set local role authenticated;
+select lives_ok($$select public.submit_service_request('10000000-0000-4000-8000-000000000116', 'Limit fixture')$$, 'The daily limit resets the next day');
+reset role;
+
 select * from finish();
 rollback;

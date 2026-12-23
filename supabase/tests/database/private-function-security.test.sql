@@ -41,6 +41,7 @@ select is_empty($$
       'admin_finance_refund_cancel_allocation','admin_finance_cash_refund_basis','admin_finance_debt_collections','admin_finance_confirm_debt_collection',
       'propose_itemized_scope','attach_material_receipt','material_receipt_access',
       'admin_finance_collection_review','admin_finance_collection_reviews',
+      'service_job_terms','my_conduct','appeal_conduct_event','admin_decide_conduct_event','admin_quality_review',
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
       'dispatch_summary','cancel_service_request','redispatch_service_request','retry_service_dispatch','set_request_service','release_service_job','request_service_reassignment','escalate_service_job',

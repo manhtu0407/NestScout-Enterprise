@@ -252,8 +252,10 @@ declare
 begin
   perform public.finance_test_actor(4);
   for n in 3..101 loop
+    perform set_config('request.jwt.claims', '', true);
     insert into public.service_requests (owner_id, submission_key, description, location, service_id)
       values (v_customer, gen_random_uuid(), 'Monthly eligible-order fixture', 'Fixture location', 'electric') returning id into v_request;
+    perform public.finance_test_actor(4);
     insert into public.service_quotes (request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
       values (v_request, 1, 'Fixture quote', 200000, 'VND', clock_timestamp() + interval '1 day', clock_timestamp(), v_customer)
       returning id into v_quote;
@@ -302,9 +304,10 @@ declare
   v_worker uuid := '99100000-0000-4000-8000-000000000007';
   v_order jsonb;
 begin
-  perform public.finance_test_actor(4);
+  perform set_config('request.jwt.claims', '', true);
   insert into public.service_requests (owner_id, submission_key, description, location, service_id)
     values (v_customer, gen_random_uuid(), 'Repayment fixture', 'Fixture location', 'electric') returning id into v_request;
+  perform public.finance_test_actor(4);
   insert into public.service_quotes (request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
     values (v_request, 1, 'Fixture quote', p_gross, 'VND', clock_timestamp() + interval '1 day', clock_timestamp(), v_customer)
     returning id into v_quote;
@@ -773,7 +776,7 @@ create function public.labour_actor(p_actor integer) returns void language sql a
     'is_anonymous', false, 'aal', 'aal2', 'amr', '[{"method":"password"}]'::jsonb,
     'session_id', '9a700000-0000-4000-8000-00000000001' || p_actor)::text, true);
 $$;
-create function public.labour_job(p_worker integer, p_customer integer, p_labour bigint, p_materials bigint default 0, p_evidenced boolean default true)
+create function public.labour_job(p_worker integer, p_customer integer, p_labour bigint, p_materials bigint default 0, p_evidenced boolean default true, p_auto boolean default false)
 returns uuid language plpgsql as $$
 declare
   v_customer uuid := ('9a700000-0000-4000-8000-00000000000' || p_customer)::uuid;
@@ -784,6 +787,7 @@ declare
   v_job uuid;
   v_scope uuid;
 begin
+  perform set_config('request.jwt.claims', '', true);
   insert into public.service_requests (owner_id, submission_key, description, location, service_id)
     values (v_customer, gen_random_uuid(), 'Labour rules fixture', 'Fixture location', 'water') returning id into v_request;
   insert into public.service_quotes (request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
@@ -801,6 +805,13 @@ begin
     if p_evidenced then
       update public.service_scope_materials set receipt_path = 'fixture/' || v_scope, receipt_attached_at = now() where scope_change_id = v_scope;
     end if;
+  end if;
+  if p_auto then
+    update public.service_jobs set stage = 'submitted' where id = v_job;
+    insert into public.service_submissions (job_id, submitted_by, submission_key, submitted_from_version, evidence, review_due_at)
+      values (v_job, v_worker, gen_random_uuid(), 1, 'Finished', clock_timestamp() - interval '1 minute');
+    perform nestscout_private.sweep_submitted_work();
+    return v_job;
   end if;
   update public.service_jobs set stage = 'completed' where id = v_job;
   insert into public.service_job_events (job_id, actor_id, event, version) values (v_job, v_customer, 'accepted', 9);
@@ -847,7 +858,7 @@ select throws_ok($$select public.labour_open(current_setting('test.labour_new'):
 select throws_ok($$select public.labour_open(current_setting('test.labour_new')::uuid, 90000, 89940, 'enterprise_qr')$$, '22023',
   'business payment unavailable', 'A real order cannot use the synthetic QR');
 select is(public.finance_checkout_read(current_setting('test.labour_new')::uuid),
-  '{"state":"ready","gross":"1000000","synthetic_qr":false,"revision":3,"labour":"600000","materials":"400000"}'::jsonb,
+  '{"state":"ready","gross":"1000000","synthetic_qr":false,"revision":3,"auto_accepted":false,"labour":"600000","materials":"400000"}'::jsonb,
   'The Customer sees labour and materials before paying');
 select set_config('test.labour_new_order', public.labour_open(current_setting('test.labour_new')::uuid, 90000, 89940)::text, true);
 select results_eq($$select o ->> 'payable', o ->> 'discount', o ->> 'promotion_bps' from (select current_setting('test.labour_new_order')::jsonb o) x$$,
@@ -1029,6 +1040,38 @@ select results_eq($$select o ->> 'payable', o -> 'receipt' ->> 'labour', o -> 'r
 select public.labour_actor(2);
 select throws_ok(format('select public.attach_material_receipt(%L, ''{1}'', ''x'')', (select id from public.service_scope_changes
   where job_id = current_setting('test.labour_dispute')::uuid)), '22023', 'checkout already opened', 'Receipts are fixed once the checkout opens');
+
+select set_config('test.labour_auto', public.labour_job(2, 6, 600000, 400000, true, true)::text, true);
+select set_config('test.labour_manual', public.labour_job(2, 7, 300000)::text, true);
+create function public.labour_worker_open(p_job uuid, p_worker integer, p_commission bigint, p_method text default 'direct') returns jsonb language sql as $$
+  select public.finance_v2_open(p_job, ('9a700000-0000-4000-8000-00000000000' || p_worker)::uuid, p_method,
+    public.finance_v2_checkout_basis(p_job, ('9a700000-0000-4000-8000-00000000000' || p_worker)::uuid), p_commission, 0);
+$$;
+select public.labour_actor(2);
+select results_eq($$select r ->> 'state', r ->> 'auto_accepted', r ->> 'labour' from (select public.finance_checkout_read(current_setting('test.labour_auto')::uuid) r) x$$,
+  $$values ('ready', 'true', '600000')$$, 'The Worker can record cash for work accepted automatically');
+select is(public.finance_checkout_read(current_setting('test.labour_manual')::uuid) ->> 'state', 'unavailable', 'The Worker cannot open a checkout the Customer accepted');
+select throws_ok($$select public.labour_worker_open(current_setting('test.labour_manual')::uuid, 2, 45000)$$, '42501', 'checkout unavailable', 'Only automatic acceptance lets a Worker open the checkout');
+select throws_ok($$select public.labour_worker_open(current_setting('test.labour_auto')::uuid, 1, 90000)$$, '42501', 'checkout unavailable', 'Another Worker cannot open it');
+select throws_ok($$select public.labour_worker_open(current_setting('test.labour_auto')::uuid, 2, 90000, 'enterprise_qr')$$, '22023', 'unsupported method', 'A Worker records cash only');
+select set_config('test.labour_auto_order', public.labour_worker_open(current_setting('test.labour_auto')::uuid, 2, 90000)::text, true);
+select results_eq($$select o ->> 'payable', o ->> 'auto_accepted' from (select current_setting('test.labour_auto_order')::jsonb o) x$$, $$values ('1000000', 'true')$$,
+  'The cash order keeps the agreed total');
+select is(public.finance_confirm_direct(current_setting('test.labour_auto')::uuid, (current_setting('test.labour_auto_order')::jsonb ->> 'reference')::uuid, 1000000) ->> 'state',
+  'settled', 'The Worker confirmation settles work accepted automatically');
+select results_eq($$select commission_minor, worker_delta_minor from nestscout_private.finance_order_journal where job_id = current_setting('test.labour_auto')::uuid$$,
+  $$values (90000::bigint, -90000::bigint)$$, 'The commission is recorded once');
+
+select ok(current_setting('test.labour_auto')::uuid in (select job_id from nestscout_private.finance_rewardable_orders('9a700000-0000-4000-8000-000000000002',
+  nestscout_private.finance_business_month(now()))), 'The settled order counts toward the monthly reward');
+insert into public.service_cases (id, job_id, kind, opened_by, operation_key, reason)
+  values ('9a700000-0000-4000-8000-000000000097', current_setting('test.labour_auto')::uuid, 'aftercare', '9a700000-0000-4000-8000-000000000006', gen_random_uuid(), 'Leak');
+select ok(current_setting('test.labour_auto')::uuid in (select job_id from nestscout_private.finance_rewardable_orders('9a700000-0000-4000-8000-000000000002',
+  nestscout_private.finance_business_month(now()))), 'An open warranty request does not remove the reward');
+insert into nestscout_private.service_case_resolutions (case_id, resolved_by, outcome, note, resolution_key, worker_fault)
+  values ('9a700000-0000-4000-8000-000000000097', '9a700000-0000-4000-8000-000000000009', 'resolved', 'Poor joint', gen_random_uuid(), true);
+select ok(current_setting('test.labour_auto')::uuid not in (select job_id from nestscout_private.finance_rewardable_orders('9a700000-0000-4000-8000-000000000002',
+  nestscout_private.finance_business_month(now()))), 'A workmanship fault removes the reward');
 set constraints all immediate;
 
 select * from finish();

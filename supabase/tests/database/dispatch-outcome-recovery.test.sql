@@ -139,8 +139,15 @@ select lives_ok($$select public.accept_service_invitation(current_setting('test.
 
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a2c1","role":"authenticated"}', true);
 select is((select state from public.get_dispatch_summary(array[current_setting('test.c')::uuid])), 'assigned', 'An accepted offer reports assigned');
-select is((select can_cancel from public.get_dispatch_summary(array[current_setting('test.c')::uuid])), false, 'An assigned request cannot be cancelled here');
-select throws_ok($$select public.cancel_service_request(current_setting('test.c')::uuid)$$, 'PGRST', nestscout_private.conflict_body('already assigned'), 'Cancelling an assigned request is rejected');
+select is((select can_cancel from public.get_dispatch_summary(array[current_setting('test.c')::uuid])), true, 'An assigned request can be cancelled before the worker sets out');
+select is(public.cancel_service_request(current_setting('test.c')::uuid), current_setting('test.c')::uuid, 'Cancelling an assigned request succeeds');
+select is((select state from public.get_dispatch_summary(array[current_setting('test.c')::uuid])), 'cancelled', 'The cancelled request reports cancelled');
+reset role;
+select is((select count(*) from public.service_jobs where request_id = current_setting('test.c')::uuid)::integer, 0, 'The job ends with the cancellation');
+select is((select reason from public.service_job_releases where request_id = current_setting('test.c')::uuid), 'customer_cancelled', 'The release records who cancelled');
+select is((select count(*) from public.service_invitations where request_id = current_setting('test.c')::uuid and state = 'open')::integer, 0, 'No replacement worker is invited');
+select is((select count(*) from public.notifications where kind = 'job_withdrawn' and recipient_id = '00000000-0000-4000-8000-00000000a2d3')::integer, 1, 'The worker is told about the cancellation');
+set local role authenticated;
 
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a2c2","role":"authenticated"}', true);
 select set_config('test.d', public.submit_service_request('32000000-0000-4000-8000-000000000004', 'Cầu dao nhảy liên tục', 'Quận 3', 'electric')::text, true);

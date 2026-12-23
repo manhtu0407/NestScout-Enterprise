@@ -231,6 +231,8 @@ select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L,
   '22023', 'invalid resolution', 'Only an accepted dispute can carry a price adjustment');
 select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L, gen_random_uuid(), 30000, 0)', current_setting('test.case2'), 'resolved', 'x'),
   '22023', 'refund above authority', 'A refund above the configured authority is refused');
+select throws_ok(format('select public.operator_resolve_service_case(%L, %L, %L, gen_random_uuid(), 0, 0, true)', current_setting('test.case2'), 'declined', 'x'),
+  '22023', null, 'Worker fault cannot be recorded on a declined case');
 select set_config('test.res2', public.operator_resolve_service_case(current_setting('test.case2')::uuid, 'resolved', 'Goodwill after repair visit',
   '95900000-0000-4000-8000-000000000006', 20000, 0)::text, true);
 select is(current_setting('test.res2')::jsonb ->> 'duplicate', 'false', 'An operator resolves the warranty claim with a refund request');

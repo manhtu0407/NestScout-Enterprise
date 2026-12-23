@@ -56,5 +56,31 @@ select is(nestscout_private.schedule_account_deletion_sweeper(), 'scheduled', 'R
 select is((select count(*)::integer from cron.job where jobname = 'nestscout-account-deletion-sweeper'), 1,
   'Rescheduling keeps a single job');
 
+insert into auth.users (id, aud, role) values
+  ('00000000-0000-4000-8000-0000000000d4', 'authenticated', 'authenticated'), ('00000000-0000-4000-8000-0000000000d5', 'authenticated', 'authenticated');
+insert into public.service_requests (id, owner_id, submission_key, description) values
+  ('d4000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000d4', gen_random_uuid(), 'Open work'),
+  ('d4000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-0000000000d4', gen_random_uuid(), 'Not assigned yet');
+insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by) values
+  ('d4000000-0000-4000-8000-000000000003', 'd4000000-0000-4000-8000-000000000001', 1, 'Scope', 100000, 'VND', now() + interval '1 day', now(), '00000000-0000-4000-8000-0000000000d4');
+insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at, state) values
+  ('d4000000-0000-4000-8000-000000000004', 'd4000000-0000-4000-8000-000000000001', 'd4000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-0000000000d5', now() + interval '1 day', 'accepted');
+insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage) values
+  ('d4000000-0000-4000-8000-000000000005', 'd4000000-0000-4000-8000-000000000001', 'd4000000-0000-4000-8000-000000000003', 'd4000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-0000000000d5', 'working');
+insert into nestscout_private.conduct_events (user_id, role, kind, points, job_id, request_id) values
+  ('00000000-0000-4000-8000-0000000000d4', 'customer', 'late_cancel', 0, gen_random_uuid(), 'd4000000-0000-4000-8000-000000000001');
+insert into public.account_deletion_requests (user_id, requested_at) values
+  ('00000000-0000-4000-8000-0000000000d4', clock_timestamp() - interval '16 days'), ('00000000-0000-4000-8000-0000000000d5', clock_timestamp() - interval '16 days');
+select is(nestscout_private.sweep_account_deletions(), 0, 'Neither the Customer nor the Worker of open work is erased');
+update public.service_jobs set stage = 'completed' where id = 'd4000000-0000-4000-8000-000000000005';
+insert into public.service_cases (id, job_id, kind, opened_by, operation_key, reason) values
+  ('d4000000-0000-4000-8000-000000000006', 'd4000000-0000-4000-8000-000000000005', 'aftercare', '00000000-0000-4000-8000-0000000000d4', gen_random_uuid(), 'Leak');
+select is(nestscout_private.sweep_account_deletions(), 0, 'An unresolved case also postpones erasure');
+insert into nestscout_private.service_case_resolutions (case_id, resolved_by, outcome, note, resolution_key) values
+  ('d4000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-0000000000d3', 'declined', 'Closed', gen_random_uuid());
+select is(nestscout_private.sweep_account_deletions(), 2, 'Both accounts are erased once everything is closed');
+select is((select count(*)::integer from public.service_requests where id = 'd4000000-0000-4000-8000-000000000002' and cancelled_at is null), 0, 'An unassigned request does not outlive the account');
+select is((select count(*)::integer from nestscout_private.conduct_events where user_id = '00000000-0000-4000-8000-0000000000d4'), 0, 'Conduct records are erased with the account');
+
 select * from finish();
 rollback;
