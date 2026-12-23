@@ -118,7 +118,6 @@ export const horizonLight = {
   },
   kaelReply: {
     ink: '#11161C', inkClear: '#11161C00', soft: '#56606B', softClear: '#56606B00', muted: '#6B7683', danger: '#B3261E', optionFill: '#F3F4F6', selected: '#11161C', selectedText: '#FFFFFF',
-    faceDome: '#7B8798', faceOrb: '#FFE9C9', faceEar: '#5D6878', faceShell: '#DCDDE1', faceVisor: '#1C212A', faceBrim: '#A3AEBD', faceEdge: '#D3D9E1', faceEye: '#FFF7EC', faceGlow: '#FFCF8F',
   },
   kaelMotion: {
     shimmerBase: '#7C7C7C', shimmerHighlight: '#0D0D0D',
@@ -467,7 +466,6 @@ export const horizonDark: Variant<typeof horizonLight> = {
   },
   kaelReply: {
     ink: '#FFFFFF', inkClear: '#FFFFFF00', soft: '#B4B4BB', softClear: '#B4B4BB00', muted: '#8E8E96', danger: '#FF8F86', optionFill: '#1C1C1E', selected: '#FFFFFF', selectedText: '#000000',
-    faceDome: '#7B8798', faceOrb: '#FFE9C9', faceEar: '#5D6878', faceShell: '#E6E3E2', faceVisor: '#1C212A', faceBrim: '#A3AEBD', faceEdge: '#D3D9E1', faceEye: '#FFF7EC', faceGlow: '#FFCF8F',
   },
   kaelMotion: {
     shimmerBase: secondaryLabel, shimmerHighlight: '#FFFFFF',

@@ -19,4 +19,10 @@ registerHooks({
 
 const { default: expoConfig } = await import('eslint-config-expo/flat.js');
 
-export default [...expoConfig, { ignores: ['node_modules/**', '.expo/**', 'dist/**'] }];
+const { assetExts } = workspaceRequire('./package.json').metro.resolver;
+const assetRequires = {
+  files: ['**/*.ts', '**/*.tsx'],
+  rules: { '@typescript-eslint/no-require-imports': ['warn', { allow: [`\\.(${[...assetExts, 'json'].join('|')})$`] }] },
+};
+
+export default [...expoConfig, assetRequires, { ignores: ['node_modules/**', '.expo/**', 'dist/**'] }];

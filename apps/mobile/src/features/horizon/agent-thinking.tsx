@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type ReactNode } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { KaelShimmerText } from './kael-shimmer-text';
@@ -58,20 +58,19 @@ export function ThinkingStars({ paused = false }: StarsProps) {
   return <View style={styles.stars}>{metrics.starSpots.map((spot, index) => <Star key={index} spot={spot} index={index} still={reduceMotion || paused}/>)}</View>;
 }
 
-type Props = { label?: string; showTimer?: boolean; mark?: ReactNode };
+type Props = { label?: string; showTimer?: boolean };
 
-export function AgentThinking({ label = 'Kael đang nghĩ', showTimer = true, mark }: Props) {
+export function AgentThinking({ label = 'Kael đang nghĩ', showTimer = true }: Props) {
   const shimmer = useHorizonPalette().designKit;
-  return <View accessible accessibilityLabel={label} accessibilityLiveRegion="polite" aria-busy style={[styles.root, mark === undefined && styles.inset]}>
-    {mark ?? <ThinkingStars/>}
+  return <View accessible accessibilityLabel={label} accessibilityLiveRegion="polite" aria-busy style={styles.root}>
+    <ThinkingStars/>
     <KaelShimmerText baseColor={shimmer.faint} highlightColor={shimmer.text} style={styles.label}>{label}</KaelShimmerText>
     {showTimer && <Elapsed/>}
   </View>;
 }
 
 const styles = StyleSheet.create({
-  root: { flexDirection: 'row', alignItems: 'center', gap: metrics.thinkingGap },
-  inset: { paddingHorizontal: metrics.thinkingPad },
+  root: { flexDirection: 'row', alignItems: 'center', gap: metrics.thinkingGap, paddingHorizontal: metrics.thinkingPad },
   stars: { width: metrics.starCluster, height: metrics.starCluster },
   label: { fontSize: metrics.thinkingLabel, fontWeight: metrics.titleWeight },
   timer: { color: colors.faint, fontSize: metrics.captionSize, fontFamily: Platform.select({ ios: metrics.iosMonoFont, default: metrics.monoFont }), fontVariant: ['tabular-nums'] },

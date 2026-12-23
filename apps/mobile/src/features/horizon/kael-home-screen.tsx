@@ -26,9 +26,9 @@ import { ConversationMenu } from './conversation-menu';
 import type { ConversationMenuItem } from './conversation-menu';
 import { KaelFailureNote, type KaelFailure } from './kael-failure-note';
 import { KaelIntro } from './kael-intro';
+import { expressionForKael, useKaelLiveState } from './kael-live-state';
 import { kaelIntroSession } from './kael-intro-session';
 import { KaelChatNav } from './kael-nav';
-import { expressionForPhase } from './kael-phase';
 import type { KaelPhase, KaelPhaseIssue } from './kael-phase';
 import { useKaelMotion, useReduceMotion } from './kael-motion';
 import { KaelProgressSheet } from './kael-progress-sheet';
@@ -45,7 +45,6 @@ import type { Transition } from './kael-scroll-anchor';
 
 const metrics = horizonLayout.kaelCompanion;
 const bubbles = horizonLayout.kaelHomeScreen;
-const historyClearance = metrics.historyDockGap + horizonLayout.glass.controlSize;
 const mascotClearance = Math.max(0, metrics.companionWidth * metrics.plushAspectRatio - metrics.companionSeatOverlap);
 
 type Props = {
@@ -85,6 +84,8 @@ type Props = {
   topInset?: number;
   processingTaskId?: string | null;
   suggestion?: string | null;
+  receipt?: string | null;
+  opening?: boolean;
   onCommunity?: () => void;
   onMe?: () => void;
   navTab?: KaelNavTab;
@@ -115,7 +116,7 @@ function chatDays(messages: readonly KaelChatMessage[]): ReadonlyMap<string, Cha
   return days;
 }
 
-export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, failure = null, onRecover, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, steps = noSteps, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, onCommunity, onMe, navTab = 'chat' }: Props) {
+export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, onAnswer, onRate, onRegenerate, composerError, failure = null, onRecover, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, steps = noSteps, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, receipt = null, opening = false, onCommunity, onMe, navTab = 'chat' }: Props) {
   const localize = useLocalizedCopy();
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
@@ -219,7 +220,11 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     return () => { stopWatchdog(); subscriptions.forEach(subscription => subscription.remove()); };
   }, [remeasure, run, cancelPendingScroll]);
   const { progress, landing, reaction, react } = useKaelMotion(chatActive, reduceMotion);
-  const expression = expressionForPhase(kaelPhase);
+  const { state: kaelState, moment: kaelMoment, cue, noteVoice, noteTyping, noteReveal } = useKaelLiveState({
+    conversationKey, messages, busy, steps, tasks, approvals, question, failure, composerError, processingTaskId, phase: kaelPhase, phaseIssue: kaelPhaseIssue,
+    progress: requestProgress ?? null, receipt, imageCount: draftImages?.length ?? 0, opening,
+  });
+  const expression = expressionForKael(kaelPhase, kaelState);
   const previousExpression = useRef(expression);
 
   const [seenConversation, setSeenConversation] = useState(hasConversation);
@@ -265,8 +270,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   const recent = recentQuestions(messages);
   const [history, setHistory] = useState(recent);
   if (!sameQuestions(history, recent)) setHistory(recent);
-  const dockClearance = hasConversation ? (history.length > 0 ? historyClearance : 0) : mascotClearance;
-  const conversationBottom = footerHeight + (mascotDocked ? dockClearance : 0);
+  const conversationBottom = footerHeight + (mascotDocked ? mascotClearance : 0);
 
   const toggleMenu = useCallback(() => setMenuOpen(open => !open), []);
   const notify = (message: string) => setMenuNotice(message);
@@ -290,17 +294,22 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
   };
   const latest = useRef({ copyText, onRate, onRegenerate, onAnswer, speech, onInput, onSubmit, onClearComposerError });
   useLayoutEffect(() => { latest.current = { copyText, onRate, onRegenerate, onAnswer, speech, onInput, onSubmit, onClearComposerError }; });
-  const changeInput = useCallback((value: string) => { setMenuNotice(null); latest.current.onInput(value); }, []);
+  const changeInput = useCallback((value: string) => { setMenuNotice(null); noteTyping(); latest.current.onInput(value); }, [noteTyping]);
   const submitInput = useCallback((images: readonly ComposerImage[]) => { setChatActive(true); latest.current.onSubmit(images); }, []);
   const mediaChanged = useCallback(() => { setMenuNotice(null); latest.current.onClearComposerError(); }, []);
   const rowHandlers = useMemo<ReplyRowHandlers>(() => ({
     onCopy: text => latest.current.copyText(text),
-    onRate: (message, rating, reason) => latest.current.onRate?.(message, rating, reason) ?? Promise.resolve(false),
+    onRate: async (message, rating, reason) => {
+      const saved = await (latest.current.onRate?.(message, rating, reason) ?? false);
+      if (saved && rating !== null) cue(rating === 'up' ? 'love' : 'confused');
+      return saved;
+    },
     onRegenerate: message => latest.current.onRegenerate?.(message),
     onSpeak: (id, text) => latest.current.speech.toggle(id, text),
     onToggleSelect: id => setSelectingId(current => current === id ? null : id),
     onAnswer: answer => latest.current.onAnswer?.(answer),
-  }), []);
+    onReveal: noteReveal,
+  }), [cue, noteReveal]);
   const days = chatDays(messages);
   const draft = busy || draftLocked || question !== null || !onAnswer ? null : openRequestDraft(tasks, approvals);
   const fillDraft = (label: string) => changeInput(input.trim() === '' ? `${label}: ` : `${input.trimEnd()}\n${label}: `);
@@ -356,12 +365,12 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
     {chatActive && <ScrollEdgeFade testID="kael-edge-top" edge="top" solid={topInset} fade={metrics.navHeight + metrics.edgeFade.top}/>}
     {chatActive && footerHeight > 0 && <ScrollEdgeFade testID="kael-edge-bottom" edge="bottom" solid={footerHeight} fade={metrics.edgeFade.bottom}/>}
     <SteadyIntro progress={progress} footerHeight={footerHeight} interactive={!chatActive}/>
-    <SteadyStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} seatHeight={footerHeight > 0 ? footerHeight : null} stageHeight={rootHeight > 0 ? rootHeight : null} navHeight={metrics.navHeight} hidden={chatActive && (hasConversation || !mascotDocked)}/>
+    <SteadyStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} state={kaelState} moment={kaelMoment} docked={chatActive} seatHeight={footerHeight > 0 ? footerHeight : null} stageHeight={rootHeight > 0 ? rootHeight : null} navHeight={metrics.navHeight} hidden={chatActive && !mascotDocked}/>
     {chatActive && mascotDocked && footerHeight > 0 && history.length > 0 && <View testID="kael-history-dock" style={[styles.historyDock, { bottom: footerHeight + metrics.historyDockGap }]}>
       <ChatHistory entries={history} onPick={changeInput} disabled={draftLocked}/>
     </View>}
     <View ref={footerRef} testID="kael-footer-layout" style={[styles.footer, { paddingBottom: footerBottom }]} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
-      <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} besideHistory={hasConversation} onMediaChange={mediaChanged} initialImages={draftImages} autonomy={autonomy} holdOpen={composerOpen} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked} suggestion={busy || question !== null || approvals.length > 0 ? null : suggestion}/>
+      <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} besideHistory={hasConversation} onMediaChange={mediaChanged} onListening={noteVoice} initialImages={draftImages} autonomy={autonomy} holdOpen={composerOpen} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked} suggestion={busy || question !== null || approvals.length > 0 ? null : suggestion}/>
       {!keyboardShown && onCommunity && onMe && <KaelTabBar active={navTab} onCommunity={onCommunity} onMe={onMe}/>}
     </View>
     {chatActive && <SteadyNav title={title} onMenu={onMenu} onOptions={toggleMenu}/>}
