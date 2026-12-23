@@ -317,6 +317,7 @@ select is(public.kael_photo_reserve('00000000-0000-4000-8000-0000000000a1', gen_
   'The quota still stops the fiftieth pending photo');
 reset role;
 
+update public.service_jobs set stage = 'completed' where id = '70000000-0000-4000-8000-000000000001';
 insert into public.account_deletion_requests (user_id, requested_at) values ('00000000-0000-4000-8000-0000000000a1', clock_timestamp() - interval '20 days');
 select is(nestscout_private.sweep_account_deletions(), 0, 'Account erasure waits for the photo files');
 select is((select count(*)::integer from public.kael_media where owner_id = '00000000-0000-4000-8000-0000000000a1' and state <> 'deleting'), 0, 'Account erasure removes order photos too');

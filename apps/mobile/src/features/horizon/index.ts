@@ -24,6 +24,7 @@ export { QuotesScreen } from './quotes-screen';
 export { RequestsScreen } from './requests-screen';
 export { SectionCacheGuard } from './customer-cache';
 export { JobSignoffHost } from './job-signoff-host';
+export { TermsGate } from './terms-gate';
 export type { ServiceRequest } from './requests-screen';
 export { sampleWorkerJobs } from './worker-jobs';
 export { KaelHomeLoading } from './skeleton-layouts';

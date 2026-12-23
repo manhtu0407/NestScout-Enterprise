@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { counterQuoteScope, decideQuoteScope, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, PressScale, readQuoteScopeProposals, type QuoteScopeProposal, SwipeView } from '@/features/shared';
+import { counterQuoteScope, decideQuoteScope, fieldText, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, PressScale, readQuoteScopeProposals, type QuoteScopeProposal, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -23,6 +23,8 @@ import { workflowMessage } from './workflow-messages';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
 import { FinalCheckout } from './final-checkout';
+import { MaterialReceipts } from './material-receipts';
+import { ScopeProposalForm } from './scope-proposal-form';
 
 const webField = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 const metrics = horizonLayout.workerJobs;
@@ -30,7 +32,6 @@ const colors = horizonColors.workerJobs;
 const card = horizonLayout.requestsScreen;
 const cardColors = horizonColors.requestsScreen;
 const settlementArt = sidebarIconImageFor('worker-earnings');
-const scopePricingUnavailable = 'Chưa gửi được: đổi phạm vi cần có giá chính thức.';
 
 type Props = {
   financeEnabled?: boolean;
@@ -267,8 +268,8 @@ function QuoteScopeReviews({ userId }: { userId: string }) {
         </View>
         {proposal.basis === 'kael_evidence' && (counter?.quoteId === proposal.quote_id ? (
           <View style={styles.form}>
-            <TextInput style={styles.field} editable={!busy} keyboardType="number-pad" accessibilityLabel="Tổng tiền đề xuất lại (VND)" placeholder="Tổng tiền đề xuất lại (VND)" value={counter.amount} onChangeText={amount => setCounter({ ...counter, amount })} />
-            <TextInput style={[styles.field, styles.fieldMultiline]} editable={!busy} multiline accessibilityLabel="Lý do đề xuất lại" placeholder="Lý do đề xuất lại" maxLength={500} value={counter.reason} onChangeText={reason => setCounter({ ...counter, reason })} />
+            <TextInput placeholderTextColor={colors.placeholder} style={[fieldText.line, styles.field]} editable={!busy} keyboardType="number-pad" accessibilityLabel="Tổng tiền đề xuất lại (VND)" placeholder="Tổng tiền đề xuất lại (VND)" value={counter.amount} onChangeText={amount => setCounter({ ...counter, amount })} />
+            <TextInput placeholderTextColor={colors.placeholder} style={[fieldText.area, styles.field, styles.fieldMultiline]} editable={!busy} multiline accessibilityLabel="Lý do đề xuất lại" placeholder="Lý do đề xuất lại" maxLength={500} value={counter.reason} onChangeText={reason => setCounter({ ...counter, reason })} />
             <ActionButton disabled={busy} label="Gửi giá đề xuất lại" accessibilityLabel="Gửi giá đề xuất lại" onPress={() => void decide(proposal, 'counter')} />
             <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel="Hủy đề xuất lại" onPress={() => setCounter(null)} />
           </View>
@@ -280,41 +281,20 @@ function QuoteScopeReviews({ userId }: { userId: string }) {
 
 function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormProps) {
   const [text, setText] = useState('');
-  const [amount, setAmount] = useState('');
-  const [reason, setReason] = useState('');
   const reportKind = job.step === 2 ? 'customer_absent' : 'delay';
-  const field = (label: string, value: string, onChange: (value: string) => void, multiline = true, keyboardType: 'default' | 'number-pad' = 'default') => (
-    <TextInput
-      accessibilityLabel={label}
-      placeholder={label}
-      placeholderTextColor={colors.placeholder}
-      value={value}
-      onChangeText={onChange}
-      editable={!busy}
-      multiline={multiline}
-      keyboardType={keyboardType}
-      maxLength={maxText}
-      style={[styles.field, multiline && styles.fieldMultiline]}
-    />
-  );
   const send = () => {
     if (form.kind === 'submit') {
       const evidence = text.trim();
       if (!evidence) return onInvalid('Hãy mô tả công việc đã làm, tối đa 4000 ký tự.');
       return onRun({ type: 'submit', evidence, key: form.key });
     }
-    if (form.kind === 'report') {
       const details = text.trim();
       if (!details) return onInvalid('Hãy ghi rõ nội dung cần báo.');
       return onRun({ type: 'report', kind: reportKind, details, key: form.key });
-    }
-    const scope = text.trim();
-    const rationale = reason.trim();
-    const value = Number(amount);
-    if (!scope || !rationale || !/^\d+$/.test(amount) || !Number.isSafeInteger(value)) return onInvalid('Nhập phạm vi mới, số tiền (chỉ chữ số) và lý do thay đổi.');
-    if (form.kind === 'propose') return onInvalid(scopePricingUnavailable);
-    return onRun({ type: 'propose', scope, amount: value, rationale, key: form.key });
   };
+  if (form.kind === 'propose') {
+    return <ScopeProposalForm formKey={form.key} currentAmount={job.amountMinor} busy={busy} error={error} onCancel={onCancel} onRun={onRun} onInvalid={onInvalid} />;
+  }
   if (form.kind === 'release') {
     return (
       <FadeIn style={styles.form}>
@@ -340,21 +320,19 @@ function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormPro
       </FadeIn>
     );
   }
-  const title = form.kind === 'submit' ? 'Mô tả công việc đã làm' : form.kind === 'propose' ? 'Đề xuất đổi phạm vi hoặc giá' : reportKind === 'delay' ? 'Báo chậm' : 'Khách không trả lời';
-  const hint = form.kind === 'propose'
-    ? scopePricingUnavailable
-    : form.kind === 'report' ? 'Chỉ là ghi nhận, không tự đổi lịch hẹn.' : null;
+  const title = form.kind === 'submit' ? 'Mô tả công việc đã làm' : reportKind === 'delay' ? 'Báo chậm' : 'Khách không trả lời';
+  const label = form.kind === 'submit' ? 'Kết quả công việc' : 'Nội dung báo';
+  const hint = form.kind === 'report' ? 'Chỉ là ghi nhận, không tự đổi lịch hẹn.' : null;
   return (
     <FadeIn style={styles.form}>
       <Text style={styles.formTitle}>{title}</Text>
-      {form.kind === 'propose' ? field('Phạm vi mới', text, setText) : field(form.kind === 'submit' ? 'Kết quả công việc' : 'Nội dung báo', text, setText)}
-      {form.kind === 'propose' ? field('Tổng tiền mới (VND)', amount, setAmount, false, 'number-pad') : null}
-      {form.kind === 'propose' ? field('Lý do thay đổi', reason, setReason) : null}
-      {hint && hint !== error ? <Text style={styles.footnoteInline}>{hint}</Text> : null}
+      <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={colors.placeholder} value={text} onChangeText={setText}
+        editable={!busy} multiline maxLength={maxText} style={[fieldText.area, styles.field, styles.fieldMultiline]} />
+      {hint ? <Text style={styles.footnoteInline}>{hint}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={styles.problemText}>{error}</Text> : null}
       <View style={styles.actions}>
         <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel={`Hủy ${title}`} onPress={onCancel} />
-        <ActionButton disabled={busy} label={busy ? 'Đang gửi…' : form.kind === 'propose' ? 'Kiểm tra điều kiện' : 'Gửi'} accessibilityLabel={`${form.kind === 'propose' ? 'Kiểm tra điều kiện gửi' : 'Gửi'}: ${title}`} onPress={send} />
+        <ActionButton disabled={busy} label={busy ? 'Đang gửi…' : 'Gửi'} accessibilityLabel={`Gửi: ${title}`} onPress={send} />
       </View>
     </FadeIn>
   );
@@ -441,6 +419,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
             <ActionButton secondary disabled={busy || job.delayReported === true} label={job.delayReported ? reportedLabel : delayLabel} accessibilityLabel={`${delayLabel} ${title}`} onPress={() => actions.onOpen('report')} />
             {(job.step ?? 0) < 2 ? <ActionButton secondary disabled={busy} label="Rút khỏi việc" accessibilityLabel={`Rút khỏi việc ${title}`} onPress={() => actions.onOpen('release')} /> : null}
           </View>
+          {job.canPropose === true ? <ActionButton secondary disabled={busy} label="Báo giá công và vật tư" accessibilityLabel={`Báo giá công và vật tư ${title}`} onPress={() => actions.onOpen('propose')} /> : null}
         </View>
       );
     case 'active':
@@ -485,6 +464,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
 
 function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInvalid, jobChanges, financeEnabled }: CardProps) {
   const { stage } = job;
+  const [checkoutOpened, setCheckoutOpened] = useState(false);
   const step = job.step ?? 0;
   const amount = formatMoney(job.amountMinor, 'VND');
   const deciding = stage === 'offer' || stage === 'holding';
@@ -543,7 +523,9 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
           </View>
         ) : null}
         {onTheWay && jobChanges ? <JobChangePanel jobId={job.id} userId={jobChanges.userId} counterpart="customer" api={jobChanges.api} /> : null}
-        {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" /> : null}
+        {job.proposedMinor === undefined ? null : <Text accessibilityLiveRegion="polite" style={styles.footnoteInline}>{`Đã gửi báo giá ${formatMoney(job.proposedMinor, 'VND')}. Đang chờ khách đồng ý.`}</Text>}
+        {job.materials ? <MaterialReceipts key={job.materials.changeId} title={job.title} changeId={job.materials.changeId} materials={job.materials.lines} closed={checkoutOpened} busy={busy} onRun={onRun} onInvalid={onInvalid} /> : null}
+        {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" onOpened={setCheckoutOpened} /> : null}
         {note ? (
           <View accessible accessibilityLabel={stage === 'review' ? `Khách yêu cầu chỉnh sửa: ${note.text}` : note.text} style={styles.strip}>
             <Image accessibilityIgnoresInvertColors source={jobArt[note.art]} style={styles.factArt} />
@@ -599,8 +581,8 @@ const styles = StyleSheet.create({
   problemText: { color: colors.waitingText, fontSize: metrics.noticeSize, lineHeight: metrics.noticeLineHeight },
   form: { gap: metrics.composerGap },
   formTitle: { color: horizonColors.text, fontSize: card.statusSize, fontWeight: card.statusWeight },
-  field: { ...webField, minHeight: metrics.fieldHeight, paddingHorizontal: metrics.fieldPaddingHorizontal, paddingVertical: metrics.composerPadding, borderRadius: metrics.fieldRadius, backgroundColor: colors.fieldFill, color: colors.fieldText, fontSize: metrics.fieldFontSize },
-  fieldMultiline: { minHeight: metrics.fieldMultilineHeight, textAlignVertical: 'top' },
+  field: { ...webField, minHeight: metrics.fieldHeight, paddingHorizontal: metrics.fieldPaddingHorizontal, borderRadius: metrics.fieldRadius, backgroundColor: colors.fieldFill, color: colors.fieldText, fontSize: metrics.fieldFontSize },
+  fieldMultiline: { minHeight: metrics.fieldMultilineHeight },
   footnoteInline: { color: horizonColors.muted, fontSize: metrics.footnoteSize, lineHeight: metrics.footnoteLineHeight },
   actions: { flexDirection: 'row', gap: card.actionGap },
   offerActions: { gap: card.actionGap },

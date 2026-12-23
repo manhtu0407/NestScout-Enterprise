@@ -112,8 +112,52 @@ export function loadTimeline(client: AdminClient, requestId: string, page: numbe
 }
 
 
-export function loadFinanceSummary(client: AdminClient, signal: AbortSignal) {
-  return read<FinanceSummaryData>(client.rpc('admin_finance_sandbox_summary').abortSignal(signal), false);
+export async function loadFinanceSummary(client: AdminClient, sandbox: boolean, signal: AbortSignal) {
+  if (sandbox) return read<FinanceSummaryData>(client.rpc('admin_finance_sandbox_summary').abortSignal(signal), false);
+  const current = await client.rpc('admin_finance_summary', { p_sandbox: false }).abortSignal(signal);
+  return current.error?.code === 'PGRST202' ? null : read<FinanceSummaryData>(Promise.resolve(current), false);
+}
+
+export type DebtCollection = { reference: string; worker: string | null; amount: string; memo: string; requested_at: string };
+
+export async function loadDebtCollections(client: AdminClient, signal: AbortSignal) {
+  const current = await client.rpc('admin_finance_debt_collections').abortSignal(signal);
+  if (current.error?.code === 'PGRST202') return { access: 'unavailable' as const, items: [] };
+  if (current.error?.code === '42501') {
+    const { data } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    return { access: data?.currentLevel === 'aal1' && data.nextLevel === 'aal2' ? 'code_required' as const : 'restricted' as const, items: [] };
+  }
+  return { access: 'allowed' as const, items: await read<DebtCollection[]>(Promise.resolve(current), true) };
+}
+
+export async function verifyAuthenticatorCode(client: AdminClient, code: string): Promise<'verified' | 'no_factor' | 'rejected'> {
+  const factors = await client.auth.mfa.listFactors();
+  const factor = factors.data?.totp.find(item => item.status === 'verified');
+  if (!factor) return 'no_factor';
+  const result = await client.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+  return result.error ? 'rejected' : 'verified';
+}
+
+export function confirmDebtCollection(client: AdminClient, reference: string, amount: number, bank: string) {
+  return read<object>(client.rpc('admin_finance_confirm_debt_collection', { p_reference: reference, p_amount: amount, p_bank_reference: bank }), false);
+}
+
+export type CashRefundOrder = { job: string; commission: string; discount: string; labour: string; payable: string };
+
+export async function findCashRefund(client: AdminClient, reference: string): Promise<CashRefundOrder | null> {
+  const signal = AbortSignal.timeout(15_000);
+  const rows = await loadJourneys(client, 'all', null, 0, signal, { from: '', to: '' }, reference);
+  const job = rows?.find(row => row.order_reference?.toUpperCase() === reference.toUpperCase())?.job_id;
+  if (!job) return null;
+  const basis = await client.rpc('admin_finance_cash_refund_basis', { p_job: job }).abortSignal(signal);
+  if (!basis.error && basis.data === null) return null;
+  return { job, ...await read<Omit<CashRefundOrder, 'job'>>(Promise.resolve(basis), false) };
+}
+
+export async function postCashRefund(client: AdminClient, job: string, amount: string, labour: string, note: string) {
+  const { data, error } = await client.functions.invoke<{ returned?: unknown }>('finance', { body: { action: 'cash_refund', job_id: job, amount, labour, note } });
+  if (error || typeof data?.returned !== 'string' || !/^\d{1,16}$/u.test(data.returned)) throw new ReadError(false);
+  return data.returned;
 }
 
 

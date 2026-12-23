@@ -1,12 +1,14 @@
-import { authenticatedRequest } from '@/lib/authenticated-rest';
+import { authenticatedRequest, authenticatedStorageRequest } from '@/lib/authenticated-rest';
 import { readJobReports } from './job-reports';
 import { readScopeChanges } from './scope-changes';
 import { WorkflowError } from './workflow-error';
 
-import { acceptOffer, advanceJob, pauseJob, readJobs, readOffers, readWorkerJobCards, readWorkerCorrections, readWorkerPauses, readWorkerSnapshot, releaseJob, releaseOfferHold, requestResume, type Job } from './worker-repository';
+import { acceptOffer, advanceJob, pauseJob, readJobs, readOffers, readWorkerJobCards, readWorkerCorrections, readWorkerPauses, readWorkerSnapshot, releaseJob, releaseOfferHold, requestResume, uploadMaterialReceipt, type Job } from './worker-repository';
 
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'receipt' }));
 jest.mock('@/lib/authenticated-rest', () => ({
   authenticatedRequest: jest.fn(),
+  authenticatedStorageRequest: jest.fn(),
   storageSource: jest.fn(async (_user: string, bucket: string, path: string) => ({ uri: `https://x/${bucket}/${path}`, headers: {} })),
 }));
 jest.mock('./job-reports', () => ({ readJobReports: jest.fn() }));
@@ -34,6 +36,22 @@ test('revocation while projections load discards the previous Worker job', async
     return { ok: true, json: async () => value } as Response;
   });
   await expect(readWorkerSnapshot('worker-a', new AbortController().signal)).rejects.toThrow('Worker activity changed during refresh');
+});
+
+test('a receipt photo is linked only after it is stored', async () => {
+  const fetched = jest.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, blob: async () => 'image' } as unknown as Response);
+  const { signal } = new AbortController();
+  const file = { uri: 'file://bill.png', mimeType: 'image/png' };
+  jest.mocked(authenticatedStorageRequest).mockResolvedValueOnce({ ok: false } as Response).mockResolvedValue({ ok: true } as Response);
+  await expect(uploadMaterialReceipt('worker-a', 'change-1', [1, 3], file, signal)).rejects.toThrow('Could not upload the receipt');
+  expect(authenticatedRequest).not.toHaveBeenCalled();
+  answer(2);
+  await uploadMaterialReceipt('worker-a', 'change-1', [1, 3], file, signal);
+  expect(jest.mocked(authenticatedStorageRequest).mock.calls[1]?.[1]).toBe('material-receipts/worker-a/change-1/receipt.png');
+  expect(authenticatedRequest).toHaveBeenCalledWith('worker-a', 'rpc/attach_material_receipt', { method: 'POST', signal,
+    body: JSON.stringify({ p_scope_change: 'change-1', p_positions: [1, 3], p_path: 'worker-a/change-1/receipt.png' }) });
+  await expect(uploadMaterialReceipt('worker-a', 'change-1', [1], { uri: 'file://bill.pdf', mimeType: 'application/pdf' }, signal)).rejects.toMatchObject({ failure: 'invalid' });
+  fetched.mockRestore();
 });
 
 test('matching scoped projections are returned', async () => {

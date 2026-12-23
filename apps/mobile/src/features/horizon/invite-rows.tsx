@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Image, type ImageSourcePropType, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { fieldText } from '@/features/shared';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -93,7 +94,7 @@ export function CustomerInviteRow({ userId }: { userId: string }) {
 
   const panel = open && claimable ? <View style={styles.panel}>
     <Text numberOfLines={1} style={styles.hint}>{localize('Nhập mã từ thợ để nhận ưu đãi đơn đầu.', 'Enter a code for a first-job discount.')}</Text>
-    <TextInput accessibilityLabel={localize('Mã mời từ thợ', "Professional's invite code")} autoCapitalize="none" autoCorrect={false} editable={!busy} maxLength={18} onChangeText={setCode} onSubmitEditing={() => void submit()} placeholder={localize('Nhập mã mời', 'Enter invite code')} placeholderTextColor={horizonColors.supportScreens.searchPlaceholder} returnKeyType="done" selectionColor={horizonColors.chatComposer.activeSendSurface} style={[styles.field, webInputStyle]} value={code}/>
+    <TextInput accessibilityLabel={localize('Mã mời từ thợ', "Professional's invite code")} autoCapitalize="none" autoCorrect={false} editable={!busy} maxLength={18} onChangeText={setCode} onSubmitEditing={() => void submit()} placeholder={localize('Nhập mã mời', 'Enter invite code')} placeholderTextColor={horizonColors.supportScreens.searchPlaceholder} returnKeyType="done" selectionColor={horizonColors.chatComposer.activeSendSurface} style={[fieldText.line, styles.field, webInputStyle]} value={code}/>
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !valid, busy }} disabled={busy || !valid} onPress={() => void submit()} style={({ pressed }) => [styles.button, (busy || !valid) && styles.disabled, pressed && !busy && styles.buttonPressed]}>
       <Text style={styles.buttonLabel}>{busy ? localize('Đang xác nhận…', 'Confirming…') : localize('Xác nhận mã mời', 'Confirm invite code')}</Text>
     </Pressable>

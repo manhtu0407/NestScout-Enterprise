@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
-  AuthSessionError, WorkerSnapshotChangedError, WorkflowError, acceptOffer, addWorkerCertificate, advanceJob, declineOffer, pauseJob, proposeScope, markNotificationsRead, readNotifications, readWorkerEarnings, readWorkerJobCards, readWorkerPayout, readWorkerProfile, readWorkerQualification, readWorkerSnapshot,
-  removeWorkerCertificate, removeWorkerDocument, removeWorkerPayout, saveWorkerPayout, releaseJob, releaseOfferHold, reportJob, requestResume, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, submitWork, submitWorkerQualification, uploadWorkerDocument,
+  AuthSessionError, WorkerSnapshotChangedError, WorkflowError, acceptOffer, addWorkerCertificate, advanceJob, declineOffer, pauseJob, proposeItemizedScope, markNotificationsRead, readNotifications, readWorkerEarnings, readWorkerJobCards, readWorkerPayout, readWorkerProfile, readWorkerQualification, readWorkerSnapshot,
+  removeWorkerCertificate, removeWorkerDocument, removeWorkerPayout, saveWorkerPayout, releaseJob, releaseOfferHold, reportJob, requestResume, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, submitWork, submitWorkerQualification, uploadMaterialReceipt, uploadWorkerDocument,
   type CustomerNotification, type Offer, type WorkerEarningRecord, type WorkerJobCard, type WorkerPayoutRecord, type WorkerProfileRecord, type WorkerQualificationRecord,
 } from '@/features/shared';
 
@@ -191,8 +191,11 @@ export function useWorkerData(userId: string | null): WorkerDataController {
           await submitWork(userId, id, job.version, command.key, command.evidence, signal);
           return completed('Đã nộp kết quả. Chờ khách duyệt.');
         case 'propose':
-          await proposeScope(userId, id, job.version, command.key, command.scope, command.amount, command.rationale, signal);
+          await proposeItemizedScope(userId, id, job.version, command.key, { scope: command.scope, labour: command.labour, materials: command.materials, rationale: command.rationale }, signal);
           return completed('Đã gửi đề xuất đổi phạm vi. Chờ khách quyết định.');
+        case 'receipt':
+          await uploadMaterialReceipt(userId, command.changeId, command.positions, command.file, signal);
+          return completed('Đã thêm ảnh hóa đơn.');
         case 'release':
           await releaseJob(userId, job, command.reason, command.key, signal);
           return completed('Đã rút khỏi việc này. Hãy theo dõi trạng thái điều phối.');

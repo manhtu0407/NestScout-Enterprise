@@ -41,6 +41,18 @@ export async function recordConsent(userId: string, purpose: ConsentPurpose, gra
   return result;
 }
 
+export async function readTermsAcceptance(userId: string, version: string, signal: AbortSignal): Promise<boolean> {
+  const rows = await readRows(userId, `terms_acceptances?select=version&document=eq.terms&version=eq.${encodeURIComponent(version)}&limit=1`, signal, 'Could not read terms acceptance');
+  if (!rows.every(row => typeof row === 'object' && row !== null && (row as Record<string, unknown>).version === version)) throw new Error('Invalid terms response');
+  return rows.length > 0;
+}
+
+export async function acceptTerms(userId: string, version: string, signal: AbortSignal): Promise<string> {
+  const result = await callRpc(userId, 'accept_terms', { p_document: 'terms', p_version: version }, signal);
+  if (!isTimestamp(result)) throw new Error('Invalid terms response');
+  return result;
+}
+
 export async function exportPersonalData(userId: string, signal: AbortSignal): Promise<string> {
   const result = await callRpc(userId, 'export_my_data', {}, signal);
   if (typeof result !== 'object' || result === null || Array.isArray(result) || !isTimestamp((result as Record<string, unknown>).exported_at)) throw new Error('Invalid export response');

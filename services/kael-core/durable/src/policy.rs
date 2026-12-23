@@ -178,7 +178,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "service_request_cancel",
-            description: "Ask the customer to confirm cancelling one request returned by customer_requests whose dispatch shows can_cancel true, inside an open workflow_action task. Nothing changes until the user confirms in the app. A request that already has an assigned worker cannot be cancelled this way.",
+            description: "Ask the customer to confirm cancelling one request returned by customer_requests whose dispatch shows can_cancel true, inside an open workflow_action task. Nothing changes until the user confirms in the app. This includes a request whose assigned worker has not set out yet; the worker is told and there is no fee, but a cancellation less than 2 hours before the visit is recorded. Once the worker has set out, a cancellation needs the worker's agreement.",
             schema: schema(vec![("task_id", uuid()), ("request_id", uuid())]),
             side_effect: "consequential", class: Class::Confirm, requires: Some("customer"), modes: CLIENT,
             effect: Some("service_request_cancel"), needs_web: false, label: "Đang chuẩn bị bước hủy yêu cầu",

@@ -252,8 +252,10 @@ declare
 begin
   perform public.finance_test_actor(4);
   for n in 3..101 loop
+    perform set_config('request.jwt.claims', '', true);
     insert into public.service_requests (owner_id, submission_key, description, location, service_id)
       values (v_customer, gen_random_uuid(), 'Monthly eligible-order fixture', 'Fixture location', 'electric') returning id into v_request;
+    perform public.finance_test_actor(4);
     insert into public.service_quotes (request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
       values (v_request, 1, 'Fixture quote', 200000, 'VND', clock_timestamp() + interval '1 day', clock_timestamp(), v_customer)
       returning id into v_quote;
@@ -302,9 +304,10 @@ declare
   v_worker uuid := '99100000-0000-4000-8000-000000000007';
   v_order jsonb;
 begin
-  perform public.finance_test_actor(4);
+  perform set_config('request.jwt.claims', '', true);
   insert into public.service_requests (owner_id, submission_key, description, location, service_id)
     values (v_customer, gen_random_uuid(), 'Repayment fixture', 'Fixture location', 'electric') returning id into v_request;
+  perform public.finance_test_actor(4);
   insert into public.service_quotes (request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
     values (v_request, 1, 'Fixture quote', p_gross, 'VND', clock_timestamp() + interval '1 day', clock_timestamp(), v_customer)
     returning id into v_quote;
@@ -750,6 +753,330 @@ select throws_ok($$insert into nestscout_private.finance_order_journal
   (job_id, actor_id, commission_minor, promotion_minor, enterprise_cash_minor, worker_delta_minor)
   values (current_setting('test.stale_direct_job')::uuid, '99100000-0000-4000-8000-000000000007', 30000, 0, 0, -30000)$$,
   '42501', 'order posting scope unavailable', 'The journal enforces scope even at the shared posting boundary');
+set constraints all immediate;
+
+set constraints all deferred;
+insert into auth.users (id, aud, role, email, email_confirmed_at, is_anonymous)
+  select ('9a700000-0000-4000-8000-00000000000' || n)::uuid, 'authenticated', 'authenticated', 'labour-' || n || '@example.invalid', now(), false
+  from generate_series(1, 9) n;
+insert into public.worker_access_grants (user_id) values ('9a700000-0000-4000-8000-000000000001'), ('9a700000-0000-4000-8000-000000000002');
+insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active) values
+  ('9a700000-0000-4000-8000-000000000001', 'local_fixture', true), ('9a700000-0000-4000-8000-000000000002', 'local_fixture', true);
+insert into nestscout_private.admin_read_grants (user_id) values ('9a700000-0000-4000-8000-000000000009');
+insert into nestscout_private.admin_access_identity (user_id, email) values ('9a700000-0000-4000-8000-000000000009', 'labour-9@example.invalid');
+insert into auth.sessions (id, user_id, created_at, not_after)
+  select ('9a700000-0000-4000-8000-00000000001' || n)::uuid, ('9a700000-0000-4000-8000-00000000000' || n)::uuid, now(), now() + interval '1 hour'
+  from generate_series(1, 9) n;
+select nestscout_private.grant_beta_operator('9a700000-0000-4000-8000-000000000009', 'labour rules fixture', 1);
+update nestscout_private.operator_finance_policy set enabled = true, require_second_approver = false,
+  approved_by = 'fixture', approved_reference = 'local-labour-fixture';
+
+create function public.labour_actor(p_actor integer) returns void language sql as $$
+  select set_config('request.jwt.claims', jsonb_build_object('sub', '9a700000-0000-4000-8000-00000000000' || p_actor, 'role', 'authenticated',
+    'is_anonymous', false, 'aal', 'aal2', 'amr', '[{"method":"password"}]'::jsonb,
+    'session_id', '9a700000-0000-4000-8000-00000000001' || p_actor)::text, true);
+$$;
+create function public.labour_job(p_worker integer, p_customer integer, p_labour bigint, p_materials bigint default 0, p_evidenced boolean default true, p_auto boolean default false)
+returns uuid language plpgsql as $$
+declare
+  v_customer uuid := ('9a700000-0000-4000-8000-00000000000' || p_customer)::uuid;
+  v_worker uuid := ('9a700000-0000-4000-8000-00000000000' || p_worker)::uuid;
+  v_request uuid;
+  v_quote uuid;
+  v_invitation uuid;
+  v_job uuid;
+  v_scope uuid;
+begin
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.service_requests (owner_id, submission_key, description, location, service_id)
+    values (v_customer, gen_random_uuid(), 'Labour rules fixture', 'Fixture location', 'water') returning id into v_request;
+  insert into public.service_quotes (request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
+    values (v_request, 1, 'Fixture quote', p_labour, 'VND', clock_timestamp() + interval '1 day', clock_timestamp(), v_customer) returning id into v_quote;
+  insert into public.service_invitations (request_id, quote_id, worker_id, expires_at)
+    values (v_request, v_quote, v_worker, clock_timestamp() + interval '1 hour') returning id into v_invitation;
+  insert into public.service_jobs (request_id, quote_id, invitation_id, worker_id, stage, created_at)
+    values (v_request, v_quote, v_invitation, v_worker, 'arrived', clock_timestamp()) returning id into v_job;
+  if p_materials > 0 then
+    perform public.labour_actor(p_worker);
+    v_scope := public.propose_itemized_scope(v_job, 1, gen_random_uuid(), 'Itemized work', p_labour,
+      jsonb_build_array(jsonb_build_object('name', 'Pump', 'quantity', 1, 'unit_price', p_materials)), 'Materials on site');
+    perform public.labour_actor(p_customer);
+    perform public.decide_service_scope(v_scope, 2, 1, 'approved');
+    if p_evidenced then
+      update public.service_scope_materials set receipt_path = 'fixture/' || v_scope, receipt_attached_at = now() where scope_change_id = v_scope;
+    end if;
+  end if;
+  if p_auto then
+    update public.service_jobs set stage = 'submitted' where id = v_job;
+    insert into public.service_submissions (job_id, submitted_by, submission_key, submitted_from_version, evidence, review_due_at)
+      values (v_job, v_worker, gen_random_uuid(), 1, 'Finished', clock_timestamp() - interval '1 minute');
+    perform nestscout_private.sweep_submitted_work();
+    return v_job;
+  end if;
+  update public.service_jobs set stage = 'completed' where id = v_job;
+  insert into public.service_job_events (job_id, actor_id, event, version) values (v_job, v_customer, 'accepted', 9);
+  perform public.labour_actor(p_customer);
+  perform public.finance_request_signature(v_job);
+  perform public.sign_job_completion(v_job, '[[[10,20],[300,200],[640,120]]]');
+  return v_job;
+end;
+$$;
+create function public.labour_open(p_job uuid, p_commission bigint, p_discount bigint, p_method text default 'direct') returns jsonb language sql as $$
+  select public.finance_v2_open(p_job, r.owner_id, p_method, public.finance_v2_checkout_basis(p_job, r.owner_id), p_commission, p_discount)
+  from public.service_jobs j join public.service_requests r on r.id = j.request_id where j.id = p_job;
+$$;
+create function public.labour_settle(p_worker integer, p_customer integer, p_job uuid) returns jsonb language plpgsql as $$
+declare
+  v_order nestscout_private.finance_orders%rowtype;
+begin
+  select * into strict v_order from nestscout_private.finance_orders where job_id = p_job;
+  perform public.labour_actor(p_customer);
+  perform public.finance_confirm_direct(p_job, v_order.reference, v_order.payable_minor);
+  perform public.labour_actor(p_worker);
+  return public.finance_confirm_direct(p_job, v_order.reference, v_order.payable_minor);
+end;
+$$;
+
+select throws_ok($$insert into nestscout_private.finance_policy_versions (policy_revision, direct_debt_limit, direct_debt_warning_minor, approval_reference)
+  values (2, 500000, 400000, 'real revision two')$$, '23514', null, 'The synthetic policy still cannot serve real accounts');
+select throws_ok($$insert into nestscout_private.finance_policy_versions (policy_revision, direct_debt_limit, direct_debt_warning_minor, approval_reference)
+  values (3, 400000, 500000, 'warning above limit')$$, '23514', null, 'The debt warning cannot sit above the limit');
+insert into nestscout_private.finance_policy_versions (policy_revision, direct_debt_limit, direct_debt_warning_minor, referral_enabled, approval_reference)
+  values (3, 500000, 400000, true, 'labour rules fixture');
+select set_config('test.labour_policy', max(version)::text, true) from nestscout_private.finance_policy_versions;
+
+select public.labour_actor(4);
+select set_config('test.labour_code', public.finance_referral() ->> 'code', true);
+select public.labour_actor(3);
+select is(public.finance_referral(current_setting('test.labour_code')) ->> 'claimed', 'true', 'A new Customer uses an invitation code');
+
+select set_config('test.labour_new', public.labour_job(1, 3, 600000, 400000)::text, true);
+select throws_ok($$select public.labour_open(current_setting('test.labour_new')::uuid, 90000, 149900)$$, '22023', 'promotion terms changed',
+  'A promotion is never taken from materials');
+select throws_ok($$select public.labour_open(current_setting('test.labour_new')::uuid, 150000, 89940)$$, '23514', null,
+  'Commission is never taken from evidenced materials');
+select throws_ok($$select public.labour_open(current_setting('test.labour_new')::uuid, 90000, 89940, 'enterprise_qr')$$, '22023',
+  'business payment unavailable', 'A real order cannot use the synthetic QR');
+select is(public.finance_checkout_read(current_setting('test.labour_new')::uuid),
+  '{"state":"ready","gross":"1000000","synthetic_qr":false,"revision":3,"auto_accepted":false,"labour":"600000","materials":"400000"}'::jsonb,
+  'The Customer sees labour and materials before paying');
+select set_config('test.labour_new_order', public.labour_open(current_setting('test.labour_new')::uuid, 90000, 89940)::text, true);
+select results_eq($$select o ->> 'payable', o ->> 'discount', o ->> 'promotion_bps' from (select current_setting('test.labour_new_order')::jsonb o) x$$,
+  $$values ('910060', '89940', '1499')$$, 'A new Customer saves 14.99 percent of labour');
+select is(current_setting('test.labour_new_order')::jsonb -> 'receipt',
+  '{"labour":"600000","materials":"400000","reduction":null,"commission":null,"commission_base":null,
+    "lines":[{"name":"Pump","quantity":1,"unit_price":"400000","amount":"400000","evidenced":true}]}'::jsonb,
+  'The Customer receipt itemizes the order without the platform commission');
+select is(public.labour_settle(1, 3, current_setting('test.labour_new')::uuid) -> 'receipt' ->> 'commission', '90000', 'The Worker receipt shows the commission');
+select is((select amount_minor from nestscout_private.finance_debt_obligations where job_id = current_setting('test.labour_new')::uuid), 60::bigint,
+  'A referred first order leaves the Worker owing 60');
+
+select set_config('test.labour_inviter', public.labour_job(1, 4, 600000, 400000)::text, true);
+select is(public.labour_open(current_setting('test.labour_inviter')::uuid, 90000, 60000) ->> 'payable', '940000', 'The inviting Customer saves 10 percent of labour once');
+select is((public.labour_settle(1, 4, current_setting('test.labour_inviter')::uuid) ->> 'state'), 'settled', 'The inviter order settles in cash');
+select set_config('test.labour_plain', public.labour_job(1, 5, 600000, 400000)::text, true);
+select is(public.labour_open(current_setting('test.labour_plain')::uuid, 90000, 0) ->> 'payable', '1000000', 'An ordinary Customer pays the agreed price');
+select public.labour_settle(1, 5, current_setting('test.labour_plain')::uuid);
+select set_config('test.labour_unproven', public.labour_job(1, 5, 600000, 400000, false)::text, true);
+select throws_ok($$select public.labour_open(current_setting('test.labour_unproven')::uuid, 90000, 0)$$, '23514', null,
+  'Materials without a receipt cannot lower the commission');
+select is(public.labour_open(current_setting('test.labour_unproven')::uuid, 150000, 0) ->> 'payable', '1000000',
+  'Missing receipts change the commission, not the Customer price');
+select public.labour_settle(1, 5, current_setting('test.labour_unproven')::uuid);
+select results_eq($$select o.job_id, d.amount_minor from nestscout_private.finance_debt_obligations d join nestscout_private.finance_orders o using (job_id)
+  where o.policy_version = current_setting('test.labour_policy')::bigint and d.amount_minor > 60 order by d.amount_minor$$,
+  $$values (current_setting('test.labour_inviter')::uuid, 30000::bigint), (current_setting('test.labour_plain')::uuid, 90000::bigint),
+    (current_setting('test.labour_unproven')::uuid, 150000::bigint)$$, 'Each order leaves exactly its retained commission as debt');
+select set_config('test.labour_small', public.labour_job(1, 5, 300000, 199999, false)::text, true);
+select is(public.labour_open(current_setting('test.labour_small')::uuid, 45000, 0) ->> 'payable', '499999', 'Materials under 200000 need no receipt');
+select public.labour_settle(1, 5, current_setting('test.labour_small')::uuid);
+
+select set_config('test.labour_fifth', public.labour_job(1, 6, 600000)::text, true);
+select public.labour_open(current_setting('test.labour_fifth')::uuid, 90000, 0);
+select public.labour_settle(1, 6, current_setting('test.labour_fifth')::uuid);
+select results_eq($$select -balance, (select count(*) from public.notifications where recipient_id = '9a700000-0000-4000-8000-000000000001' and kind = 'debt_notice')
+  from nestscout_private.finance_worker_position('9a700000-0000-4000-8000-000000000001')$$, $$values (305060::bigint, 0::bigint)$$,
+  'The first milestone keeps the debt below the warning level and sends no notice');
+select set_config('test.labour_warning', public.labour_job(1, 6, 800000)::text, true);
+select public.labour_open(current_setting('test.labour_warning')::uuid, 120000, 0);
+select public.labour_settle(1, 6, current_setting('test.labour_warning')::uuid);
+select set_config('test.labour_over', public.labour_job(1, 7, 700000)::text, true);
+select public.labour_open(current_setting('test.labour_over')::uuid, 105000, 0);
+select public.labour_settle(1, 7, current_setting('test.labour_over')::uuid);
+select results_eq($$select title, substring(body from 'đang nợ NestScout ([0-9.]+đ)') from public.notifications
+  where recipient_id = '9a700000-0000-4000-8000-000000000001' and kind = 'debt_notice' order by title collate "C"$$,
+  $$select * from (values ('Bạn sắp chạm mức nợ tối đa'::text, '425.060đ'::text), ('Bạn đang nợ quá mức cho phép', '530.060đ')) x(title, debt) order by title collate "C"$$,
+  'Crossing the warning and then the limit each send one notice with the exact debt');
+select public.labour_actor(1);
+select results_eq($$select a ->> 'debt', a ->> 'debt_limit', a ->> 'debt_warning', a ->> 'debt_repayment_available' from (select public.finance_worker_account() a) x$$,
+  $$values ('530060', '500000', 'true', 'false')$$, 'The Worker account shows the debt while business payment is off');
+update nestscout_private.finance_debt_obligations set incurred_at = now() - interval '40 days' where worker_id = '9a700000-0000-4000-8000-000000000001';
+select is(nestscout_private.remind_overdue_debts(), 1, 'Overdue debts send one reminder per Worker');
+select is(nestscout_private.remind_overdue_debts(), 0, 'The same overdue debt is not announced again');
+select set_config('test.labour_blocked', public.labour_job(1, 7, 200000)::text, true);
+select is(public.labour_open(current_setting('test.labour_blocked')::uuid, 30000, 0) ->> 'state', 'awaiting_payment',
+  'An overdue Worker above the limit still takes cash orders');
+
+select public.labour_actor(9);
+select is((select jsonb_agg(d - 'due_on') from jsonb_array_elements(public.admin_finance_summary(false) -> 'debtors') d),
+  '[{"worker":"9a700000-0000-4000-8000-000000000001","name":null,"debt":"530060","over_limit":true}]'::jsonb, 'Admin sees the Worker above the debt limit');
+
+set local role service_role;
+select ok(public.finance_open_debt_repayment('9a700000-0000-4000-8000-000000000001') is null, 'No repayment opens before a business account exists');
+reset role;
+select throws_ok($$update nestscout_private.finance_business_payee set enabled = true$$, '23514', null, 'Business payment cannot open without account details');
+update nestscout_private.finance_business_payee set enabled = true, bank_bin = '000001', bank_name = 'Fixture Bank', account_number = '000000000009',
+  account_holder = 'NESTSCOUT FIXTURE', approval_reference = 'local payee fixture';
+set local role service_role;
+select set_config('test.labour_repayment', public.finance_open_debt_repayment('9a700000-0000-4000-8000-000000000001')::text, true);
+reset role;
+select results_eq($$select r ->> 'amount', r -> 'transfer' ->> 'account_number', r -> 'transfer' ->> 'memo' ~ '^NS[0-9A-F]{20}$'
+  from (select current_setting('test.labour_repayment')::jsonb r) x$$, $$values ('530060', '000000000009', true)$$,
+  'The Worker gets the business account, exact amount and a unique memo');
+set local role authenticated;
+select public.labour_actor(1);
+select throws_ok($$select public.admin_finance_confirm_debt_collection((current_setting('test.labour_repayment')::jsonb ->> 'reference')::uuid, 530060, 'BANK-0001')$$,
+  '42501', 'finance reconciliation access required', 'A Worker cannot confirm their own repayment');
+select public.labour_actor(9);
+select is(public.admin_finance_debt_collections() -> 0 ->> 'amount', '530060', 'Admin sees the repayment to match against the bank');
+select throws_ok($$select public.admin_finance_confirm_debt_collection((current_setting('test.labour_repayment')::jsonb ->> 'reference')::uuid, 530000, 'BANK-0001')$$,
+  '22023', 'transfer does not match the requested amount', 'A different amount never clears the debt');
+select is(public.admin_finance_confirm_debt_collection((current_setting('test.labour_repayment')::jsonb ->> 'reference')::uuid, 530060, 'BANK-0001') ->> 'state',
+  'settled', 'A matching bank receipt settles the repayment');
+select is(public.admin_finance_confirm_debt_collection((current_setting('test.labour_repayment')::jsonb ->> 'reference')::uuid, 530060, 'BANK-0001') ->> 'state',
+  'settled', 'Repeating the confirmation posts nothing new');
+reset role;
+select is((select balance from nestscout_private.finance_worker_position('9a700000-0000-4000-8000-000000000001')), 0::bigint, 'The repayment clears the balance exactly');
+select is((select count(*) from nestscout_private.finance_open_debts('9a700000-0000-4000-8000-000000000001')), 0::bigint, 'No repaid debt stays open');
+
+select set_config('test.labour_refund', public.labour_job(2, 5, 600000, 400000)::text, true);
+select public.labour_open(current_setting('test.labour_refund')::uuid, 90000, 0);
+select public.labour_settle(2, 5, current_setting('test.labour_refund')::uuid);
+set local role authenticated;
+select public.labour_actor(2);
+select throws_ok($$select public.admin_finance_cash_refund_basis(current_setting('test.labour_refund')::uuid)$$, '42501',
+  'finance reconciliation access required', 'A Worker cannot read refund terms');
+select public.labour_actor(9);
+select is(public.admin_finance_cash_refund_basis(current_setting('test.labour_refund')::uuid),
+  '{"commission":"90000","discount":"0","labour":"600000","payable":"1000000"}'::jsonb, 'The operator reads the settled terms');
+reset role;
+set local role service_role;
+select throws_ok($$select public.finance_post_cash_refund('9a700000-0000-4000-8000-000000000002', current_setting('test.labour_refund')::uuid, 200000, 200000, 30000, 'Refund fixture')$$,
+  '42501', 'cash refund unavailable', 'The Worker cannot post a refund');
+select throws_ok($$select public.finance_post_cash_refund('9a700000-0000-4000-8000-000000000009', current_setting('test.labour_refund')::uuid, 200000, 200000, 90000, 'Refund fixture')$$,
+  '22023', 'refund terms do not match the order', 'A partial refund cannot return the whole commission');
+select throws_ok($$select public.finance_post_cash_refund('9a700000-0000-4000-8000-000000000009', current_setting('test.labour_refund')::uuid, 100000, 200000, 30000, 'Refund fixture')$$,
+  '22023', 'refund terms do not match the order', 'Refunded labour cannot exceed the money returned');
+select is(public.finance_post_cash_refund('9a700000-0000-4000-8000-000000000009', current_setting('test.labour_refund')::uuid, 200000, 200000, 30000, 'Refund fixture'),
+  '{"refund":"200000","returned":"30000"}'::jsonb, 'Refunding a third of labour returns a third of the commission');
+select is(public.finance_post_cash_refund('9a700000-0000-4000-8000-000000000009', current_setting('test.labour_refund')::uuid, 200000, 200000, 30000, 'Refund fixture'),
+  '{"refund":"200000","returned":"30000"}'::jsonb, 'Repeating the refund posts nothing new');
+reset role;
+select results_eq($$select balance, (select sum(outstanding)::bigint from nestscout_private.finance_open_debts('9a700000-0000-4000-8000-000000000002'))
+  from nestscout_private.finance_worker_position('9a700000-0000-4000-8000-000000000002')$$, $$values (-60000::bigint, 60000::bigint)$$,
+  'The returned commission lowers both the balance and the open debt');
+
+select set_config('test.labour_repeat', string_agg(public.labour_job(2, 8, 150000)::text, ',' order by n), true) from generate_series(1, 3) n;
+select set_config('test.labour_below', public.labour_job(2, 7, 149999, 199000)::text, true);
+select set_config('test.labour_case', public.labour_job(2, 6, 150000)::text, true);
+do $$
+declare
+  v_job uuid;
+begin
+  for v_job in select x::uuid from unnest(string_to_array(current_setting('test.labour_repeat'), ',')) x loop
+    perform public.labour_open(v_job, 22500, 0);
+    perform public.labour_settle(2, 8, v_job);
+  end loop;
+  perform public.labour_open(current_setting('test.labour_below')::uuid, 22500, 0);
+  perform public.labour_settle(2, 7, current_setting('test.labour_below')::uuid);
+  perform public.labour_open(current_setting('test.labour_case')::uuid, 22500, 0);
+  perform public.labour_settle(2, 6, current_setting('test.labour_case')::uuid);
+end;
+$$;
+select public.labour_actor(2);
+select is(public.finance_worker_rewards() ->> 'orders', '3', 'Rewards count two orders per Customer and only labour from 150000');
+insert into public.service_cases (job_id, kind, opened_by, operation_key, reason)
+  values (current_setting('test.labour_case')::uuid, 'aftercare', '9a700000-0000-4000-8000-000000000006', gen_random_uuid(), 'Warranty fixture');
+select is(public.finance_worker_rewards() ->> 'orders', '3', 'A warranty request alone does not remove an order from the reward');
+select set_config('test.labour_award', string_agg(public.labour_job(2, 3, 150000)::text, ',' order by n), true) from generate_series(1, 2) n;
+select set_config('test.labour_before', (-balance)::text, true) from nestscout_private.finance_worker_position('9a700000-0000-4000-8000-000000000002');
+do $$
+declare
+  v_job uuid;
+begin
+  for v_job in select x::uuid from unnest(string_to_array(current_setting('test.labour_award'), ',')) x loop
+    perform public.labour_open(v_job, 22500, 0);
+    perform public.labour_settle(2, 3, v_job);
+  end loop;
+end;
+$$;
+select results_eq($$select milestone, amount_minor from nestscout_private.finance_monthly_awards where worker_id = '9a700000-0000-4000-8000-000000000002'$$,
+  $$values (5, 100000::bigint)$$, 'The fifth counted order earns the first milestone');
+select results_eq($$select -balance, (select sum(outstanding)::bigint from nestscout_private.finance_open_debts('9a700000-0000-4000-8000-000000000002'))
+  from nestscout_private.finance_worker_position('9a700000-0000-4000-8000-000000000002')$$,
+  $$select x, x from (select current_setting('test.labour_before')::bigint + 45000 - 100000 as x) y$$, 'A reward pays down the open debt before anything else');
+
+select set_config('test.labour_dispute', public.labour_job(2, 5, 600000, 400000)::text, true);
+delete from nestscout_private.job_signoffs where job_id = current_setting('test.labour_dispute')::uuid;
+update public.service_job_events set actor_id = '9a700000-0000-4000-8000-000000000009'
+  where job_id = current_setting('test.labour_dispute')::uuid and event = 'accepted';
+select ok(nestscout_private.finance_source(current_setting('test.labour_dispute')::uuid) is null, 'An acceptance without a resolved dispute stays unpayable');
+insert into public.service_submissions (id, job_id, submitted_by, submission_key, submitted_from_version, evidence)
+  values ('9a700000-0000-4000-8000-000000000098', current_setting('test.labour_dispute')::uuid, '9a700000-0000-4000-8000-000000000002', gen_random_uuid(), 8, 'Finished');
+insert into public.service_cases (id, job_id, submission_id, kind, opened_by, operation_key, reason)
+  values ('9a700000-0000-4000-8000-000000000099', current_setting('test.labour_dispute')::uuid, '9a700000-0000-4000-8000-000000000098', 'dispute', '9a700000-0000-4000-8000-000000000005', gen_random_uuid(), 'Dispute fixture');
+insert into nestscout_private.service_case_resolutions (case_id, resolved_by, outcome, note, resolution_key, adjustment_minor)
+  values ('9a700000-0000-4000-8000-000000000099', '9a700000-0000-4000-8000-000000000009', 'accepted', 'Reduced', gen_random_uuid(), 100000);
+insert into nestscout_private.service_job_adjustments (job_id, case_id, reduction_minor)
+  values (current_setting('test.labour_dispute')::uuid, '9a700000-0000-4000-8000-000000000099', 100000);
+select results_eq($$select gross_minor, materials_minor, evidenced_minor from nestscout_private.finance_source(current_setting('test.labour_dispute')::uuid)$$,
+  $$values (900000::bigint, 400000::bigint, 400000::bigint)$$, 'A dispute reduction comes off labour and becomes payable');
+select public.labour_actor(5);
+select public.finance_request_signature(current_setting('test.labour_dispute')::uuid);
+select public.sign_job_completion(current_setting('test.labour_dispute')::uuid, '[[[10,20],[300,200],[640,120]]]');
+select results_eq($$select o ->> 'payable', o -> 'receipt' ->> 'labour', o -> 'receipt' ->> 'reduction'
+  from (select public.labour_open(current_setting('test.labour_dispute')::uuid, 75000, 0) o) x$$, $$values ('900000', '500000', '100000')$$,
+  'The receipt shows the reduced labour and the reduction');
+select public.labour_actor(2);
+select throws_ok(format('select public.attach_material_receipt(%L, ''{1}'', ''x'')', (select id from public.service_scope_changes
+  where job_id = current_setting('test.labour_dispute')::uuid)), '22023', 'checkout already opened', 'Receipts are fixed once the checkout opens');
+
+select set_config('test.labour_auto', public.labour_job(2, 6, 600000, 400000, true, true)::text, true);
+select set_config('test.labour_manual', public.labour_job(2, 7, 300000)::text, true);
+create function public.labour_worker_open(p_job uuid, p_worker integer, p_commission bigint, p_method text default 'direct') returns jsonb language sql as $$
+  select public.finance_v2_open(p_job, ('9a700000-0000-4000-8000-00000000000' || p_worker)::uuid, p_method,
+    public.finance_v2_checkout_basis(p_job, ('9a700000-0000-4000-8000-00000000000' || p_worker)::uuid), p_commission, 0);
+$$;
+select public.labour_actor(2);
+select results_eq($$select r ->> 'state', r ->> 'auto_accepted', r ->> 'labour' from (select public.finance_checkout_read(current_setting('test.labour_auto')::uuid) r) x$$,
+  $$values ('ready', 'true', '600000')$$, 'The Worker can record cash for work accepted automatically');
+select is(public.finance_checkout_read(current_setting('test.labour_manual')::uuid) ->> 'state', 'unavailable', 'The Worker cannot open a checkout the Customer accepted');
+select throws_ok($$select public.labour_worker_open(current_setting('test.labour_manual')::uuid, 2, 45000)$$, '42501', 'checkout unavailable', 'Only automatic acceptance lets a Worker open the checkout');
+select throws_ok($$select public.labour_worker_open(current_setting('test.labour_auto')::uuid, 1, 90000)$$, '42501', 'checkout unavailable', 'Another Worker cannot open it');
+select throws_ok($$select public.labour_worker_open(current_setting('test.labour_auto')::uuid, 2, 90000, 'enterprise_qr')$$, '22023', 'unsupported method', 'A Worker records cash only');
+select set_config('test.labour_auto_order', public.labour_worker_open(current_setting('test.labour_auto')::uuid, 2, 90000)::text, true);
+select results_eq($$select o ->> 'payable', o ->> 'auto_accepted' from (select current_setting('test.labour_auto_order')::jsonb o) x$$, $$values ('1000000', 'true')$$,
+  'The cash order keeps the agreed total');
+select is(public.finance_confirm_direct(current_setting('test.labour_auto')::uuid, (current_setting('test.labour_auto_order')::jsonb ->> 'reference')::uuid, 1000000) ->> 'state',
+  'settled', 'The Worker confirmation settles work accepted automatically');
+select results_eq($$select commission_minor, worker_delta_minor from nestscout_private.finance_order_journal where job_id = current_setting('test.labour_auto')::uuid$$,
+  $$values (90000::bigint, -90000::bigint)$$, 'The commission is recorded once');
+
+select ok(current_setting('test.labour_auto')::uuid in (select job_id from nestscout_private.finance_rewardable_orders('9a700000-0000-4000-8000-000000000002',
+  nestscout_private.finance_business_month(now()))), 'The settled order counts toward the monthly reward');
+insert into public.service_cases (id, job_id, kind, opened_by, operation_key, reason)
+  values ('9a700000-0000-4000-8000-000000000097', current_setting('test.labour_auto')::uuid, 'aftercare', '9a700000-0000-4000-8000-000000000006', gen_random_uuid(), 'Leak');
+select ok(current_setting('test.labour_auto')::uuid in (select job_id from nestscout_private.finance_rewardable_orders('9a700000-0000-4000-8000-000000000002',
+  nestscout_private.finance_business_month(now()))), 'An open warranty request does not remove the reward');
+insert into nestscout_private.service_case_resolutions (case_id, resolved_by, outcome, note, resolution_key, worker_fault)
+  values ('9a700000-0000-4000-8000-000000000097', '9a700000-0000-4000-8000-000000000009', 'resolved', 'Poor joint', gen_random_uuid(), true);
+select ok(current_setting('test.labour_auto')::uuid not in (select job_id from nestscout_private.finance_rewardable_orders('9a700000-0000-4000-8000-000000000002',
+  nestscout_private.finance_business_month(now()))), 'A workmanship fault removes the reward');
+select set_config('test.labour_unreceipted', public.labour_job(2, 4, 100000, 400000, false)::text, true);
+select public.labour_open(current_setting('test.labour_unreceipted')::uuid, 75000, 0);
+select public.labour_settle(2, 4, current_setting('test.labour_unreceipted')::uuid);
+select ok(current_setting('test.labour_unreceipted')::uuid in (select job_id from nestscout_private.finance_rewardable_orders('9a700000-0000-4000-8000-000000000002',
+  nestscout_private.finance_business_month(now()))), 'Materials without receipts count as labour toward the monthly reward');
 set constraints all immediate;
 
 select * from finish();

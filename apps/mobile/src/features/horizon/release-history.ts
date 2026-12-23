@@ -1,6 +1,25 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.4.0",
+      "date": "2026-12-23",
+      "commit": "aca0abac4e9824ac548386c442b2bbfc604dfb6f",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm báo giá tách tiền công, vật tư và phiếu thanh toán"
+        },
+        {
+          "kind": "feature",
+          "text": "Thêm chọn quận và tìm thợ gần nơi cần làm"
+        },
+        {
+          "kind": "feature",
+          "text": "Thêm bảo hành và tự nghiệm thu sau 48 giờ"
+        }
+      ]
+    },
+    {
       "version": "0.3.0",
       "date": "2026-12-23",
       "commit": "5a03644d027e42cba6c4cfcc037dbc730cbd610d",

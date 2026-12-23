@@ -3,7 +3,7 @@ import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonEasing, horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { GlassCapsuleButton, GlassIconButton, GlassSurface, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
+import { fieldText, GlassCapsuleButton, GlassIconButton, GlassSurface, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { ScrollEdgeFade } from './scroll-edge-fade';
 import { useDrawerDrag, type DrawerDrag } from './sidebar-drag';
 import { navigationTitle, quickServices, sidebarGroups } from './content';
@@ -216,7 +216,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
         {searchOpen ? <View testID="sidebar-search" style={[styles.heading, { top: topInset }]}>
           <View style={styles.searchField}>
             <Icon name="search" size={horizonLayout.supportScreens.searchIconSize} color={horizonColors.supportScreens.searchIcon}/>
-            <TextInput accessibilityLabel={localize("Tìm cuộc trò chuyện và mục trong menu", "Search conversations and menu items")} autoFocus value={sessionQuery} onChangeText={onSessionQuery} placeholder={localize("Tìm cuộc trò chuyện, dịch vụ", "Search conversations and services")} placeholderTextColor={horizonColors.supportScreens.searchPlaceholder} selectionColor={horizonColors.chatComposer.activeSendSurface} autoCorrect={false} returnKeyType="search" maxLength={80} style={[styles.sessionSearchInput, webInputStyle]}/>
+            <TextInput accessibilityLabel={localize("Tìm cuộc trò chuyện và mục trong menu", "Search conversations and menu items")} autoFocus value={sessionQuery} onChangeText={onSessionQuery} placeholder={localize("Tìm cuộc trò chuyện, dịch vụ", "Search conversations and services")} placeholderTextColor={horizonColors.supportScreens.searchPlaceholder} selectionColor={horizonColors.chatComposer.activeSendSurface} autoCorrect={false} returnKeyType="search" maxLength={80} style={[fieldText.line, styles.sessionSearchInput, webInputStyle]}/>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={localize("Hủy tìm kiếm", "Cancel search")} hitSlop={horizonLayout.sidebar.cancelHitSlop} onPress={leaveSearch} style={styles.cancel}>
             <Text style={styles.cancelLabel}>{localize("Hủy", "Cancel")}</Text>

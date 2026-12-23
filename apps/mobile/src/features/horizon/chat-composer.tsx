@@ -7,7 +7,7 @@ import type { ComponentRef } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Animated, Dimensions, Easing, Keyboard, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { composerImageLimit, useComposerMedia, type ComposerImage } from './composer-media';
-import { GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
+import { fieldText, GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
 import { useOnboardingTarget } from '@/features/onboarding';
 import { AttachmentStrip } from './attachment-strip';
 import { AutonomyPicker, useAutonomyFeedback } from './autonomy-picker';
@@ -149,7 +149,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, besideHistory =
       <TextInput
         ref={inputRef}
         accessibilityLabel={localize("Nhắn Kael", "Message Kael")}
-        style={[styles.input, Platform.OS === 'web' && webScrollbarStyle, Platform.OS === 'web' && value !== '' && { height: inputHeight }, !value && styles.emptyInput]}
+        style={[fieldText.area, styles.input, Platform.OS === 'web' && webScrollbarStyle, Platform.OS === 'web' && value !== '' && { height: inputHeight }, !value && styles.emptyInput]}
         value={value}
         editable={!locked}
         onChangeText={onChange}
@@ -230,7 +230,7 @@ const styles = StyleSheet.create({
   input: { alignSelf: 'stretch', minWidth: 0, minHeight: metrics.inputMinHeight, maxHeight: metrics.inputMaxHeight, fontSize: metrics.inputFontSize, lineHeight: metrics.inputLineHeight, paddingHorizontal: metrics.inputPaddingHorizontal, paddingVertical: metrics.inputPaddingVertical, color: colors.inputText, textAlignVertical: 'top', outlineWidth: 0, outlineColor: 'transparent' },
   inputSlot: { minWidth: 0, justifyContent: 'flex-end' },
   emptyInput: { height: metrics.inputMinHeight },
-  placeholder: { position: 'absolute', left: metrics.inputPaddingHorizontal, right: metrics.inputPaddingHorizontal, bottom: metrics.inputPaddingVertical, fontSize: metrics.inputFontSize, lineHeight: metrics.inputLineHeight, color: colors.placeholder },
+  placeholder: { position: 'absolute', includeFontPadding: false, left: metrics.inputPaddingHorizontal, right: metrics.inputPaddingHorizontal, bottom: metrics.inputPaddingVertical, fontSize: metrics.inputFontSize, lineHeight: metrics.inputLineHeight, color: colors.placeholder },
   voiceLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, flexDirection: 'row' },
   sendFill: { position: 'absolute', top: metrics.sendInset, right: metrics.sendInset, bottom: metrics.sendInset, left: metrics.sendInset, borderRadius: metrics.sendRadius, backgroundColor: colors.activeSendSurface },
   sendGlyph: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },

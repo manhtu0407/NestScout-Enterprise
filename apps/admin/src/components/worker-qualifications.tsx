@@ -9,6 +9,7 @@ import {
   decisionVersion, decisionsFor, isQualificationDetail, isQualificationPage, needsReason, qualificationStatuses,
   type QualificationDecision, type QualificationDetail, type QualificationPage, type QualificationRow, type QualificationStatus,
 } from '@/lib/qualification';
+import { QualityReview } from './quality-review';
 import { LoadState, useRead } from './read-state';
 
 const statusLabel: Record<QualificationStatus, string> = {
@@ -30,7 +31,10 @@ export function WorkerQualifications({ client, worker, revision, reload, deny }:
   client: AdminClient; worker: string | null; revision: number; reload: () => void; deny: () => void;
 }) {
   return worker ? <QualificationDetailView client={client} worker={worker} revision={revision} reload={reload} deny={deny} />
-    : <QualificationList client={client} revision={revision} reload={reload} deny={deny} />;
+    : <div className="grid gap-10">
+      <QualificationList client={client} revision={revision} reload={reload} deny={deny} />
+      <QualityReview client={client} revision={revision} reload={reload} deny={deny} />
+    </div>;
 }
 
 function QualificationList({ client, revision, reload, deny }: { client: AdminClient; revision: number; reload: () => void; deny: () => void }) {

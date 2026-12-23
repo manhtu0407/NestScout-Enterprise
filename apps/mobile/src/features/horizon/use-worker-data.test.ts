@@ -28,7 +28,8 @@ jest.mock('@/features/shared', () => ({
   pauseJob: jest.fn(),
   requestResume: jest.fn(),
   submitWork: jest.fn(),
-  proposeScope: jest.fn(),
+  proposeItemizedScope: jest.fn(),
+  uploadMaterialReceipt: jest.fn(),
   reportJob: jest.fn(),
   releaseJob: jest.fn(),
   releaseOfferHold: jest.fn(),
@@ -377,8 +378,11 @@ test('pausing resuming submitting proposing and reporting use the version the wo
   expect(shared.requestResume).toHaveBeenCalledWith('worker-1', job('working'), expect.any(AbortSignal));
   await act(async () => view.result.current.perform('job-1', { type: 'submit', evidence: 'Xong', key: 'k1' }));
   expect(shared.submitWork).toHaveBeenCalledWith('worker-1', 'job-1', 5, 'k1', 'Xong', expect.any(AbortSignal));
-  await act(async () => view.result.current.perform('job-1', { type: 'propose', scope: 'S', amount: 9, rationale: 'R', key: 'k2' }));
-  expect(shared.proposeScope).toHaveBeenCalledWith('worker-1', 'job-1', 5, 'k2', 'S', 9, 'R', expect.any(AbortSignal));
+  await act(async () => view.result.current.perform('job-1', { type: 'propose', scope: 'S', labour: 9, materials: [], rationale: 'R', key: 'k2' }));
+  expect(shared.proposeItemizedScope).toHaveBeenCalledWith('worker-1', 'job-1', 5, 'k2', { scope: 'S', labour: 9, materials: [], rationale: 'R' }, expect.any(AbortSignal));
+  const file = { uri: 'file://bill.jpg', mimeType: 'image/jpeg' };
+  await act(async () => view.result.current.perform('job-1', { type: 'receipt', changeId: 'change-1', positions: [1, 2], file }));
+  expect(shared.uploadMaterialReceipt).toHaveBeenCalledWith('worker-1', 'change-1', [1, 2], file, expect.any(AbortSignal));
   await act(async () => view.result.current.perform('job-1', { type: 'report', kind: 'delay', details: 'Kẹt xe', key: 'k3' }));
   expect(shared.reportJob).toHaveBeenCalledWith('worker-1', 'job-1', 5, 'k3', 'delay', 'Kẹt xe', expect.any(AbortSignal));
 });

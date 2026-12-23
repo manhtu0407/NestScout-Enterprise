@@ -41,6 +41,7 @@ export type ServiceRequest = {
   stage: RequestStage;
   quoteCount?: number;
   unverifiedProposal?: boolean;
+  awaitingScope?: boolean;
   step: number;
   nextAction: string;
   description: string;
@@ -51,12 +52,12 @@ export type ServiceRequest = {
   photoNote?: string;
   worker?: RequestWorker;
   preferredVisitAt?: string | null;
-  pendingSubmission?: { id: string; evidence: string; jobVersion: number };
+  pendingSubmission?: { id: string; evidence: string; jobVersion: number; reviewDueAt?: string | null; revisionUsed?: boolean };
   bookingHold?: { expiresAt: string; agreedAmountMinor: number; currency: 'VND' };
   booking?: BookingView;
   settlement?: SettlementView;
   closed?: 'cancelled';
-  dispatch?: { canRetry: boolean; canCancel: boolean; canReclassify?: boolean; canReassign?: boolean; reassignAt?: string | null; canEscalate?: boolean; escalateAt?: string | null; escalatedAt?: string | null; escalationStatus?: EscalationStatus | null; escalationResolution?: EscalationResolution | null; nextRetryAt?: string | null; retriesLeft?: number };
+  dispatch?: { canRetry: boolean; canCancel: boolean; assigned?: boolean; canReclassify?: boolean; canReassign?: boolean; reassignAt?: string | null; canEscalate?: boolean; escalateAt?: string | null; escalatedAt?: string | null; escalationStatus?: EscalationStatus | null; escalationResolution?: EscalationResolution | null; nextRetryAt?: string | null; retriesLeft?: number };
 };
 
 export const workflowSteps: readonly string[] = ['Đã gửi', 'Có báo giá', 'Chấp nhận', 'Ghép thợ', 'Thực hiện', 'Nghiệm thu'];
@@ -110,7 +111,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
   const [stepsOpen, setStepsOpen] = useState(false);
   const [visitOpen, setVisitOpen] = useState(false);
   const submission = onDecideSubmission ? request.pendingSubmission : undefined;
-  const needsYou = submission !== undefined || (Boolean(request.quoteCount) && !request.unverifiedProposal);
+  const needsYou = submission !== undefined || request.awaitingScope === true || (Boolean(request.quoteCount) && !request.unverifiedProposal);
   const stateArt = cancelled ? 'cancelled' : finished ? 'done' : submission ? 'inspect' : needsYou ? 'quote' : 'waiting';
   const canPickVisit = !bookingStatusUnavailable && request.stage === 'waiting' && !request.worker && !request.bookingHold && !request.booking && onSetPreferredVisit !== undefined;
   const visitLabel = localize('Mong muốn', 'Preferred time');
@@ -153,10 +154,13 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           {request.quoteCount && request.unverifiedProposal ? <Chip label={localize('Đề xuất giá', 'Price proposal')} /> : null}
         </View>
         {submission && onDecideSubmission ? expanded
-          ? <SubmissionDecisionPanel key={submission.id} evidence={submission.evidence} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} />
+        ? <SubmissionDecisionPanel key={submission.id} evidence={submission.evidence} reviewDueAt={submission.reviewDueAt} revisionUsed={submission.revisionUsed} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} />
           : <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem kết quả và nghiệm thu ${request.title}`, "Review and approve work for " + (request.title))} onPress={onToggle} style={styles.action}>
             <Text style={styles.actionLabel}>{localize("Xem kết quả và nghiệm thu", "Review completed work")}</Text>
           </PressScale> : null}
+      {request.awaitingScope && !expanded ? <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem báo giá mới của ${request.title}`, "Review the new price for " + (request.title))} onPress={onToggle} style={styles.action}>
+        <Text style={styles.actionLabel}>{localize("Xem báo giá và quyết định", "Review the new price")}</Text>
+      </PressScale> : null}
         {request.quoteCount ? (
           <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem báo giá của ${request.title}`, "View quotes for " + (request.title))} onPress={() => onViewQuotes?.()} style={styles.action}>
             <Text style={styles.actionLabel}>{localize("Xem báo giá", "View quotes")}</Text>
@@ -167,6 +171,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
             title={request.title}
             canRetry={request.dispatch.canRetry}
             canCancel={request.dispatch.canCancel}
+          assigned={request.dispatch.assigned === true}
             canReclassify={request.dispatch.canReclassify === true && onSetRequestService !== undefined}
             canReassign={request.dispatch.canReassign === true && onReassign !== undefined}
             reassignAt={request.dispatch.reassignAt ?? null}

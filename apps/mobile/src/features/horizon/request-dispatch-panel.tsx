@@ -16,6 +16,7 @@ type Props = {
   title: string;
   canRetry: boolean;
   canCancel: boolean;
+  assigned?: boolean;
   canReclassify?: boolean;
   canReassign?: boolean;
   reassignAt?: string | null;
@@ -33,7 +34,7 @@ type Props = {
   onEscalate?: () => Promise<void>;
 };
 
-export function RequestDispatchPanel({ title, canRetry, canCancel, canReclassify = false, canReassign = false, reassignAt = null, canEscalate = false, escalateAt = null, escalatedAt = null, escalationStatus = null, escalationResolution = null, nextRetryAt = null, retriesLeft = null, onRetry, onSetService, onCancel, onReassign, onEscalate }: Props) {
+export function RequestDispatchPanel({ title, canRetry, canCancel, assigned = false, canReclassify = false, canReassign = false, reassignAt = null, canEscalate = false, escalateAt = null, escalatedAt = null, escalationStatus = null, escalationResolution = null, nextRetryAt = null, retriesLeft = null, onRetry, onSetService, onCancel, onReassign, onEscalate }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [reassigning, setReassigning] = useState(false);
   const [escalating, setEscalating] = useState(false);
@@ -81,7 +82,9 @@ export function RequestDispatchPanel({ title, canRetry, canCancel, canReclassify
         <Text style={supportStyles.secondaryLabel}>Giữ thợ hiện tại</Text>
       </PressScale>
     </> : confirming ? <>
-      <Text style={styles.caption}>Hủy yêu cầu này? Các lời mời đang mở sẽ được rút lại. Bạn không thể hoàn tác, nhưng có thể gửi yêu cầu mới.</Text>
+      <Text style={styles.caption}>{assigned
+        ? 'Hủy yêu cầu này? Thợ đã nhận việc sẽ được báo ngay. Bạn không mất phí, nhưng NestScout ghi nhận nếu hủy khi còn dưới 2 giờ tới giờ hẹn. Bạn không thể hoàn tác.'
+        : 'Hủy yêu cầu này? Các lời mời đang mở sẽ được rút lại. Bạn không thể hoàn tác, nhưng có thể gửi yêu cầu mới.'}</Text>
       <SlideToConfirm key={attempt} label="Trượt để hủy yêu cầu" accessibilityLabel={`Xác nhận hủy yêu cầu ${title}`} disabled={busy} onConfirm={() => run(onCancel)} />
       <PressScale accessibilityRole="button" accessibilityLabel="Giữ yêu cầu, không hủy" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { setConfirming(false); setError(null); }} style={supportStyles.secondary}>
         <Text style={supportStyles.secondaryLabel}>Giữ yêu cầu</Text>

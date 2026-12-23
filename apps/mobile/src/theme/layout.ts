@@ -341,7 +341,7 @@ export const horizonLayout = {
       stepSegmentHeight: 4, stepSegmentGap: 4, stepSegmentRadius: 2, stepCaptionSize: 12, stepCaptionWeight: '500', blockGap: 10,
       nextIconSize: 18, stateArtSize: 32, stateGap: 2, stateInset: 4, stateLabelSize: 12, stateTitleSize: 17, stateLineHeight: 24, stateTextSize: 14, stateTextLineHeight: 20, stepChevronSize: 14,
       toggleSize: 16, toggleStroke: 2.4, toggleOpenRotation: '-90deg', toggleClosedRotation: '90deg', toggleHitSize: 32,
-      infoGap: 12, infoValueSize: 14,
+      infoGap: 12, infoValueSize: 14, photoSize: 72, photoRadius: 12, photoGap: 8,
       timelineDot: 20, timelineDotIcon: 12, timelineDotStroke: 3, timelineLine: 2, timelineGap: 12, timelineLabelSize: 14, timelineLabelWeight: '500', timelineRowMinHeight: 32,
       detailTitleSize: 12, detailTitleWeight: '600', actionHeight: 44, actionRadius: 22, actionSize: 15, actionWeight: '600', actionLockedOpacity: 0.4, actionGap: 10, noteSize: 12, noteLineHeight: 17,
     },
@@ -504,6 +504,15 @@ export const horizonLayout = {
     },
     kaelFailure: { gap: 10, rowGap: 8, icon: 16, iconStroke: 2.2, size: 14, line: 20, actionHeight: 36, actionRadius: 18, actionPadding: 16, actionSlop: 6, actionSize: 14, actionWeight: '600' },
     jobChange: { gap: 12, copyGap: 2, buttonGap: 8, leafSize: 52, leafRadius: 14, leafMonthSize: 12, leafMonthLine: 15, leafDaySize: 21, leafDayLine: 25, noteSize: 13, noteLine: 18, inputMin: 64 },
+    ruleParts: {
+      boxSize: 24, boxRadius: 8, boxBorder: 2, boxGlyph: 15, boxStroke: 3, popFrom: 0.8, popDuration: 160,
+      gap: 12, copyGap: 2, labelSize: 14, labelLine: 20, noteSize: 12, noteLine: 17, valueWeight: '500', valueMaxWidth: '68%', strongSize: 16, strongLine: 22, strongWeight: '700',
+      heroSize: 28, heroLine: 34, heroWeight: '700', heroTracking: -0.6, heroLabelSize: 13, heroLabelLine: 18, heroLabelWeight: '500',
+      panelRadius: 14, panelPadding: 14, panelGap: 10, hair: 1,
+      meterHeight: 8, meterRadius: 4, meterGap: 4, meterBlockGap: 6, markWeight: '600',
+      pillHeight: 34, pillPadding: 14, pillRadius: 17, pillSize: 13, pillWeight: '600', pillSlop: 6, disabledOpacity: 0.4,
+      chipHeight: 36, chipRadius: 18, chipPadding: 13, chipSlop: 4, removeIcon: 16, quantityFlex: 2, priceFlex: 3, footPadding: 16,
+    },
     ledger: { gap: 12, paddingVertical: 9, labelWidth: 96, labelSize: 13, valueSize: 14, line: 20 },
     kaelAttention: {
       layer: 5, inset: 14, top: 4, radius: 20, paddingHorizontal: 14, paddingVertical: 12, gap: 10, copyGap: 2, iconSize: 17, iconStroke: 2.2,
@@ -581,10 +590,11 @@ export const horizonLayout = {
       confirmPadding: 14, confirmGap: 6, confirmTitleSize: 17, confirmTitleWeight: '600', confirmBodySize: 14, confirmBodyLineHeight: 19,
       confirmButtonHeight: 44, confirmButtonRadius: 22, confirmButtonSize: 17, confirmButtonWeight: '600',
     },
+    fieldText: { areaPadding: 12 },
     floatingField: {
-      height: 56, multilineHeight: 112, radius: 14, border: 1.5, paddingHorizontal: 14, gap: 10, topRoom: 8,
+      height: 56, multilineHeight: 112, compactHeight: 80, compactInputHeight: 76, radius: 14, border: 1.5, paddingHorizontal: 14, gap: 10, topRoom: 8,
       inputHeight: 52, multilineInputHeight: 108, multilinePaddingTop: 16, fontSize: 16, lockedOpacity: 0.55,
-      labelTop: 15, labelLine: 22, labelLeft: 10, labelPadding: 4, labelRestShift: 0, labelLiftShift: -27,
+      labelTop: 15.5, labelLine: 22, labelLeft: 10, labelPadding: 4, labelRestShift: 0, labelLiftShift: -27,
       labelRestScale: 1, labelLiftScale: 0.78, duration: 160, hintSize: 12, hintLine: 17, hintGap: 4,
     },
     editSheet: {
@@ -664,7 +674,7 @@ export const horizonLayout = {
     radius6: 6, radius11: 11, radius12: 12, radius17: 17, radius20: 20, radius22: 22, radius26: 26,
     opacity40: 0.4, opacity45: 0.45, opacity60: 0.6,
     weightBold: '700', weightSemibold: '600',
-    metaSize: 12, bodyLineHeight: 22, railWidth: 2, iconSize16: 16, iconSize18: 18, iconSize20: 20, timelineDot: 10, timelineDotRadius: 5,
+    metaSize: 12, bodyLineHeight: 22, composePadding: 7, railWidth: 2, iconSize16: 16, iconSize18: 18, iconSize20: 20, timelineDot: 10, timelineDotRadius: 5,
     revealDuration: 220, pulseDuration: 900, pulseFloor: 0.45, popScale: 1.25, popDuration: 90, popSpring: { damping: 9, stiffness: 320, mass: 1 },
   },
 } as const;

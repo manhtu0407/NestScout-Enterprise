@@ -12,6 +12,7 @@ import { LoadState, useRead } from './read-state';
 import { WithdrawalInbox } from './withdrawal-inbox';
 import { WorkerQualifications } from './worker-qualifications';
 import { FinanceSummary, type FinanceSummaryData } from './finance-summary';
+import { FinanceLedger } from './finance-ledger';
 import { FinanceRefundReviews } from './finance-refund-reviews';
 import { FinanceCollectionReviews } from './finance-collection-reviews';
 import { Pagination, RecordDetails, Records, journeyColumns, supportColumns, workerColumns, type RecordRow } from './records';
@@ -84,10 +85,10 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<{ row: RecordRow; revision: number }>();
   const loader = useCallback((signal: AbortSignal): Promise<{
-    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[] | null; workers?: WorkerRow[]; finance?: FinanceSummaryData;
+    overview?: Overview; support?: SupportRow[]; journeys?: JourneyRow[] | null; workers?: WorkerRow[]; finance?: FinanceSummaryData | null;
   }> => {
     switch (section) {
-      case 'hoa-hong': return sandbox ? loadFinanceSummary(client, signal).then(finance => ({ finance })) : Promise.resolve({});
+      case 'hoa-hong': return loadFinanceSummary(client, sandbox, signal).then(finance => ({ finance }));
       case 'tong-quan':
         return Promise.all([loadOverview(client, signal), loadSupport(client, 'all', 0, signal)])
           .then(([overview, support]) => ({ overview, support }));
@@ -100,7 +101,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
 
   const state = useRead([section, sandbox, page, reference, request, search, status, dates.from, dates.to, revision].join('|'), loader, deny);
   const data = state?.value;
-  const inactiveFinance = !sandbox && (section === 'hoa-hong' ? financeUnavailable.commission
+  const inactiveFinance = !sandbox && (section === 'hoa-hong' ? data?.finance === null && financeUnavailable.commission
     : section === 'rut-tien' ? financeUnavailable.withdrawals : null);
   const select = (row: RecordRow) => setSelected({ row, revision });
 
@@ -172,7 +173,7 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
         {sandbox ? <>
           <FinanceCollectionReviews client={client} revision={revision} reload={reload} deny={deny} />
           <FinanceRefundReviews client={client} revision={revision} reload={reload} deny={deny} />
-        </> : null}
+        </> : <FinanceLedger client={client} revision={revision} reload={reload} deny={deny} />}
       </> : <LoadState failed={state?.failed} retry={reload} /> : section === 'duyet-ho-so' ? <WorkerQualifications client={client} worker={request} revision={revision} reload={reload} deny={deny} /> : section === 'rut-tien' ? <WithdrawalInbox client={client} request={request} revision={revision} reload={reload} deny={deny} /> :
         <section className="flex flex-col gap-5" aria-labelledby="records">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">

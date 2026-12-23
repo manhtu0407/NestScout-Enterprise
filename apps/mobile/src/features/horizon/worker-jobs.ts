@@ -1,5 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 
+import type { MaterialDraft, MediaFile, ScopeMaterial } from '@/features/shared';
+
 import type { EmptyArtId } from './empty-art';
 import type { ServiceCategoryId } from './service-catalog';
 
@@ -31,7 +33,9 @@ export type WorkerJob = {
   canRelease?: boolean;
   correctionNote?: string;
   canPropose?: boolean;
+  proposedMinor?: number;
   preferredVisitLabel?: string;
+  materials?: { changeId: string; lines: readonly ScopeMaterial[] };
 };
 
 export type WorkerJobStageInfo = {
@@ -87,7 +91,8 @@ export type WorkerCommand =
   | { type: 'pause'; category: 'ordinary_interruption' | 'safety_concern' }
   | { type: 'resume' }
   | { type: 'submit'; evidence: string; key: string }
-  | { type: 'propose'; scope: string; amount: number; rationale: string; key: string }
+  | { type: 'propose'; scope: string; labour: number; materials: readonly MaterialDraft[]; rationale: string; key: string }
+  | { type: 'receipt'; changeId: string; positions: readonly number[]; file: MediaFile }
   | { type: 'report'; kind: 'delay' | 'customer_absent'; details: string; key: string }
   | { type: 'release'; reason: 'unavailable' | 'schedule_conflict' | 'cannot_reach' | 'other'; key: string };
 

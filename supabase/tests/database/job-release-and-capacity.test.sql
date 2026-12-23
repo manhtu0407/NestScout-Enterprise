@@ -210,5 +210,72 @@ select is(nestscout_private.worker_unavailable_reason('00000000-0000-4000-8000-0
 select is(nestscout_private.auto_accept_invitation(current_setting('test.i8')::uuid), null, 'Auto-accept never creates a conflicting assignment');
 select is((select count(*) from public.service_jobs where request_id = current_setting('test.r8')::uuid)::integer, 0, 'The conflicting request got no job');
 
+select results_eq($$select kind, points::integer from nestscout_private.conduct_events where user_id = '00000000-0000-4000-8000-00000000a4d2' order by occurred_at$$,
+  $$values ('late_withdrawal', 1), ('no_show', 2)$$, 'Withdrawing on the way costs one point and a no-show two');
+select ok((select body like '%Hiện bạn vẫn nhận việc bình thường.%' and body not like '%tạm dừng nhận việc mới đến%' from public.notifications
+  where recipient_id = '00000000-0000-4000-8000-00000000a4d2' and kind = 'conduct_notice' and title = 'Bạn bị ghi 1 điểm vi phạm'),
+  'Below three points the notice says the Worker can still take work');
+select ok((select body like '%Bạn tạm dừng nhận việc mới đến %' and body not like '%vẫn nhận việc bình thường%' from public.notifications
+  where recipient_id = '00000000-0000-4000-8000-00000000a4d2' and kind = 'conduct_notice' and title = 'Bạn bị ghi 2 điểm vi phạm'),
+  'At three points the notice says until when new work is paused');
+select ok(nestscout_private.worker_paused_until('00000000-0000-4000-8000-00000000a4d2') > now() + interval '6 days', 'Three points pause new work for seven days');
+select is(nestscout_private.worker_paused_until('00000000-0000-4000-8000-00000000a4d1'), null, 'A Worker without points is not paused');
+select ok(not nestscout_private.fixture_worker_dispatchable('00000000-0000-4000-8000-00000000a4d2')
+  and nestscout_private.worker_operationally_eligible('00000000-0000-4000-8000-00000000a4d2'), 'A pause stops new offers and keeps current work open');
+select set_config('request.jwt.claims', '', true);
+insert into public.service_requests (id, owner_id, submission_key, description, service_id)
+  select ('4a000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-4000-8000-00000000a4c1', gen_random_uuid(), 'Conduct fixture', 'electric' from generate_series(1, 6) n;
+insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
+  select ('4b000000-0000-4000-8000-00000000000' || n)::uuid, ('4a000000-0000-4000-8000-00000000000' || n)::uuid, 7, 'Scope', 100000, 'VND',
+    now() + interval '1 day', now(), '00000000-0000-4000-8000-00000000a4c1' from generate_series(1, 6) n;
+insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at, state)
+  select ('4c000000-0000-4000-8000-00000000000' || n)::uuid, ('4a000000-0000-4000-8000-00000000000' || n)::uuid, ('4b000000-0000-4000-8000-00000000000' || n)::uuid,
+    case n when 1 then '00000000-0000-4000-8000-00000000a4d2'::uuid else '00000000-0000-4000-8000-00000000a4d3'::uuid end, now() + interval '1 day',
+    case n when 1 then 'open' else 'accepted' end from generate_series(1, 6) n;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a4d2","role":"authenticated"}', true);
+select throws_ok($$select public.accept_service_invitation('4c000000-0000-4000-8000-000000000001', '4b000000-0000-4000-8000-000000000001', 7)$$,
+  '22023', 'worker paused', 'A paused Worker cannot accept a remaining offer');
+select is(public.my_conduct() ->> 'points', '3', 'The Worker reads their own points');
+select set_config('test.strike', (select e ->> 'id' from jsonb_array_elements(public.my_conduct() -> 'events') e where e ->> 'kind' = 'no_show'), true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a4d1","role":"authenticated"}', true);
+select is(public.my_conduct() -> 'events', '[]'::jsonb, 'Another Worker does not see those points');
+select throws_ok($$select public.appeal_conduct_event(current_setting('test.strike')::uuid, 'Not mine')$$, '42501', 'conduct event unavailable', 'Another Worker cannot appeal');
+select throws_ok($$select public.admin_decide_conduct_event(current_setting('test.strike')::uuid, 'voided', 'Self service')$$, '42501', 'admin access required', 'A Worker cannot remove points');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a4d2","role":"authenticated"}', true);
+select is(public.appeal_conduct_event(current_setting('test.strike')::uuid, 'I was there'), 'appealed', 'The Worker appeals once');
+select is(public.appeal_conduct_event(current_setting('test.strike')::uuid, 'I was there'), 'appealed', 'Repeating the appeal is safe');
+select throws_ok($$select public.appeal_conduct_event(current_setting('test.strike')::uuid, 'Another reason')$$, '22023', 'appeal already used', 'A second appeal is refused');
+reset role;
+
+update nestscout_private.conduct_events set occurred_at = clock_timestamp() - interval '8 days' where user_id = '00000000-0000-4000-8000-00000000a4d2';
+select is(nestscout_private.worker_paused_until('00000000-0000-4000-8000-00000000a4d2'), null, 'The pause ends after seven days');
+insert into nestscout_private.conduct_events (user_id, role, kind, points, job_id, request_id, occurred_at) values
+  ('00000000-0000-4000-8000-00000000a4d2', 'worker', 'late_withdrawal', 1, gen_random_uuid(), '4a000000-0000-4000-8000-000000000001', clock_timestamp() - interval '31 days');
+select is(nestscout_private.worker_conduct_points('00000000-0000-4000-8000-00000000a4d2', clock_timestamp()), 3, 'Points older than thirty days no longer count');
+
+update public.service_requests set preferred_visit_at = case id when '4a000000-0000-4000-8000-000000000002' then clock_timestamp() + interval '3 hours'
+  when '4a000000-0000-4000-8000-000000000003' then clock_timestamp() + interval '1 hour' when '4a000000-0000-4000-8000-000000000004' then clock_timestamp() - interval '1 hour'
+  when '4a000000-0000-4000-8000-000000000005' then clock_timestamp() + interval '1 hour' end where id::text like '4a000000-%';
+insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage)
+  select ('4d000000-0000-4000-8000-00000000000' || n)::uuid, ('4a000000-0000-4000-8000-00000000000' || n)::uuid, ('4b000000-0000-4000-8000-00000000000' || n)::uuid,
+    ('4c000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-4000-8000-00000000a4d3', case n when 6 then 'en_route' else 'assigned' end from generate_series(2, 6) n;
+select nestscout_private.release_job(('4d000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-4000-8000-00000000a4d3', 'worker', 'unavailable', null, gen_random_uuid(), 1)
+  from generate_series(2, 4) n;
+select results_eq($$select request_id::text, kind, points::integer from nestscout_private.conduct_events where user_id = '00000000-0000-4000-8000-00000000a4d3' order by request_id$$,
+  $$values ('4a000000-0000-4000-8000-000000000003', 'late_withdrawal', 1), ('4a000000-0000-4000-8000-000000000004', 'no_show', 2)$$,
+  'An early withdrawal is free, one inside two hours costs one and one after the visit time two');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a4c2","role":"authenticated"}', true);
+select throws_ok($$select public.cancel_service_request('4a000000-0000-4000-8000-000000000005')$$, '42501', 'request unavailable', 'Another Customer cannot cancel the assigned request');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a4c1","role":"authenticated"}', true);
+select throws_ok($$select public.cancel_service_request('4a000000-0000-4000-8000-000000000006')$$, 'PGRST', nestscout_private.conflict_body('already assigned'),
+  'A Customer cannot cancel alone once the Worker is on the way');
+select lives_ok($$select public.cancel_service_request('4a000000-0000-4000-8000-000000000005')$$, 'A Customer cancels before the Worker sets out');
+select lives_ok($$select public.cancel_service_request('4a000000-0000-4000-8000-000000000005')$$, 'Repeating the cancellation is safe');
+reset role;
+select results_eq($$select kind, points::integer, role from nestscout_private.conduct_events where request_id = '4a000000-0000-4000-8000-000000000005'$$,
+  $$values ('late_cancel', 0, 'customer')$$, 'A late Customer cancellation is counted without points');
+
 select * from finish();
 rollback;

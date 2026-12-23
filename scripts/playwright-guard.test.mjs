@@ -9,7 +9,7 @@ import test from 'node:test';
 import { canary } from './canary-environment.mjs';
 import { allowedBrowserOrigins, assertAppUrl, assertServedBackend, browserLaunchArgs, canarySecrets, guardContext, isAllowedRequest, playwrightEnvironment, sessionName, verifyPreviewBackend } from './playwright-guard.mjs';
 import { assertNoGlobalOverride, parseInteraction, runInteraction } from './playwright-session.mjs';
-import { assertProductionRejected, awaitPreviewReady, driveApplication, observeOwnedSession, openAccountSection, productionProbe, redact, runCanarySmoke, runProductVerification } from './playwright-canary-smoke.mjs';
+import { assertProductionRejected, awaitPreviewReady, driveApplication, observeOwnedSession, openAccountSection, productionProbe, redact, runCanarySmoke, runProductVerification, settleTerms } from './playwright-canary-smoke.mjs';
 import { createChunkedStorage } from '../apps/mobile/src/lib/chunked-storage.ts';
 import { root } from './tool-path.mjs';
 
@@ -430,6 +430,20 @@ test('the account step fails without recording the action when the menu never se
   const stuck = accountFixture({ menuOpen: false, navigates: false });
   await assert.rejects(openAccountSection({ page: stuck.page, expect: stuck.expect, action: stuck.action }), /does not match/);
   assert.deepEqual(stuck.actions, []);
+});
+
+test('signing in agrees to unread terms once, and fails when the consent screen stays', async () => {
+  const drive = async ({ status = 200, rows = [], stays = false }) => {
+    const events = [];
+    const page = { getByRole: (role, { name }) => ({ name, click: async () => { events.push(`${role} ${name}`); } }) };
+    const expect = subject => ({ toBeHidden: async () => { if (stays) throw new Error(`${subject.name} stayed visible`); } });
+    const settled = await settleTerms({ page, expect, read: Promise.resolve({ status: () => status, json: async () => rows }) });
+    return { settled, events };
+  };
+  assert.deepEqual(await drive({}), { settled: true, events: ['checkbox Tôi đủ 18 tuổi và đồng ý với Điều khoản dịch vụ', 'button Đồng ý và tiếp tục'] });
+  assert.deepEqual(await drive({ rows: [{ version: '2026-12-23-v1.2' }] }), { settled: false, events: [] });
+  assert.deepEqual(await drive({ status: 404 }), { settled: false, events: [] });
+  await assert.rejects(drive({ stays: true }), /Đồng ý và tiếp tục stayed visible/);
 });
 
 test('Production identity and rejection are checked without a network request', () => {

@@ -137,6 +137,23 @@ test('resolving a warranty case may carry a refund request and never an adjustme
   await waitFor(() => expect(onResolve).toHaveBeenCalledWith(expect.anything(), { outcome: 'resolved', note: 'Hoàn một phần', refundMinor: 20000, adjustmentMinor: 0 }));
 });
 
+test('a worker fault is recorded only for a warranty that was handled and is dropped when the outcome changes', async () => {
+  const onResolve = jest.fn().mockResolvedValue(undefined);
+  await render(screenFor([mine({ kind: 'aftercare', jobStage: 'completed' })], { onResolve }));
+  expect(screen.queryByLabelText('Lỗi tay nghề của thợ')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Ghi nhận đã xử lý bảo hành'));
+  await fireEvent.press(screen.getByLabelText('Lỗi tay nghề của thợ'));
+  await fireEvent.press(screen.getByLabelText('Không chấp nhận bảo hành'));
+  expect(screen.queryByLabelText('Lỗi tay nghề của thợ')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Ghi nhận đã xử lý bảo hành'));
+  expect(screen.getByLabelText('Lỗi tay nghề của thợ').props.accessibilityState).toMatchObject({ checked: false });
+  await fireEvent.press(screen.getByLabelText('Lỗi tay nghề của thợ'));
+  await fireEvent.changeText(screen.getByLabelText('Ghi chú xử lý hồ sơ Vẫn còn rò nước'), 'Thợ lắp lệch gioăng');
+  await fireEvent.press(screen.getByLabelText('Xem lại kết quả hồ sơ Vẫn còn rò nước'));
+  await fireEvent(screen.getByLabelText('Xác nhận kết quả hồ sơ Vẫn còn rò nước'), 'accessibilityAction', activate);
+  await waitFor(() => expect(onResolve).toHaveBeenCalledWith(expect.anything(), { outcome: 'resolved', note: 'Thợ lắp lệch gioăng', refundMinor: 0, adjustmentMinor: 0, workerFault: true }));
+});
+
 test('an amount that is not whole dong blocks the review', async () => {
   await render(screenFor([mine({ kind: 'aftercare' })]));
   await fireEvent.press(screen.getByLabelText('Ghi nhận đã xử lý bảo hành'));

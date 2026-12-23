@@ -2,7 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type ColorValue } from 'react-native';
 
-import { acceptedImageTypes, Icon, PressScale, type MediaFile, type StorageSource } from '@/features/shared';
+import { acceptedImageTypes, fieldText, Icon, PressScale, type MediaFile, type StorageSource } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -202,7 +202,7 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
             <View style={pickerOpen ? styles.chevronOpen : styles.chevronClosed}><Icon name="chevron" size={16} color={kitColors.dropMuted} /></View>
           </Pressable>
           <Presence visible={pickerOpen} style={styles.picker}>
-              <TextInput accessibilityLabel="Tìm ngân hàng" placeholder="Tìm ngân hàng" placeholderTextColor={jobColors.placeholder} value={search} onChangeText={setSearch} style={styles.search} />
+              <TextInput accessibilityLabel="Tìm ngân hàng" placeholder="Tìm ngân hàng" placeholderTextColor={jobColors.placeholder} value={search} onChangeText={setSearch} style={[fieldText.line, styles.search]} />
               <View style={styles.options}>
                 {matches.length === 0 ? <Text style={styles.empty}>Không tìm thấy ngân hàng.</Text> : matches.map(item => (
                   <PressScale key={item.code} accessibilityRole="button" accessibilityLabel={item.name} accessibilityState={{ selected: item.code === fields.bankCode }} onPress={() => { setFields(current => ({ ...current, bankCode: item.code })); setPickerOpen(false); setSearch(''); }} style={[styles.option, item.code === fields.bankCode && styles.optionActive]}>
@@ -214,11 +214,11 @@ export function WorkerPayoutSection({ payout, perform, loadQr }: Props) {
         </View>
         <View style={styles.fieldBlock}>
           <Label>Số tài khoản</Label>
-          <TextInput accessibilityLabel="Số tài khoản" placeholder="Nhập số tài khoản" placeholderTextColor={jobColors.placeholder} value={fields.accountNumber} onChangeText={value => setFields(current => ({ ...current, accountNumber: value.replace(/[^0-9 ]/g, '') }))} editable={!busy} keyboardType="number-pad" maxLength={24} style={styles.field} />
+          <TextInput accessibilityLabel="Số tài khoản" placeholder="Nhập số tài khoản" placeholderTextColor={jobColors.placeholder} value={fields.accountNumber} onChangeText={value => setFields(current => ({ ...current, accountNumber: value.replace(/[^0-9 ]/g, '') }))} editable={!busy} keyboardType="number-pad" maxLength={24} style={[fieldText.line, styles.field]} />
         </View>
         <View style={styles.fieldBlock}>
           <Label>Tên chủ tài khoản</Label>
-          <TextInput accessibilityLabel="Tên chủ tài khoản" placeholder="NGUYEN VAN A" placeholderTextColor={jobColors.placeholder} value={fields.accountHolder} onChangeText={value => setFields(current => ({ ...current, accountHolder: value }))} onBlur={() => setFields(current => ({ ...current, accountHolder: normalizeAccountHolder(current.accountHolder) }))} editable={!busy} autoCapitalize="characters" maxLength={60} style={styles.field} />
+          <TextInput accessibilityLabel="Tên chủ tài khoản" placeholder="NGUYEN VAN A" placeholderTextColor={jobColors.placeholder} value={fields.accountHolder} onChangeText={value => setFields(current => ({ ...current, accountHolder: value }))} onBlur={() => setFields(current => ({ ...current, accountHolder: normalizeAccountHolder(current.accountHolder) }))} editable={!busy} autoCapitalize="characters" maxLength={60} style={[fieldText.line, styles.field]} />
           <Text style={styles.hint}>Viết hoa, không dấu, đúng như tên hiển thị trong ứng dụng ngân hàng.</Text>
         </View>
         <View style={styles.fieldBlock}>
@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
   form: { gap: horizonLayout.workerPayoutSectionStyle.formGap },
   fieldBlock: { gap: jobs.noticeGap },
   label: { color: supportColors.sectionTitle, fontSize: support.sectionTitleSize, fontWeight: support.sectionTitleWeight, marginLeft: support.sectionTitleInset },
-  field: { ...webField, minHeight: jobs.fieldHeight, paddingHorizontal: jobs.fieldPaddingHorizontal, paddingVertical: jobs.composerPadding, borderRadius: jobs.fieldRadius, backgroundColor: jobColors.fieldFill, color: jobColors.fieldText, fontSize: jobs.fieldFontSize },
+  field: { ...webField, minHeight: jobs.fieldHeight, paddingHorizontal: jobs.fieldPaddingHorizontal, borderRadius: jobs.fieldRadius, backgroundColor: jobColors.fieldFill, color: jobColors.fieldText, fontSize: jobs.fieldFontSize },
   hint: { color: horizonColors.muted, fontSize: kit.slotBodySize, lineHeight: kit.slotBodyLineHeight, marginLeft: support.sectionTitleInset },
   select: { minHeight: jobs.fieldHeight, paddingHorizontal: jobs.fieldPaddingHorizontal, borderRadius: jobs.fieldRadius, backgroundColor: jobColors.fieldFill, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   selectText: { color: jobColors.fieldText, fontSize: jobs.fieldFontSize },

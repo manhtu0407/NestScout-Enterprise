@@ -128,6 +128,9 @@ test('a resolution sends the outcome, the trimmed note and both money amounts', 
   respond({ case_id: caseId, outcome: 'resolved', job_stage: 'completed', duplicate: false, refund_id: key, adjustment_minor: 0 });
   await expect(resolveOperatorServiceCase('operator-a', caseId, { outcome: 'resolved', note: ' Hoàn một phần ', refundMinor: 100000, adjustmentMinor: 0 }, key, signal)).resolves.toBeUndefined();
   expect(sentBody()).toEqual({ p_case_id: caseId, p_outcome: 'resolved', p_note: 'Hoàn một phần', p_key: key, p_refund_minor: 100000, p_adjustment_minor: 0 });
+  respond({ case_id: caseId, outcome: 'resolved', job_stage: 'completed', duplicate: false, refund_id: null, adjustment_minor: 0 });
+  await resolveOperatorServiceCase('operator-a', caseId, { outcome: 'resolved', note: 'Lỗi thợ', refundMinor: 0, adjustmentMinor: 0, workerFault: true }, key, signal);
+  expect(sentBody(1)).toMatchObject({ p_worker_fault: true });
 });
 
 test.each([

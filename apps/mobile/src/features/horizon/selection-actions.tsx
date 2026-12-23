@@ -3,7 +3,7 @@ import { Animated, Platform, Pressable, StyleSheet, Text, TextInput, View } from
 import type { TextInputSelectionChangeEvent } from 'react-native';
 import { AlignLeft, BookOpen, Languages, Minimize2, Sparkles } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { useGlassAccessibility } from '@/features/shared';
+import { fieldText, useGlassAccessibility } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { nativeDriver } from '@/lib/native-driver';
@@ -78,7 +78,7 @@ export function SelectionActions({ text, onAction }: Props) {
       value={text}
       onSelectionChange={track}
       selectionColor={colors.accentSoft}
-      style={[styles.text, webReset]}
+      style={[fieldText.area, styles.text, webReset]}
     />
     {visible && <Animated.View accessibilityRole="toolbar" accessibilityLabel="Hành động với đoạn đã chọn" style={[styles.bar, { opacity: show, transform: [{ translateY: lift }] }]}>
       {selectionActions.map(({ id, label, icon: Glyph }) => <Pressable key={id} accessibilityRole="button" accessibilityLabel={label} onPress={() => choose(id)} style={styles.action}>

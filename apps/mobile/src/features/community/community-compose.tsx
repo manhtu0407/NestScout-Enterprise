@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { GlassSurface, Icon, PressScale, SwipeShield, SwipeView } from '@/features/shared';
+import { fieldText, GlassSurface, Icon, PressScale, SwipeShield, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -140,8 +140,7 @@ export function ComposeSheet({ visible, userId, localize, profileName, avatarUri
                   onChangeText={setBody}
                   placeholder={localize('Bạn đang cần hỏi gì về nhà cửa?', 'What home question do you have?')}
                   placeholderTextColor={horizonColors.muted}
-                  style={[styles.input, webInputStyle]}
-                  textAlignVertical="top"
+                  style={[fieldText.area, styles.input, webInputStyle]}
                 />
                 {images.length > 0 ? (
                   <SwipeShield><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbnails}>
@@ -171,7 +170,7 @@ export function ComposeSheet({ visible, userId, localize, profileName, avatarUri
                       onChangeText={setTopicLabel}
                       placeholder={localize('Gõ chủ đề, ví dụ: Thuê nhà', 'Type a topic, for example: Renting a home')}
                       placeholderTextColor={horizonColors.muted}
-                      style={[styles.topicInput, webInputStyle]}
+                      style={[fieldText.line, styles.topicInput, webInputStyle]}
                     />
                     {suggestions.length > 0 ? (
                       <ChipRow>
@@ -223,13 +222,13 @@ const styles = StyleSheet.create({
   headerTitle: { color: horizonColors.text, fontSize: metrics.rowTitleSize, fontWeight: metrics.rowTitleWeight },
   compose: { flexDirection: 'row', gap: community.space12, paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8 },
   composeMain: { flex: 1, minWidth: community.size0, gap: community.space10 },
-  input: { minHeight: community.size60, maxHeight: community.size150, paddingTop: community.space6, color: horizonColors.text, fontSize: metrics.rowTitleSize, lineHeight: community.bodyLineHeight },
+  input: { minHeight: community.size60, maxHeight: community.size150, paddingVertical: community.composePadding, color: horizonColors.text, fontSize: metrics.rowTitleSize, lineHeight: community.bodyLineHeight },
   thumbnails: { gap: community.space8 },
   imageWrap: { width: community.size60, height: community.size60 },
   image: { width: community.size60, height: community.size60, borderRadius: community.radius12, backgroundColor: colors.tileFill },
   remove: { position: 'absolute', top: community.space4, right: community.space4, width: community.size22, height: community.size22, borderRadius: community.radius11, backgroundColor: colors.mediaScrim, alignItems: 'center', justifyContent: 'center' },
   custom: { gap: community.space8 },
-  topicInput: { minHeight: community.size40, paddingVertical: community.space8, borderBottomWidth: community.border1, borderBottomColor: horizonColors.muted, color: horizonColors.text, fontSize: metrics.rowTitleSize },
+  topicInput: { minHeight: community.size40, borderBottomWidth: community.border1, borderBottomColor: horizonColors.muted, color: horizonColors.text, fontSize: metrics.rowTitleSize },
   notice: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8, color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
   noticeDanger: { color: colors.danger },
   hint: { paddingHorizontal: metrics.paddingHorizontal, paddingTop: community.space8, color: horizonColors.muted, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },

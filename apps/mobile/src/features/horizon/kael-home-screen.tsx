@@ -360,7 +360,7 @@ export function KaelHomeScreen({ input, onInput, onSubmit, onMenu, onMemory, onN
         {photoBox !== null && <PhotoRequestCard key={photoBox.request.id} {...photoBox} disabled={busy}/>}
         {draft !== null && onAnswer && <RequestSummary draft={draft} onFill={fillDraft} onContinue={() => onAnswer(localize('Đủ thông tin rồi, mở bước xác nhận gửi giúp tôi.', 'The details are complete. Please open the confirmation step.'))}/>}
         <KaelTaskList tasks={draft === null ? tasks : tasks.filter(task => task.id !== draft.taskId)} processingTaskId={processingTaskId} processingLabel={busy ? activity : null} idle={!busy && !isKaelThinking(kaelPhase) && activity === null} approvals={approvals}/>
-        {onDecide && approvals.map(approval => <KaelApprovalCard key={approval.id} approval={approval} disabled={busy} onDecide={onDecide}/>)}
+        {onDecide && approvals.map(approval => <KaelApprovalCard key={approval.id} approval={approval} userId={mediaOwnerId} disabled={busy} onDecide={onDecide}/>)}
         {isKaelThinking(kaelPhase) ? <KaelThinkingRow phase={kaelPhase} issue={kaelPhaseIssue}/> : activity !== null && <KaelRunActivity label={activity} steps={steps}/>}
       </Animated.ScrollView>
       </Animated.View>

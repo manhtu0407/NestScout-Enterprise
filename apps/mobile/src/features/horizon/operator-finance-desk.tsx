@@ -4,7 +4,7 @@ import { randomUUID } from 'expo-crypto';
 
 import { useAccess } from '@/features/access';
 import {
-  PressScale, approveServiceRefund, approveWorkerPayout, payoutNoteLimit, readFinanceExceptions, readPayableSettlements, readPendingWorkerPayouts,
+  fieldText, PressScale, approveServiceRefund, approveWorkerPayout, payoutNoteLimit, readFinanceExceptions, readPayableSettlements, readPendingWorkerPayouts,
   requestWorkerPayout,
   type FinanceException, type FinanceExceptionKind, type PayableSettlement, type PendingWorkerPayout,
 } from '@/features/shared';
@@ -122,7 +122,7 @@ function SettlementCard({ item, now, onRequestPayout }: { item: PayableSettlemen
     {blocked !== null ? <View style={styles.actions}><Text style={styles.caption}>{blocked}</Text></View> : <View style={styles.actions}>
       <TextInput
         accessibilityLabel={`Ghi chú chi trả quyết toán ${vnd(item.agreedMinor)}`}
-        style={[styles.noteInput, webInputStyle]}
+        style={[fieldText.area, styles.noteInput, webInputStyle]}
         value={note}
         onChangeText={setNote}
         placeholder="Ghi chú lý do chi trả (bắt buộc)"

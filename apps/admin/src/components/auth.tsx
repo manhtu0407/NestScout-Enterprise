@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { checkAdminAccess, type AdminAccess } from '@/lib/admin-access';
 import { getAdminClient, type AdminClient } from '@/lib/client';
+import { verifyAuthenticatorCode } from '@/lib/data';
 import { useTheme } from './tallie/theme-provider';
 
 type Access = { token: string; state: AdminAccess };
@@ -93,14 +94,9 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
     setBusy(true);
     setError('');
     try {
-      const factors = await client.auth.mfa.listFactors();
-      const factor = factors.data?.totp.find(item => item.status === 'verified');
-      if (!factor) {
-        setError('Tài khoản chưa có ứng dụng xác thực đã xác minh.');
-        return;
-      }
-      const result = await client.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
-      if (result.error) setError('Không xác minh được mã xác thực.');
+      const outcome = await verifyAuthenticatorCode(client, code);
+      if (outcome === 'no_factor') setError('Tài khoản chưa có ứng dụng xác thực đã xác minh.');
+      if (outcome === 'rejected') setError('Không xác minh được mã xác thực.');
     } catch {
       setError('Không kết nối được máy chủ xác thực.');
     } finally {
