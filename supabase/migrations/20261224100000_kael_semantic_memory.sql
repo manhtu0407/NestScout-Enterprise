@@ -204,7 +204,7 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('item', jsonb_build_object(
     'source_id', source_id, 'source_revision', revision, 'source_kind', source_kind,
     'title', source ->> 'title', 'excerpt', left(source ->> 'content', 1600),
-    'locale', locale, 'trust_tier', case when provenance = 'repository_contract' then 'repository_verified' else 'provisional' end,
+    'locale', locale, 'trust_tier', case provenance when 'repository_contract' then 'repository_verified' when 'public_source' then 'owner_approved' else 'provisional' end,
     'provenance', provenance, 'source_uri', source -> 'source_uri', 'content_hash', content_hash, 'corpus_version', corpus_version,
     'citation_ref', 'kael:' || source_id || '@' || revision || '#' || content_hash,
     'valid_as_of', effective_at, 'case_data', source -> 'case_data'),

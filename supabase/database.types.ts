@@ -1565,6 +1565,9 @@ isOneToOne: false
 "kael_start_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
+"kael_technical_search":
+{ Args: { "p_action": string,"p_actor": string,"p_outcome"?: string,"p_pilot"?: string,"p_provider_request_id"?: string,"p_round": number,"p_run_id": string }; Returns: boolean
+                           },
 "kael_vision_authorize":
 { Args: { "p_actor": string,"p_media_id": string,"p_payload_hash"?: string,"p_run_id": string }; Returns: Json
                            },

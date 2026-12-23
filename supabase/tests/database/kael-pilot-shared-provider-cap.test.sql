@@ -190,13 +190,20 @@ begin
       and outcome='ok' and provider_request_id='search-third')
     or not exists (select from nestscout_private.kael_pilot_budgets where id=v_pilot and search_attempts_used=3)
     then raise exception 'Follow-ups were not metered on the shared budget'; end if;
-  update nestscout_private.kael_pilot_budgets set search_max_attempts=3 where id=v_pilot;
+  if public.kael_technical_search(v_actor,v_run,'reserve',1,v_pilot) is distinct from true
+    or public.kael_technical_search(v_actor,v_run,'complete',1,null,'ok','technical-1') is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'complete',1,v_pilot,'ok','technical-1') is distinct from true
+    or public.kael_technical_search(v_actor,v_run,'reserve',2,v_pilot) is distinct from false
+    then raise exception 'A technical search round was decided wrongly'; end if;
+  if not exists (select from nestscout_private.kael_pilot_budgets where id=v_pilot and search_attempts_used=4)
+    then raise exception 'Technical searches escaped the shared pilot allowance'; end if;
+  update nestscout_private.kael_pilot_budgets set search_max_attempts=4 where id=v_pilot;
   update nestscout_private.kael_pilot_search_attempts set followups=1 where run_id=v_run;
   if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
     then raise exception 'A follow-up exceeded the authorized search count'; end if;
   insert into nestscout_private.kael_acceptance_preflights (head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
     values (repeat('a',40),array[v_actor],200,40,1000000,'[{"name":"fixture","status":"PASS"}]'::jsonb);
-  update nestscout_private.kael_pilot_budgets set search_max_attempts=4 where id=v_pilot;
+  update nestscout_private.kael_pilot_budgets set search_max_attempts=5 where id=v_pilot;
   update nestscout_private.kael_pilot_budgets set cap_micro_usd=10000 where id=v_pilot;
   if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
     then raise exception 'A follow-up exceeded the shared provider cap'; end if;

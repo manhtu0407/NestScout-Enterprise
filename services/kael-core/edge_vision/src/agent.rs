@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
+use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
 use crate::market_evidence::{acknowledgement_only, answers_open_draft, counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, verified_amounts};
 use crate::memory;
@@ -63,6 +64,13 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "knowledge_queries" => Some(json!(knowledge_queries(input["query"].as_str()?))),
         "memory_query" => Some(json!(memory::query(input["text"].as_str()?)?)),
         "memory_recall" => memory::recall(&input["result"]),
+        "web_plan" => source_check::plan(input["query"].as_str()?, &input["reading"], &input["items"]),
+        "web_sources" => Some(json!(source_check::sources(&input["results"], input["official"] == true))),
+        "web_claims" => source_check::accept(input["verdict"].as_str()?, input["pages"].as_array()?, &input["known"]),
+        "web_pairs" => source_check::foreign_pairs(&input["claims"]),
+        "web_faithful" => Some(source_check::faithful(&input["claims"], input["verdict"].as_str())),
+        "web_evidence" => Some(source_check::evidence(&input["claims"])),
+        "web_footer" => source_check::footer(&input["claims"], &input["items"], input["reply"].as_str()?, &input["reading"], input["english"] == true),
         "market_case" => {
             let (case_id, title) = research_case(input["latest"].as_str()?, understanding::understood(input, input["conversation"].as_str().unwrap_or_default()).cleared)?;
             Some(json!({"case_id":case_id,"query":title}))
@@ -114,16 +122,16 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let refined = draft_refinement || (task.is_null()
                 && faucet_refinement(input["latest"].as_str()?) == Some(intent.units));
             let empty = json!([]);
-            let Some((query, strategy)) = intent.next_query(refined, input.get("previous").unwrap_or(&empty)) else {
+            let Some((queries, strategy)) = intent.query_batch(refined, input.get("previous").unwrap_or(&empty)) else {
                 return Some(json!({"kind":"insufficient","reason":"bounded_research_completed","binding":false}));
             };
             if input["operation"] == "market_intent" {
-                return Some(json!({"kind":"research_plan","query":query,"strategy":strategy,"knowledge_ref":intent.knowledge_ref,
+                return Some(json!({"kind":"research_plan","query":queries[0],"queries":queries,"strategy":strategy,"knowledge_ref":intent.knowledge_ref,
                     "case_id":intent.case,"scope":intent.scope.title,"units":intent.units}));
             }
             let now = input["now_ms"].as_i64()?;
             let mut evidence = proposal(intent.scope, intent.case, &intent.knowledge_ref, intent.units, &input["response"], now, intent.variant);
-            evidence["query"] = json!(query);
+            evidence["query"] = json!(queries[0]);
             evidence["strategy"] = json!(strategy);
             evidence["refined_research"] = json!(refined);
             Some(evidence)

@@ -358,7 +358,7 @@ const researchTurn = async (searches, steps, text, recoveryRpc = null, setup = n
       rest: async path => path === 'rpc/kael_knowledge_search' ? Response.json(knowledge) : Response.json([]),
       sovereign: { ...domain.agent, review, ...(recoveryRpc ? { commercial: { evaluate: domain.agent.evaluate, rpc: recoveryRpc(db, context) } } : {}), research: {
         previous: async () => [],
-        search: async query => { queries.push(query); const batch = searches.shift(); return batch ? { search_id: `fixture-${queries.length}`, results: batch } : null; },
+        search: async asked => { queries.push(asked); const batch = searches.shift(); return batch ? { search_id: `fixture-${queries.length}`, results: batch } : null; },
         record: async evidence => { recorded.push(evidence); if (context) context.evidence = evidence; return true; },
       } },
       providers: [main], runId: next.run_id, conversationId: next.conversation_id, emit: event => events.push(event), signal: new AbortController().signal,
@@ -376,18 +376,17 @@ const priceAsk = 'Tra giá công sửa 1 vòi bếp đang rò rỉ nước ở T
 const adaptive = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], priceFlow(), priceAsk);
 const adaptiveRun = await adaptive.run();
 assert.equal(adaptive.queries.length, 2);
-assert.notEqual(adaptive.queries[0], adaptive.queries[1]);
+assert.deepEqual([adaptive.queries[0].length, new Set(adaptive.queries.flat()).size], [3, adaptive.queries.flat().length]);
 assert.equal(adaptive.recorded.length, 1);
 assert.equal(adaptive.recorded[0].kind, 'market_estimate');
-assert.deepEqual(adaptive.recorded[0].research_trail.map(step => step.strategy), ['initial', 'independent']);
+assert.deepEqual(adaptive.recorded[0].research_trail.map(step => step.strategy), ['initial', 'terms']);
 assert.equal(adaptiveRun.calls, 5);
 assert.deepEqual(adaptiveRun.logs.filter(event => event.event === 'kael_research_termination').map(event => event.reason), ['sufficient']);
 const exhausted = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('giasua.vn', '150.000–250.000')], [priceRow('giasua.vn', '150.000–250.000')]], priceFlow(), priceAsk);
 const exhaustedRun = await exhausted.run();
-assert.equal(exhausted.queries.length, 3);
-assert.equal(new Set(exhausted.queries).size, 3);
+assert.deepEqual([exhausted.queries.length, new Set(exhausted.queries.flat()).size], [2, exhausted.queries.flat().length]);
 assert.equal(exhausted.recorded[0].kind, 'insufficient');
-assert.deepEqual(exhaustedRun.logs.filter(event => event.event === 'kael_research_termination').map(event => [event.reason, event.attempts]), [['attempt_limit', 3]]);
+assert.deepEqual(exhaustedRun.logs.filter(event => event.event === 'kael_research_termination').map(event => [event.reason, event.attempts]), [['bounded_research_completed', 2]]);
 assert.doesNotMatch(exhaustedRun.turn.text, /Ước tính tiền công/);
 const mismatched = await researchTurn([[priceRow('giasua.vn', '150.000', 'Sửa vòi xịt vệ sinh'), priceRow('thonuoc.com.vn', '160.000', 'Sửa vòi sen tắm')]], priceFlow(), priceAsk);
 await mismatched.run();
@@ -565,7 +564,7 @@ assert.ok(lapsed.queries.length > 2);
 const unrecoverable = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('giasua.vn', '150.000–250.000')], [priceRow('giasua.vn', '150.000–250.000')]], [], recoveryAsk, recoveryRpc, submitted);
 const unrecoverableRun = await unrecoverable.run();
 assert.equal(unrecoverableRun.calls, 0);
-assert.equal(unrecoverable.queries.length, 3);
+assert.deepEqual([unrecoverable.queries.length, new Set(unrecoverable.queries.flat()).size], [2, unrecoverable.queries.flat().length]);
 assert.equal(unrecoverable.context.quotes.length, 0);
 assert.match(unrecoverableRun.turn.text, /chưa có báo giá/);
 const unsearched = await researchTurn([], [], recoveryAsk, recoveryRpc, submitted);
@@ -599,7 +598,7 @@ assert.equal(await photoBuild(Array.from({ length: 4 }, () => first.bytes), phot
 assert.equal(await photoBuild([first.bytes, new Uint8Array([1, 2, 3])], photoDraft, 100_000, 99_999), null);
 assert.equal(await photoBuild([first.bytes], photoDraft, 200_000, 1), null);
 
-const photoChat = async ({ features = ['photo_request'], reading = null, haiku = 'ok', photoAudit = 'allow', draft = {}, media = {}, memory = null } = {}) => {
+const photoChat = async ({ features = ['photo_request'], reading = null, haiku = 'ok', photoAudit = 'allow', draft = {}, media = {}, memory = null, web = null } = {}) => {
   const db = createDb();
   const actor = users.customer.id;
   const pilot = '00000000-0000-4000-8000-000000000001';
@@ -616,6 +615,13 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
       { model: 'deepseek-flash', choices: [], usage }]);
     if (system.startsWith(domain.agent.admission.slice(0, 40))) return reply({ content: '{"scope":"service"}' }, 'stop');
     if (system.startsWith(domain.agent.audit.slice(0, 40))) return reply({ content: body.messages.at(-1).content.includes(reading?.summary ?? '\0') && !db.current ? photoAudit : 'allow' }, 'stop');
+    if (system.startsWith('You check what web pages') || system.startsWith('You compare Vietnamese sentences')) {
+      const step = system.startsWith('You check') ? 'extract' : 'translate';
+      const input = JSON.parse(body.messages.at(-1).content);
+      calls.push({ operation: step, body: input });
+      const answer = web[step](input);
+      return answer === null ? new Response(null, { status: 503 }) : reply({ content: typeof answer === 'string' ? answer : JSON.stringify(answer) }, 'stop');
+    }
     db.current = true;
     seen.push({ system, tools: (body.tools ?? []).map(tool => tool.function.name), messages: body.messages });
     const step = script.shift();
@@ -629,6 +635,11 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
     if (target.pathname.includes('/storage/v1/object/authenticated/kael-media/scene/')) return new Response(first.bytes);
     const body = JSON.parse(init.body);
     if (target.hostname === 'api.deepseek.com') return deepseek(body);
+    if (target.hostname === 'api.perplexity.ai' && target.pathname === '/search') {
+      calls.push({ operation: 'search', body });
+      const results = web.search(body);
+      return results ? Response.json({ id: `web-${calls.length}`, results }) : new Response(null, { status: 500 });
+    }
     if (target.hostname === 'api.perplexity.ai' && target.pathname === '/v1/embeddings') {
       calls.push({ operation: 'embedding', body });
       return memory.vector ? Response.json({ model: body.model, data: [{ embedding: memory.vector }] }) : new Response(null, { status: 503 });
@@ -649,7 +660,8 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
     if (operation === 'kael_media_for_run') return Response.json({ id: body.p_media_id, path: `scene/${body.p_media_id}.png`, byte_size: first.bytes.length, content_hash: sha, ...media });
     if (operation === 'kael_memory_open') return Response.json(memory?.release ?? null);
     if (operation === 'kael_memory_search') return Response.json(memory.found);
-    if (operation === 'kael_knowledge_search') return Response.json(dripKnowledge);
+    if (operation === 'kael_technical_search') return Response.json(web?.allowed ?? Boolean(web));
+    if (operation === 'kael_knowledge_search') return Response.json(web?.knowledge ?? dripKnowledge);
     if (operation === 'kael_durable_release') return Response.json({ status: 'released' });
     if (['kael_native_model_attempt', 'kael_vision_close_photos'].includes(operation)) return Response.json(true);
     throw new Error(`Unexpected request ${target.pathname}`);
@@ -657,7 +669,7 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
   const handle = createKaelHandler({
     env: { ...baseEnv, SUPABASE_URL: 'https://enrnsldktcgccgsqewqv.supabase.co', KAEL_SOVEREIGNTY: 'enabled', DEEPSEEK_API_KEY: 'fixture-deepseek', KAEL_MODEL_ROUTE: 'deepseek',
       KAEL_DEEPSEEK_MODEL: 'deepseek-flash', ANTHROPIC_API_KEY: 'fixture-anthropic', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5', KAEL_CANARY_EDGE_AGENT_PILOT_ID: pilot,
-      KAEL_ENABLED_EFFECTS: 'service_request_submit', ...(memory ? { KAEL_WEB_SEARCH: 'enabled', PERPLEXITY_API_KEY: 'fixture-perplexity' } : {}) },
+      KAEL_ENABLED_EFFECTS: 'service_request_submit', ...(memory || web ? { KAEL_WEB_SEARCH: 'enabled', PERPLEXITY_API_KEY: 'fixture-perplexity' } : {}) },
     fetcher, store: (_rest, owner) => memoryStore(db, owner), log: event => logs.push(event), providers: () => assert.fail('Legacy provider selection is forbidden'),
     edgeVision: { normalize: async () => null, inference: { checkedAt: 0, build: async () => null, domain: async () => domain, photos: photoBuild } },
   });
@@ -774,6 +786,70 @@ const untaught = await askMemory({ release: null });
 assert.deepEqual([untaught.named('embedding').length, untaught.named('kael_memory_search').length, untaught.evidence.items[0].source_id], [0, 0, dripCase.case_id]);
 const tampered = await askMemory({ release, vector: signed, found: { ...memoryFound, items: [{ ...memoryFound.items[0], item: { ...memoryFound.items[0].item, content_hash: 'changed' } }] } });
 assert.equal(tampered.evidence.items[0].source_id, dripCase.case_id);
+const leakPage = 'Máy lạnh chảy nước thường do ống thoát nước ngưng bị nghẹt. Nên vệ sinh máy lạnh 3 tháng một lần. Không xịt nước trực tiếp vào bo mạch.';
+const englishPage = 'Clean the filter every 3 months. Never spray water on the control board of the indoor unit.';
+const site = (url, snippet) => ({ url, snippet, title: `Bài ${new URL(url).hostname}`, date: '2026-05-01', last_updated: '2026-06-02' });
+const drain = 'Ống thoát nước ngưng bị nghẹt làm máy lạnh chảy nước.';
+const drainQuote = 'Máy lạnh chảy nước thường do ống thoát nước ngưng bị nghẹt.';
+const caution = 'Không xịt nước vào bo mạch điều khiển của máy.';
+const supportedBy = (claim, ...support) => ({ claim, support: support.map(([source, quote]) => ({ source, quote })) });
+const askWeb = async (web, answer = `Khả năng cao là ${drain.toLowerCase()} Mình gọi thợ kiểm tra giúp bạn nhé.`, text = 'Máy lạnh nhà mình cứ chảy nước hoài là sao?') => {
+  const chat = await photoChat({ web: { translate: () => ({ faithful: [] }), ...web } });
+  const reply = await chat.send({ type: 'message', text }, [['knowledge_search', { query: 'máy lạnh chảy nước' }], answer]);
+  assert.equal(reply.last.type, 'run_completed', JSON.stringify(reply.last));
+  return { ...chat, text: reply.text, evidence: JSON.parse(chat.seen.at(-1).messages.findLast(entry => entry.role === 'tool').content) };
+};
+const twoSites = () => [site('https://dienlanhmot.vn/chay-nuoc', leakPage), site('https://baohai.vn/may-lanh', leakPage)];
+const agreed = await askWeb({ search: twoSites, extract: () => ({ claims: [supportedBy(drain, [1, drainQuote], [2, drainQuote]), supportedBy('Nên vệ sinh máy lạnh 6 tháng một lần.', [1, 'Nên vệ sinh máy lạnh 3 tháng một lần.'])], foreign_queries: ['air conditioner leaking water'] }) });
+assert.deepEqual(agreed.evidence.web_evidence.map(row => [row.claim, row.certainty]), [[drain, 'confirmed']]);
+assert.deepEqual([agreed.named('search').length, agreed.named('translate').length], [1, 0]);
+assert.ok(Array.isArray(agreed.named('search')[0].body.query) && agreed.named('search')[0].body.search_domain_filter.includes('-facebook.com'));
+assert.match(agreed.text, /\n\nNguồn web đã tra cứu:\n- \[Bài dienlanhmot\.vn\]\(https:\/\/dienlanhmot\.vn\/chay-nuoc "kael-web 2026-06-02"\)\n- \[Bài baohai\.vn\]/);
+assert.doesNotMatch(agreed.text, /chưa kiểm chứng|một nguồn/);
+assert.deepEqual(agreed.named('kael_technical_search').map(entry => [entry.body.p_action, entry.body.p_round, entry.body.p_outcome ?? null]), [['reserve', 1, null], ['complete', 1, 'ok']]);
+const lone = await askWeb({ search: body => body.search_language_filter[0] === 'vi' ? twoSites().slice(0, 1) : [], extract: () => ({ claims: [supportedBy(drain, [1, drainQuote])], foreign_queries: [] }) });
+assert.match(lone.text, /Mới có một nguồn nói điều này, bạn xem là tham khảo\.\n\nNguồn web đã tra cứu:/);
+const abroad = body => body.search_language_filter[0] === 'vi' ? [] : [site('https://www.energystar.gov/ac', englishPage), site('https://random-blog.com/ac', englishPage)];
+const cautionStep = ({ pages }) => pages.length ? { claims: [supportedBy(caution, [1, 'Never spray water on the control board of the indoor unit.']), supportedBy('Vệ sinh lưới lọc mỗi 3 tuần.', [1, 'Clean the filter every 3 months.'])], foreign_queries: [] }
+  : { claims: [], foreign_queries: ['air conditioner leaking water indoors'] };
+const translated = await askWeb({ search: abroad, extract: cautionStep, translate: ({ pairs }) => ({ faithful: pairs.map(pair => pair.pair) }) }, `${caution} Mình gọi thợ giúp bạn nhé.`);
+assert.deepEqual(translated.named('extract').map(entry => entry.body.pages.length), [0, 1]);
+assert.deepEqual(translated.named('translate')[0].body.pairs.map(pair => [pair.vietnamese, pair.original]), [[caution, 'Never spray water on the control board of the indoor unit.']]);
+assert.deepEqual(translated.named('kael_technical_search').map(entry => entry.body.p_round), [1, 1, 2, 2]);
+assert.match(translated.text, /Mới có một nguồn .* Có phần Kael dịch từ nguồn nước ngoài và đã đối chiếu với bản gốc\.\n\nNguồn web đã tra cứu:\n- \[Bài www\.energystar\.gov\]/);
+for (const [reason, web] of Object.entries({
+  'an unfaithful translation': { search: abroad, extract: cautionStep, translate: () => ({ faithful: [] }) },
+  'a failed translation check': { search: abroad, extract: cautionStep, translate: () => null },
+  'a failed search': { search: () => null, extract: () => assert.fail('No page to read') },
+  'a refused allowance': { allowed: false, search: () => assert.fail('No allowance'), extract: () => assert.fail('No page to read') },
+  'an unreadable extraction': { search: twoSites, extract: () => 'Theo mình thì ống bị nghẹt.' },
+  'a failed extraction': { search: twoSites, extract: () => null },
+  'an invented quote': { search: twoSites, extract: () => ({ claims: [supportedBy(drain, [1, 'Máy lạnh chảy nước chắc chắn do thiếu gas lạnh.'])], foreign_queries: [] }) },
+})) {
+  const unverified = await askWeb(web);
+  assert.deepEqual(unverified.evidence.web_evidence, [], reason);
+  assert.match(unverified.text, /Kael chưa kiểm chứng được phần này từ nguồn đáng tin\. Thợ sẽ kiểm tra tại chỗ trước khi làm\.$/, reason);
+}
+const approvedRule = { status: 'matched', method: 'lexical', items: [{ ...dripKnowledge.items[0], source_id: 'rule.drain', source_revision: 1, source_kind: 'government_rule', provenance: 'public_source', trust_tier: 'owner_approved',
+  title: 'Quy định thoát nước', excerpt: drain, source_uri: 'https://moc.gov.vn/quy-dinh', case_data: null, citation_ref: `kael:rule.drain@1#${dripKnowledge.items[0].content_hash}` }] };
+const known = await askWeb({ knowledge: approvedRule, search: () => assert.fail('The approved source was enough'), extract: () => assert.fail('No page to read') });
+assert.match(known.text, /\n\nNguồn web đã tra cứu:\n- \[Quy định thoát nước\]\(https:\/\/moc\.gov\.vn\/quy-dinh/);
+assert.equal('web_evidence' in known.evidence, false);
+const slow = async waitMs => {
+  const turnStore = memoryStore(createDb(), users.customer.id);
+  const opening = await turnStore.startRun(crypto.randomUUID(), null, 'client', 'Máy lạnh nhà mình cứ chảy nước hoài là sao?');
+  const main = scriptedProvider('deepseek', [{ tools: [call('knowledge_search', { query: 'máy lạnh chảy nước' })] }, { text: [`Khả năng cao là ${drain.toLowerCase()}`] }]);
+  const started = performance.now();
+  const turn = await runAgentTurn({ actor: customer, config: readKaelConfig(baseEnv), store: turnStore, rest: async () => Response.json(dripKnowledge),
+    sovereign: { ...domain.agent, review: countingReview(), technical: { waitMs, search: () => new Promise(resolve => setTimeout(resolve, 4000, null)) } }, providers: [main], runId: opening.run_id, conversationId: opening.conversation_id,
+    emit: () => {}, signal: new AbortController().signal, fetcher: async () => assert.fail('No network'), today: '2026-12-24' });
+  return { turn, elapsed: performance.now() - started };
+};
+const stalled = await slow(80);
+assert.equal(stalled.turn.status, 'completed');
+assert.match(stalled.turn.text, /chưa kiểm chứng được/);
+assert.ok(stalled.elapsed < 3000, `The source check waited ${stalled.elapsed} ms`);
+console.log('Kael web check', agreed.evidence.web_evidence.length, 'confirmed claim, foreign round translated and checked, unverified answers say so');
 console.log('Kael memory', remembered.evidence.method, 'then words, then keyword search');
 
 const body = { model: 'claude-haiku-5-5', max_tokens: 2048, stream: true, system: 'Trả lời bằng tiếng Việt.',

@@ -22,6 +22,8 @@ mod market_evidence;
 pub mod pricing;
 #[cfg(test)]
 mod reading;
+#[cfg(test)]
+mod source_check;
 pub mod reconciler;
 pub mod request;
 pub mod runctx;

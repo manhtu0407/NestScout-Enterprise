@@ -12,7 +12,9 @@ use crate::util::{fingerprint, iso_from_ms, parse_iso_ms, sha256_hex};
 
 pub(crate) const RULE: &str = "hcm-labor-v2";
 const MAX_SOURCE_AGE_MS: i64 = 365 * 86_400_000;
-const MAX_RESULTS: usize = 15;
+const MAX_RESULTS: usize = 20;
+#[cfg(any(target_arch = "wasm32", test))]
+const QUERIES_PER_SEARCH: usize = 3;
 const MAX_URL_BYTES: usize = 200;
 const MAX_EVIDENCE_BYTES: usize = 9000;
 const MAX_SELECTED: usize = 5;
@@ -492,7 +494,7 @@ pub(crate) fn normalize(text: &str) -> String {
         .map(|ch| match ch { 'đ' => 'd', '²' => '2', _ => ch }).collect()
 }
 
-fn source_host(url: &str) -> Option<String> {
+pub(crate) fn source_host(url: &str) -> Option<String> {
     static URL: OnceLock<Regex> = OnceLock::new();
     let matcher = URL.get_or_init(|| Regex::new(r"^https://([a-zA-Z0-9.-]+[.][a-zA-Z]{2,})(?:/[a-zA-Z0-9._~%/+-]*)?$").expect("public https URL"));
     let host = matcher.captures(url)?.get(1)?.as_str().to_ascii_lowercase();
@@ -501,9 +503,11 @@ fn source_host(url: &str) -> Option<String> {
         return None;
     }
     let suffix = labels[labels.len() - 2..].join(".");
-    let count = if ["com.vn", "net.vn", "org.vn", "co.uk"].contains(&suffix.as_str()) { 3 } else { 2 };
+    let count = if ["com.vn", "net.vn", "org.vn", "edu.vn", "gov.vn", "co.uk", "org.uk", "gov.uk", "com.au", "gov.au"].contains(&suffix.as_str()) { 3 } else { 2 };
     (labels.len() >= count).then(|| labels[labels.len() - count..].join("."))
 }
+
+pub(crate) fn government(host: &str) -> bool { host == "gov.vn" || host.ends_with(".gov.vn") || host == "chinhphu.vn" }
 
 fn amounts(line: &str, unit: Unit, table: bool, header_currency: bool) -> Option<(u64, u64)> {
     static PRICE: OnceLock<Regex> = OnceLock::new();
@@ -1076,7 +1080,21 @@ impl ResearchIntent<'_> {
                 _ => return None,
             };
             Some((format!("TP.HCM {} {fixture} {terms} mỗi {}", self.scope.title, self.scope.unit.label()), strategy))
-        }).find(|(query, _)| !previous.iter().any(|entry| entry["query"] == query.as_str()))
+        }).find(|(query, _)| !previous.iter().any(|entry| entry["query"] == query.as_str()
+            || entry["queries"].as_array().is_some_and(|queries| queries.iter().any(|known| known == query.as_str()))))
+    }
+
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub fn query_batch(&self, refined: bool, previous: &Value) -> Option<(Vec<String>, &'static str)> {
+        let (first, strategy) = self.next_query(refined, previous)?;
+        let mut asked = previous.as_array()?.clone();
+        let mut queries = vec![first];
+        while queries.len() < QUERIES_PER_SEARCH {
+            asked.insert(0, json!({"query": queries.last()}));
+            let Some((query, _)) = self.next_query(refined, &json!(asked)) else { break };
+            queries.push(query);
+        }
+        Some((queries, strategy))
     }
 }
 
@@ -1676,6 +1694,11 @@ mod tests {
         }
         assert_eq!(labels, ["geography", "freshness", "independent", "table", "terms"]);
         assert!(intent.next_query(false, &json!(previous)).is_none());
+        let (batch, label) = intent.query_batch(false, &json!([])).unwrap();
+        assert_eq!((batch.len(), &batch[0], label), (3, &first, "initial"));
+        let (next, label) = intent.query_batch(false, &json!([{"query":first,"queries":batch,"reasons":["outside_hcm"]}])).unwrap();
+        assert_eq!(label, "geography");
+        assert!(next.iter().all(|query| !batch.contains(query)));
     }
 
     #[test]

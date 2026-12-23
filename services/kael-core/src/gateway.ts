@@ -49,6 +49,7 @@ type Action =
 
 type TurnRequest = { request_id: string; conversation_id: string | null; mode: KaelMode; action: Action; photoRequests?: true };
 
+const technicalSearchWaitMs = 10_000;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const canaryProjectUrl = 'https://enrnsldktcgccgsqewqv.supabase.co';
 const productionProjectUrl = 'https://axpdymbusiwxfzurfclg.supabase.co';
@@ -1054,14 +1055,14 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
               const rows: unknown = await response.json();
               return Array.isArray(rows) ? rows as Record<string, unknown>[] : null;
             },
-            async search(query: string, searchSignal: AbortSignal) {
+            async search(queries: readonly string[], searchSignal: AbortSignal) {
               const action = searches === 0 ? 'reserve' : 'follow';
               if (searchSignal.aborted || !await charge(action)) {
                 log({ event: 'kael_research_search', run_id: runId, action, outcome: 'refused', attempt: searches + 1 });
                 return null;
               }
               searches += 1;
-              const result = await searchWeb(perplexity, query, searchSignal, fetcher, true);
+              const result = await searchWeb(perplexity, queries, searchSignal, fetcher, 'market');
               const id = result.status === 'ok' ? result.requestId : undefined;
               const outcome = result.status === 'failed' ? result.reason : id ? 'ok' : 'invalid_response';
               log({ event: 'kael_research_search', run_id: runId, action, outcome, attempt: searches });
@@ -1071,6 +1072,23 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
             record: (evidence: Record<string, unknown>) => charge('record', { p_evidence: evidence }),
           };
         })() : undefined;
+        const technical = meter && perplexity ? {
+          waitMs: technicalSearchWaitMs,
+          async search(queries: readonly string[], domains: readonly string[], official: boolean, searchSignal: AbortSignal) {
+            const charge = async (action: string, fields: Record<string, unknown> = {}) => {
+              const response = await rpc('kael_technical_search', { p_actor: userId, p_run_id: runId, p_action: action, p_round: official ? 2 : 1,
+                p_pilot: intelligence === 'production' ? null : edgePilot, ...fields }, AbortSignal.timeout(3000));
+              if (!response.ok) { await response.body?.cancel(); return false; }
+              return await response.json() === true;
+            };
+            if (searchSignal.aborted || !await charge('reserve')) return null;
+            const result = await searchWeb(perplexity, queries, searchSignal, fetcher, official ? 'official' : 'technical', domains);
+            const outcome = result.status === 'ok' ? 'ok' : result.reason;
+            log({ event: 'kael_technical_search', run_id: runId, round: official ? 2 : 1, queries: queries.length, outcome, results: result.status === 'ok' ? result.results.length : 0 });
+            await charge('complete', { p_outcome: outcome, p_provider_request_id: result.status === 'ok' ? result.requestId ?? null : null });
+            return result.status === 'ok' ? result.results : null;
+          },
+        } : undefined;
         const memory = core && meter && runConfig.knowledgeEnabled ? {
           async recall(text: string, recallSignal: AbortSignal): Promise<Recall | null> {
             const query = core.evaluate<string>({ operation: 'memory_query', text });
@@ -1095,7 +1113,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           },
         } : undefined;
         const sovereign = core && meter && runConfig.deepseek
-          ? { ...core, research, commercial, memory, review: campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'review') } : undefined;
+          ? { ...core, research, technical, commercial, memory, review: campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'review') } : undefined;
         const answer: PhotoAnswer | undefined = turn.action.type === 'photos_skip' ? { taskId: turn.action.task_id, mediaIds: null, read: async () => null }
           : turn.action.type === 'photos' ? { taskId: turn.action.task_id, mediaIds: turn.action.media_ids,
             read: draft => turn.action.type === 'photos' && readsPhotos && config

@@ -937,6 +937,14 @@ never supplies the environment or a project identifier.
   counted per outbound attempt. Within a run, a repeated reservation is refused
   and not charged. Once the limit is reached, research returns
   `research_unavailable` and produces no estimate.
+- Technical searches are metered apart from price searches, up to
+  `conversation_technical_limit` per conversation and two rounds per run:
+  - Round one asks up to five Vietnamese phrases in one request. Round two asks
+    official foreign sites and runs only when round one is not enough.
+  - A claim is kept only when its quote is on the page and its numbers, units
+    and negations match. A foreign claim also needs a passing translation check.
+  - Search and checking share ten seconds. When they run out, the reply says the
+    point is not verified and hands it to a Worker.
 - `nestscout_private.kael_intelligence_policy` holds the limits and an
   `enabled` flag. A migration creates it disabled.
 - Kill switches, either sufficient:

@@ -605,8 +605,8 @@ test('every Auth-verified user can use DeepSeek and the configured Anthropic fal
   assert.equal(fallback.requests.length, 1);
 });
 
-test('the sovereign model-call bound is ten and leaves every other run limit unchanged', () => {
-  assert.equal(sovereignMaxModelCalls, 10);
+test('the sovereign model-call bound is thirteen and leaves every other run limit unchanged', () => {
+  assert.equal(sovereignMaxModelCalls, 13);
   assert.deepEqual({ ...defaultLimits }, { ...defaultLimits, maxModelCalls: 6, maxToolCalls: 8, maxOutputTokens: 4096, runDeadlineMs: 60_000 });
 });
 
@@ -626,6 +626,36 @@ test('a run stops with budget_exhausted after exactly the configured number of m
   assert.equal(provider.requests.length, limit);
   assert.equal(outcome.status, 'failed');
   assert.equal(outcome.error, 'budget_exhausted');
+});
+
+test('reads asked together run together, while a write waits for them and a repeated read is not run twice', async () => {
+  const read = (name, input = {}) => ({ id: crypto.randomUUID(), name, input });
+  const calls = [read('customer_requests', { limit: 3 }), read('knowledge_search', { query: 'máy lạnh chảy nước' }), read('customer_requests', { limit: 3 }),
+    read('task_create', { title: 'Sửa máy lạnh', kind: 'service_request', status: 'running', note: 'Máy lạnh chảy nước' }), read('knowledge_search', { query: 'vệ sinh máy lạnh' })];
+  const provider = scriptedProvider('deepseek', [{ tools: calls }, { text: ['Đã xem xong.'] }]);
+  const base = memoryStore(createDb(), users.customer.id);
+  const steps = [];
+  const searched = Promise.withResolvers();
+  const started = await base.startRun(crypto.randomUUID(), null, 'client', 'Xem yêu cầu và tìm cách xử lý máy lạnh chảy nước.');
+  const outcome = await runAgentTurn({
+    actor: { mode: 'client', userId: users.customer.id, capabilities: new Set(['customer']), autonomy: 'ask' }, config: readKaelConfig(baseEnv),
+    store: { ...base, saveTask: async input => { steps.push('write'); return base.saveTask(input); } },
+    rest: async path => {
+      const search = path === 'rpc/kael_knowledge_search';
+      steps.push(search ? 'search' : 'requests');
+      if (search) searched.resolve(true);
+      else assert.equal(await Promise.race([searched.promise, new Promise(resolve => setTimeout(resolve, 2000, false))]), true, 'The second read waited for the first');
+      return Response.json(search ? { status: 'no_reliable_match', items: [], method: 'lexical' } : []);
+    },
+    providers: [provider], runId: started.run_id, conversationId: started.conversation_id,
+    emit: () => {}, signal: new AbortController().signal, fetcher: async () => assert.fail('No network'), today: '2026-12-24',
+  });
+  assert.equal(outcome.status, 'completed');
+  assert.equal(steps.filter(step => step === 'search').length, 2);
+  assert.ok(steps.indexOf('write') > steps.lastIndexOf('requests') && steps.indexOf('write') < steps.lastIndexOf('search'), steps.join(' '));
+  const results = provider.requests[1].transcript.at(-1).results;
+  assert.deepEqual(results.map(result => result.callId), calls.map(call => call.id));
+  assert.equal(JSON.parse(results[2].content).duplicate_call, true);
 });
 
 test('a mismatched opening is withheld, retried, and never persisted', async () => {
@@ -1199,7 +1229,7 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
     { title: 'Bảng giá', url: 'https://example.vn/gia', snippet: 'x'.repeat(3600), last_updated: '2026-11-01' },
   ] }));
   const marketOutcome = await searchWeb({ apiKey: 'test-perplexity-key', maxResults: 5, timeoutMs: 5000 },
-    'giá công sửa vòi TP.HCM', new AbortController().signal, market.fetcher, true);
+    'giá công sửa vòi TP.HCM', new AbortController().signal, market.fetcher, 'market');
   assert.equal(marketOutcome.status, 'ok');
   assert.equal(marketOutcome.requestId, '0a4ad2dd-0c00-4d7c-9511-1dc4e01f3e70');
   assert.equal(marketOutcome.results[0].lastUpdated, '2026-11-01');
@@ -1209,10 +1239,21 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
     { title: 'Bảng giá', url: 'https://example.vn/gia', snippet: fullRows },
   ] }));
   const bounded = await searchWeb({ apiKey: 'test-perplexity-key', maxResults: 5, timeoutMs: 5000 },
-    'giá công sửa vòi TP.HCM', new AbortController().signal, large.fetcher, true);
+    'giá công sửa vòi TP.HCM', new AbortController().signal, large.fetcher, 'market');
   assert.equal(bounded.results[0].snippetTruncated, true);
   assert.equal(bounded.results[0].snippet, 'Đơn giá và đơn vị tính');
   assert.deepEqual(market.calls[0].body, { query: 'giá công sửa vòi TP.HCM', max_results: 5, max_tokens_per_page: 1024, country: 'VN', search_language_filter: ['vi'] });
+  const places = async (queries, mode, domains) => {
+    const batch = recordingFetch(Response.json({ id: 'batch', results: [] }));
+    const result = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, queries, new AbortController().signal, batch.fetcher, mode, domains);
+    return [result.status, batch.calls.map(call => call.body)];
+  };
+  assert.deepEqual(await places(['máy lạnh chảy nước', 'nghẹt ống nước ngưng', 'vệ sinh máy lạnh'], 'technical', ['-facebook.com']),
+    ['ok', [{ query: ['máy lạnh chảy nước', 'nghẹt ống nước ngưng', 'vệ sinh máy lạnh'], max_results: 12, max_tokens_per_page: 768, country: 'VN', search_language_filter: ['vi'], search_domain_filter: ['-facebook.com'] }]]);
+  assert.deepEqual(await places(['air conditioner leaking water'], 'official', ['energystar.gov']),
+    ['ok', [{ query: 'air conditioner leaking water', max_results: 5, max_tokens_per_page: 768, search_language_filter: ['en'], search_domain_filter: ['energystar.gov'] }]]);
+  assert.deepEqual(await places(['máy lạnh chảy nước', 'gọi 0909 123 456'], 'technical', []), ['failed', []]);
+  assert.deepEqual(await places(Array(6).fill('máy lạnh'), 'technical', []), ['failed', []]);
   const limited = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, 'q', new AbortController().signal, recordingFetch(new Response('{}', { status: 429 })).fetcher);
   assert.deepEqual(limited, { status: 'failed', reason: 'rate_limit' });
 });

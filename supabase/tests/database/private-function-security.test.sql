@@ -57,7 +57,7 @@ select is_empty($$
       'kael_durable_purge_queue','kael_durable_mark_purged','kael_durable_known','kael_durable_erasure_pending',
       'kael_media_reserve','kael_media_uploaded','kael_media_cleanup_queue','kael_media_cleanup_done','kael_media_for_run','kael_media_for_history',
       'kael_durable_start_media_run','kael_edge_start_media_run','kael_vision_authorize',
-      'kael_memory_open','kael_memory_search','kael_photo_reserve','kael_edge_start_photos_run','kael_vision_authorize_photos','kael_vision_close_photos',
+      'kael_memory_open','kael_memory_search','kael_technical_search','kael_photo_reserve','kael_edge_start_photos_run','kael_vision_authorize_photos','kael_vision_close_photos',
       'claim_push_deliveries','finish_push_delivery','process_account_deletions','purge_expired_data',
       'finance_checkout_basis','finance_open_direct','finance_withdrawal_basis','finance_request_withdrawal','finance_reward_basis','finance_credit_reward',
       'finance_v2_checkout_basis','finance_v2_open','finance_simulation_context','finance_record_collection',

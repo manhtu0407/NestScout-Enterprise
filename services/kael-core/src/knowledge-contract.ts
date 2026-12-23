@@ -47,7 +47,7 @@ export type ServiceCase = {
 export type KnowledgeSource = {
   source_id: string;
   revision: number;
-  source_kind: 'synthetic_case' | 'product_fact' | 'policy_placeholder';
+  source_kind: 'synthetic_case' | 'product_fact' | 'policy_placeholder' | 'government_rule' | 'vietnamese_article';
   title: string;
   content: string;
   aliases: string[];
@@ -56,10 +56,10 @@ export type KnowledgeSource = {
   visibility: 'public' | 'customer' | 'worker' | 'owner' | 'internal';
   owner_id: string | null;
   publication: 'published' | 'draft_unapproved' | 'withdrawn';
-  provenance: 'synthetic_seed' | 'repository_contract' | 'agent_draft';
+  provenance: 'synthetic_seed' | 'repository_contract' | 'agent_draft' | 'public_source';
   source_uri: string | null;
   source_owner: 'NestScout';
-  review_state: 'repository_verified' | 'agent_validated_provisional' | 'unapproved';
+  review_state: 'repository_verified' | 'agent_validated_provisional' | 'unapproved' | 'owner_approved';
   effective_at: string | null;
   reviewed_at: string | null;
   expires_at: string | null;
@@ -137,9 +137,9 @@ export function validateSources(sources: readonly KnowledgeSource[]): void {
     requireValue(!ids.has(source.source_id) && /^[a-z_]+\.[a-z0-9.-]+$/.test(source.source_id), 'duplicate or invalid source');
     ids.add(source.source_id);
     requireValue(typeof source.title === 'string' && source.title.trim().length > 0 && source.title.length <= 200 && typeof source.content === 'string' && source.content.trim().length > 0 && source.content.length <= 8000 && Number.isSafeInteger(source.revision) && source.revision > 0 && source.locale === 'vi-VN', 'empty or unbounded source');
-    requireValue(['synthetic_case', 'product_fact', 'policy_placeholder'].includes(source.source_kind) && ['public', 'customer', 'worker', 'owner', 'internal'].includes(source.visibility) && ['published', 'draft_unapproved', 'withdrawn'].includes(source.publication), 'invalid source classification');
+    requireValue(['synthetic_case', 'product_fact', 'policy_placeholder', 'government_rule', 'vietnamese_article'].includes(source.source_kind) && ['public', 'customer', 'worker', 'owner', 'internal'].includes(source.visibility) && ['published', 'draft_unapproved', 'withdrawn'].includes(source.publication), 'invalid source classification');
     requireValue(Array.isArray(source.aliases) && source.aliases.length <= 20 && source.aliases.every(alias => typeof alias === 'string' && alias.length > 0 && alias.length <= 300), 'invalid aliases');
-    requireValue(source.region === 'Ho Chi Minh City' && source.source_owner === 'NestScout' && ['repository_verified', 'agent_validated_provisional', 'unapproved'].includes(source.review_state), 'invalid source metadata');
+    requireValue(source.region === 'Ho Chi Minh City' && source.source_owner === 'NestScout' && ['repository_verified', 'agent_validated_provisional', 'unapproved', 'owner_approved'].includes(source.review_state), 'invalid source metadata');
     requireValue(source.effective_at === null || Number.isFinite(Date.parse(source.effective_at)), 'invalid effective date');
     requireValue(source.reviewed_at === null || Number.isFinite(Date.parse(source.reviewed_at)), 'invalid review date');
     requireValue(source.supersedes_revision === (source.revision === 1 ? null : source.revision - 1), 'invalid predecessor revision');
@@ -153,6 +153,10 @@ export function validateSources(sources: readonly KnowledgeSource[]): void {
       requireValue(source.case_data.case_id === source.source_id && source.case_data.revision === source.revision, 'case/source identity mismatch');
     } else requireValue(source.case_data === null, 'non-case source contains case data');
     if (source.source_kind === 'product_fact') requireValue(source.provenance === 'repository_contract' && source.review_state === 'repository_verified' && source.source_uri?.startsWith('repo:'), 'product fact requires repository evidence');
+    const isPublic = source.source_kind === 'government_rule' || source.source_kind === 'vietnamese_article';
+    requireValue(isPublic === (source.provenance === 'public_source') && (isPublic || source.review_state !== 'owner_approved'), 'public source misclassification');
+    if (isPublic) requireValue(source.visibility === 'public' && source.reviewed_at !== null && source.expires_at !== null && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?$/.test(source.source_uri ?? '')
+      && (source.source_kind !== 'government_rule' || /^https:\/\/(?:[a-z0-9-]+\.)*(?:gov\.vn|chinhphu\.vn)(?:\/|$)/.test(source.source_uri ?? '')), 'public source requires its address, review and expiry dates');
     if (source.source_kind === 'policy_placeholder') requireValue(source.publication !== 'published' && source.provenance === 'agent_draft', 'unapproved policy publication');
   }
 }

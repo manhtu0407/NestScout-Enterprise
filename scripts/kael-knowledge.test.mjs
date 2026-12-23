@@ -136,6 +136,17 @@ test('source validator rejects ambiguous scope and fabricated policy approval', 
   assert.throws(() => validateSources(sources));
 });
 
+test('public sources need an owner review, an expiry date and an official address for a rule', () => {
+  const rule = { ...clone(knowledgeSources.find(item => item.source_kind === 'product_fact')), source_id: 'rule.gas-safety', source_kind: 'government_rule', provenance: 'public_source',
+    review_state: 'owner_approved', visibility: 'public', publication: 'published', source_uri: 'https://pccc.gov.vn/an-toan-gas', effective_at: '2026-12-01T00:00:00Z', reviewed_at: '2026-12-24T00:00:00Z', expires_at: '2027-12-01T00:00:00Z' };
+  assert.doesNotThrow(() => validateSources([rule]));
+  assert.doesNotThrow(() => validateSources([{ ...rule, source_kind: 'vietnamese_article', source_uri: 'https://dienlanh.vn/an-toan' }]));
+  for (const change of [{ source_uri: 'https://dienlanh.vn/an-toan' }, { source_uri: 'https://pccc.gov.vn.example.com/gas' }, { source_uri: 'http://pccc.gov.vn/gas' }, { source_uri: null }, { expires_at: null },
+    { reviewed_at: null }, { review_state: 'unapproved' }, { provenance: 'agent_draft' }, { visibility: 'internal' }, { source_kind: 'product_fact' }]) {
+    assert.throws(() => validateSources([{ ...rule, ...change }]), JSON.stringify(change));
+  }
+});
+
 test('supplied synthetic revisions receive full case validation before hashing and ingestion', async () => {
   for (const mutate of [
     source => { source.case_data.safety_tags = []; },

@@ -4,8 +4,8 @@ import type { KaelEmitter, KaelFailureCode, KaelPhotoRequestView } from './event
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing } from './executor.ts';
 import type { EffectOutcome, ToolContext, ToolExecution } from './executor.ts';
 import { completeWithFallback, ProviderError } from './model.ts';
-import type { Fetcher, ModelProvider, ProviderId, ToolResult, TranscriptItem } from './model.ts';
-import { confirmableTools, evaluateCall, fingerprint, selectTools } from './policy.ts';
+import type { Fetcher, ModelProvider, ProviderId, ToolCall, ToolResult, TranscriptItem } from './model.ts';
+import { canonicalJson, confirmableTools, evaluateCall, fingerprint, selectTools } from './policy.ts';
 import type { Actor } from './policy.ts';
 import type { ApprovalCompletion, EffectConclusion, KaelStore, Rest, ServerRpc } from './store.ts';
 import { toTaskView } from './tasks.ts';
@@ -32,6 +32,7 @@ async function commercialRpc(commercial: Commercial, actor: Actor, runId: string
 
 const maxResearchAttempts = 3;
 const readingTokens = 400;
+const claimTokens = 1100;
 
 export type PhotoAnswer = {
   taskId: string;
@@ -44,6 +45,9 @@ type PhotoOutcome = { outcome: string; artifact?: TaskArtifact; view?: KaelPhoto
 export type Recall = { response: { status: string; items: Record<string, unknown>[]; method: string }; enough: boolean; examples: { message: string; reading: Record<string, unknown> }[] };
 
 type Reading = { scope: string; full: boolean; search: string[] } & Record<string, unknown>;
+
+type WebPlan = { queries: string[]; domains: string[]; official_domains: string[]; extract: string; translate: string };
+type WebClaims = { claims: Record<string, unknown>[]; foreign_queries: string[]; enough: boolean };
 
 type Question = { task_id: string | null; title: string; artifact: TaskArtifact; prompt: string; options: string[]; error?: string };
 
@@ -65,10 +69,11 @@ export type RunInput = {
     evaluate<T>(fields: Record<string, unknown>): T | null;
     review: ModelProvider;
     commercial?: Commercial;
+    technical?: { waitMs: number; search(queries: readonly string[], domains: readonly string[], official: boolean, signal: AbortSignal): Promise<readonly unknown[] | null> };
     memory?: { recall(text: string, signal: AbortSignal): Promise<Recall | null> };
     research?: {
       previous(caseId: string, units: number, signal: AbortSignal): Promise<Record<string, unknown>[] | null>;
-      search(query: string, signal: AbortSignal): Promise<Record<string, unknown> | null>;
+      search(queries: readonly string[], signal: AbortSignal): Promise<Record<string, unknown> | null>;
       record(evidence: Record<string, unknown>): Promise<boolean>;
     };
   };
@@ -132,6 +137,18 @@ const deniedNotice = 'Only this operation was refused. Keep helping with everyth
 function resultFor(callId: string, execution: ToolExecution): ToolResult {
   const isError = execution.outcome !== 'succeeded' && execution.outcome !== 'approval_required';
   return { callId, content: JSON.stringify({ outcome: execution.outcome, ...execution.content }), isError };
+}
+
+function readGroup(calls: readonly ToolCall[]): readonly ToolCall[] {
+  const started = new Set<string>();
+  const waits = calls.findIndex(call => {
+    const tool = findTool(call.name);
+    const request = canonicalJson({ tool: call.name, args: call.input });
+    if (tool?.executionClass !== 'authorized_read' || tool.id === 'price_estimate_preview' || started.has(request)) return true;
+    started.add(request);
+    return false;
+  });
+  return waits === -1 ? calls : calls.slice(0, Math.max(1, waits));
 }
 
 export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
@@ -391,13 +408,64 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     let marketRefusal: Record<string, unknown> | null = null;
     const marketCase = scope === 'service' && sovereign?.research
       ? sovereign.evaluate<{ case_id: string; query: string }>({ operation: 'market_case', latest: message, tasks: context.tasks, conversation: input.conversationId }) : null;
+    const knowledgeItems: Record<string, unknown>[] = [];
+    let webClaims: Record<string, unknown>[] | null = null;
+    const checkWeb = async (question: string, plan: WebPlan): Promise<Record<string, unknown>[]> => {
+      const technical = sovereign?.technical;
+      if (!sovereign || !technical) return [];
+      const started = performance.now();
+      const clock = AbortSignal.any([signal, AbortSignal.timeout(technical.waitMs)]);
+      const expired = new Promise<never>((_, reject) => clock.addEventListener('abort', () => reject(new Error('The source check ran out of time.')), { once: true }));
+      expired.catch(() => {});
+      const within = <T>(work: Promise<T>): Promise<T> => {
+        work.catch(() => {});
+        return Promise.race([work, expired]);
+      };
+      let found: WebClaims | null = null;
+      let read = 0;
+      const round = async (queries: readonly string[], domains: readonly string[], official: boolean) => {
+        const results = await within(technical.search(queries, domains, official, clock));
+        if (!results) return;
+        const pages = sovereign.evaluate<Record<string, unknown>[]>({ operation: 'web_sources', results, official }) ?? [];
+        read += pages.length;
+        const verdict = await within(judge('source_check', plan.extract, { question, pages: pages.map(({ source, title, text }) => ({ source, title, text })) }, claimTokens));
+        found = sovereign.evaluate<WebClaims>({ operation: 'web_claims', verdict, pages, known: found?.claims ?? [] }) ?? found;
+      };
+      const settled = async (work: () => Promise<void>) => {
+        try { await work(); } catch (error) {
+          signal.throwIfAborted();
+          input.log?.({ event: 'kael_web_check_stopped', run_id: input.runId, reason: clock.aborted ? 'time' : error instanceof ProviderError ? error.kind : 'error' });
+        }
+      };
+      await settled(() => round(plan.queries, plan.domains, false));
+      const first = found as WebClaims | null;
+      if (first && !first.enough && first.foreign_queries.length) await settled(() => round(first.foreign_queries, plan.official_domains, true));
+      let claims = (found as WebClaims | null)?.claims ?? [];
+      const pairs = sovereign.evaluate<unknown[]>({ operation: 'web_pairs', claims });
+      if (pairs) {
+        let verdict: string | null = null;
+        await settled(async () => { verdict = await within(judge('translation_check', plan.translate, { pairs }, 100)); });
+        claims = sovereign.evaluate<Record<string, unknown>[]>({ operation: 'web_faithful', claims, verdict }) ?? [];
+      }
+      input.log?.({ event: 'kael_web_check', run_id: input.runId, pages: read, claims: claims.length, translated: pairs?.length ?? 0, latency_ms: Math.round(performance.now() - started) });
+      return claims;
+    };
+    const withWeb = async (query: unknown, content: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      const items = Array.isArray(content.items) ? content.items as Record<string, unknown>[] : [];
+      knowledgeItems.push(...items);
+      const plan = webClaims || !sovereign?.technical ? null : sovereign.evaluate<WebPlan>({ operation: 'web_plan', query, reading, items });
+      if (!plan) return content;
+      webClaims = [];
+      webClaims = await checkWeb(String(query), plan);
+      return { ...content, ...sovereign?.evaluate<Record<string, unknown>>({ operation: 'web_evidence', claims: webClaims }) };
+    };
     const runKnowledge = async (args: Record<string, unknown>, source: string | null = null): Promise<ToolExecution> => {
       const target = source ? null : marketCase;
       const exact = Boolean(target || source);
       const queries = exact || typeof args.query !== 'string' ? [target?.query ?? args.query]
         : sovereign?.evaluate<string[]>({ operation: 'knowledge_queries', query: args.query }) ?? [args.query];
       const recalled = exact || typeof args.query !== 'string' ? null : await recall(args.query);
-      if (recalled) return { outcome: 'succeeded', content: { ...recalled.response }, taskId: null };
+      if (recalled) return { outcome: 'succeeded', content: await withWeb(args.query, { ...recalled.response }), taskId: null };
       let result: Record<string, unknown> | null = null;
       for (const query of queries) {
         const response = await input.rest('rpc/kael_knowledge_search', {
@@ -410,7 +478,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         result = sovereign?.evaluate<Record<string, unknown>>({ operation: 'knowledge', response: await response.json() }) ?? null;
         if (!result || result.error || result.status === 'matched') break;
       }
-      return result && !result.error ? { outcome: 'succeeded', content: result, taskId: null }
+      return result && !result.error ? { outcome: 'succeeded', content: exact ? result : await withWeb(args.query, result), taskId: null }
         : { outcome: 'unavailable', content: { error: 'invalid_retrieval_response' }, taskId: null };
     };
     const runMarket = async (args: Record<string, unknown>): Promise<ToolExecution> => {
@@ -478,7 +546,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
           plan = next;
         }
         researchAttempted = true;
-        const searched = await sovereign.research.search(String(plan.query), signal);
+        const searched = await sovereign.research.search(Array.isArray(plan.queries) ? plan.queries.map(String) : [String(plan.query)], signal);
         if (!searched) {
           ended = attempt === 1 ? 'search_unavailable' : 'follow_up_unavailable';
           break;
@@ -499,7 +567,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         const rejected = Array.isArray(evidence.rejected) ? evidence.rejected as Record<string, unknown>[] : [];
         const selected = Array.isArray(evidence.selected) ? evidence.selected.length : 0;
         const reasons = [...new Set(rejected.map(item => String(item.reason)))];
-        attempts.push({ query: evidence.query, kind: evidence.kind, selected_count: selected, reasons, strategy: String(plan.strategy) });
+        attempts.push({ query: evidence.query, queries: plan.queries, kind: evidence.kind, selected_count: selected, reasons, strategy: String(plan.strategy) });
         input.log?.({ event: 'kael_research_attempt', run_id: input.runId, attempt, strategy: String(plan.strategy), kind: String(evidence.kind),
           selected, rejected: rejected.length, reasons: reasons.join(','), deficiencies: Array.isArray(evidence.deficiencies) ? evidence.deficiencies.join(',') : '' });
         if (evidence.kind === 'market_estimate') {
@@ -800,6 +868,12 @@ ${line}` : null);
         else if (summary) outcome.text += `\n\n${summary}`;
         const offerLine = priceOffer && estimate ? sovereign.evaluate<string>({ operation: 'offer_summary', evidence: estimate, offer: priceOffer }) : null;
         if (offerLine) outcome.text += `\n\n${offerLine}`;
+        const footer = allowed && !summary && (webClaims || knowledgeItems.length) ? sovereign.evaluate<{ line: string; sources: unknown[]; certainty: string }>({
+          operation: 'web_footer', claims: webClaims ?? [], items: knowledgeItems, reply: outcome.text, reading, english: reply.language === 'en' }) : null;
+        if (footer) {
+          input.log?.({ event: 'kael_reply_certainty', run_id: input.runId, certainty: footer.certainty, sources: footer.sources.length });
+          outcome.text += `${footer.line ? `\n\n${footer.line}` : ''}${webSourceBlock(footer.sources, reply.language === 'en', outcome.text)}`;
+        }
       }
       return done();
     };
@@ -879,14 +953,14 @@ ${line}` : null);
 
       transcript.push({ role: 'assistant', text: intermediate, toolCalls: turn.toolCalls, providerState: turn.providerState });
       const results: ToolResult[] = [];
-      for (const call of turn.toolCalls) {
+      const begin = async (call: ToolCall) => {
         const toolStarted = performance.now();
+        const key = await fingerprint({ tool: call.name, args: call.input });
         const decision = evaluateCall(call, offered, actor, config, toolCallsUsed);
         const tool = decision.tool ?? findTool(call.name) ?? null;
         const label = tool?.label ?? 'Đang kiểm tra yêu cầu';
         emit({ type: 'tool_started', call_id: call.id, tool: call.name.slice(0, 64), label });
         let execution: ToolExecution;
-        const key = await fingerprint({ tool: call.name, args: call.input });
         if (decision.kind === 'deny') {
           execution = { outcome: 'denied', content: { error: decision.reason, operation: call.name.slice(0, 64), notice: deniedNotice }, taskId: null };
         } else {
@@ -908,6 +982,9 @@ ${line}` : null);
               && call.name === (actor.mode === 'client' ? 'customer_requests' : 'worker_jobs')) bookingReads.push(execution.content);
           }
         }
+        return { call, toolStarted, tool, label, key, execution };
+      };
+      const finish = async ({ call, toolStarted, tool, label, key, execution }: Awaited<ReturnType<typeof begin>>) => {
         if (tool?.id === 'web_search' && execution.outcome === 'succeeded' && Array.isArray(execution.content.results)) webResults.push(...execution.content.results);
         await store.recordTool({
           runId: input.runId, callId: call.id.slice(0, 128), taskId: execution.taskId, tool: call.name.slice(0, 64),
@@ -924,6 +1001,11 @@ ${line}` : null);
         }
         emit({ type: 'tool_completed', call_id: call.id, tool: call.name.slice(0, 64), outcome: execution.outcome, label });
         results.push(resultFor(call.id, execution));
+      };
+      for (let start = 0; start < turn.toolCalls.length;) {
+        const group = readGroup(turn.toolCalls.slice(start));
+        for (const begun of await Promise.all(group.map(begin))) await finish(begun);
+        start += group.length;
       }
       transcript.push({ role: 'tool', results });
     }

@@ -754,8 +754,8 @@ without an `ai_sharing` record sees no card or dialog; sending a message sends n
 the composer explains that the Share data with Kael switch in Settings › Privacy must be turned
 on first. The same choice can be changed at any time with that switch. Before the switch, the screen explains that prompts, conversation
 history, related request and job details, and reply preferences may be sent to the
-configured model provider. When web search is enabled, the search query may also be sent
-to Perplexity. No Kael message is sent without an `ai_sharing` record; both the app and
+configured model provider. When web search is enabled, search phrases and the message
+text with phone numbers and addresses masked may also be sent to Perplexity. No Kael message is sent without an `ai_sharing` record; both the app and
 the backend enforce this. Users can withdraw the choice in Settings › Privacy. Turning
 on AI sharing does not accept the Terms or Privacy Policy.
 

@@ -40,6 +40,9 @@ mod reading;
 #[path = "../../durable/src/understanding.rs"]
 mod understanding;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/source_check.rs"]
+mod source_check;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/vietnam.rs"]
 mod vietnam;
 #[cfg(target_arch = "wasm32")]

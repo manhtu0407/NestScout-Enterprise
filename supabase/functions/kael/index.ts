@@ -199,7 +199,7 @@ async function durableResearch(request: Request): Promise<Response> {
     }
   };
   if (!await rpc('reserve')) return fail(403, 'budget_or_lease');
-  const result = await searchWeb(provider, body.query, request.signal, fetch, true);
+  const result = await searchWeb(provider, body.query, request.signal, fetch, 'market');
   const outcome = result.status === 'ok' ? (result.requestId ? 'ok' : 'invalid_response') : result.reason;
   const id = result.status === 'ok' ? result.requestId : undefined;
   if (!await rpc('complete', outcome, id)) return fail(503, 'accounting');

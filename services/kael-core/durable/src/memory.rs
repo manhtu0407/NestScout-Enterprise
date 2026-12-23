@@ -144,6 +144,8 @@ pub(crate) fn trust(kind: &str) -> f64 {
     }
 }
 
+fn sourced(item: &Value) -> bool { item["source_kind"].as_str().is_some_and(|kind| trust(kind) >= 0.8) }
+
 fn ranked(result: &Value) -> Option<Vec<(f64, bool, Value)>> {
     let weight = |name: &str| part(&result["weights"][name]);
     let (meaning_weight, keyword_weight) = (weight("meaning")?, weight("keyword")?);
@@ -164,7 +166,7 @@ fn ranked(result: &Value) -> Option<Vec<(f64, bool, Value)>> {
         item["retrieval_method"] = json!("hybrid");
         item["relevance_score"] = json!((score * 10_000.0).round() / 10_000.0);
         if !valid_item(&item) { return None; }
-        found.push((score, trust(kind) >= 0.8, item));
+        found.push((score, sourced(&item), item));
     }
     found.sort_by(|left, right| right.0.total_cmp(&left.0).then_with(|| left.2["source_id"].as_str().cmp(&right.2["source_id"].as_str())));
     Some(found)

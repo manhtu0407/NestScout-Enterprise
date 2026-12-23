@@ -84,15 +84,27 @@ function optionalText(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value.slice(0, 40) : null;
 }
 
-export async function searchWeb(config: PerplexityConfig, query: string, signal: AbortSignal, fetcher: Fetcher = fetch, market = false): Promise<SearchOutcome> {
-  if (hasSensitiveQueryContent(query)) return { status: 'failed', reason: 'sensitive_query' };
+type SearchMode = 'general' | 'market' | 'technical' | 'official';
+const searchPlaces: Record<SearchMode, Record<string, unknown>> = {
+  general: { max_tokens_per_page: 512 },
+  market: { max_tokens_per_page: 1024, country: 'VN', search_language_filter: ['vi'] },
+  technical: { max_tokens_per_page: 768, country: 'VN', search_language_filter: ['vi'] },
+  official: { max_tokens_per_page: 768, search_language_filter: ['en'] },
+};
+
+export async function searchWeb(config: PerplexityConfig, query: string | readonly string[], signal: AbortSignal, fetcher: Fetcher = fetch,
+  mode: SearchMode = 'general', domains: readonly string[] = []): Promise<SearchOutcome> {
+  const queries = typeof query === 'string' ? [query] : query;
+  const long = mode !== 'general';
+  const limit = queries.length > 1 ? Math.min(20, queries.length * 4) : config.maxResults;
+  if (queries.length === 0 || queries.length > 5 || queries.some(item => hasSensitiveQueryContent(item))) return { status: 'failed', reason: 'sensitive_query' };
   let response: Response;
   try {
     response = await fetcher(perplexitySearchEndpoint, {
       method: 'POST', redirect: 'error',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ query, max_results: config.maxResults, max_tokens_per_page: market ? 1024 : 512,
-        ...(market ? { country: 'VN', search_language_filter: ['vi'] } : {}) }),
+      body: JSON.stringify({ query: queries.length === 1 ? queries[0] : queries, max_results: limit, ...searchPlaces[mode],
+        ...(domains.length ? { search_domain_filter: domains } : {}) }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]),
     });
   } catch {
@@ -117,13 +129,13 @@ export async function searchWeb(config: PerplexityConfig, query: string, signal:
   return {
     status: 'ok',
     ...(requestId ? { requestId } : {}),
-    results: results.slice(0, config.maxResults).flatMap((row: unknown) => {
+    results: results.slice(0, limit).flatMap((row: unknown) => {
       const item = (row ?? {}) as Record<string, unknown>;
       const url = text(item.url, 500);
       if (!/^https?:\/\//.test(url)) return [];
-      const raw = text(item.snippet, market ? marketSnippetLimit + 1 : snippetLimit);
-      const clean = market ? raw.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, '') : raw;
-      const rows = market ? new TextEncoder().encode(clean) : null;
+      const raw = text(item.snippet, long ? marketSnippetLimit + 1 : snippetLimit);
+      const clean = long ? raw.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, '') : raw;
+      const rows = long ? new TextEncoder().encode(clean) : null;
       const snippetTruncated = Boolean(rows && (rows.length > marketSnippetLimit || raw.length > marketSnippetLimit));
       const prefix = rows && snippetTruncated ? new TextDecoder().decode(rows.subarray(0, marketSnippetLimit)) : clean;
       const snippet = snippetTruncated ? prefix.slice(0, Math.max(0, prefix.lastIndexOf('\n'))) : prefix;

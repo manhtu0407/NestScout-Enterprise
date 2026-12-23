@@ -39,7 +39,7 @@ export type KaelConfig = {
   canaryVisionActor?: string;
 };
 
-export const sovereignMaxModelCalls = 10;
+export const sovereignMaxModelCalls = 13;
 
 export const defaultLimits: KaelLimits = {
   maxModelCalls: 6,

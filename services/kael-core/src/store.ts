@@ -35,7 +35,7 @@ export const kaelServerOperations = [
 const kaelLeasedOperations = ['kael_edge_start_leased_run', 'kael_native_model_attempt', 'kael_pilot_search', 'kael_prior_market_research', 'kael_durable_release',
   'kael_issue_evidence_quote', 'kael_read_quote_counter', 'kael_pricing_recovery', 'kael_edge_start_account_run', 'kael_account_model_attempt', 'kael_account_search',
   'kael_edge_start_photos_run', 'kael_vision_authorize_photos', 'kael_vision_close_photos',
-  'kael_memory_open', 'kael_memory_search'] as const;
+  'kael_memory_open', 'kael_memory_search', 'kael_technical_search'] as const;
 export type KaelServerOperation = typeof kaelServerOperations[number] | typeof kaelLeasedOperations[number] | 'kael_runtime_ready' | 'kael_claim_provider_probe';
 
 export type ServerRpc = (operation: KaelServerOperation, body: Record<string, unknown>, signal?: AbortSignal) => Promise<Response>;
