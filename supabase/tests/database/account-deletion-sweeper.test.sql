@@ -78,7 +78,12 @@ insert into public.service_cases (id, job_id, kind, opened_by, operation_key, re
 select is(nestscout_private.sweep_account_deletions(), 0, 'An unresolved case also postpones erasure');
 insert into nestscout_private.service_case_resolutions (case_id, resolved_by, outcome, note, resolution_key) values
   ('d4000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-0000000000d3', 'declined', 'Closed', gen_random_uuid());
+insert into nestscout_private.request_coordinates (request_id, latitude, longitude) values ('d4000000-0000-4000-8000-000000000001', 10.7, 106.7);
+insert into nestscout_private.worker_coordinates (worker_id, latitude, longitude) values ('00000000-0000-4000-8000-0000000000d5', 10.7, 106.7);
+insert into nestscout_private.prepared_request_places (owner_id, submission_key, area_code) values ('00000000-0000-4000-8000-0000000000d4', gen_random_uuid(), 'hcm-quan-7');
 select is(nestscout_private.sweep_account_deletions(), 2, 'Both accounts are erased once everything is closed');
+select is((select count(*)::integer from nestscout_private.request_coordinates) + (select count(*)::integer from nestscout_private.worker_coordinates)
+  + (select count(*)::integer from nestscout_private.prepared_request_places), 0, 'Stored positions are erased with the accounts');
 select is((select count(*)::integer from public.service_requests where id = 'd4000000-0000-4000-8000-000000000002' and cancelled_at is null), 0, 'An unassigned request does not outlive the account');
 select is((select count(*)::integer from nestscout_private.conduct_events where user_id = '00000000-0000-4000-8000-0000000000d4'), 0, 'Conduct records are erased with the account');
 

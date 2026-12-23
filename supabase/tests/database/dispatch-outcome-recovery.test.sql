@@ -194,5 +194,41 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000
 select throws_ok($$select public.redispatch_service_request(current_setting('test.e')::uuid, 2)$$, '42501', 'request unavailable', 'Another account cannot replay the unsuccessful round');
 reset role;
 
+insert into auth.users (id, aud, role) values
+  ('00000000-0000-4000-8000-00000000a2e1', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-00000000a2e2', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-00000000a2e3', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-00000000a2e4', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-00000000a2e5', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-00000000a2e6', 'authenticated', 'authenticated');
+insert into public.worker_access_grants (user_id) select ('00000000-0000-4000-8000-00000000a2e' || n)::uuid from generate_series(1, 6) n;
+insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, active) select ('00000000-0000-4000-8000-00000000a2e' || n)::uuid, 'local_fixture', true from generate_series(1, 6) n;
+insert into public.worker_public_profiles (worker_id, display_name, trade, area, experience_years, about, skills, service_ids, accepting_jobs, radius_km, area_codes)
+  select ('00000000-0000-4000-8000-00000000a2e' || n)::uuid, 'Thợ sofa ' || n, 'Thợ vệ sinh', 'TP.HCM', 4, 'Giặt sofa', array['Sofa'], array['sofa'], true, 5,
+    case n when 1 then array['hcm-quan-7', 'hcm-quan-4'] when 2 then array['hcm-quan-1'] when 3 then array['hcm-quan-7'] when 6 then array['hcm-quan-1'] else '{}'::text[] end
+  from generate_series(1, 6) n;
+insert into nestscout_private.worker_coordinates (worker_id, latitude, longitude) values
+  ('00000000-0000-4000-8000-00000000a2e3', 10.970, 106.490), ('00000000-0000-4000-8000-00000000a2e4', 10.740, 106.722), ('00000000-0000-4000-8000-00000000a2e6', 10.735, 106.720);
+update nestscout_private.auto_dispatch_settings set max_invites = 10;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a2c2","role":"authenticated"}', true);
+select public.prepare_request_place('32000000-0000-4000-8000-000000000021', 'hcm-quan-7', 10.7349, 106.7201);
+select set_config('test.near', public.submit_service_request('32000000-0000-4000-8000-000000000021', 'Giặt sofa', 'Quận 7', 'sofa')::text, true);
+select lives_ok($$select public.accept_service_quote((select id from public.service_quotes where request_id = current_setting('test.near')::uuid), 1)$$, 'The customer accepts a price for a request with an area');
+select set_config('test.anywhere', public.submit_service_request('32000000-0000-4000-8000-000000000022', 'Giặt sofa', 'Quận 7', 'sofa')::text, true);
+select lives_ok($$select public.accept_service_quote((select id from public.service_quotes where request_id = current_setting('test.anywhere')::uuid), 1)$$, 'The customer accepts a price for a request without an area');
+reset role;
+select is((select array_agg(right(worker_id::text, 1) order by worker_id) from public.service_invitations where request_id = current_setting('test.near')::uuid),
+  array['1', '4', '5'], 'Only workers of that area within their radius are invited, and a worker without a choice is treated as before');
+select is((select count(*)::integer from public.service_invitations where request_id = current_setting('test.anywhere')::uuid), 6,
+  'A request without an area still reaches every matching worker');
+update nestscout_private.worker_coordinates set latitude = 10.779, longitude = 106.720 where worker_id = '00000000-0000-4000-8000-00000000a2e4';
+select ok(nestscout_private.worker_covers_request('00000000-0000-4000-8000-00000000a2e4', current_setting('test.near')::uuid), 'A worker 4.9 km away is inside a 5 km radius');
+update nestscout_private.worker_coordinates set latitude = 10.781 where worker_id = '00000000-0000-4000-8000-00000000a2e4';
+select ok(not nestscout_private.worker_covers_request('00000000-0000-4000-8000-00000000a2e4', current_setting('test.near')::uuid), 'A worker 5.1 km away is outside a 5 km radius');
+delete from nestscout_private.request_coordinates where request_id = current_setting('test.near')::uuid;
+select ok(nestscout_private.worker_covers_request('00000000-0000-4000-8000-00000000a2e4', current_setting('test.near')::uuid), 'Without the customer position only the area decides');
+select ok(not nestscout_private.worker_covers_request('00000000-0000-4000-8000-00000000a2e6', current_setting('test.near')::uuid), 'A worker of another area stays excluded without positions');
+
 select * from finish();
 rollback;

@@ -567,6 +567,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"service_areas": {
+                  Row: {
+                    "code": string,"label": string,"position": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"label": string,"position": number
+                  }
+                  Update: {
+                    "code"?: string,"label"?: string,"position"?: number
+                  }
+                  Relationships: [
+
+                  ]
                 },"service_booking_holds": {
                   Row: {
                     "created_at": string,"expires_at": string,"hold_key": string,"id": string,"invitation_id": string,"owner_id": string,"quote_id": string,"quote_version": number,"request_id": string,"resolved_at": string | null,"state": string,"worker_id": string
@@ -869,17 +883,23 @@ isOneToOne: false
                   ]
                 },"service_requests": {
                   Row: {
-                    "cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"owner_id": string,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
+                    "area_code": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"owner_id": string,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
                   }
                   Update: {
-                    "cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
                   }
                   Relationships: [
-
+                    {
+      foreignKeyName: "service_requests_area_code_fkey"
+      columns: ["area_code"]
+isOneToOne: false
+      referencedRelation: "service_areas"
+      referencedColumns: ["code"]
+    }
                   ]
                 },"service_scope_changes": {
                   Row: {
@@ -1027,14 +1047,14 @@ isOneToOne: false
                   ]
                 },"worker_public_profiles": {
                   Row: {
-                    "about": string,"accepting_jobs": boolean,"area": string,"basis": string,"display_name": string,"experience_years": number,"id": string,"listed": boolean,"radius_km": number,"service_areas": (string)[],"service_ids": (string)[],"skills": (string)[],"trade": string,"worker_id": string
+                    "about": string,"accepting_jobs": boolean,"area": string,"area_codes": (string)[],"basis": string,"display_name": string,"experience_years": number,"id": string,"listed": boolean,"radius_km": number,"service_areas": (string)[],"service_ids": (string)[],"skills": (string)[],"trade": string,"worker_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "about"?: string,"accepting_jobs"?: boolean,"area": string,"basis"?: string,"display_name": string,"experience_years": number,"id"?: string,"listed"?: boolean,"radius_km"?: number,"service_areas"?: (string)[],"service_ids"?: (string)[],"skills"?: (string)[],"trade": string,"worker_id": string
+                    "about"?: string,"accepting_jobs"?: boolean,"area": string,"area_codes"?: (string)[],"basis"?: string,"display_name": string,"experience_years": number,"id"?: string,"listed"?: boolean,"radius_km"?: number,"service_areas"?: (string)[],"service_ids"?: (string)[],"skills"?: (string)[],"trade": string,"worker_id": string
                   }
                   Update: {
-                    "about"?: string,"accepting_jobs"?: boolean,"area"?: string,"basis"?: string,"display_name"?: string,"experience_years"?: number,"id"?: string,"listed"?: boolean,"radius_km"?: number,"service_areas"?: (string)[],"service_ids"?: (string)[],"skills"?: (string)[],"trade"?: string,"worker_id"?: string
+                    "about"?: string,"accepting_jobs"?: boolean,"area"?: string,"area_codes"?: (string)[],"basis"?: string,"display_name"?: string,"experience_years"?: number,"id"?: string,"listed"?: boolean,"radius_km"?: number,"service_areas"?: (string)[],"service_ids"?: (string)[],"skills"?: (string)[],"trade"?: string,"worker_id"?: string
                   }
                   Relationships: [
 
@@ -1402,6 +1422,9 @@ isOneToOne: false
               "accepted_quote_id": string,"created_at": string,"description": string,"job_id": string,"latest_quote_id": string,"latest_quote_version": number,"location": string,"open_invitations": number,"quote_state": string,"request_id": string
             }[]
                            },
+"forget_my_locations":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "get_dispatch_summary":
 { Args: { "p_request_ids": (string)[] }; Returns: {
               "can_cancel": boolean,"can_escalate": boolean,"can_reassign": boolean,"can_reclassify": boolean,"can_retry": boolean,"earliest_expiry": string,"escalate_at": string,"escalated_at": string,"escalation_resolution": string,"escalation_status": string,"job_stage": string,"last_outcome": string,"next_retry_at": string,"open_invites": number,"reassign_at": string,"request_id": string,"retries_left": number,"rounds": number,"state": string
@@ -1611,6 +1634,11 @@ isOneToOne: false
               "case_id": string,"job_id": string,"kind": string,"opened_at": string,"outcome": string,"reason": string,"request_id": string,"resolved_at": string,"status": string
             }[]
                            },
+"my_work_areas":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "area_codes": (string)[],"located_at": string
+            }[]
+                           },
 "my_worker_payout_account":
 { Args: Record<PropertyKey, never>; Returns: {
               "account_holder": string,"account_number": string,"bank_code": string,"bank_name": string,"qr_path": string,"status": string,"updated_at": string
@@ -1688,6 +1716,9 @@ isOneToOne: false
                            },
 "pause_service_job":
 { Args: { "p_category": string,"p_job_id": string,"p_version": number }; Returns: number
+                           },
+"prepare_request_place":
+{ Args: { "p_area_code": string,"p_latitude"?: number,"p_longitude"?: number,"p_submission_key": string }; Returns: boolean
                            },
 "prepare_service_deposit":
 { Args: { "p_hold_id": string }; Returns: Json
@@ -1783,6 +1814,12 @@ isOneToOne: false
                            },
 "save_customer_settings":
 { Args: { "p_messages": boolean,"p_promotions": boolean,"p_push": boolean,"p_quotes": boolean,"p_reduce_motion": boolean }; Returns: string
+                           },
+"save_work_areas":
+{ Args: { "p_area_codes": (string)[] }; Returns: (string)[]
+                           },
+"save_work_location":
+{ Args: { "p_latitude": number,"p_longitude": number }; Returns: string
                            },
 "save_worker":
 { Args: { "p_profile_id": string }; Returns: string
