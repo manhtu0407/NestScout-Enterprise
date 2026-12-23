@@ -202,8 +202,9 @@ pub(crate) fn faithful(claims: &Value, raw: Option<&str>) -> Value {
 }
 
 fn certainty(claim: &Value) -> &'static str {
-    let hosts: HashSet<&str> = claim["support"].as_array().into_iter().flatten().filter_map(|support| support["host"].as_str()).collect();
-    if hosts.len() >= 2 || hosts.iter().any(|host| government(host)) { "confirmed" } else { "single" }
+    let said: Vec<(&str, String)> = claim["support"].as_array().into_iter().flatten().filter_map(|support| Some((support["host"].as_str()?, folded(support["quote"].as_str()?)))).collect();
+    let independent = said.iter().enumerate().any(|(index, (host, quote))| said[index + 1..].iter().any(|(other, text)| host != other && !quote.contains(text.as_str()) && !text.contains(quote.as_str())));
+    if independent || said.iter().any(|(host, _)| government(host)) { "confirmed" } else { "single" }
 }
 
 fn translated(claim: &Value) -> bool { claim["support"].as_array().is_some_and(|support| support.iter().all(|support| support["foreign"] == true)) }
@@ -254,6 +255,7 @@ mod tests {
     use super::*;
 
     const LEAK: &str = "Máy lạnh chảy nước thường do ống thoát nước ngưng bị nghẹt. Nên vệ sinh máy 3 - 6 tháng một lần. Không dùng nước xịt trực tiếp vào bo mạch.";
+    const OTHER: &str = "Theo thợ lâu năm, ống thoát nước ngưng nghẹt bụi bẩn khiến máy lạnh chảy nước. Bạn nên gọi thợ.";
     const ENGLISH: &str = "Clean the filter every 3 months. Never spray water on the control board. The drain hose must slope down at least 2 cm.";
 
     fn page(source: usize, url: &str, text: &str) -> Value {
@@ -268,18 +270,20 @@ mod tests {
 
     #[test]
     fn a_claim_needs_words_that_are_really_on_the_page() {
-        let one = [("https://dienlanh.vn/a", LEAK)];
+        let text = format!("{LEAK} Vệ sinh máy lạnh giá 200k một lần. Gọi 0909 123 456 để vệ sinh máy lạnh.");
+        let one = [("https://dienlanh.vn/a", text.as_str())];
         let real = "Nên vệ sinh máy 3 - 6 tháng một lần.";
         assert_eq!(checked("Nên vệ sinh máy lạnh 3 đến 6 tháng một lần.", &[(1, real)], &one).len(), 1);
         for (claim, quote) in [
-            ("Nên vệ sinh máy lạnh 3 đến 6 tháng một lần.", "Nên vệ sinh máy mỗi tháng một lần."),
+            ("Nên vệ sinh máy lạnh 3 đến 6 tháng một lần.", "Thợ khuyên nên vệ sinh máy 3 đến 6 tháng một lần."),
+            ("Nên vệ sinh máy.", "vệ sinh máy"),
             ("Nên vệ sinh máy lạnh 12 tháng một lần.", real),
             ("Nên vệ sinh máy lạnh 3 đến 6 tuần một lần.", real),
             ("Không nên vệ sinh máy 3 đến 6 tháng một lần.", real),
             ("Nên dùng nước xịt trực tiếp vào bo mạch.", "Không dùng nước xịt trực tiếp vào bo mạch."),
             ("Gọi thợ trám lại chân tường để hết ẩm mốc.", real),
-            ("Vệ sinh máy 3 tháng một lần giá 200k thôi.", real),
-            ("Nên vệ sinh máy 3 tháng một lần, gọi 0909 123 456.", real),
+            ("Vệ sinh máy lạnh giá 200k một lần.", "Vệ sinh máy lạnh giá 200k một lần."),
+            ("Gọi 0909 123 456 để vệ sinh máy lạnh.", "Gọi 0909 123 456 để vệ sinh máy lạnh."),
         ] {
             assert!(checked(claim, &[(1, quote)], &one).is_empty(), "{claim}");
         }
@@ -315,7 +319,7 @@ mod tests {
         let agreed = second("Vệ sinh lưới lọc mỗi 3 tháng.", "Clean the filter every 3 months.");
         assert_eq!((agreed["claims"].as_array().unwrap().len(), certainty(&agreed["claims"][0]), &agreed["enough"]), (1, "confirmed", &json!(true)));
         assert_eq!(certainty(&faithful(&agreed["claims"], Some(r#"{"faithful":[]}"#))[0]), "single");
-        let other = second("Vệ sinh lưới lọc mỗi 3 tháng.", "Clean the filter every 5 months in winter.");
+        let other = second("Vệ sinh lưới lọc mỗi 5 tháng.", "Clean the filter every 5 months in winter.");
         assert_eq!(certainty(&other["claims"][0]), "single");
     }
 
@@ -329,13 +333,15 @@ mod tests {
     fn certainty_counts_independent_publishers_and_trusts_an_official_page() {
         let claim = "Ống thoát nước ngưng bị nghẹt làm máy lạnh chảy nước.";
         let quote = "Máy lạnh chảy nước thường do ống thoát nước ngưng bị nghẹt.";
+        let said = "ống thoát nước ngưng nghẹt bụi bẩn khiến máy lạnh chảy nước";
         for (pages, expected) in [
-            (vec![("https://dienlanh.vn/a", LEAK), ("https://baomoi.vn/b", LEAK)], "confirmed"),
-            (vec![("https://dienlanh.vn/a", LEAK), ("https://www.dienlanh.vn/b", LEAK)], "single"),
+            (vec![("https://dienlanh.vn/a", LEAK), ("https://baomoi.vn/b", OTHER)], "confirmed"),
+            (vec![("https://dienlanh.vn/a", LEAK), ("https://baomoi.vn/b", LEAK)], "single"),
+            (vec![("https://dienlanh.vn/a", LEAK), ("https://www.dienlanh.vn/b", OTHER)], "single"),
             (vec![("https://pccc.bocongan.gov.vn/a", LEAK)], "confirmed"),
             (vec![("https://dienlanh.vn/a", LEAK)], "single"),
         ] {
-            let support: Vec<(usize, &str)> = (1..=pages.len()).map(|index| (index, quote)).collect();
+            let support: Vec<(usize, &str)> = pages.iter().enumerate().map(|(index, (_, text))| (index + 1, if *text == OTHER { said } else { quote })).collect();
             let found = checked(claim, &support, &pages);
             assert_eq!(evidence(&json!(found))["web_evidence"][0]["certainty"], expected, "{pages:?}");
         }

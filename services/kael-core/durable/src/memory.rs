@@ -328,6 +328,7 @@ mod tests {
         let again = shield(&json!("sang nhà 9 Pasteur"), &json!("nhà 9 Pasteur, trước là 245/12 đường Hoàng Sa"), &hidden["hidden"]);
         assert!(again["content"].as_str().unwrap().contains("[địa chỉ 1]") && !again["content"].as_str().unwrap().contains("Pasteur"));
         assert_eq!(restore(&json!({"location": "[Địa chỉ 1], Quận 1", "other": "[địa chỉ 99]"}), &hidden["hidden"]), json!({"location": "245/12 đường Hoàng Sa, Quận 1", "other": "[địa chỉ 99]"}));
+        assert_eq!(shield(&Value::Null, &json!("237 Trường Sa"), &json!(["7 Trường Sa", "237 Trường Sa"]))["content"], "[địa chỉ 2]");
         assert_eq!(restore(&json!("[địa chỉ]"), &json!(["7 Trường Sa"])), json!("7 Trường Sa"));
         assert_eq!(restore(&json!("[địa chỉ]"), &json!(["7 Trường Sa", "9 Pasteur"])), json!("[địa chỉ]"));
     }
