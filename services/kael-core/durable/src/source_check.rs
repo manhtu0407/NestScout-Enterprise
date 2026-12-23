@@ -103,10 +103,28 @@ fn figures(text: &str, english: bool) -> Vec<(String, Option<&'static str>)> {
     }).collect()
 }
 
-fn negated(text: &str) -> bool {
+fn denials(text: &str) -> (usize, BTreeSet<String>) {
     static NEGATION: OnceLock<Regex> = OnceLock::new();
+    const MODAL: [&str; 16] = ["nen", "duoc", "phai", "can", "the", "co", "bao", "gio", "tu", "y", "tuy", "tien", "bi", "de", "cho", "nao"];
     let text = folded(text).replace("không khí", " ").replace("không gian", " ").replace("not only", " ").replace("không chỉ", " ").replace('’', "'");
-    NEGATION.get_or_init(|| Regex::new(r"\b(?:không|đừng|cấm|chớ|tránh|chưa|chẳng|tuyệt đối không|nghiêm cấm|not|never|no|cannot|without|avoid|avoiding|prohibited|forbidden|nor)\b|n't\b").expect("negation words")).is_match(&text)
+    let negation = NEGATION.get_or_init(|| Regex::new(r"\b(?:tuyệt đối không|không|đừng|nghiêm cấm|cấm|chớ|tránh|chưa|chẳng|not|never|no|cannot|without|avoid|avoiding|prohibited|forbidden|nor)\b|n't\b").expect("negation words"));
+    let mut count = 0;
+    let mut denied = BTreeSet::new();
+    for found in negation.find_iter(&text) {
+        count += 1;
+        let clause = text[found.end()..].split(['.', ',', ';', ':', '?', '!']).next().unwrap_or_default();
+        let plain = normalize(clause);
+        if let Some(word) = plain.split(|ch: char| !ch.is_alphanumeric()).find(|word| word.len() > 1 && !MODAL.contains(word)) { denied.insert(word.to_owned()); }
+    }
+    (count, denied)
+}
+
+fn said_alike(claim: &str, quote: &str) -> bool {
+    let ((claim_count, claim_denied), (quote_count, quote_denied)) = (denials(claim), denials(quote));
+    let says = |text: &str, word: &String| normalize(text).split(|ch: char| !ch.is_alphanumeric()).any(|known| known == word);
+    claim_count == quote_count
+        && quote_denied.difference(&claim_denied).all(|word| !says(claim, word))
+        && claim_denied.difference(&quote_denied).all(|word| !says(quote, word))
 }
 
 fn terms(text: &str) -> BTreeSet<String> {
@@ -121,7 +139,7 @@ fn overlap(part: &str, whole: &str) -> f64 {
 
 fn supported(claim: &str, quote: &str, page: &str) -> bool {
     let length = quote.chars().count();
-    if !(15..=500).contains(&length) || !folded(page).contains(&folded(quote)) || negated(claim) != negated(quote) { return false; }
+    if !(15..=500).contains(&length) || !folded(page).contains(&folded(quote)) || !said_alike(claim, quote) { return false; }
     let home = vietnamese(quote);
     let known = figures(quote, !home);
     figures(claim, false).iter().all(|(value, measured)| known.iter().any(|(other, unit)| other == value && (measured.is_none() || measured == unit)))
@@ -270,10 +288,11 @@ mod tests {
 
     #[test]
     fn a_claim_needs_words_that_are_really_on_the_page() {
-        let text = format!("{LEAK} Vệ sinh máy lạnh giá 200k một lần. Gọi 0909 123 456 để vệ sinh máy lạnh.");
+        let text = format!("{LEAK} Không dùng nước xịt vào bo mạch khi chưa ngắt điện. Không dùng nước xịt vào bo mạch khi đã lau khô. Vệ sinh máy lạnh giá 200k một lần. Gọi 0909 123 456 để vệ sinh máy lạnh.");
         let one = [("https://dienlanh.vn/a", text.as_str())];
         let real = "Nên vệ sinh máy 3 - 6 tháng một lần.";
         assert_eq!(checked("Nên vệ sinh máy lạnh 3 đến 6 tháng một lần.", &[(1, real)], &one).len(), 1);
+        assert_eq!(checked("Không được dùng nước xịt vào bo mạch khi chưa ngắt điện.", &[(1, "Không dùng nước xịt vào bo mạch khi chưa ngắt điện.")], &one).len(), 1);
         for (claim, quote) in [
             ("Nên vệ sinh máy lạnh 3 đến 6 tháng một lần.", "Thợ khuyên nên vệ sinh máy 3 đến 6 tháng một lần."),
             ("Nên vệ sinh máy.", "vệ sinh máy"),
@@ -281,6 +300,9 @@ mod tests {
             ("Nên vệ sinh máy lạnh 3 đến 6 tuần một lần.", real),
             ("Không nên vệ sinh máy 3 đến 6 tháng một lần.", real),
             ("Nên dùng nước xịt trực tiếp vào bo mạch.", "Không dùng nước xịt trực tiếp vào bo mạch."),
+            ("Nên dùng nước xịt vào bo mạch khi chưa ngắt điện.", "Không dùng nước xịt vào bo mạch khi chưa ngắt điện."),
+            ("Nên dùng nước xịt vào bo mạch khi chưa bật máy.", "Không dùng nước xịt vào bo mạch khi đã lau khô."),
+            ("Lau bo mạch khi chưa khô hẳn.", "Không dùng nước xịt vào bo mạch khi đã lau khô."),
             ("Gọi thợ trám lại chân tường để hết ẩm mốc.", real),
             ("Vệ sinh máy lạnh giá 200k một lần.", "Vệ sinh máy lạnh giá 200k một lần."),
             ("Gọi 0909 123 456 để vệ sinh máy lạnh.", "Gọi 0909 123 456 để vệ sinh máy lạnh."),

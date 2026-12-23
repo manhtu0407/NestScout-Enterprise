@@ -232,8 +232,27 @@ pub(crate) fn electrical_items(text: &str) -> HashSet<&'static str> {
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn grave_sign(text: &str) -> bool {
     static GRAVE: OnceLock<Regex> = OnceLock::new();
-    GRAVE.get_or_init(|| Regex::new(r"\b(?:tê tay|tê tê|giật tê|điện giật|giật điện|bị giật|khét|khen khét|tia lửa|tóe lửa|toé lửa|bén lửa|bốc khói|chập điện|rò điện|(?:mùi|xì|rò|hở) ga[sz]?|te tay|dien giat|giat dien|khet|toe lua|ben lua|boc khoi|chap dien|ro dien|(?:mui|xi|ro|ho) ga[sz]?)\b")
-        .expect("signs that are dangerous on any job")).is_match(&harmless_removed(text))
+    static HEATER: OnceLock<Regex> = OnceLock::new();
+    static CALM: OnceLock<Regex> = OnceLock::new();
+    let calm = CALM.get_or_init(|| Regex::new(
+        r"\b(?:giật (?:nước|xả|mình|hình|lag|cục|dây|rèm|bồn)|(?:nút|cần|dây|tay) giật|(?:hút|ống|báo|thoát|ám|thuốc) khói|khói (?:thuốc|bếp|bụi)|(?:hut|ong|bao|thoat|am) khoi|khoi (?:thuoc|bep|bui)|smoke (?:detector|alarm)s?)\b"
+    ).expect("words that only sound like danger"));
+    let grave = GRAVE.get_or_init(|| Regex::new(concat!(
+        r"\b(?:tê tay|tê tê|tê rần|tê người|tê chân|tê buốt|bị tê|thấy tê|giật|giựt|khét|khen khét|(?:tia|tóe|toé|bén|phát|bắt|phựt|xẹt|nẹt|ra|có) lửa|(?:bốc|có|ra|lên|thấy|mùi|nhả|đầy|tỏa|toả) khói|khói (?:bốc|bay|lên|đen|trắng|mù|nghi)|(?:bốc|phát|đang|mùi) cháy|cháy (?:dây|nổ)",
+        r"|(?:chạm|chập|rò|hở|nhiễm|rỉ|xẹt) điện|điện (?:rò|chạm|hở)|chập mạch|đoản mạch|lách tách|(?:phát|tiếng|bị) nổ|nổ (?:bụp|đùng|lốp bốp|lẹt đẹt)",
+        r"|te tay|te ran|te nguoi|dien giat|giat dien|bi giat|giat te|khet|(?:tia|toe|ben|phat|xet|net|co) lua|(?:boc|co|thay|mui|len) khoi|(?:boc|phat|mui) chay|(?:cham|chap|ro|ho|nhiem|ri|xet) dien|dien (?:ro|cham)|chap mach|doan mach|lach tach|(?:phat|tieng|bi) no",
+        r"|(?:mùi|xì|rò|rỉ|hở|thoát|nồng|hơi|mui|xi|ro|ri|ho|thoat|nong|hoi)(?: (?:rỉ|ra|khí|hơi|bếp|của|bình|nồng|ri|khi|hoi|bep|cua|binh|nong)){0,2} ga[sz]?|ga[sz]? (?:bị |đang |có |bi |dang |co )?(?:rò|xì|hở|rỉ|nồng|thoát|ro|xi|ho|ri|nong|thoat)",
+        r"|gas (?:leak(?:s|ing)?|smell)|leak(?:s|ing)? gas|smell(?:s|ing)? (?:of |like )?gas|spark(?:s|ing)?|smok(?:e|es|ing|y)|burn(?:ing|t) smell|smell(?:s|ing)? burn(?:ing|t)|on fire|catch(?:es|ing)? fire|electric(?:al)? shocks?|shock(?:s|ed) me|electrocuted)\b"
+    )).expect("signs that are dangerous on any job"));
+    let heater = HEATER.get_or_init(|| Regex::new(r"\b(?:nuoc nong|nong lanh|voi sen|voi nuoc|bon tam)(?: (?:no|hay|cu|lai|dang)){0,2} giat\b").expect("a heater that shocks"));
+    let text = calm.replace_all(&written(text), " ").into_owned();
+    grave.is_match(&harmless_removed(&text)) || heater.is_match(&text)
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn at_home(text: &str) -> bool {
+    let plain = normalize(text);
+    outlet_named(&plain) || ["bep", "may", "nha", "phong", "dien", "gas", "ga", "binh", "tu", "day", "den", "quat", "cau dao", "aptomat", "tuong", "voi", "kitchen", "house", "home", "outlet", "heater", "stove"].iter().any(|word| has_phrase(&plain, word))
 }
 
 fn outlet_named(plain: &str) -> bool { ["o cam", "o dien", "cong tac"].iter().any(|item| has_phrase(plain, item)) }

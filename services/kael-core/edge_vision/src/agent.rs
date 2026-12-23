@@ -33,10 +33,11 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             if active_outlet_hazard(latest) {
                 return Some(json!({"scope":"hazard","reply":OUTLET_HAZARD_REPLY,"tools":[],"reading":reading::accept("service", latest)}));
             }
-            if let Some(reply) = vietnam::asked(latest).and_then(vietnam::reply) {
+            if let Some(reply) = vietnam::asked(latest).filter(|_| reading::accept("deny", latest).is_some_and(|read| read["danger"] == "none")).and_then(vietnam::reply) {
                 return Some(json!({"scope":"vietnam","reply":reply,"tools":[],"reading":null}));
             }
             let read = reading::accept(input["verdict"].as_str()?, latest)?;
+            let read = understanding::remembered(&read, &input["tasks"], input["conversation"].as_str().unwrap_or_default(), &input["previous"], latest);
             if let Some(reply) = read["fact"].as_str().and_then(vietnam::reply) {
                 return Some(json!({"scope":"vietnam","reply":reply,"tools":[],"reading":null}));
             }
@@ -144,20 +145,18 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             &input["reading"], input["latest"].as_str().unwrap_or_default())),
         "understanding_answered" => Some(json!(understanding::answers_question(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?))),
         "understanding_note" => {
-            let drafts = understanding::open_drafts(&input["tasks"], input["conversation"].as_str()?);
-            let [task] = drafts.as_slice() else { return None; };
+            let task = understanding::focus(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str()?)?;
             let mut noted = understanding::noted(task, &input["reading"], input["latest"].as_str()?, input["run_id"].as_str()?)?;
             noted["task_id"] = task["id"].clone();
             Some(noted)
         }
         "understanding_guidance" => {
-            let drafts = understanding::open_drafts(&input["tasks"], input["conversation"].as_str()?);
-            let artifact = match drafts.as_slice() { [task] => task["artifact"].clone(), _ => Value::Null };
+            let artifact = understanding::focus(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())
+                .map_or(Value::Null, |task| task["artifact"].clone());
             Some(json!(understanding::guidance(&understanding::seeded(&artifact, &input["reading"], input["latest"].as_str().unwrap_or_default()), &input["reading"])))
         }
         "understanding_next" => {
-            let drafts = understanding::open_drafts(&input["tasks"], input["conversation"].as_str()?);
-            let [task] = drafts.as_slice() else { return None; };
+            let task = understanding::focus(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())?;
             understanding::next(&task["artifact"], &input["reading"]).map(|topic| json!(topic))
         }
         "understanding_ask" => Some(understanding::ask(input, input["conversation"].as_str()?, input["run_id"].as_str()?)

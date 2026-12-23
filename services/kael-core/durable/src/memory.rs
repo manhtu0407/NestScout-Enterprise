@@ -23,6 +23,15 @@ const STREETS: [&str; 34] = ["hoang sa", "truong sa", "dien bien phu", "cach man
     "hoa binh", "thong nhat", "cong hoa", "song hanh", "xa lo ha noi", "quoc lo 13"];
 const SURNAMES: [&str; 34] = ["nguyễn", "trần", "lê", "phạm", "huỳnh", "hoàng", "phan", "vũ", "võ", "đặng", "bùi", "đỗ", "hồ", "ngô", "dương", "lý", "trương",
     "đinh", "tôn", "mạc", "cao", "lương", "lâm", "phùng", "trịnh", "đào", "đoàn", "chu", "châu", "tạ", "thái", "quách", "tống", "la"];
+const AREAS: [&str; 96] = ["tan son nhi", "tan son nhat", "thao dien", "hau giang", "su van hanh", "tan quy", "tan huong", "tan ky tan quy", "tan dinh", "tan thoi hiep", "tan chanh hiep", "phu tho hoa",
+    "phu tho", "phu lam", "phu my hung", "phu dinh", "hiep binh chanh", "hiep binh phuoc", "hiep thanh", "linh trung", "linh dong", "linh xuan", "linh chieu", "truong tho", "binh trung", "an phu", "an khanh",
+    "an loc", "an nhon", "thanh loc", "thanh xuan", "thanh my loi", "trung my tay", "hoa hung", "hoa hao", "hoa thanh", "to hien thanh", "to ngoc van", "to ky", "le van sy", "le van luong", "le van khuong", "le duc tho", "le quang dinh",
+    "le hong phong", "le loi", "le lai", "le trong tan", "ly thuong kiet", "ly thai to", "ly chinh thang", "ba hat", "bau cat", "ut tich", "cu lao", "dong nai", "dong den", "dong ho", "doc lap", "go dau", "go o moi", "nhat tao", "nhieu loc",
+    "ngo gia tu", "ngo tat to", "no trang long", "phan xich long", "phan dang luu", "phan van tri", "quang trung", "quoc huong", "tay thanh", "tay hoa", "tran nao", "truong chinh", "tung thien vuong", "van kiep", "vinh vien", "vuon chuoi", "vuon lai",
+    "xom chieu", "xom dat", "xom cui", "ben van don", "ben nghe", "bui vien", "cao thang", "ca van thinh", "ky dong", "kha van can", "do xuan hop", "man thien", "nguyen trai", "duong ba trac", "huynh tan phat", "pham hung"];
+const COUNTED: [&str; 71] = ["phut", "giay", "lan", "tuan", "do", "kg", "ki", "lit", "l", "inch", "in", "btu", "hp", "ngua", "w", "kw", "watt", "v", "volt", "a", "ampe", "cm", "mm", "m", "m3", "dong", "vnd", "usd", "k", "tr", "ty", "cu",
+    "hang", "loai", "kieu", "mau", "cho", "phan", "nua", "tuoi", "gach", "vien", "mieng", "thanh", "soi", "doan", "lop", "khoi", "hop", "chai", "thung", "xe", "dua", "cap", "doi", "hom", "am", "h", "g", "sang", "chieu", "toi", "trua", "ban", "le", "size", "li", "ly", "buoc", "phan tram", "tieng"];
+const CUES: [&str; 26] = ["nha", "em", "minh", "toi", "tui", "anh", "chi", "so", "o", "tai", "qua", "den", "ghe", "gan", "tren", "sang", "ve", "phong", "tho", "co", "chu", "bac", "dc", "tret", "goc", "cho"];
 const STREET_MARKERS: usize = 6;
 const DIVISIONS: [&str; 7] = ["quận", "quan", "phường", "huyện", "tp", "q", "p"];
 const HOME_WORDS: [&str; 110] = ["o", "cam", "cong", "tac", "den", "quat", "cau", "dao", "day", "dien", "chuong", "voi", "bon", "ong", "nuoc", "sen", "lavabo", "bep", "may",
@@ -45,7 +54,7 @@ fn split(text: &str) -> Vec<Word> {
 }
 
 fn house_number(word: &str) -> bool {
-    word.starts_with(|ch: char| ch.is_ascii_digit()) && word.chars().filter(char::is_ascii_alphabetic).count() <= 2 && word != "m2" && !word.ends_with("m2")
+    word.starts_with(|ch: char| ch.is_ascii_digit()) && !(word.len() > 4 && word.chars().all(|ch| ch.is_ascii_digit())) && word.chars().filter(char::is_ascii_alphabetic).count() <= 2 && word != "m2" && !word.ends_with("m2")
 }
 
 fn same(raw: &str, plain: &str, (marked, unmarked): (&str, &str)) -> bool {
@@ -62,7 +71,7 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         while end < words.len() && end - from < limit && keep(end) && (end == from || adjoining(end - 1)) { end += 1; }
         end
     };
-    let known = |from: usize| STREETS.iter().filter_map(|street| {
+    let known = |from: usize| STREETS.iter().chain(&AREAS).filter_map(|street| {
         let parts: Vec<&str> = street.split(' ').collect();
         (from + parts.len() <= words.len() && parts.iter().enumerate().all(|(offset, part)| words[from + offset].plain == *part)).then_some(from + parts.len())
     }).max();
@@ -73,10 +82,14 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         (index + marks.len() <= words.len() && marks.iter().zip(&plains).enumerate()
             .all(|(offset, (mark, plain))| same(raw(index + offset), &words[index + offset].plain, (mark, plain)))).then_some((index + marks.len(), kind < STREET_MARKERS))
     });
+    let division = |index: usize| {
+        let word = raw(index).to_lowercase();
+        DIVISIONS.contains(&word.as_str()) || word.strip_prefix(['q', 'p']).is_some_and(|number| !number.is_empty() && number.chars().all(|ch| ch.is_ascii_digit()))
+    };
+    let ordinary = |index: usize| words[index].plain.ends_with("m2") || HOME_WORDS.contains(&words[index].plain.as_str()) || division(index);
     let named = |from: usize, sure: bool| -> usize {
         if from >= words.len() { return from; }
         if let Some(end) = known(from) { return end; }
-        let ordinary = |index: usize| words[index].plain.ends_with("m2") || HOME_WORDS.contains(&words[index].plain.as_str()) || DIVISIONS.contains(&raw(index).to_lowercase().as_str());
         if ordinary(from) || marker_at(from).is_some() { return from; }
         if capitalised(from) { return run(from, NAME_REACH, &|index| capitalised(index) && !house_number(&words[index].plain)); }
         let lowered = raw(from).to_lowercase();
@@ -85,26 +98,41 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         let end = run(from, if surname { 4 } else { 2 }, &|index| !ordinary(index) && !house_number(&words[index].plain));
         if sure || end > from + 1 { end } else { from }
     };
+    let unmarked = |number: usize| -> usize {
+        let from = number + 1;
+        let counted = |index: usize| ordinary(index) || COUNTED.contains(&words[index].plain.as_str());
+        if from >= words.len() || !adjoining(number) || counted(from) { return from; }
+        let end = (from + 1..words.len().min(from + 5)).take_while(|index| adjoining(index - 1)).find(|index| division(*index))
+            .unwrap_or_else(|| run(from, 4, &|index| !counted(index) && !house_number(&words[index].plain)));
+        let cued = number == 0 || !adjoining(number - 1) || CUES.contains(&words[number - 1].plain.as_str());
+        let placed = end < words.len() && division(end);
+        let long = words[number].plain.chars().filter(char::is_ascii_digit).count() >= 2;
+        if end > from + 1 && (placed || cued && long) || end == from + 1 && placed && cued && long { end } else { from }
+    };
     let mut hidden: Vec<(usize, usize)> = Vec::new();
     let mut index = 0;
     while index < words.len() {
         let marker = marker_at(index);
         let on_street = marker.is_some_and(|(_, street)| street);
         let marker = marker.map(|(end, _)| end);
-        let start = marker.or_else(|| PLACE_WORDS.contains(&raw(index).to_lowercase().as_str()).then_some(index + 1)).unwrap_or(index);
-        let numbered = if start < words.len() && house_number(&words[start].plain) && known(start).is_none() { start + 1 } else { start };
+        let ordered = marker.filter(|at| on_street && at + 1 < words.len() && words[*at].plain == "so" && house_number(&words[at + 1].plain)).map(|at| at + 1);
+        let start = ordered.or(marker).or_else(|| PLACE_WORDS.contains(&raw(index).to_lowercase().as_str()).then_some(index + 1)).unwrap_or(index);
+        let measured = start + 1 < words.len() && marker.is_none() && COUNTED.contains(&words[start + 1].plain.as_str()) && known(start + 1).is_none();
+        let numbered = if start < words.len() && house_number(&words[start].plain) && !measured && known(start).is_none() { start + 1 } else { start };
         let has_number = numbered > start;
         if start == index && !has_number { index += 1; continue; }
         let street = PLACE_MARKERS.iter().take(STREET_MARKERS).any(|marker| numbered < words.len() && same(raw(numbered), &words[numbered].plain, *marker));
         let from = if has_number && street { numbered + 1 } else { numbered };
         let located = marker.is_some() || street;
-        let end = if marker.is_some() || has_number || known(from).is_some() || (from < words.len() && capitalised(from) && start > index) {
+        let end = if has_number && !adjoining(start) { from } else if marker.is_some() || has_number || known(from).is_some() || (from < words.len() && capitalised(from) && start > index) {
             named(from, located)
         } else { from };
+        let end = if end == from && has_number && !located { unmarked(start) } else { end };
         let slashed = has_number && words[start].plain.contains('/');
         if end > from || slashed || (located && has_number) {
             let last = end.max(numbered);
-            hidden.push((words[if on_street { index } else { start }].start, words[last - 1].end));
+            let bare = words[last - 1].end - words[start].start < 5 && !slashed;
+            hidden.push((words[if on_street || bare { index } else { start }].start, words[last - 1].end));
             index = last;
         } else { index = marker.unwrap_or(index + 1); }
     }
@@ -154,9 +182,16 @@ pub(crate) fn shield(spoken: &Value, content: &Value, known: &Value) -> Value {
         let text: String = text.nfc().collect();
         for street in islands.find_iter(&text) { keep(street.as_str()); }
     });
-    let mut order: Vec<usize> = (0..hidden.len()).collect();
-    order.sort_by_key(|index| std::cmp::Reverse(hidden[*index].len()));
-    let content = rewritten(content, &|text| order.iter().fold(text.nfc().collect::<String>(), |text, index| text.replace(&hidden[*index], &format!("[địa chỉ {}]", index + 1))));
+    let mut longest: Vec<&str> = hidden.iter().map(String::as_str).filter(|text| !text.is_empty()).collect();
+    longest.sort_by_key(|text| std::cmp::Reverse(text.len()));
+    let copies = longest.iter().map(|text| regex::escape(text)).collect::<Vec<_>>().join("|");
+    let covered = Regex::new(&format!(r"\[địa chỉ [0-9]+\]|\b(?:{copies})\b")).ok().filter(|_| !longest.is_empty());
+    let content = rewritten(content, &|text| {
+        let text: String = text.nfc().collect();
+        covered.as_ref().map_or(text.clone(), |covered| covered.replace_all(&text, |found: &regex::Captures<'_>| {
+            hidden.iter().position(|known| known == &found[0]).map_or_else(|| found[0].to_owned(), |index| format!("[địa chỉ {}]", index + 1))
+        }).into_owned())
+    });
     json!({"content": content, "hidden": hidden})
 }
 
@@ -288,6 +323,15 @@ mod tests {
             ("Chung cư Sunrise City, thay vòi sen", "Chung cư [địa chỉ], thay vòi sen"),
             ("Em ở chung cư đường Điện Biên Phủ, bồn rửa chậm", "Em ở chung cư [địa chỉ], bồn rửa chậm"),
             ("doi 1 may lanh tu duong Truong Sa qua duong Hoang Sa", "doi 1 may lanh tu [địa chỉ] qua [địa chỉ]"),
+            ("nhà em 56 tân sơn nhì bị nghẹt bồn cầu", "nhà em [địa chỉ] bị nghẹt bồn cầu"),
+            ("15 sư vạn hạnh q10, thay ổ cắm", "[địa chỉ] q10, thay ổ cắm"),
+            ("99 hậu giang thay ổ cắm", "[địa chỉ] thay ổ cắm"),
+            ("qua 56 thảo điền sửa máy lạnh", "qua [địa chỉ] sửa máy lạnh"),
+            ("em o 128 ky hoa, may lanh chay nuoc", "em o [địa chỉ], may lanh chay nuoc"),
+            ("sửa giúp 7 lạc hồng quận 11 nha", "sửa giúp [địa chỉ] quận 11 nha"),
+            ("Đường số 10 quận 7, thay vòi", "[địa chỉ] quận 7, thay vòi"),
+            ("qua 90 charner q1 sửa đèn", "qua [địa chỉ] q1 sửa đèn"),
+            ("số nhà 12, block b nha", "[địa chỉ], [địa chỉ] nha"),
             ("Gọi em 0909 123 456 hoặc tu.an@gmail.com nha", "Gọi em [liên hệ] hoặc [liên hệ] nha"),
         ] {
             assert_eq!(query(text).as_deref(), Some(shown), "{text}");
@@ -298,7 +342,8 @@ mod tests {
     fn job_details_survive_the_address_mask() {
         for text in ["Đường ống nước bị nghẹt", "duong ong nuoc bi nghet", "Đường dây điện nóng", "Thay 2 Ổ Cắm phòng khách", "Giặt 1 bộ sofa 3 chỗ, 2 nệm 1m6",
             "Tổng vệ sinh nhà 60 m2, 2 tầng", "Máy lạnh báo lỗi E5", "Hoàng Sa là của nước nào", "Tủ trên bếp bị sệ, thay 2 bản lề", "Nhà ở tầng 12, cửa kính bị kẹt",
-            "Tổng vệ sinh căn hộ chung cư 60m2 một tầng", "Giặt 4 vỏ gối tựa sofa", "giat 4 vo goi tua sofa", "Cửa kính nứt một đường dài"] {
+            "Tổng vệ sinh căn hộ chung cư 60m2 một tầng", "Giặt 4 vỏ gối tựa sofa", "giat 4 vo goi tua sofa", "Cửa kính nứt một đường dài", "Daikin 12000 BTU không mát", "Máy lạnh Panasonic 9000 BTU", "Mã máy 45678 Samsung không lạnh", "Nhà em 45 mét vuông một tầng", "em cần gấp trong 30 phút nữa",
+            "Tủ cao 2 m, 15 bản lề bị gỉ", "nhà 12 năm chưa sơn", "tới 12 giờ trưa thợ mới qua", "Có 20 phần trăm gạch bị bong", "Máy bơm 1 HP kêu to", "Rò gas thì gọi 114. Nấu xong nhớ khóa van bình"] {
             assert_eq!(query(text).as_deref(), Some(text));
         }
         assert_eq!(query(" \u{200b}?! "), None);
@@ -331,6 +376,34 @@ mod tests {
         assert_eq!(shield(&Value::Null, &json!("237 Trường Sa"), &json!(["7 Trường Sa", "237 Trường Sa"]))["content"], "[địa chỉ 2]");
         assert_eq!(restore(&json!("[địa chỉ]"), &json!(["7 Trường Sa"])), json!("7 Trường Sa"));
         assert_eq!(restore(&json!("[địa chỉ]"), &json!(["7 Trường Sa", "9 Pasteur"])), json!("[địa chỉ]"));
+    }
+
+    #[test]
+    fn a_bare_house_number_never_changes_prices_dates_or_counts() {
+        for (spoken, content) in [
+            ("số nhà 12, thay ổ cắm", "Giá 120.000đ, ngày 12/11, mã 312, thay 12 cái. Ghi: số nhà 12."),
+            ("block b nha", "Bạn bấm nút b, block b, bếp."),
+            ("Đường số 10", "Giảm 10%, 10 cái, đường số 10, Đường số 10."),
+            ("nhà 7 Trường Sa, trước là 237 Trường Sa", "237 Trường Sa rồi 7 Trường Sa, [địa chỉ 1]"),
+        ] {
+            let hidden = shield(&json!(spoken), &json!(content), &Value::Null);
+            let shown = hidden["content"].as_str().unwrap();
+            assert!(!shown.contains("[địa chỉ ["), "{shown}");
+            for kept in ["120.000đ", "12/11", "312", "12 cái", "nút b", "bếp", "10%", "10 cái"] { assert_eq!(shown.contains(kept), content.contains(kept), "{shown}"); }
+            assert!(hidden["hidden"].as_array().unwrap().iter().all(|text| text.as_str().unwrap().chars().count() > 4 && !shown.split(['[', ']']).any(|part| part == text)), "{hidden}");
+            if !content.contains('[') { assert_eq!(restore(&hidden["content"], &hidden["hidden"]), content); }
+        }
+    }
+
+    #[test]
+    fn only_whole_copies_are_covered_and_the_longest_one_wins() {
+        for (known, content, shown) in [
+            (json!(["số nhà 1"]), "số nhà 1, số nhà 12", "[địa chỉ 1], số nhà 12"),
+            (json!(["địa chỉ 1"]), "[địa chỉ 1] là địa chỉ 1", "[địa chỉ 1] là [địa chỉ 1]"),
+            (json!(["12 Lê Lợi", "12 Lê Lợi Nối Dài"]), "12 Lê Lợi Nối Dài", "[địa chỉ 2]"),
+        ] {
+            assert_eq!(shield(&Value::Null, &json!(content), &known)["content"], shown);
+        }
     }
 
     #[test]

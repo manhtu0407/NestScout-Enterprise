@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::domain_contract::{Scope, active_outlet_hazard};
-use crate::job_measure::{electrical_doubt, grave_sign, has_phrase, shows_electrical_fault, plainly_standing, written};
+use crate::job_measure::{at_home, electrical_doubt, grave_sign, has_phrase, shows_electrical_fault, plainly_standing, written};
 use crate::market_evidence::{normalize, price_question};
 use crate::vietnam;
 
@@ -122,6 +122,15 @@ pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
         ("vietnam", None) => "deny",
         _ => Scope::parse(stated)?.label(),
     };
+    let stands = plainly_standing(latest);
+    let warned = grave_sign(&stands) && at_home(&stands) || electrical_doubt(&stands, "none", true);
+    let scope = match scope {
+        "service" | "mixed" | "hazard" => scope,
+        "deny" | "vietnam" if warned => "mixed",
+        _ if warned => "service",
+        _ => scope,
+    };
+    let fact = fact.filter(|_| scope == "vietnam");
     let full = fields.as_object().is_some_and(|fields| fields.len() > 1);
     let work = matches!(scope, "service" | "mixed" | "hazard");
     let service = known(&SERVICES, &fields["service"]).filter(|_| work);
@@ -129,7 +138,6 @@ pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
     let danger_quote = quoted(&fields["danger_quote"], latest);
     let claimed = known(&DANGERS, &fields["danger"]).unwrap_or(if full && work { "unclear" } else { "none" });
     let shows_danger = |text: &str| shows_electrical_fault(text) || grave_sign(text);
-    let stands = plainly_standing(latest);
     let denied = claimed == "none" && danger_quote.is_some_and(|quote| shows_danger(quote) && !shows_danger(&plainly_standing(quote)));
     let fault = work && (electrical_doubt(&stands, filed, true) || grave_sign(&stands));
     let danger = if !work { "none" } else if active_outlet_hazard(latest) || claimed == "active" && danger_quote.is_some() { "active" }
@@ -238,6 +246,31 @@ mod tests {
             assert_eq!((&cleared["danger"], &cleared["price"], &cleared["ask"]), (&json!("unclear"), &json!("after"), &json!(["danger"])), "{latest}");
         }
         assert_eq!(read(service(json!({"danger_quote": "không có gì"})), "Ổ cắm có tia lửa")["danger"], "active");
+    }
+
+    #[test]
+    fn a_grave_sign_on_any_job_survives_whatever_the_model_says() {
+        let calm = |scope: &str, service: &str| json!({"scope": scope, "service": service, "danger": "none", "price": "now", "ask": []}).to_string();
+        for text in ["Máy nước nóng bị rò rỉ gas, thay 1 cái giá bao nhiêu", "ong gas bep bi ro ri gas, thay ong nhieu tien", "Máy giặt có khói, sửa bao nhiêu", "Vỏ tủ lạnh chạm điện, sửa bao nhiêu",
+            "Máy bơm phát lửa, thay giá sao", "Máy nước nóng giật, thay 1 cái nhiêu", "may nuoc nong giat, thay 1 cai nhieu", "Máy lạnh nổ lách tách, sửa giá sao",
+            "My heater is sparking, how much to replace?", "I smell gas in the kitchen, how much for a new hose?", "Bếp nghe mùi nồng của gas, thay dây nhiêu"] {
+            let read = accept(&calm("service", "water"), text).unwrap();
+            assert_eq!((&read["danger"], &read["price"], &read["ask"]), (&json!("unclear"), &json!("after"), &json!(["danger"])), "{text}");
+        }
+        for text in ["Bồn cầu giật nước yếu, sửa bao nhiêu", "Vệ sinh máy hút khói bếp giá bao nhiêu", "Giặt sofa giá bao nhiêu", "giat 2 cai nem gia bao nhieu", "Không có khói, thay lưới lọc giá bao nhiêu", "Keo tu lanh ra khoi bep gia bao nhieu"] {
+            assert_eq!(accept(&calm("service", "other"), text).unwrap()["danger"], "none", "{text}");
+        }
+        let gas = "Bếp nghe mùi gas nồng nặc";
+        for (scope, kept) in [("clarify", "service"), ("social", "service"), ("deny", "mixed"), ("service", "service")] {
+            for verdict in [calm(scope, "other"), format!(r#"{{"scope":"{scope}"}}"#)] {
+                let read = accept(&verdict, gas).unwrap();
+                assert_eq!((&read["scope"], &read["danger"]), (&json!(kept), &json!("unclear")), "{scope}");
+            }
+        }
+        assert_eq!(accept(&calm("clarify", "other"), "Ổ cắm bếp bị ướt").unwrap()["scope"], "service");
+        for (scope, text) in [("deny", "Viết bài thơ về tia lửa tình yêu"), ("social", "Điện thoại em nóng quá"), ("clarify", "alo")] {
+            assert_eq!(accept(&calm(scope, "other"), text).unwrap()["scope"], scope, "{text}");
+        }
     }
 
     #[test]

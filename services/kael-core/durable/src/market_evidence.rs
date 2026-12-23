@@ -12,7 +12,7 @@ use crate::util::{fingerprint, iso_from_ms, parse_iso_ms, sha256_hex};
 
 pub(crate) const RULE: &str = "hcm-labor-v2";
 const MAX_SOURCE_AGE_MS: i64 = 365 * 86_400_000;
-const MAX_RESULTS: usize = 20;
+const MAX_RESULTS: usize = 40;
 #[cfg(any(target_arch = "wasm32", test))]
 const QUERIES_PER_SEARCH: usize = 3;
 const MAX_URL_BYTES: usize = 200;
@@ -1712,9 +1712,12 @@ mod tests {
         assert_eq!(one["deficiencies"], json!(["independence", "rows"]));
         assert!(recovery_offer(&one, "task").is_none());
         let second = fixture("https://second.vn/gia", &drip_row("Sửa vòi bếp rò rỉ", "180.000–220.000"));
-        let merged = proposal(scope, scope.case, "kael:x", 1, &json!({"search_id":"fixture-b","results":[first, spray, second]}), now, Some("vòi bếp"));
+        let merged = proposal(scope, scope.case, "kael:x", 1, &json!({"search_id":"fixture-b","results":[first.clone(), spray, second.clone()]}), now, Some("vòi bếp"));
         assert_eq!(merged["kind"], "market_estimate", "{merged}");
         assert_eq!(merged["selected"].as_array().unwrap().len(), 2);
+        let mut three_rounds: Vec<Value> = (0..34).map(|index| fixture(&format!("https://spray{index}.vn/gia"), &drip_row("Sửa vòi xịt", "90.000"))).collect();
+        three_rounds.extend([first.clone(), second.clone()]);
+        assert_eq!(proposal(scope, scope.case, "kael:x", 1, &json!({"search_id":"fixture-d","results":three_rounds}), now, Some("vòi bếp"))["kind"], "market_estimate");
         let offer = recovery_offer(&merged, "00000000-0000-4000-8000-000000000001").unwrap();
         assert_eq!(offer["amount_minor"], 200_000);
         let accepted = validated_offer(&merged, &offer).unwrap();
@@ -2344,10 +2347,10 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
             "snippet":drip_row("Sửa vòi bếp rò rỉ", &format!("{}.000–{}.000", 150 + index, 250 + index))});
         let bad = |index: usize| json!({"url":format!("https://b{index}.vn/{long}"),"title":"Bảng giá TP.HCM","date":"2026-11-20",
             "snippet":drip_row("Sửa vòi xịt vệ sinh", "100.000")});
-        let results: Vec<Value> = (0..5).map(good).chain((0..10).map(bad)).collect();
+        let results: Vec<Value> = (0..5).map(good).chain((0..31).map(bad)).collect();
         let evidence = proposal(scope, scope.case, "kael:x", 1, &json!({"search_id":"fixture-a","results":results}), now, Some("vòi bếp"));
         assert_eq!(evidence["kind"], "market_estimate");
-        assert_eq!(evidence["rejected"].as_array().unwrap().len(), 10);
+        assert_eq!(evidence["rejected"].as_array().unwrap().len(), 31);
         assert!(evidence["rejected"].as_array().unwrap().iter().all(|entry| entry["reason"] == "source_url_too_long" && entry["url"].is_null()));
         assert!(evidence.to_string().len() + 400 <= 12_000, "{}", evidence.to_string().len());
     }

@@ -31,6 +31,8 @@ async function commercialRpc(commercial: Commercial, actor: Actor, runId: string
 }
 
 const maxResearchAttempts = 3;
+const judgeTimeoutMs = 18_000;
+const unreachableKinds: readonly string[] = ['auth', 'billing', 'unavailable', 'timeout', 'cancelled'];
 const readingTokens = 400;
 const claimTokens = 1100;
 
@@ -205,11 +207,11 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       outcome.text = sovereign?.evaluate<string>({ operation: 'unanswered', tasks: [...tasks.values()], conversation: input.conversationId, reading, english }) ?? '';
       return outcome.text ? done() : fail('provider_error');
     };
-    const judge = async (purpose: string, system: string, payload: unknown, maxOutputTokens = 24, reviewer = sovereign?.review) => {
+    const judge = async (purpose: string, system: string, payload: unknown, maxOutputTokens = 24, reviewer = sovereign?.review, clock = signal) => {
       if (!reviewer) throw new Error('Kael review is unavailable.');
       const started = performance.now();
       const review = await reviewer.complete({
-        system, transcript: [{ role: 'user', text: JSON.stringify(payload) }], tools: [], maxOutputTokens, signal,
+        system, transcript: [{ role: 'user', text: JSON.stringify(payload) }], tools: [], maxOutputTokens, signal: clock,
       }, () => {});
       outcome.steps += 1;
       outcome.inputTokens += review.usage.inputTokens;
@@ -220,14 +222,15 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     };
     const judged = async <T>(purpose: string, system: string, payload: unknown, maxOutputTokens: number, read: (text: string) => T | null, reminder = ''): Promise<{ value: T | null; blank: boolean }> => {
       let blank = false;
+      let down = false;
       for (const way of ['first', 'shielded', 'rescue'] as const) {
         const reviewer = way === 'rescue' ? sovereign?.rescue : sovereign?.review;
-        if (!reviewer || (way === 'rescue' && rescued)) continue;
+        if (!reviewer || (way === 'rescue' ? rescued : down)) continue;
         if (way === 'shielded') hidden ??= [];
         if (way === 'rescue') rescued = true;
         try {
           const text = await judge(way === 'first' ? purpose : `${purpose}_${way === 'rescue' ? 'rescue' : 'retry'}`, way === 'first' ? system : system + reminder,
-            way === 'rescue' ? payload : shield(payload, payload), way === 'rescue' ? maxOutputTokens * 2 : maxOutputTokens, reviewer);
+            way === 'rescue' ? payload : shield(payload, payload), way === 'rescue' ? maxOutputTokens * 2 : maxOutputTokens, reviewer, AbortSignal.any([signal, AbortSignal.timeout(judgeTimeoutMs)]));
           const value = read(way === 'rescue' ? text : restore(text));
           if (value !== null) return { value, blank: false };
           blank = text === '';
@@ -235,6 +238,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
           signal.throwIfAborted();
           if (!(error instanceof ProviderError) || (way !== 'rescue' && error.kind === 'budget')) throw error;
           blank = true;
+          down = unreachableKinds.includes(error.kind);
           input.log?.({ event: 'kael_judge_failed', run_id: input.runId, purpose, way, kind: error.kind });
         }
       }
@@ -328,7 +332,8 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       }
       if (photoStep) offered.push(...sovereign.evaluate<ToolContract[]>({ operation: 'photo_tools' }) ?? []);
       const tools = offered.map(tool => ({ id: tool.id, read_only: tool.executionClass === 'authorized_read' }));
-      const inputState = { operation: 'admit', latest: message, tools, mode: actor.mode };
+      const inputState = { operation: 'admit', latest: message, tools, mode: actor.mode, ...(actor.mode === 'client' ? { tasks: context.tasks, conversation: input.conversationId,
+        previous: context.history.slice(-9, -1).filter(row => row.role === 'user').map(row => row.content) } : {}) };
       type Admission = { scope: string; tools: string[]; reply: string | null; reading: Reading | null };
       const urgent = sovereign.evaluate<Admission>({ ...inputState, verdict: '' });
       let admission = urgent;
@@ -766,7 +771,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     const photosFirst = async (name: string, args: Record<string, unknown>): Promise<ToolExecution | null> => {
       if (name === 'ask_user_choice' && shown.question) return { outcome: 'denied', content: { error: 'one_question_at_a_time' }, taskId: null };
       if (sovereign && reading && ['service_request_submit', 'price_estimate_preview', 'price_proposal_prepare', 'service_request_photos'].includes(name) && !shown.question && (name !== 'service_request_photos' || args.action === 'ask')
-        && sovereign.evaluate<string>({ operation: 'understanding_next', tasks: [...tasks.values()], conversation: input.conversationId, reading }) === 'danger') {
+        && sovereign.evaluate<string>({ operation: 'understanding_next', tasks: [...tasks.values()], conversation: input.conversationId, reading, latest: message }) === 'danger') {
         marketRefusal ??= { kind: 'insufficient', reason: 'danger_answer_required', binding: false };
         return { outcome: 'denied', content: { error: 'danger_question_comes_first', notice: 'Call ask_user_choice with topic danger first.' }, taskId: null };
       }
@@ -987,7 +992,7 @@ ${line}` : null);
         return error;
       });
       if (completed instanceof ProviderError) {
-        const ended = await recover(completed.kind, before, !['auth', 'billing', 'unavailable', 'timeout'].includes(completed.kind));
+        const ended = await recover(completed.kind, before, !unreachableKinds.includes(completed.kind));
         if (ended) return ended;
         continue;
       }

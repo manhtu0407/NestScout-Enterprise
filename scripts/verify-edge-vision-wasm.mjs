@@ -4,6 +4,7 @@ import { deflateSync } from 'node:zlib';
 import { serviceCases } from '../services/kael-core/src/knowledge-cases.ts';
 import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionPhotosBuilder, createEdgeVisionRequestBuilder, createKaelHandler } from '../services/kael-core/src/gateway.ts';
 import { readKaelConfig } from '../services/kael-core/src/config.ts';
+import { ProviderError } from '../services/kael-core/src/model.ts';
 import { runAgentTurn } from '../services/kael-core/src/runtime.ts';
 import { parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, call, createDb, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
@@ -617,6 +618,7 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
     const forced = role && judge ? judge(role, body) : undefined;
     if (role) calls.push({ operation: role, body });
     if (forced === 'http_400') return new Response(null, { status: 400 });
+    if (forced === 'timeout') throw new DOMException('The provider took too long.', 'TimeoutError');
     if (forced !== undefined) return reply({ content: forced }, 'stop');
     if (system.startsWith(domain.agent.admission.slice(0, 40))) return reply({ content: '{"scope":"service"}' }, 'stop');
     if (system.startsWith(domain.agent.audit.slice(0, 40))) return reply({ content: body.messages.at(-1).content.includes(reading?.summary ?? '\0') && !db.current ? photoAudit : 'allow' }, 'stop');
@@ -937,6 +939,41 @@ assert.doesNotMatch(unaudited.text, /khóa van dưới bồn trước/);
 const later = await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }]);
 const recoveredLater = await later.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [later.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
 assert.equal(recoveredLater.box?.taskId, later.taskId);
+const tokenOpening = await blockedChat([{ stop: 'content_filter' }, 'You live at [địa chỉ 1]. You should close the valve under the sink first.'], { rescue: () => answerText });
+assert.equal(tokenOpening.text, answerText);
+const lateReading = await blockedChat([answerText], { judge: role => role === 'admission' ? 'timeout' : undefined, rescue: () => '{"scope":"service"}' });
+assert.deepEqual([lateReading.text, lateReading.named('admission').length, lateReading.named('haiku').length], [answerText, 1, 1]);
+const hungStore = memoryStore(createDb(), users.customer.id);
+const hungOpening = await hungStore.startRun(crypto.randomUUID(), null, 'client', islandHome);
+const wait = AbortSignal.timeout;
+AbortSignal.timeout = ms => wait.call(AbortSignal, ms > 5000 && ms < 20_000 ? 20 : ms);
+const hung = await runAgentTurn({ actor: customer, config: readKaelConfig(baseEnv), store: hungStore, rest: async () => Response.json([]), providers: [scriptedProvider('deepseek', [{ text: [answerText] }])],
+  sovereign: { ...domain.agent, rescue: countingReview(), review: { ...countingReview(), complete: request => domain.agent.admission === request.system
+    ? new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new ProviderError('deepseek', 'cancelled', 'The run was cancelled.')))) : countingReview().complete(request, () => {}) } },
+  runId: hungOpening.run_id, conversationId: hungOpening.conversation_id, emit: () => {}, signal: AbortSignal.any([wait.call(AbortSignal, 4000)]), fetcher: async () => assert.fail('No network'), today: '2026-12-24' })
+  .finally(() => { AbortSignal.timeout = wait; });
+assert.deepEqual([hung.status, hung.text], ['completed', answerText]);
+const readAs = readings => (role, body) => {
+  if (role !== 'admission') return undefined;
+  const latest = JSON.parse(body.messages.at(-1).content).latest;
+  return JSON.stringify(readings[latest] ?? { scope: 'service' });
+};
+const outletAsked = 'Vậy thay 1 ổ cắm giá bao nhiêu?';
+const calmOutlet = { scope: 'service', service: 'electric', danger: 'none', price: 'now', ask: [], quantity: 1, quantity_quote: '1 ổ cắm' };
+const gasMissed = await blockedChat([answerText], { judge: () => undefined }, 'Bếp nghe mùi gas nồng nặc');
+const gasRead = await blockedChat([answerText], { judge: readAs({ 'Bếp nghe mùi gas nồng nặc': { scope: 'clarify' } }) }, 'Bếp nghe mùi gas nồng nặc');
+for (const chat of [gasMissed, gasRead]) assert.deepEqual([chat.text, chat.logs.find(event => event.event === 'kael_domain_admission').danger], [answerText, 'unclear']);
+assert.match(gasRead.seen[0].system, /still open: danger/);
+const besideWater = await photoChat({ judge: readAs({ [outletAsked]: calmOutlet }) });
+assert.match((await besideWater.send({ type: 'message', text: 'Ổ cắm bếp có mùi khét' }, [])).text, /tránh xa ổ cắm/);
+const waterBefore = structuredClone(besideWater.task().artifact);
+await besideWater.send({ type: 'message', text: outletAsked }, [['ask_user_choice', { question: 'Ổ cắm giờ sao rồi bạn?', options: [], topic: 'danger', job: 'Thay 1 ổ cắm' }], 'Bạn trả lời giúp Kael nhé.']);
+assert.equal(besideWater.logs.filter(event => event.event === 'kael_domain_admission').at(-1).danger, 'unclear');
+const outletTask = [...besideWater.db.tasks.values()].find(task => task.id !== besideWater.taskId);
+assert.deepEqual([outletTask?.artifact.draft.service_id, outletTask?.artifact.understanding.danger, besideWater.task().artifact], ['electric', 'unclear', waterBefore]);
+await besideWater.send({ type: 'message', text: 'Có dấu hiệu đó' }, ['Mình gửi thợ xem giúp bạn nhé.']);
+assert.equal(besideWater.db.tasks.get(outletTask.id).artifact.understanding.danger, 'confirmed');
+assert.deepEqual(besideWater.task().artifact, waterBefore);
 console.log('Kael rescue: one shielded retry, one Haiku turn, then an honest reply with the draft kept');
 console.log('Kael memory', remembered.evidence.method, 'then words, then keyword search');
 

@@ -135,7 +135,7 @@ export function replyLanguage(message: string, personal?: PersonalContext): { la
 }
 
 export function openingLanguage(line: string): ReplyLanguage | null {
-  const prose = line.normalize('NFC').replace(/`[^`]*`|\[[^\]]*\]\([^)]*\)|["“][^"”]*["”]/g, ' ');
+  const prose = line.normalize('NFC').replace(/`[^`]*`|\[(?:địa chỉ|liên hệ)[^\]]*\]|\[[^\]]*\]\([^)]*\)|["“][^"”]*["”]/g, ' ');
   const words = prose.toLowerCase().match(/\p{L}+/gu) ?? [];
   const vietnamese = words.filter(word => /[ăđơưệếểễềộốổỗồợớởỡờựứửữừịỉĩụủũỵỷỹạảãặắẳẵằẹẻọỏ]/u.test(word)
     || /^(?:bạn|của|và|cho|tôi|là|có|cần|không|cách|nước|một|hai|với|để)$/u.test(word));
