@@ -1,3 +1,5 @@
+import { anthropicRequestBody, createAnthropicProvider } from './anthropic.ts';
+import type { AnthropicConfig } from './anthropic.ts';
 import type { KaelConfig } from './config.ts';
 import { deepseekFlashModel } from './config.ts';
 import { createDeepSeekProvider, deepseekEndpoint, deepseekRequestBody } from './deepseek.ts';
@@ -8,7 +10,7 @@ import type { ServerRpc } from './store.ts';
 export const pilotServedModels = [deepseekFlashModel, 'DeepSeek-V4.1-Flash-1214'] as const;
 
 export type ModelMeter = {
-  reserve(attempt: string, model: string, purpose: 'review' | 'generation', maxOutput: number, inputBound: number): Promise<boolean>;
+  reserve(attempt: string, model: string, purpose: 'review' | 'generation' | 'fallback', maxOutput: number, inputBound: number): Promise<boolean>;
   settle(attempt: string, servedModel: string, input: number, output: number): Promise<void>;
 };
 
@@ -61,6 +63,22 @@ export function campaignDeepSeek(config: NonNullable<KaelConfig['deepseek']>, me
     const attempt = crypto.randomUUID();
     if (!await meter.reserve(attempt, model.model, purpose, request.maxOutputTokens, inputBound)) {
       throw new ProviderError('deepseek', 'budget', 'The campaign reservation was refused.');
+    }
+    const result = await model.complete(request, onText);
+    await meter.settle(attempt, result.model, result.usage.inputTokens, result.usage.outputTokens);
+    return result;
+  } };
+}
+
+export function haikuRescue(config: AnthropicConfig, meter: ModelMeter, fetcher: Fetcher): ModelProvider {
+  const options: AnthropicConfig = { ...config, model: 'claude-haiku-5-5', effort: 'low', serverFallback: false, thinking: 'disabled' };
+  const model = createAnthropicProvider(options, fetcher);
+  return { id: model.id, model: model.model, async complete(request, onText) {
+    if (request.signal.aborted) throw new ProviderError('anthropic', 'cancelled', 'The turn was cancelled.');
+    const inputBound = new TextEncoder().encode(JSON.stringify(anthropicRequestBody(options, request))).length;
+    const attempt = crypto.randomUUID();
+    if (request.maxOutputTokens > 4096 || inputBound > 60_000 || !await meter.reserve(attempt, model.model, 'fallback', request.maxOutputTokens, inputBound)) {
+      throw new ProviderError('anthropic', 'budget', 'The rescue reservation was refused.');
     }
     const result = await model.complete(request, onText);
     await meter.settle(attempt, result.model, result.usage.inputTokens, result.usage.outputTokens);

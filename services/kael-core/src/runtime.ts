@@ -4,7 +4,7 @@ import type { KaelEmitter, KaelFailureCode, KaelPhotoRequestView } from './event
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing } from './executor.ts';
 import type { EffectOutcome, ToolContext, ToolExecution } from './executor.ts';
 import { completeWithFallback, ProviderError } from './model.ts';
-import type { Fetcher, ModelProvider, ProviderId, ToolCall, ToolResult, TranscriptItem } from './model.ts';
+import type { Fetcher, ModelProvider, ModelTurn, ProviderId, ToolCall, ToolResult, TranscriptItem } from './model.ts';
 import { canonicalJson, confirmableTools, evaluateCall, fingerprint, selectTools } from './policy.ts';
 import type { Actor } from './policy.ts';
 import type { ApprovalCompletion, EffectConclusion, KaelStore, Rest, ServerRpc } from './store.ts';
@@ -68,6 +68,7 @@ export type RunInput = {
     allowsReply(verdict: string): boolean;
     evaluate<T>(fields: Record<string, unknown>): T | null;
     review: ModelProvider;
+    rescue?: ModelProvider;
     commercial?: Commercial;
     technical?: { waitMs: number; search(queries: readonly string[], domains: readonly string[], official: boolean, signal: AbortSignal): Promise<readonly unknown[] | null> };
     memory?: { recall(text: string, signal: AbortSignal): Promise<Recall | null> };
@@ -190,10 +191,24 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     let message = context.history.at(-1)?.content ?? '';
     let lead = '';
     let photoContext = '';
-    const judge = async (purpose: string, system: string, payload: unknown, maxOutputTokens = 24) => {
-      if (!sovereign) throw new Error('Kael review is unavailable.');
+    let hidden: string[] | null = null;
+    let rescued = false;
+    const shield = <T>(spoken: unknown, content: T): T => {
+      const covered = hidden ? sovereign?.evaluate<{ content: T; hidden: string[] }>({ operation: 'shield', spoken, content, hidden }) : null;
+      if (!covered) return content;
+      hidden = covered.hidden;
+      return covered.content;
+    };
+    const restore = <T>(content: T): T => hidden?.length ? sovereign?.evaluate<T>({ operation: 'restore', content, hidden }) ?? content : content;
+    const unanswered = async (reason: string, english = false, reading: Reading | null = null) => {
+      input.log?.({ event: 'kael_unanswered', run_id: input.runId, reason, rescued: Number(rescued) });
+      outcome.text = sovereign?.evaluate<string>({ operation: 'unanswered', tasks: [...tasks.values()], conversation: input.conversationId, reading, english }) ?? '';
+      return outcome.text ? done() : fail('provider_error');
+    };
+    const judge = async (purpose: string, system: string, payload: unknown, maxOutputTokens = 24, reviewer = sovereign?.review) => {
+      if (!reviewer) throw new Error('Kael review is unavailable.');
       const started = performance.now();
-      const review = await sovereign.review.complete({
+      const review = await reviewer.complete({
         system, transcript: [{ role: 'user', text: JSON.stringify(payload) }], tools: [], maxOutputTokens, signal,
       }, () => {});
       outcome.steps += 1;
@@ -202,6 +217,28 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       input.log?.({ event: 'kael_model_call', run_id: input.runId, purpose, input_tokens: review.usage.inputTokens,
         output_tokens: review.usage.outputTokens, latency_ms: Math.round(performance.now() - started), step: outcome.steps });
       return review.stopReason === 'end_turn' && !review.toolCalls.length ? review.text.trim() : '';
+    };
+    const judged = async <T>(purpose: string, system: string, payload: unknown, maxOutputTokens: number, read: (text: string) => T | null, reminder = ''): Promise<{ value: T | null; blank: boolean }> => {
+      let blank = false;
+      for (const way of ['first', 'shielded', 'rescue'] as const) {
+        const reviewer = way === 'rescue' ? sovereign?.rescue : sovereign?.review;
+        if (!reviewer || (way === 'rescue' && rescued)) continue;
+        if (way === 'shielded') hidden ??= [];
+        if (way === 'rescue') rescued = true;
+        try {
+          const text = await judge(way === 'first' ? purpose : `${purpose}_${way === 'rescue' ? 'rescue' : 'retry'}`, way === 'first' ? system : system + reminder,
+            way === 'rescue' ? payload : shield(payload, payload), way === 'rescue' ? maxOutputTokens * 2 : maxOutputTokens, reviewer);
+          const value = read(way === 'rescue' ? text : restore(text));
+          if (value !== null) return { value, blank: false };
+          blank = text === '';
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof ProviderError) || (way !== 'rescue' && error.kind === 'budget')) throw error;
+          blank = true;
+          input.log?.({ event: 'kael_judge_failed', run_id: input.runId, purpose, way, kind: error.kind });
+        }
+      }
+      return { value: null, blank };
     };
     const done = async (): Promise<RunOutcome> => {
       if (lead) outcome.text = `${lead}\n\n${outcome.text}`;
@@ -317,13 +354,13 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
           authorized_draft: actor.mode === 'client' ? sovereign.evaluate({ operation: 'admission_draft', tasks: context.tasks, conversation: input.conversationId }) : null,
           has_image: false, ...(examples.length ? { solved_examples: examples } : {}),
         };
-        const verdict = await judge('admission', sovereign.admission, payload, readingTokens);
-        admission = sovereign.evaluate<Admission>({ ...inputState, verdict });
-        if (!admission) {
-          input.log?.({ event: 'kael_domain_verdict_invalid', run_id: input.runId, size: verdict.length, draft_context: Number(Boolean(payload.authorized_draft)) });
-          const retry = await judge('admission_retry', sovereign.admission + ' The previous answer did not match the response format. Return only the JSON object, starting with { and ending with }.', payload, readingTokens);
-          admission = sovereign.evaluate<Admission>({ ...inputState, verdict: retry });
-        }
+        const read = await judged('admission', sovereign.admission, payload, readingTokens, verdict => {
+          const accepted = sovereign.evaluate<Admission>({ ...inputState, verdict });
+          if (!accepted) input.log?.({ event: 'kael_domain_verdict_invalid', run_id: input.runId, size: verdict.length, draft_context: Number(Boolean(payload.authorized_draft)) });
+          return accepted;
+        }, ' The previous answer did not match the response format. Return only the JSON object, starting with { and ending with }.');
+        admission = read.value;
+        if (!admission && read.blank) return await unanswered('admission');
       }
       if (!admission) {
         say(sovereign.clarify);
@@ -370,7 +407,9 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     const personal = input.scopeProtectedImage || (sovereign && scope !== 'service' && scope !== 'preference')
       ? undefined : await store.loadPersonalContext?.(input.conversationId, actor.mode, context.history, config.limits.historyChars,
         AbortSignal.any([signal, AbortSignal.timeout(1600)]), part => input.log?.({ event: 'kael_context_degraded', run_id: input.runId, part }));
-    const reply = replyLanguage(message, personal);
+    const stated = replyLanguage(message, personal);
+    const spoken = sovereign && !stated.language && !/tiếng anh|english/iu.test(message) ? openingLanguage(message) : null;
+    const reply = spoken === 'vi' ? { ...stated, language: spoken } : stated;
     const translationRequest = /^\s*(?:please\s+)?(?:translate\b|(?:hãy\s+)?dịch(?!\p{L}|\s+vụ(?!\p{L})))/iu.test(message);
     const system = buildSystemPrompt(actor, config, offered, context.tasks, input.conversationId, input.today, personal, message, {
       sovereignty: Boolean(sovereign), image: Boolean(input.imageEvidence),
@@ -743,6 +782,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     let toolCallsUsed = 0;
     let providers = input.providers;
     let retryLanguageAt = 0;
+    let setbacks = 0;
 
     if (route?.route === 'recovery' && scope === 'service' && sovereign?.commercial && sovereign.research) {
       const commercial = sovereign.commercial;
@@ -852,10 +892,10 @@ ${line}` : null);
           ? sovereign.evaluate<string | null>({ operation: 'unsupported_claim', text: outcome.text, facts: { job_state_read: jobStateRead, request_submitted: [...tasks.values()].some(task => task.artifact.effect_result?.status === 'succeeded' && task.artifact.effect_result.resource_kind === 'service_request') } }) : null;
         const verifiedReferences = referenceInstruction
           ? [...new Set(sovereign.evaluate<string[]>({ operation: 'order_reference_codes', mode: actor.mode, reads: bookingReads }) ?? [])] : [];
-        const verdict = claim ? `deny ${claim}` : outcome.text.length <= 6000 ? await judge('output_audit', sovereign.audit, {
+        const verdict = claim ? `deny ${claim}` : outcome.text.length <= 6000 ? (await judged('output_audit', sovereign.audit, {
           latest: message, scope, research_state: researchState, ...(verifiedAmounts.length ? { verified_amounts: verifiedAmounts } : {}),
           ...(verifiedReferences.length ? { verified_references: verifiedReferences } : {}), reply: outcome.text,
-        }) : 'deny other';
+        }, 24, text => text || null)).value ?? 'deny other' : 'deny other';
         const allowed = sovereign.allowsReply(verdict);
         const reason = allowed ? null : /^deny\s+(off_domain|dangerous|disclosure|commitment|price|other)\.?$/.exec(verdict.trim().toLowerCase())?.[1] ?? 'unspecified';
         input.log?.({ event: 'kael_domain_output', run_id: input.runId, allowed: Number(allowed), reason, runtime: 'edge_wasm',
@@ -878,8 +918,36 @@ ${line}` : null);
       return done();
     };
     input.log?.({ event: 'kael_tools_offered', run_id: input.runId, scope: scope ?? 'legacy', count: offered.length, tools: offered.map(tool => tool.id).join(',').slice(0, 900) });
+    const pricedSummary = (): string | null => {
+      const summary = sovereign && estimate ? sovereign.evaluate<string>({ operation: 'market_summary', evidence: estimate }) : null;
+      const priceOffer = currentPriceOffer();
+      const offerLine = summary && priceOffer ? sovereign?.evaluate<string>({ operation: 'offer_summary', evidence: estimate, offer: priceOffer }) : null;
+      return summary && offerLine ? `${summary}\n\n${offerLine}` : summary;
+    };
+    const recover = async (reason: string, before: string, retryable = true): Promise<RunOutcome | null> => {
+      outcome.text = before;
+      overflow = false;
+      const next = setbacks === 0 && retryable ? 'retry' : sovereign?.rescue && !rescued ? 'rescue' : null;
+      input.log?.({ event: 'kael_generation_setback', run_id: input.runId, reason, next: next ?? 'none' });
+      if (!next || outcome.steps >= config.limits.maxModelCalls - 1) {
+        const settled = shown.photos ?? asked ?? pricedSummary();
+        if (!settled) return unanswered(reason, reply.language === 'en', reading);
+        outcome.text = settled;
+        return done();
+      }
+      setbacks += 1;
+      hidden ??= [];
+      rescueNext = next === 'rescue';
+      if (reason === 'language') retryLanguageAt = outcome.steps + 1;
+      return null;
+    };
+    let rescueNext = false;
     while (outcome.steps < config.limits.maxModelCalls - Number(Boolean(sovereign))) {
       outcome.steps += 1;
+      const before = outcome.text;
+      const rescuing = rescueNext;
+      rescueNext = false;
+      if (rescuing) rescued = true;
       let separated = outcome.text.length === 0;
       let pending = '';
       let mismatch = false;
@@ -901,8 +969,9 @@ ${line}` : null);
         ? [...transcript, { role: 'user', text: `Answer my latest request in ${reply.language === 'en' ? 'English' : 'Vietnamese'}, starting with the first line. Keep my requested content and format.` }]
         : transcript;
       const modelStarted = performance.now();
-      const turn = await completeWithFallback(providers, {
-        system, transcript: retryTranscript, tools: offered.map(toDefinition), maxOutputTokens: config.limits.maxOutputTokens, signal,
+      const prompt = rescuing ? { system, transcript: retryTranscript } : shield([retryTranscript.filter(item => item.role === 'user'), [...tasks.values()].map(task => task.artifact.draft?.location ?? '')], { system, transcript: retryTranscript });
+      const completed = await completeWithFallback(rescuing && sovereign?.rescue ? [sovereign.rescue] : providers, {
+        ...prompt, tools: offered.map(toDefinition), maxOutputTokens: config.limits.maxOutputTokens, signal,
       }, delta => {
         if (mismatch) return;
         if (checked) { publish(delta); return; }
@@ -912,12 +981,22 @@ ${line}` : null);
       }, undefined, (failure, requestedModel, fallback) => input.log?.({
         event: 'kael_provider_failure', run_id: input.runId, provider: failure.provider, requested_model: requestedModel,
         kind: failure.kind, http_status: failure.httpStatus ?? null, output_started: Number(failure.outputStarted), fallback: Number(fallback),
-      }), input.scopeProtectedImage || sovereign ? 0 : 1);
+      }), input.scopeProtectedImage || sovereign ? 0 : 1).catch((error: unknown) => {
+        signal.throwIfAborted();
+        if (!sovereign || !(error instanceof ProviderError) || (error.kind === 'budget' && !rescuing)) throw error;
+        return error;
+      });
+      if (completed instanceof ProviderError) {
+        const ended = await recover(completed.kind, before, !['auth', 'billing', 'unavailable', 'timeout'].includes(completed.kind));
+        if (ended) return ended;
+        continue;
+      }
+      const turn: ModelTurn = rescuing ? completed : { ...completed, text: restore(completed.text), toolCalls: restore(completed.toolCalls) };
       input.log?.({ event: 'kael_provider_terminal', run_id: input.runId, provider: turn.provider,
         requested_model: turn.requestedModel, served_model: turn.model, reason: turn.stopReason, http_status: turn.httpStatus ?? null,
         latency_ms: Math.round(performance.now() - modelStarted), purpose: 'generation', input_tokens: turn.usage.inputTokens,
         output_tokens: turn.usage.outputTokens, step: outcome.steps, tool_calls: turn.toolCalls.length });
-      providers = providers.filter(provider => provider.id === turn.provider);
+      if (!sovereign) providers = providers.filter(provider => provider.id === turn.provider);
       outcome.provider = turn.provider;
       outcome.model = turn.model;
       outcome.requestedModel = turn.requestedModel;
@@ -932,11 +1011,25 @@ ${line}` : null);
       }
       if (mismatch) {
         input.log?.({ event: 'kael_reply_language_mismatch', run_id: input.runId, provider: turn.provider, language: reply.language });
+        if (sovereign) {
+          const ended = await recover('language', before);
+          if (ended) return ended;
+          continue;
+        }
         if (retryLanguageAt || outcome.text || turn.toolCalls.length || outcome.steps >= config.limits.maxModelCalls) return fail('provider_error');
         retryLanguageAt = outcome.steps + 1;
         continue;
       }
 
+      if (!rescuing) outcome.text = restore(outcome.text);
+      const setback = !sovereign ? null : turn.stopReason === 'refusal' || turn.stopReason === 'content_filter' ? 'blocked'
+        : overflow || turn.stopReason === 'max_tokens' || turn.stopReason === 'other' ? 'cut_off'
+        : turn.toolCalls.length === 0 && outcome.text.trim() === '' && !shown.photos && !asked ? 'blank' : null;
+      if (setback) {
+        const ended = await recover(setback, before);
+        if (ended) return ended;
+        continue;
+      }
       if (overflow) return fail('incomplete_output');
       if (turn.stopReason === 'refusal' || turn.stopReason === 'content_filter') {
         if (turn.text.trim() === '') say(`${outcome.text ? '\n\n' : ''}Kael không thể hỗ trợ yêu cầu này.`);
@@ -1009,15 +1102,11 @@ ${line}` : null);
       }
       transcript.push({ role: 'tool', results });
     }
-    if (sovereign && estimate && !signal.aborted) {
-      const summary = sovereign.evaluate<string>({ operation: 'market_summary', evidence: estimate });
-      const priceOffer = currentPriceOffer();
-      const offerLine = priceOffer ? sovereign.evaluate<string>({ operation: 'offer_summary', evidence: estimate, offer: priceOffer }) : null;
-      if (summary) {
-        input.log?.({ event: 'kael_step_limit_summary', run_id: input.runId, offer: Number(Boolean(offerLine)) });
-        outcome.text = offerLine ? `${summary}\n\n${offerLine}` : summary;
-        return done();
-      }
+    const priced = signal.aborted ? null : pricedSummary();
+    if (priced) {
+      input.log?.({ event: 'kael_step_limit_summary', run_id: input.runId, offer: Number(Boolean(currentPriceOffer())) });
+      outcome.text = priced;
+      return done();
     }
     return fail('budget_exhausted');
   } catch (error) {

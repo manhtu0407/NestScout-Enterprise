@@ -135,7 +135,8 @@ begin
     select cap_micro_usd into v_cap from nestscout_private.kael_pilot_effective_budget where id=p_pilot;
     v_in_rate := case when p_model='deepseek-flash' then greatest(v_budget.input_rate,0.3) else 1.10 end;
     v_out_rate := case when p_model='deepseek-flash' then greatest(v_budget.output_rate,1.2) else 2.75 end;
-    v_reserved := ceil(1048576 * v_in_rate + p_max_output * v_out_rate);
+    v_reserved := ceil(case when p_model='claude-haiku-5-5' and p_purpose='fallback' and not p_vision then 60000 else 1048576 end * v_in_rate
+      + p_max_output * v_out_rate);
     if v_cap is null or v_budget.native_charged_micro_usd + v_reserved + 5000::bigint*v_budget.search_attempts_used > v_cap then
       return false;
     end if;

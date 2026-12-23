@@ -53,7 +53,7 @@ fn same(raw: &str, plain: &str, (marked, unmarked): (&str, &str)) -> bool {
     raw == marked || (raw.is_ascii() && plain == unmarked)
 }
 
-fn hide_addresses(text: &str) -> String {
+fn address_spans(text: &str) -> Vec<(usize, usize)> {
     let words = split(text);
     let raw = |index: usize| &text[words[index].start..words[index].end];
     let adjoining = |index: usize| index + 1 < words.len() && !text[words[index].end..words[index + 1].start].contains(['.', ',', ';', '?', '!', '\n', ':', '(', ')']);
@@ -108,15 +108,69 @@ fn hide_addresses(text: &str) -> String {
             index = last;
         } else { index = marker.unwrap_or(index + 1); }
     }
+    hidden
+}
+
+fn hide_addresses(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     let mut from = 0;
-    for (start, end) in hidden {
+    for (start, end) in address_spans(text) {
         shown.push_str(&text[from..start]);
         shown.push_str(ADDRESS);
         from = end;
     }
     shown.push_str(&text[from..]);
     shown
+}
+
+fn each_text(value: &Value, visit: &mut dyn FnMut(&str)) {
+    match value {
+        Value::String(text) => visit(text),
+        Value::Array(items) => items.iter().for_each(|item| each_text(item, visit)),
+        Value::Object(fields) => fields.values().for_each(|item| each_text(item, visit)),
+        _ => {}
+    }
+}
+
+fn rewritten(value: &Value, change: &dyn Fn(&str) -> String) -> Value {
+    match value {
+        Value::String(text) => json!(change(text)),
+        Value::Array(items) => items.iter().map(|item| rewritten(item, change)).collect(),
+        Value::Object(fields) => Value::Object(fields.iter().map(|(name, item)| (name.clone(), rewritten(item, change))).collect()),
+        other => other.clone(),
+    }
+}
+
+pub(crate) fn shield(spoken: &Value, content: &Value, known: &Value) -> Value {
+    static ISLAND_STREETS: OnceLock<Regex> = OnceLock::new();
+    let islands = ISLAND_STREETS.get_or_init(|| Regex::new(r"(?i)\b(?:hoàng|hoang|trường|truong)\s+sa\b").expect("streets named after the islands"));
+    let mut hidden: Vec<String> = known.as_array().into_iter().flatten().filter_map(|text| text.as_str().map(str::to_owned)).collect();
+    let mut keep = |text: &str| if !hidden.iter().any(|known| known == text) { hidden.push(text.to_owned()); };
+    each_text(spoken, &mut |text| {
+        let text: String = text.nfc().collect();
+        for (start, end) in address_spans(&text) { keep(&text[start..end]); }
+    });
+    each_text(content, &mut |text| {
+        let text: String = text.nfc().collect();
+        for street in islands.find_iter(&text) { keep(street.as_str()); }
+    });
+    let mut order: Vec<usize> = (0..hidden.len()).collect();
+    order.sort_by_key(|index| std::cmp::Reverse(hidden[*index].len()));
+    let content = rewritten(content, &|text| order.iter().fold(text.nfc().collect::<String>(), |text, index| text.replace(&hidden[*index], &format!("[địa chỉ {}]", index + 1))));
+    json!({"content": content, "hidden": hidden})
+}
+
+pub(crate) fn restore(content: &Value, hidden: &Value) -> Value {
+    static TOKEN: OnceLock<Regex> = OnceLock::new();
+    let token = TOKEN.get_or_init(|| Regex::new(r"(?i)\[(?:địa chỉ|dia chi)(?: ?(\d{1,3}))?\]").expect("address tokens"));
+    let hidden: Vec<&str> = hidden.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    rewritten(content, &|text| token.replace_all(&text.nfc().collect::<String>(), |found: &regex::Captures<'_>| {
+        let original = match found.get(1).and_then(|number| number.as_str().parse::<usize>().ok()) {
+            Some(number) => number.checked_sub(1).and_then(|index| hidden.get(index)).copied(),
+            None => (hidden.len() == 1).then(|| hidden[0]),
+        };
+        original.unwrap_or(&found[0]).to_owned()
+    }).into_owned())
 }
 
 pub(crate) fn masked(text: &str) -> String {
@@ -260,6 +314,22 @@ mod tests {
         assert_eq!(recall(&found).unwrap()["enough"], true);
         assert_eq!(recall(&result(vec![row("case.spark", "synthetic_case", json!(0.95), 1.0, Value::Null)])).unwrap()["enough"], false);
         assert_eq!(recall(&found).unwrap()["response"]["items"][0]["retrieval_method"], "hybrid");
+    }
+
+    #[test]
+    fn a_shielded_request_hides_every_copy_of_an_address_and_gets_it_back_word_for_word() {
+        let spoken = json!([{"role": "user", "text": "Nhà em ở 245/12 đường Hoàng Sa, ổ cắm lỏng"}, {"role": "user", "text": "à nhầm, số 7 Trường Sa mới đúng"}]);
+        let content = json!({"system": "Draft location: 245/12 đường Hoàng Sa, Quận 1.", "transcript": [spoken[0], spoken[1], {"role": "tool", "content": "{\"location\":\"hẻm TRUONG SA\"}"}], "count": 2});
+        let hidden = shield(&spoken, &content, &Value::Null);
+        let text = hidden["content"].to_string();
+        assert!(!normalize(&text).contains("hoang sa") && !normalize(&text).contains("truong sa"), "{text}");
+        assert!(text.contains("ổ cắm lỏng") && text.contains("Quận 1") && text.contains("Draft location: [địa chỉ 1]"), "{text}");
+        assert_eq!(restore(&hidden["content"], &hidden["hidden"]), content);
+        let again = shield(&json!("sang nhà 9 Pasteur"), &json!("nhà 9 Pasteur, trước là 245/12 đường Hoàng Sa"), &hidden["hidden"]);
+        assert!(again["content"].as_str().unwrap().contains("[địa chỉ 1]") && !again["content"].as_str().unwrap().contains("Pasteur"));
+        assert_eq!(restore(&json!({"location": "[Địa chỉ 1], Quận 1", "other": "[địa chỉ 99]"}), &hidden["hidden"]), json!({"location": "245/12 đường Hoàng Sa, Quận 1", "other": "[địa chỉ 99]"}));
+        assert_eq!(restore(&json!("[địa chỉ]"), &json!(["7 Trường Sa"])), json!("7 Trường Sa"));
+        assert_eq!(restore(&json!("[địa chỉ]"), &json!(["7 Trường Sa", "9 Pasteur"])), json!("[địa chỉ]"));
     }
 
     #[test]

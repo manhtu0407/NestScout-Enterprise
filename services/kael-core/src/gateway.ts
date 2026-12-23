@@ -2,7 +2,7 @@ import { anthropicEndpoint, createAnthropicProvider } from './anthropic.ts';
 import { configurationReport, deepseekFlashModel, readKaelConfig, sovereignMaxModelCalls } from './config.ts';
 import type { Environment, KaelConfig } from './config.ts';
 import { createDeepSeekProvider } from './deepseek.ts';
-import { accountModelMeter, campaignDeepSeek, developerPilotProviders, pilotModelMeter } from './developer-pilot.ts';
+import { accountModelMeter, campaignDeepSeek, developerPilotProviders, haikuRescue, pilotModelMeter } from './developer-pilot.ts';
 import { encodeEvent, isTerminalEvent, kaelProtocolVersion } from './events.ts';
 import type { KaelEventBody, KaelFailureCode } from './events.ts';
 import { ProviderError } from './model.ts';
@@ -1113,7 +1113,8 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
           },
         } : undefined;
         const sovereign = core && meter && runConfig.deepseek
-          ? { ...core, research, technical, commercial, memory, review: campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'review') } : undefined;
+          ? { ...core, research, technical, commercial, memory, review: campaignDeepSeek(runConfig.deepseek, meter, fetcher, 'review'),
+            rescue: runConfig.anthropic ? haikuRescue(runConfig.anthropic, meter, fetcher) : undefined } : undefined;
         const answer: PhotoAnswer | undefined = turn.action.type === 'photos_skip' ? { taskId: turn.action.task_id, mediaIds: null, read: async () => null }
           : turn.action.type === 'photos' ? { taskId: turn.action.task_id, mediaIds: turn.action.media_ids,
             read: draft => turn.action.type === 'photos' && readsPhotos && config

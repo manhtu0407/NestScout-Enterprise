@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
+use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard, unanswered};
 use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
 use crate::market_evidence::{acknowledgement_only, answers_open_draft, counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, verified_amounts};
@@ -62,6 +62,9 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             Retrieval::Unavailable(reason) => json!({"kind":"unavailable","error":reason}),
         }),
         "knowledge_queries" => Some(json!(knowledge_queries(input["query"].as_str()?))),
+        "shield" => Some(memory::shield(&input["spoken"], &input["content"], &input["hidden"])),
+        "restore" => Some(memory::restore(&input["content"], &input["hidden"])),
+        "unanswered" => Some(json!(unanswered(!active_drafts(input, input["conversation"].as_str()?).is_empty(), input["reading"]["danger"] != "none", input["english"] == true))),
         "memory_query" => Some(json!(memory::query(input["text"].as_str()?)?)),
         "memory_recall" => memory::recall(&input["result"]),
         "web_plan" => source_check::plan(input["query"].as_str()?, &input["reading"], &input["items"]),

@@ -598,7 +598,7 @@ assert.equal(await photoBuild(Array.from({ length: 4 }, () => first.bytes), phot
 assert.equal(await photoBuild([first.bytes, new Uint8Array([1, 2, 3])], photoDraft, 100_000, 99_999), null);
 assert.equal(await photoBuild([first.bytes], photoDraft, 200_000, 1), null);
 
-const photoChat = async ({ features = ['photo_request'], reading = null, haiku = 'ok', photoAudit = 'allow', draft = {}, media = {}, memory = null, web = null } = {}) => {
+const photoChat = async ({ features = ['photo_request'], reading = null, haiku = 'ok', photoAudit = 'allow', draft = {}, media = {}, memory = null, web = null, judge = null, rescue = () => null } = {}) => {
   const db = createDb();
   const actor = users.customer.id;
   const pilot = '00000000-0000-4000-8000-000000000001';
@@ -613,6 +613,11 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
     const usage = { prompt_tokens: 100, completion_tokens: 10, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 100, total_tokens: 110 };
     const reply = (delta, finish_reason) => frames([{ model: 'deepseek-flash', choices: [{ delta, finish_reason: null }] }, { model: 'deepseek-flash', choices: [{ delta: {}, finish_reason }] },
       { model: 'deepseek-flash', choices: [], usage }]);
+    const role = system.startsWith(domain.agent.admission.slice(0, 40)) ? 'admission' : system.startsWith(domain.agent.audit.slice(0, 40)) ? 'audit' : null;
+    const forced = role && judge ? judge(role, body) : undefined;
+    if (role) calls.push({ operation: role, body });
+    if (forced === 'http_400') return new Response(null, { status: 400 });
+    if (forced !== undefined) return reply({ content: forced }, 'stop');
     if (system.startsWith(domain.agent.admission.slice(0, 40))) return reply({ content: '{"scope":"service"}' }, 'stop');
     if (system.startsWith(domain.agent.audit.slice(0, 40))) return reply({ content: body.messages.at(-1).content.includes(reading?.summary ?? '\0') && !db.current ? photoAudit : 'allow' }, 'stop');
     if (system.startsWith('You check what web pages') || system.startsWith('You compare Vietnamese sentences')) {
@@ -626,6 +631,8 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
     seen.push({ system, tools: (body.tools ?? []).map(tool => tool.function.name), messages: body.messages });
     const step = script.shift();
     assert.ok(step, 'Unexpected generation call');
+    if (step.status) return new Response(null, { status: step.status });
+    if (step.stop) return reply({ content: '' }, step.stop);
     if (typeof step === 'string') return reply({ content: step }, 'stop');
     return reply({ tool_calls: [{ index: 0, id: `call_${seen.length}`, type: 'function', function: { name: step[0], arguments: JSON.stringify(step[1]) } }] }, 'tool_calls');
   };
@@ -646,6 +653,15 @@ const photoChat = async ({ features = ['photo_request'], reading = null, haiku =
     }
     if (target.hostname === 'api.anthropic.com') {
       calls.push({ operation: 'haiku', body, payload: init.body });
+      if (!init.body.includes('"type":"image"')) {
+        const answer = rescue(body);
+        if (answer === null) return new Response(null, { status: 500 });
+        const block = typeof answer === 'string' ? { type: 'text', text: '' } : { type: 'tool_use', id: 'toolu_rescue', name: answer[0], input: {} };
+        return new Response([{ type: 'message_start', message: { model: body.model, usage: { input_tokens: 900 } } }, { type: 'content_block_start', index: 0, content_block: block },
+          { type: 'content_block_delta', index: 0, delta: typeof answer === 'string' ? { type: 'text_delta', text: answer } : { type: 'input_json_delta', partial_json: JSON.stringify(answer[1]) } },
+          { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: typeof answer === 'string' ? 'end_turn' : 'tool_use' }, usage: { output_tokens: 60 } }, { type: 'message_stop' }]
+          .map(frame => `data: ${JSON.stringify(frame)}\n\n`).join(''));
+      }
       if (haiku === 'down') return new Response(null, { status: 500 });
       return new Response([{ type: 'message_start', message: { model: body.model, usage: { input_tokens: 900 } } }, { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
         { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify(reading) } }, { type: 'content_block_stop', index: 0 },
@@ -850,6 +866,53 @@ assert.equal(stalled.turn.status, 'completed');
 assert.match(stalled.turn.text, /chưa kiểm chứng được/);
 assert.ok(stalled.elapsed < 3000, `The source check waited ${stalled.elapsed} ms`);
 console.log('Kael web check', agreed.evidence.web_evidence.length, 'confirmed claim, foreign round translated and checked, unverified answers say so');
+const islandHome = 'Nhà mình ở 245/12 đường Hoàng Sa, vòi bếp rỉ nước, mình nên làm gì trước?';
+const blockedChat = async (steps, options = {}, text = islandHome) => {
+  const chat = await photoChat({ draft: { location: '245/12 đường Hoàng Sa' }, ...options });
+  const reply = await chat.send({ type: 'message', text }, steps);
+  return { ...chat, reply, text: reply.text, sent: chat.seen.map(entry => JSON.stringify([entry.system, entry.messages])),
+    rescues: chat.named('kael_native_model_attempt').filter(entry => entry.body.p_action === 'reserve' && entry.body.p_model === 'claude-haiku-5-5').map(entry => entry.body.p_purpose) };
+};
+const answerText = 'Bạn khóa van dưới bồn trước nhé.';
+for (const [reason, step] of Object.entries({ 'a content filter': { stop: 'content_filter' }, 'a blank reply': { stop: 'stop' }, 'a cut reply': { stop: 'length' }, 'a rejected request': { status: 400 }, 'the wrong language': 'You should close the valve under the sink first. Then call a Worker to check the tap.' })) {
+  const second = await blockedChat([step, 'Bạn ở [địa chỉ 1], khóa van dưới bồn trước nhé.']);
+  assert.equal(second.reply.last.type, 'run_completed', reason);
+  assert.match(second.text, /^Bạn ở 245\/12 đường Hoàng Sa, khóa van dưới bồn trước nhé\./, reason);
+  assert.match(second.sent[0], /Hoàng Sa/, reason);
+  assert.doesNotMatch(second.sent[1], /Hoàng Sa|245\/12/, reason);
+  assert.deepEqual(second.rescues, [], reason);
+}
+const english = 'Please check the water valve under the sink.';
+assert.equal((await blockedChat([english], {}, 'Soạn giúp mình một câu tiếng Anh nhờ thợ kiểm tra van nước dưới bồn')).text, english);
+const rescuedTurn = await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }], { rescue: () => answerText });
+assert.equal(rescuedTurn.text, answerText);
+assert.deepEqual([rescuedTurn.rescues, rescuedTurn.named('haiku').length, rescuedTurn.named('audit').length], [['fallback'], 1, 1]);
+const rescuedTool = await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }, 'Mình đã ghi lại địa chỉ [địa chỉ 1].'], { rescue: () => ['customer_requests', { limit: 3 }] });
+assert.match(rescuedTool.text, /địa chỉ 245\/12 đường Hoàng Sa/);
+assert.deepEqual([rescuedTool.named('haiku').length, rescuedTool.seen.length], [1, 3]);
+const onceOnly = await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }, { stop: 'content_filter' }], { rescue: () => ['customer_requests', { limit: 3 }] });
+assert.equal(onceOnly.named('haiku').length, 1);
+const refusedRescue = await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }], { rescue: () => 'Lịch đã được đặt và thợ đã nhận việc.' });
+assert.doesNotMatch(refusedRescue.text, /đã được đặt/);
+const draftBefore = '245/12 đường Hoàng Sa';
+for (const lost of [onceOnly, await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }])]) {
+  assert.equal(lost.reply.last.type, 'run_completed');
+  assert.match(lost.text, /^Kael chưa trả lời được tin nhắn này\. Những gì bạn đã kể vẫn được giữ trong bản nháp\. .*mục Dịch vụ/);
+  assert.equal(lost.task().artifact.draft.location, draftBefore);
+}
+const shieldedReading = await blockedChat([answerText], { judge: (role, body) => role === 'admission' && /Hoàng Sa/.test(JSON.stringify(body.messages.at(-1))) ? 'http_400' : undefined });
+assert.equal(shieldedReading.text, answerText);
+assert.deepEqual([shieldedReading.named('admission').length, shieldedReading.rescues.length], [2, 0]);
+const rescuedReading = await blockedChat([answerText], { judge: role => role === 'admission' ? '' : undefined, rescue: () => '{"scope":"service"}' });
+assert.deepEqual([rescuedReading.text, rescuedReading.named('haiku').length], [answerText, 1]);
+const unread = await blockedChat([], { judge: role => role === 'admission' ? 'http_400' : undefined });
+assert.match(unread.text, /^Kael chưa trả lời được tin nhắn này\..*mùi khét, khói/);
+const unaudited = await blockedChat([answerText], { judge: role => role === 'audit' ? '' : undefined });
+assert.doesNotMatch(unaudited.text, /khóa van dưới bồn trước/);
+const later = await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }]);
+const recoveredLater = await later.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [later.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
+assert.equal(recoveredLater.box?.taskId, later.taskId);
+console.log('Kael rescue: one shielded retry, one Haiku turn, then an honest reply with the draft kept');
 console.log('Kael memory', remembered.evidence.method, 'then words, then keyword search');
 
 const body = { model: 'claude-haiku-5-5', max_tokens: 2048, stream: true, system: 'Trả lời bằng tiếng Việt.',

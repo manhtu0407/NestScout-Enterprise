@@ -53,6 +53,18 @@ pub const INPUT_POLICY: &str = "Classify the latest NestScout message and image.
 
 #[cfg(target_arch = "wasm32")]
 pub const REVIEW_WITHHELD: &str = "Kael chưa đưa ra được phần phân tích đạt yêu cầu kiểm tra an toàn cho câu hỏi này, nên tạm không trả lời chi tiết để tránh thông tin sai. Các chi tiết bạn đã mô tả vẫn được giữ trong cuộc trò chuyện. Bạn có thể hỏi lại một ý cụ thể hơn, hoặc nhờ thợ kiểm tra tại chỗ.";
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn unanswered(kept: bool, unsafe_or_unknown: bool, english: bool) -> String {
+    let (open, saved, next, danger) = if english {
+        ("Kael could not answer this message.", " What you described is still kept in the draft.", " Try again in a few minutes, or open the menu, choose Services and send the request there.",
+            " If you notice a burning smell, smoke, sparks or gas, keep away and do not touch it.")
+    } else {
+        ("Kael chưa trả lời được tin nhắn này.", " Những gì bạn đã kể vẫn được giữ trong bản nháp.", " Bạn thử lại sau ít phút, hoặc mở menu, vào mục Dịch vụ và gửi yêu cầu tại đó.",
+            " Nếu thấy mùi khét, khói, tia lửa hoặc mùi gas, bạn hãy tránh xa và đừng chạm vào.")
+    };
+    format!("{open}{}{next}{}", if kept { saved } else { "" }, if unsafe_or_unknown { danger } else { "" })
+}
+
 pub const CLARIFY: &str = "Bạn có thể cho Kael biết thiết bị hoặc khu vực nào đang gặp vấn đề và bạn thấy dấu hiệu gì không?";
 pub const HAZARD: &str = "Hãy giữ khoảng cách và ngừng sử dụng khu vực hoặc thiết bị có dấu hiệu nguy hiểm. Chỉ ngắt nguồn nếu bạn có thể thao tác ở vị trí an toàn. Không chạm, tháo hoặc tự sửa. Nếu có khói, cháy, mùi gas hoặc nguy cơ tức thời, hãy rời khỏi khu vực, cảnh báo những người xung quanh và gọi lực lượng ứng cứu địa phương từ nơi an toàn. Sau khi khu vực an toàn, hãy liên hệ người có chuyên môn để kiểm tra.";
 

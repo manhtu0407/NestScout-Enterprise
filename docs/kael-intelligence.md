@@ -881,7 +881,12 @@ serves the authorized conversations handled by that worker.
 The default normal route requests `deepseek-flash`. Operators can supply an
 explicit `KAEL_DEEPSEEK_MODEL`. When an Anthropic key and model are configured,
 Anthropic is the fallback after DeepSeek; `KAEL_MODEL_ROUTE=deepseek` disables
-that fallback. Perplexity Search is available when its server key is configured
+that fallback on the unscoped route. On the sovereign route a blocked, blank, cut,
+failed or wrong-language DeepSeek turn is asked once more with street names and
+house numbers replaced by numbered tokens that Rust restores afterwards. If that
+also fails, Haiku takes that one turn, at most once per message, metered with the
+purpose `fallback` and checked by the same audit. If Haiku fails too, Kael says so,
+keeps the draft and points to the manual request form. Perplexity Search is available when its server key is configured
 and `KAEL_WEB_SEARCH=enabled`. The route uses the existing authenticated
 Runtime, RLS, approval workflow and per-account anti-abuse limits. Hosted
 inference has no actor whitelist or shared provider spend ceiling. The local
