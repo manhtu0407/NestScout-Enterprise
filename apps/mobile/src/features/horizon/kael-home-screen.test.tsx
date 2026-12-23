@@ -247,20 +247,22 @@ function contentPaddingBottom(): number {
   return Number(content.paddingBottom);
 }
 
-test('the conversation scrolls behind the composer, rests above the question history and puts the large mascot away', async () => {
+test('the conversation scrolls behind the composer and rests above the seated mascot', async () => {
   const stage = jest.spyOn(kaelStage, 'KaelStage');
   await renderChat(history);
   await measureLayout(800, 130);
   const metrics = horizonLayout.kaelCompanion;
+  const mascotTop = 130 + metrics.companionSeatOverlap - metrics.companionWidth * metrics.plushAspectRatio;
   const layer = StyleSheet.flatten(layoutOf('kael-conversation-layer').props.style);
   expect(layer.bottom).toBe(0);
+  expect(contentPaddingBottom()).toBeGreaterThanOrEqual(130 + (130 - mascotTop) - 1);
   expect(contentPaddingBottom()).toBeGreaterThanOrEqual(130 + metrics.historyDockGap + horizonLayout.glass.controlSize);
   const fade = StyleSheet.flatten(layoutOf('kael-edge-bottom').props.style);
   expect(fade.height).toBe(130 + metrics.edgeFade.bottom);
-  expect(stage.mock.lastCall?.[0].hidden).toBe(true);
+  expect(stage.mock.lastCall?.[0].hidden).toBe(false);
 });
 
-test('a keyboard that leaves too little reading room hides the question history instead of covering text', async () => {
+test('a keyboard that leaves too little reading room hides the mascot and question history instead of covering text', async () => {
   const stage = jest.spyOn(kaelStage, 'KaelStage');
   await renderChat(history);
   await measureLayout(330, 130);
@@ -268,20 +270,22 @@ test('a keyboard that leaves too little reading room hides the question history 
   expect(screen.queryByTestId('kael-history-dock')).toBeNull();
   expect(contentPaddingBottom()).toBe(horizonLayout.kaelHomeScreen.chatContentPaddingBottom + 130);
   await measureLayout(800, 130);
-  expect(stage.mock.lastCall?.[0].hidden).toBe(true);
+  expect(stage.mock.lastCall?.[0].hidden).toBe(false);
   expect(within(layoutOf('kael-history-dock')).getByLabelText('Lịch sử câu hỏi')).toBeTruthy();
 });
 
-test('a notice during a conversation leaves room for the question history button', async () => {
+test('a notice during a conversation leaves room for the seated mascot and the question history button', async () => {
   await render(<SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={history} composerError="Kết nối bị gián đoạn" onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
   await measureLayout(800, 130);
   expect(layoutOf('kael-history-dock')).toBeTruthy();
-  const slots: number[] = [];
+  const slots: { left: number; right: number }[] = [];
   for (let node = screen.getByText('Kết nối bị gián đoạn').parent; node; node = node.parent) {
     const style = StyleSheet.flatten(node.props.style);
-    if (style?.position === 'absolute' && typeof style.right === 'number') slots.push(style.right);
+    if (style?.position === 'absolute' && typeof style.right === 'number') slots.push({ left: Number(style.left), right: style.right });
   }
-  expect(slots[0]).toBeGreaterThanOrEqual(horizonLayout.glass.controlSize);
+  const { companionLeft, companionWidth, composerSideInset } = horizonLayout.kaelCompanion;
+  expect(slots[0]?.right).toBeGreaterThanOrEqual(horizonLayout.glass.controlSize);
+  expect(slots[0]?.left).toBeGreaterThanOrEqual(companionLeft + companionWidth - composerSideInset);
 });
 
 function scrollTo(offset: number, content: number, viewport: number) {

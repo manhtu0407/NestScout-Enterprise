@@ -1,6 +1,7 @@
 * text=auto eol=lf
 *.png binary
 *.jpg binary
+*.glb binary
 *.zip binary
 *.gz binary
 *.bundle binary

@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-23",
+      "commit": "5a03644d027e42cba6c4cfcc037dbc730cbd610d",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm Kael 3D cử động theo từng việc bạn làm"
+        }
+      ]
+    },
+    {
       "version": "0.2.18",
       "date": "2026-12-22",
       "commit": "2a9ab97e15dc40c702cb55939c5c19f7f877f9ff",

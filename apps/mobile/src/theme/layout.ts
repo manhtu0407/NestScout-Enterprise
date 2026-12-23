@@ -185,9 +185,6 @@ export const horizonLayout = {
       thinkingBeat: 1300, wordsPerSecond: 12, sentencePause: 260, clausePause: 110, partGap: 420,
       wordFade: 260, partFade: 280, partRise: 6, fadingWords: 4,
     },
-    kaelFace: {
-      width: 46, height: 41, inset: -3, blinkDuration: 180, blinkFrom: 0.6, gazeCycle: 4400, gazeStops: [0, 0.34, 0.44, 0.58, 0.7, 0.84, 0.96, 1], blinkStops: [0, 0.37, 0.4, 0.92, 0.95, 1], gazeLeftX: -1.7, gazeLeftY: 0.5, gazeRightX: 1.6, gazeRightY: -0.5, copyTop: 11,
-    },
     kaelMemorySettings: {
       inset: 20, maxHeight: '85%', radius: 20, panelGap: 12, titleSize: 22,
       emphasisWeight: '700', bodySize: 15, bodyLineHeight: 22, contentGap: 10,
@@ -237,6 +234,8 @@ export const horizonLayout = {
       companionWidth: 94,
       companionLeft: 18,
       companionSeatOverlap: 8,
+      liveSize: 133, liveOffsetLeft: -11, liveOffsetBottom: -11,
+      typingPause: 2500, calmAfter: 40000, sleepyAfter: 150000,
       pivotOffsetRatio: 0.44,
       chatGap: 12,
       conversationMinHeight: 96,
