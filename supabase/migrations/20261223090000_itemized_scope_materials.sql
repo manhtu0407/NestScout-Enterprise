@@ -7,7 +7,7 @@ alter table public.service_scope_changes
   );
 
 create table public.service_scope_materials (
-  scope_change_id uuid not null references public.service_scope_changes (id),
+  scope_change_id uuid not null references public.service_scope_changes (id) on delete cascade,
   position smallint not null check (position between 1 and 30),
   name text not null check (name = btrim(name) and char_length(name) between 1 and 120),
   quantity integer not null check (quantity between 1 and 9999),

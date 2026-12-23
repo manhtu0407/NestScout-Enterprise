@@ -157,7 +157,15 @@ select public.scope_test_actor('a1');
 select is((select count(*) from storage.objects where bucket_id = 'material-receipts'), 1::bigint, 'The Customer can open the attached receipt');
 select public.scope_test_actor('c3');
 select is((select count(*) from storage.objects where bucket_id = 'material-receipts'), 0::bigint, 'Another account cannot open the receipt');
+select public.scope_test_actor('b2');
+select public.pause_service_job('50000000-0000-4000-8000-000000000002',
+  (select version from public.service_jobs where id = '50000000-0000-4000-8000-000000000002'), 'safety_concern');
 reset role;
+select lives_ok($$select nestscout_private.release_job('50000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-0000000000c3',
+  'operator', 'safety_termination', null, gen_random_uuid(), 1)$$, 'A safety termination closes a job that has itemized materials');
+select is((select count(*) from public.service_scope_materials), 0::bigint, 'No material row outlives its proposal');
+select is((select jsonb_array_length(scope_changes -> 0 -> 'materials') from nestscout_private.service_job_release_history
+  where job_id = '50000000-0000-4000-8000-000000000002'), 2, 'The release history keeps every material line');
 
 select * from finish();
 rollback;

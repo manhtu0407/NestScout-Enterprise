@@ -64,6 +64,9 @@ begin
   if v_job.stage <> 'submitted' or v_submission.decision <> 'pending' then
     raise exception using errcode = '22023', message = 'invalid transition';
   end if;
+  if p_decision <> 'accepted' and v_submission.review_due_at <= clock_timestamp() then
+    raise exception using errcode = '22023', message = 'review window closed';
+  end if;
   if p_decision = 'revision_requested' and exists (
     select 1 from public.service_submissions s where s.job_id = v_job.id and s.decision = 'revision_requested'
   ) then

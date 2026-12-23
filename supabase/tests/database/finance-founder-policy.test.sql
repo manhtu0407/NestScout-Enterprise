@@ -1072,6 +1072,11 @@ insert into nestscout_private.service_case_resolutions (case_id, resolved_by, ou
   values ('9a700000-0000-4000-8000-000000000097', '9a700000-0000-4000-8000-000000000009', 'resolved', 'Poor joint', gen_random_uuid(), true);
 select ok(current_setting('test.labour_auto')::uuid not in (select job_id from nestscout_private.finance_rewardable_orders('9a700000-0000-4000-8000-000000000002',
   nestscout_private.finance_business_month(now()))), 'A workmanship fault removes the reward');
+select set_config('test.labour_unreceipted', public.labour_job(2, 4, 100000, 400000, false)::text, true);
+select public.labour_open(current_setting('test.labour_unreceipted')::uuid, 75000, 0);
+select public.labour_settle(2, 4, current_setting('test.labour_unreceipted')::uuid);
+select ok(current_setting('test.labour_unreceipted')::uuid in (select job_id from nestscout_private.finance_rewardable_orders('9a700000-0000-4000-8000-000000000002',
+  nestscout_private.finance_business_month(now()))), 'Materials without receipts count as labour toward the monthly reward');
 set constraints all immediate;
 
 select * from finish();

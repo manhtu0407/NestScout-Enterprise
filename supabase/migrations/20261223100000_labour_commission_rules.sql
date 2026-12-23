@@ -276,7 +276,7 @@ as $$
         select 1 from public.service_cases c where c.job_id = r.job_id and not exists (
           select 1 from nestscout_private.service_case_resolutions s where s.case_id = c.id and s.outcome = 'accepted'
         )
-      ) else o.gross_minor - o.materials_minor >= 150000 end
+      ) else o.labour_minor >= 150000 end
   ) x where x.policy_revision = 2 or x.position <= 2;
 $$;
 revoke all on function nestscout_private.finance_rewardable_orders(uuid, date) from public;

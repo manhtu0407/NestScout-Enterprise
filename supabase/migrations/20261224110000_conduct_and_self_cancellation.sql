@@ -253,7 +253,9 @@ begin
   select coalesce(jsonb_agg(to_jsonb(p) order by p.created_at, p.id), '[]'::jsonb) into v_pauses from public.service_job_pauses p where p.job_id = v_job.id;
   select coalesce(jsonb_agg(to_jsonb(c) order by c.created_at, c.id), '[]'::jsonb) into v_changes from public.job_change_requests c where c.job_id = v_job.id;
   if p_reason = 'safety_termination' then
-    select coalesce(jsonb_agg(to_jsonb(s) order by s.sequence, s.id), '[]'::jsonb) into v_scopes from public.service_scope_changes s where s.job_id = v_job.id;
+    select coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('materials', coalesce((select jsonb_agg(to_jsonb(m) order by m.position)
+      from public.service_scope_materials m where m.scope_change_id = s.id), '[]'::jsonb)) order by s.sequence, s.id), '[]'::jsonb)
+      into v_scopes from public.service_scope_changes s where s.job_id = v_job.id;
     select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at, x.id), '[]'::jsonb) into v_submissions from public.service_submissions x where x.job_id = v_job.id;
     insert into nestscout_private.service_job_release_history (job_id, scope_changes, submissions) values (v_job.id, v_scopes, v_submissions);
     delete from public.service_scope_changes where job_id = v_job.id;

@@ -122,6 +122,11 @@ select results_eq($$select hours from nestscout_private.submission_reminders ord
 select is((select count(*)::integer from public.notifications where title = 'Nhắc bạn nghiệm thu' and recipient_id = '00000000-0000-4000-8000-0000000000a1'), 2,
   'The Customer receives both reminders');
 update public.service_submissions set review_due_at = clock_timestamp() - interval '1 minute';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select throws_ok($$select public.decide_service_submission((select id from public.service_submissions where job_id='50000000-0000-4000-8000-000000000003' and decision = 'pending'), 4, 'disputed', 'Too late')$$,
+  '22023', 'review window closed', 'A late dispute cannot block automatic acceptance');
+reset role;
 select is(nestscout_private.sweep_submitted_work(), 1, 'Unanswered work is accepted after 48 hours');
 select is(nestscout_private.sweep_submitted_work(), 0, 'A second sweep accepts nothing again');
 select results_eq($$select j.stage, s.decision, s.auto_accepted from public.service_jobs j join public.service_submissions s on s.job_id = j.id

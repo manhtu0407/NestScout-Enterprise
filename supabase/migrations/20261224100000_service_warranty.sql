@@ -255,7 +255,7 @@ as $$
         select 1 from public.service_cases c where c.job_id = r.job_id and not exists (
           select 1 from nestscout_private.service_case_resolutions s where s.case_id = c.id and s.outcome = 'accepted'
         )
-      ) else o.gross_minor - o.materials_minor >= 150000 and not exists (
+      ) else o.labour_minor >= 150000 and not exists (
         select 1 from public.service_cases c join nestscout_private.service_case_resolutions s on s.case_id = c.id
         where c.job_id = r.job_id and s.worker_fault
       ) end
