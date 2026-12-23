@@ -870,12 +870,34 @@ test('mobile image signatures and asset name collisions are checked in working a
   assert.throws(() => checkHygiene(repository), /Invalid mobile image content: working/);
   rmSync(path.join(repository, video), { force: true });
   const model = 'apps/mobile/assets/horizon/kael-model.glb';
-  const container = Buffer.from('glTF\u0002\0\0\0\u0010\0\0\0\0\0\0\0', 'latin1');
+  const scene = Buffer.from('{"asset":{"version":"2.0"}} ');
+  const container = Buffer.alloc(20 + scene.length);
+  container.write('glTF', 0, 'latin1');
+  container.writeUInt32LE(2, 4);
+  container.writeUInt32LE(container.length, 8);
+  container.writeUInt32LE(scene.length, 12);
+  container.write('JSON', 16, 'latin1');
+  scene.copy(container, 20);
+  const altered = (offset, value) => {
+    const copy = Buffer.from(container);
+    copy.writeUInt32LE(value, offset);
+    return copy;
+  };
+  const withoutChunks = altered(8, 12).subarray(0, 12);
   write(model, container);
   assert.doesNotThrow(() => checkHygiene(repository));
-  for (const broken of [container.subarray(0, 14), Buffer.concat([container, Buffer.from('hidden')]), 'not a model']) {
+  for (const [reason, broken] of Object.entries({
+    truncated: container.subarray(0, 30),
+    'extra bytes': Buffer.concat([container, Buffer.from('hidden')]),
+    'other container version': altered(4, 1),
+    'no chunks': withoutChunks,
+    'first chunk is not JSON': altered(16, 0x004e4942),
+    'empty first chunk': altered(12, 0),
+    'first chunk longer than the file': altered(12, scene.length + 4),
+    'other signature': altered(0, 0x46464952),
+  })) {
     write(model, broken);
-    assert.throws(() => checkHygiene(repository), /Invalid mobile image content: working/);
+    assert.throws(() => checkHygiene(repository), /Invalid mobile image content: working/, reason);
   }
   rmSync(path.join(repository, model), { force: true });
   write('apps/mobile/assets/horizon/kael-orb.jpg', Buffer.from('ffd8ff', 'hex'));

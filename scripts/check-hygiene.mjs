@@ -618,6 +618,13 @@ function artifactManifest(files, state) {
   return artifacts;
 }
 
+function isModelContainer(content) {
+  if (content.length < 20 || content.subarray(0, 4).toString('ascii') !== 'glTF') return false;
+  const sceneLength = content.readUInt32LE(12);
+  return content.readUInt32LE(4) === 2 && content.readUInt32LE(8) === content.length
+    && content.subarray(16, 20).toString('ascii') === 'JSON' && sceneLength > 0 && sceneLength <= content.length - 20;
+}
+
 export function checkHygiene(repository = root) {
   checkTestArtifacts(repository);
   const files = repositoryFiles(repository);
@@ -660,7 +667,7 @@ export function checkHygiene(repository = root) {
       if (hasArtifactSignature(content)) throw new Error(`PDF/ZIP content requires its registered artifact extension: ${state} ${file}`);
       if (mobileAssetPath.test(file) && /\.(?:png|jpg|jpeg|webp|mp4|glb)$/.test(file)) {
         const valid = file.endsWith('.mp4') ? content.subarray(4, 8).toString('ascii') === 'ftyp'
-          : file.endsWith('.glb') ? content.length >= 12 && content.subarray(0, 4).toString('ascii') === 'glTF' && content.readUInt32LE(8) === content.length
+          : file.endsWith('.glb') ? isModelContainer(content)
           : file.endsWith('.png') ? content.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
           : /\.jpe?g$/.test(file) ? content.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))
             : content.subarray(0, 4).toString('ascii') === 'RIFF' && content.subarray(8, 12).toString('ascii') === 'WEBP';
