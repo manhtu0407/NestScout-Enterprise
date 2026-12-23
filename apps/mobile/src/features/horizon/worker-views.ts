@@ -62,6 +62,9 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
   const pause = snapshot.pauses.find(item => item.job_id === job.job_id);
   const reports = snapshot.reports.filter(item => item.job_id === job.job_id);
   const stamped = card?.updated_at ? relativeTimeLabel(card.updated_at, now) : '';
+  const approved = snapshot.changes.filter(change => change.job_id === job.job_id && change.decision === 'approved')
+    .reduce<ScopeChange | undefined>((latest, change) => (latest === undefined || change.sequence > latest.sequence ? change : latest), undefined);
+  const pendingChange = snapshot.changes.find(change => change.job_id === job.job_id && change.decision === 'pending');
   const base = {
     id: job.job_id,
     orderReference: job.order_reference,
@@ -74,8 +77,9 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
     address: card?.location ?? '',
     amountMinor: job.amount_minor,
     ...visitLabel(card),
+    ...(approved?.materials?.length ? { materials: { changeId: approved.id, lines: approved.materials } } : {}),
+    ...(pendingChange ? { proposedMinor: pendingChange.new_amount_minor } : {}),
   };
-  const pendingChange = snapshot.changes.some(change => change.job_id === job.job_id && change.decision === 'pending');
   let stage: WorkerJobStage;
   switch (job.stage) {
     case 'assigned':
@@ -86,6 +90,7 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
         stage: 'assigned',
         step: assignedSteps[job.stage],
         delayReported: reports.some(report => report.kind === (job.stage === 'arrived' ? 'customer_absent' : 'delay')),
+        canPropose: job.stage === 'arrived' && !pendingChange,
       };
     case 'paused':
       return {
@@ -162,6 +167,8 @@ const notificationTargets: Readonly<Partial<Record<NotificationKind, string>>> =
   scope_rejected: 'worker-active',
   resume_agreed: 'worker-active',
   review_received: 'worker-reviews',
+  debt_notice: 'worker-earnings',
+  refund_update: 'worker-earnings',
   change_requested: 'worker-active',
   change_decided: 'worker-active',
 };

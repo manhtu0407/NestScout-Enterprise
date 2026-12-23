@@ -59,6 +59,8 @@ export function WorkerRewards({ userId }: { userId: string }) {
       {current.orders !== undefined && current.cycle ? <SupportRow icon="check"
         title={'Đơn đủ điều kiện tháng ' + current.cycle.slice(5, 7) + '/' + current.cycle.slice(0, 4)}
         detail={Number(current.orders).toLocaleString('vi-VN') + ' đơn · Các mốc 5, 25, 50 và 100'} /> : null}
+      {current.orders !== undefined ? <SupportRow icon="star" title="Mốc thưởng tháng"
+        detail="Tổng thưởng cả tháng: đủ 5 đơn 100.000 ₫, 25 đơn 300.000 ₫, 50 đơn 500.000 ₫, 100 đơn 1.000.000 ₫. Đơn cần có tiền công từ 150.000 ₫, tối đa 2 đơn mỗi khách mỗi tháng." /> : null}
       <SupportRow icon="star" title={current.orders === undefined ? 'Điểm đủ điều kiện' : 'Điểm giới thiệu'} detail={Number(current.points).toLocaleString('vi-VN')} />
       <SupportRow icon="wallet" title="Thưởng đã ghi vào quyết toán" detail={vnd(Number(current.released))} />
       {current.claim_available ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}

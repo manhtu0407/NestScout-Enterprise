@@ -284,3 +284,13 @@ test('Customer sees the held Worker before payment, without falsely showing an a
   expect(view?.nextAction).not.toContain('Đã thanh toán');
   expect(view?.bookingHold).toEqual({ expiresAt: hoursAhead(1), agreedAmountMinor: 450000, currency: 'VND' });
 });
+
+test('an itemized price waiting for the customer replaces the job status until it is decided', () => {
+  const change = { id: 'c1', job_id: 'j1', sequence: 1, old_scope: 'Sửa vòi', old_amount_minor: 600000, new_scope: 'Thay vòi', new_amount_minor: 1000000, currency: 'VND' as const,
+    rationale: 'Vòi hỏng', basis: 'worker_itemized' as const, decision: 'pending' as const, labour_minor: 600000, materials: [] };
+  const view = (patch: object, stage = 'arrived') => toRequestViews({ requests: [request], quotes: [], activity: { ...emptyActivity, jobs: [job(stage)], changes: [{ ...change, ...patch }] } }, now)[0];
+  expect(view({})).toMatchObject({ status: 'Thợ gửi báo giá mới', awaitingScope: true });
+  expect(view({ decision: 'approved' })).toMatchObject({ status: 'Thợ đã đến nơi' });
+  expect(view({ basis: 'kael_evidence' })).toMatchObject({ status: 'Thợ đã đến nơi' });
+  expect(view({}, 'submitted')).toMatchObject({ status: 'Chờ bạn nghiệm thu' });
+});

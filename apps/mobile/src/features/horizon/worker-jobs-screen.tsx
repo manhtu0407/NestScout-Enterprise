@@ -19,13 +19,14 @@ import { workflowMessage } from './workflow-messages';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
 import { FinalCheckout } from './final-checkout';
+import { MaterialReceipts } from './material-receipts';
+import { ScopeProposalForm } from './scope-proposal-form';
 
 const webField = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
 const metrics = horizonLayout.workerJobs;
 const colors = horizonColors.workerJobs;
 const card = horizonLayout.requestsScreen;
 const cardColors = horizonColors.requestsScreen;
-const scopePricingUnavailable = 'Chưa thể gửi: hiện hệ thống chỉ ghi nhận thay đổi phạm vi với giá thử. Cần có giá chính thức đã xác minh và hệ thống hỗ trợ gửi giá đó; chưa có thay đổi nào được ghi.';
 
 type Props = {
   financeEnabled?: boolean;
@@ -274,41 +275,20 @@ function QuoteScopeReviews({ userId }: { userId: string }) {
 
 function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormProps) {
   const [text, setText] = useState('');
-  const [amount, setAmount] = useState('');
-  const [reason, setReason] = useState('');
   const reportKind = job.step === 2 ? 'customer_absent' : 'delay';
-  const field = (label: string, value: string, onChange: (value: string) => void, multiline = true, keyboardType: 'default' | 'number-pad' = 'default') => (
-    <TextInput
-      accessibilityLabel={label}
-      placeholder={label}
-      placeholderTextColor={colors.placeholder}
-      value={value}
-      onChangeText={onChange}
-      editable={!busy}
-      multiline={multiline}
-      keyboardType={keyboardType}
-      maxLength={maxText}
-      style={[styles.field, multiline && styles.fieldMultiline]}
-    />
-  );
   const send = () => {
     if (form.kind === 'submit') {
       const evidence = text.trim();
       if (!evidence) return onInvalid('Hãy mô tả công việc đã làm, tối đa 4000 ký tự.');
       return onRun({ type: 'submit', evidence, key: form.key });
     }
-    if (form.kind === 'report') {
-      const details = text.trim();
-      if (!details) return onInvalid('Hãy ghi rõ nội dung cần báo.');
-      return onRun({ type: 'report', kind: reportKind, details, key: form.key });
-    }
-    const scope = text.trim();
-    const rationale = reason.trim();
-    const value = Number(amount);
-    if (!scope || !rationale || !/^\d+$/.test(amount) || !Number.isSafeInteger(value)) return onInvalid('Nhập phạm vi mới, số tiền (chỉ chữ số) và lý do thay đổi.');
-    if (form.kind === 'propose') return onInvalid(scopePricingUnavailable);
-    return onRun({ type: 'propose', scope, amount: value, rationale, key: form.key });
+    const details = text.trim();
+    if (!details) return onInvalid('Hãy ghi rõ nội dung cần báo.');
+    return onRun({ type: 'report', kind: reportKind, details, key: form.key });
   };
+  if (form.kind === 'propose') {
+    return <ScopeProposalForm formKey={form.key} currentAmount={job.amountMinor} busy={busy} error={error} onCancel={onCancel} onRun={onRun} onInvalid={onInvalid} />;
+  }
   if (form.kind === 'release') {
     return (
       <View style={styles.form}>
@@ -335,21 +315,19 @@ function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormPro
       </View>
     );
   }
-  const title = form.kind === 'submit' ? 'Mô tả công việc đã làm' : form.kind === 'propose' ? 'Đề xuất đổi phạm vi hoặc giá' : reportKind === 'delay' ? 'Báo chậm' : 'Khách không trả lời';
-  const hint = form.kind === 'propose'
-    ? scopePricingUnavailable
-    : form.kind === 'report' ? 'Ghi nhận này chưa được xác minh độc lập và không hứa giờ đến cụ thể.' : null;
+  const title = form.kind === 'submit' ? 'Mô tả công việc đã làm' : reportKind === 'delay' ? 'Báo chậm' : 'Khách không trả lời';
+  const label = form.kind === 'submit' ? 'Kết quả công việc' : 'Nội dung báo';
+  const hint = form.kind === 'report' ? 'Ghi nhận này chưa được xác minh độc lập và không hứa giờ đến cụ thể.' : null;
   return (
     <View style={styles.form}>
       <Text style={styles.formTitle}>{title}</Text>
-      {form.kind === 'propose' ? field('Phạm vi mới', text, setText) : field(form.kind === 'submit' ? 'Kết quả công việc' : 'Nội dung báo', text, setText)}
-      {form.kind === 'propose' ? field('Tổng tiền mới (VND)', amount, setAmount, false, 'number-pad') : null}
-      {form.kind === 'propose' ? field('Lý do thay đổi', reason, setReason) : null}
+      <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={colors.placeholder} value={text} onChangeText={setText}
+        editable={!busy} multiline maxLength={maxText} style={[styles.field, styles.fieldMultiline]} />
       {hint ? <Text style={styles.footnoteInline}>{hint}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={styles.problemText}>{error}</Text> : null}
       <View style={styles.actions}>
         <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel={`Hủy ${title}`} onPress={onCancel} />
-        <ActionButton disabled={busy} label={busy ? 'Đang gửi…' : form.kind === 'propose' ? 'Kiểm tra điều kiện' : 'Gửi'} accessibilityLabel={`${form.kind === 'propose' ? 'Kiểm tra điều kiện gửi' : 'Gửi'}: ${title}`} onPress={send} />
+        <ActionButton disabled={busy} label={busy ? 'Đang gửi…' : 'Gửi'} accessibilityLabel={`Gửi: ${title}`} onPress={send} />
       </View>
     </View>
   );
@@ -419,10 +397,13 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
       );
     case 'assigned':
       return (
+        <View style={styles.offerActions}>
         <View style={styles.actions}>
           <ActionButton secondary disabled={busy || job.delayReported === true} label={job.delayReported ? 'Đã ghi nhận' : delayLabel} accessibilityLabel={`${delayLabel} ${title}`} onPress={() => actions.onOpen('report')} />
           <ActionButton disabled={busy} label={advanceLabel} accessibilityLabel={`${advanceLabel}, ${title}`} onPress={actions.onAdvance} />
           {(job.step ?? 0) < 2 ? <ActionButton secondary disabled={busy} label="Rút khỏi việc" accessibilityLabel={`Rút khỏi việc ${title}`} onPress={() => actions.onOpen('release')} /> : null}
+        </View>
+          {job.canPropose === true ? <ActionButton secondary disabled={busy} label="Báo giá công và vật tư" accessibilityLabel={`Báo giá công và vật tư ${title}`} onPress={() => actions.onOpen('propose')} /> : null}
         </View>
       );
     case 'active':
@@ -468,6 +449,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
 
 function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInvalid, jobChanges, financeEnabled }: CardProps) {
   const { stage } = job;
+  const [checkoutOpened, setCheckoutOpened] = useState(false);
   const step = job.step ?? 0;
   const amount = formatMoney(job.amountMinor, 'VND');
   const showPrice = stage !== 'offer' || hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified);
@@ -524,8 +506,10 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
           <Text style={styles.correctionText}>{`Khách yêu cầu chỉnh sửa: ${job.correctionNote}`}</Text>
         </View>
       ) : null}
+      {job.proposedMinor === undefined ? null : <Text accessibilityLiveRegion="polite" style={styles.footnoteInline}>{`Đã gửi báo giá ${formatMoney(job.proposedMinor, 'VND')}. Đang chờ khách đồng ý.`}</Text>}
+      {job.materials ? <MaterialReceipts key={job.materials.changeId} title={job.title} changeId={job.materials.changeId} materials={job.materials.lines} closed={checkoutOpened} busy={busy} onRun={onRun} onInvalid={onInvalid} /> : null}
       {stage === 'assigned' ? <DepositComingSoon audience="worker" /> : null}
-      {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" /> : null}
+      {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" onOpened={setCheckoutOpened} /> : null}
       {note ? <Text style={styles.footnoteInline}>{note}</Text> : null}
       {form ? <JobForm key={form.key} job={job} form={form} busy={busy} error={error} onCancel={onCancelForm} onRun={onRun} onInvalid={onInvalid} /> : <JobActions job={job} actions={actions} />}
     </View>

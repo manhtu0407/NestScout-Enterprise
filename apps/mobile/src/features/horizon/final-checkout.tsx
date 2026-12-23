@@ -7,12 +7,13 @@ import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
 import { vnd } from './booking-views';
+import { isReceipt, PaymentReceipt, type Receipt } from './payment-receipt';
 import { SignatureSheet, type SignatureOutcome } from './signature-sheet';
 import type { Strokes } from './signature-strokes';
 import { SyntheticFinanceCode } from './synthetic-finance-code';
 
 type Method = 'direct' | 'enterprise_qr';
-type Ready = { state: 'ready'; gross: string; syntheticQr: boolean };
+type Ready = { state: 'ready'; gross: string; syntheticQr: boolean; terms?: { labour: string; materials: string } };
 type SignatureWindow = { deadline: number; summary: string; outcome: SignatureOutcome };
 type Order = {
   state: 'awaiting_payment' | 'review' | 'settled';
@@ -28,6 +29,7 @@ type Order = {
   promotion_bps?: number | null;
   refund?: { state: 'posted' | 'manual_review'; amount: string } | null;
   cash_review?: boolean;
+  receipt?: Receipt;
 };
 type Checkout = Ready | Order | { state: 'unavailable' | 'signature_required' };
 
@@ -49,14 +51,16 @@ function parseCheckout(value: unknown): Checkout {
   if (row.state === 'unavailable') return { state: 'unavailable' };
   if (row.state === 'signature_required') return { state: 'signature_required' };
   if (row.state === 'ready' && isMoney(row.gross)) {
-    return { state: 'ready', gross: row.gross, syntheticQr: row.synthetic_qr === true };
+    const itemized = isMoney(row.labour) && isMoney(row.materials) ? { terms: { labour: row.labour, materials: row.materials } } : {};
+    return { state: 'ready', gross: row.gross, syntheticQr: row.synthetic_qr === true, ...itemized };
   }
   if ((row.state === 'awaiting_payment' || row.state === 'review' || row.state === 'settled')
     && (row.method === 'direct' || row.method === 'enterprise_qr') && typeof row.reference === 'string' && isMoney(row.gross)
     && isMoney(row.payable) && isMoney(row.discount) && (row.worker_earnings === null || isMoney(row.worker_earnings))
     && typeof row.confirmed === 'boolean' && typeof row.sandbox === 'boolean'
     && (row.qr_payload == null || (row.sandbox && typeof row.qr_payload === 'string' && row.qr_payload.startsWith('NS-SYNTHETIC:')))
-    && (row.refund == null || (row.sandbox && row.state === 'settled' && isRefund(row.refund)))
+    && (row.refund == null || ((row.sandbox || row.receipt !== undefined) && row.state === 'settled' && isRefund(row.refund)))
+    && (row.receipt === undefined || isReceipt(row.receipt))
     && (row.cash_review === undefined || typeof row.cash_review === 'boolean')
     && (row.promotion_bps == null || row.promotion_bps === 1499 || row.promotion_bps === 1000)) return row as Order;
   throw new Error('Invalid checkout response');
@@ -126,7 +130,7 @@ export function ActiveCheckout({ userId, jobId }: { userId: string; jobId: strin
   </View>;
 }
 
-export function FinalCheckout({ userId, jobId, audience }: { userId: string; jobId: string; audience: 'customer' | 'worker' }) {
+export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: string; jobId: string; audience: 'customer' | 'worker'; onOpened?: (opened: boolean) => void }) {
   const [checkout, setCheckout] = useState<Checkout>();
   const [amount, setAmount] = useState('');
   const [revision, setRevision] = useState(0);
@@ -137,11 +141,15 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
   useEffect(() => {
     const control = new AbortController();
     readCheckout(userId, jobId, control.signal).then(
-      value => { if (!control.signal.aborted) setCheckout(value); },
+      value => {
+        if (control.signal.aborted) return;
+        setCheckout(value);
+        onOpened?.('reference' in value);
+      },
       () => { if (!control.signal.aborted) setFailure('Chưa tải được thanh toán. Vui lòng thử lại.'); },
     );
     return () => control.abort();
-  }, [jobId, revision, userId]);
+  }, [jobId, onOpened, revision, userId]);
 
   function refresh() {
     setFailure('');
@@ -219,12 +227,16 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
   return <View style={styles.card}>
     <Text accessibilityRole="header" style={styles.title}>Thanh toán sau khi hoàn tất</Text>
     {ready ? <Text style={styles.copy}>Giá đã thỏa thuận {vnd(Number(checkout.gross))}</Text> : null}
+    {ready && checkout.terms && checkout.terms.materials !== '0' ? <Text style={styles.copy}>
+      {`Gồm tiền công ${vnd(Number(checkout.terms.labour))} và vật tư ${vnd(Number(checkout.terms.materials))}`}
+    </Text> : null}
     {needsSignature ? <PressScale accessibilityRole="button" disabled={busy} accessibilityState={{ busy, disabled: busy }}
-      onPress={() => void submit()} style={styles.action}><Text style={styles.title}>Ký xác nhận hoàn tất dịch vụ</Text></PressScale> : null}
+      onPress={() => void submit()} style={styles.primary}><Text style={styles.primaryLabel}>Ký xác nhận hoàn tất dịch vụ</Text></PressScale> : null}
     {order ? <>
       {order.sandbox ? <Text style={styles.copy}>Giao dịch thử nghiệm</Text> : null}
       <Text accessibilityLiveRegion="polite" style={styles.copy}>{order.method === 'enterprise_qr' && order.state === 'awaiting_payment'
-        ? 'Chờ xác minh khoản thanh toán QR' : stateLabel[order.state]}</Text>
+        ? 'Chờ xác minh khoản thanh toán QR'
+        : order.state === 'awaiting_payment' && order.confirmed ? `Bạn đã xác nhận. Đang chờ ${worker ? 'khách' : 'thợ'} xác nhận.` : stateLabel[order.state]}</Text>
       <Text style={styles.copy}>{order.method === 'enterprise_qr' ? 'Thanh toán QR thử nghiệm' : 'Thanh toán tiền mặt'}</Text>
       <Text style={styles.copy}>Giá đã thỏa thuận {vnd(Number(order.gross))}</Text>
       {!worker && order.discount !== '0' ? <Text style={styles.copy}>
@@ -233,8 +245,9 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
       {!worker || order.method === 'direct' ? <Text style={styles.title}>{order.state === 'settled' ? 'Đã thanh toán' : worker ? 'Số tiền cần nhận' : 'Số tiền cần trả'} {vnd(Number(order.payable))}</Text> : null}
       {order.worker_earnings ? <Text style={styles.copy}>Thu nhập theo đơn {vnd(Number(order.worker_earnings))}</Text> : null}
       {order.state === 'settled' ? <Text selectable style={styles.copy}>Mã thanh toán {order.reference}</Text> : null}
+      {order.receipt ? <PaymentReceipt receipt={order.receipt} settled={order.state === 'settled'} /> : null}
       {order.refund ? <Text accessibilityLiveRegion="polite" style={styles.copy}>
-        {order.refund.state === 'posted' ? 'Đã đối soát hoàn tiền thử nghiệm' : 'Hoàn tiền thử nghiệm đang được xem xét'}
+        {(order.refund.state === 'posted' ? 'Đã ghi nhận hoàn tiền' : 'Hoàn tiền đang được xem xét') + (order.sandbox ? ' thử nghiệm' : '')}
         {' · ' + vnd(Number(order.refund.amount))}
       </Text> : null}
     </> : null}
@@ -245,23 +258,23 @@ export function FinalCheckout({ userId, jobId, audience }: { userId: string; job
       editable={!busy} keyboardType="number-pad" maxLength={16} onChangeText={setAmount} placeholder={worker ? 'Số tiền thực nhận' : 'Số tiền đã trả'}
       placeholderTextColor={horizonColors.muted} style={styles.input} value={amount} /> : null}
     {ready ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
-      onPress={() => void submit('direct')} disabled={busy} style={styles.action}>
-      <Text style={styles.title}>Chọn thanh toán tiền mặt</Text>
+      onPress={() => void submit('direct')} disabled={busy} style={styles.primary}>
+      <Text style={styles.primaryLabel}>Chọn thanh toán tiền mặt</Text>
     </PressScale> : null}
     {ready && checkout.syntheticQr ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
-      onPress={() => void submit('enterprise_qr')} disabled={busy} style={styles.action}>
-      <Text style={styles.title}>Chọn thanh toán QR thử nghiệm</Text>
+      onPress={() => void submit('enterprise_qr')} disabled={busy} style={styles.primary}>
+      <Text style={styles.primaryLabel}>Chọn thanh toán QR thử nghiệm</Text>
     </PressScale> : null}
     {canSimulate ? <>
       <SyntheticFinanceCode payload={canSimulate} />
       <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
-        onPress={() => void submit('simulate')} disabled={busy} style={styles.action}>
-        <Text style={styles.title}>Xác nhận giao dịch thử nghiệm</Text>
+        onPress={() => void submit('simulate')} disabled={busy} style={styles.primary}>
+        <Text style={styles.primaryLabel}>Xác nhận giao dịch thử nghiệm</Text>
       </PressScale>
     </> : null}
     {canConfirm ? <PressScale accessibilityRole="button" accessibilityState={{ busy, disabled: busy || !isMoney(amount) }}
-      onPress={() => void submit()} disabled={busy || !isMoney(amount)} style={styles.action}>
-      <Text style={styles.title}>{order?.cash_review ? 'Xác nhận lại số tiền' : worker ? 'Xác nhận đã nhận tiền' : 'Xác nhận đã trả tiền'}</Text>
+      onPress={() => void submit()} disabled={busy || !isMoney(amount)} style={[styles.primary, !isMoney(amount) && styles.locked]}>
+      <Text style={styles.primaryLabel}>{order?.cash_review ? 'Xác nhận lại số tiền' : worker ? 'Xác nhận đã nhận tiền' : 'Xác nhận đã trả tiền'}</Text>
     </PressScale> : null}
     {failure ? <Text accessibilityRole="alert" style={styles.copy}>{failure}</Text> : null}
     {order?.state !== 'settled' ? <PressScale accessibilityRole="button" accessibilityState={{ disabled: busy }}
@@ -276,5 +289,8 @@ const styles = StyleSheet.create({
   title: { color: horizonColors.text, fontSize: metrics.cardTitleSize, fontWeight: metrics.cardTitleWeight },
   copy: { color: horizonColors.text, fontSize: metrics.metaSize },
   action: { paddingVertical: metrics.cardPadding, minHeight: metrics.actionHeight, justifyContent: 'center' },
-  input: { color: horizonColors.text, padding: metrics.cardPadding, minHeight: metrics.actionHeight },
+  primary: { minHeight: metrics.actionHeight, borderRadius: metrics.actionRadius, alignItems: 'center', justifyContent: 'center', backgroundColor: horizonColors.requestsScreen.actionFill },
+  primaryLabel: { color: horizonColors.requestsScreen.actionLabel, fontSize: metrics.actionSize, fontWeight: metrics.actionWeight },
+  locked: { opacity: metrics.actionLockedOpacity },
+  input: { color: horizonColors.text, padding: metrics.cardPadding, minHeight: metrics.actionHeight, borderRadius: metrics.cardRadius, backgroundColor: horizonColors.requestsScreen.tileFill },
 });

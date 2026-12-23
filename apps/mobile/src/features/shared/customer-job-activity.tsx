@@ -8,8 +8,9 @@ import { OrderReference } from './ui/order-reference';
 import { DraftRecovery } from './ui/draft-recovery';
 import { consentResume, decideScope, decideSubmission, openAftercare, type CaseOutcome, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
 import type { JobReport } from './job-reports';
-import type { ScopeChange } from './scope-changes';
-import { hasVerifiedProductionPricing, isFixtureBasis } from './fixture-basis';
+import { canApproveScope, type ScopeChange } from './scope-changes';
+import { isFixtureBasis, isItemizedBasis } from './fixture-basis';
+import { ReceiptImages } from './ui/receipt-images';
 import { failureMessage, isDefinitiveFailure } from './workflow-error';
 import { useDraftRecovery } from './use-draft-recovery';
 import { deviceStorage } from '@/lib/device-storage';
@@ -29,6 +30,21 @@ type Props = {
   onFailure?: (error: unknown) => string;
   onRefresh(): void;
 };
+
+function ItemizedTerms({ change, userId, vi }: { change: ScopeChange; userId: string; vi: boolean }) {
+  const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
+  const materials = change.materials ?? [];
+  return (
+    <>
+      <BodyText>{`${vi ? 'Tiền công' : 'Labour'}: ${money(change.labour_minor ?? 0)}`}</BodyText>
+      {materials.map(item => (
+        <BodyText key={item.position}>{`${item.name}: ${item.quantity} × ${money(item.unit_price_minor)} = ${money(item.amount_minor)}`}</BodyText>
+      ))}
+      <BodyText>{`${vi ? 'Tổng cộng' : 'Total'}: ${money(change.new_amount_minor)}`}</BodyText>
+      <ReceiptImages userId={userId} label={vi ? 'Hóa đơn vật tư' : 'Material receipt'} paths={materials.flatMap(item => (item.receipt_path === null ? [] : [item.receipt_path]))} />
+    </>
+  );
+}
 
 export function CustomerJobActivity(props: Props) {
   const storageKey = `nestscout.aftercare.${props.userId}.${props.job.id}`;
@@ -164,7 +180,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
   };
 
   const decideChange = (change: ScopeChange, decision: 'approved' | 'rejected') => {
-    if (decision === 'approved' && !hasVerifiedProductionPricing(change.basis, change.productionPriceVerified)) {
+    if (decision === 'approved' && !canApproveScope(change)) {
       setMessage(vi ? 'Chưa thể đồng ý với phạm vi này. Cần có giá chính thức đã xác minh.' : 'This scope cannot be approved until its official price is verified.');
       return;
     }
@@ -212,10 +228,11 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
       {changes.map((change) => (
         <Fragment key={change.id}>
           <BodyText>{vi ? `${isFixtureBasis(change.basis) ? 'Thay đổi phạm vi thử nghiệm' : 'Thay đổi phạm vi'} ${change.sequence}: ${change.old_scope} (${change.old_amount_minor.toLocaleString('vi-VN')} ₫) → ${change.new_scope} (${change.new_amount_minor.toLocaleString('vi-VN')} ₫); chênh lệch ${(change.new_amount_minor - change.old_amount_minor).toLocaleString('vi-VN')} ₫. ${change.rationale}. ${decisionVi[change.decision]}.` : `${isFixtureBasis(change.basis) ? 'Fixture scope change' : 'Scope change'} ${change.sequence}: ${change.old_scope} (${change.old_amount_minor} VND) → ${change.new_scope} (${change.new_amount_minor} VND); difference ${change.new_amount_minor - change.old_amount_minor} VND. ${change.rationale}. Status: ${decisionVi[change.decision]}`}</BodyText>
-          {change.decision === 'pending' && (job.stage === 'working' || job.stage === 'paused') ? (
+          {isItemizedBasis(change.basis) ? <ItemizedTerms change={change} userId={userId} vi={vi} /> : null}
+          {change.decision === 'pending' && (job.stage === 'working' || job.stage === 'paused' || (job.stage === 'arrived' && isItemizedBasis(change.basis))) ? (
             <>
-              <BodyText>{vi ? 'Chưa có giá chính thức đã xác minh. Bạn vẫn có thể xem hoặc từ chối thay đổi phạm vi; chưa thể đồng ý.' : 'The official price has not been verified yet. You can review or reject this scope change, but approval is unavailable.'}</BodyText>
-              <ActionButton label={vi ? 'Đồng ý phạm vi' : 'Approve scope'} disabled={busy || !hasVerifiedProductionPricing(change.basis, change.productionPriceVerified)} onPress={() => decideChange(change, 'approved')} />
+              {canApproveScope(change) ? null : <BodyText>{vi ? 'Chưa có giá chính thức đã xác minh. Bạn vẫn có thể xem hoặc từ chối thay đổi phạm vi; chưa thể đồng ý.' : 'The official price has not been verified yet. You can review or reject this scope change, but approval is unavailable.'}</BodyText>}
+              <ActionButton label={vi ? 'Đồng ý phạm vi' : 'Approve scope'} disabled={busy || !canApproveScope(change)} onPress={() => decideChange(change, 'approved')} />
               <ActionButton secondary label={vi ? 'Từ chối phạm vi' : 'Reject scope'} disabled={busy} onPress={() => decideChange(change, 'rejected')} />
             </>
           ) : null}

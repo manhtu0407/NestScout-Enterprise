@@ -17,12 +17,13 @@ const reviewReason = {
   uncertain: 'Chưa xác định được giao dịch', late: 'Giao dịch đến sau khi mã hết hạn', balance_changed: 'Số dư phải trả đã thay đổi',
 } as const;
 
+type Debtor = { worker: string; name: string | null; debt: string; due_on: string | null; over_limit: boolean };
 type ReviewItem = { reference: string; kind: keyof typeof reviewKind; reason: keyof typeof reviewReason;
   expected: string; observed: string | null; reported_at: string };
 
 export type FinanceSummaryData = Record<typeof metrics[number][0], string> & {
   payment_exceptions: number; sandbox: boolean; overdue_debt?: string; referred_orders?: number;
-  review_items?: ReviewItem[];
+  review_items?: ReviewItem[]; debtors?: Debtor[];
   refunds_verified?: string; refunds_manual_review?: number;
 };
 
@@ -52,6 +53,16 @@ export function FinanceSummary({ data }: { data: FinanceSummaryData }) {
       <p className="text-2xl font-semibold tabular-nums">{currency.format(BigInt(data.refunds_verified))}</p>
       <p className="text-sm text-muted-foreground">{count.format(data.refunds_manual_review ?? 0)} hồ sơ cần xem xét thủ công</p>
     </div> : null}
+    {data.debtors?.length ? <section className="grid gap-3 rounded-xl border bg-card p-4 sm:col-span-2 xl:col-span-4">
+      <h2 className="text-sm font-semibold">Thợ nợ gần hoặc quá hạn mức</h2>
+      <p className="text-sm text-muted-foreground">Thợ vượt hạn mức chỉ được cảnh báo và vẫn nhận việc bình thường.</p>
+      <ul className="grid gap-3">
+        {data.debtors.map(item => <li key={item.worker} className="flex flex-wrap justify-between gap-2 border-t pt-3 text-sm">
+          <span className="font-medium">{item.name ?? 'Thợ ' + item.worker.slice(0, 8)}{item.over_limit ? ' · Vượt hạn mức' : ''}</span>
+          <span className="tabular-nums">{currency.format(BigInt(item.debt))}{item.due_on ? ' · Hạn gần nhất ' + item.due_on.split('-').reverse().join('/') : ''}</span>
+        </li>)}
+      </ul>
+    </section> : null}
     {data.review_items?.length ? <section className="grid gap-3 rounded-xl border bg-card p-4 sm:col-span-2 xl:col-span-4">
       <h2 className="text-sm font-semibold">Giao dịch cần đối soát</h2>
       <ul className="grid gap-3">

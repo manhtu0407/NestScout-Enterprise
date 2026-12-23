@@ -41,7 +41,18 @@ test('working jobs are active unless the customer asked for a correction, and a 
   const [active, correcting, proposed] = toWorkerJobs({ ...empty, jobs: [job('a', 'working'), job('b', 'working'), job('c', 'working')], corrections, changes }, [], now);
   expect(active).toMatchObject({ stage: 'active', canPropose: true });
   expect(correcting).toMatchObject({ stage: 'review', correctionNote: 'Chụp thêm ảnh', stageLabel: 'Khách yêu cầu chỉnh sửa' });
-  expect(proposed).toMatchObject({ stage: 'active', canPropose: false });
+  expect(proposed).toMatchObject({ stage: 'active', canPropose: false, proposedMinor: 2 });
+  expect(active?.proposedMinor).toBeUndefined();
+});
+
+test('labour and materials can be quoted on arrival, and receipts attach to the latest approved terms only', () => {
+  const line = { position: 1, name: 'Ống nước', quantity: 2, unit_price_minor: 100000, amount_minor: 200000, receipt_path: null };
+  const change = (id: string, sequence: number, decision: 'approved' | 'rejected') => ({ id, job_id: 'b', sequence, old_scope: 'x', old_amount_minor: 1, new_scope: 'y', new_amount_minor: 300000, currency: 'VND' as const,
+    rationale: 'z', basis: 'worker_itemized', labour_minor: 100000, materials: [line], decision });
+  const [travelling, arrived] = toWorkerJobs({ ...empty, jobs: [job('a', 'en_route'), job('b', 'arrived')], changes: [change('old', 1, 'approved'), change('new', 2, 'approved'), change('refused', 3, 'rejected')] }, [], now);
+  expect(travelling).toMatchObject({ canPropose: false });
+  expect(travelling?.materials).toBeUndefined();
+  expect(arrived).toMatchObject({ canPropose: true, materials: { changeId: 'new', lines: [line] } });
 });
 
 test('a worker paused before arriving can step back, but not after arriving or on a safety concern', () => {
@@ -126,11 +137,12 @@ test('worker notifications point at the tab where the news can be acted on', () 
     { ...base, id: 'd', kind: 'work_disputed' }, { ...base, id: 'e', kind: 'scope_approved' }, { ...base, id: 'f', kind: 'scope_rejected' },
     { ...base, id: 'g', kind: 'resume_agreed' }, { ...base, id: 'h', kind: 'review_received' }, { ...base, id: 'i', kind: 'job_auto_accepted' },
     { ...base, id: 'j', kind: 'job_escalated' }, { ...base, id: 'k', kind: 'escalation_resolved' }, { ...base, id: 'l', kind: 'job_withdrawn' },
+    { ...base, id: 'm', kind: 'debt_notice' }, { ...base, id: 'n', kind: 'refund_update' },
   ], now);
-  expect(items.map(item => item.target)).toEqual(['worker-offers', 'worker-history', 'worker-review', 'worker-review', 'worker-active', 'worker-active', 'worker-active', 'worker-reviews', 'worker-assigned', 'worker-assigned', 'worker-assigned', 'worker-offers']);
+  expect(items.map(item => item.target)).toEqual(['worker-offers', 'worker-history', 'worker-review', 'worker-review', 'worker-active', 'worker-active', 'worker-active', 'worker-reviews', 'worker-assigned', 'worker-assigned', 'worker-assigned', 'worker-offers', 'worker-earnings', 'worker-earnings']);
   expect(items.every(item => item.requestId === undefined && item.unread)).toBe(true);
-  expect(items.map(item => item.kind)).toEqual(['job_offered', 'work_approved', 'revision_requested', 'work_disputed', 'scope_approved', 'scope_rejected', 'resume_agreed', 'review_received', 'job_auto_accepted', 'job_escalated', 'escalation_resolved', 'job_withdrawn']);
-  expect(items.slice(9).map(item => item.icon)).toEqual(['help', 'check', 'briefcase']);
+  expect(items.map(item => item.kind)).toEqual(['job_offered', 'work_approved', 'revision_requested', 'work_disputed', 'scope_approved', 'scope_rejected', 'resume_agreed', 'review_received', 'job_auto_accepted', 'job_escalated', 'escalation_resolved', 'job_withdrawn', 'debt_notice', 'refund_update']);
+  expect(items.slice(9).map(item => item.icon)).toEqual(['help', 'check', 'briefcase', 'receipt', 'receipt']);
 });
 
 test('an offer shows the customer preferred visit time without presenting it as an appointment', () => {

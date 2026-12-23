@@ -1,5 +1,6 @@
 import { randomUUID } from 'expo-crypto';
-import { authenticatedRequest } from '@/lib/authenticated-rest';
+import { authenticatedRequest, authenticatedStorageRequest } from '@/lib/authenticated-rest';
+import type { MediaFile } from './customer-media-repository';
 import { readJobReports, type JobReport } from './job-reports';
 import { readScopeChanges, type ScopeChange } from './scope-changes';
 import { WorkflowError, workflowErrorFrom } from './workflow-error';
@@ -281,11 +282,29 @@ export async function submitWork(userId: string, jobId: string, version: number,
   if (typeof result !== 'string') throw new Error('Invalid submission result');
 }
 
-export async function proposeScope(userId: string, jobId: string, version: number, key: string, scope: string, amount: number, rationale: string, signal: AbortSignal): Promise<void> {
-  const result = await rpc(userId, 'propose_service_scope', {
-    p_job_id: jobId, p_version: version, p_key: key, p_scope: scope, p_amount: amount, p_rationale: rationale,
+export type MaterialDraft = { name: string; quantity: number; unit_price: number };
+
+export async function proposeItemizedScope(
+  userId: string, jobId: string, version: number, key: string, terms: { scope: string; labour: number; materials: readonly MaterialDraft[]; rationale: string }, signal: AbortSignal,
+): Promise<void> {
+  const result = await rpc(userId, 'propose_itemized_scope', {
+    p_job_id: jobId, p_version: version, p_key: key, p_scope: terms.scope, p_labour: terms.labour, p_materials: terms.materials, p_rationale: terms.rationale,
   }, signal);
   if (typeof result !== 'string') throw new Error('Invalid proposal result');
+}
+
+const receiptExtensions: Readonly<Record<string, string>> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+
+export async function uploadMaterialReceipt(userId: string, changeId: string, positions: readonly number[], file: MediaFile, signal: AbortSignal): Promise<void> {
+  const extension = receiptExtensions[file.mimeType];
+  if (extension === undefined) throw new WorkflowError('invalid');
+  const source = await fetch(file.uri, { signal });
+  if (!source.ok) throw new Error('Could not read the selected image');
+  const path = `${userId}/${changeId}/${randomUUID()}.${extension}`;
+  const stored = await authenticatedStorageRequest(userId, `material-receipts/${path}`, { method: 'POST', signal, body: await source.blob(), contentType: file.mimeType });
+  if (!stored.ok) throw new Error('Could not upload the receipt');
+  const attached = await rpc(userId, 'attach_material_receipt', { p_scope_change: changeId, p_positions: positions, p_path: path }, signal);
+  if (attached !== positions.length) throw new Error('Invalid receipt result');
 }
 
 export const releaseReasons = ['unavailable', 'schedule_conflict', 'cannot_reach', 'other'] as const;

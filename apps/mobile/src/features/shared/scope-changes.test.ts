@@ -1,6 +1,6 @@
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 
-import { readScopeChanges } from './scope-changes';
+import { canApproveScope, readScopeChanges } from './scope-changes';
 
 jest.mock('@/lib/authenticated-rest', () => ({ authenticatedRequest: jest.fn() }));
 
@@ -29,6 +29,30 @@ test.each([
 ])('rejects %s instead of treating it as verified production pricing', async (_label, row) => {
   jest.mocked(authenticatedRequest).mockResolvedValue({ ok: true, json: async () => [row] } as Response);
   await expect(readScopeChanges('user-1', [jobId], signal)).rejects.toThrow('Invalid scope changes');
+});
+
+const itemized = { ...scopeChange, basis: 'worker_itemized', labour_minor: 100000, new_amount_minor: 150000, materials: [
+  { position: 2, name: 'Keo', quantity: 1, unit_price_minor: 20000, amount_minor: 20000, receipt_path: null },
+  { position: 1, name: 'Ống nước', quantity: 3, unit_price_minor: 10000, amount_minor: 30000, receipt_path: 'worker/change/a.jpg' },
+] };
+
+test('itemized terms arrive in order and can be approved, while other unverified prices cannot', async () => {
+  jest.mocked(authenticatedRequest).mockResolvedValue({ ok: true, json: async () => [itemized, scopeChange] } as Response);
+  const [terms, fixture] = await readScopeChanges('user-1', [jobId], signal);
+  expect(terms?.materials?.map(item => item.position)).toEqual([1, 2]);
+  expect([terms, fixture].map(change => change && canApproveScope(change))).toEqual([true, false]);
+});
+
+test('itemized terms whose lines do not add up to the total are refused', async () => {
+  jest.mocked(authenticatedRequest).mockResolvedValue({ ok: true, json: async () => [{ ...itemized, new_amount_minor: 160000 }] } as Response);
+  await expect(readScopeChanges('user-1', [jobId], signal)).rejects.toThrow('Invalid scope changes');
+});
+
+test('a server without material records still serves earlier scope changes', async () => {
+  jest.mocked(authenticatedRequest).mockResolvedValueOnce({ ok: false, status: 400 } as Response)
+    .mockResolvedValueOnce({ ok: true, json: async () => [scopeChange] } as Response);
+  await expect(readScopeChanges('user-1', [jobId], signal)).resolves.toHaveLength(1);
+  expect(jest.mocked(authenticatedRequest).mock.calls[1]?.[1]).not.toContain('materials');
 });
 
 test('keeps an unknown price basis visible but unverified', async () => {
