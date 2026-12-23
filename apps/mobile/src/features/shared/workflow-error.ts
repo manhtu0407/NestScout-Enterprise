@@ -1,4 +1,4 @@
-export type WorkflowFailure = 'forbidden' | 'phone_required' | 'stale' | 'expired' | 'unavailable' | 'capacity' | 'early' | 'invalid' | 'rejected' | 'unknown';
+export type WorkflowFailure = 'forbidden' | 'phone_required' | 'stale' | 'expired' | 'unavailable' | 'capacity' | 'early' | 'invalid' | 'revision_used' | 'warranty_expired' | 'worker_paused' | 'open_limit' | 'daily_limit' | 'rejected' | 'unknown';
 
 export class WorkflowError extends Error {
   readonly failure: WorkflowFailure;
@@ -38,13 +38,20 @@ const byDomainMessage: Record<string, WorkflowFailure> = {
   'deposit intent unavailable': 'unavailable',
   'request unavailable': 'unavailable',
   'verified phone required': 'phone_required',
+  'free revision used': 'revision_used',
+  'warranty expired': 'warranty_expired',
+  'worker paused': 'worker_paused',
+  'open request limit': 'open_limit',
+  'daily request limit': 'daily_limit',
 };
+
+const refusals: ReadonlySet<WorkflowFailure> = new Set<WorkflowFailure>(['expired', 'unavailable', 'invalid', 'early', 'revision_used', 'warranty_expired', 'worker_paused', 'open_limit', 'daily_limit']);
 
 function classify(code: unknown, message: unknown): WorkflowFailure {
   const domain = typeof message === 'string' && Object.hasOwn(byDomainMessage, message) ? byDomainMessage[message] : undefined;
   if (code === '42501') return domain === 'phone_required' ? 'phone_required' : 'forbidden';
   if (code === '40001') return domain === 'unavailable' || domain === 'capacity' ? domain : 'stale';
-  if (code === '22023') return domain === 'expired' || domain === 'unavailable' || domain === 'invalid' || domain === 'early' ? domain : 'rejected';
+  if (code === '22023') return domain !== undefined && refusals.has(domain) ? domain : 'rejected';
   return 'unknown';
 }
 
@@ -73,6 +80,11 @@ const definitive: Record<Exclude<WorkflowFailure, 'unknown'>, string> = {
   capacity: 'You already have the maximum number of active jobs, or this visit overlaps another job. Finish or release a job first.',
   early: 'It is too early for this action. Please wait until the worker has had time to arrive or start the job.',
   invalid: 'Some of the details were not accepted. Check them and try again.',
+  revision_used: 'The free rework has been used. Accept the work or open a dispute so support can review it.',
+  warranty_expired: 'The warranty period for this job has ended.',
+  worker_paused: 'New jobs are paused for your account because of conduct points.',
+  open_limit: 'You already have 5 open requests. Finish or cancel one first.',
+  daily_limit: 'You have reached the limit of 10 requests in a day. Try again later.',
   rejected: 'This step is no longer available. Refresh to see the current state.',
 };
 

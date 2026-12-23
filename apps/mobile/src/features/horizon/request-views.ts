@@ -345,6 +345,7 @@ const notificationIcons: Record<NotificationKind, IconName> = {
   review_received: 'star',
   debt_notice: 'receipt',
   refund_update: 'receipt',
+  conduct_notice: 'help',
   change_requested: 'clock',
   change_decided: 'clock',
 };

@@ -64,6 +64,7 @@ const looks: Readonly<Record<NotificationKind, NotificationLook>> = {
   job_withdrawn: look('calm', 'attention', 'unwind', UserRoundX),
   job_escalated: look('alert', 'critical', 'shake'),
   debt_notice: look('calm', 'attention', 'shake', Receipt),
+  conduct_notice: look('calm', 'attention', 'shake', UserRoundX),
   refund_update: look('happy', 'success', 'pop', Receipt),
   change_requested: look('thinking', 'info', 'slide', CalendarClock),
   change_decided: look('calm', 'info', 'settle', CalendarClock),
