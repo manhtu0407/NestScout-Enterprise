@@ -3435,6 +3435,7 @@ function world(db, options) {
             delete from public.service_invitations where request_id in (${ids});
             delete from public.service_dispatch_rounds where request_id in (${ids});
             delete from public.notifications where request_id in (${ids});
+            delete from nestscout_private.conduct_events where request_id in (${ids});
             delete from public.service_quotes where request_id in (${ids});
             delete from public.service_requests where id in (${ids});
             set session_replication_role = origin;`);
@@ -3458,7 +3459,7 @@ function world(db, options) {
 
 const raceOutcomes = [];
 
-test('cancelling while a worker accepts leaves exactly one consistent outcome', { timeout: 240000 }, async () => {
+test('cancelling while a worker accepts ends cancelled in either order', { timeout: 240000 }, async () => {
   await withLocalLock(async () => {
     const db = connect();
     for (const cancelFirst of [false, true, false, true]) {
@@ -3476,12 +3477,16 @@ test('cancelling while a worker accepts leaves exactly one consistent outcome', 
         const cancel = cancelFirst ? first : second;
         const jobs = env.count(`select 1 from public.service_jobs where request_id='${request.id}'`);
         const cancelled = env.count(`select 1 from public.service_requests where id='${request.id}' and cancelled_at is not null`);
-        assert.notEqual(accept.code === 0, cancel.code === 0, 'Exactly one of accept and cancel may win');
-        assert.equal(jobs + cancelled, 1, 'A request is either assigned or cancelled, never both and never neither');
+        assert.equal(cancel.code, 0, cancel.errors);
+        assert.equal(jobs, 0, 'No job survives a cancellation made before the Worker sets out');
+        assert.equal(cancelled, 1);
+        assert.equal(accept.code === 0, !cancelFirst, accept.errors);
+        const released = env.count(`select 1 from public.service_job_releases where request_id='${request.id}' and reason='customer_cancelled'`);
         if (accept.code === 0) {
-          assert.match(cancel.errors, /already assigned/);
+          assert.equal(released, 1, 'An accepted job is archived as cancelled by the Customer');
           assert.equal(env.count(`select 1 from public.service_invitations where id='${invitation}' and state='accepted'`), 1);
         } else {
+          assert.equal(released, 0);
           assert.match(accept.errors, /request cancelled/);
           assert.equal(env.count(`select 1 from public.service_invitations where id='${invitation}' and state='cancelled'`), 1);
         }
@@ -3889,7 +3894,7 @@ test('a payment racing a lapsing hold never assigns a worker and refunds exactly
   });
 });
 
-test('a payment and a customer cancellation at once end in a booking or a refund, never both', { timeout: 240000 }, async () => {
+test('a payment and a customer cancellation at once end cancelled with one full refund', { timeout: 240000 }, async () => {
   await withLocalLock(async () => {
     const db = connect();
     const restore = enableBookingV3(db);
@@ -3905,21 +3910,14 @@ test('a payment and a customer cancellation at once end in a booking or a refund
           const paid = cancelFirst ? outcomes[1] : outcomes[0];
           const cancelled = cancelFirst ? outcomes[0] : outcomes[1];
           assert.equal(paid.code, 0, paid.errors);
-          const jobs = env.count(`select 1 from public.service_jobs where request_id='${request.id}'`);
-          const refunds = env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}'`);
-          if (jobs === 1) {
-            assert.notEqual(cancelled.code, 0);
-            assert.match(cancelled.errors, /already assigned/);
-            assert.equal(refunds, 0, 'A confirmed booking owes no refund');
-            assert.equal(env.count(`select 1 from public.service_deposit_intents where id='${intent.id}' and status='paid' and confirmed_at is not null`), 1);
-          } else {
-            assert.equal(cancelled.code, 0, cancelled.errors);
-            assert.equal(env.count(`select 1 from public.service_requests where id='${request.id}' and cancelled_at is not null`), 1);
-            assert.equal(refunds, 1, 'Funds for a cancelled request are queued for refund once');
-            assert.equal(env.count(`select 1 from public.service_deposit_intents where id='${intent.id}' and status='late_received'`), 1);
-            assert.equal(env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}' and amount_minor=${intent.amount}`), 1);
-          }
-          raceOutcomes.push(`payment_vs_cancel first=${cancelFirst ? 'cancel' : 'payment'} outcome=${jobs === 1 ? 'booked' : 'refund'}`);
+          assert.equal(cancelled.code, 0, cancelled.errors);
+          assert.equal(env.count(`select 1 from public.service_jobs where request_id='${request.id}'`), 0);
+          assert.equal(env.count(`select 1 from public.service_requests where id='${request.id}' and cancelled_at is not null`), 1);
+          assert.equal(env.count(`select 1 from public.service_job_releases where request_id='${request.id}'`), cancelFirst ? 0 : 1, 'A payment that lands first books the Worker before the cancellation');
+          assert.equal(env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}'`), 1, 'Funds for a cancelled request are queued for refund once');
+          assert.equal(env.count(`select 1 from nestscout_private.service_refunds where intent_id='${intent.id}' and amount_minor=${intent.amount}`), 1);
+          assert.equal(env.count(`select 1 from public.service_deposit_intents where id='${intent.id}' and status='${cancelFirst ? 'late_received' : 'unwound'}'`), 1);
+          raceOutcomes.push(`payment_vs_cancel first=${cancelFirst ? 'cancel' : 'payment'} outcome=refund`);
         } finally {
           env.dispose();
         }
