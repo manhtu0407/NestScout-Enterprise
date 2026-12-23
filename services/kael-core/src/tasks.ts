@@ -23,6 +23,7 @@ export type TaskArtifact = {
   price_offer?: Record<string, unknown>;
   photos?: Record<string, unknown>;
   photo_danger?: string;
+  understanding?: Record<string, unknown>;
   pricing_recovery?: { request_id: string; attempt_version: number };
   effect_required?: boolean;
   effect_result?: { status: 'succeeded'; resource_kind: string; resource_id: string };

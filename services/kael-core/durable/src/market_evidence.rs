@@ -6,7 +6,8 @@ use regex::Regex;
 use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::job_measure::{INCHES, SEATS, Sizing, acts_on, area_ranges, by_place, counted, has_phrase, inch_ranges, listed_together, names_another_job, per_part, seat_ranges, plain_electrical_swap, shows_electrical_fault, supplied, without_names, without_past_marker, written};
+use crate::job_measure::{INCHES, SEATS, Sizing, acts_on, area_ranges, by_place, counted, has_phrase, inch_ranges, listed_together, names_another_job, per_part, seat_ranges, plain_electrical_swap, shows_electrical_fault, supplied, without_names, without_past_marker, shows_wet_or_faulty, standing, plainly_standing, written};
+use crate::understanding::{COVERAGE_ANSWER, DANGER_ANSWER, STATED_DANGER, cleared, cleared_for, stated_danger};
 use crate::util::{fingerprint, iso_from_ms, parse_iso_ms, sha256_hex};
 
 pub(crate) const RULE: &str = "hcm-labor-v2";
@@ -73,7 +74,7 @@ enum Phrasing {
 
 pub(crate) struct Scope {
     case: &'static str,
-    service: &'static str,
+    pub(crate) service: &'static str,
     focus: &'static str,
     pub(crate) title: &'static str,
     unit: Unit,
@@ -261,13 +262,13 @@ pub(crate) fn scope_for(case: &str) -> Option<&'static Scope> {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn research_case(latest: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn research_case(latest: &str, cleared: bool) -> Option<(&'static str, &'static str)> {
     static COUNTED: OnceLock<Regex> = OnceLock::new();
     let normalized = normalize(latest);
     let action = COUNTED.get_or_init(|| Regex::new(r"\b(?:(?:[1-9]|10|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+)?(?:(?:cai|chiec)[ \t]+)?(voi|may)\b")
         .expect("counted service subject")).replace_all(&normalized, "$1");
     let mut eligible = SCOPES.iter().filter(|scope| {
-        let named = if scope.phrasing == Phrasing::Contains { scope.matches(&action) } else { scope.requested(latest) };
+        let named = if scope.phrasing == Phrasing::Contains { scope.matches(&action) } else { scope.requested(latest, cleared) };
         named && stated_quantity(scope, latest).into_iter().any(|units| request_matches_quantity(scope, latest, units))
     });
     let scope = eligible.next()?;
@@ -315,17 +316,21 @@ impl Scope {
             .replace_all(&normalize(&without_past_marker(&without_names(text))), " ").into_owned()
     }
 
-    fn ruled_out(&self, text: &str) -> Option<&'static str> {
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn measures_a_home(&self) -> bool { self.sizing == Sizing::Area }
+
+    fn ruled_out(&self, text: &str, cleared: bool) -> Option<&'static str> {
         if self.phrasing == Phrasing::Contains { return None; }
         let electric = self.service == "electric";
-        if electric && shows_electrical_fault(text) { return Some(ELECTRICAL_DOUBT); }
+        let stands = match (electric, cleared) { (false, _) => String::new(), (_, true) => standing(text), _ => plainly_standing(text) };
+        if electric && if cleared { shows_wet_or_faulty(&stands) } else { shows_electrical_fault(&stands) } { return Some(ELECTRICAL_DOUBT); }
         let read = self.read(text);
         if self.matches(&read) && self.barred(&read) { return Some("professional_assessment_required"); }
-        (electric && !plain_electrical_swap(text)).then(|| if shares_request(self, text) { "one_job_per_price_required" } else { ELECTRICAL_DOUBT })
+        (electric && !cleared && !plain_electrical_swap(&stands)).then(|| if shares_request(self, text) { "one_job_per_price_required" } else { ELECTRICAL_DOUBT })
     }
 
-    fn requested(&self, text: &str) -> bool {
-        (self.service != "electric" || plain_electrical_swap(text)) && self.asked(text)
+    fn requested(&self, text: &str, cleared: bool) -> bool {
+        (self.service != "electric" || cleared || plain_electrical_swap(&plainly_standing(text))) && self.asked(text)
     }
 
     fn asked(&self, text: &str) -> bool {
@@ -371,7 +376,7 @@ impl Scope {
     #[cfg(any(target_arch = "wasm32", test))]
     fn describes(&self, text: &str) -> bool {
         let normalized = normalize(text);
-        self.requested(text) || (self.case == "plumbing.tap-drip" && normalized.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == "voi")
+        self.requested(text, false) || (self.case == "plumbing.tap-drip" && normalized.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == "voi")
             && !SHOWER_OR_FIXED_FIXTURES.iter().any(|word| normalized.contains(word))
             && ["ro ri", "ro nuoc", "chay nuoc", "nho giot", "ri nuoc"].iter().any(|word| normalized.contains(word)))
     }
@@ -1018,7 +1023,7 @@ pub(crate) fn draft_matches(task: &Value, conversation: &str, case: &str) -> boo
         && matches!(task["status"].as_str(), Some("running" | "waiting_for_input"))
         && draft["service_id"] == scope.service
         && draft["description"].as_str().is_some_and(|description| {
-            !description.trim().is_empty() && (scope.subjects.is_empty() || scope.requested(description))
+            !description.trim().is_empty() && (scope.subjects.is_empty() || scope.requested(description, cleared(&task["artifact"])))
         })
         && draft["missing"].as_array().is_some_and(Vec::is_empty)
 }
@@ -1077,7 +1082,7 @@ impl ResearchIntent<'_> {
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn faucet_refinement(latest: &str) -> Option<u64> {
-    let (case, _) = research_case(latest)?;
+    let (case, _) = research_case(latest, false)?;
     if case != "plumbing.tap-replace" {
         return None;
     }
@@ -1096,6 +1101,16 @@ pub(crate) fn research_intent<'a, 'b>(
     args: &'a Value, latest: &str, items: impl Iterator<Item = &'b Value>,
     task: Option<&Value>, conversation: &str,
 ) -> Result<ResearchIntent<'a>, &'static str> {
+    priced_intent(args, latest, items, task, conversation, &Understood::default())
+}
+
+#[derive(Default)]
+pub(crate) struct Understood { pub(crate) cleared: bool, pub(crate) job: Option<String>, pub(crate) quantity: Option<u64> }
+
+pub(crate) fn priced_intent<'a, 'b>(
+    args: &'a Value, latest: &str, items: impl Iterator<Item = &'b Value>,
+    task: Option<&Value>, conversation: &str, understood: &Understood,
+) -> Result<ResearchIntent<'a>, &'static str> {
     let case = args["case_id"].as_str().unwrap_or_default();
     let mut items = items.filter(|item| item["source_id"] == case && item["source_kind"] == "synthetic_case");
     let item = items.next().ok_or("retrieve_relevant_case_first")?;
@@ -1110,9 +1125,12 @@ pub(crate) fn research_intent<'a, 'b>(
         .filter(|(scope, units)| scope.units.contains(units) && args["scope_confirmed"] == true)
         .ok_or("bounded_scope_or_quantity_required")?;
     if task.is_some_and(|task| crate::photo_evidence::hazardous(&task["artifact"])) { return Err("photo_hazard_requires_inspection"); }
+    if let Some(reason) = task.and_then(|task| stated_danger(&task["artifact"])) { return Err(reason); }
+    let cleared_here = understood.cleared || task.is_some_and(|task| cleared_for(&task["artifact"], latest));
     let drafted = task.map(|task| &task["artifact"]["draft"]).filter(|draft| draft["service_id"] == scope.service).and_then(|draft| draft["description"].as_str());
-    if let Some(reason) = [Some(latest), drafted].into_iter().flatten().find_map(|text| scope.ruled_out(text)) { return Err(reason); }
-    if !request_matches_quantity(scope, latest, units) && !task.is_some_and(|task| confirmed_quantity_reused(task, scope, units, latest, conversation, case)) && !task.is_some_and(|task| {
+    if let Some(reason) = [Some(latest), drafted].into_iter().flatten().find_map(|text| scope.ruled_out(text, cleared_here)) { return Err(reason); }
+    let understood_quantity = understood.quantity == Some(units) && price_requested(latest) && stated_quantity(scope, latest).iter().all(|stated| *stated == 0) && !per_part(latest);
+    if !understood_quantity && !request_matches_quantity(scope, latest, units) && !task.is_some_and(|task| confirmed_quantity_reused(task, scope, units, latest, conversation, case)) && !task.is_some_and(|task| {
         let draft = &task["artifact"]["draft"];
         let readiness = &task["artifact"]["diagnostic_readiness"];
         let latest = normalize(latest);
@@ -1136,7 +1154,9 @@ pub(crate) fn research_intent<'a, 'b>(
         !confirmed.is_empty() && (confirmed.len() != 1 || !confirmed.contains(&units))
     }) { return Err("update_service_draft_quantity_first"); }
     let requested = description.unwrap_or(latest);
-    if !scope.subjects.is_empty() && !scope.requested(requested) {
+    let named = understood.job.as_deref().is_some_and(|job| scope.phrasing != Phrasing::Contains && (cleared_here || scope.service != "electric" || plain_electrical_swap(&plainly_standing(requested)))
+        && scope.asked(job) && !scope.barred(&scope.read(requested)));
+    if !scope.subjects.is_empty() && !named && !scope.requested(requested, cleared_here) {
         return Err("current_matching_service_draft_required");
     }
     if shares_request(scope, requested) { return Err("one_job_per_price_required"); }
@@ -1243,6 +1263,7 @@ pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) ->
     let narrowed: Vec<&Value> = if pool.len() > 1 { pool.iter().copied().filter(wanted).collect() } else { pool };
     let [task] = narrowed.as_slice() else { return skip("multiple_eligible_requests"); };
     if crate::photo_evidence::hazardous(&task["artifact"]) { return skip("photo_hazard_requires_inspection"); }
+    if stated_danger(&task["artifact"]).is_some() { return skip(STATED_DANGER); }
     let (scope, units) = match recovery_scope(task) {
         Ok(found) => found,
         Err(reason) => return skip(reason),
@@ -1331,9 +1352,14 @@ pub(crate) fn revise_draft_artifact(artifact: &Value, draft: &Value) -> Value {
             && let Some(kept) = crate::photo_evidence::after_revision(&photos, &artifact["draft"], draft) {
             fields.insert("photos".into(), kept);
         }
+        if let Some(understanding) = fields.remove("understanding") {
+            fields.insert("understanding".into(), crate::understanding::after_revision(&understanding, &artifact["draft"], draft));
+        }
     }
     fields.insert("draft".into(), draft.clone());
-    Value::Object(fields)
+    let mut revised = Value::Object(fields);
+    crate::understanding::described(&mut revised);
+    revised
 }
 
 pub(crate) fn submission_price_summary(artifact: &Value) -> String {
@@ -1366,6 +1392,7 @@ pub(crate) fn prepare_offer_artifact(task: &Value, evidence: &Value, args: &Valu
         return Err("draft_incomplete");
     }
     if crate::photo_evidence::hazardous(&artifact) { return Err("photo_hazard_requires_inspection"); }
+    if let Some(reason) = stated_danger(&artifact) { return Err(reason); }
     if ready["market_evidence_persisted"] != true {
         return Err("task_bound_research_required");
     }
@@ -1520,6 +1547,9 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
             Some("assess_immediate_safety") => "Kael cần làm rõ dấu hiệu nguy hiểm trước khi xem xét giá. Nếu nguy hiểm đang xảy ra, hãy rời vị trí không an toàn và gọi hỗ trợ khẩn cấp từ nơi an toàn.",
             Some("photo_hazard_requires_inspection") => "Ảnh bạn gửi có dấu hiệu nguy hiểm nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp trước khi báo giá.",
             Some(ELECTRICAL_DOUBT) => "Kael chưa chắc tình trạng điện ở chỗ này nên không tra giá. Thợ cần kiểm tra trực tiếp trước khi báo giá. Nếu chỗ đó nóng, khét, tóe lửa, giật hoặc dính nước, hãy ngừng dùng.",
+            Some(DANGER_ANSWER) => "Kael cần biết chỗ đó có an toàn không trước khi tra giá.",
+            Some(COVERAGE_ANSWER) => "Kael cần biết diện tích bạn nêu là cả nhà hay một phần trước khi tra giá.",
+            Some(STATED_DANGER) => "Bạn cho biết có dấu hiệu nguy hiểm hoặc chưa chắc là an toàn, nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp trước khi báo giá.",
             Some("professional_assessment_required") => "Hạng mục này cần người có chuyên môn kiểm tra điều kiện thực tế trước khi có thể ước tính chi phí.",
             Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required"
                 | "unsupported_capacity_or_equipment") =>
@@ -2163,6 +2193,10 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
             assert_eq!(described(filed, description, "electric"), Some("electrical_condition_requires_inspection"), "{filed} {description}");
         }
         assert_eq!(described("electric", "Lắp đèn chùm phòng khách", "electric"), None);
+        let told = |danger: &str, filed: &str, description: &str| crate::photo_evidence::hazard_near(&json!([{"conversation_id":"c1","kind":"service_request","status":"running",
+            "artifact":{"understanding":{"danger":danger},"draft":{"service_id":filed,"description":description}}}]), "c1", "electric");
+        assert_eq!((told("cleared", "electric", "Ổ cắm xài hổng chắc"), told("cleared", "electric", "Ổ cắm bị khét")), (None, Some("electrical_condition_requires_inspection")));
+        assert_eq!((told("active", "electric", "Thay 1 ổ cắm"), told("unclear", "", "Thay 1 ổ cắm"), told("active", "sofa", "Giặt sofa")), (Some(STATED_DANGER), Some(DANGER_ANSWER), None));
         assert_eq!(described("other", "Nệm có mùi ẩm", "electric"), None);
         let sent = |artifact: Value, asked: &str| crate::photo_evidence::hazard_near(&json!([{"conversation_id":"c1","kind":"service_request","status":"completed","artifact":artifact}]), "c1", asked);
         assert_eq!(sent(json!({"draft":{"service_id":"electric","description":"Thay 2 ổ cắm và lắp đèn chùm phòng khách"}}), "electric"), None);
@@ -2384,7 +2418,7 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
     fn thirteen_priced_jobs_are_told_apart_and_never_priced_together() {
         assert_eq!(SCOPES.len(), JOBS.len());
         for (case, service, units, latest) in JOBS {
-            assert_eq!(research_case(latest).map(|(case, _)| case), Some(case), "{latest}");
+            assert_eq!(research_case(latest, false).map(|(case, _)| case), Some(case), "{latest}");
             assert_eq!(scope_for(case).unwrap().service, service);
             let args = json!({"case_id":case,"units":units,"scope_confirmed":true});
             assert_eq!(intent_for(&args, latest, None).map(|intent| intent.units), Ok(units), "{latest}");
@@ -2399,7 +2433,7 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
             ("cleaning.whole-home", "Tổng vệ sinh nhà 60 m2 và thay 1 ổ khóa cửa giá bao nhiêu?"),
             ("minor_repairs.tv-bracket", "Treo 1 tivi 55 inch và thay 1 công tắc giá bao nhiêu?"),
         ] {
-            assert_eq!(research_case(latest).map(|(case, _)| case).filter(|found| *found != case), None, "{latest}");
+            assert_eq!(research_case(latest, false).map(|(case, _)| case).filter(|found| *found != case), None, "{latest}");
             let units = if case == "cleaning.whole-home" { 60 } else { 1 };
             let args = json!({"case_id":case,"units":units,"scope_confirmed":true});
             assert_eq!(intent_for(&args, latest, None).err(), Some("one_job_per_price_required"), "{latest}");
@@ -2459,6 +2493,15 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
             ("minor_repairs.tv-bracket", "Treo 1 tivi 55 inch ở 12 Trần Hưng Đạo cho chị Thảo giá bao nhiêu?")] {
             assert_eq!(intent_for(&args(case), latest, None).err(), None, "{latest}");
         }
+        let lock = json!({"case_id":"minor_repairs.lock-replace","units":1,"scope_confirmed":true});
+        let case = json!({"source_id":"minor_repairs.lock-replace","source_kind":"synthetic_case","citation_ref":"kael:example"});
+        let read = |latest: &str, quantity: Option<u64>, task: Option<&Value>| priced_intent(&lock, latest, [&case].into_iter(), task, "conversation", &Understood { quantity, ..Understood::default() }).err();
+        assert_eq!((read("Thay khóa cửa phòng giá bao nhiêu?", Some(1), None), read("Thay khóa cửa phòng giá bao nhiêu?", None, None)), (None, Some("explicit_current_price_request_and_quantity_required")));
+        for latest in ["Mỗi phòng thay khóa cửa giá bao nhiêu?", "Thay 2 khóa cửa phòng giá bao nhiêu?", "Thay khóa cửa phòng giúp mình"] {
+            assert_eq!(read(latest, Some(1), None), Some("explicit_current_price_request_and_quantity_required"), "{latest}");
+        }
+        let unsafe_door = json!({"id":"draft","conversation_id":"conversation","kind":"service_request","status":"running","artifact":{"understanding":{"danger":"confirmed"},"draft":{"service_id":"minor-repair","description":"Thay 1 khóa cửa phòng","missing":[]}}});
+        assert_eq!(read("Thay 1 khóa cửa phòng giá bao nhiêu?", None, Some(&unsafe_door)), Some(STATED_DANGER));
         for (case, latest) in [("plumbing.tap-drip", "Vòi bếp rò nước nhiều em ơi, sửa 1 vòi giúp chị"), ("air_conditioning.deep-clean", "Vệ sinh 1 máy lạnh, máy bám bụi nhiều anh ơi")] {
             assert_eq!(intent_for(&args(case), latest, None).err(), Some("explicit_current_price_request_and_quantity_required"), "{latest}");
         }
@@ -2629,7 +2672,7 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let ask = |text: &str, units: u64| {
             let latest = format!("Tổng vệ sinh nhà {text} giá bao nhiêu?");
             let priced = intent_for(&json!({"case_id":"cleaning.whole-home","units":units,"scope_confirmed":true}), &latest, None).is_ok();
-            assert!(!priced || research_case(&latest).is_some(), "{latest}");
+            assert!(!priced || research_case(&latest, false).is_some(), "{latest}");
             priced
         };
         for text in ["60m2 x 3 tầng", "60 m2 x 3", "3 lầu, 1 lầu 60m2", "60m2/tầng, có 3 tầng", "3 tầng 60m2", "ba tầng, 60 m2", "1 trệt 1 lầu 60m2", "2 lau 60m2", "1 tret 1 lau 60m2", "2 LẦU, lau sàn 60m2", "2 lau cua kinh 60m2", "hai lau don 60m2", "1 tang 2 lau cua kinh 60m2", "2 căn hộ 60m2", "2 căn hộ, 60m2 một căn", "tầng 1 và tầng 2, 60m2", "tầng 1 và 2, 60m2", "trệt và lầu 1, 60m2", "60m2 và 40m2", "60m2 và 60m2", "60m2 có gác lửng", "phòng nào cũng 60m2", "60m2 và căn kế bên, cả hai", "60m2 chưa tính nhà bếp riêng", "trọ 8 phòng, một phòng 60m2",

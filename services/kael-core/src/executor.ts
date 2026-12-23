@@ -578,7 +578,7 @@ async function requestWorkflowApproval(ctx: ToolContext, args: Record<string, un
 }
 
 function askUserChoice(ctx: ToolContext, args: Record<string, unknown>): ToolExecution {
-  const options = (args.options as string[]).map(option => option.trim()).filter(Boolean);
+  const options = (args.options as string[] | undefined ?? []).map(option => option.trim()).filter(Boolean);
   const date = args.allow_date === true;
   if (options.length === 0 && !date) return failed('question_needs_options');
   ctx.emit({ type: 'question', question: { id: crypto.randomUUID(), prompt: String(args.question).trim(), options, date } });

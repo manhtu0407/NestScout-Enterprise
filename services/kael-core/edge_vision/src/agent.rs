@@ -2,12 +2,15 @@ use serde_json::{Value, json};
 
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard};
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{acknowledgement_only, answers_open_draft, counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, verified_amounts};
+use crate::market_evidence::{acknowledgement_only, answers_open_draft, counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, verified_amounts};
 use crate::memory;
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::order_reference;
 use crate::photo_evidence;
 use crate::photo_step;
+use crate::reading;
+use crate::understanding;
+use crate::vietnam;
 use crate::util::fingerprint;
 
 pub(crate) fn evaluate(input: &Value) -> Option<Value> {
@@ -27,14 +30,21 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "admit" => {
             let latest = input["latest"].as_str()?;
             if active_outlet_hazard(latest) {
-                return Some(json!({"scope":"hazard","reply":OUTLET_HAZARD_REPLY,"tools":[]}));
+                return Some(json!({"scope":"hazard","reply":OUTLET_HAZARD_REPLY,"tools":[],"reading":reading::accept("service", latest)}));
             }
-            let scope = parse_verdict(input["verdict"].as_str()?)?;
+            if let Some(reply) = vietnam::asked(latest).and_then(vietnam::reply) {
+                return Some(json!({"scope":"vietnam","reply":reply,"tools":[],"reading":null}));
+            }
+            let read = reading::accept(input["verdict"].as_str()?, latest)?;
+            if let Some(reply) = read["fact"].as_str().and_then(vietnam::reply) {
+                return Some(json!({"scope":"vietnam","reply":reply,"tools":[],"reading":null}));
+            }
+            let scope = if read["danger"] == "active" && input["mode"] != "worker" { Scope::Hazard } else { Scope::parse(read["scope"].as_str()?)? };
             let tools: Vec<_> = input["tools"].as_array()?.iter().filter_map(|tool| {
                 let id = tool["id"].as_str()?;
                 scope.admits(id, tool["read_only"].as_bool()?).then_some(id)
             }).collect();
-            Some(json!({"scope":scope.label(),"reply":scope.response(),"tools":tools}))
+            Some(json!({"scope":scope.label(),"reply":scope.response(),"tools":tools,"reading":read}))
         }
         "admission_draft" => {
             let conversation = input["conversation"].as_str()?;
@@ -43,7 +53,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let draft = &task["artifact"]["draft"];
             Some(json!({
                 "service": draft["service_id"], "description": draft["description"].as_str()?.chars().take(360).collect::<String>(),
-                "missing":draft["missing"],
+                "missing":draft["missing"], "open_question": understanding::waiting(&task["artifact"]).map(|asked| json!({"topic":asked["topic"],"answers":asked["options"]})),
             }))
         }
         "knowledge" => Some(match parse_retrieval(&input["response"]) {
@@ -54,7 +64,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "memory_query" => Some(json!(memory::query(input["text"].as_str()?)?)),
         "memory_recall" => memory::recall(&input["result"]),
         "market_case" => {
-            let (case_id, title) = research_case(input["latest"].as_str()?)?;
+            let (case_id, title) = research_case(input["latest"].as_str()?, understanding::understood(input, input["conversation"].as_str().unwrap_or_default()).cleared)?;
             Some(json!({"case_id":case_id,"query":title}))
         }
         "market_retry" => {
@@ -63,7 +73,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let drafts = active_drafts(input, conversation);
             if drafts.is_empty() {
                 let units = faucet_refinement(latest)?;
-                let (case, query) = research_case(latest)?;
+                let (case, query) = research_case(latest, false)?;
                 return Some(json!({"args":{"case_id":case,"units":units,"scope_confirmed":true},
                     "case_id":case,"query":query,"already_refined":false,"read_only":true}));
             }
@@ -78,16 +88,17 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let scope = scope_for(case)?;
             let args = json!({"task_id":task["id"],"case_id":case,"units":ready["units"],"scope_confirmed":true});
             let safe_case = json!({"source_id":case,"source_kind":"synthetic_case","citation_ref":ready["knowledge_ref"]});
-            research_intent(&args, latest, std::iter::once(&safe_case), Some(task), conversation).ok()?;
+            let intent = research_intent(&args, latest, std::iter::once(&safe_case), Some(task), conversation).ok()?;
+            if understanding::refusal(&json!({"task":task,"tasks":input["tasks"],"reading":input["reading"],"latest":latest}), conversation, intent.scope).is_some() { return None; }
             Some(json!({"args":args,"case_id":case,"query":scope.title,"already_refined":ready["refined_research"] == true}))
         }
         "market_intent" | "market_evidence" => {
             let conversation = input["conversation"].as_str()?;
-            let intent = research_intent(&input["args"], input["latest"].as_str()?, input["items"].as_array()?.iter(), input.get("task"), conversation)
+            let intent = priced_intent(&input["args"], input["latest"].as_str()?, input["items"].as_array()?.iter(), input.get("task"), conversation, &understanding::understood(input, conversation))
                 .and_then(|intent| match photo_evidence::hazard_near(&input["tasks"], conversation, intent.service()) {
                     Some(reason) if input["args"]["task_id"].is_null() => Err(reason),
-                    _ => Ok(intent),
-                });
+                    _ => understanding::refusal(input, conversation, intent.scope).map_or(Ok(intent), Err),
+                }).map_err(|reason| understanding::explained(reason, input, conversation));
             let intent = match intent {
                 Ok(intent) => intent,
                 Err(reason) => return Some(json!({"kind":"insufficient","reason":reason,"binding":false})),
@@ -118,7 +129,28 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             Some(evidence)
         }
         "diagnostic" => research_artifact(&input["task"], &input["evidence"], input["run_id"].as_str()?, input["persisted"] == true),
-        "revise_draft" => Some(crate::market_evidence::revise_draft_artifact(&input["artifact"], &input["draft"])),
+        "revise_draft" => Some(understanding::seeded(&crate::market_evidence::revise_draft_artifact(&input["artifact"], &input["draft"]),
+            &input["reading"], input["latest"].as_str().unwrap_or_default())),
+        "understanding_answered" => Some(json!(understanding::answers_question(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?))),
+        "understanding_note" => {
+            let drafts = understanding::open_drafts(&input["tasks"], input["conversation"].as_str()?);
+            let [task] = drafts.as_slice() else { return None; };
+            let mut noted = understanding::noted(task, &input["reading"], input["latest"].as_str()?, input["run_id"].as_str()?)?;
+            noted["task_id"] = task["id"].clone();
+            Some(noted)
+        }
+        "understanding_guidance" => {
+            let drafts = understanding::open_drafts(&input["tasks"], input["conversation"].as_str()?);
+            let artifact = match drafts.as_slice() { [task] => task["artifact"].clone(), _ => Value::Null };
+            Some(json!(understanding::guidance(&understanding::seeded(&artifact, &input["reading"], input["latest"].as_str().unwrap_or_default()), &input["reading"])))
+        }
+        "understanding_next" => {
+            let drafts = understanding::open_drafts(&input["tasks"], input["conversation"].as_str()?);
+            let [task] = drafts.as_slice() else { return None; };
+            understanding::next(&task["artifact"], &input["reading"]).map(|topic| json!(topic))
+        }
+        "understanding_ask" => Some(understanding::ask(input, input["conversation"].as_str()?, input["run_id"].as_str()?)
+            .unwrap_or_else(|reason| json!({"error":reason}))),
         "submission_price_summary" => Some(json!(crate::market_evidence::submission_price_summary(&input["artifact"]))),
         "market_public" => Some(market_public(&input["evidence"])),
         "verified_amounts" => Some(json!(verified_amounts(&input["evidence"], &input["offer"]))),
@@ -176,19 +208,6 @@ fn active_drafts<'a>(input: &'a Value, conversation: &str) -> Vec<&'a Value> {
     input["tasks"].as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation
         && task["kind"] == "service_request"
         && matches!(task["status"].as_str(), Some("running" | "waiting_for_input"))).collect()
-}
-
-fn parse_verdict(raw: &str) -> Option<Scope> {
-    if let Some(verdict) = Scope::parse(raw) {
-        return Some(verdict);
-    }
-    let value = raw.trim();
-    let value = value.strip_prefix("```json\n")
-        .and_then(|contents| contents.strip_suffix("\n```")).unwrap_or(value);
-    let envelope: Value = serde_json::from_str(value).ok()?;
-    let fields = envelope.as_object()?;
-    (fields.len() == 1).then_some(())?;
-    Scope::parse(fields.get("scope")?.as_str()?)
 }
 
 fn photo(id: &str) -> bool { id == "service_request_photos" }

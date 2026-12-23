@@ -202,12 +202,52 @@ pub(crate) fn shows_electrical_fault(text: &str) -> bool {
     words(&harmless_removed(text)).iter().any(|word| FAULT_WORDS.contains(word))
 }
 
+fn without_denials(text: &str, settled: fn(&str) -> bool) -> String {
+    static DENIED: OnceLock<Regex> = OnceLock::new();
+    let denied = DENIED.get_or_init(|| {
+        let faults = FAULT_WORDS.join("|");
+        let never = "(?:không|khong|ko|chẳng|chả|hổng|hông|hong)";
+        let seen = r"(?:hề|he|có|co|bị|bi|thấy|thay|nghe|ngửi|mùi|mui)\s+";
+        Regex::new(&format!(r"(?i)\b(phải\s+(?:là\s+)?|phai\s+(?:la\s+)?)?{never}\s+(?:{seen})*(?:{faults})\b(?:\s*(?:(?:hay|hoặc|hoac)\s+(?:{never}\s+)?|,?\s*(?:(?:và|va|cũng|cung)\s+)?{never}\s+)(?:{seen})*(?:{faults})\b)*(\s*[^\s,.;!?]*)")).expect("a denied fault")
+    });
+    denied.replace_all(&text.nfc().collect::<String>(), |found: &regex::Captures| {
+        let next = found[2].to_lowercase();
+        if found.get(1).is_some() || !settled(next.trim()) { found[0].to_owned() } else { format!(" {}", if matches!(next.trim(), "gì" | "gi" | "chi" | "đâu" | "dau") { "" } else { &found[2] }) }
+    }).into_owned()
+}
+
+pub(crate) fn standing(text: &str) -> String {
+    without_denials(text, |next| !matches!(next, "lắm" | "lam" | "nhiều" | "nhieu" | "mấy" | "may" | "bằng" | "bang" | "như" | "nhu" | "hơn" | "hon" | "hẳn" | "han" | "nữa" | "nua"
+        | "lúc" | "luc" | "khi" | "luôn" | "luon" | "thường" | "thuong" | "liên" | "lien" | "suốt" | "suot" | "quá" | "qua"))
+}
+
+pub(crate) fn plainly_standing(text: &str) -> String { without_denials(text, |next| matches!(next, "" | "gì" | "gi" | "chi" | "đâu" | "dau")) }
+
+pub(crate) fn electrical_items(text: &str) -> HashSet<&'static str> {
+    let plain = normalize(text);
+    [("o cam", "o cam"), ("o dien", "o cam"), ("cong tac", "cong tac"), ("cau dao", "cau dao"), ("tu dien", "tu dien"), ("day dien", "day dien"), ("quat", "quat"), ("bong den", "bong den")]
+        .into_iter().filter(|(word, _)| has_phrase(&plain, word)).map(|(_, item)| item).collect()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn grave_sign(text: &str) -> bool {
+    static GRAVE: OnceLock<Regex> = OnceLock::new();
+    GRAVE.get_or_init(|| Regex::new(r"\b(?:tê tay|tê tê|giật tê|điện giật|giật điện|bị giật|khét|khen khét|tia lửa|tóe lửa|toé lửa|bén lửa|bốc khói|chập điện|rò điện|(?:mùi|xì|rò|hở) ga[sz]?|te tay|dien giat|giat dien|khet|toe lua|ben lua|boc khoi|chap dien|ro dien|(?:mui|xi|ro|ho) ga[sz]?)\b")
+        .expect("signs that are dangerous on any job")).is_match(&harmless_removed(text))
+}
+
+fn outlet_named(plain: &str) -> bool { ["o cam", "o dien", "cong tac"].iter().any(|item| has_phrase(plain, item)) }
+
+pub(crate) fn shows_wet_or_faulty(text: &str) -> bool {
+    shows_electrical_fault(text) || outlet_named(&normalize(text)) && words(&harmless_removed(text)).iter().any(|word| matches!(*word, "nước" | "nuoc" | "mưa" | "dính"))
+}
+
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn electrical_doubt(text: &str, filed: &str, sent: bool) -> bool {
     let plain = normalize(text);
-    let outlet = ["o cam", "o dien", "cong tac"].iter().any(|item| has_phrase(&plain, item));
+    let outlet = outlet_named(&plain);
     let unfiled = matches!(filed, "" | "other");
-    let faulty = shows_electrical_fault(text) || outlet && words(&harmless_removed(text)).iter().any(|word| matches!(*word, "nước" | "nuoc" | "mưa" | "dính"));
+    let faulty = shows_wet_or_faulty(text);
     faulty && (outlet || filed == "electric" || unfiled && has_phrase(&plain, "dien"))
         || !sent && outlet && (unfiled || filed == "electric") && !plain_electrical_swap(text)
 }

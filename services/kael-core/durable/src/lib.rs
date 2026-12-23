@@ -20,6 +20,8 @@ mod photo_step;
 pub mod policy;
 mod market_evidence;
 pub mod pricing;
+#[cfg(test)]
+mod reading;
 pub mod reconciler;
 pub mod request;
 pub mod runctx;
@@ -29,5 +31,8 @@ pub mod store;
 pub mod suggestion;
 pub mod tasks;
 pub mod tools;
+mod understanding;
 pub mod util;
+#[cfg(test)]
+mod vietnam;
 pub mod web_sources;

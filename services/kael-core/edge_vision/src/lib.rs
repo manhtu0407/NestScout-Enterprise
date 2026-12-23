@@ -34,6 +34,15 @@ mod tasks;
 #[path = "../../durable/src/util.rs"]
 mod util;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/reading.rs"]
+mod reading;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/understanding.rs"]
+mod understanding;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/vietnam.rs"]
+mod vietnam;
+#[cfg(target_arch = "wasm32")]
 mod agent;
 mod pricing;
 mod provider;
@@ -206,7 +215,7 @@ fn domain_policy(kind: u32) -> &'static str {
         2 => domain_contract::OUTPUT_POLICY,
         3 => domain_contract::REDIRECT,
         4 => domain_contract::OUTLET_HAZARD_REPLY,
-        5 => domain_contract::INPUT_POLICY,
+        5 => reading::POLICY,
         6 => domain_contract::SERVING_POLICY,
         7 => domain_contract::CLARIFY,
         8 => domain_contract::REVIEW_WITHHELD,
