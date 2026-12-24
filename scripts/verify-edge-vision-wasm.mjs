@@ -857,9 +857,9 @@ for (const [reason, web] of Object.entries({
   assert.match(unverified.text, /Kael chưa kiểm chứng được phần này từ nguồn đáng tin\. Thợ sẽ kiểm tra tại chỗ trước khi làm\.$/, reason);
 }
 const approvedRule = { status: 'matched', method: 'lexical', items: [{ ...dripKnowledge.items[0], source_id: 'rule.drain', source_revision: 1, source_kind: 'government_rule', provenance: 'public_source', trust_tier: 'owner_approved',
-  title: 'Quy định thoát nước', excerpt: drain, source_uri: 'https://moc.gov.vn/quy-dinh', case_data: null, citation_ref: `kael:rule.drain@1#${dripKnowledge.items[0].content_hash}` }] };
+  title: 'Máy lạnh chảy nước: quy định thoát nước', excerpt: drain, source_uri: 'https://moc.gov.vn/quy-dinh', case_data: null, citation_ref: `kael:rule.drain@1#${dripKnowledge.items[0].content_hash}` }] };
 const known = await askWeb({ knowledge: approvedRule, search: () => assert.fail('The approved source was enough'), extract: () => assert.fail('No page to read') });
-assert.match(known.text, /\n\nNguồn web đã tra cứu:\n- \[Quy định thoát nước\]\(https:\/\/moc\.gov\.vn\/quy-dinh/);
+assert.match(known.text, /\n\nNguồn web đã tra cứu:\n- \[Máy lạnh chảy nước: quy định thoát nước\]\(https:\/\/moc\.gov\.vn\/quy-dinh/);
 assert.equal('web_evidence' in known.evidence, false);
 const slow = async waitMs => {
   const turnStore = memoryStore(createDb(), users.customer.id);
