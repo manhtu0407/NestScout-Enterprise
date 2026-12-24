@@ -161,7 +161,6 @@ export function ChatComposer({ value, onChange, onSubmit, error, besideHistory =
         cursorColor={colors.activeSendSurface}
         multiline
         maxLength={5000}
-        numberOfLines={1}
         onLayout={event => {
           if (Platform.OS === 'web') setInputWidth(event.nativeEvent.layout.width);
           else setInputHeight(event.nativeEvent.layout.height);
