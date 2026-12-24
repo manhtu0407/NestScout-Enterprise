@@ -167,7 +167,7 @@ function requestFailure(error: unknown, signal: AbortSignal): KaelTurnOutcome {
     return refused('provider_unavailable', `Cấu hình kết nối Kael trên bản TestFlight chưa hợp lệ: ${error.message}`, false);
   }
   if (error instanceof AuthSessionError) {
-    return refused('unauthenticated', 'Phiên Supabase Auth không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', false);
+    return refused('unauthenticated', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', false);
   }
   return { kind: 'interrupted' };
 }
@@ -189,11 +189,11 @@ async function refusalFrom(response: Response): Promise<KaelTurnOutcome> {
 }
 
 function refusalForStatus(status: number): KaelTurnOutcome {
-  if (status === 401) return refused('unauthenticated', 'Phiên Supabase Auth không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', false);
+  if (status === 401) return refused('unauthenticated', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', false);
   if (status === 403) return refused('invalid_request', 'Tài khoản này chưa được cấp quyền dùng Kael ở chế độ hiện tại.', false);
   if (status === 429) return refused('rate_limited', 'Kael đang nhận quá nhiều yêu cầu từ tài khoản này. Vui lòng thử lại sau ít phút.', true);
-  if ([502, 503, 504].includes(status)) return refused('provider_unavailable', `Kael Backend hoặc AI Provider hiện không sẵn sàng (HTTP ${status}). Vui lòng thử lại sau.`, true);
-  return refused('provider_error', `Kael không nhận được phản hồi hợp lệ từ Backend (HTTP ${status}). Vui lòng thử lại.`, true);
+  if ([502, 503, 504].includes(status)) return refused('provider_unavailable', `Kael tạm thời chưa sẵn sàng (HTTP ${status}). Vui lòng thử lại sau.`, true);
+  return refused('provider_error', `Kael chưa nhận được câu trả lời hợp lệ (HTTP ${status}). Vui lòng thử lại.`, true);
 }
 
 export const kaelReconnectDelaysMs: readonly number[] = [1000, 2000, 4000, 8000, 15000];

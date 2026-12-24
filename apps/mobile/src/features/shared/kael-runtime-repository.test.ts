@@ -219,7 +219,7 @@ test('invalid TestFlight config and Auth are definite refusals while network fai
 
   mockGetSession.mockResolvedValueOnce({ data: { session: null }, error: null });
   const auth = await streamKaelTurn('customer-a', request, () => undefined, new AbortController().signal, jest.fn());
-  expect(auth).toEqual(expect.objectContaining({ kind: 'refused', code: 'unauthenticated', message: expect.stringContaining('Supabase Auth') }));
+  expect(auth).toEqual(expect.objectContaining({ kind: 'refused', code: 'unauthenticated', message: expect.stringContaining('Phiên đăng nhập') }));
 
   const disconnected = await streamKaelTurn('customer-a', request, () => undefined, new AbortController().signal,
     jest.fn(async () => { throw new TypeError('Network request failed'); }), []);
@@ -439,7 +439,7 @@ test('cancelling while waiting to reconnect stops without another request', asyn
 });
 
 test('the exact Gateway consent_required refusal reaches the client as a non-retryable consent code', async () => {
-  const gatewayBody = { error: { code: 'consent_required', message: 'Bạn cần đồng ý chia sẻ dữ liệu với AI trong Kael trước khi tiếp tục. Tin nhắn chưa được gửi tới nhà cung cấp AI.', retryable: false } };
+  const gatewayBody = { error: { code: 'consent_required', message: 'Bạn cần bật chia sẻ dữ liệu với Kael trước khi tiếp tục. Tin nhắn chưa được gửi đi.', retryable: false } };
   mockGetSession.mockResolvedValue({ data: { session: { user: { id: 'customer-a' }, access_token: 'token-a' } }, error: null });
   const response = { ok: false, status: 403, body: null, json: async () => gatewayBody } as unknown as Response;
   const outcome = await streamKaelTurn('customer-a', request, () => undefined, new AbortController().signal, jest.fn(async () => response));

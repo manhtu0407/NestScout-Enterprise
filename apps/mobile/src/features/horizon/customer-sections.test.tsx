@@ -344,7 +344,7 @@ test('AI data sharing is a separate explicit privacy choice', async () => {
   expect(await screen.findByText('minh@example.test')).toBeTruthy();
   expect(screen.getByText('Đã liên kết')).toBeTruthy();
   expect(screen.getAllByText('Chưa liên kết')).toHaveLength(2);
-  expect(screen.getByText(/tin nhắn.*dịch vụ AI bên ngoài/)).toBeTruthy();
+  expect(screen.getByText(/tin nhắn.*dịch vụ bên ngoài/)).toBeTruthy();
   expect(screen.getByText(/Tắt bất cứ lúc nào.*Kael sẽ không trả lời được/)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Chia sẻ dữ liệu với Kael'));
   expect(mockSetAiConsent).toHaveBeenCalledWith(true);

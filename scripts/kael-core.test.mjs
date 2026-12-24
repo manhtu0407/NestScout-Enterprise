@@ -2404,7 +2404,7 @@ test('consent_required flows from the database status through the Gateway to the
   assert.equal(refused.error.error.code, 'consent_required');
   assert.equal(refused.error.error.retryable, false);
   assert.ok(kaelFailureCodes.includes(refused.error.error.code), 'the mobile client recognizes the code');
-  assert.match(refused.error.error.message, /đồng ý chia sẻ dữ liệu với AI/);
+  assert.match(refused.error.error.message, /bật chia sẻ dữ liệu với Kael/);
   assert.equal(provider.requests.length, 0, 'no content reaches a provider without consent');
   const unauthenticated = await app.send({ token: 'not-a-real-token-value-0000' }, { request_id: '11111111-1111-4111-8111-111111111111', conversation_id: null, mode: 'client', action: { type: 'message', text: 'x' } });
   assert.equal(unauthenticated.status, 401, 'authentication is still enforced before the consent gate');
