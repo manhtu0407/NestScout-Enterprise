@@ -23,12 +23,14 @@ fn taken_for(photos: &Value, category: Option<&str>) -> Value {
 
 pub(crate) fn after_revision(photos: &Value, before: &Value, after: &Value) -> Option<Value> {
     let held = if reopened(photos) { &photos["previous"] } else { photos };
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let another_item = crate::job_measure::moves_to_another_item(&[&text(&held["seen"]["device"]), &text(&before["description"])], &text(&after["description"]));
     let (before, after) = (before["service_id"].as_str().unwrap_or_default(), after["service_id"].as_str().unwrap_or_default());
     let origin = held["taken_for"].as_str().or(photos["taken_for"].as_str()).unwrap_or(before);
-    if matches!(origin, "" | "other") { return Some(photos.clone()); }
-    if after.is_empty() { return Some(taken_for(photos, Some(origin))); }
+    if !another_item && matches!(origin, "" | "other") { return Some(photos.clone()); }
+    if !another_item && after.is_empty() { return Some(taken_for(photos, Some(origin))); }
     let mut kept = taken_for(photos, None);
-    if origin == after || held["seen"]["service_id"] == after { return Some(kept); }
+    if !another_item && (origin == after || held["seen"]["service_id"] == after) { return Some(kept); }
     if photos["status"] != "requested" { return None; }
     kept["previous"] = Value::Null;
     kept["request"] = Value::Null;

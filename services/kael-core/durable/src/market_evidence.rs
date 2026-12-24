@@ -2200,6 +2200,33 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
     }
 
     #[test]
+    fn photos_of_one_item_never_follow_another_item_of_the_same_service() {
+        let read = |device: &str, service: &str| json!({"status":"read","asks":1,"media_ids":["a"],"note":"Ảnh hiện trường","seen":{"service_id":service,"device":device}});
+        let revised = |photos: &Value, service: &str, before: &str, after: &str| {
+            let draft = |description: &str| json!({"description":description,"service_id":service,"missing":[]});
+            revise_draft_artifact(&json!({"draft":draft(before),"photos":photos,"photo_danger":"scorch"}), &draft(after))
+        };
+        for (device, service, before, after) in [
+            ("vòi bếp", "water", "Vòi bếp rỉ nước", "Bồn cầu bị nghẹt"), ("vòi bếp", "water", "Chỗ này rỉ nước", "Bon cau bi nghet"),
+            ("ổ cắm", "electric", "Thay 1 ổ cắm lỏng", "Thay 1 công tắc hỏng"),
+        ] {
+            let photos = read(device, service);
+            let moved = revised(&photos, service, before, after);
+            assert_eq!((&moved["photos"], &moved["photo_danger"]), (&Value::Null, &json!("scorch")), "{before} -> {after}");
+            let open = json!({"status":"requested","asks":2,"media_ids":[],"note":"","view":{"id":"box"},"request":"Giá bao nhiêu?","previous":photos});
+            let kept = revised(&open, service, before, after)["photos"].clone();
+            assert_eq!((&kept["view"], &kept["previous"], &kept["request"]), (&open["view"], &Value::Null, &Value::Null), "{before} -> {after}");
+        }
+        for (device, before, after) in [
+            ("vòi bếp", "Vòi bếp rỉ nước", "Thay vòi bếp mới, nhà ở tầng 3"), ("vòi lavabo", "Vòi rỉ nước", "Lavabo rỉ nước ở chân vòi"),
+            ("vòi bếp", "Vòi bếp rỉ nước", "Rỉ nước nhiều hơn từ tối qua"), ("đường ống", "Ống nước rò", "Bồn cầu bị nghẹt"),
+        ] {
+            let photos = read(device, "water");
+            assert_eq!(revised(&photos, "water", before, after)["photos"], photos, "{before} -> {after}");
+        }
+    }
+
+    #[test]
     fn a_price_asked_without_naming_the_draft_still_meets_the_danger_in_its_photos() {
         let near = |status: &str, service: &str, danger: &str, conversation: &str| crate::photo_evidence::hazard_near(&json!([{"conversation_id":"c1","kind":"service_request","status":status,
             "artifact":{"photo_danger":danger,"draft":{"service_id":service}}}]), conversation, "electric") == Some("photo_hazard_requires_inspection");

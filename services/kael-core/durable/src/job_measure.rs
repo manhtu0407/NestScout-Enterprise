@@ -453,6 +453,18 @@ const FIXTURES: [&str; 33] = ["ke sach", "ke tivi", "gia sach", "tu bep", "tu gi
     "binh nong lanh", "may nuoc nong", "may hut mui", "day dien"];
 const MARKED_FIXTURES: [&str; 8] = ["kệ", "tủ", "đèn", "ghế", "chậu", "vòi", "chuông", "chìa"];
 
+fn items_in(text: &str) -> Vec<&'static str> {
+    let (written, plain) = (written(text), normalize(text));
+    CARE.iter().chain(&FIXTURES).filter(|item| has_phrase(&plain, item))
+        .chain(MARKED_CARE.iter().chain(&MARKED_FIXTURES).filter(|item| has_phrase(&written, item))).copied().collect()
+}
+
+pub(crate) fn moves_to_another_item(before: &[&str], after: &str) -> bool {
+    let known: Vec<&str> = before.iter().flat_map(|text| items_in(text)).collect();
+    let named = items_in(after);
+    !known.is_empty() && !named.is_empty() && !named.iter().any(|item| known.contains(item))
+}
+
 struct Extras {
     located: Regex,
     joined: Regex,
