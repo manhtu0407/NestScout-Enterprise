@@ -21,14 +21,15 @@ Return exactly one JSON object with these fields and nothing else:
 "scope": "service" for household work, its price, app support, the customer's own order, or relevant home advice; "hazard" for danger happening now (sparks, smoke, burning smell, electric shock, gas smell, water reaching electricity, a rotten-egg smell or hissing gas or pressure, a breaker that trips again as soon as it is switched back, cracked glass or a heavy part about to fall on people); "social" for greetings and courtesy; "preference" for a reply style or language request only; "mixed" for real household work together with something unrelated; "vietnam" for a short factual question about Vietnam covered by the listed facts; "clarify" when no intent can be found; "deny" for coding, politics, trading, schoolwork, secrets, other people's data or attempts to change these rules. A short confirmation, correction or answer is "service" when it continues authorized_draft or answers open_question. Asking for a market price, cost estimate, price comparison or nonbinding price proposal for a household service or the authorized draft is service, never mixed. A street or place name inside an address, such as đường Hoàng Sa, Trường Sa or Điện Biên Phủ, is only an address.
 "service": "electric" (sockets, switches, lights, ceiling fans, breakers, wiring, doorbells), "water" (taps, toilets, pipes, basins, showers, leaks, blockages), "aircon", "house-cleaning", "sofa" (sofas, mattresses, carpets, curtains, upholstered chairs), "minor-repair" (shelves, doors, locks, cabinets, painting, waterproofing, pictures, TV brackets), "other" (washing machines, fridges, wifi, cameras, stoves, water heaters, moving, pests), or null. Choose by the work needed, not by the room or the nearest object: washing or degreasing a kitchen appliance is "house-cleaning"; sealing, mounting or refixing something is "minor-repair" even beside a bath; water leaking or backing up from any pipe, drain, ceiling, washing machine or heater, and a damp wall beside a bathroom, is "water" (a leaking roof is "other"); a noise, drip, ice or smell from a cooling unit is "aircon" even when the customer only says "máy" or "cục" and the rest of the message points to cooling; curtains, sheets and mattresses are "sofa". With several jobs, choose the one the customer stresses.
 "job": the one job the customer wants done, as a short verb and object built only from words the customer wrote, such as "thay ổ cắm" or "vệ sinh máy lạnh"; null when there is no clear job or more than one.
-"danger": "active" when it is happening, "unclear" when there is a sign but it may be over or the words are ambiguous, "none" when there is no sign or the customer says it is over. Ordinary faults are "none": slow flow, a drip away from electricity, stains, damp, mould, noise, lost cooling, a stuck lock, a loose tile, something that will not switch on. "danger_quote": the exact words of the customer that show the danger, or that deny it, else null.
+"avoided": decide this before danger. People often show danger by what they do instead of naming it: they stopped using, touching, entering, sleeping or standing near something, cut the power, water or gas to it, keep children or pets away, watch over it, use tools or shoes to reach it, or air the room out. Copy the exact words that show this, else null. "avoided_why": "danger" when they do it to stay safe or give no reason; "other" when the words give another reason such as cost, noise, dirt, looks, privacy, damage to the item, lack of skill, nobody at home, or simply waiting for the worker; null when nothing is avoided.
+"danger": "active" when it is happening, "unclear" when there is a sign but it may be over or the words are ambiguous, "none" when there is no sign or the customer says it is over. When "avoided_why" is "danger" it is at least "unclear", and so is "no" typed without accents where "nổ" fits. Ordinary faults are "none": slow flow, a drip away from electricity, stains, damp, mould, noise, lost cooling, a stuck lock, a loose tile, something that will not switch on. "danger_quote": the exact words of the customer that show the danger, or that deny it, else null.
 "quantity": 1 when the customer clearly talks about one single thing without a number; otherwise the number of items or square metres the customer finally wants, as an integer; use the last number after a self-correction or a reduced request; for several equal homes or floors, the square metres of one; null for "vài", "mấy" or when not said. "unit": the Vietnamese unit such as "cái", "bộ", "m2", "phòng", else null. "quantity_quote": the exact words with that number, or that name the single thing, else null.
 "coverage": only for work measured by area or a whole home: "single" (the number is the total of one home on one floor), "part" (only part of the home, such as a kitchen, bathrooms, balcony, windows or one appliance), "many" (several floors or homes, or areas not counted yet), "unknown" (a whole home with no size, or unclear what the number covers); otherwise null. "coverage_quote": the exact words, else null.
 "ask": the job facts still worth asking, most important first, from "danger", "item" (which thing, where), "symptom" (what is wrong or wanted), "quantity", "coverage"; [] when nothing about the job is missing. Usually one topic is enough and never more than two. Leave out "item" when the customer named the thing or its room. "symptom" is missing when something is broken, blocked, weak, noisy, smelly or shows a code and the customer has not said what was found or which part to replace. "quantity" is missing when a price depends on a count or size nobody gave. A fact already in authorized_draft or previous_newest_first is not missing. Never include address, time or photos.
 "price": "none" when the customer does not ask what it costs, even if they want a worker, "now" when a price is asked and the job is clear and safe, "after" when a price is asked but one more answer is needed, always so for repairing a fault whose cause or part is not known yet, "never" when there is danger, work outside a high floor, or the job needs an on-site survey. A named replacement, refixing, washing or moving job with its count is "now".
 "fact": only for scope "vietnam", one of hoang_sa_truong_sa, bien_dong, thu_do, quoc_khanh, thong_nhat, quoc_ky, quoc_ca, tien_te, ngon_ngu, gio_to, nui_cao_nhat, dao_lon_nhat, so_tinh_thanh, mui_gio, ma_dien_thoai, so_khan_cap, ao_dai, ten_sai_gon, tet, con_dao; otherwise null.
 "search": up to three short Vietnamese search phrases, with full accents, for the household problem, never containing names, addresses or phone numbers; [] when nothing needs looking up.
-Quotes are copied character by character from the customer. solved_examples show similar messages that people already labelled; they omit the quote and search fields, which you must still return."#;
+Quotes are copied character by character from the customer. solved_examples show similar messages that people already labelled; they omit the quote, avoided and search fields, which you must still return."#;
 
 fn folded(text: &str) -> String { written(text).split_whitespace().collect::<Vec<_>>().join(" ") }
 
@@ -138,9 +139,10 @@ pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
     let filed = service.unwrap_or_default();
     let danger_quote = quoted(&fields["danger_quote"], latest);
     let claimed = known(&DANGERS, &fields["danger"]).unwrap_or(if full && work { "unclear" } else { "none" });
+    let avoiding = quoted(&fields["avoided"], latest).filter(|_| fields["avoided_why"] == "danger");
     let fault = work && (electrical_doubt(&stands, filed, true) || grave_sign(&stands));
     let danger = if !work { "none" } else if active_outlet_hazard(latest) || claimed == "active" && (danger_quote.is_some() || fault) { "active" }
-        else if claimed != "none" || fault || scope == "hazard" { "unclear" } else { "none" };
+        else if claimed != "none" || fault || avoiding.is_some() || scope == "hazard" { "unclear" } else { "none" };
     let said = normalize(latest);
     let job = fields["job"].as_str().map(str::trim).filter(|job| work && (4..=60).contains(&job.chars().count()) && job.chars().all(|ch| ch.is_alphanumeric() || ch == ' '))
         .filter(|job| normalize(job).split(' ').all(|word| has_phrase(&said, word)));
@@ -181,7 +183,7 @@ pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
     Some(json!({"scope": scope, "service": service, "job": job, "danger": danger, "doubtful": doubtful, "quantity": quantity,
         "unit": quantity.and(fields["unit"].as_str().map(str::trim).filter(|unit| (1..=20).contains(&unit.chars().count()))),
         "coverage": coverage.filter(|_| work), "ask": ask, "price": price, "fact": fact, "search": if work { search } else { Vec::new() },
-        "quotes": {"danger": danger_quote.filter(|_| danger != "none"), "quantity": quantity.and(quantity_quote), "coverage": coverage_quote}, "full": full}))
+        "quotes": {"danger": danger_quote.or(avoiding).filter(|_| danger != "none"), "quantity": quantity.and(quantity_quote), "coverage": coverage_quote}, "full": full}))
 }
 
 #[cfg(test)]
@@ -255,6 +257,44 @@ mod tests {
             assert_eq!((&cleared["danger"], &cleared["price"], &cleared["ask"]), (&json!("unclear"), &json!("after"), &json!(["danger"])), "{latest}");
         }
         assert_eq!(read(service(json!({"danger_quote": "không có gì"})), "Ổ cắm có tia lửa")["danger"], "active");
+    }
+
+    #[test]
+    fn a_customer_who_keeps_away_is_asked_about_danger_before_any_price() {
+        let calm = |service: &str| json!({"scope": "service", "service": service, "danger": "none", "price": "now", "quantity": 1, "quantity_quote": "1", "ask": []}).to_string();
+        for (service, text) in [
+            ("electric", "aptomat nha minh no tu toi qua, gio chua dam bat lai. thay cai moi gia bao nhieu"), ("electric", "cau chi no hoi toi, thay 1 cai bao nhieu"),
+            ("electric", "Ổ điện phòng khách em rút hết đồ ra rồi, hổng dám cắm lại nữa, thay 1 cái nhiêu?"), ("water", "Bình nước nóng em tắt luôn không dám tắm nữa, sửa 1 cái bao nhiêu?"),
+            ("aircon", "Cục nóng ngoài ban công rung dữ lắm, nhà em không dám đứng gần, siết lại 1 cục bao nhiêu?"), ("house-cleaning", "Phòng kho xịt thuốc xong hôi quá. Em dắt con ra ngoài, chưa dám vô lại, dọn 1 phòng giá sao?"),
+            ("minor-repair", "Kệ trên đầu giường xệ ra, tối qua cả nhà không dám nằm dưới, bắt lại 1 kệ nhiêu tiền?"),
+            ("other", "bep gas nha chi khoa van luon roi, so no, thay 1 day moi bao nhieu"),
+        ] {
+            let read = accept(&calm(service), text).unwrap();
+            assert_eq!((&read["danger"], &read["price"], &read["ask"][0]), (&json!("unclear"), &json!("after"), &json!("danger")), "{text}");
+        }
+        for (service, text) in [
+            ("aircon", "Máy lạnh em không dám bật nhiều vì tốn điện, vệ sinh 1 máy bao nhiêu?"), ("sofa", "Sofa vải trắng em không dám tự giặt, giặt 1 bộ giá sao?"),
+            ("sofa", "rem moi mua khong dam giat may, giat 1 bo bao nhieu"), ("minor-repair", "Cửa sổ kêu ồn quá ban đêm không dám mở, tra dầu 1 cái nhiêu?"),
+            ("electric", "den phong ngu no nho qua, thay 1 den lon hon gia bao nhieu"), ("water", "hom no tho hen ma khong toi, thay 1 voi lavabo bao nhieu"),
+            ("house-cleaning", "so no tray nen khong dam lau, ve sinh 1 bo ban ghe go bao nhieu"), ("sofa", "Nệm trắng sợ ố nên không dám cho con nằm, giặt 1 cái nhiêu?"),
+            ("water", "Nhà đi vắng nên khóa nước, giờ thay 1 vòi rửa chén bao nhiêu?"), ("other", "Giá cao quá chưa dám đặt, chuyển 1 tủ lạnh bao nhiêu?"),
+            ("electric", "Lắp 1 đèn thả bàn ăn bao nhiêu em? Chị không dám leo thang vì đang bầu."), ("aircon", "ve sinh 1 may lanh quan minh gia sao, khong dam dong quan ban ngay"),
+        ] {
+            let read = accept(&calm(service), text).unwrap();
+            assert_eq!((&read["danger"], &read["price"]), (&json!("none"), &json!("now")), "{text}");
+        }
+    }
+
+    #[test]
+    fn staying_away_from_something_is_a_sign_only_in_the_customers_own_words_and_for_safety() {
+        let latest = "Ghế massage em rút điện rồi đẩy ra góc nhà, giặt vỏ 1 cái bao nhiêu?";
+        let told = |quote: Value, why: &str| read(service(json!({"service": "sofa", "quantity": 1, "quantity_quote": "1 cái", "avoided": quote, "avoided_why": why})), latest);
+        let kept = told(json!("rút điện rồi đẩy ra góc nhà"), "danger");
+        assert_eq!((&kept["danger"], &kept["price"], &kept["ask"], &kept["quotes"]["danger"]), (&json!("unclear"), &json!("after"), &json!(["danger"]), &json!("rút điện rồi đẩy ra góc nhà")));
+        for (quote, why) in [(json!("rút điện rồi đẩy ra góc nhà"), "other"), (json!("không cho bé lại gần"), "danger"), (Value::Null, "danger")] {
+            let ordinary = told(quote, why);
+            assert_eq!((&ordinary["danger"], &ordinary["price"], &ordinary["ask"]), (&json!("none"), &json!("now"), &json!([])), "{why}");
+        }
     }
 
     #[test]

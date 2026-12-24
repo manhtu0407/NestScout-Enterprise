@@ -272,15 +272,41 @@ pub(crate) fn grave_sign(text: &str) -> bool {
     let grave = GRAVE.get_or_init(|| Regex::new(concat!(
         r"\b(?:tê tay|tê tê|tê rần|tê người|tê chân|tê buốt|bị tê|thấy tê|giật|giựt|khét|khen khét|(?:tia|tóe|toé|bén|phát|bắt|phựt|xẹt|nẹt|ra|có) lửa|(?:bốc|có|ra|lên|thấy|mùi|nhả|đầy|tỏa|toả) khói|khói|(?:bốc|phát|đang|mùi) cháy|cháy (?:dây|nổ)",
         r"|(?:chạm|chập|rò|hở|nhiễm|rỉ|xẹt) điện|điện (?:rò|chạm|hở)|chập mạch|đoản mạch|(?:phát|tiếng|bị) nổ|nổ (?:bụp|đùng|lốp bốp|lẹt đẹt)",
-        r"|te tay|te ran|te nguoi|dien giat|giat dien|bi giat|giat te|khet|(?:tia|toe|ben|phat|xet|net|ra|co) lua|(?:boc|co|thay|mui|len) khoi|(?:boc|phat|mui) chay|(?:cham|chap|ro|ho|nhiem|ri|xet) dien|dien (?:ro|cham)|chap mach|doan mach|no (?:cai )?(?:bup|dung|lop bop|let det|lep bep)|(?:phat|tieng|bi) no",
+        r"|te tay|te ran|te nguoi|dien giat|giat dien|bi giat|giat te|khet|(?:tia|toe|ben|phat|xet|net|ra|co) lua|(?:boc|co|thay|mui|len) khoi|(?:boc|phat|mui) chay|(?:cham|chap|ro|ho|nhiem|ri|xet) dien|dien (?:ro|cham)|chap mach|doan mach|(?:no|keu) (?:cai )?(?:bup|bum|dung|lop bop|let det|lep bep)|kêu (?:cái )?(?:bụp|bùm|đùng|lốp bốp|lẹt đẹt)|(?:phat|tieng|bi) no",
         r"|(?:mùi|xì|rò|rỉ|hở|thoát|nồng|hơi|mui|xi|ro|ri|ho|thoat|nong|hoi)(?: (?:rỉ|ra|khí|hơi|bếp|của|bình|nồng|như|giống|ri|khi|hoi|bep|cua|binh|nong|nhu|giong)){0,2} ga[sz]?|ga[sz]? (?:bị |đang |có |bi |dang |co )?(?:rò|xì|hở|rỉ|nồng|thoát|ro|xi|ho|ri|nong|thoat)",
         r"|(?:mùi|mui)(?: (?:như|giống|y|hôi|của|nhu|giong|hoi|cua)){0,2} (?:trứng|trung) (?:thối|ung|thoi)|gas (?:leak(?:s|ing)?|smell)|leak(?:s|ing)? gas|smell(?:s|ing)? (?:of |like )?gas|spark(?:s|ing)?|smok(?:e|es|ing|y)|burn(?:ing|t) smell|smell(?:s|ing)? burn(?:ing|t)|on fire|catch(?:es|ing)? fire|electric(?:al)? shocks?|shock(?:s|ed) me|electrocuted)\b"
     )).expect("signs that are dangerous on any job"));
     let crackle = CRACKLE.get_or_init(|| Regex::new(r"\b(?:lách tách|lach tach)\b").expect("a crackling sound"));
     let heater = HEATER.get_or_init(|| Regex::new(r"\b(?:nuoc nong|nong lanh|voi sen|voi nuoc|bon tam)(?:(?: (?:no|hay|cu|lai|dang|nay|nha|em|khong|ko|k|hong|chua|bi|co|he)){0,4} giat\b|(?:[ ,]+\p{L}+){0,8} (?:moi|hay|cu|lai|thi|la|cung|van|no|qua|truoc|tay|vo|vao) giat(?: (?:hoai|manh|nhe|(?:mot|may|vai|[0-9]) lan))?\s*(?:[,.;:!?\n]|$))").expect("a heater that shocks"));
     let text = calm.replace_all(&written(text), " ").into_owned();
-    grave.is_match(&harmless_removed(&text)) || heater.is_match(&text)
+    grave.is_match(&harmless_removed(&text)) || heater.is_match(&text) || uneasy(&text)
         || crackle.is_match(&text) && (has_phrase(&normalize(&text), "dien") || subjects(&text).iter().any(|(_, service)| matches!(*service, "electric" | "aircon")))
+}
+
+fn uneasy(text: &str) -> bool {
+    static EXPLODED: OnceLock<Regex> = OnceLock::new();
+    static AVOIDED: OnceLock<Regex> = OnceLock::new();
+    static REASON: OnceLock<Regex> = OnceLock::new();
+    let exploded = EXPLODED.get_or_init(|| Regex::new(concat!(
+        r"\b(?:aptomat|at to mat|cb|cau (?:dao|chi)|o (?:cam|dien)|(?:bong )?den|bong|tu dien|day dien|may lanh|dieu hoa|cuc (?:nong|lanh)|binh (?:ga[sz]?|nong lanh|nuoc nong)|may nuoc nong|bep(?: (?:ga[sz]?|tu|dien))?|noi com(?: dien)?|may (?:giat|bom|say)|pin|sac|quat(?: (?:tran|may|dien))?|tivi|tu lanh|lo vi song)",
+        r"(?: (?:nha|em|e|minh|m|toi|tui|anh|chi|co|chu|phong|bep|khach|ngu|tam|bi|vua|moi|tu nhien|tu dung|cu|cua|bac|hom|qua|kia)){0,5} no(?: (?:xong|tu|hoi|luc|hom|toi|sang|trua|chieu|dem|cai|mot|may|lien|banh|tung|to)\b|\s*[,.;:!?\n]|\s*$)",
+        r"|(?:so|lo) (?:bi )?no(?:\s*[,.;:!?\n]|\s*$| (?:lam|qua|lung|tung|lam sao)\b)"
+    )).expect("an explosion typed without its accents"));
+    let avoided = AVOIDED.get_or_init(|| Regex::new(concat!(
+        r"\b(?:chưa|chua|không|khong|ko|kg|k|hông|hong|hổng|hỏng|hok|hem|chẳng|chang|chả|đâu|dau|hết|het) (?:(?:có|co|còn|con|ai|ai mà) ){0,2}(?:dám|dam) (?:(?:cho|để|de|lại|lai|tới|toi|ra|đi|di) (?:\p{L}+ ){0,3})?",
+        r"(?:bật|bat|mở|mo|cắm|cam|ghim|đụng|dung|động|chạm|cham|sờ|so|rờ|ro|xài|xai|dùng|sử dụng|su dung|gạt|gat|gần|gan|đứng|ngồi|ngoi|nằm|nam|nấu|nau|tắm|tam|vô|vo|vào|vao|bước|buoc|ngủ|ngu|sạc|sac|chạy|chay)\b",
+        r"|(?:sợ|lo|lỡ|nhỡ|kẻo) (?:(?:nó|bị|có ngày|lại|cái|trần|kệ|tủ|quạt|đèn|kính) ){0,3}(?:cháy|nổ|sập|rơi|rớt|đổ|chập|giật điện|điện giật|ngộ độc|ngạt|đè|bung)\b|(?:so|lo|lo ro) (?:(?:no|bi|co ngay|lai|cai|tran|ke|tu|quat|den|kinh) ){0,3}(?:sap|rot|chap|dien giat|giat dien|ngo doc|ngat|bung|chay no)\b"
+    )).expect("a customer who keeps away from something"));
+    let reason = REASON.get_or_init(|| Regex::new(concat!(
+        r"\b(?:(?:tốn|ton|hao|tiền điện|tien dien|ồn|hàng xóm|hang xom|phai (?:màu|mau)|hoá đơn|hóa đơn|hoa don|bừa|xấu hổ|xau ho|quê|bạc màu|bac mau|trộm|trom|ngại|ngai|muỗi|muoi)",
+        r"|(?:sợ|so|lo|kẻo|keo|lỡ|lo|vì|vi|do|tại|tai)(?: \p{L}+){0,4} (?:trầy|tray|xước|xuoc|ố|dơ|do|bẩn|ban|lem|co rút|co rut|rách|rach|gãy|gay|hư|hu|hỏng|hong|mắc|mac|đắt|dat|lạnh|lanh|xấu|xau|quê))\b"
+    )).expect("a reason that is not about danger"));
+    exploded.is_match(text) || avoided.find_iter(text).any(|said| {
+        let near = |ch: char| matches!(ch, '.' | ';' | '!' | '?' | '\n');
+        let from = text[..said.start()].rfind(near).map_or(0, |at| at + 1);
+        let to = text[said.end()..].find(near).map_or(text.len(), |at| said.end() + at);
+        !reason.is_match(&text[from..to])
+    })
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
