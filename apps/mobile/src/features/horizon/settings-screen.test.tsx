@@ -67,8 +67,11 @@ test('changing the language updates Settings and the existing Kael composer', as
   expect(saved.language).toBe('vi');
 });
 
+const displayFrame = 16;
+
 async function openLanguageIn(language: 'vi' | 'en', reduceMotion = false) {
   jest.useFakeTimers();
+  jest.spyOn(global, 'requestAnimationFrame').mockImplementation(callback => Number(setTimeout(() => callback(Date.now()), displayFrame)));
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduceMotion);
   const stored = { ...defaultPreferences, language };
   await render(
