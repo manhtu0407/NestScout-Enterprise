@@ -18,7 +18,7 @@ export function SourceBadges({ sources, note }: { sources: readonly WebSource[];
       const repeated = title !== '' && sources.some(other => other.url !== url && other.domain === domain);
       const label = repeated ? `${domain} · ${title}` : domain;
       return <PressScale key={url} accessibilityRole="link" accessibilityLabel={localize(`Nguồn: ${label}`, `Source: ${label}`)} accessibilityHint={localize('Mở trang web', 'Opens the web page')} hitSlop={metrics.slop} onPress={() => openLink(url)} wrapperStyle={styles.wrapper} style={styles.badge}>
-        <Globe size={metrics.icon} color={colors.muted} strokeWidth={metrics.iconStroke}/>
+        <Globe size={metrics.icon} color={colors.muted} strokeWidth={metrics.iconStroke} style={styles.icon}/>
         <Text numberOfLines={1} style={styles.label}>{label}</Text>
       </PressScale>;
     })}</View>
@@ -31,5 +31,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: metrics.gap },
   wrapper: { maxWidth: metrics.maxWidth },
   badge: { minHeight: metrics.height, flexDirection: 'row', alignItems: 'center', gap: metrics.innerGap, paddingLeft: metrics.paddingLeft, paddingRight: metrics.paddingRight, borderRadius: metrics.radius, backgroundColor: colors.optionFill },
+  icon: { flexShrink: 0 },
   label: { flexShrink: 1, color: colors.ink, fontSize: metrics.size, fontWeight: metrics.weight, letterSpacing: metrics.tracking },
 });

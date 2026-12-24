@@ -31,12 +31,13 @@ test('Kael replies render Vietnamese Markdown with semantic headings, nesting, t
   expect(screen.getByText('Hướng dẫn')).toBeTruthy();
 });
 
-test('a long paragraph that opens with a bold label puts the label on its own line', async () => {
+test('a labelled paragraph reads as a heading with its text below, and a short value stays on one line', async () => {
   const long = 'Bụi và rong rêu bám trong ống làm nước không thoát kịp rồi tràn ngược về máng.';
-  await render(<KaelStreamingText text={`Mở đầu.\n\n**Nguyên nhân:** ${long}\n\n**Dấu hiệu**: ${long}\n\n**Giá:** 200.000 VND`}/>);
-  expect(screen.getByText(`Nguyên nhân\n${long}`)).toBeTruthy();
-  expect(screen.getByText(`Dấu hiệu\n${long}`)).toBeTruthy();
+  await render(<KaelStreamingText text={`Mở đầu.\n\n**Nguyên nhân:** ${long}\n\n**Giá:** 200.000 VND\n\n- Tắt máy`}/>);
+  expect(screen.getAllByRole('header').map(header => header.props.children)).toEqual([['Nguyên nhân']]);
+  expect(screen.getByText(long)).toBeTruthy();
   expect(screen.getByText('Giá: 200.000 VND')).toBeTruthy();
+  expect(screen.getByText('•')).toBeTruthy();
 });
 
 test('only the first sentence of a long opening is set large, and nothing is dropped', async () => {

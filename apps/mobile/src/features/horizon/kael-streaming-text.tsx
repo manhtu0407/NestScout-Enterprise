@@ -10,15 +10,14 @@ import { nativeDriver } from '@/lib/native-driver';
 import { paceTimeline, startedUnits } from './kael-reply-pace';
 import type { PaceBlock, PaceTimeline } from './kael-reply-pace';
 import { priceParts } from './kael-price-answer';
-import { priceAnswerAt } from './price-answer';
-import type { PriceAnswer } from './price-answer';
+import { contentOf, inlineOf, isBlank, isBreak, plainText, readableTree, withoutColon } from './reply-structure';
+import type { Node, Token } from './reply-structure';
 
 const metrics = horizonLayout.kaelRichReply;
 const pacing = horizonLayout.kaelReplyPace;
 const colors = horizonColors.kaelReply;
 const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
 const markdown = new MarkdownIt({ html: false, breaks: true, linkify: false });
-type Token = ReturnType<typeof markdown.parse>[number];
 
 function safeLink(href: string | number | null): string | null {
   if (typeof href !== 'string' || !/^https:\/\//i.test(href)) return null;
@@ -65,64 +64,6 @@ function topLevelIndex(tokens: readonly Token[], target: Token | null): number {
   return -1;
 }
 
-type Node = { token: Token; children: Node[]; content?: string; price?: PriceAnswer; span?: [number, number]; at?: number };
-
-function toTree(tokens: readonly Token[]): Node[] {
-  const root: Node[] = [];
-  const stack = [root];
-  for (const token of tokens) {
-    if (token.nesting < 0) { if (stack.length > 1) stack.pop(); continue; }
-    const node = { token, children: token.children ? toTree(token.children) : [] };
-    stack.at(-1)?.push(node);
-    if (token.nesting > 0) stack.push(node.children);
-  }
-  return root;
-}
-
-function withLabelLine(node: Node): Node {
-  const written = inlineOf(node);
-  const [strong, next, ...others] = written.slice(written.findIndex(child => !isBlank(child)));
-  if (node.price || strong?.token.type !== 'strong_open' || next?.token.type !== 'text') return node;
-  const label = plainText(strong.children);
-  const text = contentOf(next);
-  if (label.length > metrics.labelLimit || !/:\s*$/.test(label + text.slice(0, 1)) || plainText([next, ...others]).length < metrics.labelledFrom) return node;
-  const lines = [{ ...strong, children: withoutColon(strong.children) }, { ...next, content: `\n${text.replace(/^:?\s*/, '')}` }, ...others];
-  return { ...node, children: [{ ...node.children[0]!, children: lines }] };
-}
-
-const sentenceEnd = /\S{3}[.!?]\s+(?=\S)/g;
-
-function withLeadSentence(nodes: readonly Node[]): readonly Node[] {
-  const [first, ...rest] = nodes;
-  const children = inlineOf(first);
-  if (!first || first.price || rest.length === 0 || plainText(children).length < metrics.leadSplitFrom) return nodes;
-  for (const [index, child] of children.entries()) {
-    if (child.token.type === 'softbreak' || child.token.type === 'hardbreak') return nodes;
-    const content = child.token.type === 'text' ? contentOf(child) : '';
-    for (const match of content.matchAll(sentenceEnd)) {
-      const end = match.index + match[0].length;
-      const next = content.charAt(end);
-      if (next === next.toLowerCase()) continue;
-      const paragraph = (inside: Node[]): Node => ({ ...first, children: [{ ...first.children[0]!, children: inside }] });
-      return [paragraph([...children.slice(0, index), { ...child, content: content.slice(0, end).trimEnd() }]), paragraph([{ ...child, content: content.slice(end) }, ...children.slice(index + 1)]), ...rest];
-    }
-  }
-  return nodes;
-}
-
-function withPriceAnswers(nodes: readonly Node[]): Node[] {
-  const paragraphs = nodes.map(node => node.token.type === 'paragraph_open' ? node.children[0]?.token.content ?? '' : '');
-  const folded: Node[] = [];
-  for (let index = 0; index < nodes.length; index += 1) {
-    const node = nodes[index]!;
-    const found = priceAnswerAt(paragraphs, index);
-    if (!found) { folded.push(node); continue; }
-    index += found.length - 1;
-    folded.push({ ...node, price: found.answer, span: [node.token.map?.[0] ?? 0, nodes[index]!.token.map?.[1] ?? 0] });
-  }
-  return folded;
-}
-
 export function openLink(url: string) {
   void Linking.openURL(url).catch(() => Alert.alert('Không thể mở liên kết'));
 }
@@ -131,23 +72,9 @@ type Role = 'lead' | 'label' | 'closing' | 'plain';
 type WordReveal = { shown: number; cursor: { index: number } };
 
 const splitWords = (content: string) => content.split(/(\s+)/).filter(piece => piece !== '');
-const contentOf = (node: Node) => node.content ?? node.token.content;
-const isBlank = (node: Node) => node.token.type === 'text' && contentOf(node).trim() === '';
-const inlineOf = (node: Node | undefined): Node[] => node?.children[0]?.token.type === 'inline' ? node.children[0].children : [];
-
-function plainText(nodes: readonly Node[]): string {
-  return nodes.map(node => node.token.type === 'text' || node.token.type === 'code_inline' ? contentOf(node) : node.token.type === 'softbreak' || node.token.type === 'hardbreak' ? '\n' : plainText(node.children)).join('');
-}
 
 function wordsIn(nodes: readonly Node[]): string[] {
   return nodes.flatMap(node => node.token.type === 'text' || node.token.type === 'code_inline' ? splitWords(contentOf(node)).filter(piece => piece.trim() !== '') : wordsIn(node.children));
-}
-
-function withoutColon(nodes: readonly Node[]): Node[] {
-  const last = nodes.at(-1);
-  if (!last) return [];
-  const trimmed = last.token.type === 'text' ? { ...last, content: contentOf(last).replace(/\s*:\s*$/, '') } : { ...last, children: withoutColon(last.children) };
-  return [...nodes.slice(0, -1), trimmed];
 }
 
 function FadingWord({ children, lit }: { children: string; lit: boolean }) {
@@ -237,7 +164,7 @@ function stepOf(item: Node): Step | null {
   const title = withoutColon(strong.children);
   const [next, ...others] = after;
   if (!next) return { title, body: [], rest };
-  if (next.token.type === 'softbreak' || next.token.type === 'hardbreak') return { title, body: others, rest };
+  if (isBreak(next)) return { title, body: others, rest };
   if (next.token.type !== 'text') return null;
   const separator = /^\s*(?::|–|—|-)\s+/.exec(contentOf(next));
   if (!separator && !/:\s*$/.test(plainText(strong.children))) return null;
@@ -252,7 +179,10 @@ function listItems({ token, children }: Node, style: StyleProp<TextStyle>, neste
       <Text style={[style, styles.marker]}>{ordered ? `${start + index}.` : '•'}</Text>
       <View style={styles.item}>{blocks(item.children, style)}</View>
     </>);
-    if (!ordered) return part(index, index, shown, styles.note, blocks(item.children, style));
+    if (!ordered) return part(index, index, shown, styles.step, <>
+      <Text style={[style, styles.bullet]}>•</Text>
+      <View style={styles.item}>{blocks(item.children, style)}</View>
+    </>);
     const step = stepOf(item);
     return part(index, index, shown, styles.step, <>
       <Text style={[style, styles.stepNumber]}>{`${start + index}.`}</Text>
@@ -379,7 +309,7 @@ type BlockProps = { node: Node; index: number; style: StyleProp<TextStyle>; sour
 
 const MarkdownBlock = memo(
   function MarkdownBlock({ node, index, style, role, shown }: BlockProps) { return renderBlock(node, index, style, role, false, shown); },
-  (before, after) => before.source !== null && before.source === after.source && before.index === after.index && before.style === after.style && before.trimmed === after.trimmed && before.references === after.references && before.role === after.role && before.shown === after.shown,
+  (before, after) => before.source !== null && before.source === after.source && before.node.piece === after.node.piece && before.index === after.index && before.style === after.style && before.trimmed === after.trimmed && before.references === after.references && before.role === after.role && before.shown === after.shown,
 );
 
 export type ReplyPace = Readonly<{ startsAt: number; onDone: () => void }>;
@@ -442,8 +372,7 @@ export const KaelStreamingText = memo(function KaelStreamingText({ text, style, 
   const unfinished = streaming || incomplete;
   const parsed = useMemo(() => {
     const result = parseMarkdown(shown, unfinished);
-    const tree = toTree(result.tokens).map((node, at) => ({ ...node, at }));
-    const nodes = withLeadSentence(withPriceAnswers(tree)).map(withLabelLine);
+    const nodes = readableTree(result.tokens);
     const roles = nodes.map((_, index) => roleOf(nodes, index));
     return { nodes, roles, timeline: paceTimeline(nodes.map((node, index) => unitsOf(node, roles[index]!))), trimmedAt: topLevelIndex(result.tokens, result.trimmed), references: result.references };
   }, [shown, unfinished]);
@@ -480,7 +409,7 @@ const styles = StyleSheet.create({
   stepNumber: { minWidth: metrics.stepWidth, color: colors.muted, fontSize: metrics.stepSize, lineHeight: metrics.stepLineHeight, letterSpacing: metrics.stepTracking, fontVariant: ['tabular-nums'] },
   stepCopy: { gap: metrics.stepTitleGap },
   notes: { gap: metrics.listGap },
-  note: { gap: metrics.quoteGap },
+  bullet: { width: metrics.bulletWidth, color: colors.muted },
   caption: { color: colors.muted, fontSize: metrics.captionSize, lineHeight: metrics.captionLineHeight },
   facts: { gap: metrics.factGap },
   factsTop: { marginTop: metrics.factsTop },

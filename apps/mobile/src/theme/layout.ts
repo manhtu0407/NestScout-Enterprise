@@ -176,7 +176,7 @@ export const horizonLayout = {
       refreshMs: 85, blockGap: 14, boldWeight: '600', markerWidth: 22, listInset: 2,
       monoFont: 'monospace', iosMonoFont: 'Menlo', codePadding: 10, quoteRule: 2,
       quoteInset: 10, quoteGap: 6, listGap: 10, stepGap: 16, rowGap: 7, cellWidth: 146, cellPadding: 6,
-      leadSize: 19, leadLineHeight: 28, leadTracking: -0.25, leadWeight: '500', leadLimit: 240, leadSplitFrom: 90, labelWeight: '600', labelLimit: 80, labelledFrom: 60, labelTop: 14, labelBottom: -6, litWeight: '600',
+      leadSize: 19, leadLineHeight: 28, leadTracking: -0.25, leadWeight: '500', leadLimit: 240, leadFrom: 16, leadSplitFrom: 90, labelWeight: '600', labelLimit: 80, labelledFrom: 60, plainLabelLimit: 48, paragraphFrom: 180, paragraphLimit: 140, listedFrom: 3, shortenedWithin: 8, bulletWidth: 16, labelTop: 14, labelBottom: -6, litWeight: '600',
       dangerSize: 22, dangerLineHeight: 30, dangerTracking: -0.4, dangerWeight: '600',
       stepWidth: 30, stepSize: 22, stepLineHeight: 24, stepTracking: -0.5, stepsTop: 8, stepTitleGap: 2,
       factLabelWidth: 128, factGap: 8, factsTop: 4, compareTop: 6, compareGap: 14, compareColumnGap: 18, compareSize: 14.5, compareLineHeight: 21, captionSize: 13, captionLineHeight: 20,

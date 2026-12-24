@@ -813,6 +813,20 @@ backend release. Wording it does not recognize stays as ordinary text. `price-an
 reads the sentences from the Rust source, so changing them there fails the mobile suite until
 the app follows.
 
+### Kael reply layout
+
+`reply-structure.ts` arranges every reply before it is drawn and never rewrites it. The first
+sentence of a long opening is set large. A paragraph of 180 characters or more is divided
+between sentences. A written label such as "Lý do:" followed by a long text becomes a heading,
+and three or more details joined by semicolons after a label become a list. The rules read the
+stored text, so saved replies gain the layout without a backend release. Copying a reply keeps
+the original text.
+
+The two danger warnings in `services/kael-core/durable/src/domain_contract.rs` are shown at
+once, with the warning in red and one instruction per line, and put Kael in the warning state.
+`kael-hazard-reply.test.tsx` reads both from the Rust source, so changing them there fails the
+mobile suite until the app follows.
+
 ### Version history
 
 The app opens without a release announcement after an update. The Version row in Settings

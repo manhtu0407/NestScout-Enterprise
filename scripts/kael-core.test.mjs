@@ -17,7 +17,7 @@ import { accountQuotaReply, configuredProviders, createKaelHandler, parseTurnReq
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing, parseZonedInstant, planScopeChangeDecision } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, createDb, harness, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
-import { splitWebSources, withoutWebSourceMarkers } from '../apps/mobile/src/features/horizon/web-sources.ts';
+import { replySources, withoutWebSourceMarkers } from '../apps/mobile/src/features/horizon/web-sources.ts';
 import { accountModelMeter, campaignDeepSeek, developerPilotProviders, pilotModelMeter, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
 import { parsePilotAuthorization, parsePilotRenewal } from './kael-developer-pilot.mjs';
 
@@ -2649,9 +2649,9 @@ test('a completed web search reply carries the searched pages and the model neve
   ].join(String.fromCharCode(10)));
   assert.equal(first.events.filter(event => event.type === 'message_delta').map(event => event.text).join(''), done.text);
   assert.equal(app.db.messages.at(-1).content, done.text);
-  assert.deepEqual(splitWebSources(done.text), { body: 'Đây là thông tin mình tìm được.', sources: [
-    { url: 'https://www.example.test/gia_%28dien%29', title: 'Biểu giá mới 2026', domain: 'example.test', date: '2026-11-01' },
-    { url: 'https://other.example.test/b', title: 'other.example.test', domain: 'other.example.test', date: null },
+  assert.deepEqual(replySources(done.text), { body: 'Đây là thông tin mình tìm được.', named: [], searched: [
+    { url: 'https://www.example.test/gia_%28dien%29', title: 'Biểu giá mới 2026', domain: 'example.test' },
+    { url: 'https://other.example.test/b', title: 'other.example.test', domain: 'other.example.test' },
   ] });
   await app.message(users.customer, 'Còn gì nữa không?', { conversation: first.events[0].conversation_id });
   const replayed = provider.requests.at(-1).transcript.find(item => item.role === 'assistant').text;
@@ -2673,7 +2673,7 @@ test('sources the reply cites lead the block ahead of search order', async () =>
   ];
   const app = harness({ env: webSearchEnv, providers: () => [provider], fixtures: { search: () => json({ results: pages.shift() }) } });
   const result = await app.message(users.customer, 'Giá điện sinh hoạt hiện nay thế nào?');
-  assert.deepEqual(splitWebSources(result.events.at(-1).text).sources.map(source => source.url), [
+  assert.deepEqual(replySources(result.events.at(-1).text).searched.map(source => source.url), [
     'https://quoted.example.net/gia',
     'https://www.named.example.org/bai',
     'https://first.example.test/1',
