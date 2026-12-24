@@ -59,7 +59,6 @@ export const horizonLight = {
     attention: { ink: '#B25E00', fill: '#FFDDB0' },
     critical: { ink: '#D1203F', fill: '#FFC9D2' },
     delight: { ink: '#A86B00', fill: '#FFE59A' },
-    badgeSurface: '#FFFFFF',
   },
   kaelHomeScreen: {
     userBubbleBackgroundColor: '#D9F2EE',
@@ -416,7 +415,6 @@ export const horizonDark: Variant<typeof horizonLight> = {
     attention: { ink: '#FFA04D', fill: 'rgba(255,146,48,0.20)' },
     critical: { ink: redText, fill: 'rgba(255,66,69,0.20)' },
     delight: { ink: '#FFD600', fill: 'rgba(255,214,0,0.18)' },
-    badgeSurface: elevatedSecond,
   },
   kaelHomeScreen: {
     userBubbleBackgroundColor: '#1D3A36', userBubbleText: '#D9F2EE', disclaimerColor: secondaryLabel,

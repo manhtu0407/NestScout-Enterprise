@@ -65,13 +65,13 @@ export function SupportSection({ title, children }: { title?: string; children: 
   );
 }
 
-export function SupportCard({ children, flush = false }: { children: ReactNode; flush?: boolean }) {
+export function SupportCard({ children, flush = false, inset }: { children: ReactNode; flush?: boolean; inset?: number }) {
   const rows = Children.toArray(children);
   return (
     <View style={styles.card}>
       {rows.map((row, index) => (
         <Fragment key={index}>
-          {index > 0 ? <View style={[styles.separator, flush && styles.separatorFlush]} /> : null}
+          {index > 0 ? <View style={[styles.separator, flush && styles.separatorFlush, inset !== undefined && { marginLeft: inset }]} /> : null}
           {row}
         </Fragment>
       ))}
