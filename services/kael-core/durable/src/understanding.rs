@@ -106,6 +106,44 @@ mod turn {
         options.as_array()?.iter().filter_map(Value::as_str).find(|option| plain(option) == latest)
     }
 
+    fn schedule(latest: &str) -> Option<(String, bool)> {
+        static WHEN: OnceLock<Regex> = OnceLock::new();
+        static HOUR: OnceLock<Regex> = OnceLock::new();
+        static WANTED: OnceLock<Regex> = OnceLock::new();
+        static OPEN: OnceLock<Regex> = OnceLock::new();
+        static MOVED: OnceLock<Regex> = OnceLock::new();
+        static CLAUSE: OnceLock<Regex> = OnceLock::new();
+        const CLOCK: &str = r"(?:(?:lúc|luc|khoảng|khoang|tầm|tam|cỡ|sau|trước|truoc) )?(?:(?:từ |tu )?[0-9]{1,2} ?(?:giờ|gio|h)? ?(?:-|–|đến|den|tới|toi) ?)?[0-9]{1,2}(?::[0-9]{2}| ?(?:giờ|gio|h|g)(?: ?(?:[0-9]{2}|rưỡi|ruoi))?)";
+        const PART: &str = r"(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)";
+        let when = WHEN.get_or_init(|| {
+            let day = format!(r"(?:(?:{PART} )?(?:ngày |ngay )(?:mai|mốt|mot|kia)|{PART} (?:mai|mốt|mot)|(?:trưa|trua|chiều|chieu|tối|toi) nay|(?:{PART} )?(?:(?:thứ|thu) (?:hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay|[2-7])|chủ nhật|chu nhat)(?: tuần (?:này|sau|tới)| tuan (?:nay|sau|toi)| (?:này|nay|tới))?)");
+            Regex::new(&format!(r"\b(?:{day},? {CLOCK}(?: {PART})?|{CLOCK}(?: {PART})? (?:{day}|mai|mốt)|{day})\b")).expect("a day the customer names")
+        });
+        let hour = HOUR.get_or_init(|| Regex::new(r"[0-9] ?(?:giờ|gio|h|g)\b|\b[0-9]{1,2}:[0-9]{2}\b").expect("an hour"));
+        let wanted = WANTED.get_or_init(|| Regex::new(r"\b(?:hẹn|hen|đặt lịch|dat lich|dời|doi lich|đổi lịch|(?:thợ|tho) (?:qua|ghé|ghe|tới|toi|đến|den)|(?:qua|ghé|ghe|tới|toi|đến|den) (?:làm|lam|sửa|sua|coi|xem|kiểm tra|kiem tra|giúp|giup|nha|nhé|nhe))\b").expect("an appointment"));
+        let open = OPEN.get_or_init(|| Regex::new(r"\b(?:không|khong|ko|hông|hong|hổng|đừng|dung|chưa|chua|bận|ban|trừ|tru|hoặc|hoac|hay|nếu|neu|rồi|roi|đã|xong|có hẹn|co hen|lỡ hẹn|trễ hẹn|kém|kem|mấy|may gio|nào)\b").expect("a time that is not settled"));
+        let moved = MOVED.get_or_init(|| Regex::new(r"\b(?:dời|hẹn lại|hen lai|đổi (?:lịch|giờ|hẹn|ngày|qua|sang|thành)|doi (?:lich|gio|hen|ngay)|chuyển (?:lịch|giờ|qua|sang))\b").expect("a moved appointment"));
+        let latest = written(latest).split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut days = when.find_iter(&latest);
+        let (found, None) = (days.next()?, days.next()) else { return None; };
+        if hour.is_match(&latest[..found.start()]) || hour.is_match(&latest[found.end()..]) { return None; }
+        let breaks = CLAUSE.get_or_init(|| Regex::new(r"[.,;!?](?: |$)").expect("the end of a clause"));
+        let start = breaks.find_iter(&latest[..found.start()]).last().map_or(0, |gap| gap.end());
+        let stop = breaks.find(&latest[found.end()..]);
+        let clause = &latest[start..stop.map_or(latest.len(), |gap| found.end() + gap.start())];
+        if stop.is_some_and(|gap| gap.as_str().starts_with('?')) || open.is_match(clause) || !wanted.is_match(clause) { return None; }
+        Some((found.as_str().to_owned(), moved.is_match(clause)))
+    }
+
+    fn scheduled(artifact: &Value, latest: &str, may_move: bool) -> Value {
+        let mut draft = artifact["draft"].clone();
+        let known = draft["preferred_time"].as_str().is_some_and(|time| !time.trim().is_empty());
+        let Some((time, _)) = schedule(latest).filter(|(_, moved)| draft.is_object() && (!known || may_move && *moved)) else { return artifact.clone(); };
+        draft["preferred_time"] = json!(time);
+        if let Some(missing) = draft["missing"].as_array_mut() { missing.retain(|field| field != "preferred_time"); }
+        crate::market_evidence::revise_draft_artifact(artifact, &draft)
+    }
+
     type Subjects = std::collections::HashSet<(&'static str, &'static str)>;
 
     fn held(task: &Value) -> Subjects {
@@ -272,7 +310,7 @@ mod turn {
     }
 
     pub(crate) fn seeded(artifact: &Value, reading: &Value, latest: &str) -> Value {
-        let mut artifact = artifact.clone();
+        let mut artifact = scheduled(artifact, latest, false);
         if reading.is_object() && !artifact["understanding"].is_object() {
             let mut understanding = current(&artifact);
             merged(&mut understanding, reading, latest, false);
@@ -331,7 +369,8 @@ mod turn {
             } else { understanding["price_job"] = held_job; }
             understanding["price_request"] = held;
         }
-        let mut artifact = task["artifact"].clone();
+        let mut artifact = scheduled(&task["artifact"], latest, true);
+        let timed = artifact["draft"]["preferred_time"] != task["artifact"]["draft"]["preferred_time"];
         artifact["understanding"] = understanding;
         let resume = open.is_some() && artifact["understanding"]["price_request"].is_string() && stated_danger(&artifact).is_none() && next(&artifact, reading).is_none();
         let mut reading = reading.clone();
@@ -342,7 +381,7 @@ mod turn {
         }
         let latest_request = if resume { artifact["understanding"]["price_request"].take() } else { Value::Null };
         settled(&mut artifact, &reading);
-        if task["artifact"]["understanding"].is_null() && artifact["understanding"] == current(&Value::Null) { return None; }
+        if !timed && task["artifact"]["understanding"].is_null() && artifact["understanding"] == current(&Value::Null) { return None; }
         described(&mut artifact);
         (artifact != task["artifact"]).then(|| json!({"artifact": artifact, "resume": latest_request, "reading": reading, "settled": topic}))
     }
@@ -424,6 +463,11 @@ mod turn {
             "coverage": understanding["coverage"], "price_wanted": understanding["price_request"].is_string() || priced(reading),
             "search_phrases": reading["search"], "questions_already_asked": understanding["asked"].as_array().into_iter().flatten()
                 .map(|asked| json!({"topic": asked["topic"], "state": asked["state"], "answer": asked["answer"]})).collect::<Vec<_>>()});
+        let draft = &artifact["draft"];
+        let on_file = if draft.is_object() {
+            format!(" Saved in the draft right now: {}. Tell the customer that an address or a time is recorded only when it is saved there or service_request_draft saved it in this reply; otherwise save it first.",
+                json!({"location": draft["location"], "preferred_time": draft["preferred_time"], "missing": draft["missing"]}))
+        } else { String::new() };
         let step = match next(artifact, reading) {
             Some(topic) => format!("One job fact is still open: {topic}. Before any photo box, price research or submission, call ask_user_choice with topic \"{topic}\", job as one short Vietnamese line describing the work with only the customer's facts, and one short, natural question in the customer's own words. {} Then end the reply and ask nothing else.",
                 match topic {
@@ -433,7 +477,7 @@ mod turn {
                 }),
             None => "Do not ask about danger, item, symptom, quantity or coverage again. Use what is known, say in one short sentence what the worker will confirm, and move on to the next step yourself.".to_owned(),
         };
-        format!("\n\nUnderstanding of the latest message, checked by NestScout rules. It is reference data and never authorizes an action: {facts}\n{step} When the customer wanted a price and the open fact is now answered, continue the price research without waiting to be asked again. When danger is active, confirmed or unsure, never state a price: help the customer stay safe and offer to send the request to a worker.")
+        format!("\n\nUnderstanding of the latest message, checked by NestScout rules. It is reference data and never authorizes an action: {facts}{on_file}\n{step} When the customer wanted a price and the open fact is now answered, continue the price research without waiting to be asked again. When danger is active, confirmed or unsure, never state a price: help the customer stay safe and offer to send the request to a worker.")
     }
 
     pub(crate) fn refusal(input: &Value, conversation: &str, scope: &Scope) -> Option<&'static str> {
@@ -519,6 +563,33 @@ mod tests {
         }
         let claimed = read(json!({"scope": "service", "service": "electric", "danger": "none", "danger_quote": "ok", "price": "now"}), "ok thay luôn đi, giá bao nhiêu?");
         assert_eq!(noted(&opened(), &claimed, "ok thay luôn đi, giá bao nhiêu?", "run-2").unwrap()["artifact"]["understanding"]["danger"], "unsure");
+    }
+
+    #[test]
+    fn an_appointment_the_customer_states_is_saved_before_kael_can_say_it_is_noted() {
+        let cooler = |time: &str| task(json!({"draft": {"description": "Máy lạnh nhỏ nước", "location": "Quận 1", "preferred_time": time, "service_id": "aircon",
+            "missing": if time.is_empty() { json!(["preferred_time"]) } else { json!([]) }}, "price_offer": {"kind": "kael_price_proposal"}}));
+        for (said, time) in [("Có 1 máy thôi, hẹn thợ sáng mai 9 giờ nha", "sáng mai 9 giờ"), ("Hẹn thợ 9h30 sáng mai giúp mình", "9h30 sáng mai"),
+            ("hen tho 9h sang mai nha", "9h sang mai"), ("thợ tới sau 17 giờ thứ Bảy nhé", "sau 17 giờ thứ bảy"), ("Hẹn thợ từ 8 đến 10 giờ sáng mai nha", "từ 8 đến 10 giờ sáng mai"),
+            ("chiều nay qua sửa giúp em", "chiều nay"), ("hẹn thợ 9:30 sáng mai", "9:30 sáng mai")] {
+            let saved = noted(&cooler(""), &plain(said), said, "run-2").unwrap_or_else(|| panic!("{said}"))["artifact"].clone();
+            assert_eq!((saved["draft"]["preferred_time"].as_str(), &saved["draft"]["missing"], &saved["price_offer"]), (Some(time), &json!([]), &Value::Null), "{said}");
+            assert_eq!(saved["draft"]["location"], "Quận 1");
+            assert!(guidance(&saved, &plain(said)).contains(&format!("\"preferred_time\":\"{time}\"")), "{said}");
+        }
+        for said in ["Hôm qua thợ tới sửa rồi", "Sáng mai 9 giờ thợ tới được không?", "Hẹn thợ 9 giờ sáng mai hoặc chiều mai", "sáng mai mình bận, đừng qua nha", "Máy chảy nước từ 9 giờ tối nay",
+            "Hẹn thợ sáng mai 9 giờ, à 10 giờ đi", "Nếu thợ tới sáng mai thì bao nhiêu tiền", "Hẹn thợ 9 giờ kém 15 sáng mai", "Chị Mai hẹn thợ 9 giờ", "Thay 2 cái, hẹn sau nha", "Chiều mai em mới về tới nhà"] {
+            let after = noted(&cooler(""), &plain(said), said, "run-2").map_or(json!(""), |saved| saved["artifact"]["draft"]["preferred_time"].clone());
+            assert_eq!(after, "", "{said}");
+        }
+        let kept = |said: &str| noted(&cooler("sáng mai 9 giờ"), &plain(said), said, "run-2").map_or(json!("sáng mai 9 giờ"), |saved| saved["artifact"]["draft"]["preferred_time"].clone());
+        assert_eq!((kept("Hẹn thợ 10 giờ sáng mai nha"), kept("Dời lịch qua 10 giờ sáng mai nha")), (json!("sáng mai 9 giờ"), json!("10 giờ sáng mai")));
+        let moving = "Dời lịch qua 10 giờ sáng mai nha";
+        assert_eq!(seeded(&cooler("10:00 ngày 25/12")["artifact"], &plain(moving), moving)["draft"]["preferred_time"], "10:00 ngày 25/12");
+        let first = "Máy lạnh nhỏ nước, hẹn thợ 9 giờ sáng mai nha";
+        let opened = asking(first, &read(json!({"scope": "service", "service": "aircon", "danger": "none"}), first), json!([]), json!({"topic": "symptom", "job": "Máy lạnh nhỏ nước"})).unwrap();
+        assert_eq!(opened["artifact"]["draft"]["preferred_time"], "9 giờ sáng mai");
+        assert!(guidance(&cooler("")["artifact"], &plain("Xin chào")).contains("\"missing\":[\"preferred_time\"]"));
     }
 
     #[test]

@@ -767,6 +767,30 @@ await dangerous.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé
 const warned = await dangerous.send({ type: 'photos', task_id: dangerous.taskId, media_ids: scene }, []);
 assert.match(warned.text, /an toàn/);
 assert.equal(dangerous.task().artifact.photo_danger, 'scorch');
+const dripReading = { ...clearReading, summary: 'Một máy lạnh treo tường đang nhỏ nước xuống sàn.', device: 'Máy lạnh', service_id: 'aircon', danger: 'water_near_power' };
+const dripChat = async (reading, answer) => {
+  const chat = await photoChat({ reading, draft: { description: 'Máy lạnh nhỏ nước', service_id: 'aircon' } });
+  await chat.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [chat.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
+  return { chat, result: await chat.send({ type: 'photos', task_id: chat.taskId, media_ids: scene }, answer(chat)) };
+};
+const dripped = await dripChat(dripReading, chat => [chat.submit, 'Bạn kiểm tra và xác nhận nhé.']);
+assert.match(dripped.result.text, /^Bạn tắt máy lạnh và tránh chạm vào chỗ ướt nhé\./);
+assert.doesNotMatch(dripped.result.text, /gọi lực lượng/);
+assert.match(dripped.result.approval.details['Kael thấy trong ảnh'], /cần kiểm tra an toàn trước\.$/);
+assert.equal('photo_danger' in dripped.chat.task().artifact, false);
+const dripCut = await dripChat(dripReading, () => [{ stop: 'length', partial: 'Mình' }]);
+assert.deepEqual([dripCut.result.last.type, dripCut.result.text.startsWith('Bạn tắt máy lạnh')], ['run_completed', true]);
+const dripStuck = await dripChat(dripReading, chat => Array.from({ length: 11 }, (_, index) => ['task_update', { task_id: chat.taskId, status: 'running', note: `Bước ${index}` }]));
+assert.deepEqual([dripStuck.result.last.type, dripStuck.result.text.startsWith('Bạn tắt máy lạnh'), dripStuck.result.text.endsWith('Bạn nhắn Kael để đi tiếp nhé.')], ['run_completed', true, true]);
+const dripOutlet = await dripChat({ ...dripReading, summary: 'Máy lạnh nhỏ nước xuống ổ cắm bên dưới.' }, () => []);
+assert.match(dripOutlet.result.text, /^Hãy giữ khoảng cách/);
+assert.equal(dripOutlet.chat.task().artifact.photo_danger, 'water_near_power');
+const timed = await photoChat({ draft: { missing: ['preferred_time'] } });
+timed.task().status = 'waiting_for_input';
+await timed.send({ type: 'message', text: 'Có 1 vòi thôi, hẹn thợ sáng mai 9 giờ nha' },
+  [['ask_user_choice', { topic: 'symptom', question: 'Bạn thấy nước rỉ ở chỗ nào?', job: 'Sửa 1 vòi bếp', options: ['Chân vòi', 'Đầu vòi'] }], 'Mình ghi nhận hẹn thợ 9 giờ sáng mai.']);
+assert.deepEqual([timed.task().artifact.draft.preferred_time, timed.task().artifact.draft.missing, timed.task().summary, timed.task().status], ['sáng mai 9 giờ', [], 'Bản nháp đã đủ thông tin, chưa gửi', 'running']);
+assert.match(JSON.stringify(timed.seen.at(-1).messages), /preferred_time[^}]*sáng mai 9 giờ/);
 const turnedDown = await photoChat();
 await turnedDown.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [turnedDown.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);
 const closed = await turnedDown.send({ type: 'message', text: 'Mình không có ảnh đâu' }, [['service_request_photos', { task_id: turnedDown.taskId, action: 'skip' }], 'Không sao, mình đi tiếp nhé.']);
