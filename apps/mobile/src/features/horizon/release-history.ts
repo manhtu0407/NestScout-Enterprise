@@ -1,6 +1,21 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.5.1",
+      "date": "2026-12-24",
+      "commit": "59c356eab7af5fa392719a245960109387ad81a7",
+      "notes": [
+        {
+          "kind": "fix",
+          "text": "Sửa lỗi Kael báo đã ghi giờ hẹn khi chưa lưu"
+        },
+        {
+          "kind": "fix",
+          "text": "Cải thiện lời dặn khi máy lạnh nhỏ nước"
+        }
+      ]
+    },
+    {
       "version": "0.5.0",
       "date": "2026-12-24",
       "commit": "7ea96c9816cd0f01ed44973208b790015cd9b01f",
