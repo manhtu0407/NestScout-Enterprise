@@ -277,7 +277,7 @@ pub(crate) fn grave_sign(text: &str) -> bool {
         r"|gas (?:leak(?:s|ing)?|smell)|leak(?:s|ing)? gas|smell(?:s|ing)? (?:of |like )?gas|spark(?:s|ing)?|smok(?:e|es|ing|y)|burn(?:ing|t) smell|smell(?:s|ing)? burn(?:ing|t)|on fire|catch(?:es|ing)? fire|electric(?:al)? shocks?|shock(?:s|ed) me|electrocuted)\b"
     )).expect("signs that are dangerous on any job"));
     let crackle = CRACKLE.get_or_init(|| Regex::new(r"\b(?:lách tách|lach tach)\b").expect("a crackling sound"));
-    let heater = HEATER.get_or_init(|| Regex::new(r"\b(?:nuoc nong|nong lanh|voi sen|voi nuoc|bon tam)(?:(?: (?:no|hay|cu|lai|dang)){0,2} giat\b|(?:[ ,]+\p{L}+){0,8} (?:moi|hay|cu|lai|thi|la|cung|van|no|qua|truoc|tay|vo|vao) giat(?: (?:hoai|manh|nhe|(?:mot|may|vai|[0-9]) lan))?\s*(?:[,.;:!?\n]|$))").expect("a heater that shocks"));
+    let heater = HEATER.get_or_init(|| Regex::new(r"\b(?:nuoc nong|nong lanh|voi sen|voi nuoc|bon tam)(?:(?: (?:no|hay|cu|lai|dang|nay|nha|em|khong|ko|k|hong|chua|bi|co|he)){0,4} giat\b|(?:[ ,]+\p{L}+){0,8} (?:moi|hay|cu|lai|thi|la|cung|van|no|qua|truoc|tay|vo|vao) giat(?: (?:hoai|manh|nhe|(?:mot|may|vai|[0-9]) lan))?\s*(?:[,.;:!?\n]|$))").expect("a heater that shocks"));
     let text = calm.replace_all(&written(text), " ").into_owned();
     grave.is_match(&harmless_removed(&text)) || heater.is_match(&text)
         || crackle.is_match(&text) && (has_phrase(&normalize(&text), "dien") || subjects(&text).iter().any(|(_, service)| matches!(*service, "electric" | "aircon")))
