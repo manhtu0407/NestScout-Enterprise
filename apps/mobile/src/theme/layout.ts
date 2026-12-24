@@ -372,6 +372,11 @@ export const horizonLayout = {
       gap: 8, inner: 6, edge: 1, pillHeight: 32, pillPadding: 12, pillIcon: 15, iconSize: 17, countSize: 13,
       trayPadding: 8, trayRadius: 18, enterScale: 0.8, enterDuration: 220, kickScale: 1.3, kickDuration: 110,
     },
+    languageScene: {
+      unitShare: 0.6, groundShare: 0.52, skyStart: 0.3, imageFill: '100%', solidAt: 0.25, stagger: 60,
+      riseDuration: 720, driveDuration: 1050, fallDuration: 2300, holdDuration: 750, sinkDuration: 420, driveAwayDuration: 480, fadeDuration: 240,
+      driftTilt: 24, driftSwing: 36, fallSway: 18, fallSpin: 300,
+    },
     themeSwitch: {
       height: 52, gap: 12, padding: 16, radius: 16, labelSize: 15, iconSize: 20, rise: 10, damping: 16, stiffness: 220,
     },

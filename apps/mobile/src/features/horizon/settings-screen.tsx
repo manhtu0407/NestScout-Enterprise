@@ -1,5 +1,5 @@
 import Constants from 'expo-constants';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Image, StyleSheet, Text } from 'react-native';
 
 import { Icon, PressScale, type CustomerSettings } from '@/features/shared';
@@ -8,6 +8,7 @@ import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { LanguageScene } from './language-scene';
 import { ThemeSwitch } from './theme-switch';
 import type { LegalDocumentId } from './legal-content';
 import { LegalView } from './legal-view';
@@ -44,21 +45,32 @@ type Props = {
   financeFailed?: boolean;
 };
 
-function OptionList<T extends string>({ options, labels, value, onSelect, note, strings }: { options: readonly T[]; labels: Record<T, string>; value: T; onSelect: (next: T) => void; note?: string; strings: SettingsStrings }) {
+function OptionList<T extends string>({ options, labels, value, onSelect, strings }: { options: readonly T[]; labels: Record<T, string>; value: T; onSelect: (next: T) => void; strings: SettingsStrings }) {
   return (
-    <>
-      <SupportSection>
-        <SupportCard flush>
-          {options.map(option => (
-            <PressScale key={option} accessibilityRole="radio" accessibilityLabel={labels[option]} accessibilityState={{ checked: option === value }} aria-checked={option === value} onPress={() => onSelect(option)} style={styles.option}>
-              <Text style={styles.optionLabel}>{labels[option]}</Text>
-              {option === value ? <Icon name="check" size={metrics.chevronSize} /> : null}
-            </PressScale>
-          ))}
-        </SupportCard>
-      </SupportSection>
-      {note ? <Text style={styles.note}>{note}</Text> : null}
-    </>
+    <SupportSection>
+      <SupportCard flush>
+        {options.map(option => (
+          <PressScale key={option} accessibilityRole="radio" accessibilityLabel={labels[option]} accessibilityState={{ checked: option === value }} aria-checked={option === value} onPress={() => onSelect(option)} style={styles.option}>
+            <Text style={styles.optionLabel}>{labels[option]}</Text>
+            {option === value ? <Icon name="check" size={metrics.chevronSize} /> : null}
+          </PressScale>
+        ))}
+      </SupportCard>
+    </SupportSection>
+  );
+}
+
+function LanguageView({ language, strings, onSelect, onBack }: { language: Language; strings: SettingsStrings; onSelect: (next: Language) => void; onBack: () => void }) {
+  const [playing, setPlaying] = useState<Language | null>(null);
+  const endScene = useCallback(() => setPlaying(null), []);
+  const select = (next: Language) => {
+    if (next !== language) setPlaying(next);
+    onSelect(next);
+  };
+  return (
+    <SupportShell backLabel={strings.back} title={strings.language} onBack={onBack} backdrop={languages.map(option => <LanguageScene key={option} language={option} showing={playing === option} onPlayed={endScene} />)}>
+      <OptionList<Language> options={languages} labels={strings.languageNames} value={language} onSelect={select} strings={strings} />
+    </SupportShell>
   );
 }
 
@@ -111,13 +123,7 @@ export function SettingsScreen({ onBack, guest = false, onOpenPrivacy, settings,
 
   if (view === 'releases') return <ReleasesView language={preferences.language} strings={strings} onBack={toMain} />;
   if (view === 'terms' || view === 'privacy') return <LegalView id={view} language={preferences.language} strings={strings} onBack={toMain} />;
-  if (view === 'language') {
-    return (
-      <SupportShell backLabel={strings.back} title={strings.language} onBack={toMain}>
-        <OptionList<Language> options={languages} labels={strings.languageNames} value={preferences.language} onSelect={language => update({ language })} note={strings.languageNote} strings={strings} />
-      </SupportShell>
-    );
-  }
+  if (view === 'language') return <LanguageView language={preferences.language} strings={strings} onSelect={language => update({ language })} onBack={toMain} />;
   if (view === 'appearance') {
     return (
       <SupportShell backLabel={strings.back} title={strings.appearance} onBack={toMain}>

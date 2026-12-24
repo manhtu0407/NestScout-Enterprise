@@ -175,6 +175,7 @@ export const horizonLight = {
     fill: '#FFFFFF', border: '#E3E7EC', text: '#11161C', icon: '#5B6672', trayFill: '#F4F5F7',
     reactedFill: 'rgba(14,158,142,0.12)', reactedBorder: 'rgba(14,158,142,0.4)', reactedText: '#0A6F64',
   },
+  languageScene: { sky: '#E3F0F4', groundFar: '#DCE9D5', groundNear: '#C9DDBE' },
   themeSwitch: { fill: '#F4F5F7', text: '#11161C', sun: '#E8A317', moon: '#5B6672' },
   workerEarnings: {
     heroFill: '#E9EBEE', heroLabel: '#5B6672', heroAmount: '#11161C', heroMeta: '#5B6672',
@@ -519,6 +520,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     reactedFill: mintSoft, reactedBorder: 'rgba(47,212,191,0.45)', reactedText: mintText,
   },
   themeSwitch: { fill: elevated, text: label, sun: amber, moon: secondaryLabel },
+  languageScene: { sky: '#10202A', groundFar: '#1C2A1E', groundNear: '#152017' },
   workerEarnings: {
     heroFill: elevated, heroLabel: secondaryLabel, heroAmount: label, heroMeta: secondaryLabel,
     chartFill: elevated, barFill: 'rgba(47,212,191,0.32)', barToday: mint, barLabel: secondaryLabel, barLabelToday: label, chartTitle: secondaryLabel,
