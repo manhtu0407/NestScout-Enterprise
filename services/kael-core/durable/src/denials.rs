@@ -17,6 +17,7 @@ struct Grammar {
     signs: Regex,
     bare: Regex,
     changed: Regex,
+    alone: Regex,
     follows: Regex,
     lingers: Regex,
     weakened: Regex,
@@ -32,8 +33,8 @@ fn grammar() -> &'static Grammar {
         let sign = concat!("(?:nóng(?: ran| lên)?|nong|khét(?: lẹt)?|khet|cháy(?: (?:đen|xém|sém|khét))?|chay(?: (?:den|xem|khet))?|(?:tóe|toé|toe|tia|xẹt|xet|nẹt|net|ra|đánh|bén|ben|phát|phat)(?: tia)? (?:lửa|lua)|lửa|lua",
             "|xẹt(?: điện)?|nẹt|(?:giật|giựt)(?: (?:điện|tê tay|tê))?|(?:giat|giut)(?: (?:dien|te tay))?|tê(?: (?:tay|tê|rần|chân))?|te(?: tay)|(?:rò|rỉ|hở|chạm|chập|nhiễm)(?: rỉ)? (?:điện|gas|ga|mạch)|(?:ro|ri|ho|cham|chap|nhiem)(?: ri)? (?:dien|gas|ga|mach)",
             "|(?:(?:dính|vô|vào|ngấm|thấm|tạt|ướt|đọng) )?(?:nước mưa|nước|mưa)|(?:(?:dinh|vo|vao|ngam|tham|tat|uot|dong) )?(?:nuoc mua|nuoc)|ướt|uot|ẩm(?: ướt)?|am uot|khói|khoi|gas|ga|nổ(?: lốp bốp| lẹt đẹt)?|xém|sém|rơi|rớt|lạ|bất thường|bat thuong|vấn đề|van de|sao)");
-        let or = format!(r"hay\s+(?:{link}\s+)?(?:khét|khet|nóng|nong|tê tay|te tay|ẩm|ướt|uot|cháy|rò điện)\s+(?:gì|gi|đâu|dau|nào|nao)|hay\s+(?:có\s+)?(?:mùi (?:khét|gas|ga)|mui (?:khet|gas|ga)|khói|khoi|tia lửa|tia lua)");
-        let joined = format!(r"(?:\s+(?:{or}|(?:(?:(?:hay|hoặc|hoac|và|va|cũng|cung)\s+)?{never}|hoặc|hoac)\s+(?:{link}\s+)*{sign})\b)");
+        let or = format!(r"hay\s+(?:{link}\s+)?(?:khét|khet|nóng|nong|tê tay|te tay|ẩm|ướt|uot|cháy|rò điện)\s+(?:gì|gi|đâu|dau|nào|nao)|hay\s+(?:khói|khoi|tia lửa|tia lua|(?:khét|khet|nóng|nong|ẩm|ướt|uot)\s*$)");
+        let joined = format!(r"(?:\s+(?:{or}|(?:(?:(?:hay|hoặc|hoac|và|va|cũng|cung)\s+)?{never}\s+(?:{link}\s+)*|(?:hoặc|hoac)\s+(?:(?:mùi|mui)\s+)?){sign})\b)");
         let word = |body: &str| Regex::new(&format!(r"(?i)\b{body}\b")).expect("a way of saying no");
         let loose = |body: &str| Regex::new(&format!(r"(?i)(?:^|\s){body}(?:\s|$)")).expect("a guess");
         let start = |body: &str| Regex::new(&format!(r"(?i)^{body}\b")).expect("a way of saying no");
@@ -41,15 +42,16 @@ fn grammar() -> &'static Grammar {
             clause: Regex::new(r"[^,.;:!?\n]+|[,.;:!?\n]+").expect("parts of a sentence"),
             denial: word(&format!("(?:{never}|chưa|chua|có đâu)")),
             question: word(r"(?:có|co|được|duoc|đc|dc)"),
-            hedge: loose(r"(?:chắc (?:là|không|ko|hông|cũng)|chac (?:la|khong|ko|hong|cung)|hình như|hinh nhu|có lẽ|co le|hên xui|hen xui|nghĩ|nghi|đoán|doan|nếu|neu|lúc|luc|khi|đôi|thỉnh|thinh|hồi|hoi truoc|trước|truoc|hôm|hom|giờ|gio|ngày|ngay|đêm|dem|bữa|sao|phải|phai|tưởng|tuong|ai|sợ|so|(?:chắc|chac|ở|từ|biết|biet)\s*$)"),
+            hedge: loose(r"(?:chắc (?:là|không|ko|hông|cũng)|chac (?:la|khong|ko|hong|cung)|hình như|hinh nhu|có lẽ|co le|hên xui|hen xui|nghĩ|nghi|đoán|doan|nếu|neu|lúc|luc|khi|đôi|thỉnh|thinh|hồi|hoi truoc|trước|truoc|hôm|hom|giờ|gio|(?:ban|cả|ca|mấy|may|mỗi|moi) (?:ngày|ngay)|đêm|dem|bữa|sao|phải|phai|tưởng|tuong|ai|sợ|so|mang|đeo|dép|dep|khóa|khoá|khoa|cúp|cup|tắt|tat|ngắt|ngat|rút|rut|(?:chắc|chac|ở|từ|biết|biet|tự nhiên|tu nhien)\s*$)"),
             idle: start(&format!(r"{never}\s+(?:cần|can|gấp|gap|vội|voi|(?:xài|xai|dùng|dung)\s+(?:được|duoc|đc|dc))")),
             sign: start(&format!(r"(?:{never}|(?:chưa|chua)\s+(?:có|co|thấy|thay|bị|bi|nghe|hề|he))(?:\s+{link})*\s+{sign}\b{joined}*(?:\s+{tail}\b)*")),
             several: start(&format!(r"{never}(?:\s+{link})*\s+{sign}\b(?:{joined}|\s+(?:{link}\s+)*{sign}\b)+\s+(?:gì|gi|đâu|dau|nào|nao)\b(?:\s+{tail}\b)*")),
             signs: word(sign),
             bare: Regex::new(&format!(r"(?i)^(?:{never}|(?:chưa|chua)\s+(?:có|co|thấy|thay|bị|bi|nghe|bao giờ|bao gio)|(?:có|co) đâu)(?:\s+(?:{link}|{tail}|{polite}|luôn|luon|cái|cai|vụ|vu|mấy|may|các|cac|chuyện|đó|do|này|nay|vậy|vay|đặc biệt|dac biet|nguy hiểm|nguy hiem|như vậy)\b)*(?:\s*$|\s+(?P<rest>giá|gia|chỉ|mà|ma|vẫn|van|nhưng|nhung)\b)")).expect("a bare no"),
             changed: Regex::new(r"(?i)\b(?:ơi|oi|em|anh|chị|ạ|bạn)\s+(?:có|co)\s*$").expect("a no that turns into a yes"),
-            follows: Regex::new(&format!(r"(?i)^\s*(?:$|(?:{never}|{polite}|luôn(?: á| nha| ạ)?\s*$|mà|ma|nhưng|nhung|và|va|với|cũng|cung|chỉ|vẫn|van|hay|hoặc|hoac|thay|sửa|sua|lắp|lap|gắn|đổi|doi|làm|giá|gia|cần|can|muốn|muon|cho|nên|nen|vì|do|tại|nó|hư|lỏng|long)(?:\s|$))")).expect("what may come after a whole denial"),
-            lingers: Regex::new(r"(?i)\b(?:bị|bi)\s*(?:[,.;:!?\n]|$)|\bhơi hơi\b|\bhoi hoi thoi\b|\b(?:lâu lâu|lau lau|đôi khi|doi khi|đôi lúc|doi luc|thỉnh thoảng|thinh thoang|thi thoảng|thi thoang)\b").expect("a sign that still comes and goes"),
+            alone: Regex::new(r"(?i)^\s*(?:(?:dạ|da|vâng|vang|à|ờ|em|e|anh|chị|mình|minh|tôi|tui|hoàn toàn|hoan toan|thì|thi|nó|chỗ|cho|cái|cai|đó|do|này|nay|mà|ma|nhưng|nhung)\b\s*)*$").expect("nothing said before the no"),
+            follows: Regex::new(&format!(r"(?i)^\s*(?:$|(?:{never}|{polite}|luôn(?: á| nha| ạ)?\s*$|mà|ma|nhưng|nhung|và|va|với|cũng|cung|chỉ|vẫn|van|hay|hoặc|hoac|thay|sửa|sua|lắp|lap|gắn|đổi|doi|làm|giá|gia|xin|báo|hỏi|cần|can|muốn|muon|cho|nên|nen|vì|do|tại|nó|hư|(?:(?:bị|bi) )?(?:lỏng|long|rơ|cũ|hư))(?:\s|$))")).expect("what may come after a whole denial"),
+            lingers: Regex::new(r"(?i)\b(?:bị|bi|có|co)\s*(?:[,.;:!?\n]|$)|\bhơi hơi\b|\bhoi hoi thoi\b|\b(?:lâu lâu|lau lau|đôi khi|doi khi|đôi lúc|doi luc|thỉnh thoảng|thinh thoang|thi thoảng|thi thoang|(?:giờ|gio|nay|mới|moi|đã|da|tự|tu) (?:hết|het)|(?:hết|het) (?:rồi|roi)|(?:mới|moi|kia) (?:bị|bi)|(?:bị|bi) (?:rồi|roi|thôi|thoi|hôm|hom|hồi)|(?:chắc|chac) (?:vậy|vay)|(?:để|de) (?:em |mình |minh )?(?:xem|coi|kiểm tra|kiem tra)|ít thôi|it thoi)\b").expect("a sign that still comes and goes"),
             weakened: Regex::new(r"(?i)^\s*(?:ban (?:ngày|ngay|đêm|dem|trưa|trua)|hay (?:là )?sao|cho (?:lắm|lam|mấy|may)|mà (?:sao|thì))\b").expect("a denial taken back at once"),
         }
     })
@@ -67,6 +69,7 @@ fn heard(text: &str) -> Reply {
     let text: String = text.nfc().collect::<String>().split(' ').filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
     let mut reply = Reply { rest: String::with_capacity(text.len()), signs: 0, about: Vec::new(), denied: false };
     for clause in grammar.clause.find_iter(&text) {
+        let asked = text[clause.end()..].starts_with('?');
         let clause = clause.as_str();
         let Some(first) = grammar.denial.find(clause) else { reply.rest.push_str(clause); continue; };
         let before = &clause[..first.start()];
@@ -87,7 +90,7 @@ fn heard(text: &str) -> Reply {
                 from = no.start() + found[0].len();
                 continue;
             }
-            let bare = grammar.bare.captures(after).filter(|found| !grammar.changed.is_match(&found[0]));
+            let bare = grammar.bare.captures(after).filter(|found| grammar.alone.is_match(before) && !grammar.changed.is_match(&found[0]) && !(asked && found.name("rest").is_none()));
             if let Some(found) = bare {
                 reply.rest.push_str(&clause[from..no.start()]);
                 reply.denied = true;
@@ -128,12 +131,14 @@ fn harmless() -> &'static Harmless {
         let phrases = [
             r"(?:hết|het)\s+(?:bao nhiêu|bao nhieu|nhiêu|nhieu|nhiu|bn)",
             r"tham khảo|tham khao|(?:báo|bao|hỏi|hoi|xin|biết|biet)\s+(?:giá|gia)|(?:giá|gia)\s+(?:đi|di|khoảng|khoang|tầm|tam)|tiền công|tien cong|tổng cộng|tong cong",
+            r"(?:bao nhiêu|bao nhieu|nhiêu|nhiu)\s+(?:vậy|vay|thế|nhỉ|ta)|chi phí|chi phi|(?:khoảng|khoang|tầm|tam)\s+(?:bao nhiêu|bao nhieu|nhiêu|nhiu)|(?:cảm|cám|cam) (?:ơn|on)|thanks",
+            r"(?:ở|o)\s+(?:quận|quan|q|phường|phuong|p)\s?[0-9]{1,2}|(?:thay|làm|lam)\s+(?:mới|giúp|gium|giùm|đi|di)|(?:xài|xai|dùng|dung)\s+(?:cũng\s+)?(?:lâu|lau)(?:\s+(?:năm|nam|ngày|ngay))?(?:\s+(?:rồi|roi))?",
             r"(?:sao|chi)\s+(?:vậy|vay|thế)",
             r"(?:giá|gia)\s+(?:sao|cả|ca|thế nào|the nao)",
             r"(?:lúc|luc|khi)\s+(?:nào|nao)",
-            r"(?:(?:bị|bi|hơi|hoi|là|la)\s+)*(?:lỏng(?: lẻo)?|long(?: leo)?|lung lay|cũ|hỏng|hư|không chặt|khong chat)(?:\s+(?:chân|chan|ra|quá|qua|rồi|roi|xíu|xiu))*",
+            r"(?:(?:tại|do|vì|nó|bị|bi|hơi|hoi|là|la)\s+)*(?:rơ|lỏng(?: lẻo)?|long(?: leo)?|lung lay|cũ|hỏng|hư|không chặt|khong chat)(?:\s+(?:chân|chan|ra|quá|qua|rồi|roi|xíu|xiu))*",
             r"(?:không|khong|ko|k|hông|hong|hổng)\s+(?:(?:cần|can)(?: (?:gấp|gap))?|gấp|gap|vội|voi|(?:xài|xai|dùng|dung)(?: (?:được|duoc|đc|dc)(?: (?:nữa|nua))?)?)",
-            r"(?:khóa|khoá|khoa|ngắt|ngat|cúp|cup|tắt|tat)\s+(?:cầu dao|cau dao|điện|dien)(?:\s+(?:rồi|roi))?",
+            r"(?:khóa|khoá|khoa)\s+(?:cầu dao|cau dao)(?:\s+(?:rồi|roi))?\s+(?:sửa|sua|thay|giá|gia)",
             r"(?:kiểm tra|kiem tra|check|coi|xem)(?:\s+(?:thử|thu|kỹ|ky|lại|lai|hết|het))*\s+(?:rồi|roi)",
             r"(?:sờ|rờ|so|ro|ngửi|ngui|nhìn|nhin|coi)(?:\s+(?:thử|thu|vô|vào|vo|vao))+|(?:cắm|ghim)\s+(?:vô|vào)|cam\s+(?:vo|vao)|hoàn toàn|hoan toan",
             r"(?:được|duoc|đc|dc)\s+(?:không|khong|ko|k|hông|hong)",
@@ -141,10 +146,10 @@ fn harmless() -> &'static Harmless {
             r"(?:sáng|trưa|chiều|chieu|tối|mai)(?:\s+(?:nay|mai))?\s+(?:qua|tới|thay|sửa|làm)|(?:qua|tới)\s+(?:thay|sửa|làm|liền|ngay|coi|xem)",
             r"[0-9]{1,3}(?:[.,][0-9]{3})*(?:\s?(?:k|tr|triệu|trieu|ngàn|nghìn))?",
         ].join("|");
-        let words = "ok|oke|cắm|dạ|da|vâng|vang|ạ|a|à|á|ah|e|em|anh|chị|chi|bạn|ban|b|ơi|oi|nha|nhé|nhe|nhen|hen|shop|ad|kael|mình|minh|m|tôi|toi|tui|cô|chú|bác|bac|cháu|thợ|tho|thay|sửa|sua|lắp|lap|gắn|đổi|doi|làm|lam|giá|gia|bao|nhiêu|nhieu|nhiu|bn|tiền|tien|cái|cai|ổ|chiếc|bộ|một|mot|hai|ba|bốn|chỗ|cho|đó|do|này|nay|nó|mà|ma|nhưng|nhung|và|va|với|voi|thì|thi|là|la|vẫn|van|cũng|cung|chỉ|thôi|thoi|giùm|gium|dùm|dum|giúp|giup|cần|can|muốn|muon|nên|nen|tại|tai|vì|vi|qua|tới|rồi|roi|mọi|moi|thứ|thu|hỏi|hoi|được|duoc|dc|đc";
+        let words = "ok|oke|cắm|dạ|da|vâng|vang|ạ|a|à|á|ah|e|em|anh|chị|chi|bạn|ban|b|ơi|oi|nha|nhé|nhe|nhen|hen|shop|ad|kael|mình|minh|m|tôi|tui|cô|chú|bác|bac|cháu|thợ|tho|thay|sửa|sua|lắp|lap|gắn|đổi|doi|làm|giá|gia|bao|nhiêu|nhieu|nhiu|bn|tiền|tien|cái|cai|ổ|chiếc|bộ|một|mot|hai|ba|bốn|chỗ|cho|đó|do|này|nay|nó|mà|ma|nhưng|nhung|và|va|với|voi|thì|thi|là|vẫn|van|cũng|cung|chỉ|thôi|thoi|giùm|gium|dùm|dum|giúp|giup|cần|can|muốn|muon|nên|nen|rồi|roi|mọi thứ|moi thu|đi|di|hỏi|hoi|được|duoc|dc|đc";
         Harmless {
             normal: Regex::new(r"(?i)\b(?:(?:chạy|xài|dùng|hoạt động|hoat dong|xai|dung) (?:bình thường|binh thuong|tốt|ngon|êm|ok|bt)|(?:vẫn|van) (?:ok|bt)|(?:bình thường|binh thuong)(?: (?:hết|het))?|bt|ổn(?: định)?|an toàn|an toan|khô ráo(?: sạch sẽ)?|kho rao(?: sach se)?)\b").expect("nothing is wrong"),
-            singled: Regex::new(r"(?i)\b(?:(?:chỉ|chi|mỗi|moi)\s+(?:(?:có|co|mỗi|moi|ở|o)\s+)*(?:cái|cai|chỗ|ổ|một|mot|1)|(?:cái|cai|chỗ|cho|ổ)(?:\s+(?:này|nay|đó|do|kia))?\s+(?:thôi|thoi))\b|\b(?:van|moi)\s+thay\s*(?:[,.;:!?\n]|$)").expect("one place that has it, or a sign seen again"),
+            singled: Regex::new(r"(?i)\b(?:(?:chỉ|chi|mỗi|moi)\s+(?:(?:có|co|mỗi|moi|ở|o)\s+)*(?:cái|cai|chỗ|ổ|một|mot|hai|ba|(?:o|chỗ|cho) (?:nay|do))\b|(?:lúc|luc)\s+(?:nào|nao)\s+(?:cũng|cung)\b|(?:[0-9]+|một|hai|ba)\s+ổ\s+(?:này|đó)\b|(?:chỉ|chi|mỗi)\s+[0-9]+\s|(?:[0-9]+|một|mot|hai|ba)\s+(?:chỗ|cho)\b|(?:vẫn|van|nhưng|nhung)(?:\s+(?:là|mà|la|ma))*\s*(?:[,.;:!?\n]|$)|(?:an toàn|an toan|bình thường|binh thuong|ổn)(?:\s+(?:hả|ha|ạ|a|em|anh|chị|shop|rồi|roi))*\s*\?|(?:cái|cai|chỗ|cho|ổ)(?:\s+(?:này|nay|đó|do|kia))?\s+(?:thôi|thoi)\b)|\b(?:van|moi)\s+thay\s*(?:[,.;:!?\n]|$)").expect("one place that has it, or a sign seen again"),
             phrases: Regex::new(&format!(r"(?i)\b(?:{phrases})\b")).expect("things that say nothing about a danger"),
             drips: Regex::new(r"(?i)\b(?:có |co |bị |bi |chỉ |chi )*(?:(?:nước|nuoc) (?:rỉ|rịn|chảy|nhỏ giọt|ri|chay|nho giot)|(?:rỉ|rịn|chảy|ri|chay) (?:nước|nuoc)|nhỏ giọt|nho giot|nghẹt|nghet)(?: (?:ra|hoài|xuống|từng giọt|thôi|hoai|xuong|thoi))*\b").expect("water where water belongs"),
             words: Regex::new(&format!(r"(?i)^(?:(?:{words})(?:\s+|$))*$")).expect("words that say nothing"),
@@ -177,11 +182,11 @@ mod tests {
 
     #[test]
     fn a_doubt_is_settled_only_by_an_answer_that_is_understood_whole() {
-        for said in ["không", "Không ạ", "k nóng k khét", "không, lỏng thôi", "đâu có", "đâu có khét", "có đâu", "không có luôn á", "vẫn ok", "không, an toàn", "khong khet gi het, cho em tham khao gia di", "không, báo giá giùm em", "không nóng không khét chỉ bị lỏng", "ko có đâu e", "không có gì bất thường", "vẫn xài bình thường", "Không, thay 1 ổ cắm giá bao nhiêu", "không khét không tê tay", "không nóng khét gì hết", "Không nóng, không khét, tủ lạnh cắm vô chạy tốt",
+        for said in ["không", "Không ạ", "k nóng k khét", "không, lỏng thôi", "đâu có", "đâu có khét", "có đâu", "không có luôn á", "vẫn ok", "không, an toàn", "không, bao nhiêu vậy", "không, chi phí khoảng bao nhiêu", "không, cảm ơn shop", "không, em ở quận 7", "không, làm đi em", "không, mình muốn thay mới", "không, bị rơ thôi", "không, xài lâu năm rồi", "không khét hay nóng", "khong khet gi het, cho em tham khao gia di", "không, báo giá giùm em", "không nóng không khét chỉ bị lỏng", "ko có đâu e", "không có gì bất thường", "vẫn xài bình thường", "Không, thay 1 ổ cắm giá bao nhiêu", "không khét không tê tay", "không nóng khét gì hết", "Không nóng, không khét, tủ lạnh cắm vô chạy tốt",
             "khong nong khong khet gi het, gia bao nhieu", "mình kiểm tra rồi, không nóng không khét gì hết", "không khét, mà không xài được, thay bao nhiêu", "ổn mà", "không sao", "không có dấu hiệu nào hết", "không khét, 50k được không", "khong co van de gi", "không vẫn bình thường", "không khét, lúc nào qua thay được"] {
             assert!(settles(said, true), "{said}");
         }
-        for said in ["Cái này không, cái kia bị", "Ổ dưới không, ổ trên bị", "không, lâu lâu mới bị", "không, đôi khi thôi", "lúc bình thường, lúc bị", "không, cắm vô mới bị", "không nóng, hơi hơi thôi", "không, bị ít thôi", "không, mới bị hôm qua", "không, giờ hết rồi", "Không, để em kiểm tra lại đã", "không, chắc vậy", "không, chỉ cái này thôi", "không, một chỗ thôi", "không có, mà vẫn thấy", "khong, cai kia bi",
+        for said in ["Cái này không, cái kia bị", "Ổ dưới không, ổ trên bị", "không, lâu lâu mới bị", "không, đôi khi thôi", "lúc bình thường, lúc bị", "không, cắm vô mới bị", "không nóng, hơi hơi thôi", "không, bị ít thôi", "không, mới bị hôm qua", "không, giờ hết rồi", "Không, để em kiểm tra lại đã", "không, chắc vậy", "Mai qua không em?", "thay cái mới không em", "An toàn không em?", "Bình thường không em?", "200k không em?", "Cái này không?", "An toàn hả em?", "khong, toi thoi", "khong, toi qua thoi", "khong khet, ma la lam", "không, qua rồi", "không, chỉ 2 chỗ", "không, chỉ hai ổ", "khong, chi o nay", "không, lúc nào cũng", "không, nhưng vẫn là", "không, nhưng nó vẫn", "không khét, tắt cầu dao rồi", "không khét vì cúp điện rồi", "không, chỉ cái này thôi", "không, một chỗ thôi", "không có, mà vẫn thấy", "khong, cai kia bi",
             "không khét và bị tê tay", "không giật và có mùi khét", "không nóng hay bị giật tê tay", "không khét thì phải", "không khét hay sao đó", "không khét sao được", "không khét ban ngày", "giờ không khét", "không khét cả ngày, tối mới bị", "không khét ướt hết", "khong khet, bi ro", "Từ đâu có mùi khét", "không khét cho lắm",
             "có", "có đó", "không khét, chỉ gas", "khong co, ma van thay", "binh thuong, van thay", "khong, co", "khong co, co chu", "Không có em ơi có", "thay vậy không", "không khét, không phải vậy", "không, có chứ", "nhưng có", "chưa", "không biết", "chắc không", "chắc là không khét đâu", "hình như không nóng", "lúc thì không khét", "nếu không cắm thì không khét", "hem bình thường", "hem có bình thường", "không có cái nào bình thường", "Vẫn ồn", "ồn thôi", "van on", "có bình thường không",
             "không nóng không khét, nước nhỏ vô", "không nóng không khét, mưa tạt vô", "không nóng không khét, đen thui rồi", "không nóng không khét, mà nứt lòi dây ra", "khong nong khong khet, no lua", "khong nong khong khet, cau dao cu nhay", "khong nong khong khet, bi am", "không nóng không khét, kêu rè rè",
@@ -196,8 +201,8 @@ mod tests {
 
     #[test]
     fn only_the_denied_part_of_a_message_is_set_aside() {
-        for (said, rest) in [("Ổ cắm không khét, thay 1 cái", "Ổ cắm , thay 1 cái"), ("Bếp không có mùi gas gì, sửa vòi", "Bếp , sửa vòi"), ("ổ cắm không nóng hay khét gì, hư thôi", "ổ cắm , hư thôi"), ("Bếp không ra lửa và có mùi gas", "Bếp  và có mùi gas"), ("vòi không có nước và bị giật điện", "vòi  và bị giật điện"), ("may khong nong hay bi giat", "may  hay bi giat"), ("ổ cắm không khét cũng bị tê tay", "ổ cắm  cũng bị tê tay")] { assert_eq!(still_said(said), rest); }
-        for said in ["Ổ cắm không bị dính nước nhiều lắm", "Ổ cắm có sao không bị vô nước rồi", "o cam xai duoc khong bi dinh nuoc mua", "Bếp có mùi gas không", "Không biết sao nó khét", "Chắc không khét đâu", "ổ cắm không khét lắm", "Ổ cắm không khét thì phải", "Ổ cắm không khét ban ngày", "Ổ cắm này không khét, cái kia bị", "Ổ cắm không nóng, lâu lâu mới bị", "Ổ cắm không khét, hơi hơi thôi"] { assert_eq!(still_said(said), said); }
+        for (said, rest) in [("Ổ cắm không khét, thay 1 cái", "Ổ cắm , thay 1 cái"), ("Bếp không có mùi gas gì, sửa vòi", "Bếp , sửa vòi"), ("ổ cắm không nóng hay khét gì, hư thôi", "ổ cắm , hư thôi"), ("Bếp không ra lửa và có mùi gas", "Bếp  và có mùi gas"), ("vòi không có nước và bị giật điện", "vòi  và bị giật điện"), ("may khong nong hay bi giat", "may  hay bi giat"), ("Ổ cắm không nóng bị lỏng chân", "Ổ cắm  bị lỏng chân"), ("Ổ cắm xài lâu ngày không khét", "Ổ cắm xài lâu ngày "), ("Máy không nóng hoặc có mùi khét", "Máy  hoặc có mùi khét"), ("Bếp không ra lửa hay có mùi gas", "Bếp  hay có mùi gas"), ("ổ cắm không khét cũng bị tê tay", "ổ cắm  cũng bị tê tay")] { assert_eq!(still_said(said), rest); }
+        for said in ["Ổ cắm không bị dính nước nhiều lắm", "Ổ cắm có sao không bị vô nước rồi", "o cam xai duoc khong bi dinh nuoc mua", "Bếp có mùi gas không", "Không biết sao nó khét", "Chắc không khét đâu", "ổ cắm không khét lắm", "Ổ cắm không khét thì phải", "Ổ cắm không khét ban ngày", "Ổ cắm này không khét, cái kia bị", "Ổ cắm không nóng, lâu lâu mới bị", "Ổ cắm không khét, hơi hơi thôi", "Ổ cắm này không khét, cái kia thì có", "Ổ cắm không khét, hôm qua có, thay 1 cái", "Ổ cắm không khét, giờ hết rồi", "Ổ cắm không khét, hết rồi", "Vòi sen mang dép thì không giật", "Khóa van rồi không có mùi gas", "Tự nhiên đâu có mùi gas", "Ổ cắm không khét, mới bị hôm qua", "Ổ cắm không khét, để em xem lại", "Vòi sen đi dép không giật"] { assert_eq!(still_said(said), said); }
         assert_eq!((signs_denied("không nóng không khét gì"), signs_denied("không sao"), signs_denied("ko nóng khét gì hết")), (2, 0, 2));
         assert_eq!(sign_clauses("Quạt không nóng, thay ổ cắm"), "Quạt không nóng");
     }

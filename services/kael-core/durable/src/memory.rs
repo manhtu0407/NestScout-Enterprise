@@ -160,7 +160,7 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         let dated = word.split_once('/').is_some_and(|(day, month)| day.parse::<u8>().is_ok_and(|day| (1..=31).contains(&day)) && month.parse::<u8>().is_ok_and(|month| (1..=12).contains(&month)))
             && index > 0 && ["ngày", "ngay", "hôm", "sáng", "trưa", "chiều", "tối"].contains(&raw(index - 1).to_lowercase().as_str());
         let next = adjoining(index).then_some(index + 1);
-        let placed = index > 0 && adjoining(index - 1) && matches!(raw(index - 1).to_lowercase().as_str(), "số" | "so") || !dated && next.is_some_and(|next| marker_at(next).is_some());
+        let placed = index > 0 && adjoining(index - 1) && matches!(raw(index - 1).to_lowercase().as_str(), "số" | "so") || !dated && next.and_then(marker_at).is_some_and(|(end, _)| end < words.len() && !ordinary(end));
         !placed && (word == "24/7" || dated || ["1/2", "1/3", "2/3", "1/4", "3/4"].contains(&word)) && !next.is_some_and(|next| capitalised(next) || known(next).is_some())
     };
     let after_name = |end: usize| {
@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn job_details_survive_the_address_mask() {
-        for text in ["ngày 25/12 thợ qua được không", "tối 25/12 nha", "Thợ có làm 24/7 không", "lau 1/2 căn thôi", "Tường có 16 vết nứt", "Giặt ghế cho 25 vị khách", "Thi công 2 cái, thành công 3 cái", "Đường ống nước bị nghẹt", "duong ong nuoc bi nghet", "Đường dây điện nóng", "Thay 2 Ổ Cắm phòng khách", "Giặt 1 bộ sofa 3 chỗ, 2 nệm 1m6",
+        for text in ["ngày 25/12 thợ qua được không", "tối 25/12 nha", "Thợ có làm 24/7 không", "lau 1/2 căn thôi", "thay 1/2 đường ống nước", "Tường có 16 vết nứt", "Giặt ghế cho 25 vị khách", "Thi công 2 cái, thành công 3 cái", "Đường ống nước bị nghẹt", "duong ong nuoc bi nghet", "Đường dây điện nóng", "Thay 2 Ổ Cắm phòng khách", "Giặt 1 bộ sofa 3 chỗ, 2 nệm 1m6",
             "Tổng vệ sinh nhà 60 m2, 2 tầng", "Máy lạnh báo lỗi E5", "Hoàng Sa là của nước nào", "Tủ trên bếp bị sệ, thay 2 bản lề", "Nhà ở tầng 12, cửa kính bị kẹt",
             "Tổng vệ sinh căn hộ chung cư 60m2 một tầng", "Giặt 4 vỏ gối tựa sofa", "giat 4 vo goi tua sofa", "Cửa kính nứt một đường dài", "Daikin 12000 BTU không mát", "Máy lạnh Panasonic 9000 BTU", "Thay giúp cho 12 bóng downlight", "Em có 30 chậu cây cần dọn", "Bơm 2 cây keo quanh bồn rửa", "Ve sinh 12 Dan Lanh May Lanh", "tivi 65 coocaa treo quận 7", "tivi 55 samsung treo tường quận 7", "Thay 2 Cửa Kính phòng tắm", "Dọn căn 120 mét vuông", "Sơn phòng 20 m2", "Mã máy 45678 Samsung không lạnh", "Nhà em 45 mét vuông một tầng", "em cần gấp trong 30 phút nữa",
             "Tủ cao 2 m, 15 bản lề bị gỉ", "nhà 12 năm chưa sơn", "tới 12 giờ trưa thợ mới qua", "Có 20 phần trăm gạch bị bong", "Máy bơm 1 HP kêu to", "Rò gas thì gọi 114. Nấu xong nhớ khóa van bình"] {
