@@ -2,7 +2,7 @@ import { workflowErrorFrom } from './workflow-error';
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import type { DispatchServiceId } from './dispatch-service-id';
 
-export type ServiceRequest = { id: string; description: string; location: string; created_at: string; preferred_visit_at?: string | null };
+export type ServiceRequest = { id: string; description: string; location: string; created_at: string; preferred_visit_at?: string | null; service_id?: string | null; photo_note?: string | null };
 export type ServiceQuote = {
   id: string;
   request_id: string;
@@ -47,13 +47,14 @@ export async function readCustomerBookingHolds(userId: string, signal: AbortSign
 }
 
 export async function readRequests(userId: string, signal: AbortSignal): Promise<ServiceRequest[]> {
-  const response = await authenticatedRequest(userId, 'service_requests?select=id,description,location,created_at,preferred_visit_at&order=created_at.desc', { signal });
+  const response = await authenticatedRequest(userId, 'service_requests?select=*&order=created_at.desc', { signal });
   if (!response.ok) throw new Error('Could not read requests');
   const result: unknown = await response.json();
   if (!Array.isArray(result) || !result.every((row: unknown) => {
     if (typeof row !== 'object' || row === null) return false;
     const item = row as Record<string, unknown>;
     return typeof item.id === 'string' && typeof item.description === 'string' && typeof item.location === 'string' && typeof item.created_at === 'string'
+      && [item.service_id, item.photo_note].every(value => value === undefined || value === null || typeof value === 'string')
       && (item.preferred_visit_at === undefined || item.preferred_visit_at === null || (typeof item.preferred_visit_at === 'string' && !Number.isNaN(Date.parse(item.preferred_visit_at))));
   })) throw new Error('Invalid request response');
   return result as ServiceRequest[];

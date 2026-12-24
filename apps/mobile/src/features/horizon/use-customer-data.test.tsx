@@ -1,14 +1,18 @@
-import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { act, render, renderHook, waitFor } from '@testing-library/react-native';
 
 import {
-  readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards, readNotifications, readPinnedRequestIds,
+  WorkflowError, markNotificationsRead, readAccountPhone, readCustomerActivity, readCustomerProfile, readCustomerSettings, readDispatchSummaries, readJobWorkerCards, readNotifications, readPinnedRequestIds,
   readCustomerBookingHolds, readCustomerBookingStatus, readCustomerSettlementStatus, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, type DispatchSummary,
 } from '@/features/shared';
 
+import { SectionCacheGuard, forgetCustomerData } from './customer-cache';
 import { useCustomerData } from './use-customer-data';
 
+let mockUserId: string | null = 'customer-1';
+jest.mock('@/features/access', () => ({ useAccess: () => ({ userId: mockUserId }) }));
 jest.mock('@/features/shared', () => ({
   ...jest.requireActual('@/features/shared'),
+  markNotificationsRead: jest.fn(),
   readRequests: jest.fn(),
   readQuotes: jest.fn(),
   readCustomerActivity: jest.fn(),
@@ -38,6 +42,8 @@ function summary(overrides: Partial<DispatchSummary> = {}): DispatchSummary {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  forgetCustomerData();
+  mockUserId = 'customer-1';
   jest.useFakeTimers();
   jest.setSystemTime(start);
   jest.mocked(readRequests).mockResolvedValue([{ id: 'r1' }] as never);
@@ -184,4 +190,74 @@ test('an expiring booking phase refreshes Customer status at its hold deadline',
   await act(async () => { await jest.advanceTimersByTimeAsync(121000); });
   await waitFor(() => expect(readCustomerBookingStatus).toHaveBeenCalledTimes(2));
   expect(result.current.data.bookings?.[0]?.phase).toBe('hold_expired');
+});
+
+const never = () => new Promise<never>(() => undefined);
+const unread = [{ id: 'n1', read_at: null }] as never;
+
+async function openAndLeave(scope: 'all' | 'notifications') {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  const view = await renderHook(() => useCustomerData('customer-1', scope));
+  await waitFor(() => expect(view.result.current.status).toBe('ready'));
+  await view.unmount();
+}
+
+test('a section opens at once from data the previous screen loaded, then shows the fresh read', async () => {
+  jest.mocked(readAccountPhone).mockResolvedValue('+84912345678');
+  await openAndLeave('all');
+  let finish: (value: string) => void = () => undefined;
+  jest.mocked(readAccountPhone).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const { result } = await renderHook(() => useCustomerData('customer-1', 'settings'));
+  expect(result.current.loaded).toBe(true);
+  expect(result.current.data.phone).toBe('+84912345678');
+  await act(async () => { finish('+84987654321'); });
+  await waitFor(() => expect(result.current.data.phone).toBe('+84987654321'));
+});
+
+test('remembered requests stay unverified and remembered quotes are never offered before a fresh read', async () => {
+  await openAndLeave('all');
+  jest.mocked(readRequests).mockImplementation(never);
+  const requests = await renderHook(() => useCustomerData('customer-1', 'requests'));
+  expect(requests.result.current.data.requests).toHaveLength(1);
+  expect(requests.result.current.data.requestDetailsPending).toBe(true);
+  const quotes = await renderHook(() => useCustomerData('customer-1', 'quotes'));
+  expect(quotes.result.current.loaded).toBe(false);
+});
+
+test('remembered data is dropped for another account, after sign-out and when access is denied', async () => {
+  jest.mocked(readNotifications).mockResolvedValue(unread);
+  await openAndLeave('notifications');
+  jest.mocked(readNotifications).mockImplementation(never);
+  const other = await renderHook(() => useCustomerData('customer-2', 'notifications'));
+  expect(other.result.current.loaded).toBe(false);
+  jest.mocked(readNotifications).mockRejectedValue(new WorkflowError('forbidden'));
+  const denied = await renderHook(() => useCustomerData('customer-1', 'notifications'));
+  await waitFor(() => expect(denied.result.current.status).toBe('error'));
+  expect(denied.result.current.loaded).toBe(false);
+  expect(denied.result.current.data.notifications).toEqual([]);
+  await denied.unmount();
+  jest.mocked(readNotifications).mockResolvedValue(unread);
+  const guard = await render(<SectionCacheGuard />);
+  await openAndLeave('notifications');
+  mockUserId = null;
+  await guard.rerender(<SectionCacheGuard />);
+  jest.mocked(readNotifications).mockImplementation(never);
+  const returned = await renderHook(() => useCustomerData('customer-1', 'notifications'));
+  expect(returned.result.current.loaded).toBe(false);
+});
+
+test('a read that started before a change was saved cannot undo it', async () => {
+  jest.mocked(readNotifications).mockResolvedValue(unread);
+  await openAndLeave('notifications');
+  let finishRead: (value: never) => void = () => undefined;
+  let finishWrite: () => void = () => undefined;
+  jest.mocked(readNotifications).mockImplementation(() => new Promise(resolve => { finishRead = resolve; }));
+  jest.mocked(markNotificationsRead).mockImplementation(() => new Promise(resolve => { finishWrite = () => resolve(undefined as never); }));
+  const { result } = await renderHook(() => useCustomerData('customer-1', 'notifications'));
+  await act(async () => { void result.current.markRead(['n1']); });
+  await act(async () => { finishRead(unread); });
+  expect(result.current.data.notifications[0]?.read_at).not.toBeNull();
+  jest.mocked(readNotifications).mockResolvedValue([{ id: 'n1', read_at: 'server' }] as never);
+  await act(async () => { finishWrite(); });
+  await waitFor(() => expect(result.current.data.notifications[0]?.read_at).toBe('server'));
 });

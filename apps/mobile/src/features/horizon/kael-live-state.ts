@@ -23,6 +23,7 @@ export type KaelSituation = Readonly<{
   tasks: readonly KaelTask[];
   approvals: readonly KaelApproval[];
   question: KaelQuestion | null;
+  photosRequested: boolean;
   failure: KaelFailure | null;
   composerError: string | null;
   processingTaskId: string | null;
@@ -94,13 +95,13 @@ function stateWhileRunning({ messages, steps, processingTaskId }: KaelSituation)
   return 'thinking';
 }
 
-function stateWhileResting({ messages, tasks, approvals, question, failure, composerError, revealing }: KaelSituation): KaelStateName {
+function stateWhileResting({ messages, tasks, approvals, question, photosRequested, failure, composerError, revealing }: KaelSituation): KaelStateName {
   const last = messages.at(-1);
   if (last !== undefined && isKaelHazardReply(last.text)) return 'warning';
   if (approvals.some(approval => approval.kind === 'reconcile')) return 'warning';
   if (failure !== null) return failure.recovery === null ? 'failed' : recoveryStates[failure.recovery];
   if (revealing) return 'answering';
-  if (question !== null) return 'asking';
+  if (question !== null || photosRequested) return 'asking';
   if (approvals.length > 0) return 'waiting';
   if (last?.imageDelivery === 'unconfirmed') return 'connecting';
   if (composerError !== null || last?.incomplete === true) return 'confused';

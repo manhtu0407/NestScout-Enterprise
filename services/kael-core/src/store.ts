@@ -29,11 +29,13 @@ export function createRest(config: KaelConfig, accessToken: string, fetcher: Fet
 export const kaelServerOperations = [
   'kael_start_run', 'kael_finish_run', 'kael_save_task', 'kael_record_tool',
   'kael_request_approval', 'kael_consume_approval', 'kael_complete_approval', 'kael_reject_approval', 'kael_conclude_effect',
-  'kael_media_reserve', 'kael_media_uploaded', 'kael_edge_start_media_run', 'kael_media_for_run', 'kael_vision_authorize',
+  'kael_media_reserve', 'kael_photo_reserve', 'kael_media_uploaded', 'kael_edge_start_media_run', 'kael_media_for_run', 'kael_vision_authorize',
 ] as const;
 
 const kaelLeasedOperations = ['kael_edge_start_leased_run', 'kael_native_model_attempt', 'kael_pilot_search', 'kael_prior_market_research', 'kael_durable_release',
-  'kael_issue_evidence_quote', 'kael_read_quote_counter', 'kael_pricing_recovery', 'kael_edge_start_account_run', 'kael_account_model_attempt', 'kael_account_search'] as const;
+  'kael_issue_evidence_quote', 'kael_read_quote_counter', 'kael_pricing_recovery', 'kael_edge_start_account_run', 'kael_account_model_attempt', 'kael_account_search',
+  'kael_edge_start_photos_run', 'kael_vision_authorize_photos', 'kael_vision_close_photos',
+  'kael_memory_open', 'kael_memory_search', 'kael_technical_search'] as const;
 export type KaelServerOperation = typeof kaelServerOperations[number] | typeof kaelLeasedOperations[number] | 'kael_runtime_ready' | 'kael_claim_provider_probe';
 
 export type ServerRpc = (operation: KaelServerOperation, body: Record<string, unknown>, signal?: AbortSignal) => Promise<Response>;

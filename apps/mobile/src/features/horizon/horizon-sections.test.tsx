@@ -44,3 +44,22 @@ test('a customer section asks a guest to sign in instead of showing data', async
   expect(screen.getByText('Đăng nhập để xem mục này.')).toBeTruthy();
   expect(screen.queryByText(/số điện thoại/)).toBeNull();
 });
+
+test('the job preview lets a worker accept a sample order in development and never appears in a release build', async () => {
+  await mount();
+  await act(() => router.push({ pathname: '/section', params: { id: 'worker-offers', sample: '1' } }));
+  expect(screen.getByText(/Dữ liệu mẫu/)).toBeTruthy();
+  expect(screen.getByLabelText('Việc mới, 5')).toBeTruthy();
+  await fireEvent(screen.getByLabelText('Nhận việc Sửa vòi nước bồn rửa'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+  expect(await screen.findByLabelText('Đã nhận, 3')).toBeTruthy();
+  await act(() => router.back());
+  const flags = globalThis as unknown as { __DEV__: boolean };
+  flags.__DEV__ = false;
+  try {
+    await act(() => router.push({ pathname: '/section', params: { id: 'worker-offers', sample: '1' } }));
+    expect(screen.queryByText(/Dữ liệu mẫu/)).toBeNull();
+    expect(screen.getByText('Chỉ dành cho Thợ')).toBeTruthy();
+  } finally {
+    flags.__DEV__ = true;
+  }
+});

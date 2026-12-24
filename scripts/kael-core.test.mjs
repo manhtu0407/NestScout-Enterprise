@@ -7,7 +7,7 @@ import { runAgentTurn } from '../services/kael-core/src/runtime.ts';
 import { buildSystemPrompt, buildTranscript } from '../services/kael-core/src/context.ts';
 import { createDeepSeekProvider, deepseekEndpoint } from '../services/kael-core/src/deepseek.ts';
 import { completeWithFallback, ProviderError } from '../services/kael-core/src/model.ts';
-import { perplexitySearchEndpoint, searchWeb } from '../services/kael-core/src/perplexity.ts';
+import { embedDocuments, embedQuery, perplexityEmbeddingEndpoint, perplexitySearchEndpoint, searchWeb } from '../services/kael-core/src/perplexity.ts';
 import { canonicalJson, confirmableTools, evaluateCall, fingerprint, selectTools } from '../services/kael-core/src/policy.ts';
 import { createRest, createServerRpc, createSupabaseStore, kaelServerOperations } from '../services/kael-core/src/store.ts';
 import { readSse } from '../services/kael-core/src/sse.ts';
@@ -33,6 +33,23 @@ test('request admission rejects unsupported media fields instead of dropping med
   assert.ok(parseTurnRequest(JSON.stringify({ ...image, action: { type: 'message', media_id: image.action.media_id } }), 4000));
   assert.equal(parseTurnRequest(JSON.stringify({ ...image, action: { ...image.action, text: 123 } }), 4000), null);
   assert.equal(parseTurnRequest(JSON.stringify({ ...image, mode: 'worker' }), 4000), null);
+});
+
+test('scene photo answers need the photo feature, a conversation and one to three distinct photos', () => {
+  const [task_id, first, second, third, fourth] = Array.from({ length: 5 }, () => crypto.randomUUID());
+  const base = { request_id: crypto.randomUUID(), conversation_id: crypto.randomUUID(), mode: 'client', features: ['photo_request'] };
+  const parse = (action, changes = {}) => parseTurnRequest(JSON.stringify({ ...base, action, ...changes }), 4000);
+  assert.deepEqual(parse({ type: 'photos', task_id, media_ids: [first.toUpperCase(), second, third] }).action, { type: 'photos', task_id, media_ids: [first, second, third] });
+  assert.deepEqual(parse({ type: 'photos_skip', task_id }).action, { type: 'photos_skip', task_id });
+  for (const media_ids of [undefined, [], [first, first], [first, second, third, fourth], [first, 'x'], first]) assert.equal(parse({ type: 'photos', task_id, media_ids }), null);
+  for (const changes of [{ features: undefined }, { features: ['other'] }, { features: 'photo_request' }, { conversation_id: null }, { mode: 'worker' }]) {
+    assert.equal(parse({ type: 'photos', task_id, media_ids: [first] }, changes), null);
+    assert.equal(parse({ type: 'photos_skip', task_id }, changes), null);
+  }
+  assert.equal(parse({ type: 'photos_skip', task_id, media_ids: [first] }), null);
+  assert.equal(parse({ type: 'photos', task_id: 'x', media_ids: [first] }), null);
+  assert.equal(parse({ type: 'message', text: 'Xin chào' }).photoRequests, true);
+  assert.equal('photoRequests' in parse({ type: 'message', text: 'Xin chào' }, { features: undefined }), false);
 });
 
 test('an image turn never falls back to the legacy text runtime', async () => {
@@ -180,12 +197,14 @@ test('the isolated Edge media path binds storage to the verified customer and ha
   let existing = normalized;
   let authId = users.customer.id;
   let capability = true;
+  let scenePath = `scene/${mediaId}.png`;
   const fetcher = async (url, init = {}) => {
     const path = new URL(String(url)).pathname;
     calls.push({ path, init });
     if (path === '/auth/v1/user') return Response.json({ id: authId, is_anonymous: false });
     if (path.endsWith('/kael_actor_capabilities')) return Response.json({ customer: capability });
     if (path.endsWith('/kael_media_reserve')) return Response.json({ status: reservationStatus, id: mediaId, path: `${users.customer.id}/${mediaId}.png` });
+    if (path.endsWith('/kael_photo_reserve')) return Response.json({ status: reservationStatus, id: mediaId, path: scenePath });
     if (path.endsWith('/kael_media_uploaded')) return Response.json(true);
     if (path.includes('/storage/v1/object/authenticated/')) return new Response(existing);
     if (path.includes('/storage/v1/object/kael-media/')) return new Response(null, { status: storageStatus });
@@ -193,10 +212,11 @@ test('the isolated Edge media path binds storage to the verified customer and ha
   };
   const handle = createKaelHandler({ env: baseEnv, fetcher, log: () => {}, edgeVision: {
     userId: users.customer.id, normalize: async () => ({ bytes: normalized.slice(), width: 2, height: 3 }),
+    inference: { checkedAt: 0, build: async () => null, photos: async () => null },
   } });
-  const send = () => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST',
-    headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload',
-      'x-kael-request-id': requestId, 'x-kael-conversation-id': conversationId, 'x-kael-mode': 'client', 'content-type': 'image/png' },
+  const send = (operation = 'media-upload', conversation = conversationId) => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST',
+    headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': operation,
+      'x-kael-request-id': requestId, ...(conversation ? { 'x-kael-conversation-id': conversation } : {}), 'x-kael-mode': 'client', 'content-type': 'image/png' },
     body: new Uint8Array([1, 2, 3]) }));
   assert.deepEqual(await (await send()).json(), { id: mediaId, width: 2, height: 3 });
   const reserve = calls.find(call => call.path.endsWith('/kael_media_reserve'));
@@ -204,6 +224,15 @@ test('the isolated Edge media path binds storage to the verified customer and ha
     p_conversation_id: conversationId, p_mode: 'client', p_content_hash: Buffer.from(await crypto.subtle.digest('SHA-256', normalized)).toString('hex'), p_byte_size: normalized.length });
   assert.equal(reserve.init.headers.authorization, `Bearer ${baseEnv.SUPABASE_SERVICE_ROLE_KEY}`);
   assert.equal(calls.find(call => call.path.includes('/storage/v1/object/kael-media/')).init.headers['x-upsert'], 'false');
+  const beforeScene = calls.length;
+  assert.deepEqual(await (await send('photo-upload')).json(), { id: mediaId, width: 2, height: 3 });
+  const scene = calls.slice(beforeScene);
+  assert.equal('p_mode' in JSON.parse(scene.find(call => call.path.endsWith('/kael_photo_reserve')).init.body), false);
+  assert.ok(scene.some(call => call.path.endsWith(`/storage/v1/object/kael-media/scene/${mediaId}.png`)));
+  assert.equal(scene.some(call => call.path.endsWith('/kael_media_reserve')), false);
+  assert.equal((await send('photo-upload', null)).status, 400);
+  scenePath = `${users.customer.id}/${mediaId}.png`;
+  assert.equal((await send('photo-upload')).status, 503);
   storageStatus = 409;
   assert.equal((await send()).status, 200);
   existing = new Uint8Array([1]);
@@ -576,8 +605,8 @@ test('every Auth-verified user can use DeepSeek and the configured Anthropic fal
   assert.equal(fallback.requests.length, 1);
 });
 
-test('the sovereign model-call bound is ten and leaves every other run limit unchanged', () => {
-  assert.equal(sovereignMaxModelCalls, 10);
+test('the sovereign model-call bound is thirteen and leaves every other run limit unchanged', () => {
+  assert.equal(sovereignMaxModelCalls, 13);
   assert.deepEqual({ ...defaultLimits }, { ...defaultLimits, maxModelCalls: 6, maxToolCalls: 8, maxOutputTokens: 4096, runDeadlineMs: 60_000 });
 });
 
@@ -597,6 +626,41 @@ test('a run stops with budget_exhausted after exactly the configured number of m
   assert.equal(provider.requests.length, limit);
   assert.equal(outcome.status, 'failed');
   assert.equal(outcome.error, 'budget_exhausted');
+});
+
+test('reads asked together run together, while a write waits for them and a repeated read is not run twice', async () => {
+  const read = (name, input = {}) => ({ id: crypto.randomUUID(), name, input });
+  const calls = [read('customer_requests', { limit: 3 }), read('knowledge_search', { query: 'máy lạnh chảy nước' }), read('customer_requests', { limit: 3 }),
+    read('task_create', { title: 'Sửa máy lạnh', kind: 'service_request', status: 'running', note: 'Máy lạnh chảy nước' }), read('knowledge_search', { query: 'vệ sinh máy lạnh' })];
+  const provider = scriptedProvider('deepseek', [{ tools: calls }, { text: ['Đã xem xong.'] }]);
+  const base = memoryStore(createDb(), users.customer.id);
+  const steps = [];
+  const waits = [];
+  const searched = Promise.withResolvers();
+  const started = await base.startRun(crypto.randomUUID(), null, 'client', 'Xem yêu cầu và tìm cách xử lý máy lạnh chảy nước.');
+  const outcome = await runAgentTurn({
+    actor: { mode: 'client', userId: users.customer.id, capabilities: new Set(['customer']), autonomy: 'ask' }, config: readKaelConfig(baseEnv),
+    store: { ...base, saveTask: async input => { steps.push('write'); return base.saveTask(input); } },
+    rest: async path => {
+      const search = path === 'rpc/kael_knowledge_search';
+      steps.push(search ? 'search' : 'requests');
+      if (search) searched.resolve(true);
+      else {
+        waits.push(await Promise.race([searched.promise, new Promise(resolve => setTimeout(resolve, 2000, false))]));
+        await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      return Response.json(search ? { status: 'no_reliable_match', items: [], method: 'lexical' } : []);
+    },
+    providers: [provider], runId: started.run_id, conversationId: started.conversation_id,
+    emit: () => {}, signal: new AbortController().signal, fetcher: async () => assert.fail('No network'), today: '2026-12-24',
+  });
+  assert.equal(outcome.status, 'completed');
+  assert.ok(waits.length > 0 && waits.every(Boolean), 'The second read waited for the first');
+  assert.equal(steps.filter(step => step === 'search').length, 2);
+  assert.ok(steps.indexOf('write') > steps.lastIndexOf('requests') && steps.indexOf('write') < steps.lastIndexOf('search'), steps.join(' '));
+  const results = provider.requests[1].transcript.at(-1).results;
+  assert.deepEqual(results.map(result => result.callId), calls.map(call => call.id));
+  assert.equal(JSON.parse(results[2].content).duplicate_call, true);
 });
 
 test('a mismatched opening is withheld, retried, and never persisted', async () => {
@@ -651,7 +715,7 @@ test('Anthropic Haiku omits unsupported effort settings', () => {
 const pilotEnv = { ...baseEnv, SUPABASE_URL: 'http://127.0.0.1:23624', KAEL_DEVELOPER_PILOT: 'local_8085',
   KAEL_DEVELOPER_PILOT_ID: '00000000-0000-4000-8000-000000008085', DEEPSEEK_API_KEY: 'test-deepseek-key' };
 
-function pilotStream(model = 'DeepSeek-V4.1-Flash-1017', usage = { prompt_tokens: 100, completion_tokens: 10, prompt_cache_hit_tokens: 40, prompt_cache_miss_tokens: 60, total_tokens: 110 }) {
+function pilotStream(model = 'DeepSeek-V4.1-Flash-1214', usage = { prompt_tokens: 100, completion_tokens: 10, prompt_cache_hit_tokens: 40, prompt_cache_miss_tokens: 60, total_tokens: 110 }) {
   return sse([['message', { model, choices: [{ delta: { content: 'Chào bạn' }, finish_reason: null }] }],
     ['message', { model, choices: [{ delta: {}, finish_reason: 'stop' }] }],
     ...(usage ? [['message', { model, choices: [], usage }]] : [])]) + 'data: [DONE]\n\n';
@@ -762,18 +826,18 @@ test('strict Flash streams validate actual identity and final cache-aware usage 
   const provider = createDeepSeekProvider(config, async () => pilotResponse(body));
   const turn = await provider.complete(request(), delta => { seen.push(delta); release(); });
   assert.deepEqual(seen, ['Chào bạn']);
-  assert.equal(turn.model, 'DeepSeek-V4.1-Flash-1017');
+  assert.equal(turn.model, 'DeepSeek-V4.1-Flash-1214');
   assert.equal(turn.requestedModel, 'deepseek-flash');
   assert.deepEqual(turn.usage, { inputTokens: 100, cachedInputTokens: 40, outputTokens: 10 });
 });
 
 test('strict Flash denies foreign models, absent or inconsistent usage and truncated SSE', async () => {
   const validUsage = { prompt_tokens: 100, completion_tokens: 10, prompt_cache_hit_tokens: 40, prompt_cache_miss_tokens: 60, total_tokens: 110 };
-  for (const payload of [pilotStream('deepseek-v4-pro'), pilotStream('', validUsage), pilotStream(undefined, null),
+  for (const payload of [pilotStream('deepseek-v4-pro'), pilotStream('DeepSeek-V4.1-Flash-1017'), pilotStream('', validUsage), pilotStream(undefined, null),
     pilotStream(undefined, { ...validUsage, total_tokens: 111 }), pilotStream(undefined, { ...validUsage, prompt_cache_hit_tokens: -1 }),
     pilotStream(undefined, { ...validUsage, completion_tokens: '10' }), pilotStream().replace('data: [DONE]\n\n', ''),
-    pilotStream().replace('DeepSeek-V4.1-Flash-1017', 'deepseek-flash'),
-    pilotStream().replace(/"model":"DeepSeek-V4\.1-Flash-1017","choices":\[\]/, '"model":"unexpected provider model","choices":[]')]) {
+    pilotStream().replace('DeepSeek-V4.1-Flash-1214', 'deepseek-flash'),
+    pilotStream().replace(/"model":"DeepSeek-V4\.1-Flash-1214","choices":\[\]/, '"model":"unexpected provider model","choices":[]')]) {
     const provider = createDeepSeekProvider({ ...deepseekConfig, verifiedModels: pilotServedModels }, async () => pilotResponse(streamOf([payload])));
     await assert.rejects(provider.complete(request(), () => {}), error => error instanceof ProviderError);
   }
@@ -805,7 +869,7 @@ test('pilot reserves before transport, records real served identity and reconcil
     if (url.endsWith('/kael_pilot_charge')) {
       actions.push(body.p_action);
       if (body.p_action === 'settle') {
-        assert.equal(body.p_model, 'DeepSeek-V4.1-Flash-1017');
+        assert.equal(body.p_model, 'DeepSeek-V4.1-Flash-1214');
         assert.equal(body.p_cached, 40);
       }
       return Response.json({ ok: true });
@@ -872,7 +936,7 @@ test('pilot diagnostics distinguish HTTP rejection, timeout and invalid SSE with
 });
 
 test('paid stream lifecycle violations retain reservations rather than settling a fabricated completion', async () => {
-  const model = 'DeepSeek-V4.1-Flash-1017';
+  const model = 'DeepSeek-V4.1-Flash-1214';
   const extraChoice = sse([['message', { model, choices: [{ delta: { content: ' forbidden after terminal' }, finish_reason: null }] }]]);
   const valid = pilotStream();
   const afterFinish = valid.indexOf('event: message', valid.indexOf('finish_reason":"stop"'));
@@ -894,7 +958,7 @@ test('paid stream lifecycle violations retain reservations rather than settling 
 });
 
 test('strict Flash accepts a consistent thinking tool stream without exposing reasoning as visible text', async () => {
-  const model = 'DeepSeek-V4.1-Flash-1017';
+  const model = 'DeepSeek-V4.1-Flash-1214';
   const payload = sse([
     ['message', { model, choices: [{ delta: { reasoning_content: 'private ephemeral reasoning' }, finish_reason: null }] }],
     ['message', { model, choices: [{ delta: { tool_calls: [{ index: 0, id: 'read-1', function: { name: 'knowledge_search', arguments: '{"query":"an toàn"}' } }] }, finish_reason: null }] }],
@@ -1090,6 +1154,12 @@ test('DeepSeek adapter uses chat completions with explicit thinking mode and ass
   assert.equal(turn.stopReason, 'tool_use');
   assert.deepEqual(turn.usage, { inputTokens: 70, outputTokens: 12, cachedInputTokens: 30 });
   assert.deepEqual(turn.providerState.data, { reasoning: 'cân nhắc' });
+  assert.equal('temperature' in body, false);
+  for (const [thinking, temperature] of [[false, 0], [true, undefined]]) {
+    const judging = recordingFetch(new Response(streamOf([deepseekStream]), { status: 200 }));
+    await createDeepSeekProvider({ ...deepseekConfig, thinking }, judging.fetcher).complete(request({ steady: true }), () => {});
+    assert.equal(judging.calls[0].body.temperature, temperature);
+  }
 });
 
 test('DeepSeek sends a request larger than the former preview-only byte cap', async () => {
@@ -1170,7 +1240,7 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
     { title: 'Bảng giá', url: 'https://example.vn/gia', snippet: 'x'.repeat(3600), last_updated: '2026-11-01' },
   ] }));
   const marketOutcome = await searchWeb({ apiKey: 'test-perplexity-key', maxResults: 5, timeoutMs: 5000 },
-    'giá công sửa vòi TP.HCM', new AbortController().signal, market.fetcher, true);
+    'giá công sửa vòi TP.HCM', new AbortController().signal, market.fetcher, 'market');
   assert.equal(marketOutcome.status, 'ok');
   assert.equal(marketOutcome.requestId, '0a4ad2dd-0c00-4d7c-9511-1dc4e01f3e70');
   assert.equal(marketOutcome.results[0].lastUpdated, '2026-11-01');
@@ -1180,12 +1250,45 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
     { title: 'Bảng giá', url: 'https://example.vn/gia', snippet: fullRows },
   ] }));
   const bounded = await searchWeb({ apiKey: 'test-perplexity-key', maxResults: 5, timeoutMs: 5000 },
-    'giá công sửa vòi TP.HCM', new AbortController().signal, large.fetcher, true);
+    'giá công sửa vòi TP.HCM', new AbortController().signal, large.fetcher, 'market');
   assert.equal(bounded.results[0].snippetTruncated, true);
   assert.equal(bounded.results[0].snippet, 'Đơn giá và đơn vị tính');
   assert.deepEqual(market.calls[0].body, { query: 'giá công sửa vòi TP.HCM', max_results: 5, max_tokens_per_page: 1024, country: 'VN', search_language_filter: ['vi'] });
+  const places = async (queries, mode, domains) => {
+    const batch = recordingFetch(Response.json({ id: 'batch', results: [] }));
+    const result = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, queries, new AbortController().signal, batch.fetcher, mode, domains);
+    return [result.status, batch.calls.map(call => call.body)];
+  };
+  assert.deepEqual(await places(['máy lạnh chảy nước', 'nghẹt ống nước ngưng', 'vệ sinh máy lạnh'], 'technical', ['-facebook.com']),
+    ['ok', [{ query: ['máy lạnh chảy nước', 'nghẹt ống nước ngưng', 'vệ sinh máy lạnh'], max_results: 12, max_tokens_per_page: 768, country: 'VN', search_language_filter: ['vi'], search_domain_filter: ['-facebook.com'] }]]);
+  assert.deepEqual(await places(['air conditioner leaking water'], 'official', ['energystar.gov']),
+    ['ok', [{ query: 'air conditioner leaking water', max_results: 5, max_tokens_per_page: 768, search_language_filter: ['en'], search_domain_filter: ['energystar.gov'] }]]);
+  assert.deepEqual(await places(['máy lạnh chảy nước', 'gọi 0909 123 456'], 'technical', []), ['failed', []]);
+  assert.deepEqual(await places(Array(6).fill('máy lạnh'), 'technical', []), ['failed', []]);
   const limited = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, 'q', new AbortController().signal, recordingFetch(new Response('{}', { status: 429 })).fetcher);
   assert.deepEqual(limited, { status: 'failed', reason: 'rate_limit' });
+});
+
+test('embeddings accept only complete vectors from the requested model and never carry contact details', async () => {
+  const signal = new AbortController().signal;
+  const vector = Buffer.from(Int8Array.from({ length: 1024 }, (_, index) => index === 0 ? -128 : 1)).toString('base64');
+  const calls = [];
+  const answer = body => async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return new Response(JSON.stringify(body), { status: 200 }); };
+  const model = 'pplx-embed-v2-context-0.6b';
+  const embed = (body, text = 'ổ điện xẹt xẹt', named = model) => embedQuery({ apiKey: 'test-perplexity-key' }, named, text, signal, answer(body));
+  const embedded = await embed({ model, data: [{ embedding: vector }] });
+  assert.deepEqual([embedded.length, embedded[0], embedded[1]], [1024, -128, 1]);
+  assert.deepEqual([calls[0].url, calls[0].body.input_type, calls[0].body.encoding_format, calls[0].body.dimensions], [perplexityEmbeddingEndpoint, 'query', 'base64_int8', 1024]);
+  for (const body of [{ model: 'pplx-embed-v2-context-9b', data: [{ embedding: vector }] }, { model, data: [{ embedding: vector.slice(0, 400) }] }, { model, data: [] }, { model, data: [{ embedding: '!' }] }, null]) {
+    assert.equal(await embed(body), null);
+  }
+  const asked = calls.length;
+  assert.equal(await embed({ model, data: [{ embedding: vector }] }, 'gọi em 0909 123 4567'), null);
+  assert.equal(await embed({ model, data: [{ embedding: vector }] }, 'ổ điện', 'text-embedding-3'), null);
+  assert.equal(calls.length, asked);
+  assert.equal(await embedQuery({ apiKey: 'k' }, model, 'ổ điện', signal, async () => { throw new TypeError('offline'); }), null);
+  assert.equal(await embedDocuments({ apiKey: 'k' }, model, [['a', 'b']], answer({ model, data: [{ data: [{ embedding: vector }] }] })), null);
+  assert.equal((await embedDocuments({ apiKey: 'k' }, model, [['a', 'b']], answer({ model, data: [{ data: [{ embedding: vector }, { embedding: vector }] }] })))[0].length, 2);
 });
 
 test('Perplexity blocks contact and access data before egress while public queries still work', async () => {
@@ -1610,6 +1713,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   await store.concludeEffect(id, id);
   await store.rejectApproval(id, id, 'b'.repeat(64));
   await server('kael_media_reserve', { p_actor: users.customer.id });
+  await server('kael_photo_reserve', { p_actor: users.customer.id });
   await server('kael_media_uploaded', { p_actor: users.customer.id });
   await server('kael_media_for_run', { p_actor: users.customer.id });
   await server('kael_vision_authorize', { p_actor: users.customer.id, p_run_id: id, p_media_id: id });
@@ -1637,6 +1741,7 @@ test('Kael-internal writes leave only through named server RPCs bound to the ver
   assert.deepEqual(bodyOf('kael_request_approval').p_details, { 'Mô tả': 'x' });
   assert.throws(() => server('service_requests', {}), /HTTP 403/, 'the server credential cannot reach an arbitrary table');
   assert.throws(() => server('submit_service_request', {}), /HTTP 403/, 'the server credential cannot run a business command');
+  for (const leased of ['kael_edge_start_photos_run', 'kael_vision_authorize_photos', 'kael_vision_close_photos']) assert.throws(() => server(leased, {}), /HTTP 403/, leased);
 });
 
 test('an opaque sb_secret_ key is refused instead of being sent as a bearer JWT', () => {
@@ -2305,7 +2410,7 @@ test('consent_required flows from the database status through the Gateway to the
   assert.equal(refused.error.error.code, 'consent_required');
   assert.equal(refused.error.error.retryable, false);
   assert.ok(kaelFailureCodes.includes(refused.error.error.code), 'the mobile client recognizes the code');
-  assert.match(refused.error.error.message, /đồng ý chia sẻ dữ liệu với AI/);
+  assert.match(refused.error.error.message, /bật chia sẻ dữ liệu với Kael/);
   assert.equal(provider.requests.length, 0, 'no content reaches a provider without consent');
   const unauthenticated = await app.send({ token: 'not-a-real-token-value-0000' }, { request_id: '11111111-1111-4111-8111-111111111111', conversation_id: null, mode: 'client', action: { type: 'message', text: 'x' } });
   assert.equal(unauthenticated.status, 401, 'authentication is still enforced before the consent gate');
@@ -2608,7 +2713,7 @@ test('account metering reserves a conservative token bound before transport and 
   assert.equal(reserve.p_max_output, request().maxOutputTokens);
   assert.equal(reserve.p_pilot, undefined);
   assert.equal(settle.p_attempt, reserve.p_attempt);
-  assert.deepEqual([settle.p_served_model, settle.p_input, settle.p_output], ['DeepSeek-V4.1-Flash-1017', 100, 10]);
+  assert.deepEqual([settle.p_served_model, settle.p_input, settle.p_output], ['DeepSeek-V4.1-Flash-1214', 100, 10]);
 });
 
 test('exhausted, refused or unreachable account reservations never reach DeepSeek', async () => {

@@ -69,7 +69,7 @@ export function NotificationsScreen({ items = [], onBack, onMarkRead, onOpenRequ
     >
       {failed ? <Text accessibilityLiveRegion="polite" style={styles.failure}>{localize("Chưa đánh dấu được là đã đọc. Vui lòng thử lại.", "Could not mark notifications as read. Please try again.")}</Text> : null}
       {items.length === 0 ? (
-        <SupportEmpty icon="bell" title={localize("Chưa có thông báo", "No notifications yet")} body={localize("Báo giá, lịch hẹn và cập nhật từ Kael sẽ hiện ở đây.", "Quotes, appointments, and updates from Kael will appear here.")} />
+        <SupportEmpty art="notice" title={localize("Chưa có thông báo", "No notifications yet")} body={localize("Tin mới cho bạn sẽ hiện ở đây.", "New updates will appear here.")} />
       ) : (
         <>
           {today.length > 0 ? <SupportSection title={localize("Hôm nay", "Today")}><SupportCard>{today.map(renderRow)}</SupportCard></SupportSection> : null}

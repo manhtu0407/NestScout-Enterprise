@@ -7,7 +7,7 @@ export const anthropicVersion = '2026-10-21';
 const serverFallbackBeta = 'server-side-fallback-2026-07-01';
 const serverFallbackModels = new Set(['claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
 
-export type AnthropicConfig = { apiKey: string; model: string; effort: 'low' | 'medium' | 'high'; timeoutMs: number; serverFallback?: boolean };
+export type AnthropicConfig = { apiKey: string; model: string; effort: 'low' | 'medium' | 'high'; timeoutMs: number; serverFallback?: boolean; thinking?: 'disabled' };
 
 type Block = Record<string, unknown> & { type: string };
 
@@ -51,6 +51,7 @@ export function anthropicRequestBody(config: AnthropicConfig, request: ModelRequ
     messages: toMessages(request.transcript, config.model),
   };
   if (config.model !== 'claude-haiku-4-5-20251001' && config.model !== 'claude-haiku-4-5') body.output_config = { effort: config.effort };
+  if (config.thinking) body.thinking = { type: config.thinking };
   if (request.tools.length > 0) {
     body.tools = request.tools.map(tool => ({
       name: tool.name, description: tool.description, input_schema: tool.inputSchema, eager_input_streaming: true,

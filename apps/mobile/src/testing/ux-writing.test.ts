@@ -12,6 +12,7 @@ import { sessionFailureMessages } from '@/features/horizon/session-actions';
 import { settingsStrings } from '@/features/horizon/settings-strings';
 import { intakeMessages } from '@/features/horizon/use-service-intake';
 import { workflowMessage } from '@/features/horizon/workflow-messages';
+import { legalDocument } from '@/features/horizon/legal-content';
 import { privacyVi } from '@/features/horizon/privacy-vi';
 
 const languages = ['vi', 'en'] as const;
@@ -177,10 +178,10 @@ test('the regression matcher catches vendor names, technical terms and internal 
 test('Kael consent copy explains the data, recipient, choice, and consequence', () => {
   const vi = settingsStrings('vi');
   const en = settingsStrings('en');
-  expect(vi.consentBody.join(' ')).toMatch(/tin nhắn.*ngữ cảnh trò chuyện.*dịch vụ AI bên ngoài/i);
+  expect(vi.consentBody.join(' ')).toMatch(/tin nhắn.*ngữ cảnh trò chuyện.*dịch vụ bên ngoài/i);
   expect(vi.consentBody.join(' ')).toMatch(/Tắt bất cứ lúc nào.*Kael sẽ không trả lời được.*mật khẩu/i);
   expect(vi.consentNeeded).toMatch(/Tin nhắn chưa được gửi/i);
-  expect(en.consentBody.join(' ')).toMatch(/your messages.*chat context.*external AI service/i);
+  expect(en.consentBody.join(' ')).toMatch(/your messages.*chat context.*external service/i);
   expect(en.consentBody.join(' ')).toMatch(/Turn it off anytime.*Kael then cannot reply.*passwords/i);
   expect(en.consentNeeded).toMatch(/Your message was not sent/i);
 });
@@ -190,13 +191,19 @@ test('Kael internal errors ask people to check the result before trying again', 
   expect(kaelFailureMessage('internal', 'en')).toMatch(/result unclear.*check.*before trying again/i);
 });
 
-test('the Privacy Policy retains the AI service disclosure and publication gap', () => {
+test('the Privacy Policy says what leaves the app and why, and keeps the publication gap', () => {
   const section = privacyVi.sections.find(item => item.heading.startsWith('6.'));
   expect(section).toBeDefined();
   const disclosure = section!.paragraphs.join(' ');
-  expect(disclosure).toContain('Anthropic');
-  expect(disclosure).toContain('DeepSeek');
-  expect(disclosure).toContain('Perplexity');
-  expect(disclosure).toMatch(/loại dữ liệu.*mục đích.*địa điểm xử lý/i);
+  expect(disclosure).toMatch(/trợ lý tự động, không phải người thật/);
+  expect(disclosure).toMatch(/dịch vụ bên ngoài.*tin nhắn.*ảnh.*mục đích.*địa điểm xử lý.*ngoài Việt Nam.*tắt bất cứ lúc nào/i);
   expect(disclosure).toContain('Chờ xác minh');
+});
+
+test('legal, privacy and consent copy uses plain words and names no technology or supplier', () => {
+  const technical = /\b(?:AI|A\.I|API|SDK|LLM|logs?|backend|database|Anthropic|Claude|Haiku|DeepSeek|Perplexity|OpenAI)\b|trí tuệ nhân tạo|mô hình/i;
+  for (const language of ['vi', 'en'] as const) {
+    const copy = JSON.stringify([legalDocument(language, 'terms'), legalDocument(language, 'privacy'), settingsStrings(language)]);
+    expect(copy.match(technical)).toBeNull();
+  }
 });

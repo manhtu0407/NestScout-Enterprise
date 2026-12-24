@@ -2,8 +2,9 @@ import { formatVisit } from './preferred-visit-picker';
 import type { CustomerNotification, Correction, Job, JobReport, NotificationKind, Offer, Pause, ScopeChange, WorkerJobCard, WorkerProfileRecord } from '@/features/shared';
 import type { NotificationItem } from './content';
 
-import { relativeTimeLabel, requestIcon, toNotificationItems } from './request-views';
+import { relativeTimeLabel, requestServiceCategory, toNotificationItems } from './request-views';
 import type { WorkerJob, WorkerJobStage } from './worker-jobs';
+import { categoryOfService } from './service-catalog';
 import { certificateStatusLabels, type WorkerProfileView } from './worker-profile';
 
 export type WorkerSnapshot = {
@@ -37,7 +38,7 @@ function offerView(offer: Offer, card: WorkerJobCard | undefined, now: Date): Wo
     id: offer.invitation_id,
     stage: offer.basis === 'booking_hold' ? 'holding' : 'offer',
     title: card?.title || offer.scope,
-    icon: requestIcon(description),
+    service: categoryOfService(card?.service_id) ?? requestServiceCategory(description),
     area: '',
     description,
     clientName: '',
@@ -49,7 +50,12 @@ function offerView(offer: Offer, card: WorkerJobCard | undefined, now: Date): Wo
     expiresLabel: expiryLabel(offer.expires_at, now),
     ...(offer.basis === 'booking_hold' ? { stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' } : {}),
     ...visitLabel(card),
+    ...sceneOf(card),
   };
+}
+
+function sceneOf(card: WorkerJobCard | undefined): Pick<WorkerJob, 'photos' | 'photoNote'> {
+  return { ...(card?.photos?.length ? { photos: card.photos } : {}), ...(card?.photo_note ? { photoNote: card.photo_note } : {}) };
 }
 
 function visitLabel(card: WorkerJobCard | undefined): { preferredVisitLabel?: string } {
@@ -69,7 +75,7 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
     id: job.job_id,
     orderReference: job.order_reference,
     title: card?.title || job.scope,
-    icon: requestIcon(description),
+    service: categoryOfService(card?.service_id) ?? requestServiceCategory(description),
     area: card?.location ?? '',
     description,
     clientName: customerName(card?.customer_label ?? ''),
@@ -77,6 +83,7 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
     address: card?.location ?? '',
     amountMinor: job.amount_minor,
     ...visitLabel(card),
+    ...sceneOf(card),
     ...(approved?.materials?.length ? { materials: { changeId: approved.id, lines: approved.materials } } : {}),
     ...(pendingChange ? { proposedMinor: pendingChange.new_amount_minor } : {}),
   };

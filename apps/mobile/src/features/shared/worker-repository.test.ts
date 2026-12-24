@@ -6,7 +6,11 @@ import { WorkflowError } from './workflow-error';
 import { acceptOffer, advanceJob, pauseJob, readJobs, readOffers, readWorkerJobCards, readWorkerCorrections, readWorkerPauses, readWorkerSnapshot, releaseJob, releaseOfferHold, requestResume, uploadMaterialReceipt, type Job } from './worker-repository';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'receipt' }));
-jest.mock('@/lib/authenticated-rest', () => ({ authenticatedRequest: jest.fn(), authenticatedStorageRequest: jest.fn() }));
+jest.mock('@/lib/authenticated-rest', () => ({
+  authenticatedRequest: jest.fn(),
+  authenticatedStorageRequest: jest.fn(),
+  storageSource: jest.fn(async (_user: string, bucket: string, path: string) => ({ uri: `https://x/${bucket}/${path}`, headers: {} })),
+}));
 jest.mock('./job-reports', () => ({ readJobReports: jest.fn() }));
 jest.mock('./scope-changes', () => ({ readScopeChanges: jest.fn() }));
 
@@ -345,9 +349,19 @@ test.each([
   ['an unknown kind', { ...card, kind: 'quote' }],
   ['a fractional photo count', { ...card, photo_count: 1.5 }],
   ['a non-string location', { ...card, location: null }],
+  ['a photo outside the scene folder', { ...card, photos: ['customer-a/private.png'] }],
+  ['a non-string photo note', { ...card, photo_note: 7 }],
 ])('job cards with %s are rejected', async (_label, row) => {
   answer([row]);
   await expect(readWorkerJobCards('worker-a', new AbortController().signal)).rejects.toThrow('Invalid job cards');
+});
+
+test('job cards open their scene photos from the Kael media bucket in the order the customer sent them', async () => {
+  const paths = ['scene/50000000-0000-4000-8000-00000000000b.png', 'scene/50000000-0000-4000-8000-00000000000a.png'];
+  answer([{ ...card, service_id: 'water', photo_note: 'Vòi bếp rỉ.', photos: paths }]);
+  const [row] = await readWorkerJobCards('worker-a', new AbortController().signal);
+  expect(row).toMatchObject({ service_id: 'water', photo_note: 'Vòi bếp rỉ.' });
+  expect(row?.photos?.map(photo => photo.uri)).toEqual(paths.map(path => `https://x/kael-media/${path}`));
 });
 
 test('releasing a job sends the exact version, reason and idempotency key', async () => {

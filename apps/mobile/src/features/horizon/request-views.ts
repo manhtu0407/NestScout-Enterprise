@@ -6,7 +6,7 @@ import { toBookingView, toSettlementView } from './booking-views';
 import type { NotificationItem, QuoteItem, QuoteStatus, SavedWorker } from './content';
 import { clockLabel } from './dispatch-copy';
 import { workflowSteps, type PhotoSource, type RequestStage, type ServiceRequest } from './requests-screen';
-import type { ServiceCategoryId } from './service-catalog';
+import { categoryOfService, type ServiceCategoryId } from './service-catalog';
 
 const minuteMs = 60_000;
 const hourMs = 60 * minuteMs;
@@ -33,15 +33,6 @@ const jobStatus: Record<string, { status: string; nextAction: string }> = {
   submitted: { status: 'Chờ bạn nghiệm thu', nextAction: 'Xem kết quả thợ gửi và quyết định nghiệm thu.' },
   completed: { status: 'Đã hoàn tất', nextAction: 'Công việc đã hoàn tất.' },
 };
-
-const iconKeywords: readonly { pattern: RegExp; icon: IconName }[] = [
-  { pattern: /điện|bóng đèn|ổ cắm|công tắc/i, icon: 'bolt' },
-  { pattern: /nước|vòi|ống|bồn|toilet|bồn cầu/i, icon: 'drop' },
-  { pattern: /sơn|chống thấm/i, icon: 'paint' },
-  { pattern: /sofa|ghế|nệm/i, icon: 'sofaClean' },
-  { pattern: /vệ sinh|dọn|lau/i, icon: 'houseClean' },
-  { pattern: /lắp|sửa|thay|khoá|khóa/i, icon: 'wrench' },
-];
 
 function pad(value: number): string {
   return String(value).padStart(2, '0');
@@ -76,10 +67,6 @@ export function relativeTimeLabel(iso: string, now: Date, language: Language = '
 export function requestTitle(description: string): string {
   const firstLine = description.split('\n').map(line => line.trim()).find(line => line.length > 0) ?? '';
   return firstLine.length > maxTitleLength ? `${firstLine.slice(0, maxTitleLength - 1).trimEnd()}…` : firstLine;
-}
-
-export function requestIcon(description: string): IconName {
-  return iconKeywords.find(entry => entry.pattern.test(description))?.icon ?? 'requests';
 }
 
 const serviceCategoryKeywords: readonly { pattern: RegExp; category: ServiceCategoryId }[] = [
@@ -237,7 +224,7 @@ export function toRequestViews(records: Records, now: Date, language: Language =
     return {
       id: request.id,
       title: requestTitle(request.description),
-      service: requestServiceCategory(request.description),
+      service: categoryOfService(request.service_id) ?? requestServiceCategory(request.description),
       meta: language === 'en' ? `Sent ${sent.toLocaleLowerCase('en')}` : `Gửi ${sent.toLocaleLowerCase('vi-VN')}`,
       status: current.status,
       stage: current.stage,
@@ -251,6 +238,7 @@ export function toRequestViews(records: Records, now: Date, language: Language =
       location: request.location || undefined,
       photoCount: records.photos ? (records.photos.get(request.id)?.length ?? 0) : undefined,
       photos: records.photos ? (records.photos.get(request.id) ?? []) : undefined,
+      ...(request.photo_note ? { photoNote: request.photo_note } : {}),
       createdLabel: sent,
       preferredVisitAt: request.preferred_visit_at ?? null,
       worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed } : undefined,

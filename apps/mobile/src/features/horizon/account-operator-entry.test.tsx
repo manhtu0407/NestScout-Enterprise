@@ -10,6 +10,7 @@ const safeAreaMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets
 const renderInSafeArea = (ui: React.ReactElement) => render(<SafeAreaProvider initialMetrics={safeAreaMetrics}>{ui}</SafeAreaProvider>);
 
 const mockPush = jest.fn();
+const mockCustomerRead = jest.fn();
 let mockIdentity: { identity: string; userId?: string; phase: string } = { identity: 'verified', userId: 'operator-1', phase: 'client' };
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn(), dismissTo: jest.fn() }) }));
@@ -17,7 +18,7 @@ jest.mock('@/features/access', () => ({
   ...jest.requireActual('@/features/access'),
   useAccess: () => ({ ...mockIdentity, setIntent: jest.fn(), signOut: jest.fn(), notice: null, pendingMode: null, switchMode: jest.fn(), cancelModeRequest: jest.fn() }),
 }));
-jest.mock('./use-customer-data', () => ({ useCustomerData: () => ({ data: { profile: null, avatar: null, notifications: [] } }) }));
+jest.mock('./use-customer-data', () => ({ useCustomerData: (...args: unknown[]) => { mockCustomerRead(...args); return { data: { profile: null, avatar: null, notifications: [] } }; } }));
 jest.mock('./use-worker-data', () => ({ useWorkerData: () => ({ data: { notifications: [] } }) }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), readOperatorAccess: jest.fn() }));
 
@@ -54,6 +55,13 @@ test('each account row opens its own section and a guest is offered none of them
   expect(screen.queryByText('Đăng nhập và bảo mật')).toBeNull();
   expect(screen.queryByText('Thông báo')).toBeNull();
   expect(screen.getByRole('button', { name: /^Cài đặt/ })).toBeTruthy();
+});
+
+test('the Me tab preloads the account details its rows open in the professional role too', async () => {
+  jest.mocked(readOperatorAccess).mockResolvedValue(null);
+  mockIdentity = { identity: 'verified', userId: 'worker-1', phase: 'worker' };
+  await renderInSafeArea(<MeRoute />);
+  expect(mockCustomerRead).toHaveBeenLastCalledWith('worker-1', 'settings');
 });
 
 test('the Me tab reads operator access and opens the queue from the entry', async () => {

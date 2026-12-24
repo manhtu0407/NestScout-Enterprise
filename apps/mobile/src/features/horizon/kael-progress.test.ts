@@ -3,7 +3,7 @@ import type { ServiceRequest } from './requests-screen';
 import type { WorkerJob } from './worker-jobs';
 
 const request = (id: string, step: number, stage: ServiceRequest['stage'], status = 'Đang chờ báo giá'): ServiceRequest => ({ id, title: `Yêu cầu ${id}`, service: 'other', meta: '', status, stage, step, nextAction: '', description: '', createdLabel: '' });
-const job = (id: string, stage: WorkerJob['stage'], stageLabel?: string): WorkerJob => ({ id, stage, title: `Việc ${id}`, icon: 'wrench', area: '', description: '', clientName: '', photoCount: 0, address: '', amountMinor: 0, stageLabel });
+const job = (id: string, stage: WorkerJob['stage'], stageLabel?: string): WorkerJob => ({ id, stage, title: `Việc ${id}`, service: 'minor-repair', area: '', description: '', clientName: '', photoCount: 0, address: '', amountMinor: 0, stageLabel });
 
 test('without a phase there is no progress, a phase maps onto the step list and the completed phase notes payment is unconfirmed', () => {
   expect(progressForPhase(null)).toBeNull();

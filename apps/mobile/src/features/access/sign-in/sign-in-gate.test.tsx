@@ -1,4 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Animated } from 'react-native';
+
+import { horizonLayout } from '@/theme/layout';
 
 import { SignInGate, type SignInGateProps } from './sign-in-gate';
 
@@ -66,6 +69,62 @@ describe('sign-in gate phone step', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Tạo tài khoản bằng Email' }));
     expect(onSocialSignIn.mock.calls).toEqual([['google'], ['apple']]);
     expect(onEmailSignUp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('sign-in gate Vietnam flag', () => {
+  const { breezeDuration, gustDuration } = horizonLayout.signIn.flag;
+
+  async function typeOneDigit(reduceMotion: boolean) {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduceMotion);
+    const settled = await renderGate();
+    await act(async () => undefined);
+    await settled.view.unmount();
+    const timing = jest.spyOn(Animated, 'timing');
+    const { view } = await renderGate({ digits: '91' });
+    await act(async () => undefined);
+    const runs = (duration: number) => timing.mock.calls.filter(([, config]) => config.duration === duration).length;
+    const before = { breeze: runs(breezeDuration), gust: runs(gustDuration) };
+    await view.rerender(<SignInGate {...base} digits="912" />);
+    const after = { breeze: runs(breezeDuration), gust: runs(gustDuration) };
+    await view.unmount();
+    return { before, after };
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+  });
+  afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
+
+  test('shows the flag beside +84 without announcing it', async () => {
+    await renderGate();
+    expect(screen.getByText('+84')).toBeTruthy();
+    expect(screen.queryByTestId('vietnam-flag')).toBeNull();
+    expect(screen.getByTestId('vietnam-flag', { includeHiddenElements: true })).toBeTruthy();
+  });
+
+  test('waves in the breeze and sends one gust for each digit typed', async () => {
+    const { before, after } = await typeOneDigit(false);
+    expect(before).toEqual({ breeze: 1, gust: 0 });
+    expect(after).toEqual({ breeze: 1, gust: 1 });
+  });
+
+  test('keeps gusts apart while a key is held, so they never pile up', async () => {
+    const { view } = await renderGate({ digits: '912345' });
+    await act(async () => undefined);
+    const timing = jest.spyOn(Animated, 'timing');
+    for (const digits of ['91234', '9123', '912']) await view.rerender(<SignInGate {...base} digits={digits} />);
+    expect(timing.mock.calls.filter(([, config]) => config.duration === gustDuration)).toHaveLength(1);
+    await act(async () => { jest.advanceTimersByTime(gustDuration); });
+    await view.rerender(<SignInGate {...base} digits="91" />);
+    expect(timing.mock.calls.filter(([, config]) => config.duration === gustDuration)).toHaveLength(2);
+    await view.unmount();
+  });
+
+  test('holds still when the person asks for less motion', async () => {
+    const { after } = await typeOneDigit(true);
+    expect(after).toEqual({ breeze: 0, gust: 0 });
   });
 });
 

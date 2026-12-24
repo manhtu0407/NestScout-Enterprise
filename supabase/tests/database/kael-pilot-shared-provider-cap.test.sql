@@ -58,6 +58,7 @@ declare
   v_pilot uuid := gen_random_uuid();
   v_attempt uuid := gen_random_uuid();
   v_fallback uuid := gen_random_uuid();
+  v_rescue uuid := gen_random_uuid();
 begin
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
   perform set_config('request.headers', '{"x-kael-lease":"meter:2"}', true);
@@ -104,6 +105,13 @@ begin
   if not exists (select from nestscout_private.kael_pilot_budgets where id=v_pilot and native_models_used=2
     and native_vision_used=1 and search_attempts_used=1 and native_charged_micro_usd>314000)
     then raise exception 'An unsettled attempt lost its reservation'; end if;
+  insert into nestscout_private.kael_acceptance_preflights (head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
+    values (repeat('a',40),array[v_actor],200,40,1000000,'[{"name":"fixture","status":"PASS"}]'::jsonb);
+  update nestscout_private.kael_pilot_budgets set cap_micro_usd=410000,native_model_limit=5 where id=v_pilot;
+  if public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_rescue,'reserve','claude-haiku-5-5','fallback',4096) is distinct from true
+    or public.kael_native_model_attempt(v_actor,v_pilot,v_run,v_rescue,'settle',p_served_model=>'claude-haiku-5-5',p_input=>20000,p_output=>300) is distinct from true
+    or public.kael_native_model_attempt(v_actor,v_pilot,v_run,gen_random_uuid(),'reserve','claude-haiku-5-5','fallback',24) is distinct from false
+    then raise exception 'A run did not get exactly one bounded rescue'; end if;
 end
 $test$;
 
@@ -190,13 +198,20 @@ begin
       and outcome='ok' and provider_request_id='search-third')
     or not exists (select from nestscout_private.kael_pilot_budgets where id=v_pilot and search_attempts_used=3)
     then raise exception 'Follow-ups were not metered on the shared budget'; end if;
-  update nestscout_private.kael_pilot_budgets set search_max_attempts=3 where id=v_pilot;
+  if public.kael_technical_search(v_actor,v_run,'reserve',1,v_pilot) is distinct from true
+    or public.kael_technical_search(v_actor,v_run,'complete',1,null,'ok','technical-1') is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'complete',1,v_pilot,'ok','technical-1') is distinct from true
+    or public.kael_technical_search(v_actor,v_run,'reserve',2,v_pilot) is distinct from false
+    then raise exception 'A technical search round was decided wrongly'; end if;
+  if not exists (select from nestscout_private.kael_pilot_budgets where id=v_pilot and search_attempts_used=4)
+    then raise exception 'Technical searches escaped the shared pilot allowance'; end if;
+  update nestscout_private.kael_pilot_budgets set search_max_attempts=4 where id=v_pilot;
   update nestscout_private.kael_pilot_search_attempts set followups=1 where run_id=v_run;
   if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
     then raise exception 'A follow-up exceeded the authorized search count'; end if;
   insert into nestscout_private.kael_acceptance_preflights (head_sha,actors,max_calls,search_max_attempts,cap_micro_usd,checks)
     values (repeat('a',40),array[v_actor],200,40,1000000,'[{"name":"fixture","status":"PASS"}]'::jsonb);
-  update nestscout_private.kael_pilot_budgets set search_max_attempts=4 where id=v_pilot;
+  update nestscout_private.kael_pilot_budgets set search_max_attempts=5 where id=v_pilot;
   update nestscout_private.kael_pilot_budgets set cap_micro_usd=10000 where id=v_pilot;
   if public.kael_pilot_search(v_actor,v_pilot,v_run,'follow') is distinct from false
     then raise exception 'A follow-up exceeded the shared provider cap'; end if;

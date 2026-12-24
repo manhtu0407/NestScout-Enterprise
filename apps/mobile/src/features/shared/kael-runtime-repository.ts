@@ -1,3 +1,4 @@
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 import { AuthSessionError, authenticatedFunctionRequest, authenticatedImageFunctionRequest, authenticatedRequest, type FunctionFetch } from '@/lib/authenticated-rest';
 import { ConfigError } from '@/lib/config';
@@ -8,6 +9,8 @@ export type KaelMode = 'client' | 'worker';
 
 export type KaelTurnAction =
   | { type: 'message'; text: string; media_id?: string }
+  | { type: 'photos'; task_id: string; media_ids: readonly string[] }
+  | { type: 'photos_skip'; task_id: string }
   | { type: 'approve' | 'reject' | 'reconcile'; approval_id: string; fingerprint: string };
 
 export type KaelTurnRequest = { requestId: string; conversationId: string | null; mode: KaelMode; action: KaelTurnAction };
@@ -48,12 +51,25 @@ export function kaelImageUploadNotice(error: unknown): string {
   return error instanceof KaelImageUploadError ? error.message : imageUploadNotices.unavailable;
 }
 
+const imageSide = 1120;
+
+async function shrinkNativeImage(image: KaelImage): Promise<KaelImage> {
+  if (Platform.OS === 'web' || image.mimeType === 'image/gif') return image;
+  try {
+    const decoded = await ImageManipulator.manipulate(image.uri, { maxWidth: imageSide, maxHeight: imageSide }).renderAsync();
+    const { uri } = await decoded.saveAsync({ format: SaveFormat.JPEG, compress: 0.85 });
+    return { uri, mimeType: 'image/jpeg' };
+  } catch {
+    return image;
+  }
+}
+
 async function prepareWebImage(original: Blob, signal: AbortSignal): Promise<Blob> {
   if (Platform.OS !== 'web' || original.size < 512 * 1024 || typeof createImageBitmap !== 'function') return original;
   const image = await createImageBitmap(original);
   try {
     if (signal.aborted) throw new KaelImageUploadError('timeout');
-    const scale = Math.min(1, 1120 / Math.max(image.width, image.height));
+    const scale = Math.min(1, imageSide / Math.max(image.width, image.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(image.width * scale));
     canvas.height = Math.max(1, Math.round(image.height * scale));
@@ -67,7 +83,7 @@ async function prepareWebImage(original: Blob, signal: AbortSignal): Promise<Blo
   } finally { image.close(); }
 }
 
-export async function uploadKaelImage(userId: string, image: KaelImage, requestId: string, conversationId: string | null, signal: AbortSignal): Promise<string> {
+export async function uploadKaelImage(userId: string, image: KaelImage, requestId: string, conversationId: string | null, signal: AbortSignal, scene = false): Promise<string> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal.aborted) abort();
@@ -80,7 +96,7 @@ export async function uploadKaelImage(userId: string, image: KaelImage, requestI
     else controller.signal.addEventListener('abort', rejectDeadline, { once: true });
   });
   try {
-    return await Promise.race([deadline, uploadPreparedImage(userId, image, requestId, conversationId, controller.signal)]);
+    return await Promise.race([deadline, uploadPreparedImage(userId, image, requestId, conversationId, controller.signal, scene)]);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', abort);
@@ -88,7 +104,8 @@ export async function uploadKaelImage(userId: string, image: KaelImage, requestI
   }
 }
 
-async function uploadPreparedImage(userId: string, image: KaelImage, requestId: string, conversationId: string | null, signal: AbortSignal): Promise<string> {
+async function uploadPreparedImage(userId: string, chosen: KaelImage, requestId: string, conversationId: string | null, signal: AbortSignal, scene: boolean): Promise<string> {
+  const image = await shrinkNativeImage(chosen);
   if (!image.mimeType || !['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType)
     || (image.fileSize !== undefined && (image.fileSize <= 0 || image.fileSize > 5 * 1024 * 1024))) throw new KaelImageUploadError('validation');
   let original: Blob;
@@ -114,7 +131,7 @@ async function uploadPreparedImage(userId: string, image: KaelImage, requestId: 
   let response: Response;
   const transportStarted = performance.now();
   try {
-    response = await authenticatedImageFunctionRequest(userId, 'kael', body, requestId, conversationId, signal);
+    response = await authenticatedImageFunctionRequest(userId, 'kael', body, requestId, conversationId, signal, scene ? 'photo-upload' : 'media-upload');
   } catch (error) {
     if (error instanceof AuthSessionError) throw new KaelImageUploadError('authentication');
     if (error instanceof ConfigError) throw new KaelImageUploadError('routing');
@@ -150,7 +167,7 @@ function requestFailure(error: unknown, signal: AbortSignal): KaelTurnOutcome {
     return refused('provider_unavailable', `Cấu hình kết nối Kael trên bản TestFlight chưa hợp lệ: ${error.message}`, false);
   }
   if (error instanceof AuthSessionError) {
-    return refused('unauthenticated', 'Phiên Supabase Auth không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', false);
+    return refused('unauthenticated', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', false);
   }
   return { kind: 'interrupted' };
 }
@@ -172,11 +189,11 @@ async function refusalFrom(response: Response): Promise<KaelTurnOutcome> {
 }
 
 function refusalForStatus(status: number): KaelTurnOutcome {
-  if (status === 401) return refused('unauthenticated', 'Phiên Supabase Auth không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', false);
+  if (status === 401) return refused('unauthenticated', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', false);
   if (status === 403) return refused('invalid_request', 'Tài khoản này chưa được cấp quyền dùng Kael ở chế độ hiện tại.', false);
   if (status === 429) return refused('rate_limited', 'Kael đang nhận quá nhiều yêu cầu từ tài khoản này. Vui lòng thử lại sau ít phút.', true);
-  if ([502, 503, 504].includes(status)) return refused('provider_unavailable', `Kael Backend hoặc AI Provider hiện không sẵn sàng (HTTP ${status}). Vui lòng thử lại sau.`, true);
-  return refused('provider_error', `Kael không nhận được phản hồi hợp lệ từ Backend (HTTP ${status}). Vui lòng thử lại.`, true);
+  if ([502, 503, 504].includes(status)) return refused('provider_unavailable', `Kael tạm thời chưa sẵn sàng (HTTP ${status}). Vui lòng thử lại sau.`, true);
+  return refused('provider_error', `Kael chưa nhận được câu trả lời hợp lệ (HTTP ${status}). Vui lòng thử lại.`, true);
 }
 
 export const kaelReconnectDelaysMs: readonly number[] = [1000, 2000, 4000, 8000, 15000];
@@ -198,6 +215,7 @@ async function attemptKaelTurn(
       conversation_id: request.conversationId,
       mode: request.mode,
       action: request.action,
+      ...(request.mode === 'client' ? { features: ['photo_request'] } : {}),
     }, signal, fetcher);
   } catch (error) {
     return { outcome: requestFailure(error, signal), durable: false, answered: false };

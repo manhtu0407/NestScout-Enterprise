@@ -95,7 +95,7 @@ export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed
       <ScrollView ref={scroller} style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {payoutMode ? (
           <>
-            {financeFailed ? <SupportEmpty art={<PayoutArt id="alert" hero />} title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
+            {financeFailed ? <SupportEmpty art="offline" title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
             {financeUserId ? <View {...summaryTarget}>
               <WorkerFinanceAccount key={financeUserId} userId={financeUserId} />
             </View> : <View {...summaryTarget} style={styles.balance}>
@@ -124,7 +124,7 @@ export function WorkerEarningsScreen({ initialMode, financeUserId, financeFailed
           </>
         ) : (
           <>
-            {financeFailed ? <SupportEmpty icon="clock" title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
+            {financeFailed ? <SupportEmpty art="offline" title="Không xác minh được quyền tài chính" body="Mở lại mục này để thử lại." /> : null}
             <View {...summaryTarget}><EarningsChartCard earnings={earnings} /></View>
             <EarningsContributionsCard earnings={earnings} />
             {financeUserId ? <WorkerRewards key={'rewards-' + financeUserId} userId={financeUserId} /> : null}

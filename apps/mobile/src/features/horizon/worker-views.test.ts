@@ -20,6 +20,18 @@ test('an offer shows its terms and the time left without the address or the cust
   expect(bare).toMatchObject({ title: 'Sửa vòi', photoCount: 0, description: 'Sửa vòi' });
 });
 
+test('scene photos and the stored category follow the card in both an offer and an assigned job, and stay out without them', () => {
+  const photos = [{ uri: 'https://storage.test/scene.jpg', headers: { apikey: 'key', Authorization: 'Bearer token' } }];
+  const scene = { service_id: 'sofa', photos, photo_note: 'Sofa vải 3 chỗ, có vết ố ở đệm giữa.' };
+  const views = toWorkerJobs({ ...empty, offers: [offer], jobs: [job('a', 'assigned'), job('b', 'assigned')] },
+    [card('offer', 'invite-1', scene), card('job', 'a', scene), card('job', 'b', { service_id: null, photos: [], photo_note: '' })], now);
+  for (const view of views.slice(0, 2)) expect(view).toMatchObject({ photos, photoNote: scene.photo_note });
+  expect(new Set(views.slice(0, 2).map(view => view.service)).size).toBe(1);
+  expect(views[0]?.service).not.toBe(toWorkerJobs({ ...empty, offers: [offer] }, [], now)[0]?.service);
+  expect(views[2]).not.toHaveProperty('photos');
+  expect(views[2]).not.toHaveProperty('photoNote');
+});
+
 test.each([
   ['assigned', 0],
   ['en_route', 1],
@@ -122,7 +134,7 @@ test('a stored profile maps to the view with certificate labels and relative rev
 });
 
 test('the next job is the first assigned job, else the first active one, else a placeholder', () => {
-  const base = { icon: 'wrench' as const, description: '', clientName: '', photoCount: 0, address: '', amountMinor: 0 };
+  const base = { service: 'minor-repair' as const, description: '', clientName: '', photoCount: 0, address: '', amountMinor: 0 };
   const assigned = { ...base, id: 'a', stage: 'assigned' as const, title: 'Sửa ống', area: 'Quận 3', step: 0 };
   const active = { ...base, id: 'b', stage: 'active' as const, title: 'Thay khoá', area: '' };
   expect(nextJobLabel([active, assigned])).toBe('Sửa ống · Quận 3');

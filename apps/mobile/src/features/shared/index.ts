@@ -56,7 +56,7 @@ export { AuthSessionError, type StorageSource } from '@/lib/authenticated-rest';
 export { kaelImageUploadNotice, loadKaelConversation, setKaelFeedback, streamKaelTurn, uploadKaelImage, type KaelFeedbackReason, type KaelFeedbackRating, type KaelFeedbackTarget, type KaelImage, type KaelMode, type KaelRestRequest, type KaelTurnAction, type KaelTurnOutcome, type KaelTurnRequest } from './kael-runtime-repository';
 export { fetchKaelKnowledgeSources, type KaelKnowledgeLookup, type KaelKnowledgeSource } from './kael-knowledge-repository';
 export { deleteKaelSession, KaelSessionError, listKaelSessions, openKaelConversation, renameKaelSession, setKaelSessionArchived, setKaelSessionPinned, type KaelSession, type KaelSessionFailure, type KaelSessionQuery } from './kael-sessions-repository';
-export type { KaelApproval, KaelConversationSnapshot, KaelEvent, KaelFailureCode, KaelQuestion, KaelTask, KaelTaskStatus, KaelToolOutcome } from './kael-events';
+export type { KaelApproval, KaelConversationSnapshot, KaelEvent, KaelFailureCode, KaelPhotoRequest, KaelQuestion, KaelTask, KaelTaskStatus, KaelToolOutcome } from './kael-events';
 export { Chip, StatusDot, chipColors, chipVariants, type ChipColor, type ChipVariant, type StatusDotColor } from './ui/chip';
 export { Badge, orderBadges, workerProfileBadges, highlightBadges, type BadgeSize, type BadgeTone, type HighlightKind, type OrderStatus, type WorkerProfileStatus } from './ui/badge';
 export { Avatar, AvatarGroup, initialsOf, type AvatarSize, type Person } from './ui/avatar';

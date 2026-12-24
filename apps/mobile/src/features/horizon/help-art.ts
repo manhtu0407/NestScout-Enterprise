@@ -17,3 +17,5 @@ export const helpGuideArt: Readonly<Record<JourneyGuideId, ImageSourcePropType>>
 };
 
 export const helpIntroArt: ImageSourcePropType = require('../../../assets/help-art/intro-compass.png');
+
+export const helpFaqArt: ImageSourcePropType = require('../../../assets/help-art/faq-book.png');

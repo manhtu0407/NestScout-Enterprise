@@ -1430,8 +1430,12 @@ test('evaluation preserves historical upstream scope without freezing later code
   const original = JSON.parse(execFileSync('git', ['show', '2d700c1695e04feea4e7fe3396b70fe16977d700:scripts/kael-knowledge-registry.json'], { encoding: 'utf8', windowsHide: true }));
   const current = loadFixture('kael-knowledge-registry');
   const unchanged = registry => registry.sources.filter(source => source.source_id !== 'product.provenance');
-  assert.equal(unchanged(current).length, 198);
-  assert.deepEqual(unchanged(current), unchanged(original));
+  const originalIds = new Set(original.sources.map(source => source.source_id));
+  assert.equal(unchanged(original).length, 198);
+  assert.deepEqual(unchanged(current).filter(source => originalIds.has(source.source_id)), unchanged(original));
+  assert.ok(original.sources.every(source => source.provenance !== 'public_source'));
+  assert.deepEqual(current.sources.filter(source => source.provenance !== 'public_source').map(source => source.source_id).filter(id => !originalIds.has(id)).sort(),
+    ['cleaning.whole-home', 'electrical.outlet-replace', 'electrical.switch-replace', 'minor_repairs.lock-replace']);
   const originalProbes = JSON.parse(execFileSync('git', ['show', '2d700c1695e04feea4e7fe3396b70fe16977d700:scripts/kael-retrieval-probes.json'], { encoding: 'utf8', windowsHide: true }));
   assert.equal(originalProbes.length, 72);
   assert.deepEqual(loadFixture('kael-retrieval-probes'), originalProbes);

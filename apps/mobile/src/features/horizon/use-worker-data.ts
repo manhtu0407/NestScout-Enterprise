@@ -16,7 +16,7 @@ export type WorkerDataStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export type WorkerDataSource = 'snapshot' | 'cards' | 'profile' | 'qualification' | 'earnings' | 'payout' | 'notifications';
 
-export type WorkerData = { snapshot: WorkerSnapshot; snapshotChanged?: boolean; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; qualification: WorkerQualificationRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutLoaded?: boolean; payoutUnavailable?: boolean; payoutDenied?: boolean; notifications: readonly CustomerNotification[]; unavailable?: readonly WorkerDataSource[]; pending?: readonly WorkerDataSource[] };
+export type WorkerData = { snapshot: WorkerSnapshot; snapshotChanged?: boolean; cards: readonly WorkerJobCard[]; profile: WorkerProfileRecord | null; qualification: WorkerQualificationRecord | null; earnings: readonly WorkerEarningRecord[]; payout: WorkerPayoutRecord | null; payoutLoaded?: boolean; payoutUnavailable?: boolean; payoutDenied?: boolean; notifications: readonly CustomerNotification[]; notificationsLoaded?: boolean; unavailable?: readonly WorkerDataSource[]; pending?: readonly WorkerDataSource[] };
 
 const emptyData: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, qualification: null, earnings: [], payout: null, notifications: [] };
 
@@ -35,7 +35,13 @@ type Loaded = { owner: string | null; generation: number; data: WorkerData; load
 
 const sources: readonly WorkerDataSource[] = ['snapshot', 'cards', 'profile', 'qualification', 'earnings', 'payout', 'notifications'];
 const emptyLoaded: Loaded = { owner: null, generation: 0, data: emptyData, loaded: false };
-const loadingFor = (owner: string, generation: number, previous?: Loaded): Loaded => ({ owner, generation, data: { ...emptyData, profile: previous?.owner === owner ? previous.data.profile : null, qualification: previous?.owner === owner ? previous.data.qualification : null, payout: previous?.owner === owner ? previous.data.payout : null, payoutLoaded: previous?.owner === owner && previous.data.payoutLoaded === true, pending: sources, unavailable: [] }, loaded: true });
+let lastWorker: Loaded = emptyLoaded;
+
+export function forgetWorkerData(): void {
+  lastWorker = emptyLoaded;
+}
+
+const loadingFor = (owner: string, generation: number, previous?: Loaded): Loaded => ({ owner, generation, data: { ...emptyData, profile: previous?.owner === owner ? previous.data.profile : null, qualification: previous?.owner === owner ? previous.data.qualification : null, payout: previous?.owner === owner ? previous.data.payout : null, payoutLoaded: previous?.owner === owner && previous.data.payoutLoaded === true, notifications: previous?.owner === owner ? previous.data.notifications : [], notificationsLoaded: previous?.owner === owner && previous.data.notificationsLoaded === true, pending: sources, unavailable: [] }, loaded: true });
 
 const accepted = 'Đã nhận việc. Xem trong mục Đã nhận.';
 const held = 'Đã giữ chỗ cho khách. Đơn chưa được xác nhận; chờ khách đặt cọc và hệ thống xác minh thanh toán.';
@@ -44,7 +50,7 @@ const isWorkSource = (source: WorkerDataSource) => source === 'snapshot' || sour
 const isLiveOffer = (offer: Offer) => Date.parse(offer.expires_at) > Date.now();
 
 export function useWorkerData(userId: string | null): WorkerDataController {
-  const [loaded, setLoaded] = useState<Loaded>(emptyLoaded);
+  const [loaded, setLoaded] = useState<Loaded>(() => ({ ...lastWorker, generation: -1 }));
   const [reloadKey, setReloadKey] = useState(0);
   const activeRead = useRef<AbortController | null>(null);
   const activeCommand = useRef<AbortController | null>(null);
@@ -62,6 +68,10 @@ export function useWorkerData(userId: string | null): WorkerDataController {
     activeRead.current?.abort();
     setReloadKey(key => key + 1);
   }, []);
+
+  useEffect(() => {
+    if (userId !== null && loaded.owner === userId && loaded.generation >= 0) lastWorker = loaded;
+  }, [loaded, userId]);
 
   const [profileOrigin] = useState<object>(() => ({}));
   useEffect(() => {
@@ -115,7 +125,7 @@ export function useWorkerData(userId: string | null): WorkerDataController {
     track('qualification', readWorkerQualification(userId, controller.signal), value => ({ qualification: value }));
     track('earnings', readWorkerEarnings(userId, controller.signal), value => ({ earnings: value }));
     track('payout', readWorkerPayout(userId, controller.signal), value => ({ payout: value, payoutLoaded: true, payoutUnavailable: false, payoutDenied: false }), error => error instanceof WorkflowError && error.failure === 'forbidden' ? { payout: null, payoutLoaded: false, payoutUnavailable: true, payoutDenied: true } : { payoutUnavailable: true, payoutDenied: false });
-    track('notifications', readNotifications(userId, controller.signal, 'worker'), value => ({ notifications: value }));
+    track('notifications', readNotifications(userId, controller.signal, 'worker'), value => ({ notifications: value, notificationsLoaded: true }));
     return () => {
       controller.abort();
       if (activeRead.current === controller) activeRead.current = null;

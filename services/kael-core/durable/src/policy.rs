@@ -138,6 +138,13 @@ pub fn registry() -> Vec<Tool> {
             effect: Some("service_request_submit"), needs_web: false, label: "Đang chuẩn bị bước xác nhận",
         }),
         tool(Spec {
+            id: "service_request_photos",
+            description: "Manage the photo step of the current service_request draft. ask shows the customer a photo box they may skip; end your reply right after it. skip records that the customer declined photos in words. drop_note removes your photo observation when the customer says it is wrong. remove leaves the photos out of the request when the customer asks for that. It never submits anything.",
+            schema: schema(vec![("task_id", uuid()), ("action", json!({"type": "string", "enum": ["ask", "skip", "drop_note", "remove"]}))]),
+            side_effect: "internal", class: Class::Prepare, requires: Some("customer"), modes: CLIENT, effect: None, needs_web: false,
+            label: "Đang chuẩn bị ô gửi ảnh",
+        }),
+        tool(Spec {
             id: "ask_user_choice",
             description: "Show the user one short question with up to five tappable answers in the app, for example to collect a missing draft field or let the user pick between options you already explained. Set allow_date to let the user pick a day instead. The user answers in their next message, so end your reply right after calling it. Never use it to ask for confirmation of a business operation.",
             schema: schema(vec![
@@ -363,9 +370,9 @@ pub fn registry() -> Vec<Tool> {
             schema: {
                 let mut terms = schema(vec![
                     ("case_id", json!({"type": "string", "pattern": "^[a-z_]+\\.[a-z0-9-]+$", "maxLength": 120})),
-                    ("scope_confirmed", json!({"type": "boolean"})),
+                    ("scope_confirmed", json!({"type": "boolean", "description": "True only when the customer asks for exactly this one job. False when their words name other work, or any sign of heat, burning, smoke, sparks, shock, tripping, moisture or damage around the item."})),
                     ("area_m2", json!({"type": "integer", "minimum": 0, "maximum": 1000, "description": "User-supplied surface area, rounded up; 0 if unknown."})),
-                    ("units", json!({"type": "integer", "minimum": 0, "maximum": 100, "description": "User-supplied count; 0 if unknown."})),
+                    ("units", json!({"type": "integer", "minimum": 0, "maximum": 300, "description": "User-supplied count, or total floor area across all storeys in m2 for whole-home or after-renovation cleaning; 0 if unknown."})),
                     ("material", json!({"type": "string", "enum": material_options()})),
                     ("floor_access", json!({"type": "boolean"})),
                     ("clear_surface", json!({"type": "boolean"})),
@@ -398,7 +405,7 @@ fn permitted(tool: &Tool, actor: &Actor, config: &Config) -> Option<&'static str
     {
         return Some("forbidden");
     }
-    if tool.needs_web && config.perplexity_key.is_none() {
+    if tool.needs_web && config.perplexity_key.is_none() || tool.id == "service_request_photos" {
         return Some("not_offered");
     }
     if matches!(tool.id, "knowledge_search" | "price_estimate_preview") && !config.knowledge_enabled {

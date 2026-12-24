@@ -11,6 +11,9 @@ import { horizonColors } from '@/theme/palette';
 
 import { navigationTitle } from './content';
 import { CustomerSection, isCustomerSection, type CustomerSectionId } from './customer-sections';
+import { SampleWorkerJobsScreen } from './sample-worker-jobs-screen';
+import { previewWorkerJobs } from './sample-job-photos';
+import { workerJobStageForSidebarId } from './worker-jobs';
 import { WorkerSection, isWorkerSection } from './worker-sections';
 import { handOffToKael } from './kael-handoff';
 import { OperatorCaseDeskSection } from './operator-case-desk';
@@ -64,7 +67,7 @@ export function SectionRoute() {
   const { language } = usePreferences();
   const router = useRouter();
   const navigate = useCustomerNavigation();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, sample } = useLocalSearchParams<{ id?: string; sample?: string }>();
   const askKael = useAskKael();
   const replayTour = useReplayOnboarding();
   const title = id ? navigationTitle(id, language) : '';
@@ -98,6 +101,15 @@ export function SectionRoute() {
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <StatusBar style="auto" />
         <OperatorFinanceDeskSection onBack={() => router.back()} />
+      </SafeAreaView>
+    );
+  }
+  const sampleStage = __DEV__ && sample === '1' && id ? workerJobStageForSidebarId(id) : null;
+  if (sampleStage !== null) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <StatusBar style="auto" />
+        <SampleWorkerJobsScreen initialStage={sampleStage} initialJobs={previewWorkerJobs} onBack={() => router.back()} />
       </SafeAreaView>
     );
   }

@@ -7,7 +7,7 @@ import { fingerprint } from './policy.ts';
 export type KnowledgeItem = {
   source_id: string;
   source_revision: number;
-  source_kind: 'synthetic_case' | 'product_fact';
+  source_kind: 'synthetic_case' | 'product_fact' | 'government_rule' | 'vietnamese_article';
   title: string;
   excerpt: string;
   locale: string;
@@ -40,6 +40,9 @@ function isKnowledgeItem(value: unknown): value is KnowledgeItem {
     || typeof row.relevance_score !== 'number' || !Number.isFinite(row.relevance_score)
     || !['lexical', 'exact_alias'].includes(String(row.retrieval_method))) return false;
   if (row.source_kind === 'product_fact') return row.provenance === 'repository_contract' && row.trust_tier === 'repository_verified' && row.case_data === null && typeof row.source_uri === 'string' && row.source_uri.startsWith('repo:');
+  if (row.source_kind === 'government_rule' || row.source_kind === 'vietnamese_article') {
+    return row.provenance === 'public_source' && row.trust_tier === 'owner_approved' && row.case_data === null && typeof row.source_uri === 'string' && row.source_uri.startsWith('https://');
+  }
   if (row.source_kind !== 'synthetic_case' || row.provenance !== 'synthetic_seed' || row.trust_tier !== 'provisional' || row.source_uri !== null) return false;
   try { validateCase(row.case_data); } catch (error) { if (error instanceof Error) return false; throw error; }
   return row.case_data.case_id === row.source_id && row.case_data.revision === row.source_revision && row.case_data.price_prior === null;

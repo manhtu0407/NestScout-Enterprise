@@ -245,6 +245,15 @@ test('missing jobs and earnings sources show retry without fabricated totals whi
   expect(screen.getByLabelText('Số dư có thể rút chưa có thông tin')).toBeTruthy();
 });
 
+test('an inbox that was already read empty stays readable while it refreshes, and an unread one waits', async () => {
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, pending: ['notifications'] } }));
+  const view = await render(<WorkerSection id="worker-notifications" onBack={() => undefined} />);
+  expect(screen.getByText('Đang tải')).toBeTruthy();
+  jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, notificationsLoaded: true, pending: ['notifications'] } }));
+  await view.rerender(<WorkerSection id="worker-notifications" onBack={() => undefined} />);
+  expect(screen.queryByText('Đang tải')).toBeNull();
+});
+
 test('missing profile and notifications show retry instead of an empty creation form or inbox', async () => {
   jest.mocked(useWorkerData).mockReturnValue(controller({ data: { ...empty, unavailable: ['profile', 'notifications'] } }));
   const view = await render(<WorkerSection id="worker-profile" onBack={() => undefined} />);

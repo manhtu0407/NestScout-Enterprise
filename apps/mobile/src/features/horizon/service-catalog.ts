@@ -160,6 +160,11 @@ export function dispatchServiceFor(id: ServiceCategoryId): DispatchServiceId {
   return dispatchServiceByCategory[id];
 }
 
+export function categoryOfService(serviceId: string | null | undefined): ServiceCategoryId | undefined {
+  if (serviceId === 'paint') return 'minor-repair';
+  return serviceCategories.find(category => dispatchServiceByCategory[category.id] === serviceId)?.id;
+}
+
 export function serviceCategoryFor(id: string | undefined): ServiceCategory | undefined {
   return serviceCategories.find(category => category.id === id);
 }
