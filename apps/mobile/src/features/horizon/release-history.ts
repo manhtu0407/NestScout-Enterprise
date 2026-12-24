@@ -1,6 +1,25 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.6.0",
+      "date": "2026-12-24",
+      "commit": "27c065ad704e78d27738ae0bd4bb7a5a663f1a1d",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm cảnh Việt Nam và New York khi đổi ngôn ngữ"
+        },
+        {
+          "kind": "fix",
+          "text": "Cải thiện cách Kael trình bày câu trả lời và nguồn"
+        },
+        {
+          "kind": "fix",
+          "text": "Sửa lỗi ô chat không giãn theo nội dung"
+        }
+      ]
+    },
+    {
       "version": "0.5.1",
       "date": "2026-12-24",
       "commit": "59c356eab7af5fa392719a245960109387ad81a7",
