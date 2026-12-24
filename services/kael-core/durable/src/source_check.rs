@@ -27,8 +27,13 @@ const TRANSLATION_POLICY: &str = r#"You compare Vietnamese sentences with the or
 
 fn public(item: &Value) -> bool { matches!(item["source_kind"].as_str(), Some("government_rule" | "vietnamese_article")) }
 
+fn covers(item: &Value, query: &str, reading: &Value) -> bool {
+    let text = format!("{} {}", item["title"].as_str().unwrap_or_default(), item["excerpt"].as_str().unwrap_or_default());
+    std::iter::once(query).chain(reading["search"].as_array().into_iter().flatten().filter_map(Value::as_str)).any(|asked| terms(asked).len() >= 3 && overlap(asked, &text) >= 0.8)
+}
+
 pub(crate) fn plan(query: &str, reading: &Value, items: &Value) -> Option<Value> {
-    let answered = items.as_array().into_iter().flatten().any(public) || items[0]["source_kind"] == "product_fact";
+    let answered = items.as_array().into_iter().flatten().any(|item| public(item) && covers(item, query, reading)) || items[0]["source_kind"] == "product_fact";
     if answered || reading["danger"].as_str().is_some_and(|danger| danger != "none") || matches!(reading["price"].as_str(), Some("now" | "after")) { return None; }
     let mut queries: Vec<String> = Vec::new();
     let mut add = |text: &str| {
@@ -525,9 +530,13 @@ mod tests {
         let case = json!([{"source_kind": "synthetic_case"}]);
         let found = plan("máy lạnh chảy nước", &reading, &case).unwrap();
         assert_eq!(found["queries"], json!(["máy lạnh chảy nước", "máy lạnh chảy nước trong phòng", "máy lạnh chảy nước trong phòng hướng dẫn an toàn quy định"]));
+        let article = |kind: &str, title: &str, excerpt: &str| json!([{"source_kind": "synthetic_case"}, {"source_kind": kind, "title": title, "excerpt": excerpt}]);
         for kind in ["government_rule", "vietnamese_article"] {
-            assert_eq!(plan("máy lạnh chảy nước", &reading, &json!([{"source_kind": "synthetic_case"}, {"source_kind": kind}])), None, "{kind}");
+            assert_eq!(plan("máy lạnh chảy nước", &reading, &article(kind, "Máy lạnh rỉ nước", "Nước chảy nhiều có thể do ống thoát vỡ.")), None, "{kind}");
         }
+        let gas = article("vietnamese_article", "Điều hòa kém lạnh có cần bơm thêm gas", "Máy lạnh kém lạnh chưa chắc thiếu gas, nên nhờ thợ đo.");
+        for query in ["tủ lạnh kêu lộc cộc", "máy lạnh", "máy lạnh chảy nước"] { assert!(plan(query, &json!({"danger": "none", "price": "none"}), &gas).is_some(), "{query}"); }
+        assert!(plan("máy lạnh chảy nước", &reading, &article("synthetic_case", "Máy lạnh chảy nước", "Máy lạnh chảy nước.")).is_some());
         let fact = json!({"source_kind": "product_fact"});
         assert_eq!(plan("máy lạnh chảy nước", &reading, &json!([fact, case[0]])), None);
         assert!(plan("máy lạnh chảy nước", &reading, &json!([case[0], fact])).is_some());
