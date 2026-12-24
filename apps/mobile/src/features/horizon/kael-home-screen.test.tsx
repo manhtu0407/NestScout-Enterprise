@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KaelHomeScreen } from './kael-home-screen';
 import { kaelIntroSession } from './kael-intro-session';
 import { progressForRequest } from './kael-progress';
+import * as kaelKit from './kael-3d-kit';
 import * as kaelStage from './kael-stage';
 import type { PhotoBox } from './photo-request-card';
 import { horizonLayout } from '@/theme/layout';
@@ -518,6 +519,23 @@ test('the opening waits for the account before it moves on, and a tap moves on a
   await measureLayout(470, 130);
   expect(inChat()).toBe(false);
   await fireEvent.press(screen.getByLabelText('Vào trò chuyện với Kael'));
+  expect(inChat()).toBe(true);
+  jest.useRealTimers();
+});
+
+test('a slow 3D Kael gives the flat picture its full greeting before the opening moves on', async () => {
+  jest.useFakeTimers();
+  jest.spyOn(kaelKit, 'canShowKael3d').mockReturnValue(true);
+  jest.spyOn(kaelKit, 'loadKaelKit').mockReturnValue(new Promise(() => undefined));
+  const inChat = () => screen.queryByLabelText('Tùy chọn cuộc trò chuyện') !== null;
+  const wait = (milliseconds: number) => act(async () => { jest.advanceTimersByTime(milliseconds); });
+  await renderHome();
+  await measureLayout(470, 130);
+  await wait(horizonLayout.kaelIntro.pictureAfter);
+  expect(inChat()).toBe(false);
+  await wait(horizonLayout.kaelCompanion.introAutoEnterDelay - 100);
+  expect(inChat()).toBe(false);
+  await wait(200);
   expect(inChat()).toBe(true);
   jest.useRealTimers();
 });

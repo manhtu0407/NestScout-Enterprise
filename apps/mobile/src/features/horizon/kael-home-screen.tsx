@@ -253,7 +253,7 @@ export function KaelHomeScreen({ settling = false, input, onInput, onSubmit, onM
   const noteAppeared = useCallback(() => setAppearedAt(at => at ?? Date.now()), []);
   useEffect(() => {
     if (chatActive || settling) return undefined;
-    const wait = appearedAt === null ? intro.patience : appearedAt + metrics.introAutoEnterDelay - Date.now();
+    const wait = appearedAt === null ? intro.pictureAfter + metrics.introAutoEnterDelay : appearedAt + metrics.introAutoEnterDelay - Date.now();
     const timer = setTimeout(enterChat, Math.max(0, wait));
     return () => clearTimeout(timer);
   }, [appearedAt, chatActive, enterChat, settling]);
