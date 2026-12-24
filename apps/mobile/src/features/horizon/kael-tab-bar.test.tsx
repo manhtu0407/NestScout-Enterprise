@@ -1,6 +1,10 @@
 import { Animated } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as Haptics from 'expo-haptics';
+import { horizonLayout } from '@/theme/layout';
 import { KaelTabBar } from './kael-tab-bar';
+
+jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
 
 const mockMotion = { reduceMotion: false };
 
@@ -70,4 +74,69 @@ test('with Reduce Motion the pill jumps and no spring is started', async () => {
   await unmount();
   await render(<KaelTabBar active="community" onChat={jest.fn()} onCommunity={jest.fn()} onMe={jest.fn()}/>);
   expect(spy).not.toHaveBeenCalled();
+});
+
+const step = horizonLayout.kaelTabBar.itemWidth;
+const slotOf = (label: string) => screen.getByLabelText(label).parent!;
+
+function fingers() {
+  let clock = 1_000;
+  let started = 0;
+  let last = 0;
+  return (pageX: number, wait = 200) => {
+    clock += wait;
+    if (started === 0) started = clock;
+    const touch = { identifier: 0, touchActive: true, startPageX: 100, startPageY: 0, startTimeStamp: started, currentPageX: pageX, currentPageY: 0, currentTimeStamp: clock, previousPageX: last, previousPageY: 0, previousTimeStamp: clock - wait };
+    last = pageX;
+    return { nativeEvent: { pageX, pageY: 0, touches: [touch] }, touchHistory: { indexOfSingleActiveTouch: 0, mostRecentTimeStamp: clock, numberActiveTouches: 1, touchBank: [touch] } };
+  };
+}
+
+async function drag(label: string, distance: number) {
+  const at = fingers();
+  const slot = slotOf(label);
+  const taken = slot.props.onStartShouldSetResponderCapture(at(100)) as boolean;
+  if (!taken) return false;
+  await act(async () => { slot.props.onResponderGrant(at(100)); });
+  await act(async () => { slot.props.onResponderMove(at(100 + distance)); });
+  await act(async () => { slot.props.onResponderMove(at(100 + distance)); });
+  expect(slot.props.onResponderTerminationRequest(at(100 + distance))).toBe(false);
+  await act(async () => { slot.props.onResponderRelease(at(100 + distance)); });
+  return true;
+}
+
+test('the lens dragged onto another tab opens it, and the next bar picks the lens up where the finger left it', async () => {
+  const spy = springSpy();
+  const onMe = jest.fn();
+  const { unmount } = await render(<KaelTabBar active="chat" onCommunity={jest.fn()} onMe={onMe}/>);
+  expect(await drag('Trò chuyện', step * 1.7)).toBe(true);
+  expect(onMe).toHaveBeenCalledTimes(1);
+  expect(Haptics.selectionAsync).toHaveBeenCalled();
+  await unmount();
+  spy.mockClear();
+  await render(<KaelTabBar active="me" onChat={jest.fn()} onCommunity={jest.fn()} onMe={jest.fn()}/>);
+  const landing = await lastSpring(spy);
+  expect(landing.from).toBeCloseTo(1.7);
+  expect(landing.to).toBe(2);
+});
+
+test('a short drag or one past the end returns the lens and opens nothing', async () => {
+  const spy = springSpy();
+  const opened = jest.fn();
+  await render(<KaelTabBar active="chat" onChat={opened} onCommunity={opened} onMe={opened}/>);
+  await drag('Trò chuyện', step * 0.3);
+  expect((await lastSpring(spy)).to).toBe(0);
+  await drag('Trò chuyện', -step * 2);
+  expect((await lastSpring(spy)).to).toBe(0);
+  expect(opened).not.toHaveBeenCalled();
+});
+
+test('only the selected tab takes the finger, and with Reduce Motion no tab does', async () => {
+  const bar = <KaelTabBar active="chat" onCommunity={jest.fn()} onMe={jest.fn()}/>;
+  const view = await render(bar);
+  expect(await drag('Cộng đồng', step)).toBe(false);
+  await view.unmount();
+  mockMotion.reduceMotion = true;
+  await render(bar);
+  expect(await drag('Trò chuyện', step)).toBe(false);
 });

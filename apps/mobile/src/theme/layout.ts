@@ -263,6 +263,10 @@ export const horizonLayout = {
       chipRadius: 16,
       footerBottomInset: 6,
     },
+    kaelTabLens: {
+      leadSpring: { stiffness: 560, damping: 36, mass: 1 }, trailSpring: { stiffness: 240, damping: 29, mass: 1 }, pressSpring: { stiffness: 515, damping: 30, mass: 1 },
+      stretch: 0.8, maxStretch: 1.55, squash: 0.2, minSquash: 0.92, liftX: 1.07, liftY: 1.14, magnify: 1.1, center: 0.5,
+    },
     swipe: { slop: 12, ratio: 1.5, distance: 72, flingDistance: 24, flingVelocity: 0.5, follow: 0.45 },
     sidebarDrag: { slop: 8, ratio: 1.5, projection: 0.2, settleShare: 0.5, springStiffness: 380, springDamping: 36, springMass: 1 },
     sidebar: {
