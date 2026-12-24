@@ -35,7 +35,7 @@ type Props = {
 
 export function KaelStage({ progress, landing, reaction, expression, nod, state, moment, seatHeight, stageHeight, hidden = false, onAppear }: Props) {
   const { reduceMotion } = useGlassAccessibility();
-  const { width, fontScale } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const [presence] = useState(() => new Animated.Value(hidden ? 0 : 1));
   const [arrival] = useState(() => new Animated.Value(0));
   const [solid, setSolid] = useState(false);
@@ -46,7 +46,7 @@ export function KaelStage({ progress, landing, reaction, expression, nod, state,
   const stayFlat = useCallback(() => { setSolid(false); setFlat(true); }, []);
   const placed = seatHeight !== null && stageHeight !== null;
   const seatedBottom = seatHeight === null ? 0 : seatHeight - metrics.companionSeatOverlap;
-  const start = introLayout({ width, stageHeight: stageHeight ?? 0, footerHeight: seatHeight ?? 0, fontScale });
+  const start = introLayout({ width, stageHeight: stageHeight ?? 0, footerHeight: seatHeight ?? 0 });
   const pictured = flat || (late && !solid);
   const appeared = pictured || solid;
 

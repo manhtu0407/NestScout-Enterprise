@@ -227,7 +227,6 @@ export const horizonLayout = {
       progressListGap: 4, progressItemGap: 14, progressItemMinHeight: 46, progressItemPaddingY: 6,
       progressMarkerSize: 24, progressMarkerRadius: 12, progressMarkerBorder: 2, progressMarkerGlyph: 14, progressMarkerDot: 8, progressMarkerDotRadius: 4,
       progressTextSize: 15, progressTextWeight: '500', progressCurrentWeight: '700', progressNoteSize: 12, progressNoteMarginTop: 2, progressBorderWidth: 1,
-      introTaglineWeight: '700',
       introKaelTop: 133,
       introKaelLeft: 169,
       introKaelWidth: 235,
@@ -269,9 +268,7 @@ export const horizonLayout = {
     },
     kaelIntro: {
       figureWidthShare: 0.66, figureHeightShare: 0.46, figureMin: 130, figureMax: 262,
-      titleSize: 34, titleLineHeight: 41, titleSpacing: -0.9, compactWidth: 360, compactSize: 28, compactLineHeight: 34, compactSpacing: -0.6,
-      half: 0.5, titleLines: 2, titleFontScale: 1.3, titleInset: 20, titleBottom: 44, titleGap: 26, groupLift: 0.42,
-      titleRise: 14, titleExit: -18, exitBy: 0.3, enterDuration: 560, enterStagger: 70,
+      half: 0.5, figureLift: 0.46, exitBy: 0.3, enterDuration: 560,
       glowShare: 2.5, glowCore: 0.42, glowFrom: 0.92, glowExit: 0.8,
       liveBuffer: 224, arriveFrom: 0.93, arriveSpring: { stiffness: 210, damping: 21, mass: 1 }, arriveFade: 260,
       arc: 0.16, arcStops: 8, stillDuration: 320, patience: 3200, pictureAfter: 4500,

@@ -517,7 +517,7 @@ test('the opening waits for the account before it moves on, and a tap moves on a
   await render(home(false));
   await measureLayout(470, 130);
   expect(inChat()).toBe(false);
-  await fireEvent.press(screen.getByLabelText('Hôm nay bạn cần Kael giúp gì?'));
+  await fireEvent.press(screen.getByLabelText('Vào trò chuyện với Kael'));
   expect(inChat()).toBe(true);
   jest.useRealTimers();
 });
