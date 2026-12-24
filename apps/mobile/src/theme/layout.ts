@@ -176,11 +176,21 @@ export const horizonLayout = {
       refreshMs: 85, blockGap: 14, boldWeight: '600', markerWidth: 22, listInset: 2,
       monoFont: 'monospace', iosMonoFont: 'Menlo', codePadding: 10, quoteRule: 2,
       quoteInset: 10, quoteGap: 6, listGap: 10, stepGap: 16, rowGap: 7, cellWidth: 146, cellPadding: 6,
-      leadSize: 19, leadLineHeight: 28, leadTracking: -0.25, leadWeight: '500', leadLimit: 240, labelWeight: '600', labelLimit: 80, labelTop: 14, labelBottom: -6, litWeight: '600',
+      leadSize: 19, leadLineHeight: 28, leadTracking: -0.25, leadWeight: '500', leadLimit: 240, leadSplitFrom: 90, labelWeight: '600', labelLimit: 80, labelledFrom: 60, labelTop: 14, labelBottom: -6, litWeight: '600',
       dangerSize: 22, dangerLineHeight: 30, dangerTracking: -0.4, dangerWeight: '600',
       stepWidth: 30, stepSize: 22, stepLineHeight: 24, stepTracking: -0.5, stepsTop: 8, stepTitleGap: 2,
       factLabelWidth: 128, factGap: 8, factsTop: 4, compareTop: 6, compareGap: 14, compareColumnGap: 18, compareSize: 14.5, compareLineHeight: 21, captionSize: 13, captionLineHeight: 20,
       optionsRadius: 16, optionPressScale: 0.985, endGap: 8, retryHeight: 44, retryPadding: 16, retryRadius: 14, retrySize: 15,
+    },
+    kaelPriceAnswer: {
+      gap: 16, top: 4, strong: '600', medium: '500',
+      priceSize: 27, priceLineHeight: 34, priceTracking: -0.6, priceGap: 6,
+      offerPaddingX: 16, offerPaddingY: 14, offerRadius: 18, offerGap: 8, amountSize: 19, amountLineHeight: 26, amountTracking: -0.3,
+      scaleGap: 4, railHeight: 4, markWidth: 3, markHeight: 14, markGap: 4, endSize: 12, endLineHeight: 16,
+      factLabelWidth: 84, factGap: 12, factPadding: 11, factSize: 15, factLineHeight: 22, termGap: 10,
+    },
+    kaelSourceBadge: {
+      gap: 8, innerGap: 6, height: 32, radius: 16, paddingLeft: 10, paddingRight: 12, maxWidth: '100%', size: 13, weight: '500', tracking: -0.1, icon: 14, iconStroke: 1.9, slop: 4,
     },
     kaelPhotoRequest: {
       tileGap: 8, tileRadius: 16, dash: 1.5, addIcon: 24, iconStroke: 1.8, stateIcon: 22, stateStroke: 2.6, dismissSize: 24, dismissIcon: 13, dismissInset: 6,

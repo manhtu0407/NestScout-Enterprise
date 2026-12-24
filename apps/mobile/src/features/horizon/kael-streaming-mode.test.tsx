@@ -55,6 +55,18 @@ test('a reference-style link resolves when its definition arrives after the bloc
   await streamAndCompare(['Xem [tài liệu][1] để rõ hơn.', '\n\nĐoạn giữa.', '\n\n[1]: https://nestscout.example/tai-lieu', '\n']);
 });
 
+test('a split opening, a label line and a folded price stream to the same tree as a fresh render', async () => {
+  await streamAndCompare([
+    'Máy lạnh chảy nước thường do ống thoát nước bị nghẹt. Bụi và rong rêu bám lâu ngày làm nước không thoát kịp',
+    ' rồi tràn ngược về máng.',
+    '\n\n**Bạn có thể',
+    ' thử:** Tắt máy, rút lưới lọc ra rửa sạch, để khô rồi lắp lại và chạy thử vài phút.',
+    '\n\n**Giá công bố từ một nguồn:** mot.vn (2026-05-01) niêm yết 150000–200000 VND/cái',
+    ' cho hạng mục Lắp ổ cắm nổi. Không gồm vật tư. Giá có thể thay đổi sau khi thợ kiểm tra.',
+    '\n\nBạn có thể xác nhận phạm vi với thợ.',
+  ]);
+});
+
 test('windows line endings do not shift block identity', async () => {
   await streamAndCompare(['# Tiêu đề\r\n\r\n', 'Đoạn một\r\n\r\n', 'Đoạn hai\r\n\r\n', '- a\r\n- b\r\n']);
 });

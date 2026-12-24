@@ -6,7 +6,7 @@ import { useGlassAccessibility, type KaelQuestion } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { stripCitationMarkers } from './citation-markers';
-import { splitWebSources, withoutWebSourceMarkers } from './web-sources';
+import { withoutAddresses, withoutWebSourceMarkers } from './web-sources';
 import type { CitationResolver } from './citation-resolver';
 import { ChatMessage } from './chat-message';
 import { CitedReply } from './cited-reply';
@@ -125,7 +125,7 @@ export const ReplyRow = memo(function ReplyRow({ message, running, latest, asked
   }, [message.id, onReveal, revealing]);
   const incomplete = message.incomplete === true;
   const settled = !incomplete && !running && !revealing;
-  const spoken = splitWebSources(message.text).body;
+  const spoken = withoutAddresses(message.text);
   return <View style={styles.reply}>
     <View testID="kael-reply-text" onStartShouldSetResponder={() => revealing} onResponderRelease={finish}>
       {hazard ? <KaelHazardReply style={styles.replyText}/> : <CitedReply text={message.text} style={styles.replyText} streaming={running && !incomplete} incomplete={message.incomplete} resolve={resolveCitations} pace={pace}/>}

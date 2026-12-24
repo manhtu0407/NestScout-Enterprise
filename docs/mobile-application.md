@@ -789,16 +789,29 @@ When a completed turn ran a successful `web_search`, both Kael runtimes append a
 block to the reply: a heading and up to five HTTPS Markdown links taken from the search
 results, each with the link title `kael-web` and the page date when the search returned one.
 Pages whose address the reply quotes come first, then one page for each other site the reply
-names, then the remaining results in search order.
-The links are the pages that were searched, not proof that a sentence relies on them, so the
-app labels each card as unverified web content. The block is part of the stored message, so
-it needs no new event type or migration, and builds without chip support show ordinary links.
-The app turns a well-formed trailing block into domain chips that open the page, and leaves
-it out of read-aloud and passage selection. Both runtimes remove the `kael-web` title from
-history before it reaches the model. A reply that fills the 32,000-character limit gets no
-block. The durable runtime keeps the collected results in memory only, so a run resumed after
-a process restart can finish without the block. Chips appear only after the backend with this
+names, then the remaining results in search order. The links are the pages that were
+searched, not proof that a sentence relies on them, so the app labels the badges as
+unverified web content. The block is part of the stored message, so it needs no new event
+type or migration, and builds without chip support show ordinary links. The app turns a
+well-formed trailing block into site badges that open the page at once, and leaves it out of
+read-aloud and passage selection. Addresses that a reply lists as its sources, such as the
+pages behind a price estimate, become the same badges without that label. Any other bare
+address is shown as a link named after the site it opens. Copying a reply keeps the full
+addresses. Both runtimes remove the `kael-web` title from history before it reaches the
+model. A reply that fills the 32,000-character limit gets no block. The durable runtime
+keeps the collected results in memory only, so a run resumed after a process restart can
+finish without the block. Searched-page badges appear only after the backend with this
 behavior is deployed, which needs Founder approval.
+
+### Kael price answers
+
+The backend writes a price estimate, Kael's suggested price and a single published price as
+fixed sentences in `services/kael-core/durable/src/market_evidence.rs`. The app recognizes
+those sentences in `price-answer.ts` and lays them out as a price, a suggestion with its place
+in the estimated range, a scope list and the terms, so saved replies gain the layout without a
+backend release. Wording it does not recognize stays as ordinary text. `price-answer.test.tsx`
+reads the sentences from the Rust source, so changing them there fails the mobile suite until
+the app follows.
 
 ### Version history
 
