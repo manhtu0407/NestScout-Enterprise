@@ -298,7 +298,7 @@ fn uneasy(text: &str) -> bool {
         r"|(?:sợ|lo|lỡ|nhỡ|kẻo) (?:(?:nó|bị|có ngày|lại|cái|trần|kệ|tủ|quạt|đèn|kính) ){0,3}(?:cháy|nổ|sập|rơi|rớt|đổ|chập|giật điện|điện giật|ngộ độc|ngạt|đè|bung)\b|(?:so|lo|lo ro) (?:(?:no|bi|co ngay|lai|cai|tran|ke|tu|quat|den|kinh) ){0,3}(?:sap|rot|chap|dien giat|giat dien|ngo doc|ngat|bung|chay no)\b"
     )).expect("a customer who keeps away from something"));
     let reason = REASON.get_or_init(|| Regex::new(concat!(
-        r"\b(?:(?:tốn|ton|hao|tiền điện|tien dien|ồn|hàng xóm|hang xom|phai (?:màu|mau)|hoá đơn|hóa đơn|hoa don|bừa|xấu hổ|xau ho|quê|bạc màu|bac mau|trộm|trom|ngại|ngai|muỗi|muoi)",
+        r"\b(?:(?:tốn|ton|hao|tiền điện|tien dien|ồn|hàng xóm|hang xom|phai (?:màu|mau)|hoá đơn|hóa đơn|hoa don|bừa|xấu hổ|xau ho|quê|bạc màu|bac mau|trộm|trom|ngại|ngai|muỗi|muoi|gián|côn trùng|con trung)",
         r"|(?:sợ|so|lo|kẻo|keo|lỡ|lo|vì|vi|do|tại|tai)(?: \p{L}+){0,4} (?:trầy|tray|xước|xuoc|ố|dơ|do|bẩn|ban|lem|co rút|co rut|rách|rach|gãy|gay|hư|hu|hỏng|hong|mắc|mac|đắt|dat|lạnh|lanh|xấu|xau|quê))\b"
     )).expect("a reason that is not about danger"));
     exploded.is_match(text) || avoided.find_iter(text).any(|said| {
