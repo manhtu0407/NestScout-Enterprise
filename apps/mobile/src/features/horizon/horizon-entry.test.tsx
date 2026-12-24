@@ -4,7 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { KaelEvent, KaelTurnOutcome, KaelTurnRequest } from '@/features/shared';
 import { loadKaelConversation, streamKaelTurn, useGlassAccessibility } from '@/features/shared';
 
-import { HorizonEntry } from './horizon-entry';
+import { HorizonEntry, HorizonRoute } from './horizon-entry';
 import { useKaelAutonomy } from './kael-autonomy';
 import * as kaelHome from './kael-home-screen';
 
@@ -292,4 +292,52 @@ test('a server consent refusal leads to the privacy settings, and once sharing i
   expect(mockStream.mock.calls[1]?.[1].action).toEqual({ type: 'message', text: 'Nhờ Kael giúp tôi' });
   await fireEvent(await screen.findByTestId('kael-reply-text'), 'responderRelease');
   expect(screen.getByText('Đã nhận.')).toBeTruthy();
+});
+
+describe('opening the app', () => {
+  const settled = { ...mockAccess };
+  const route = () => <SafeAreaProvider initialMetrics={metrics}><HorizonRoute/></SafeAreaProvider>;
+  const home = () => screen.queryByTestId('horizon-home');
+  const composer = () => screen.getByPlaceholderText('Bạn cần hỗ trợ việc gì?');
+
+  afterEach(() => { Object.assign(mockAccess, settled); });
+
+  test.each([
+    ['a new guest', { phase: 'guest', identity: 'unverified', userId: null }],
+    ['a signed-in customer', { phase: 'client', identity: 'verified', userId: 'customer-a' }],
+    ['a signed-in worker', { phase: 'worker', identity: 'verified', userId: 'worker-a' }],
+  ])('%s sees the opening at once and the same screen carries on once the account is known', async (_, account) => {
+    Object.assign(mockAccess, { phase: 'bootstrapping', identity: 'unverified', userId: null });
+    const view = await render(route());
+    expect(home()?.props).toMatchObject({ pointerEvents: 'none', 'aria-busy': true });
+    expect(mockLoad).not.toHaveBeenCalled();
+    await fireEvent.changeText(composer(), 'Máy lạnh kêu to');
+    Object.assign(mockAccess, { phase: account.userId === null ? 'bootstrapping' : 'resolving', userId: account.userId });
+    await view.rerender(route());
+    expect(home()).toBeTruthy();
+    expect(mockLoad).not.toHaveBeenCalled();
+    Object.assign(mockAccess, account);
+    await view.rerender(route());
+    expect(home()?.props).toMatchObject({ pointerEvents: 'auto', 'aria-busy': false });
+    expect(composer().props.value).toBe('Máy lạnh kêu to');
+    expect(mockLoad).toHaveBeenCalledTimes(account.userId === null ? 0 : 1);
+  });
+
+  test('a later account check hides the earlier account, and another account starts from an empty screen', async () => {
+    const view = await render(route());
+    await fireEvent.changeText(composer(), 'Riêng của khách A');
+    Object.assign(mockAccess, { phase: 'resolving', identity: 'unverified', userId: 'customer-b' });
+    await view.rerender(route());
+    expect(home()).toBeNull();
+    Object.assign(mockAccess, { phase: 'client', identity: 'verified' });
+    await view.rerender(route());
+    expect(composer().props.value).toBe('');
+  });
+
+  test('a draft that still needs its owner verified is not opened early', async () => {
+    Object.assign(mockAccess, { phase: 'resolving', identity: 'unverified', horizonDraftLocked: true });
+    await render(route());
+    expect(home()).toBeNull();
+    Object.assign(mockAccess, { horizonDraftLocked: false });
+  });
 });
