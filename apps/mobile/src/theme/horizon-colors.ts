@@ -244,6 +244,7 @@ export const horizonLight = {
   },
   kaelNav: { title: '#11161C' },
   kaelTabBar: { active: '#0B0F14', inactive: '#5B6672', lensShadow: 'none' },
+  kaelIntro: { title: '#0B0F14', glow: '#DCE6F0' },
   conversationMenu: {
     scrim: 'rgba(0,0,0,0.12)', pressed: 'rgba(60,60,67,0.08)', icon: '#11161C', title: '#6B7683', danger: '#D4322C',
   },
@@ -586,6 +587,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
   },
   kaelNav: { title: label },
   kaelTabBar: { active: label, inactive: secondaryLabel, lensShadow: 'none' },
+  kaelIntro: { title: label, glow: '#26313D' },
   conversationMenu: { scrim, pressed, icon: label, title: secondaryLabel, danger: redText },
   previewDemo: { surface: 'rgba(44,44,46,0.82)', text: label },
   signIn: {

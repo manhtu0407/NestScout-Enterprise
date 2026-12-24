@@ -500,3 +500,24 @@ test('a failed reply explains itself once in the conversation and its button rec
   await view.rerender(homeWith(true));
   expect(screen.queryByTestId('kael-failure-note')).toBeNull();
 });
+
+test('the opening waits for the account before it moves on, and a tap moves on at once', async () => {
+  jest.useFakeTimers();
+  const home = (settling: boolean) => <SafeAreaProvider initialMetrics={initialMetrics}><KaelHomeScreen settling={settling} input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>;
+  const inChat = () => screen.queryByLabelText('Tùy chọn cuộc trò chuyện') !== null;
+  const view = await render(home(true));
+  await measureLayout(470, 130);
+  await act(async () => { jest.advanceTimersByTime(8000); });
+  expect(inChat()).toBe(false);
+  await view.rerender(home(false));
+  await act(async () => { jest.advanceTimersByTime(0); });
+  expect(inChat()).toBe(true);
+  await view.unmount();
+  kaelIntroSession.reset();
+  await render(home(false));
+  await measureLayout(470, 130);
+  expect(inChat()).toBe(false);
+  await fireEvent.press(screen.getByLabelText('Hôm nay bạn cần Kael giúp gì?'));
+  expect(inChat()).toBe(true);
+  jest.useRealTimers();
+});

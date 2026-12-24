@@ -267,6 +267,15 @@ export const horizonLayout = {
       leadSpring: { stiffness: 560, damping: 36, mass: 1 }, trailSpring: { stiffness: 240, damping: 29, mass: 1 }, pressSpring: { stiffness: 515, damping: 30, mass: 1 },
       stretch: 0.8, maxStretch: 1.55, squash: 0.2, minSquash: 0.92, liftX: 1.07, liftY: 1.14, magnify: 1.1, center: 0.5,
     },
+    kaelIntro: {
+      figureWidthShare: 0.66, figureHeightShare: 0.46, figureMin: 130, figureMax: 262,
+      titleSize: 34, titleLineHeight: 41, titleSpacing: -0.9, compactWidth: 360, compactSize: 28, compactLineHeight: 34, compactSpacing: -0.6,
+      half: 0.5, titleLines: 2, titleFontScale: 1.3, titleInset: 20, titleBottom: 44, titleGap: 26, groupLift: 0.42,
+      titleRise: 14, titleExit: -18, exitBy: 0.3, enterDuration: 560, enterStagger: 70,
+      glowShare: 2.5, glowCore: 0.42, glowFrom: 0.92, glowExit: 0.8,
+      liveBuffer: 224, arriveFrom: 0.93, arriveSpring: { stiffness: 210, damping: 21, mass: 1 }, arriveFade: 260,
+      arc: 0.16, arcStops: 8, stillDuration: 320, patience: 3200, pictureAfter: 4500,
+    },
     swipe: { slop: 12, ratio: 1.5, distance: 72, flingDistance: 24, flingVelocity: 0.5, follow: 0.45 },
     sidebarDrag: { slop: 8, ratio: 1.5, projection: 0.2, settleShare: 0.5, springStiffness: 380, springDamping: 36, springMass: 1 },
     sidebar: {
