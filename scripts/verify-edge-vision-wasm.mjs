@@ -786,9 +786,10 @@ const dripOutlet = await dripChat({ ...dripReading, summary: 'Máy lạnh nhỏ 
 assert.match(dripOutlet.result.text, /^Hãy giữ khoảng cách/);
 assert.equal(dripOutlet.chat.task().artifact.photo_danger, 'water_near_power');
 const timed = await photoChat({ draft: { missing: ['preferred_time'] } });
+timed.task().status = 'waiting_for_input';
 await timed.send({ type: 'message', text: 'Có 1 vòi thôi, hẹn thợ sáng mai 9 giờ nha' },
   [['ask_user_choice', { topic: 'symptom', question: 'Bạn thấy nước rỉ ở chỗ nào?', job: 'Sửa 1 vòi bếp', options: ['Chân vòi', 'Đầu vòi'] }], 'Mình ghi nhận hẹn thợ 9 giờ sáng mai.']);
-assert.deepEqual([timed.task().artifact.draft.preferred_time, timed.task().artifact.draft.missing, timed.task().summary], ['sáng mai 9 giờ', [], 'Bản nháp đã đủ thông tin, chưa gửi']);
+assert.deepEqual([timed.task().artifact.draft.preferred_time, timed.task().artifact.draft.missing, timed.task().summary, timed.task().status], ['sáng mai 9 giờ', [], 'Bản nháp đã đủ thông tin, chưa gửi', 'running']);
 assert.match(JSON.stringify(timed.seen.at(-1).messages), /preferred_time[^}]*sáng mai 9 giờ/);
 const turnedDown = await photoChat();
 await turnedDown.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [turnedDown.submit, 'Bạn gửi giúp Kael vài ảnh hiện trường nhé.']);

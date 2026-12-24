@@ -614,9 +614,10 @@ async function webSearch(ctx: ToolContext, query: string): Promise<ToolExecution
 
 const missingSummary = (missing: string[]): string => missing.length > 0 ? `Bản nháp còn thiếu: ${missing.join(', ')}` : 'Bản nháp đã đủ thông tin, chưa gửi';
 
-export function draftSummary(task: TaskRecord, artifact: TaskArtifact): string {
+export function draftProgress(task: TaskRecord, artifact: TaskArtifact): { status: KaelTaskStatus; summary: string } {
   const missing = artifact.draft?.missing;
-  return missing && missing.length !== (task.artifact.draft?.missing.length ?? 0) ? missingSummary(missing) : task.summary;
+  if (!missing || missing.length === (task.artifact.draft?.missing.length ?? 0)) return { status: task.status, summary: task.summary };
+  return { status: missing.length > 0 ? 'waiting_for_input' : 'running', summary: missingSummary(missing) };
 }
 
 async function draftServiceRequest(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolExecution> {

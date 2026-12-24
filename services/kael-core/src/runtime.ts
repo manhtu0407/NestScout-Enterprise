@@ -1,7 +1,7 @@
 import type { KaelConfig } from './config.ts';
 import { buildSystemPrompt, buildTranscript, openingLanguage, replyLanguage, webSourceBlock } from './context.ts';
 import type { KaelEmitter, KaelFailureCode, KaelPhotoRequestView } from './events.ts';
-import { draftSummary, executeApprovedEffect, executeDecision, hasVerifiedProductionPricing } from './executor.ts';
+import { draftProgress, executeApprovedEffect, executeDecision, hasVerifiedProductionPricing } from './executor.ts';
 import type { EffectOutcome, ToolContext, ToolExecution } from './executor.ts';
 import { completeWithFallback, ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider, ModelTurn, ProviderId, ToolCall, ToolResult, TranscriptItem } from './model.ts';
@@ -391,7 +391,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         const task = noted ? tasks.get(noted.task_id) : undefined;
         if (noted && task) {
           const saved = await store.saveTask({ taskId: task.id, conversationId: input.conversationId, runId: input.runId, expectedVersion: task.version,
-            title: task.title, kind: task.kind, status: task.status, summary: draftSummary(task, noted.artifact), artifact: noted.artifact, event: 'understanding_noted' });
+            title: task.title, kind: task.kind, ...draftProgress(task, noted.artifact), artifact: noted.artifact, event: 'understanding_noted' });
           if (saved.status !== 'ok') return fail('internal');
           tasks.set(saved.task.id, saved.task);
           context.tasks = context.tasks.map(entry => entry.id === saved.task.id ? saved.task : entry);
@@ -769,7 +769,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if (!question || question.error) return refused(question?.error ?? 'question_unavailable');
       const task = question.task_id ? tasks.get(question.task_id) : undefined;
       const saved = await store.saveTask({ taskId: task?.id ?? null, conversationId: input.conversationId, runId: input.runId, expectedVersion: task?.version ?? 0,
-        title: task?.title ?? question.title, kind: 'service_request', status: task?.status ?? 'waiting_for_input', summary: task ? draftSummary(task, question.artifact) : 'Kael đang hỏi thêm để hiểu đúng việc',
+        title: task?.title ?? question.title, kind: 'service_request', status: task?.status ?? 'waiting_for_input', summary: task ? draftProgress(task, question.artifact).summary : 'Kael đang hỏi thêm để hiểu đúng việc',
         artifact: question.artifact, event: 'question_asked' });
       if (saved.status !== 'ok') return refused('task_changed_elsewhere');
       tasks.set(saved.task.id, saved.task);

@@ -203,11 +203,21 @@ fn media_list(ids: &Value) -> Option<Vec<&str>> {
         && ids.iter().enumerate().all(|(index, id)| !ids[..index].contains(id))).then_some(ids)
 }
 
+fn shows_a_drip(summary: &str) -> bool {
+    static DRIPS: OnceLock<Regex> = OnceLock::new();
+    static ELSEWHERE: OnceLock<Regex> = OnceLock::new();
+    let seen = crate::job_measure::written(summary);
+    let drips = DRIPS.get_or_init(|| Regex::new(concat!(r"\b(?:máy lạnh|điều hòa|điều hoà|dàn lạnh)\b[^.;]*?\b(?:nhỏ giọt|(?:nhỏ|rỉ|rò|chảy|nhỏ giọt) nước)\b",
+        r"|\bnước (?:đang )?(?:nhỏ|rỉ|rò|chảy)(?: (?:giọt|rỉ|xuống|ra))* từ (?:máy lạnh|điều hòa|điều hoà|dàn lạnh)\b")).expect("an air conditioner that drips"));
+    let elsewhere = ELSEWHERE.get_or_init(|| Regex::new(r"\b(?:không|chưa|mưa|dột|thấm|gần|cạnh|kế|và)\b").expect("water that may come from somewhere else"));
+    drips.is_match(&seen) && !elsewhere.is_match(&seen) && crate::job_measure::subjects(summary).iter().all(|(_, service)| *service == "aircon")
+}
+
 fn only_drips(artifact: &Value, reading: &Reading) -> bool {
     let draft = &artifact["draft"];
     let seen = [reading.summary.as_deref(), reading.device.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(". ");
     let told = [&draft["description"], &artifact["photos"]["request"]].into_iter().filter_map(Value::as_str).collect::<Vec<_>>().join(". ");
-    reading.danger == "water_near_power" && reading.clear && reading.relevant && reading.summary.is_some()
+    reading.danger == "water_near_power" && reading.clear && reading.relevant && reading.summary.as_deref().is_some_and(shows_a_drip)
         && reading.service == "aircon" && draft["service_id"] == "aircon" && !hazardous(artifact)
         && crate::understanding::stated_danger(artifact).is_none() && !crate::job_measure::warned(&told) && !crate::job_measure::warned(&seen)
         && crate::job_measure::electrical_items(&seen).iter().all(|item| *item == "quat")
@@ -478,9 +488,14 @@ mod tests {
             assert!(!hazardous(&result["artifact"]) && settled(&result["artifact"]));
             assert!(result["artifact"]["photos"]["note"].as_str().is_some_and(|note| note.ends_with("Có nước gần chỗ có điện, cần kiểm tra an toàn trước.")));
         }
+        for seen in ["Dàn lạnh bị chảy nước xuống tường.", "Nước nhỏ giọt từ máy lạnh xuống sàn nhà.", "Điều hòa treo tường rò rỉ nước ở mép dưới."] {
+            assert_eq!(send(&box_for("aircon", "Máy lạnh nhỏ nước"), &PHOTOS[..1], Some(&drip(json!({"summary": seen}))))["lead"], DRIP, "{seen}");
+        }
         for changes in [json!({"danger": "scorch"}), json!({"danger": "sparks"}), json!({"danger": "smoke"}), json!({"danger": "structural"}), json!({"clear": false}),
             json!({"relevant": false}), json!({"service_id": "electric"}), json!({"summary": "Máy lạnh nhỏ nước xuống ổ cắm bên dưới."}),
-            json!({"summary": "Máy lạnh nhỏ nước cạnh dây điện hở."}), json!({"device": "Máy lạnh và công tắc"}), json!({"summary": "Gọi 0901 234 567"})] {
+            json!({"summary": "Máy lạnh nhỏ nước cạnh dây điện hở."}),
+            json!({"summary": "Có nước gần máy lạnh treo tường."}), json!({"summary": "Vũng nước trên sàn, phía trên là máy lạnh."}), json!({"summary": "Máy lạnh không nhỏ nước, sàn có vũng nước."}),
+            json!({"summary": "Nước mưa dột từ trần xuống máy lạnh đang chảy nước."}), json!({"summary": "Máy lạnh cạnh bể cá đang rò nước."}), json!({"summary": "Máy lạnh và vòi bếp đang chảy nước."}), json!({"device": "Máy lạnh và công tắc"}), json!({"summary": "Gọi 0901 234 567"})] {
             let result = send(&box_for("aircon", "Máy lạnh nhỏ nước"), &PHOTOS[..1], Some(&drip(changes.clone())));
             assert!(result["outcome"] == "hazard" && hazardous(&result["artifact"]), "{changes}");
         }
