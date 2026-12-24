@@ -7,6 +7,9 @@ mod domain_contract;
 #[path = "../../durable/src/order_reference.rs"]
 mod order_reference;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/denials.rs"]
+mod denials;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/job_measure.rs"]
 mod job_measure;
 #[cfg(target_arch = "wasm32")]

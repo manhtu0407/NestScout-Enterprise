@@ -3,6 +3,8 @@ use std::{collections::HashSet, sync::OnceLock};
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
+#[cfg(any(target_arch = "wasm32", test))]
+use crate::denials::still_said;
 use crate::market_evidence::normalize;
 
 const VERB_REACH: usize = 5;
@@ -202,39 +204,6 @@ pub(crate) fn shows_electrical_fault(text: &str) -> bool {
     words(&harmless_removed(text)).iter().any(|word| FAULT_WORDS.contains(word))
 }
 
-fn without_denials(text: &str, settled: fn(&str) -> bool) -> String {
-    static DENIED: OnceLock<Regex> = OnceLock::new();
-    let denied = DENIED.get_or_init(|| {
-        let faults = format!(r"(?:te\s+tay|ro\s+dien|toe\s+lua|khoi|(?:{}|gas|ga)(?:\s+(?:tay|điện|dien|gas|ga))?)", FAULT_WORDS.join("|"));
-        let never = "(?:không|khong|ko|chẳng|chả|hổng|hông|hong)";
-        let seen = r"(?:hề|he|có|co|bị|bi|thấy|thay|nghe|ngửi|mùi|mui|tóe|toé|toe|tia|dây|day)\s+";
-        Regex::new(&format!(r"(?i)\b(phải\s+(?:là\s+)?|phai\s+(?:la\s+)?)?{never}\s+(?:{seen})*(?:{faults})\b(?:\s*(?:(?:hay|hoặc|hoac)\s+(?:{never}\s+)?|,?\s*(?:(?:và|va|cũng|cung)\s+)?{never}\s+)(?:{seen})*(?:{faults})\b)*(\s*[^\s,.;!?]*)")).expect("a denied fault")
-    });
-    denied.replace_all(&text.nfc().collect::<String>(), |found: &regex::Captures| {
-        let next = found[2].to_lowercase();
-        if found.get(1).is_some() || !settled(next.trim()) { found[0].to_owned() } else { format!(" {}", if matches!(next.trim(), "gì" | "gi" | "chi" | "đâu" | "dau") { "" } else { &found[2] }) }
-    }).into_owned()
-}
-
-pub(crate) fn standing(text: &str) -> String {
-    without_denials(text, |next| !matches!(next, "lắm" | "lam" | "nhiều" | "nhieu" | "mấy" | "may" | "bằng" | "bang" | "như" | "nhu" | "hơn" | "hon" | "hẳn" | "han" | "nữa" | "nua"
-        | "lúc" | "luc" | "khi" | "luôn" | "luon" | "thường" | "thuong" | "liên" | "lien" | "suốt" | "suot" | "quá" | "qua"))
-}
-
-fn water() -> &'static Regex {
-    static WATER: OnceLock<Regex> = OnceLock::new();
-    WATER.get_or_init(|| Regex::new(concat!(r"(?i)(?:\b(không|khong|ko|k|chẳng|chả|hổng|hông|hong|hem|chưa|chua)(?: (?:có|co|bị|bi|hề|he|thấy|thay))* )?",
-        r"\b(?:dính|dinh|vô|vo|vào|vao|ngấm|ngam|thấm|tham|có|co|bị|bi|tạt|tat|ướt|uot)(?: \p{L}+)? (?:nước|nuoc|mưa|mua)\b")).expect("water reaching something"))
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn got_wet(text: &str) -> bool { water().captures_iter(&written(text)).any(|found| found.get(1).is_none()) }
-
-pub(crate) fn plainly_standing(text: &str) -> String {
-    let dry = water().replace_all(&text.nfc().collect::<String>(), |found: &regex::Captures| if found.get(1).is_some() { String::new() } else { found[0].to_owned() }).into_owned();
-    without_denials(&dry, |next| matches!(next, "" | "gì" | "gi" | "chi" | "đâu" | "dau"))
-}
-
 pub(crate) fn electrical_items(text: &str) -> HashSet<&'static str> {
     let plain = normalize(text);
     [("o cam", "o cam"), ("o dien", "o cam"), ("cong tac", "cong tac"), ("cau dao", "cau dao"), ("tu dien", "tu dien"), ("day dien", "day dien"), ("quat", "quat"), ("bong den", "bong den")]
@@ -273,9 +242,20 @@ pub(crate) fn subjects(text: &str) -> HashSet<(&'static str, &'static str)> {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn without_subjects(text: &str) -> String {
+    static NAMES: OnceLock<[Regex; 2]> = OnceLock::new();
+    let names = NAMES.get_or_init(|| [|entry: &(&'static str, &'static str, &str, &str)| entry.0, |entry: &(&'static str, &'static str, &str, &str)| entry.1].map(|pick| {
+        let mut names: Vec<&str> = SUBJECTS.iter().map(pick).filter(|name| !name.is_empty()).chain(["quạt", "quat", "cầu dao", "cau dao"]).collect();
+        names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+        Regex::new(&format!(r"(?i)\b(?:{})\b", names.join("|"))).expect("names of items")
+    }));
+    names[usize::from(text.is_ascii())].replace_all(text, " ").into_owned()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn warned(text: &str) -> bool {
-    let stands = standing(text);
-    grave_sign(&stands) && at_home(&stands) || electrical_doubt(&stands, if electrical_items(text).is_empty() { "none" } else { "electric" }, true)
+    let stands = still_said(text);
+    grave_sign(&stands) && at_home(&stands) || electrical_doubt(&stands, if subjects(text).iter().any(|(_, service)| *service == "electric") { "electric" } else { "none" }, true)
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -292,7 +272,7 @@ pub(crate) fn grave_sign(text: &str) -> bool {
     let grave = GRAVE.get_or_init(|| Regex::new(concat!(
         r"\b(?:tê tay|tê tê|tê rần|tê người|tê chân|tê buốt|bị tê|thấy tê|giật|giựt|khét|khen khét|(?:tia|tóe|toé|bén|phát|bắt|phựt|xẹt|nẹt|ra|có) lửa|(?:bốc|có|ra|lên|thấy|mùi|nhả|đầy|tỏa|toả) khói|khói|(?:bốc|phát|đang|mùi) cháy|cháy (?:dây|nổ)",
         r"|(?:chạm|chập|rò|hở|nhiễm|rỉ|xẹt) điện|điện (?:rò|chạm|hở)|chập mạch|đoản mạch|(?:phát|tiếng|bị) nổ|nổ (?:bụp|đùng|lốp bốp|lẹt đẹt)",
-        r"|te tay|te ran|te nguoi|dien giat|giat dien|bi giat|giat te|khet|(?:tia|toe|ben|phat|xet|net|ra|co) lua|(?:boc|co|thay|mui|len) khoi|(?:boc|phat|mui) chay|(?:cham|chap|ro|ho|nhiem|ri|xet) dien|dien (?:ro|cham)|chap mach|doan mach|(?:phat|tieng|bi) no",
+        r"|te tay|te ran|te nguoi|dien giat|giat dien|bi giat|giat te|khet|(?:tia|toe|ben|phat|xet|net|ra|co) lua|(?:boc|co|thay|mui|len) khoi|(?:boc|phat|mui) chay|(?:cham|chap|ro|ho|nhiem|ri|xet) dien|dien (?:ro|cham)|chap mach|doan mach|no (?:cai )?(?:bup|dung|lop bop|let det|lep bep)|(?:phat|tieng|bi) no",
         r"|(?:mùi|xì|rò|rỉ|hở|thoát|nồng|hơi|mui|xi|ro|ri|ho|thoat|nong|hoi)(?: (?:rỉ|ra|khí|hơi|bếp|của|bình|nồng|như|giống|ri|khi|hoi|bep|cua|binh|nong|nhu|giong)){0,2} ga[sz]?|ga[sz]? (?:bị |đang |có |bi |dang |co )?(?:rò|xì|hở|rỉ|nồng|thoát|ro|xi|ho|ri|nong|thoat)",
         r"|gas (?:leak(?:s|ing)?|smell)|leak(?:s|ing)? gas|smell(?:s|ing)? (?:of |like )?gas|spark(?:s|ing)?|smok(?:e|es|ing|y)|burn(?:ing|t) smell|smell(?:s|ing)? burn(?:ing|t)|on fire|catch(?:es|ing)? fire|electric(?:al)? shocks?|shock(?:s|ed) me|electrocuted)\b"
     )).expect("signs that are dangerous on any job"));
@@ -306,13 +286,13 @@ pub(crate) fn grave_sign(text: &str) -> bool {
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn at_home(text: &str) -> bool {
     let plain = normalize(text);
-    outlet_named(&plain) || ["bep", "may", "nha", "phong", "dien", "gas", "ga", "binh", "tu", "day", "den", "quat", "cau dao", "aptomat", "tuong", "voi", "kitchen", "house", "home", "outlet", "heater", "stove"].iter().any(|word| has_phrase(&plain, word)) || !subjects(text).is_empty()
+    outlet_named(&plain) || ["bep", "may", "nha", "phong", "dien", "gas", "ga", "binh", "tu", "day", "den", "quat", "cau dao", "cau chi", "aptomat", "tuong", "voi", "kitchen", "house", "home", "outlet", "heater", "stove"].iter().any(|word| has_phrase(&plain, word)) || !subjects(text).is_empty()
 }
 
 fn outlet_named(plain: &str) -> bool { ["o cam", "o dien", "cong tac"].iter().any(|item| has_phrase(plain, item)) }
 
 pub(crate) fn shows_wet_or_faulty(text: &str) -> bool {
-    shows_electrical_fault(text) || outlet_named(&normalize(text)) && words(&harmless_removed(text)).iter().any(|word| matches!(*word, "nước" | "nuoc" | "mưa" | "dính"))
+    shows_electrical_fault(text) || outlet_named(&normalize(text)) && words(&harmless_removed(text)).iter().any(|word| matches!(*word, "nước" | "nuoc" | "mưa" | "dính")) || outlet_named(&normalize(text)) && has_phrase(&written(text), "bi am")
 }
 
 #[cfg(any(target_arch = "wasm32", test))]

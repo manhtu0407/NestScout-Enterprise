@@ -6,6 +6,7 @@ pub mod context;
 pub mod domain;
 mod domain_contract;
 pub mod events;
+mod denials;
 mod job_measure;
 pub mod journal;
 pub mod knowledge;

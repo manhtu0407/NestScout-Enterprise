@@ -6,7 +6,8 @@ use regex::Regex;
 use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::job_measure::{INCHES, SEATS, Sizing, acts_on, area_ranges, by_place, counted, has_phrase, inch_ranges, listed_together, names_another_job, per_part, seat_ranges, plain_electrical_swap, shows_electrical_fault, supplied, without_names, without_past_marker, shows_wet_or_faulty, standing, plainly_standing, written};
+use crate::job_measure::{INCHES, SEATS, Sizing, acts_on, area_ranges, by_place, counted, has_phrase, inch_ranges, listed_together, names_another_job, per_part, seat_ranges, plain_electrical_swap, shows_electrical_fault, supplied, without_names, without_past_marker, shows_wet_or_faulty, written};
+use crate::denials::still_said;
 use crate::understanding::{COVERAGE_ANSWER, DANGER_ANSWER, STATED_DANGER, cleared, cleared_for, stated_danger};
 use crate::util::{fingerprint, iso_from_ms, parse_iso_ms, sha256_hex};
 
@@ -324,7 +325,7 @@ impl Scope {
     fn ruled_out(&self, text: &str, cleared: bool) -> Option<&'static str> {
         if self.phrasing == Phrasing::Contains { return None; }
         let electric = self.service == "electric";
-        let stands = match (electric, cleared) { (false, _) => String::new(), (_, true) => standing(text), _ => plainly_standing(text) };
+        let stands = if electric { still_said(text) } else { String::new() };
         if electric && if cleared { shows_wet_or_faulty(&stands) } else { shows_electrical_fault(&stands) } { return Some(ELECTRICAL_DOUBT); }
         let read = self.read(text);
         if self.matches(&read) && self.barred(&read) { return Some("professional_assessment_required"); }
@@ -332,7 +333,7 @@ impl Scope {
     }
 
     fn requested(&self, text: &str, cleared: bool) -> bool {
-        (self.service != "electric" || cleared || plain_electrical_swap(&plainly_standing(text))) && self.asked(text)
+        (self.service != "electric" || cleared || plain_electrical_swap(&still_said(text))) && self.asked(text)
     }
 
     fn asked(&self, text: &str) -> bool {
@@ -1176,7 +1177,7 @@ pub(crate) fn priced_intent<'a, 'b>(
         !confirmed.is_empty() && (confirmed.len() != 1 || !confirmed.contains(&units))
     }) { return Err("update_service_draft_quantity_first"); }
     let requested = description.unwrap_or(latest);
-    let named = understood.job.as_deref().is_some_and(|job| scope.phrasing != Phrasing::Contains && (cleared_here || scope.service != "electric" || plain_electrical_swap(&plainly_standing(requested)))
+    let named = understood.job.as_deref().is_some_and(|job| scope.phrasing != Phrasing::Contains && (cleared_here || scope.service != "electric" || plain_electrical_swap(&still_said(requested)))
         && scope.asked(job) && !scope.barred(&scope.read(requested)));
     if !scope.subjects.is_empty() && !named && !scope.requested(requested, cleared_here) {
         return Err("current_matching_service_draft_required");

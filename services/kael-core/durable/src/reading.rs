@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::domain_contract::{Scope, active_outlet_hazard};
-use crate::job_measure::{at_home, electrical_doubt, grave_sign, has_phrase, shows_electrical_fault, plainly_standing, written};
+use crate::job_measure::{at_home, electrical_doubt, grave_sign, has_phrase, written};
+use crate::denials::still_said;
 use crate::market_evidence::{normalize, price_question};
 use crate::vietnam;
 
@@ -122,7 +123,7 @@ pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
         ("vietnam", None) => "deny",
         _ => Scope::parse(stated)?.label(),
     };
-    let stands = plainly_standing(latest);
+    let stands = still_said(latest);
     let warned = grave_sign(&stands) && at_home(&stands) || electrical_doubt(&stands, "none", true);
     let scope = match scope {
         "service" | "mixed" | "hazard" => scope,
@@ -137,8 +138,6 @@ pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
     let filed = service.unwrap_or_default();
     let danger_quote = quoted(&fields["danger_quote"], latest);
     let claimed = known(&DANGERS, &fields["danger"]).unwrap_or(if full && work { "unclear" } else { "none" });
-    let shows_danger = |text: &str| shows_electrical_fault(text) || grave_sign(text);
-    let denied = claimed == "none" && danger_quote.is_some_and(|quote| shows_danger(quote) && !shows_danger(&plainly_standing(quote)));
     let fault = work && (electrical_doubt(&stands, filed, true) || grave_sign(&stands));
     let danger = if !work { "none" } else if active_outlet_hazard(latest) || claimed == "active" && danger_quote.is_some() { "active" }
         else if claimed != "none" || fault || scope == "hazard" { "unclear" } else { "none" };
@@ -179,10 +178,10 @@ pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
     let search: Vec<String> = fields["search"].as_array().into_iter().flatten().filter_map(Value::as_str)
         .map(|phrase| phrase.nfc().collect::<String>()).filter(|phrase| (4..=120).contains(&phrase.chars().count()))
         .filter_map(|phrase| crate::memory::query(&phrase)).filter(|phrase| !phrase.contains('[')).take(MAX_SEARCHES).collect();
-    Some(json!({"scope": scope, "service": service, "job": job, "danger": danger, "denied": denied, "doubtful": doubtful, "quantity": quantity,
+    Some(json!({"scope": scope, "service": service, "job": job, "danger": danger, "doubtful": doubtful, "quantity": quantity,
         "unit": quantity.and(fields["unit"].as_str().map(str::trim).filter(|unit| (1..=20).contains(&unit.chars().count()))),
         "coverage": coverage.filter(|_| work), "ask": ask, "price": price, "fact": fact, "search": if work { search } else { Vec::new() },
-        "quotes": {"danger": danger_quote.filter(|_| danger != "none" || denied), "quantity": quantity.and(quantity_quote), "coverage": coverage_quote}, "full": full}))
+        "quotes": {"danger": danger_quote.filter(|_| danger != "none"), "quantity": quantity.and(quantity_quote), "coverage": coverage_quote}, "full": full}))
 }
 
 #[cfg(test)]
@@ -283,7 +282,7 @@ mod tests {
         for latest in ["Ổ cắm không nóng lắm, thay 1 cái hết nhiêu?", "Ổ cắm không khét mà tê tay, thay 1 cái hết nhiêu?", "Ổ cắm không còn nóng, thay 1 cái hết nhiêu?", "Ổ cắm không nóng như trước, thay 1 cái hết nhiêu?",
             "Ổ cắm không khét, nóng, thay 1 cái hết nhiêu?", "Ổ cắm không nóng nữa, thay 1 cái hết nhiêu?", "Ổ cắm không phải là không nóng, thay 1 cái hết nhiêu?", "Ổ cắm hết khét rồi, thay 1 cái hết nhiêu?", "Ổ cắm xài hổng chắc, thay 1 cái hết nhiêu?"] {
             let still_open = read(service(json!({"quantity": 1, "quantity_quote": "1 cái", "danger_quote": latest})), latest);
-            assert_eq!((&still_open["price"], &still_open["ask"], &still_open["denied"]), (&json!("after"), &json!(["danger"]), &json!(false)), "{latest}");
+            assert_eq!((&still_open["price"], &still_open["ask"]), (&json!("after"), &json!(["danger"])), "{latest}");
         }
         for latest in ["Vòi bình nóng lạnh sờ vô thấy tê tay, thay 1 cái nhiêu?", "Bật máy lạnh nghe mùi khét, vệ sinh 1 máy nhiêu?", "Bếp nghe mùi gas, thay 1 vòi nhiêu?"] {
             let cleared_by_the_model = read(service(json!({"service": "water", "danger_quote": latest, "quantity": 1, "quantity_quote": "1"})), latest);

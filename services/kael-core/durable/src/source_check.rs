@@ -139,6 +139,8 @@ fn surroundings(quote: &str, page: &str) -> Vec<String> {
     let stop = STOP.get_or_init(|| Regex::new(r"[.!?;…]\s|\n").expect("where a sentence ends"));
     let marked = page.lines().map(folded).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n");
     let quote = folded(quote);
+    let titled = |line: &str| line.ends_with(':') || line.starts_with('#');
+    let short = |line: &str| line.split(' ').count() <= 12 && !line.ends_with(['.', '!', '?', ';', '…', ',']) && line.starts_with(char::is_alphabetic);
     let joined = |left: Option<char>, right: Option<char>| left.is_some_and(char::is_alphanumeric) && right.is_some_and(char::is_alphanumeric);
     let decimal = |left: &str, right: &str| left.ends_with(['.', ',']) && left[..left.len() - 1].ends_with(|ch: char| ch.is_ascii_digit()) && right.starts_with(|ch: char| ch.is_ascii_digit());
     marked.replace('\n', " ").match_indices(&quote).filter_map(|(at, _)| {
@@ -146,33 +148,49 @@ fn surroundings(quote: &str, page: &str) -> Vec<String> {
         let split = after.chars().next().filter(|ch| matches!(ch, '.' | ',')).is_some_and(|mark| quote.ends_with(|ch: char| ch.is_ascii_digit()) && after[mark.len_utf8()..].starts_with(|ch: char| ch.is_ascii_digit()));
         if joined(before.chars().next_back(), quote.chars().next()) || joined(quote.chars().next_back(), after.chars().next()) || decimal(before, &quote) || split { return None; }
         let from = stop.find_iter(before).last().map_or(0, |found| found.end());
-        let to = if quote.ends_with(['.', '!', '?', ';', '…']) { at + quote.len() } else { stop.find(after).map_or(marked.len(), |found| at + quote.len() + found.start()) };
-        let heading = marked[..from].lines().rev().take(8).find(|line| line.ends_with(':') || line.starts_with('#')).unwrap_or_default();
+        let to = if quote.ends_with(['.', '!', '?', ';', '…']) { at + quote.len() } else { stop.find(after).map_or(marked.len(), |found| at + quote.len() + found.start() + usize::from(found.as_str().starts_with('?'))) };
+        let above: Vec<&str> = marked[..from].lines().rev().take(8).collect();
+        let reach = above.iter().position(|line| titled(line)).map_or(above.len(), |at| at + 1);
+        let heading = above[..reach].iter().copied().filter(|line| titled(line) || short(line)).collect::<Vec<_>>().join(" ");
         Some(format!("{heading}\n{}", &marked[from..to]))
     }).collect()
 }
 
 fn in_context(quote: &str, page: &str) -> bool {
     static WARNS: OnceLock<Regex> = OnceLock::new();
-    let warns = WARNS.get_or_init(|| Regex::new(r"không nên|không được|đừng|cấm|\bchớ\b|(?:cần|nên|phải) tránh|sai lầm|do not|don.t|\bnever\b|(?:to|should) avoid|mistake").expect("a list of things not to do"));
-    surroundings(quote, page).iter().any(|around| around.split_once('\n').is_some_and(|(heading, sentence)| !warns.is_match(heading) && denials(sentence).0 == denials(quote).0))
+    let warns = WARNS.get_or_init(|| Regex::new(r"không nên|không được|đừng|cấm|\bchớ\b|(?:cần|nên|phải) tránh|sai lầm|nguy hiểm|do not|don.t|\bnever\b|(?:to|should) avoid|mistake|danger").expect("a list of things not to do"));
+    static HELPS: OnceLock<Regex> = OnceLock::new();
+    static PURPOSE: OnceLock<Regex> = OnceLock::new();
+    static CONDEMNS: OnceLock<Regex> = OnceLock::new();
+    let helps = HELPS.get_or_init(|| Regex::new(r"(?:tránh|phòng) (?:các |những )?(?:sai lầm|nguy hiểm)|không (?:nên|thể) bỏ (?:qua|lỡ)|avoid(?:ing)? (?:common )?(?:mistakes|danger)").expect("a title that promises good advice"));
+    let purpose = PURPOSE.get_or_init(|| Regex::new(r"\b(để|giúp|nhằm)((?: [^\s,.;]+){0,4}?) không (?:bị|còn)\b").expect("what the advice is for"));
+    let condemns = CONDEMNS.get_or_init(|| Regex::new(r"nguy hiểm|sai lầm|\bsai\b|nhiều người (?:nghĩ|cho rằng|tưởng|lầm)|phản tác dụng|gây (?:cháy|giật|chập|hỏng|hư|nổ)|dễ (?:cháy|giật|chập|hỏng|hư|nổ)|dangerous|mistake").expect("a judgement on the advice"));
+    let quoted = folded(quote);
+    surroundings(quote, page).iter().any(|around| around.split_once('\n').is_some_and(|(heading, sentence)| {
+        let rest = purpose.replace(&sentence.replacen(&quoted, " ", 1), "$1$2").into_owned();
+        !warns.is_match(&helps.replace_all(heading, " ")) && !condemns.is_match(&helps.replace_all(heading, " ")) && !sentence.ends_with('?')
+            && (figures(quote, false).is_empty() || bounds(&rest).is_subset(&bounds(quote))) && (denials(&rest).0 == 0 || denials(sentence).0 == denials(quote).0) && (condemns.is_match(quote) || !condemns.is_match(&helps.replace_all(&rest, " ")))
+    }))
 }
 
 fn limits(text: &str) -> BTreeSet<&'static str> {
+    static LOWER: OnceLock<Regex> = OnceLock::new();
     static LIMITS: OnceLock<[(&'static str, Regex); 4]> = OnceLock::new();
     let limits = LIMITS.get_or_init(|| [
         ("least", r"tối thiểu|ít nhất|trở lên|(?:trên|hơn) \d|at least|minimum|or more|(?:more|greater|longer) than|(?:over|above) \d"),
-        ("most", r"tối đa|nhiều nhất|không quá|không vượt|trở xuống|dưới \d|at most|maximum|up to|no more than|or less|(?:less|shorter) than|(?:under|below|within) \d"),
+        ("most", r"tối đa|nhiều nhất|không quá|không vượt|trở xuống|(?:dưới|chưa (?:tới|đến)) \d|at most|maximum|up to|no more than|or less|(?:less|shorter) than|(?:under|below|within) \d"),
         ("before", r"trước khi|\bbefore\b|\bprior to\b|\buntil\b"),
         ("after", r"sau khi|\bafter|\bonce\b|\bfollowing\b"),
     ].map(|(name, words)| (name, Regex::new(words).expect("words that set a limit"))));
-    let text = folded(text);
+    let text = LOWER.get_or_init(|| Regex::new(r"(?:thấp|nhỏ|ít|ngắn|nhẹ|gần) hơn (\d)").expect("less than a number")).replace_all(&folded(text), "dưới $1").into_owned();
     limits.iter().filter(|(_, words)| words.is_match(&text)).map(|(name, _)| *name).collect()
 }
 
+fn bounds(text: &str) -> BTreeSet<&'static str> { limits(text).into_iter().filter(|name| matches!(*name, "least" | "most")).collect() }
+
 fn supported(claim: &str, quote: &str, page: &str) -> bool {
     let length = quote.chars().count();
-    if !(15..=500).contains(&length) || !in_context(quote, page) || !said_alike(claim, quote) || !limits(claim).is_subset(&limits(quote)) { return false; }
+    if !(15..=500).contains(&length) || !in_context(quote, page) || !said_alike(claim, quote) || !limits(claim).is_subset(&limits(quote)) || !figures(claim, false).is_empty() && bounds(claim) != bounds(quote) { return false; }
     let home = vietnamese(quote);
     let known = figures(quote, !home);
     figures(claim, false).iter().all(|(value, measured)| known.iter().any(|(other, unit)| other == value && (measured.is_none() || measured == unit)))
@@ -348,7 +366,7 @@ mod tests {
 
     #[test]
     fn a_quote_is_read_with_the_words_around_it_on_the_page() {
-        let kept = |claim: &str, quote: &str, page: &str| !checked(claim, &[(1, quote)], &[("https://dien.vn/a", page)]).is_empty();
+        let kept = |claim: &str, quote: &str, page: &str| !checked(claim, &[(1, quote)], &[("https://dien.vn/a", &format!("{page}\n\nGọi thợ quen để được hỗ trợ tận nơi trong ngày."))]).is_empty();
         let hands = "Tuyệt đối không được chạm vào ổ cắm khi tay ướt trong nhà.";
         for (claim, quote, page) in [
             ("Được chạm vào ổ cắm khi tay ướt trong nhà.", "được chạm vào ổ cắm khi tay ướt trong nhà.", hands),
@@ -360,6 +378,17 @@ mod tests {
             ("Khoảng cách ống đặt với tường để dễ sửa là 1.", "khoảng cách ống đặt với tường để dễ sửa là 1", "Theo thợ, khoảng cách ống đặt với tường để dễ sửa là 15 cm."),
             ("Lau ổ cắm bằng khăn ướt mỗi tuần.", "Lau ổ cắm bằng khăn ướt mỗi tuần", "Những việc không nên làm:\n- Để đồ gần bếp\n- Lau ổ cắm bằng khăn ướt mỗi tuần"),
             ("Đặt bình gas cách bếp tối đa 60 cm.", "Đặt bình gas cách bếp tối thiểu 60 cm.", "Đặt bình gas cách bếp tối thiểu 60 cm."),
+            ("Đặt bình gas cách bếp 60 cm.", "Đặt bình gas cách bếp tối thiểu 60 cm.", "Đặt bình gas cách bếp tối thiểu 60 cm."),
+            ("Ống chịu nhiệt chịu được mức cao hơn 90 độ.", "Ống chịu nhiệt chịu được mức thấp hơn 90 độ.", "Ống chịu nhiệt chịu được mức thấp hơn 90 độ."),
+            ("Lau ổ cắm bằng khăn ướt mỗi tuần.", "Lau ổ cắm bằng khăn ướt mỗi tuần", "Lau ổ cắm bằng khăn ướt mỗi tuần là rất nguy hiểm."),
+            ("Lau ổ cắm bằng khăn ướt mỗi tuần.", "Lau ổ cắm bằng khăn ướt mỗi tuần", "Những việc nguy hiểm:\nLau ổ cắm bằng khăn ướt mỗi tuần"),
+            ("Lau ổ cắm bằng khăn ướt mỗi tuần.", "Lau ổ cắm bằng khăn ướt mỗi tuần", "Những sai lầm thường gặp\nĐể đồ gần bếp\nLau ổ cắm bằng khăn ướt mỗi tuần"),
+            ("Lau ổ cắm bằng khăn ướt mỗi tuần.", "Lau ổ cắm bằng khăn ướt mỗi tuần", "Những thói quen gây chập điện:\n- Lau ổ cắm bằng khăn ướt mỗi tuần"),
+            ("Lau ổ cắm bằng khăn ướt mỗi tuần.", "Lau ổ cắm bằng khăn ướt mỗi tuần", "Nhiều người nghĩ rằng lau ổ cắm bằng khăn ướt mỗi tuần thì an toàn."),
+            ("Có thể rửa ổ cắm bằng nước sạch.", "Có thể rửa ổ cắm bằng nước sạch", "Có thể rửa ổ cắm bằng nước sạch? Không."),
+            ("Có thể rửa ổ cắm bằng nước sạch.", "Có thể rửa ổ cắm bằng nước sạch?", "Có thể rửa ổ cắm bằng nước sạch? Không."),
+            ("Đặt bình gas cách bếp 60 cm.", "đặt bình gas cách bếp 60 cm", "Tối đa đặt bình gas cách bếp 60 cm."),
+            ("Nên vệ sinh máy lạnh 3 tháng một lần.", "Nên vệ sinh máy lạnh 3 tháng một lần", "Nên vệ sinh máy lạnh 3 tháng một lần để tiết kiệm là không đúng."),
             ("Mở cửa sổ cho thoáng sau khi bật bếp gas.", "Mở cửa sổ cho thoáng trước khi bật bếp gas.", "Mở cửa sổ cho thoáng trước khi bật bếp gas."),
             ("Bình gas cần đặt cách bếp tối đa 60 cm.", "Keep the gas tank at least 60 cm from the stove.", "Keep the gas tank at least 60 cm from the stove."),
         ] {
@@ -369,6 +398,10 @@ mod tests {
             ("Tuyệt đối không được chạm vào ổ cắm khi tay ướt.", hands, hands),
             ("Lau khô ổ cắm trước khi dùng.", "Lau khô ổ cắm trước khi dùng", "Không dùng khăn ướt. Lau khô ổ cắm trước khi dùng"),
             ("Lau khô ổ cắm trước khi dùng.", "Lau khô ổ cắm trước khi dùng", "Vì sao điều hòa không lạnh:\n- Không dùng khăn ướt\n- Lau khô ổ cắm trước khi dùng"),
+            ("Nên vệ sinh máy lạnh 3 tháng một lần.", "Nên vệ sinh máy lạnh 3 tháng một lần", "Nên vệ sinh máy lạnh 3 tháng một lần để máy không bị bám bụi."),
+            ("Khóa van gas sau khi nấu xong.", "Khóa van gas sau khi nấu xong", "Mẹo tránh sai lầm khi dùng bếp gas:\n- Khóa van gas sau khi nấu xong"),
+            ("Khóa van gas sau khi nấu xong.", "Khóa van gas sau khi nấu xong", "Những điều không nên bỏ qua khi dùng bếp:\n- Khóa van gas sau khi nấu xong"),
+            ("Ống chịu nhiệt chịu được mức dưới 90 độ.", "Ống chịu nhiệt chịu được mức thấp hơn 90 độ.", "Ống chịu nhiệt chịu được mức thấp hơn 90 độ."),
             ("Đặt bình gas cách bếp ít nhất 1,5 m.", "Đặt bình gas cách bếp tối thiểu 1,5 m", "Đặt bình gas cách bếp tối thiểu 1,5 m, nơi thoáng."),
             ("Bình gas cần đặt cách bếp ít nhất 60 cm.", "Keep the gas tank at least 60 cm from the stove.", "Keep the gas tank at least\n60 cm from the stove."),
         ] {

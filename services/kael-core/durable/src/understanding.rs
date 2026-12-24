@@ -70,7 +70,8 @@ mod turn {
     use regex::Regex;
 
     use super::*;
-    use crate::job_measure::{counted, electrical_doubt, got_wet, has_phrase, plain_electrical_swap, standing, subjects, warned, written};
+    use crate::denials::{settles, sign_clauses, signs_denied, still_said, vague};
+    use crate::job_measure::{counted, electrical_doubt, has_phrase, subjects, warned, written};
     use crate::market_evidence::{ELECTRICAL_DOUBT, Scope, Understood, normalize, price_question};
     use crate::reading::{self, TOPICS};
 
@@ -119,7 +120,7 @@ mod turn {
         let apart = if held.is_empty() { !filed.is_empty() && said.iter().all(|(_, service)| *service != filed) } else { said.is_disjoint(&held) };
         let answering_danger = waiting(&task["artifact"]).is_some_and(|asked| asked["topic"] == "danger");
         let answering = match waiting(&task["artifact"]).and_then(|asked| asked["topic"].as_str()) {
-            Some("danger") => reading["denied"] == true || plain_denial(latest),
+            Some("danger") => signs_denied(latest) > 0 || settles(latest, true),
             _ => points_at_a_place(latest),
         };
         apart && (reading["service"].as_str().is_some_and(|service| service != filed) || priced(reading) && (!answering || names_new_work(latest, &held, answering_danger)))
@@ -153,6 +154,11 @@ mod turn {
         if let [task] = fitting.as_slice() { Some(task) } else { None }
     }
 
+    fn plugged(text: &str) -> bool {
+        static PLUGGED: OnceLock<Regex> = OnceLock::new();
+        PLUGGED.get_or_init(|| Regex::new(r"\b(?:cắm|phích|phich|cam (?:\p{L}+ ){0,3}(?:vo|vao|dien))\b").expect("something plugged into an outlet")).is_match(&written(text))
+    }
+
     pub(crate) fn remembered(reading: &Value, tasks: &Value, conversation: &str, previous: &Value, latest: &str) -> Value {
         let mut reading = reading.clone();
         if reading["danger"] != "none" || !priced(&reading) && !price_question(latest) { return reading; }
@@ -170,7 +176,8 @@ mod turn {
         }).collect();
         let doubted = earlier.iter().enumerate().any(|(at, text)| {
             if !warned(text) { return false; }
-            let named = subjects(text);
+            let mut named = subjects(text);
+            if plugged(text) { named.insert(("o cam", "electric")); }
             let wiring = named.iter().any(|(item, _)| matches!(*item, "day dien" | "tu dien" | "cau dao")) && topic.iter().any(|(_, service)| *service == "electric");
             let shower = [&named, &topic].iter().all(|items| items.iter().any(|(item, _)| matches!(*item, "voi" | "nuoc nong")));
             let related = named.is_empty() || wiring || shower || if topic.is_empty() { service.is_none_or(|service| named.iter().any(|(_, of)| *of == service)) } else { !topic.is_disjoint(&named) };
@@ -191,37 +198,17 @@ mod turn {
         open_drafts(tasks, conversation).iter().any(|task| waiting(&task["artifact"]).is_some_and(|asked| chosen(&asked["options"], latest).is_some()))
     }
 
-    fn plain_denial(latest: &str) -> bool {
-        static DENIAL: OnceLock<Regex> = OnceLock::new();
-        static ONLY_LOOSE: OnceLock<Regex> = OnceLock::new();
-        static ABNORMAL: OnceLock<Regex> = OnceLock::new();
-        let abnormal = ABNORMAL.get_or_init(|| Regex::new(r"\b(?:khong|ko|k|kg|khg|hong|chang|cha|chua)(?: +(?:co|bi|thay|he|duoc|con|gi|la|phai|may|lam))* +binh thuong\b").expect("an answer that denies being normal"));
-        if abnormal.is_match(&normalize(latest)) { return false; }
-        let denial = DENIAL.get_or_init(|| Regex::new(concat!(
-            r"^(?:(?:da|vang) )*(?:(?:hoan toan )?(?:khong|ko|k|hong|hem|kg|khg)|chua (?:co|thay|bi|he))",
-            r"(?: (?:dau hieu|hien tuong|binh thuong|may cai|co|bi|thay|he|sao|dau|gi|j|het|ca|a|ah|em|anh|chi|ban|oi|nha|nhe|van|vu|cai|shop|nao|do)\b)*(?: |$)|^(?:van |hoan toan )?(?:binh thuong|on)(?: (?:a|em|nha|nhe|ma|thoi)\b)*(?: |$)"
-        )).expect("a plain denial"));
-        let loose = ONLY_LOOSE.get_or_init(|| Regex::new(r"^(?:(?:chi|moi) (?:bi |hoi )?(?:long|lung lay|cu)|(?:van )?kho rao)(?: (?:chan|ra|thoi|sach se|a|em|nha))*$").expect("nothing worse than loose"));
-        let aside = |text: &str| text.is_empty() || loose.is_match(text) || price_question(text) && subjects(text).is_empty() && plain_electrical_swap(text);
-        let clauses: Vec<String> = normalize(latest).split([',', '.', ';', '!', '?', '\n']).map(|clause| clause.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "))
-            .filter(|clause| !clause.is_empty()).collect();
-        clauses.first().is_some_and(|first| denial.is_match(first)) && clauses.iter().all(|clause| aside(&clause[denial.find(clause).map_or(0, |found| found.end())..]))
-    }
-
-    fn denies(reading: &Value, held: &Subjects) -> bool {
-        let denied = subjects(reading["quotes"]["danger"].as_str().unwrap_or_default());
-        reading["denied"] == true && (denied.is_empty() || held.is_empty() || !denied.is_disjoint(held))
-    }
-
-    fn doubtful(latest: &str, reading: &Value, filed: &str) -> bool {
-        electrical_doubt(&standing(latest), if filed.is_empty() { "other" } else { filed }, true) || filed == "electric" && got_wet(latest) || reading["danger"] == "unclear"
+    fn settled_by(latest: &str, reading: &Value, filed: &str, held: &Subjects) -> bool {
+        let (named, denied) = (subjects(latest), subjects(&sign_clauses(latest)));
+        let same = |items: &Subjects| items.is_empty() || held.is_empty() || !items.is_disjoint(held);
+        reading["danger"] == "none" && settles(latest, filed.is_empty() || filed == "electric" || held.iter().any(|(_, service)| *service == "electric"))
+            && if signs_denied(latest) > 0 { same(&denied) } else { same(&named) }
     }
 
     fn takes_back(task: &Value, reading: &Value, latest: &str) -> bool {
-        const NAMED: [&str; 9] = ["nong", "khet", "lua", "giat", "te tay", "ro dien", "uot", "gas", "khoi"];
         let understanding = &task["artifact"]["understanding"];
-        understanding["danger"] == "unsure" && asked(understanding, "danger").is_some_and(|asked| asked["state"] == "passed")
-            && denies(reading, &held(task)) && !doubtful(latest, reading, filed(task)) && NAMED.iter().filter(|sign| has_phrase(&normalize(latest), sign)).count() >= 2
+        understanding["danger"] == "unsure" && asked(understanding, "danger").is_some_and(|asked| asked["state"] == "passed" && (asked["answer"] == DANGER_OPTIONS[2] || asked["answer"].as_str().is_some_and(vague)))
+            && signs_denied(latest) >= 2 && settled_by(latest, reading, filed(task), &held(task))
     }
 
     fn danger_answer(options: &Value, latest: &str, reading: &Value, filed: &str, held: &Subjects) -> &'static str {
@@ -232,8 +219,7 @@ mod turn {
             None => {}
         }
         if reading["danger"] == "active" { return "confirmed"; }
-        if reading["danger"] != "unclear" && plain_denial(latest) { return "cleared"; }
-        if !doubtful(latest, reading, filed) && denies(reading, held) { "cleared" } else { "unsure" }
+        if settled_by(latest, reading, filed, held) { "cleared" } else { "unsure" }
     }
 
     fn coverage_answer(options: &Value, latest: &str, reading: &Value) -> &'static str {
@@ -246,13 +232,13 @@ mod turn {
     }
 
     fn amount_answered(options: &Value, latest: &str, reading: &Value) -> Option<u64> {
-        const POLITE: [&str; 8] = ["da", "vang", "chi", "co", "khoang", "tam", "can", "lam"];
+        static AMOUNT: OnceLock<Regex> = OnceLock::new();
         if let Some(option) = chosen(options, latest) { return option.parse().ok(); }
         let plain = normalize(latest);
-        let first = plain.split(|ch: char| !ch.is_alphanumeric()).find(|word| !word.is_empty() && !POLITE.contains(word)).unwrap_or_default();
+        let amount = AMOUNT.get_or_init(|| Regex::new(r"^(?:(?:da|vang|chi|co|khoang|tam|can|lam|chac|em|e|minh|tong|cong) )*((?:[0-9]{1,3}|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)(?: (?:muoi|mot|hai|ba|bon|nam|sau|bay|tam|chin))*)(?: (?:thoi|a|nha|nhe|em|anh|chi|shop|ban|do|luon))*$").expect("nothing but an amount"));
         let one = |found: Vec<u64>| if let [only] = found.as_slice() { Some(*only).filter(|only| *only > 0) } else { None };
         reading["quantity"].as_u64().or_else(|| one(counted(&plain).into_iter().map(|(value, _)| value).collect()))
-            .or_else(|| one(reading::amounts(latest)).filter(|_| !reading::amounts(first).is_empty()))
+            .or_else(|| one(plain.split([',', '.', '!', '?', '\n']).filter_map(|clause| amount.captures(clause.trim())).flat_map(|found| reading::amounts(&found[1])).collect()))
     }
 
     fn wants_price(understanding: &mut Value, reading: &Value, latest: &str) {
@@ -326,6 +312,10 @@ mod turn {
             };
             understanding["asked"][answered]["state"] = json!(if known { "answered" } else { "passed" });
             understanding["asked"][answered]["answer"] = json!(shortened(latest));
+        }
+        if understanding["danger"] == "unsure" && (reading["danger"] == "unclear"
+            || filed == "electric" && (electrical_doubt(&still_said(&format!("ổ cắm {latest}")), "electric", true) || ["keu", "re", "chop", "nhay", "u u"].iter().any(|sound| has_phrase(&normalize(latest), sound)))) {
+            for asked in understanding["asked"].as_array_mut().into_iter().flatten().filter(|asked| asked["topic"] == "danger") { asked["answer"] = json!(shortened(latest)); }
         }
         let (held, held_job) = (understanding["price_request"].clone(), understanding["price_job"].clone());
         let taken_back = open.is_none() && takes_back(task, reading, latest);
@@ -473,7 +463,7 @@ mod turn {
         let draft = if input["task"].is_object() { Some(&input["task"]) } else { focus(&input["tasks"], conversation, &input["reading"], input["latest"].as_str().unwrap_or_default()) };
         let known = draft.map_or(&Value::Null, |task| &task["artifact"]["understanding"]);
         let described = draft.filter(|task| task["artifact"]["draft"]["service_id"] == "electric").and_then(|task| task["artifact"]["draft"]["description"].as_str());
-        let faulty = [input["latest"].as_str(), described].into_iter().flatten().any(|text| electrical_doubt(&standing(text), "electric", true));
+        let faulty = [input["latest"].as_str(), described].into_iter().flatten().any(|text| electrical_doubt(&still_said(text), "electric", true));
         if faulty || asked(known, "danger").is_some() || count(known) >= MAX_ASKED { reason } else { DANGER_ANSWER }
     }
 
@@ -582,7 +572,6 @@ mod tests {
         assert!(focus(&json!([opened()]), "c1", &denial(json!("sofa")), sofa).is_none());
         let burnt = "Sofa không có mùi khét, còn ổ cắm thì hơi lạ";
         let half = read(json!({"scope": "service", "danger": "none", "danger_quote": "Sofa không có mùi khét", "price": "none"}), burnt);
-        assert_eq!(half["denied"], true);
         assert_eq!(noted(&opened(), &half, burnt, "run-2").unwrap()["artifact"]["understanding"]["danger"], "unsure");
         let own = "ổ cắm không có mùi khét gì đâu";
         let whole = read(json!({"scope": "service", "danger": "none", "danger_quote": own, "price": "none"}), own);
@@ -655,7 +644,7 @@ mod tests {
         for (previous, service, latest) in [("Điều hòa bốc khói", "aircon", "Vệ sinh 1 máy lạnh treo tường giá bao nhiêu?"), ("Dàn lạnh có mùi khét", "aircon", "Vệ sinh 1 máy lạnh treo tường giá bao nhiêu?"),
             ("Tivi bốc khói", "minor-repair", "Treo 1 tivi 55 inch giá bao nhiêu?"), ("Lavabo chạm vô bị giật tê", "water", "Thay 1 vòi lavabo giá bao nhiêu?"),
             ("Chỗ cắm sạc bị khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Phích cắm bị khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"),
-            ("cho cam dien bi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("dang cam sac thi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("phich cam bi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"),
+            ("cho cam dien bi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("dang cam sac thi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("phich cam bi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Cắm tủ lạnh vô thì nẹt lửa", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("cam quat vo la toe lua", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Phích cắm máy giặt bị cháy", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Cầu chì bị cháy, có mùi khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("o cam bi am", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("o cam no cai bup", "electric", "Thay 1 ổ cắm giá bao nhiêu?"),
             ("Dây điện trong tường bị khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Tủ điện có mùi khét", "electric", "Thay 1 công tắc giá bao nhiêu?"),
             ("Vòi sen chạm vô bị giật tê", "water", "Sửa 1 máy nước nóng giá bao nhiêu?"), ("Bình nóng lạnh rò điện", "water", "Thay 1 vòi sen giá bao nhiêu?")] {
             assert_eq!(asks(json!([previous]), json!([]), service, latest), "unclear", "{previous} {latest}");
@@ -676,7 +665,7 @@ mod tests {
             let reading = said(service, json!("Không nóng không khét gì"), "now", shut);
             assert_eq!(noted(focus(&json!([opened()]), "c1", &reading, shut).unwrap(), &reading, shut, "run-2").unwrap()["artifact"]["understanding"]["danger"], "cleared");
         }
-        for latest in ["Không nóng không khét gì hết, bếp từ vẫn xài bình thường, thay bao nhiêu?", "Không nóng, không khét, tủ lạnh cắm vô chạy tốt, thay bao nhiêu?", "Không nóng không khét gì, em khóa cầu dao rồi sửa bao nhiêu?"] {
+        for latest in ["Không nóng không khét gì hết, bếp từ vẫn xài bình thường, thay bao nhiêu?", "Không nóng, không khét, tủ lạnh cắm vô chạy tốt, thay bao nhiêu?", "Không có gì hết, bếp từ vẫn xài tốt, thay bao nhiêu?", "Không nóng không khét gì, em khóa cầu dao rồi sửa bao nhiêu?"] {
             assert!(focus(&json!([opened()]), "c1", &said(Value::Null, json!(latest.split(", ").next()), "now", latest), latest).is_some(), "{latest}");
         }
         for (latest, quote) in [("Bếp từ thì sao, giá bao nhiêu?", Value::Null), ("Không khét, còn thay công tắc giá bao nhiêu?", json!("Không khét"))] {
@@ -699,7 +688,7 @@ mod tests {
         for answer in ["không có đâu, giá bao nhiêu?", "chưa thấy gì", "hoàn toàn không", "Không em ơi", "Dạ không, chỉ lỏng thôi", "khong co j het", "không nóng không dính nước gì hết", "không khét, không có nước", "không nóng không khét không tê tay", "không khét, không tóe lửa, không giật điện gì hết", "khong khet khong te tay", "không thấy hiện tượng gì", "ko co gi het gia bao nhieu", "Dạ không có dấu hiệu nào hết nha", "Không có dấu hiệu gì cả", "ko có vụ đó", "không có mấy cái đó", "hem có", "không có nha shop", "ổn mà", "Vẫn bình thường, giá sao em, hết bao nhiêu?"] {
             assert_eq!(answered(answer), "cleared", "{answer}");
         }
-        for answer in ["không, nhưng hơi lạ", "không nóng không khét, dính nước mưa thôi", "không khét nhưng tê tay", "không tê tay lắm", "không khét, tóe lửa", "khong khet khong nong, bi vo nuoc", "chưa kiểm tra", "chưa", "không, chỉ bị khét thôi", "không dám đụng vô", "chỉ lỏng thôi", "không, công tắc giá bao nhiêu?"] {
+        for answer in ["không, nhưng hơi lạ", "không nóng không khét, dính nước mưa thôi", "không khét nhưng tê tay", "không tê tay lắm", "không khét, tóe lửa", "khong khet khong nong, bi vo nuoc", "chưa kiểm tra", "chưa", "không, chỉ bị khét thôi", "không dám đụng vô", "chỉ lỏng thôi", "Tủ lạnh không nóng không khét, giá bao nhiêu?", "không, công tắc giá bao nhiêu?"] {
             assert_eq!(answered(answer), "unsure", "{answer}");
         }
         let heard = read(json!({"scope": "service", "danger": "unclear", "danger_quote": "không"}), "không");
@@ -711,7 +700,7 @@ mod tests {
         let dripping = "không khét không tê tay, có nước rỉ ra thôi";
         let denied = read(json!({"scope": "service", "danger": "none", "danger_quote": "không khét không tê tay"}), dripping);
         assert_eq!(noted(&task(shown["artifact"].clone()), &denied, dripping, "run-2").unwrap()["artifact"]["understanding"]["danger"], "cleared");
-        for (answer, danger) in [("không nha", "cleared"), ("không ạ, khô ráo sạch sẽ, làm hết bao nhiêu", "cleared"), ("không mà nó rè thay bao nhiêu", "unsure"), ("không mà nó cứ kêu rè rè suốt đêm qua thay hết bao nhiêu", "unsure")] {
+        for (answer, danger) in [("vẫn xài bình thường", "cleared"), ("không nha", "cleared"), ("không ạ, khô ráo sạch sẽ, làm hết bao nhiêu", "cleared"), ("không mà nó rè thay bao nhiêu", "unsure"), ("không mà nó cứ kêu rè rè suốt đêm qua thay hết bao nhiêu", "unsure")] {
             assert_eq!(noted(&task(shown["artifact"].clone()), &plain(answer), answer, "run-2").unwrap()["artifact"]["understanding"]["danger"], danger, "{answer}");
         }
     }
@@ -731,9 +720,20 @@ mod tests {
         assert!(after("Mình không chắc", one, &read(json!({"scope": "service", "danger": "none", "danger_quote": one}), one)).is_none_or(|kept| kept["danger"] == "unsure"));
         let fan = "Quạt trần không nóng không khét";
         assert!(after("Mình không chắc", fan, &read(json!({"scope": "service", "danger": "none", "danger_quote": fan}), fan)).is_none_or(|kept| kept["danger"] == "unsure"));
-        for (rest, stays) in [(", nó kêu rè rè thôi", "cleared"), (", dính nước mưa thôi", "unsure"), (" mà sờ vô tê tay", "unsure")] {
+        for (rest, stays) in [(", nó xài tốt", "cleared"), (", nó kêu rè rè thôi", "unsure"), (", dính nước mưa thôi", "unsure"), (" mà sờ vô tê tay", "unsure")] {
             let said = format!("không nóng không khét{rest}");
             assert_eq!(after("Mình không chắc", &said, &read(json!({"scope": "service", "danger": "none", "danger_quote": "không nóng không khét"}), &said)).map_or(json!("unsure"), |kept| kept["danger"].clone()), stays, "{said}");
+        }
+        let tap = |danger: Value| task(json!({"draft": {"description": "Vòi sen chạm vô thấy lạ", "service_id": "water"}, "understanding": {"danger": danger, "coverage": null, "ask": [], "price_request": null, "asked": [{"topic": "danger", "state": "passed", "run_id": "run-1", "options": [], "answer": "Mình không chắc"}]}}));
+        let told = noted(&tap(json!("unsure")), &read(json!({"scope": "service", "service": "water", "danger": "unclear", "danger_quote": "tê tay"}), "chạm vô tê tay"), "chạm vô tê tay", "run-3").unwrap();
+        assert!(noted(&task(told["artifact"].clone()), &read(json!({"scope": "service", "danger": "none"}), checked), checked, "run-4").is_none_or(|kept| kept["artifact"]["understanding"]["danger"] == "unsure"));
+        assert_eq!(noted(&tap(json!("unsure")), &read(json!({"scope": "service", "danger": "none"}), checked), checked, "run-4").unwrap()["artifact"]["understanding"]["danger"], "cleared");
+        for admitted in ["sờ vô thấy tê tay", "có, tê tay", "bị vô nước", "ngửi thấy mùi khét", "cháy đen rồi", "nó kêu rè rè"] {
+            let doubt = read(json!({"scope": "service", "service": "electric", "danger": "none", "price": "none"}), admitted);
+            assert!(after(admitted, checked, &denial).is_none_or(|kept| kept["danger"] != "cleared"), "{admitted}");
+            let unsure = noted(&opened(), &plain("Mình không chắc"), "Mình không chắc", "run-2").unwrap();
+            let Some(told) = noted(&task(unsure["artifact"].clone()), &doubt, admitted, "run-3") else { continue };
+            assert!(noted(&task(told["artifact"].clone()), &denial, checked, "run-4").is_none_or(|kept| kept["artifact"]["understanding"]["danger"] != "cleared"), "{admitted}");
         }
         let worse = "à mà giờ ổ cắm có mùi khét";
         let unsure = noted(&opened(), &plain("Mình không chắc"), "Mình không chắc", "run-2").unwrap();
@@ -763,7 +763,7 @@ mod tests {
             let first = json!([task(json!({"draft": {"description": "Thay vòi bếp", "service_id": "water", "missing": ["location"]}}))]);
             let kept = noted(&first[0], &reading, latest, "run-0").map_or(first.clone(), |settled| json!([task(settled["artifact"].clone())]));
             let shown = asking(latest, &reading, kept, json!({"topic": "quantity", "job": "Thay vòi bếp"})).unwrap();
-            for (answer, quantity) in [("1", Some(1)), ("2 cái, giá bao nhiêu?", Some(2)), ("dạ hai cái", Some(2)), ("Nhiều hơn 3", None), ("lầu 3 nha", None)] {
+            for (answer, quantity) in [("1", Some(1)), ("2 cái, giá bao nhiêu?", Some(2)), ("dạ hai cái", Some(2)), ("ba nha em", Some(3)), ("Nhiều hơn 3", None), ("lầu 3 nha", None), ("2h chiều qua được không", None), ("hai vợ chồng em chưa đếm", None), ("3 triệu được không", None), ("Tư vấn em đi", None)] {
                 let settled = noted(&task(shown["artifact"].clone()), &plain(answer), answer, "run-2").unwrap();
                 assert_eq!((settled["resume"].as_str(), known(&settled)), (Some(latest), (job.as_str().map(str::to_owned), quantity)), "{answer} {job} {listed}");
             }

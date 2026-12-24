@@ -160,12 +160,12 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         let dated = word.split_once('/').is_some_and(|(day, month)| day.parse::<u8>().is_ok_and(|day| (1..=31).contains(&day)) && month.parse::<u8>().is_ok_and(|month| (1..=12).contains(&month)))
             && index > 0 && ["ngày", "ngay", "hôm", "sáng", "trưa", "chiều", "tối"].contains(&raw(index - 1).to_lowercase().as_str());
         let next = adjoining(index).then_some(index + 1);
-        word == "24/7" || (dated || ["1/2", "1/3", "2/3", "1/4", "3/4"].contains(&word)) && !next.is_some_and(|next| capitalised(next) || known(next).is_some())
+        (word == "24/7" || dated || ["1/2", "1/3", "2/3", "1/4", "3/4"].contains(&word)) && !next.is_some_and(|next| capitalised(next) || known(next).is_some())
     };
     let after_name = |end: usize| {
         let listed = end < words.len() && text[words[end - 1].end..words[end].start].trim() == ",";
         let at = if end + 1 < words.len() && (listed || adjoining(end - 1)) && matches!(raw(end).to_lowercase().as_str(), "số" | "so") { end + 1 } else { end };
-        let followed = |index: usize| adjoining(index) && !words[index].plain.contains('/') && !division(index + 1) && (ordinary(index + 1) || counted(index + 1));
+        let followed = |index: usize| adjoining(index) && !words[index].plain.contains('/') && !division(index + 1) && (counted(index + 1) || words[index].plain.len() < 2 && ordinary(index + 1));
         if at < words.len() && (at > end || adjoining(at - 1)) && house_number(&words[at].plain) && !followed(at) { at + 1 } else { end }
     };
     let mut hidden: Vec<(usize, usize)> = Vec::new();
@@ -177,7 +177,7 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
             index = end;
             continue;
         }
-        if let Some(name) = known(index).filter(|name| *name > index + 1 && after_name(*name) > *name) {
+        if let Some(name) = known(index).filter(|name| (*name > index + 1 || words[index].plain == "cmt8") && after_name(*name) > *name) {
             let end = after_name(name);
             hidden.push((words[index].start, words[end - 1].end));
             index = end;
@@ -189,7 +189,7 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         let ordered = marker.filter(|at| on_street && at + 1 < words.len() && words[*at].plain == "so" && house_number(&words[at + 1].plain)).map(|at| at + 1);
         let start = ordered.or(marker).or_else(|| PLACE_WORDS.contains(&raw(index).to_lowercase().as_str()).then_some(index + 1)).unwrap_or(index);
         let measured = start + 1 < words.len() && marker.is_none() && counted(start + 1) && (known(start + 1).is_none() || words[start].plain.len() < 2 && !capitalised(start + 1) && known(start + 1) == Some(start + 3));
-        let numbered = if start < words.len() && house_number(&words[start].plain) && !measured && !figure(start) && known(start).is_none() { start + 1 } else { start };
+        let numbered = if start < words.len() && house_number(&words[start].plain) && !measured && !(start == index && figure(start)) && known(start).is_none() { start + 1 } else { start };
         let has_number = numbered > start;
         if start == index && !has_number { index += 1; continue; }
         let street = known(numbered).is_none() && PLACE_MARKERS.iter().take(STREET_MARKERS).any(|marker| numbered < words.len() && same(raw(numbered), &words[numbered].plain, *marker));
@@ -435,6 +435,12 @@ mod tests {
             ("le van sy 45/7 q3, thay voi", "[địa chỉ] q3, thay voi"),
             ("Nguyễn Trãi 12 q5, thay vòi", "[địa chỉ] q5, thay vòi"),
             ("Lê Văn Sỹ 45/7 nhà em bị nghẹt", "[địa chỉ] nhà em bị nghẹt"),
+            ("số nhà 1/2, thay vòi", "số nhà [địa chỉ], thay vòi"),
+            ("nha em hem 1/2, thay voi", "nha em [địa chỉ], thay voi"),
+            ("Nhà ở 24/7 Nguyễn Trãi", "Nhà ở [địa chỉ]"),
+            ("em ở 3/4 ấp 2 xã Tân Kiên", "em ở [địa chỉ] ấp 2 xã Tân Kiên"),
+            ("Trần Hưng Đạo 120 thay vòi", "[địa chỉ] thay vòi"),
+            ("CMT8 220, thay vòi", "[địa chỉ], thay vòi"),
             ("Ở Lê Văn Sỹ số 45, thay vòi", "Ở [địa chỉ], thay vòi"),
             ("đường Phan Văn Hớn, số 220, thay vòi", "[địa chỉ], thay vòi"),
             ("nha 5 phan van hon, thay voi", "nha [địa chỉ], thay voi"),

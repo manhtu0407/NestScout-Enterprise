@@ -51,7 +51,7 @@ pub(crate) fn hazard_near(tasks: &Value, conversation: &str, service: &str) -> O
         _ => true,
     };
     let doubtful = |task: &Value| service == "electric" && task["artifact"]["draft"]["description"].as_str()
-        .is_some_and(|text| if crate::understanding::cleared(&task["artifact"]) { crate::job_measure::electrical_doubt(&crate::job_measure::standing(text), &filed(task), true) }
+        .is_some_and(|text| if crate::understanding::cleared(&task["artifact"]) { crate::job_measure::electrical_doubt(&crate::denials::still_said(text), &filed(task), true) }
             else { crate::job_measure::electrical_doubt(text, &filed(task), task["status"] == "completed") });
     let stated = |task: &Value| crate::understanding::stated_danger(&task["artifact"]).filter(|_| filed(task).is_empty() || filed(task) == service);
     tasks.as_array().into_iter().flatten().filter(near).find_map(|task| {
