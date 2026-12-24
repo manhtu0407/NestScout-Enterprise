@@ -520,8 +520,8 @@ export const horizonDark: Variant<typeof horizonLight> = {
     fill: elevated, border: opaqueSeparator, text: label, icon: secondaryLabel, trayFill: elevatedSecond,
     reactedFill: mintSoft, reactedBorder: 'rgba(47,212,191,0.45)', reactedText: mintText,
   },
-  themeSwitch: { fill: elevated, text: label, sun: amber, moon: secondaryLabel },
   languageScene: { sky: '#10202A', groundFar: '#1C2A1E', groundNear: '#152017' },
+  themeSwitch: { fill: elevated, text: label, sun: amber, moon: secondaryLabel },
   workerEarnings: {
     heroFill: elevated, heroLabel: secondaryLabel, heroAmount: label, heroMeta: secondaryLabel,
     chartFill: elevated, barFill: 'rgba(47,212,191,0.32)', barToday: mint, barLabel: secondaryLabel, barLabelToday: label, chartTitle: secondaryLabel,

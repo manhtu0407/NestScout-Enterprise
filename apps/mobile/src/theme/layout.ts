@@ -498,9 +498,9 @@ export const horizonLayout = {
     kaelRuntime: {
       panelGap: 10, cardRadius: 18, cardPadding: 16, cardGap: 12, titleSize: 16, titleLineHeight: 22, titleWeight: '600',
       detailLabelSize: 12, detailLabelLineHeight: 17,
-      taskRowGap: 10, taskIcon: 15, taskIconStroke: 2.2, taskTitleSize: 14, taskTitleLineHeight: 18, taskStatusSize: 12, taskStatusLineHeight: 16,
+      taskRowGap: 10, taskInset: 12, taskRadius: 16, taskArt: 28, taskTitleSize: 14, taskTitleLineHeight: 18, taskTitleWeight: '600', taskStatusSize: 12, taskStatusLineHeight: 16,
       declineHeight: 44, declineSize: 14, declineWeight: '500', incompleteSize: 12, incompleteLineHeight: 16,
-      taskPaddingVertical: 11,
+      taskPaddingVertical: 7, taskMotion: { swapSpring: { stiffness: 420, damping: 36, mass: 0.8 }, swapShift: 3, swapScale: 0.94 },
     },
     kaelFailure: { gap: 10, rowGap: 8, icon: 16, iconStroke: 2.2, size: 14, line: 20, actionHeight: 36, actionRadius: 18, actionPadding: 16, actionSlop: 6, actionSize: 14, actionWeight: '600' },
     jobChange: { gap: 12, copyGap: 2, buttonGap: 8, leafSize: 52, leafRadius: 14, leafMonthSize: 12, leafMonthLine: 15, leafDaySize: 21, leafDayLine: 25, noteSize: 13, noteLine: 18, inputMin: 64 },

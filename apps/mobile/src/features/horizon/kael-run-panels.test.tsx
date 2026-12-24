@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import { readCurrentPosition } from '@/lib/current-position';
 
-import { KaelApprovalCard, KaelTaskList, KaelRunActivity } from './kael-run-panels';
+import { KaelApprovalCard, KaelTaskList, KaelRunActivity, kaelTaskStatusLabels } from './kael-run-panels';
 import { areaNamedIn } from './request-place';
 
 jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn() }));
@@ -55,6 +55,26 @@ test('task rows name each task and its real status', async () => {
   ]}/>);
   expect(screen.getByLabelText('Sửa máy lạnh: Cần thêm thông tin')).toBeTruthy();
   expect(screen.getByLabelText('Soạn tin nhắn: Tạm dừng')).toBeTruthy();
+});
+
+const pictureOf = (label: string) => JSON.stringify(screen.getByLabelText(label).queryAll(node => node.props.source !== undefined).map(node => node.props.source));
+
+test('every task status has its own picture, and what needs the user never looks like what is finished', async () => {
+  const statuses = ['pending', 'running', 'waiting_for_input', 'waiting_for_approval', 'paused', 'completed', 'failed', 'cancelled'] as const;
+  await render(<KaelTaskList tasks={statuses.map(status => ({ id: status, title: status, kind: 'service_request' as const, status, version: 1, summary: '' }))}/>);
+  const pictures = statuses.map(status => pictureOf(`${status}: ${kaelTaskStatusLabels[status]}`));
+  expect(pictures).not.toContain('[]');
+  expect(new Set(pictures).size).toBe(statuses.length);
+});
+
+test('a long task title is never cut and the picture follows the status as it changes', async () => {
+  const title = 'Tìm thợ sửa vòi nước bị rỉ ở bồn rửa bếp và kiểm tra lại toàn bộ đường ống dưới tủ';
+  const task = { id: '1', title, kind: 'service_request' as const, version: 2, summary: '' };
+  const view = await render(<KaelTaskList tasks={[{ ...task, status: 'waiting_for_input' }]}/>);
+  expect(screen.getByText(title).props.numberOfLines).toBeUndefined();
+  const waiting = pictureOf(`${title}: Cần thêm thông tin`);
+  await view.rerender(<KaelTaskList tasks={[{ ...task, status: 'completed' }]}/>);
+  expect(pictureOf(`${title}: Đã xong`)).not.toBe(waiting);
 });
 
 test('a task being processed shows the activity instead of its stored status, without changing other rows', async () => {
