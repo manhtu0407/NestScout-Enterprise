@@ -292,7 +292,7 @@ pub(crate) fn at_home(text: &str) -> bool {
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn plugged(text: &str) -> bool {
     static PLUGGED: OnceLock<Regex> = OnceLock::new();
-    PLUGGED.get_or_init(|| Regex::new(r"\b(?:cắm|ghim|phích|phich|(?:rút|rut) (?:sạc|sac|điện|dien)|cam (?:\p{L}+ ){0,3}(?:vo|vao|dien))\b").expect("something plugged into an outlet")).is_match(&written(text))
+    PLUGGED.get_or_init(|| Regex::new(r"\b(?:cắm|ghim|phích|phich|(?:rút|rut) (?:sạc|sac|điện|dien|(?:\p{L}+ ){1,3}ra)|cam (?:\p{L}+ ){0,3}(?:vo|vao|dien))\b").expect("something plugged into an outlet")).is_match(&written(text))
 }
 
 fn outlet_named(plain: &str) -> bool { ["o cam", "o dien", "cong tac"].iter().any(|item| has_phrase(plain, item)) }
