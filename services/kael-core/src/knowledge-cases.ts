@@ -35,7 +35,9 @@ breaker-buzz|Cầu dao phát tiếng rè|aptomat kêu rè;tủ cầu dao ù ù|T
 power-after-drill|Mất điện sau khoan tường|khoan xong phòng mất điện;vừa khoan thì cầu dao sập|Dây âm tường có thể bị ảnh hưởng|Vị trí khoan có gần đường điện đã biết không?|electric_shock
 bulb-break|Bóng đèn vỡ trên trần|bóng đèn bể;đui đèn còn miếng bóng vỡ|Bóng bị va chạm hoặc hư hỏng|Bóng loại gì và có mảnh rơi không?|glass_and_electricity
 light-install|Muốn lắp đèn thả mới|treo đèn bàn ăn;gắn đèn thả trần|Điểm treo hoặc nguồn cần được khảo sát|Đã có điểm điện và điểm chịu lực chưa?|electricity_and_height
-earthing-check|Muốn kiểm tra tiếp địa|nhà chưa biết có nối đất;kiểm tra dây tiếp đất|Hệ thống bảo vệ có thể chưa phù hợp|Có bản vẽ hoặc hồ sơ điện không?|mains_electricity`,
+earthing-check|Muốn kiểm tra tiếp địa|nhà chưa biết có nối đất;kiểm tra dây tiếp đất|Hệ thống bảo vệ có thể chưa phù hợp|Có bản vẽ hoặc hồ sơ điện không?|mains_electricity
+outlet-replace|Thay ổ cắm điện cũ|đổi ổ cắm mới cùng loại;thay ổ điện trong phòng|Ổ cắm cũ đã mòn sau thời gian dùng|Ổ cắm mới cùng loại đã có sẵn chưa?|mains_electricity
+switch-replace|Thay công tắc đèn cũ|đổi công tắc mới cùng loại;thay nút bật đèn|Cơ cấu bật tắt đã mòn|Công tắc mới cùng loại đã có sẵn chưa?|mains_electricity`,
   },
   {
     family: 'plumbing', scope: 'Khảo sát một điểm cấp hoặc thoát nước trong căn hộ', exclusions: 'Không sửa trục chung, đục kết cấu hoặc hệ thống gas', questions: 'Hiện tượng xảy ra liên tục hay từng lúc?', costs: 'Loại van và phụ kiện;Đường ống âm hay nổi',
@@ -139,7 +141,8 @@ shower-glass|Kính vách tắm bám cặn|vách tắm trắng mờ;cặn trên k
 trash-odor|Khu thùng rác có mùi|tủ rác bếp hôi;góc để rác ám mùi|Chất hữu cơ lưu cữu|Đã bỏ hết rác và vật sắc chưa?|contamination
 flood-clean|Dọn nhà sau ngập nước bẩn|nhà bị nước cống tràn;lau sau ngập|Nước có thể mang chất ô nhiễm|Nguồn nước đã hết và điện được kiểm tra chưa?|contaminated_water
 child-area|Vệ sinh góc chơi trẻ em|dọn khu chơi em bé;lau đồ chơi bề mặt|Bụi và vết sinh hoạt|Vật liệu và hướng dẫn vệ sinh của đồ là gì?|chemical_caution
-allergy-dust|Dọn bụi nhà có người nhạy cảm|nhà có người dị ứng bụi;dọn phòng dễ hắt hơi|Bụi sinh hoạt có thể gây kích ứng|Có yêu cầu tránh sản phẩm nào không?|respiratory_caution`,
+allergy-dust|Dọn bụi nhà có người nhạy cảm|nhà có người dị ứng bụi;dọn phòng dễ hắt hơi|Bụi sinh hoạt có thể gây kích ứng|Có yêu cầu tránh sản phẩm nào không?|respiratory_caution
+whole-home|Tổng vệ sinh nhà đang ở|tổng vệ sinh căn hộ;tổng vệ sinh toàn bộ nhà|Bụi bẩn tích lâu ở nhiều khu vực|Diện tích sàn bao nhiêu mét vuông?|routine_caution`,
   },
   {
     family: 'upholstery', scope: 'Khảo sát hoặc vệ sinh một món đồ với nhãn vật liệu rõ', exclusions: 'Không cam kết hết vết, diệt khuẩn tuyệt đối hay phục hồi vật liệu', questions: 'Có nhãn vật liệu và hướng dẫn vệ sinh không?', costs: 'Kích thước và vật liệu;Độ thấm sâu và thời gian khô',
@@ -200,7 +203,8 @@ mirror-loose|Gương treo bị lỏng|gương tường lung lay;gương sắp tu
 floor-trim|Nẹp chân tường bị bong|len tường tuột;nẹp sàn hở|Liên kết hoặc nền ẩm|Có dấu thấm hay phồng sàn kèm theo không?|routine_caution
 cabinet-shelf|Đợt tủ bị võng|ván ngăn tủ cong;kệ trong tủ xệ|Tải hoặc vật liệu không phù hợp|Có tải nặng và dấu nứt không?|load_bearing_furniture
 gas-hose|Nghi ống gas bếp bị rò|bếp có mùi gas;dây gas nứt|Hệ gas có thể mất kín|Có người đang ở vùng mùi gas không?|gas_emergency
-pressure-valve|Van bình áp kêu bất thường|van bình nước nóng xì;van an toàn bình áp rò|Áp lực hoặc thiết bị bảo vệ có vấn đề|Đây có phải bình chịu áp đang vận hành không?|pressure_risk`,
+pressure-valve|Van bình áp kêu bất thường|van bình nước nóng xì;van an toàn bình áp rò|Áp lực hoặc thiết bị bảo vệ có vấn đề|Đây có phải bình chịu áp đang vận hành không?|pressure_risk
+lock-replace|Thay ổ khóa cửa phòng|đổi ổ khóa phòng ngủ;thay tay nắm cửa phòng|Cơ cấu khóa hoặc tay nắm đã mòn|Khóa mới cùng loại đã có sẵn chưa?|access_verification`,
   },
 ];
 

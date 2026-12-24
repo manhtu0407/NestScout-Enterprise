@@ -153,8 +153,8 @@ export const horizonLight = {
   requestsScreen: {
     tabsFill: 'rgba(118,118,128,0.12)', indicator: '#FFFFFF', indicatorShadow: '0 1px 4px rgba(0,0,0,0.12)',
     tabText: '#5B6672', tabTextActive: '#11161C', cardFill: '#F5F6F8', tileFill: '#FFFFFF',
-    chipFill: '#11161C', chipText: '#FFFFFF', emptyIcon: '#8A8A90',
-    stepFill: '#0E9E8E', stepTrack: 'rgba(118,118,128,0.18)', photoFill: 'rgba(118,118,128,0.18)', stepCaption: '#5B6672', nextAccent: '#0A6F64', infoLabel: '#6B7683',
+    chipFill: '#11161C', chipText: '#FFFFFF',
+    stepFill: '#0E9E8E', stepTrack: 'rgba(118,118,128,0.18)', stepCaption: '#5B6672', nextAccent: '#0A6F64', infoLabel: '#6B7683',
     timelineDone: '#0E9E8E', timelineDoneIcon: '#FFFFFF', timelineCurrent: '#11161C', timelinePending: 'rgba(118,118,128,0.22)', timelineLine: 'rgba(118,118,128,0.22)', timelinePendingText: '#8A8A90', actionFill: '#0B0F14', actionLabel: '#FFFFFF', actionSecondaryFill: 'rgba(118,118,128,0.12)', actionSecondaryLabel: '#11161C', chevron: '#9AA0AB', toggleFill: 'rgba(118,118,128,0.12)', toggleIcon: '#3C4650',
   },
   confirmMorph: {
@@ -190,7 +190,7 @@ export const horizonLight = {
     chipCountFill: 'rgba(60,60,67,0.14)', chipCountText: '#3C4650', chipActiveCountFill: 'rgba(255,255,255,0.22)',
     noticeFill: 'rgba(14,158,142,0.12)', noticeText: '#0A6F64',
     waitingFill: 'rgba(118,118,128,0.12)', waitingText: '#11161C',
-    composerFill: '#FFFFFF', fieldFill: '#F5F6F8', fieldText: '#0B0F14', fieldBorder: 'transparent', placeholder: '#9A9AA1', factIcon: '#6B7683',
+    composerFill: '#FFFFFF', fieldFill: '#F5F6F8', fieldText: '#0B0F14', fieldBorder: 'transparent', placeholder: '#9A9AA1', photoCountFill: 'rgba(11,15,20,0.62)', photoCountText: '#FFFFFF',
   },
   floatingField: {
     fill: '#FFFFFF', labelFill: '#FFFFFF', border: 'rgba(60,60,67,0.20)', borderActive: '#0E9E8E', borderError: '#D4322C',
@@ -211,7 +211,7 @@ export const horizonLight = {
     searchFill: 'rgba(118,118,128,0.12)', searchPlaceholder: '#8A8A90', searchIcon: '#5B6672',
     heroFill: '#F5F6F8', avatarFill: '#ECEEF1', avatarInitial: '#11161C', chipFill: 'rgba(118,118,128,0.12)', chipText: '#3C4650',
     primaryFill: '#0B0F14', primaryLabel: '#FFFFFF', secondaryFill: 'rgba(118,118,128,0.12)', secondaryLabel: '#11161C',
-    actionLabel: '#0B7C70', mention: '#2F6BFF', quoteAccepted: '#0B7C70', quoteAcceptedFill: 'rgba(14,158,142,0.12)', quoteDeclined: '#B3261E', quoteDeclinedFill: 'rgba(212,50,44,0.10)', heartFilled: '#D4322C', emptyIcon: '#8A8A90',
+    actionLabel: '#0B7C70', mention: '#2F6BFF', quoteAccepted: '#0B7C70', quoteAcceptedFill: 'rgba(14,158,142,0.12)', quoteDeclined: '#B3261E', quoteDeclinedFill: 'rgba(212,50,44,0.10)', heartFilled: '#D4322C',
     switchThumbShadow: '0 3px 8px rgba(0,0,0,0.15), 0 1px 1px rgba(0,0,0,0.16)', ratingStar: '#E8A317', mediaScrim: 'rgba(0,0,0,0.55)', mediaIcon: '#FFFFFF', strengthTrack: 'rgba(118,118,128,0.16)', strengthBar: '#0E9E8E', skillChipFill: 'rgba(14,158,142,0.10)', skillChipText: '#0A6F64',
   },
   accountSheet: {
@@ -246,6 +246,7 @@ export const horizonLight = {
   },
   kaelNav: { title: '#11161C' },
   kaelTabBar: { active: '#0B0F14', inactive: '#5B6672', lensShadow: 'none' },
+  kaelIntro: { title: '#0B0F14', glow: '#DCE6F0' },
   conversationMenu: {
     scrim: 'rgba(0,0,0,0.12)', pressed: 'rgba(60,60,67,0.08)', icon: '#11161C', title: '#6B7683', danger: '#D4322C',
   },
@@ -261,7 +262,8 @@ export const horizonLight = {
     switchTrack: 'rgba(118,118,128,0.14)', switchThumb: '#FFFFFF', switchThumbShadow: '0 3px 10px rgba(11,15,20,0.14), 0 0 0 0.5px rgba(60,60,67,0.10)',
     switchActive: '#0B0F14', switchIdle: '#5B6672',
     fieldBorder: 'transparent',
-    prefixFill: 'rgba(118,118,128,0.12)', prefixText: '#0B0F14',
+    prefixText: '#5B6672',
+    flag: { field: '#DA251D', star: '#FFFF00', shade: '#000000', shadow: '0 4px 10px rgba(11,15,20,0.22)' },
     caret: '#0B0F14',
     ctaShadow: { client: '0 14px 30px rgba(18,181,163,0.34)', worker: '0 14px 30px rgba(242,154,46,0.34)' },
     cta: '#0B0F14', ctaLabel: '#FFFFFF', ctaOff: 'rgba(118,118,128,0.20)', ctaOffLabel: '#8E8E93',
@@ -501,8 +503,8 @@ export const horizonDark: Variant<typeof horizonLight> = {
   requestsScreen: {
     tabsFill: fill, indicator: gray2, indicatorShadow: '0 1px 4px rgba(0,0,0,0.30)',
     tabText: secondaryLabel, tabTextActive: label, cardFill: elevated, tileFill: elevatedSecond,
-    chipFill: label, chipText: ink, emptyIcon: tertiaryLabel,
-    stepFill: mint, stepTrack: fillStrong, photoFill: fillStrong, stepCaption: secondaryLabel, nextAccent: mintText, infoLabel: secondaryLabel,
+    chipFill: label, chipText: ink,
+    stepFill: mint, stepTrack: fillStrong, stepCaption: secondaryLabel, nextAccent: mintText, infoLabel: secondaryLabel,
     timelineDone: mint, timelineDoneIcon: onMint, timelineCurrent: label, timelinePending: 'rgba(118,118,128,0.40)', timelineLine: 'rgba(118,118,128,0.40)', timelinePendingText: secondaryLabel, actionFill: label, actionLabel: ink, actionSecondaryFill: fill, actionSecondaryLabel: label, chevron: tertiaryLabel, toggleFill: fill, toggleIcon: secondaryLabel,
   },
   confirmMorph: {
@@ -535,7 +537,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     chipCountFill: 'rgba(255,255,255,0.14)', chipCountText: label, chipActiveCountFill: 'rgba(0,0,0,0.12)',
     noticeFill: mintSoft, noticeText: mintText,
     waitingFill: fill, waitingText: label,
-    composerFill: elevated, fieldFill: elevatedSecond, fieldText: label, fieldBorder: 'transparent', placeholder, factIcon: tertiaryLabel,
+    composerFill: elevated, fieldFill: elevatedSecond, fieldText: label, fieldBorder: 'transparent', placeholder, photoCountFill: 'rgba(11,15,20,0.62)', photoCountText: '#FFFFFF',
   },
   floatingField: {
     fill: elevated, labelFill: elevated, border: opaqueSeparator, borderActive: mint, borderError: redText,
@@ -556,7 +558,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     searchFill: fill, searchPlaceholder: secondaryLabel, searchIcon: secondaryLabel,
     heroFill: elevated, avatarFill: elevatedSecond, avatarInitial: label, chipFill: fill, chipText: label,
     primaryFill: label, primaryLabel: ink, secondaryFill: fill, secondaryLabel: label,
-    actionLabel: mintText, mention: blue, quoteAccepted: mintText, quoteAcceptedFill: mintSoft, quoteDeclined: redText, quoteDeclinedFill: redSoft, heartFilled: red, emptyIcon: tertiaryLabel,
+    actionLabel: mintText, mention: blue, quoteAccepted: mintText, quoteAcceptedFill: mintSoft, quoteDeclined: redText, quoteDeclinedFill: redSoft, heartFilled: red,
     switchThumbShadow: '0 3px 8px rgba(0,0,0,0.15), 0 1px 1px rgba(0,0,0,0.16)', ratingStar: amber, mediaScrim: 'rgba(0,0,0,0.55)', mediaIcon: '#FFFFFF', strengthTrack: fill, strengthBar: mint, skillChipFill: 'rgba(47,212,191,0.16)', skillChipText: mintText,
   },
   accountSheet: {
@@ -588,6 +590,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
   },
   kaelNav: { title: label },
   kaelTabBar: { active: label, inactive: secondaryLabel, lensShadow: 'none' },
+  kaelIntro: { title: label, glow: '#26313D' },
   conversationMenu: { scrim, pressed, icon: label, title: secondaryLabel, danger: redText },
   previewDemo: { surface: 'rgba(44,44,46,0.82)', text: label },
   signIn: {
@@ -601,7 +604,8 @@ export const horizonDark: Variant<typeof horizonLight> = {
     switchTrack: fill, switchThumb: gray2, switchThumbShadow: '0 3px 10px rgba(0,0,0,0.30), 0 0 0 0.5px rgba(255,255,255,0.06)',
     switchActive: label, switchIdle: secondaryLabel,
     fieldBorder: 'transparent',
-    prefixFill: elevatedSecond, prefixText: label,
+    prefixText: secondaryLabel,
+    flag: { field: '#DA251D', star: '#FFFF00', shade: '#000000', shadow: '0 4px 10px rgba(0,0,0,0.45)' },
     caret: label,
     ctaShadow: { client: '0 14px 30px rgba(47,212,191,0.22)', worker: '0 14px 30px rgba(255,159,46,0.22)' },
     cta: '#FFFFFF', ctaLabel: ink, ctaOff: 'rgba(118,118,128,0.28)', ctaOffLabel: tertiaryLabel,

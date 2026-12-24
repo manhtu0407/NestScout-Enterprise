@@ -610,20 +610,6 @@ fn approval_failure(result: &Value, task_id: Option<String>, stale_error: &str, 
     failed(if result["status"] == "stale" { stale_error } else { other_error }, task_id)
 }
 
-fn service_category_label(value: &Value) -> &'static str {
-    match value.as_str().unwrap_or_default() {
-        "electric" => "Điện",
-        "water" => "Nước",
-        "aircon" => "Máy lạnh",
-        "house-cleaning" => "Vệ sinh nhà",
-        "minor-repair" => "Lắp đặt & sửa chữa nhỏ",
-        "paint" => "Sơn",
-        "sofa" => "Vệ sinh sofa",
-        "other" => "Dịch vụ khác",
-        _ => "Chưa xác định",
-    }
-}
-
 fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execution {
     let Some(task) = ctx.known_task(&args["task_id"]) else {
         return failed("unknown_task", None);
@@ -639,17 +625,20 @@ fn request_submit_approval(ctx: &RunContext, args: &Value, tool: &str) -> Execut
     if task["kind"] != "service_request" || incomplete {
         return failed("draft_incomplete", task_id);
     }
-    let approval_args = json!({
+    let mut approval_args = json!({
         "task_id": task["id"], "description": draft["description"], "location": draft["location"], "preferred_time": draft["preferred_time"],
         "service_id": draft["service_id"].as_str().unwrap_or(""),
     });
+    let evidence = crate::photo_evidence::submission(&task["artifact"]).unwrap_or(Value::Null);
+    for (key, value) in evidence["args"].as_object().into_iter().flatten() { approval_args[key] = value.clone(); }
     let bound = fingerprint(&json!({"tool": tool, "actor": ctx.actor.user_id, "task_id": task["id"], "base_version": task["version"], "args": approval_args}));
     let none_given = |value: &Value| value.as_str().filter(|text| !text.is_empty()).unwrap_or("Chưa cung cấp").to_owned();
-    let details = json!({
-        "Mô tả": draft["description"], "Danh mục dịch vụ": service_category_label(&draft["service_id"]),
+    let mut details = json!({
+        "Mô tả": draft["description"], "Danh mục dịch vụ": crate::tasks::service_category_label(draft["service_id"].as_str().unwrap_or_default()),
         "Địa điểm": none_given(&draft["location"]), "Thời gian mong muốn": none_given(&draft["preferred_time"]),
         "Báo giá": crate::market_evidence::submission_price_summary(&task["artifact"]),
     });
+    for (key, value) in evidence["details"].as_object().into_iter().flatten() { details[key] = value.clone(); }
     let result = match ctx.store.call(
         "kael_request_approval",
         json!({

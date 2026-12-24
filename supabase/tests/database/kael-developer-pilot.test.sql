@@ -48,7 +48,7 @@ select is(pg_temp.charge('reserve',model=>'deepseek-v4-pro')->>'ok','false','Una
 select is(pg_temp.charge('reserve')->>'ok','true','Authorized Flash reserves before transport');
 select is(pg_temp.charge('reserve')->>'ok','false','Duplicate reservation cannot dispatch twice');
 select is(pg_temp.charge('reserve',gen_random_uuid())->>'ok','false','An outstanding reservation blocks another worker');
-select is(pg_temp.charge('settle',model=>'DeepSeek-V4.1-Flash-1017')->>'estimated_micro_usd','31','Cache classes reconcile with conservative rounded-up cost');
+select is(pg_temp.charge('settle',model=>'DeepSeek-V4.1-Flash-1214')->>'estimated_micro_usd','31','Cache classes reconcile with conservative rounded-up cost');
 select is(pg_temp.charge('settle')->>'ok','false','Settlement replay cannot release or change spend');
 reset role;
 select is((select estimated_micro_usd from nestscout_private.kael_pilot_calls where pilot_id='80850000-0000-4000-8000-000000000005'),31::bigint,'Real charged-call evidence is durable');

@@ -9,7 +9,7 @@ import type { KaelScene } from './kael-3d-scene';
 import type { KaelMoment } from './kael-live-state';
 
 type Props = {
-  seated: boolean;
+  open: boolean;
   state: KaelStateName;
   moment: KaelMoment | null;
   active: boolean;
@@ -24,7 +24,7 @@ const watchFront = (notify: () => void) => {
   return () => subscription.remove();
 };
 
-export function Kael3dView({ seated, state, moment, active, reduceMotion, onReady, onFail }: Props) {
+export function Kael3dView({ open, state, moment, active, reduceMotion, onReady, onFail }: Props) {
   const [kit, setKit] = useState<KaelKit | null>(null);
   const [surfaced, setSurfaced] = useState(false);
   const awake = useSyncExternalStore(watchFront, isInFront);
@@ -51,7 +51,7 @@ export function Kael3dView({ seated, state, moment, active, reduceMotion, onRead
   useEffect(() => { if (moment !== null) scene.current?.play(moment.state); }, [moment]);
   useEffect(() => { scene.current?.setActive(running); }, [running]);
 
-  const wanted = kit !== null && seated;
+  const wanted = kit !== null && open;
   if (surfaced !== wanted && (awake || !wanted)) setSurfaced(wanted);
   if (!wanted || !surfaced) return null;
   const start = async (gl: ExpoWebGLRenderingContext) => {

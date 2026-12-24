@@ -5,6 +5,8 @@ import { ConfigError } from '@/lib/config';
 const mockGetSession = jest.fn();
 const mockLoadConfig = jest.fn(() => ({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'public-key' }));
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
+const mockManipulate = jest.fn();
+jest.mock('expo-image-manipulator', () => ({ ImageManipulator: { manipulate: (...args: unknown[]) => mockManipulate(...args) }, SaveFormat: { JPEG: 'jpeg' } }));
 jest.mock('@/lib/supabase-client', () => ({ getSupabaseClient: () => ({ auth: { getSession: mockGetSession } }) }));
 jest.mock('@/lib/config', () => {
   class ConfigError extends Error {
@@ -47,7 +49,10 @@ test('posts the turn to the Kael function with the session token and streams ord
   const [url, init] = fetcher.mock.calls[0] as unknown as [string, { headers: Record<string, string>; body: string }];
   expect(url).toBe('http://127.0.0.1:54321/functions/v1/kael');
   expect(init.headers.Authorization).toBe('Bearer token-a');
-  expect(JSON.parse(init.body)).toEqual({ request_id: request.requestId, conversation_id: null, mode: 'client', action: { type: 'message', text: 'Xin chào' } });
+  expect(JSON.parse(init.body)).toEqual({ request_id: request.requestId, conversation_id: null, mode: 'client', action: { type: 'message', text: 'Xin chào' }, features: ['photo_request'] });
+  const worker = streamed([all]);
+  await streamKaelTurn('customer-a', { ...request, mode: 'worker' }, () => undefined, new AbortController().signal, worker.fetcher);
+  expect(JSON.parse((worker.fetcher.mock.calls[0] as unknown as [string, { body: string }])[1].body)).not.toHaveProperty('features');
   expect(cancel).toHaveBeenCalled();
 });
 
@@ -59,6 +64,22 @@ test('uploads image bytes before returning the bound media id', async () => {
   try {
     await expect(uploadKaelImage('customer-a', { uri: 'file:///fixture.png', mimeType: 'image/png' }, request.requestId, conversation, new AbortController().signal)).resolves.toBe(runId);
     expect(fetcher.mock.calls[1]![1]).toMatchObject({ body: blob, headers: expect.objectContaining({ 'x-kael-request-id': request.requestId, 'x-kael-conversation-id': conversation, 'x-kael-operation': 'media-upload' }) });
+  } finally { fetcher.mockRestore(); }
+});
+
+test('a large phone photo is shrunk on the device before a scene upload', async () => {
+  const saveAsync = jest.fn(async () => ({ uri: 'file:///small.jpg', width: 1120, height: 840 }));
+  mockManipulate.mockReturnValue({ renderAsync: async () => ({ saveAsync }) });
+  const small = new Blob(['small'], { type: 'image/jpeg' });
+  const fetcher = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce({ ok: true, blob: async () => small } as Response)
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: runId, width: 1120, height: 840 }) } as Response);
+  try {
+    await expect(uploadKaelImage('customer-a', { uri: 'file:///12mp.heic', mimeType: 'image/heic', fileSize: 9 * 1024 * 1024 }, request.requestId, conversation, new AbortController().signal, true)).resolves.toBe(runId);
+    expect(mockManipulate).toHaveBeenCalledWith('file:///12mp.heic', { maxWidth: 1120, maxHeight: 1120 });
+    expect(saveAsync).toHaveBeenCalledWith({ format: 'jpeg', compress: 0.85 });
+    expect(fetcher.mock.calls[0]![0]).toBe('file:///small.jpg');
+    expect(fetcher.mock.calls[1]![1]).toMatchObject({ body: small, headers: expect.objectContaining({ 'x-kael-operation': 'photo-upload' }) });
   } finally { fetcher.mockRestore(); }
 });
 
@@ -140,6 +161,19 @@ test('recovers the current conversation through the account-scoped read contract
   expect((await loadKaelConversation('customer-a', 'client', new AbortController().signal, uncertain)).approvals).toEqual([expect.objectContaining({ kind: 'reconcile', expires_at: null, id: reconcile.id })]);
 });
 
+test('an open photo request and the scene photos already sent are recovered with the conversation', async () => {
+  const photos = [runId, conversation];
+  const box = { id: '77777777-7777-4777-8777-777777777777', task_id: snapshotBody.tasks[0]!.id, prompt: 'Cho mình xem ảnh nhé', hint: 'Một ảnh toàn cảnh', max: 3 };
+  const respond = (body: unknown) => jest.fn(async () => ({ ok: true, status: 200, json: async () => body }) as unknown as Response);
+  const load = (body: unknown) => loadKaelConversation('customer-a', 'client', new AbortController().signal, respond(body));
+  const sent = { ...snapshotBody.messages[0], media_id: photos[0], media_ids: photos };
+  const snapshot = await load({ ...snapshotBody, messages: [sent], photo_request: box });
+  expect(snapshot.photoRequest).toEqual({ id: box.id, taskId: box.task_id, prompt: box.prompt, hint: box.hint, max: 3 });
+  expect(snapshot.messages[0]).toMatchObject({ mediaId: photos[0], mediaIds: photos });
+  await expect(load({ ...snapshotBody, photo_request: { ...box, max: 4 } })).rejects.toThrow('outside the contract');
+  await expect(load({ ...snapshotBody, messages: [{ ...sent, media_ids: [...photos, box.id, box.task_id] }] })).rejects.toThrow('outside the contract');
+});
+
 test('an unreadable or out-of-contract recovery is an error, never an empty conversation', async () => {
   const failing = jest.fn(async () => ({ ok: false, status: 401, json: async () => ({}) }) as unknown as Response);
   await expect(loadKaelConversation('customer-a', 'client', new AbortController().signal, failing)).rejects.toThrow('HTTP 401');
@@ -185,7 +219,7 @@ test('invalid TestFlight config and Auth are definite refusals while network fai
 
   mockGetSession.mockResolvedValueOnce({ data: { session: null }, error: null });
   const auth = await streamKaelTurn('customer-a', request, () => undefined, new AbortController().signal, jest.fn());
-  expect(auth).toEqual(expect.objectContaining({ kind: 'refused', code: 'unauthenticated', message: expect.stringContaining('Supabase Auth') }));
+  expect(auth).toEqual(expect.objectContaining({ kind: 'refused', code: 'unauthenticated', message: expect.stringContaining('Phiên đăng nhập') }));
 
   const disconnected = await streamKaelTurn('customer-a', request, () => undefined, new AbortController().signal,
     jest.fn(async () => { throw new TypeError('Network request failed'); }), []);
@@ -227,6 +261,14 @@ describe('stream sequence integrity', () => {
     const { outcome, events } = await run([start + line(2, { type: 'message_delta', text: 'a' }) + line(3, { type: 'run_completed', text: 'a' })]);
     expect(outcome.kind).toBe('terminal');
     expect(events.map(event => event.seq)).toEqual([1, 2, 3]);
+  });
+
+  test('a closed photo box is an event of its own and a malformed one still interrupts', async () => {
+    const closing = (photo_request: unknown) => run([start + line(2, { type: 'photo_request', photo_request }) + line(3, { type: 'run_completed', text: 'a' })]);
+    const closed = await closing(null);
+    expect(closed.outcome.kind).toBe('terminal');
+    expect(closed.events[1]).toMatchObject({ type: 'photo_request', photoRequest: null });
+    expect((await closing({})).outcome).toEqual({ kind: 'interrupted' });
   });
 
   test('a stream that does not start at sequence 1 is interrupted before any event is delivered', async () => {
@@ -397,7 +439,7 @@ test('cancelling while waiting to reconnect stops without another request', asyn
 });
 
 test('the exact Gateway consent_required refusal reaches the client as a non-retryable consent code', async () => {
-  const gatewayBody = { error: { code: 'consent_required', message: 'Bạn cần đồng ý chia sẻ dữ liệu với AI trong Kael trước khi tiếp tục. Tin nhắn chưa được gửi tới nhà cung cấp AI.', retryable: false } };
+  const gatewayBody = { error: { code: 'consent_required', message: 'Bạn cần bật chia sẻ dữ liệu với Kael trước khi tiếp tục. Tin nhắn chưa được gửi đi.', retryable: false } };
   mockGetSession.mockResolvedValue({ data: { session: { user: { id: 'customer-a' }, access_token: 'token-a' } }, error: null });
   const response = { ok: false, status: 403, body: null, json: async () => gatewayBody } as unknown as Response;
   const outcome = await streamKaelTurn('customer-a', request, () => undefined, new AbortController().signal, jest.fn(async () => response));

@@ -33,6 +33,14 @@ export type KaelQuestionView = {
   date: boolean;
 };
 
+export type KaelPhotoRequestView = {
+  id: string;
+  task_id: string;
+  prompt: string;
+  hint: string;
+  max: number;
+};
+
 export type KaelToolOutcome = 'succeeded' | 'failed' | 'denied' | 'approval_required' | 'unavailable' | 'uncertain';
 
 export const kaelFailureCodes = [
@@ -50,6 +58,7 @@ export type KaelEventBody =
   | { type: 'task_updated'; task: KaelTaskView }
   | { type: 'approval_required'; approval: KaelApprovalView }
   | { type: 'question'; question: KaelQuestionView }
+  | { type: 'photo_request'; photo_request: KaelPhotoRequestView | null }
   | { type: 'run_completed'; text: string }
   | { type: 'run_failed'; code: KaelFailureCode; message: string; retryable: boolean };
 

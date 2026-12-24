@@ -7,7 +7,7 @@ The reconciliation baseline is PR #97 merge
 The owner-supplied
 `Kael_Intelligence_Evaluation_Input.md` is its dataset, safety and acceptance
 contract. It adds evaluation tooling and tests around the existing runtime;
-business commands, approval/reconciliation, BPMN, the 180 service cases and the
+business commands, approval/reconciliation, BPMN, the 184 service cases and the
 72 original retrieval probes retain their original ownership and content.
 
 The implementation retains PR #97's versioned fixtures and source history without
@@ -186,7 +186,7 @@ confirmation, exact-payload fingerprinting, reconciliation and actor checks rema
 | Source | Responsibility |
 | --- | --- |
 | `services/kael-core/src/knowledge-contract.ts` | Typed cases/sources, family distribution, normalization and deterministic invalid-data checks |
-| `services/kael-core/src/knowledge-cases.ts` | 180 curated problem rows, common family fields, 18 exemplar markers and 18 synthetic labor priors |
+| `services/kael-core/src/knowledge-cases.ts` | 184 curated problem rows, common family fields, 18 exemplar markers and 18 synthetic labor priors |
 | `services/kael-core/src/knowledge-sources.ts` | Repository facts, unpublished policy slots, source snapshot and registry hashes |
 | `services/kael-core/src/intelligence.ts` | Caller-JWT retrieval, citation validation, bounded model context, estimate calculation and inactive observation boundary |
 | `services/kael-core/src/tools.ts`, `policy.ts`, `executor.ts` | Central tool definitions, access/gate checks and the existing executor dispatch |
@@ -207,22 +207,24 @@ are unchanged; new tool activity travels through the existing tool event contrac
 
 ## Data and provenance
 
-Corpus version: `kael-vi-2026-11-04-v1`. There are **199 sources**: **180 synthetic
-cases**, **10 repository-derived product facts**, and **9 unpublished policy
-slots**. Exactly 190 sources are published for permitted signed-in accounts.
+Corpus version: `kael-vi-2026-12-24-v5`. There are **261 sources**: **184 synthetic
+cases**, **10 repository-derived product facts**, **58 owner-approved public pages**
+(8 government rules and 50 Vietnamese articles, each a short summary with its link,
+date and one-year expiry), and **9 unpublished policy
+slots**. Exactly 252 sources are published for permitted signed-in accounts.
 There are zero verified jobs, worker histories, customer reviews, public market
 price references, verified transactions or human-reviewed technical directions
 in this corpus. None are added to existing business seed fixtures.
 
 | Knowledge family | Cases | Numeric synthetic priors |
 | --- | ---: | ---: |
-| Electrical | 30 | 0 |
+| Electrical | 32 | 0 |
 | Plumbing | 30 | 0 |
 | Air conditioning / ventilation | 35 | 0 |
-| Cleaning | 30 | 11 |
+| Cleaning | 31 | 11 |
 | Upholstery / surfaces | 25 | 3 |
-| Minor repairs | 30 | 4 |
-| Total | 180 | 18 |
+| Minor repairs | 31 | 4 |
+| Total | 184 | 18 |
 
 Each family has three marked structural exemplars. Every case includes multiple
 Vietnamese expressions, accent-free aliases, hypothetical causes, two diagnostic
@@ -337,7 +339,7 @@ client-controlled pricing flag or service-role read bypass is introduced.
 
 The 18 priors are agent-generated coarse VND labor-only ranges for one small task
 with safe floor access and known material. They have no market/transaction source,
-no receipt, and no verified event. The other 162 require inspection or more scope.
+no receipt, and no verified event. The other 166 require inspection or more scope.
 Even local preview needs a currently permitted source and structured user-declared
 area (rounded up), quantity, material, floor access, clear surface and no visible
 damage. Each prior has its own maximum area (1–40 m²), one-unit limit and material
@@ -560,7 +562,7 @@ chooses the first certificate and can remove the later assertion's named target.
 The unchanged full-suite rerun passed. No business implementation or test
 assertion was altered to hide that ordering-sensitive result.
 
-The refreshed [raw benchmark](../scripts/kael-retrieval-benchmark.json), measured
+The refreshed [raw benchmark](https://github.com/manhtu0407/NestScout-Enterprise/blob/2d700c1695e04feea4e7fe3396b70fe16977d700/scripts/kael-retrieval-benchmark.json), measured
 on 2026-11-04 at 21:23 Asia/Ho_Chi_Minh, has the exact same source order and status
 for all 144 SQL calls as `3069eab`. All retrieval quality metrics, miss lists,
 false positives and duplicate rates are unchanged. Corpus and probe hashes are
@@ -881,7 +883,12 @@ serves the authorized conversations handled by that worker.
 The default normal route requests `deepseek-flash`. Operators can supply an
 explicit `KAEL_DEEPSEEK_MODEL`. When an Anthropic key and model are configured,
 Anthropic is the fallback after DeepSeek; `KAEL_MODEL_ROUTE=deepseek` disables
-that fallback. Perplexity Search is available when its server key is configured
+that fallback on the unscoped route. On the sovereign route a blocked, blank, cut,
+failed or wrong-language DeepSeek turn is asked once more with street names and
+house numbers replaced by numbered tokens that Rust restores afterwards. If that
+also fails, Haiku takes that one turn, at most once per message, metered with the
+purpose `fallback` and checked by the same audit. If Haiku fails too, Kael says so,
+keeps the draft and points to the manual request form. Perplexity Search is available when its server key is configured
 and `KAEL_WEB_SEARCH=enabled`. The route uses the existing authenticated
 Runtime, RLS, approval workflow and per-account anti-abuse limits. Hosted
 inference has no actor whitelist or shared provider spend ceiling. The local
@@ -937,6 +944,14 @@ never supplies the environment or a project identifier.
   counted per outbound attempt. Within a run, a repeated reservation is refused
   and not charged. Once the limit is reached, research returns
   `research_unavailable` and produces no estimate.
+- Technical searches are metered apart from price searches, up to
+  `conversation_technical_limit` per conversation and two rounds per run:
+  - Round one asks up to five Vietnamese phrases in one request. Round two asks
+    official foreign sites and runs only when round one is not enough.
+  - A claim is kept only when its quote is on the page and its numbers, units
+    and negations match. A foreign claim also needs a passing translation check.
+  - Search and checking share ten seconds. When they run out, the reply says the
+    point is not verified and hands it to a Worker.
 - `nestscout_private.kael_intelligence_policy` holds the limits and an
   `enabled` flag. A migration creates it disabled.
 - Kill switches, either sufficient:
@@ -972,7 +987,7 @@ An explicit request such as “suy nghĩ kỹ” or a comparison of risks/option
 selects thinking on the same Flash model. This inexpensive routing rule does
 not claim semantic difficulty detection. The original developer panel reported this selection; that panel is retired.
 The strict adapter checks actual served identity against `deepseek-flash` or
-the documented `DeepSeek-V4.1-Flash-1017`, refusing changes within a stream.
+the documented `DeepSeek-V4.1-Flash-1214`, refusing changes within a stream.
 Pro is unavailable until independent account/served-model evidence and new
 owner authorization exist. Anthropic precision/image use and Perplexity external
 search remain outside this pilot's approved provider budget.

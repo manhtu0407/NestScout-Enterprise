@@ -17,6 +17,14 @@ test('queries the readable sources by id and keeps only rows matching revision a
   expect(path).toContain('source_id=in.(case.ac-leak)');
 });
 
+test('reads approved public sources and refuses a kind the app does not know', async () => {
+  const lookup = [{ sourceId: 'case.ac-leak', revision: 2, contentHash: hash }];
+  for (const kind of ['government_rule', 'vietnamese_article']) {
+    expect((await fetchKaelKnowledgeSources('user-a', lookup, signal, reply([row({ source_kind: kind })])))[0]?.kind).toBe(kind);
+  }
+  expect(await fetchKaelKnowledgeSources('user-a', lookup, signal, reply([row({ source_kind: 'policy_placeholder' })]))).toEqual([]);
+});
+
 test('makes no request without valid lookups', async () => {
   const request = reply([]);
   expect(await fetchKaelKnowledgeSources('user-a', [{ sourceId: 'Bad Id', revision: 1, contentHash: hash }], signal, request)).toEqual([]);

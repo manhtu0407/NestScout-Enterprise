@@ -56,7 +56,7 @@ describe('detailed guides', () => {
     expect(screen.getByText(journeyGuides.client.title.vi)).toBeTruthy();
     expect(screen.getByText(journeyGuides.worker.title.vi)).toBeTruthy();
     expect(screen.getByText(journeyGuides.kael.title.vi)).toBeTruthy();
-    expect(screen.getByText(`${journeyGuides.worker.summary.vi} · Cần quyền Thợ để dùng`)).toBeTruthy();
+    expect(screen.getByText('Cần quyền Thợ để dùng')).toBeTruthy();
     expect(screen.getByText(journeyGuides.client.summary.vi)).toBeTruthy();
     await fireEvent.press(screen.getByText(journeyGuides.worker.title.vi));
     expect(screen.getByText(journeyGuides.worker.steps[0]!.copy.vi.title)).toBeTruthy();

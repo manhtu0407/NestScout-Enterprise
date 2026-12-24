@@ -303,14 +303,14 @@ isOneToOne: false
                   ]
                 },"kael_media": {
                   Row: {
-                    "byte_size": number,"cleanup_attempts": number,"cleanup_retry_at": string | null,"content_hash": string,"conversation_id": string | null,"created_at": string,"deleting_at": string | null,"id": string,"message_id": string | null,"mode": string,"owner_id": string | null,"path": string,"request_id": string,"requested_conversation_id": string | null,"state": string
+                    "byte_size": number,"cleanup_attempts": number,"cleanup_retry_at": string | null,"content_hash": string,"conversation_id": string | null,"created_at": string,"deleting_at": string | null,"id": string,"message_id": string | null,"mode": string,"owner_id": string | null,"path": string,"position": number,"request_id": string,"requested_conversation_id": string | null,"state": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "byte_size": number,"cleanup_attempts"?: number,"cleanup_retry_at"?: string | null,"content_hash": string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode": string,"owner_id"?: string | null,"path": string,"request_id": string,"requested_conversation_id"?: string | null,"state"?: string
+                    "byte_size": number,"cleanup_attempts"?: number,"cleanup_retry_at"?: string | null,"content_hash": string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode": string,"owner_id"?: string | null,"path": string,"position"?: number,"request_id": string,"requested_conversation_id"?: string | null,"state"?: string
                   }
                   Update: {
-                    "byte_size"?: number,"cleanup_attempts"?: number,"cleanup_retry_at"?: string | null,"content_hash"?: string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode"?: string,"owner_id"?: string | null,"path"?: string,"request_id"?: string,"requested_conversation_id"?: string | null,"state"?: string
+                    "byte_size"?: number,"cleanup_attempts"?: number,"cleanup_retry_at"?: string | null,"content_hash"?: string,"conversation_id"?: string | null,"created_at"?: string,"deleting_at"?: string | null,"id"?: string,"message_id"?: string | null,"mode"?: string,"owner_id"?: string | null,"path"?: string,"position"?: number,"request_id"?: string,"requested_conversation_id"?: string | null,"state"?: string
                   }
                   Relationships: [
                     {
@@ -322,7 +322,7 @@ isOneToOne: false
     },{
       foreignKeyName: "kael_media_message_id_fkey"
       columns: ["message_id"]
-isOneToOne: true
+isOneToOne: false
       referencedRelation: "kael_messages"
       referencedColumns: ["id"]
     }
@@ -509,17 +509,23 @@ isOneToOne: false
                   ]
                 },"request_photos": {
                   Row: {
-                    "created_at": string,"id": string,"owner_id": string,"path": string,"request_id": string
+                    "bucket": string,"created_at": string,"id": string,"media_id": string | null,"owner_id": string,"path": string,"position": number,"request_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"owner_id"?: string,"path": string,"request_id": string
+                    "bucket"?: string,"created_at"?: string,"id"?: string,"media_id"?: string | null,"owner_id"?: string,"path": string,"position"?: number,"request_id": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"owner_id"?: string,"path"?: string,"request_id"?: string
+                    "bucket"?: string,"created_at"?: string,"id"?: string,"media_id"?: string | null,"owner_id"?: string,"path"?: string,"position"?: number,"request_id"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "request_photos_media_id_fkey"
+      columns: ["media_id"]
+isOneToOne: true
+      referencedRelation: "kael_media"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "request_photos_request_id_fkey"
       columns: ["request_id"]
 isOneToOne: false
@@ -883,14 +889,14 @@ isOneToOne: false
                   ]
                 },"service_requests": {
                   Row: {
-                    "area_code": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"owner_id": string,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
+                    "area_code": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"owner_id": string,"photo_note": string,"photos_locked": boolean,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
                   }
                   Update: {
-                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"owner_id"?: string,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
                   }
                   Relationships: [
                     {
@@ -1519,6 +1525,9 @@ isOneToOne: false
 "kael_edge_start_media_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_media_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
+"kael_edge_start_photos_run":
+{ Args: { "p_actor": string,"p_conversation_id": string,"p_holder": string,"p_media_ids": (string)[],"p_pilot": string,"p_request_id": string,"p_user_text": string }; Returns: Json
+                           },
 "kael_evidence_quote_ready":
 { Args: { "p_quote_id": string,"p_version": number }; Returns: boolean
                            },
@@ -1560,11 +1569,20 @@ isOneToOne: false
 "kael_media_uploaded":
 { Args: { "p_actor": string,"p_id": string }; Returns: boolean
                            },
+"kael_memory_open":
+{ Args: { "p_actor": string,"p_run_id": string }; Returns: Json
+                           },
+"kael_memory_search":
+{ Args: { "p_actor": string,"p_embedding"?: string,"p_model": string,"p_query": string,"p_release": number,"p_run_id": string }; Returns: Json
+                           },
 "kael_native_model_attempt":
 { Args: { "p_action": string,"p_actor": string,"p_attempt": string,"p_input"?: number,"p_max_output"?: number,"p_model"?: string,"p_output"?: number,"p_pilot": string,"p_purpose"?: string,"p_run_id": string,"p_served_model"?: string,"p_vision"?: boolean }; Returns: boolean
                            },
 "kael_open_conversation":
 { Args: { "p_conversation_id": string,"p_mode": string }; Returns: Json
+                           },
+"kael_photo_reserve":
+{ Args: { "p_actor": string,"p_byte_size": number,"p_content_hash": string,"p_conversation_id": string,"p_request_id": string }; Returns: Json
                            },
 "kael_pilot_charge":
 { Args: { "p_action": string,"p_actor": string,"p_cached": number,"p_call": string,"p_input": number,"p_model": string,"p_output": number,"p_pilot": string,"p_run": string,"p_thinking": boolean }; Returns: Json
@@ -1614,11 +1632,20 @@ isOneToOne: false
 "kael_start_run":
 { Args: { "p_actor": string,"p_conversation_id": string,"p_mode": string,"p_request_id": string,"p_user_text": string }; Returns: Json
                            },
+"kael_technical_search":
+{ Args: { "p_action": string,"p_actor": string,"p_outcome"?: string,"p_pilot"?: string,"p_provider_request_id"?: string,"p_round": number,"p_run_id": string }; Returns: boolean
+                           },
 "kael_vision_authorize":
 { Args: { "p_actor": string,"p_media_id": string,"p_payload_hash"?: string,"p_run_id": string }; Returns: Json
                            },
+"kael_vision_authorize_photos":
+{ Args: { "p_actor": string,"p_media_ids": (string)[],"p_payload_hash"?: string,"p_run_id": string }; Returns: Json
+                           },
 "kael_vision_canary_reserve":
 { Args: { "p_epoch": number,"p_mac": string,"p_nonce": string,"p_payload_hash": string,"p_session": string }; Returns: boolean
+                           },
+"kael_vision_close_photos":
+{ Args: { "p_actor": string,"p_payload_hash": string,"p_run_id": string }; Returns: boolean
                            },
 "kael_write_market_quote":
 { Args: { "p_actor": string,"p_amount_minor": number,"p_request_id": string,"p_research_run_id": string,"p_run_id": string,"p_scope": string,"p_task_id": string,"p_task_version": number }; Returns: Json
@@ -1922,7 +1949,7 @@ isOneToOne: false
                            },
 "worker_job_cards":
 { Args: Record<PropertyKey, never>; Returns: {
-              "customer_label": string,"description": string,"kind": string,"location": string,"photo_count": number,"preferred_visit_at": string,"ref_id": string,"title": string,"updated_at": string
+              "customer_label": string,"description": string,"kind": string,"location": string,"photo_count": number,"photo_note": string,"photos": (string)[],"preferred_visit_at": string,"ref_id": string,"service_id": string,"title": string,"updated_at": string
             }[]
                            },
 "worker_jobs":

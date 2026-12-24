@@ -85,7 +85,7 @@ export function WorkerFinanceAccount({ userId }: { userId: string }) {
         {account.held !== '0' ? <MoneyRow label="Đang giữ để xử lý" value={money(account.held)} /> : null}
         {failed ? <Text accessibilityRole="alert" style={styles.problem}>Chưa tải được số liệu mới. Đang hiện số liệu lần trước.</Text> : null}
       </View>
-    </SupportCard> : <><Text accessibilityLabel="Số dư có thể rút chưa có thông tin" style={styles.text}>Chưa có số dư khả dụng</Text><SupportEmpty art={<PayoutArt id={failed ? 'alert' : 'wait'} hero />} title={failed ? 'Không tải được tài khoản quyết toán' : 'Đang tải tài khoản quyết toán'}
+    </SupportCard> : <><Text accessibilityLabel="Số dư có thể rút chưa có thông tin" style={styles.text}>Chưa có số dư khả dụng</Text><SupportEmpty art={failed ? 'offline' : 'loading'} title={failed ? 'Không tải được tài khoản quyết toán' : 'Đang tải tài khoản quyết toán'}
       body={failed ? 'Kiểm tra kết nối và thử lại.' : 'Vui lòng chờ trong giây lát.'} />{failed ? <View style={styles.retry}>{reload}</View> : null}</>}
     {account && (owing || notice || obligations.length > 0) ? <SupportCard>
       <View style={styles.block}>

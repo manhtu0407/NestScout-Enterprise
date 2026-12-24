@@ -87,7 +87,7 @@ export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabe
         <SupportSection title={localize('Tài khoản', 'Account')}>
           <SupportCard>
             <SupportRow leading={rowArt(meIconImages.profile)} title={localize('Thông tin cá nhân', 'Personal information')} detail={localize('Tên, email, địa chỉ', 'Name, email, and address')} onPress={() => onNavigate('personal-info')} />
-            <SupportRow leading={rowArt(meIconImages.security)} title={localize('Đăng nhập và bảo mật', 'Sign-in and security')} detail={localize('Phương thức đăng nhập và quyền riêng tư', 'Sign-in methods and privacy')} onPress={() => onNavigate('security')} />
+            <SupportRow leading={rowArt(meIconImages.security)} title={localize('Đăng nhập và bảo mật', 'Sign-in and security')} detail={localize('Cách đăng nhập, quyền riêng tư', 'Sign-in methods and privacy')} onPress={() => onNavigate('security')} />
           </SupportCard>
         </SupportSection>
         </>

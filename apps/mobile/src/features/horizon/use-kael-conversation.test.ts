@@ -788,6 +788,65 @@ test('a Kael question is shown until the user answers, and the answer is sent as
   expect(result.current.question).toBeNull();
 });
 
+describe('the photo request box', () => {
+  const box = { id: '77777777-7777-4777-8777-777777777777', taskId, prompt: 'Cho mình xem ảnh nhé', hint: '', max: 3 };
+  const asked = { events: [started, task('waiting_for_input'), { type: 'photo_request' as const, photoRequest: box }, { type: 'run_completed' as const, text: 'Bạn gửi ảnh nhé.' }] };
+  const photos = [{ mediaId: '33333333-3333-4333-8333-333333333331', uri: 'file:///1.jpg' }, { mediaId: '33333333-3333-4333-8333-333333333332', uri: 'file:///2.jpg' }];
+  const open = async (scripts: Parameters<typeof scriptedStreamer>[0], loader: () => Promise<KaelConversationSnapshot> = emptyLoader) => {
+    const { streamer, requests } = scriptedStreamer([asked, ...scripts]);
+    const uploader = jest.fn(async (..._args: unknown[]) => photos[0]!.mediaId);
+    const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader, undefined, undefined, uploader));
+    await act(async () => { result.current.send('Vòi bếp rỉ nước'); });
+    expect(result.current.photoRequest).toEqual(box);
+    return { result, requests, uploader };
+  };
+
+  test('stays open through an ordinary message and closes once the photos are admitted', async () => {
+    const { result, requests, uploader } = await open([{ events: [started, { type: 'run_completed', text: 'Mình hiểu.' }] }, { events: [started, { type: 'run_completed', text: 'Mình thấy 1 vòi bếp.' }] }]);
+    await act(async () => { result.current.send('Rỉ từ hôm qua'); });
+    expect(result.current.photoRequest).toEqual(box);
+    await act(async () => { await result.current.uploadPhoto({ uri: 'file:///1.jpg', mimeType: 'image/jpeg' }, new AbortController().signal); });
+    expect(uploader).toHaveBeenCalledWith('customer-a', expect.objectContaining({ uri: 'file:///1.jpg' }), expect.any(String), conversation, expect.anything(), true);
+    await act(async () => { await result.current.answerPhotos(box, photos); });
+    expect(requests[2]?.action).toEqual({ type: 'photos', task_id: taskId, media_ids: photos.map(photo => photo.mediaId) });
+    expect(result.current.photoRequest).toBeNull();
+    expect(result.current.messages.at(-2)).toMatchObject({ role: 'user', text: 'Mình gửi 2 ảnh hiện trường.', mediaIds: photos.map(photo => photo.mediaId), localImageUris: photos.map(photo => photo.uri) });
+  });
+
+  test('a refused photo turn keeps the box and leaves no photo message behind', async () => {
+    const { result } = await open([{ events: [], outcome: { kind: 'refused', code: 'provider_unavailable', message: 'Kael đang bận.', retryable: true } }]);
+    await act(async () => { await result.current.answerPhotos(box, photos); });
+    expect(result.current.photoRequest).toEqual(box);
+    expect(result.current.messages.some(message => message.mediaIds !== undefined)).toBe(false);
+    expect(result.current.notice).not.toBeNull();
+  });
+
+  test('skipping is its own action and a new request can follow the photos', async () => {
+    const again = { ...box, id: '88888888-8888-4888-8888-888888888888' };
+    const { result, requests } = await open([{ events: [started, { type: 'photo_request', photoRequest: again }, { type: 'run_completed', text: 'Ảnh hơi mờ.' }] }, { events: [started, { type: 'run_completed', text: 'Không sao.' }] }]);
+    await act(async () => { await result.current.answerPhotos(box, photos); });
+    expect(result.current.photoRequest).toEqual(again);
+    await act(async () => { await result.current.answerPhotos(again, null); });
+    expect(requests[2]?.action).toEqual({ type: 'photos_skip', task_id: taskId });
+    expect(result.current.photoRequest).toBeNull();
+  });
+
+  test('closes when the customer turns the photos down in words', async () => {
+    const { result } = await open([{ events: [started, task('running'), { type: 'photo_request', photoRequest: null }, { type: 'run_completed', text: 'Không sao, mình đi tiếp.' }] }]);
+    await act(async () => { result.current.send('Mình không có ảnh'); });
+    expect(result.current.photoRequest).toBeNull();
+  });
+
+  test('a photo turn that fails after it started recovers the server state', async () => {
+    const recovered: KaelConversationSnapshot = { ...empty, conversationId: conversation, photoRequest: box, messages: [{ id: '44444444-4444-4444-8444-444444444444', role: 'user', text: 'Vòi bếp rỉ nước', incomplete: false }] };
+    const loader = jest.fn(async () => empty);
+    const { result } = await open([{ events: [started, { type: 'run_failed', code: 'internal', message: '', retryable: true }] }], loader);
+    loader.mockImplementation(async () => recovered);
+    await act(async () => { await result.current.answerPhotos(box, photos); });
+    expect(result.current.photoRequest).toEqual(box);
+  });
+});
+
 test('feedback targets a streamed reply by its run and a restored reply by its stored id', async () => {
   const feedback = jest.fn(async () => undefined);
   const storedId = '88888888-8888-4888-8888-888888888888';

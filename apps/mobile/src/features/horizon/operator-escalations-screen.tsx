@@ -128,14 +128,14 @@ export function OperatorEscalationsScreen({ cases, loaded, failure, now, onBack,
       <SupportRow icon="wallet" title="Tài chính" detail="Duyệt hoàn tiền, chi trả cho thợ, đối soát" onPress={() => onOpenDesk('operator-finance')} />
     </SupportCard> : null}
     {failure !== null && !loaded ? <>
-      <SupportEmpty icon="clock" title="Không mở được hàng đợi" body={failure} />
+      <SupportEmpty art="offline" title="Không mở được hàng đợi" body={failure} />
       <PressScale accessibilityRole="button" accessibilityLabel="Tải lại" onPress={onRefresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>Tải lại</Text>
       </PressScale>
-    </> : !loaded ? <SupportEmpty icon="clock" title="Đang tải" body="Vui lòng chờ trong giây lát." />
+    </> : !loaded ? <SupportEmpty art="loading" title="Đang tải" body="Vui lòng chờ trong giây lát." />
       : <>
-        {failure !== null ? <SupportEmpty icon="clock" title="Chưa cập nhật được" body={failure} /> : null}
-        {cases.length === 0 ? <SupportEmpty icon="check" title="Không có sự cố nào đang chờ" body="Khi khách báo sự cố, báo cáo sẽ hiện ở đây." />
+        {failure !== null ? <SupportEmpty art="offline" title="Chưa cập nhật được" body={failure} /> : null}
+        {cases.length === 0 ? <SupportEmpty art="clear" title="Không có sự cố nào đang chờ" body="Sự cố khách báo sẽ hiện ở đây." />
           : cases.map(item => <OperatorCaseCard key={item.escalationId} item={item} now={now} onReview={onReview} onResolve={onResolve} />)}
         <PressScale accessibilityRole="button" accessibilityLabel="Tải lại hàng đợi" onPress={onRefresh} style={supportStyles.secondary}>
           <Text style={supportStyles.secondaryLabel}>Tải lại hàng đợi</Text>
@@ -208,7 +208,7 @@ export function OperatorEscalationsSection({ onBack, onOpenDesk }: { onBack: () 
 
   if (userId === null) {
     return <SupportShell title="Xử lý sự cố" onBack={onBack}>
-      <SupportEmpty icon="user" title="Cần đăng nhập" body="Đăng nhập bằng tài khoản được cấp quyền xử lý sự cố để xem mục này." />
+      <SupportEmpty art="signIn" title="Cần đăng nhập" body="Cần tài khoản có quyền xử lý sự cố." />
     </SupportShell>;
   }
   return <OperatorEscalationsScreen cases={cases} loaded={loaded} failure={failure} now={now} onBack={onBack} onRefresh={reload} onReview={review} onResolve={resolve} onOpenDesk={onOpenDesk} />;

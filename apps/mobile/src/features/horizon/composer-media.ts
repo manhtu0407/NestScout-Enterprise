@@ -8,7 +8,7 @@ const noImages: readonly ComposerImage[] = [];
 
 const cameraDeniedNotice = 'Bật quyền Camera trong Cài đặt.';
 
-export function useComposerMedia(initialImages: readonly ComposerImage[] = noImages, onImagesChange?: (images: readonly ComposerImage[]) => void, externallyManaged = false) {
+export function useComposerMedia(initialImages: readonly ComposerImage[] = noImages, onImagesChange?: (images: readonly ComposerImage[]) => void, externallyManaged = false, limit = composerImageLimit) {
   const [localImages, setImages] = useState<ComposerImage[]>(() => [...initialImages]);
   const images = externallyManaged ? initialImages : localImages;
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +27,7 @@ export function useComposerMedia(initialImages: readonly ComposerImage[] = noIma
   }, []);
 
   const acquire = useCallback(async (source: 'library' | 'camera') => {
-    if (inFlight.current || images.length >= composerImageLimit) return;
+    if (inFlight.current || images.length >= limit) return;
     inFlight.current = true;
     setError(null);
     const failure = source === 'camera' ? 'Chưa mở được camera. Thử lại nhé.' : 'Chưa mở được thư viện ảnh. Thử lại nhé.';
@@ -43,7 +43,7 @@ export function useComposerMedia(initialImages: readonly ComposerImage[] = noIma
         ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
         : await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'], allowsMultipleSelection: true,
-          selectionLimit: composerImageLimit - images.length, quality: 1,
+          selectionLimit: limit - images.length, quality: 1,
         });
       if (result.canceled) return;
       if (!active.current) {
@@ -53,7 +53,7 @@ export function useComposerMedia(initialImages: readonly ComposerImage[] = noIma
       const picked = result.assets.filter(asset => asset.uri && (!asset.type || asset.type === 'image'))
         .map(asset => ({ uri: asset.uri, mimeType: asset.mimeType, fileSize: asset.fileSize }));
       if (picked.length === 0) { setError('Chưa đọc được ảnh. Chọn lại nhé.'); return; }
-      const accepted = picked.slice(0, composerImageLimit - images.length);
+      const accepted = picked.slice(0, limit - images.length);
       if (Platform.OS === 'web') {
         if (!externallyManaged) for (const item of accepted) if (item.uri.startsWith('blob:')) objectUrls.current.add(item.uri);
         for (const item of picked.slice(accepted.length)) if (item.uri.startsWith('blob:')) URL.revokeObjectURL(item.uri);
@@ -66,7 +66,7 @@ export function useComposerMedia(initialImages: readonly ComposerImage[] = noIma
     } finally {
       inFlight.current = false;
     }
-  }, [images, onImagesChange, externallyManaged]);
+  }, [images, limit, onImagesChange, externallyManaged]);
 
   const pick = useCallback(() => acquire('library'), [acquire]);
   const capture = useCallback(() => acquire('camera'), [acquire]);

@@ -12,6 +12,7 @@ import { ConfirmMorph } from './confirm-morph';
 import { DataExportView, type DataExportApi } from './data-export-view';
 import { LiquidSwitch } from './liquid-switch';
 import { settingsArt, type SettingsArtId } from './settings-art';
+import { signInArt, type SignInArtId } from './sign-in-art';
 import { settingsStrings, type SettingsStrings } from './settings-strings';
 import { SupportCard, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 import type { AiConsent } from './use-ai-consent';
@@ -21,6 +22,10 @@ const colors = horizonColors.supportScreens;
 
 function rowArt(id: SettingsArtId) {
   return <Image accessibilityIgnoresInvertColors source={settingsArt[id]} style={styles.artImage} />;
+}
+
+function signInRowArt(id: SignInArtId) {
+  return <Image accessibilityIgnoresInvertColors source={signInArt[id]} style={styles.artImage} />;
 }
 
 type ClearState = { status: 'idle' | 'busy' | 'done'; error: string | null };
@@ -141,10 +146,10 @@ export function SecurityScreen({ userId, phone, onBack, onClearHistory, accountD
     <SupportShell backLabel={strings.back} title={localize('Đăng nhập và bảo mật', 'Sign-in and security')} onBack={onBack}>
       <SupportSection title={localize('Cách đăng nhập', 'Sign-in methods')}>
         <SupportCard>
-          <SupportRow icon="login" title={localize('Số điện thoại', 'Phone number')} detail={phone || localize('Chưa liên kết', 'Not linked')} />
-          <SupportRow icon="login" title="Email" detail={email} />
-          <SupportRow icon="login" title="Google" detail={linked('google')} />
-          <SupportRow icon="login" title="Apple" detail={linked('apple')} />
+          <SupportRow leading={signInRowArt('phone')} title={localize('Số điện thoại', 'Phone number')} detail={phone || localize('Chưa liên kết', 'Not linked')} />
+          <SupportRow leading={signInRowArt('email')} title="Email" detail={email} />
+          <SupportRow leading={signInRowArt('google')} title="Google" detail={linked('google')} />
+          <SupportRow leading={signInRowArt('apple')} title="Apple" detail={linked('apple')} />
         </SupportCard>
       </SupportSection>
       <SupportSection title={strings.privacy}>

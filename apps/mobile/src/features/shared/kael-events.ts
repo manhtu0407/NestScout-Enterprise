@@ -18,6 +18,8 @@ export type KaelApproval = {
 
 export type KaelQuestion = { id: string; prompt: string; options: readonly string[]; date: boolean };
 
+export type KaelPhotoRequest = { id: string; taskId: string; prompt: string; hint: string; max: number };
+
 export const kaelToolOutcomes = ['succeeded', 'failed', 'denied', 'approval_required', 'unavailable', 'uncertain'] as const;
 export type KaelToolOutcome = typeof kaelToolOutcomes[number];
 
@@ -35,6 +37,7 @@ export type KaelEventPayload =
   | { type: 'task_updated'; task: KaelTask }
   | { type: 'approval_required'; approval: KaelApproval }
   | { type: 'question'; question: KaelQuestion }
+  | { type: 'photo_request'; photoRequest: KaelPhotoRequest | null }
   | { type: 'run_completed'; text: string; suggestion?: string }
   | { type: 'run_failed'; code: KaelFailureCode; message: string; retryable: boolean };
 
@@ -72,6 +75,14 @@ function parseQuestion(value: unknown): KaelQuestion | null {
   return { id, prompt, options: options as string[], date };
 }
 
+function parsePhotoRequest(value: unknown): KaelPhotoRequest | null {
+  if (!isObject(value)) return null;
+  const { id, task_id: taskId, prompt, hint, max } = value;
+  if (!isText(id, 64) || id === '' || !isId(taskId) || !isText(prompt, 200) || prompt.trim() === '' || !isText(hint, 200)
+    || !Number.isSafeInteger(max) || (max as number) < 1 || (max as number) > 3) return null;
+  return { id, taskId, prompt, hint, max: max as number };
+}
+
 function parsePayload(value: Json): KaelEventPayload | null {
   switch (value.type) {
     case 'run_started':
@@ -96,6 +107,11 @@ function parsePayload(value: Json): KaelEventPayload | null {
     case 'question': {
       const question = parseQuestion(value.question);
       return question ? { type: 'question', question } : null;
+    }
+    case 'photo_request': {
+      if (value.photo_request === null) return { type: 'photo_request', photoRequest: null };
+      const photoRequest = parsePhotoRequest(value.photo_request);
+      return photoRequest ? { type: 'photo_request', photoRequest } : null;
     }
     case 'run_completed':
       return isText(value.text, 64000) ? { type: 'run_completed', text: value.text, ...(isHint(value.suggestion) ? { suggestion: value.suggestion } : {}) } : null;
@@ -139,7 +155,7 @@ export function createKaelSequence(): (event: Pick<KaelEvent, 'run_id' | 'seq'>)
   };
 }
 
-export type KaelStoredMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete: boolean; sentAt?: number; mediaId?: string };
+export type KaelStoredMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete: boolean; sentAt?: number; mediaId?: string; mediaIds?: readonly string[] };
 
 export type KaelConversationSnapshot = {
   conversationId: string | null;
@@ -147,15 +163,18 @@ export type KaelConversationSnapshot = {
   messages: KaelStoredMessage[];
   tasks: KaelTask[];
   approvals: KaelApproval[];
+  photoRequest?: KaelPhotoRequest;
 };
 
 function parseStoredMessage(value: unknown): KaelStoredMessage | null {
   if (!isObject(value)) return null;
-  const { id, role, content, status, created_at: createdAt, media_id: mediaId } = value;
+  const { id, role, content, status, created_at: createdAt, media_id: mediaId, media_ids: mediaIds } = value;
   if (!isId(id) || (role !== 'user' && role !== 'assistant') || !isText(content) || (status !== 'complete' && status !== 'incomplete')) return null;
   if (mediaId !== undefined && (!isId(mediaId) || role !== 'user')) return null;
+  if (mediaIds !== undefined && (!Array.isArray(mediaIds) || mediaIds.length < 1 || mediaIds.length > 3 || !mediaIds.every(isId) || mediaIds[0] !== mediaId)) return null;
   const sentAt = typeof createdAt === 'string' ? Date.parse(createdAt) : Number.NaN;
-  return { id, role, text: content, incomplete: status === 'incomplete', ...(Number.isFinite(sentAt) ? { sentAt } : {}), ...(typeof mediaId === 'string' ? { mediaId } : {}) };
+  return { id, role, text: content, incomplete: status === 'incomplete', ...(Number.isFinite(sentAt) ? { sentAt } : {}), ...(typeof mediaId === 'string' ? { mediaId } : {}),
+    ...(mediaIds ? { mediaIds: mediaIds as string[] } : {}) };
 }
 
 function parseAll<T>(value: unknown, limit: number, parse: (item: unknown) => T | null): T[] | null {
@@ -171,6 +190,7 @@ export function parseKaelConversationSnapshot(value: unknown): KaelConversationS
   const messages = parseAll(value.messages, 60, parseStoredMessage);
   const tasks = parseAll(value.tasks, 12, parseTask);
   const approvals = parseAll(value.approvals, 12, parseApproval);
-  if (!messages || !tasks || !approvals) return null;
-  return { conversationId, busy: value.busy, messages, tasks, approvals };
+  const photoRequest = value.photo_request === undefined ? undefined : parsePhotoRequest(value.photo_request);
+  if (!messages || !tasks || !approvals || photoRequest === null) return null;
+  return { conversationId, busy: value.busy, messages, tasks, approvals, ...(photoRequest ? { photoRequest } : {}) };
 }

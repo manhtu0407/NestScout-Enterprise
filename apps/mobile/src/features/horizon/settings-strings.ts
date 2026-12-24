@@ -163,7 +163,7 @@ const vi: SettingsStrings = {
   exportSignedOut: 'Đăng nhập để tải dữ liệu của bạn.',
   exportShare: 'Lưu hoặc chia sẻ',
   consentBody: [
-    'Kael gửi tin nhắn, ngữ cảnh trò chuyện tới dịch vụ AI bên ngoài để trả lời. Tắt bất cứ lúc nào, Kael sẽ không trả lời được. Đừng gửi mật khẩu, thông tin thanh toán.',
+    'Kael gửi tin nhắn, ngữ cảnh trò chuyện tới dịch vụ bên ngoài để trả lời. Tắt bất cứ lúc nào, Kael sẽ không trả lời được. Đừng gửi mật khẩu, thông tin thanh toán.',
   ],
   consentNeeded: 'Tin nhắn chưa được gửi. Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư.',
   consentFailed: 'Chưa kiểm tra được. Thử lại nhé.',
@@ -249,7 +249,7 @@ const en: SettingsStrings = {
   exportSignedOut: 'Sign in to download your data.',
   exportShare: 'Save or share',
   consentBody: [
-    'Kael sends your messages and chat context to an external AI service to reply. Turn it off anytime; Kael then cannot reply. Never send passwords or payment details.',
+    'Kael sends your messages and chat context to an external service to reply. Turn it off anytime; Kael then cannot reply. Never send passwords or payment details.',
   ],
   consentNeeded: 'Your message was not sent. Turn on “Share data with Kael” in Settings › Privacy.',
   consentFailed: 'Could not check. Try again.',

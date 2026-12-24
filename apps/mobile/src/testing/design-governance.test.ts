@@ -240,7 +240,7 @@ test('text inputs share one placeholder alignment', () => {
   expect(violations).toEqual([]);
 });
 
-const iconArtDirectories = ['sidebar-icons', 'help-art', 'settings-art', 'rule-icons'];
+const iconArtDirectories = ['sidebar-icons', 'help-art', 'settings-art', 'sign-in-art', 'kael-guide-art', 'empty-art', 'job-art', 'rule-icons'];
 
 test('app icon art files are pairwise distinct images', () => {
   const assets = path.resolve(__dirname, '../../assets');

@@ -51,6 +51,20 @@ pub fn check_model_transition(task: &Value, to: &str) -> Result<(), &'static str
     Ok(())
 }
 
+pub fn service_category_label(service: &str) -> &'static str {
+    match service {
+        "electric" => "Điện",
+        "water" => "Nước",
+        "aircon" => "Máy lạnh",
+        "house-cleaning" => "Vệ sinh nhà",
+        "minor-repair" => "Lắp đặt & sửa chữa nhỏ",
+        "paint" => "Sơn",
+        "sofa" => "Vệ sinh sofa",
+        "other" => "Dịch vụ khác",
+        _ => "Chưa xác định",
+    }
+}
+
 pub fn task_view(task: &Value) -> Value {
     json!({
         "id": task["id"], "title": task["title"], "kind": task["kind"],

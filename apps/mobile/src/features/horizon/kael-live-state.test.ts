@@ -13,7 +13,7 @@ import { workflowSteps } from './requests-screen';
 import type { KaelChatMessage } from './use-kael-conversation';
 
 const quiet: KaelSituation = {
-  conversationKey: 0, messages: [], busy: false, steps: [], tasks: [], approvals: [], question: null, failure: null, composerError: null, processingTaskId: null,
+  conversationKey: 0, messages: [], busy: false, steps: [], tasks: [], approvals: [], question: null, photosRequested: false, failure: null, composerError: null, processingTaskId: null,
   phase: null, phaseIssue: null, progress: null, receipt: null, imageCount: 0, opening: false, listening: false, revealing: false,
 };
 const asked: KaelChatMessage = { id: 'u1', role: 'user', text: 'Máy lạnh chảy nước', sentAt: 1 };
@@ -41,6 +41,7 @@ const conditions: readonly [string, KaelStateName, Partial<KaelSituation>][] = [
   ['the reply streams in', 'answering', { busy: true, messages: [asked, replied], steps: [] }],
   ['the reply is still being typed out', 'answering', { revealing: true, messages: [asked, replied], question: { id: 'q', prompt: '', options: [], date: false } }],
   ['Kael waits for an answer', 'asking', { messages: [asked, replied], question: { id: 'q', prompt: '', options: [], date: false } }],
+  ['Kael waits for scene photos', 'asking', { messages: [asked, replied], photosRequested: true }],
   ['a task needs details', 'asking', { messages: [asked, replied], tasks: [task('waiting_for_input')] }],
   ['an approval waits', 'waiting', { messages: [asked, replied], tasks: [task('waiting_for_approval')], approvals: [approval('confirm')] }],
   ['an approval lapsed', 'warning', { messages: [asked, replied], tasks: [task('waiting_for_approval')] }],

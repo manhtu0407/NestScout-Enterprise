@@ -61,16 +61,16 @@ export function ServiceIntakeRoute() {
   }, [category, legacy, ready, router]);
 
   if (category === undefined) {
-    return <Frame><SupportShell title="Dịch vụ" onBack={back}><SupportEmpty icon="grid" title="Không tìm thấy nhóm dịch vụ" body="Hãy quay lại và chọn một nhóm trong danh sách Dịch vụ." /></SupportShell></Frame>;
+    return <Frame><SupportShell title="Dịch vụ" onBack={back}><SupportEmpty art="category" title="Không tìm thấy nhóm dịch vụ" body="Quay lại và chọn một nhóm khác." /></SupportShell></Frame>;
   }
   if (access.phase === 'bootstrapping' || access.phase === 'resolving') {
-    return <Frame><SupportShell title={category.title} onBack={back}><SupportEmpty icon="clock" title="Đang kiểm tra tài khoản" body="Vui lòng đợi trong giây lát." /></SupportShell></Frame>;
+    return <Frame><SupportShell title={category.title} onBack={back}><SupportEmpty art="loading" title="Đang kiểm tra tài khoản" body="Vui lòng đợi trong giây lát." /></SupportShell></Frame>;
   }
   if (access.phase === 'worker') {
-    return <Frame><SupportShell title={category.title} onBack={back}><SupportEmpty icon="briefcase" title="Bạn đang ở vai trò Thợ" body="Chuyển sang vai trò Khách hàng trong menu để gửi yêu cầu dịch vụ." /></SupportShell></Frame>;
+    return <Frame><SupportShell title={category.title} onBack={back}><SupportEmpty art="worker" title="Bạn đang ở vai trò Thợ" body="Đổi sang Khách hàng để gửi yêu cầu." /></SupportShell></Frame>;
   }
   if (legacy !== 'legacy' || verifiedUserId === null) {
-    return <Frame><SupportShell title={category.title} onBack={back}><SupportEmpty icon="clock" title="Đang mở cuộc trò chuyện" body="Vui lòng đợi trong giây lát." /></SupportShell></Frame>;
+    return <Frame><SupportShell title={category.title} onBack={back}><SupportEmpty art="loading" title="Đang mở cuộc trò chuyện" body="Vui lòng đợi trong giây lát." /></SupportShell></Frame>;
   }
   return (
     <Frame>

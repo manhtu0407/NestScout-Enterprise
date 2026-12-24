@@ -48,6 +48,7 @@ export function deepseekRequestBody(config: DeepSeekConfig, request: ModelReques
     max_tokens: request.maxOutputTokens,
     thinking: { type: config.thinking ? 'enabled' : 'disabled' },
   };
+  if (request.steady && !config.thinking) body.temperature = 0;
   if (request.tools.length > 0) {
     body.tools = request.tools.map(tool => ({
       type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },

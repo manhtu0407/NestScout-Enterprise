@@ -78,10 +78,13 @@ test('a closed, finished or unassigned request does not show the deposit notice'
   }
 });
 
-test('an assigned job tells the Worker the deposit is coming soon and shows no QR action or paid state', async () => {
-  await render(<SampleWorkerJobsScreen initialStage="assigned" onBack={jest.fn()} />);
-  expect(screen.getAllByText(depositComingSoon.worker.title).length).toBeGreaterThan(0);
-  expect(screen.getAllByText(depositComingSoon.worker.hint).length).toBeGreaterThan(0);
+test('a held job tells the Worker once that the deposit is coming soon and shows no QR action or paid state', async () => {
+  const view = await render(<SampleWorkerJobsScreen initialStage="assigned" onBack={jest.fn()} />);
+  expect(screen.queryByText(depositComingSoon.worker.title)).toBeNull();
+  await view.unmount();
+  await render(<SampleWorkerJobsScreen initialStage="holding" onBack={jest.fn()} />);
+  expect(screen.getAllByText(depositComingSoon.worker.title)).toHaveLength(1);
+  expect(screen.getAllByText(depositComingSoon.worker.hint)).toHaveLength(1);
   expect(screen.queryByLabelText(/Quét mã|Thanh toán|Xem điều khoản đặt cọc/i)).toBeNull();
   expect(screen.queryByText(/đã thanh toán|đã đặt cọc/i)).toBeNull();
 });

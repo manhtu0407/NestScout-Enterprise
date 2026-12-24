@@ -1,5 +1,5 @@
 import { Children, Fragment, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
 import { useOnboardingTarget } from '@/features/onboarding';
@@ -8,6 +8,7 @@ import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
+import { emptyArt, type EmptyArtId } from './empty-art';
 import { ScrollEdgeFade } from './scroll-edge-fade';
 
 const metrics = horizonLayout.supportScreens;
@@ -110,12 +111,13 @@ export function SupportRow({ icon, title, detail, danger = false, highlighted = 
   );
 }
 
-export function SupportEmpty({ icon, art, title, body }: { title: string; body: string } & ({ icon: IconName; art?: undefined } | { icon?: undefined; art: ReactNode })) {
+export function SupportEmpty({ art, title, body, children }: { art: EmptyArtId; title: string; body: string; children?: ReactNode }) {
   return (
     <View accessibilityLiveRegion="polite" style={styles.empty}>
-      {icon === undefined ? art : <Icon name={icon} size={metrics.emptyIconSize} color={colors.emptyIcon} />}
+      <Image accessibilityIgnoresInvertColors source={emptyArt[art]} resizeMode="contain" style={styles.emptyArt} />
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyBody}>{body}</Text>
+      {children}
     </View>
   );
 }
@@ -148,6 +150,7 @@ const styles = StyleSheet.create({
   rowTitleDanger: { color: colors.danger },
   rowDetail: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight, marginTop: metrics.rowDetailGap },
   empty: { alignItems: 'center', paddingTop: metrics.emptyPaddingTop, paddingHorizontal: metrics.emptyPaddingHorizontal, gap: metrics.emptyGap },
+  emptyArt: { width: metrics.emptyArtSize, height: metrics.emptyArtSize },
   emptyTitle: { color: horizonColors.text, fontSize: metrics.emptyTitleSize, fontWeight: metrics.emptyTitleWeight, textAlign: 'center' },
   emptyBody: { color: horizonColors.muted, fontSize: metrics.emptyBodySize, lineHeight: metrics.emptyBodyLineHeight, textAlign: 'center' },
 });

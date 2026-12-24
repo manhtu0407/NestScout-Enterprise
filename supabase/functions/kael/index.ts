@@ -1,5 +1,5 @@
 import { readKaelConfig, readKaelEdgeEnvironment, readPerplexityConfig } from '../../../services/kael-core/src/config.ts';
-import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
+import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionPhotosBuilder, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
 import type { Sql } from 'postgres';
 import { searchWeb } from '../../../services/kael-core/src/perplexity.ts';
 import { createServerRpc } from '../../../services/kael-core/src/store.ts';
@@ -35,6 +35,7 @@ const officialVision = {
     checkedAt: 0,
     domain: createEdgeVisionDomain(loadWasm),
     build: createEdgeVisionRequestBuilder(loadWasm),
+    photos: createEdgeVisionPhotosBuilder(loadWasm),
     authorize: async (actor: string, run: string, media: string, payloadHash?: string): Promise<number | null> => {
       if (!standardConfig) return null;
       const response = await createServerRpc(standardConfig)('kael_vision_authorize', {
@@ -110,13 +111,13 @@ async function runMediaCleanup({ supabaseUrl, supabaseServiceKey }: NonNullable<
     if (!queue.ok) throw new Error('queue unavailable');
     const rows = await queue.json() as { id: string; path: string }[];
     const outcomes = await Promise.all(rows.map(async ({ id, path }) => {
-      const [owner, file, extra] = path.split('/');
-      if (!uuid.test(id) || !owner || !uuid.test(owner) || file !== id + '.png' || extra !== undefined) return 'operator';
+      const [folder, file, extra] = path.split('/');
+      if (!uuid.test(id) || !folder || (folder !== 'scene' && !uuid.test(folder)) || file !== id + '.png' || extra !== undefined) return 'operator';
       const failure = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 429 ? 'operator' : 'retry';
       try {
         const removed = await call('/storage/v1/object/kael-media', { prefixes: [path] }, 'DELETE');
         if (!removed.ok) return failure(removed.status);
-        const checked = await call('/storage/v1/object/list/kael-media', { prefix: owner, search: file, limit: 1 });
+        const checked = await call('/storage/v1/object/list/kael-media', { prefix: folder, search: file, limit: 1 });
         if (!checked.ok) return failure(checked.status);
         const objects: unknown = await checked.json();
         if (!Array.isArray(objects) || objects.length !== 0) return 'retry';
@@ -198,7 +199,7 @@ async function durableResearch(request: Request): Promise<Response> {
     }
   };
   if (!await rpc('reserve')) return fail(403, 'budget_or_lease');
-  const result = await searchWeb(provider, body.query, request.signal, fetch, true);
+  const result = await searchWeb(provider, body.query, request.signal, fetch, 'market');
   const outcome = result.status === 'ok' ? (result.requestId ? 'ok' : 'invalid_response') : result.reason;
   const id = result.status === 'ok' ? result.requestId : undefined;
   if (!await rpc('complete', outcome, id)) return fail(503, 'accounting');

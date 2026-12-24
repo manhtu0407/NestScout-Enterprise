@@ -26,6 +26,7 @@ export type ModelRequest = {
   tools: ToolDefinition[];
   maxOutputTokens: number;
   signal: AbortSignal;
+  steady?: boolean;
 };
 
 export type StopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal' | 'content_filter' | 'other';

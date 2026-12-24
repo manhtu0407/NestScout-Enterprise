@@ -1,6 +1,25 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-12-24",
+      "commit": "7ea96c9816cd0f01ed44973208b790015cd9b01f",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm gửi ảnh hiện trường để thợ xem trước khi nhận việc"
+        },
+        {
+          "kind": "fix",
+          "text": "Cải thiện khả năng hiểu tiếng Việt đời thường của Kael"
+        },
+        {
+          "kind": "fix",
+          "text": "Cải thiện việc hỏi an toàn trước khi Kael báo giá"
+        }
+      ]
+    },
+    {
       "version": "0.4.0",
       "date": "2026-12-23",
       "commit": "aca0abac4e9824ac548386c442b2bbfc604dfb6f",

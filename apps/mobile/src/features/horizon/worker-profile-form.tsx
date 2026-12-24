@@ -52,7 +52,11 @@ export function WorkerProfileForm({ profile, fallbackName, section, busy, notice
   };
 
   const save = async () => {
-    const result = validateWorkerProfileFields({ ...fields, skills: joinSkills(fields.skills, skillEntry) });
+    const latest = toWorkerProfileFields(profile, fallbackName);
+    const kept = (key: keyof WorkerProfileFields) => fields[key] === initial[key] ? latest[key] : fields[key];
+    const result = validateWorkerProfileFields({
+      name: kept('name'), trade: kept('trade'), area: kept('area'), experience: kept('experience'), about: kept('about'), skills: joinSkills(kept('skills'), skillEntry),
+    });
     if (result.draft === null) return onError(result.error);
     setSaving(true);
     if (await run({ type: 'save', draft: result.draft })) setSaved(true);

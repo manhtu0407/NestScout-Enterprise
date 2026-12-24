@@ -2,7 +2,10 @@ import { authenticatedRequest } from '@/lib/authenticated-rest';
 
 import type { KaelRestRequest } from './kael-runtime-repository';
 
-export type KaelKnowledgeSource = Readonly<{ sourceId: string; revision: number; contentHash: string; kind: 'synthetic_case' | 'product_fact'; title: string; excerpt: string }>;
+const knowledgeKinds = ['synthetic_case', 'product_fact', 'government_rule', 'vietnamese_article'] as const;
+type KaelKnowledgeKind = (typeof knowledgeKinds)[number];
+
+export type KaelKnowledgeSource = Readonly<{ sourceId: string; revision: number; contentHash: string; kind: KaelKnowledgeKind; title: string; excerpt: string }>;
 
 export type KaelKnowledgeLookup = Readonly<{ sourceId: string; revision: number; contentHash: string }>;
 
@@ -11,11 +14,15 @@ const hashPattern = /^[0-9a-f]{64}$/;
 const maxLookups = 8;
 const excerptLength = 600;
 
+function isKnowledgeKind(value: unknown): value is KaelKnowledgeKind {
+  return knowledgeKinds.some(kind => kind === value);
+}
+
 function parseSource(value: unknown): KaelKnowledgeSource | null {
   if (typeof value !== 'object' || value === null) return null;
   const row = value as Record<string, unknown>;
   if (typeof row.source_id !== 'string' || !sourceIdPattern.test(row.source_id) || !Number.isSafeInteger(row.revision) || typeof row.content_hash !== 'string' || !hashPattern.test(row.content_hash)
-    || (row.source_kind !== 'synthetic_case' && row.source_kind !== 'product_fact') || typeof row.title !== 'string' || row.title === '') return null;
+    || !isKnowledgeKind(row.source_kind) || typeof row.title !== 'string' || row.title === '') return null;
   const content = typeof row.content === 'string' ? row.content : '';
   return { sourceId: row.source_id, revision: row.revision as number, contentHash: row.content_hash, kind: row.source_kind, title: row.title.slice(0, 200), excerpt: content.slice(0, excerptLength) };
 }

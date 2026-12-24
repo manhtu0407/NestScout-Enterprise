@@ -2,13 +2,13 @@ import type { LegalDocument } from './legal-content';
 
 export const privacyVi: LegalDocument = {
   title: "Chính sách quyền riêng tư",
-  versionId: "2026-12-23-v1.1",
-  version: "Phiên bản dự thảo 2026-12-23 (v1.1) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
+  versionId: "2026-12-24-v1.2",
+  version: "Phiên bản dự thảo 2026-12-24 (v1.2) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
   notice: "Bản dự thảo, chưa phải chính sách phát hành chính thức. Đang chờ kiểm kê dữ liệu thực tế, rà soát pháp lý và bổ sung thông tin đơn vị vận hành.",
   summary: [
-    "NestScout là nền tảng hỗ trợ khách hàng kết nối với thợ cung cấp dịch vụ nhà ở và sử dụng trợ lý AI Kael. Để hoạt động, NestScout có thể cần thông tin liên hệ, thông tin yêu cầu dịch vụ, ảnh, nội dung trò chuyện và một số dữ liệu kỹ thuật.",
-    "Chỉ sử dụng dữ liệu cho mục đích được công bố và có căn cứ hợp pháp. Chúng tôi không mặc nhiên dùng tin nhắn, ảnh hoặc địa chỉ nhà của bạn để quảng cáo hay huấn luyện mô hình AI.",
-    "Chia sẻ có giới hạn. Thợ chỉ được cung cấp những thông tin cần thiết cho yêu cầu dịch vụ theo giai đoạn và quyền truy cập phù hợp. Một phần nội dung sử dụng Kael có thể được chuyển đến nhà cung cấp AI bên thứ ba sau khi được thông báo và có sự cho phép hợp lệ khi cần.",
+    "NestScout là nền tảng hỗ trợ khách hàng kết nối với thợ cung cấp dịch vụ nhà ở và sử dụng trợ lý tự động Kael. Để hoạt động, NestScout có thể cần thông tin liên hệ, thông tin yêu cầu dịch vụ, ảnh, nội dung trò chuyện và một số dữ liệu kỹ thuật.",
+    "Chỉ sử dụng dữ liệu cho mục đích được công bố và có căn cứ hợp pháp. Chúng tôi không mặc nhiên dùng tin nhắn, ảnh hoặc địa chỉ nhà của bạn để quảng cáo hay huấn luyện hệ thống tự động.",
+    "Chia sẻ có giới hạn. Thợ chỉ được cung cấp những thông tin cần thiết cho yêu cầu dịch vụ theo giai đoạn và quyền truy cập phù hợp. Khi bạn dùng Kael, một phần nội dung trò chuyện được xử lý bởi dịch vụ bên ngoài, chỉ sau khi bạn được thông báo và đồng ý.",
     "Bạn có quyền kiểm soát dữ liệu. Bạn có thể đề nghị xem, sửa, rút lại sự đồng ý trong trường hợp áp dụng, hạn chế xử lý hoặc xóa dữ liệu theo quy định pháp luật. Một số bản ghi giao dịch có thể cần được giữ lại hợp pháp ngay cả khi tài khoản hoặc hội thoại đã được xóa.",
     "Hãy bảo vệ thông tin trong ảnh và tin nhắn. Tránh gửi giấy tờ tùy thân, mật khẩu, dữ liệu tài chính hay hình ảnh người khác nếu không thực sự cần thiết.",
     "Tóm tắt hỗ trợ đọc nhanh; các mục dưới đây giải thích chi tiết. Đây không phải sự đồng ý chung cho mọi hoạt động xử lý dữ liệu. Khi pháp luật hoặc quy định nền tảng yêu cầu, NestScout phải có thông báo và thao tác đồng ý riêng."
@@ -19,7 +19,7 @@ export const privacyVi: LegalDocument = {
       paragraphs: [
         "1.1. NestScout là tên ứng dụng. Chủ thể chịu trách nhiệm vận hành và xác định mục đích, phương tiện xử lý dữ liệu cá nhân (trong phạm vi vai trò thực tế) là [Chờ cung cấp: TÊN PHÁP LÝ], mã số đăng ký [Chờ cung cấp: MÃ SỐ], địa chỉ [Chờ cung cấp: ĐỊA CHỈ] (gọi là “NestScout”, “chúng tôi”). Kênh liên hệ về dữ liệu cá nhân được nêu tại Mục 15.",
         "1.2. Chính sách áp dụng cho những người sử dụng ứng dụng NestScout với tư cách Khách hàng, Thợ hoặc các vai trò được cung cấp hợp pháp trong ứng dụng; áp dụng với các kênh web, trợ giúp và tính năng liên kết do NestScout quản lý trong phạm vi được công bố.",
-        "1.3. “Dữ liệu cá nhân” là thông tin có thể xác định trực tiếp hoặc gián tiếp một người theo pháp luật. “Xử lý” bao gồm thu thập, lưu trữ, sử dụng, truy cập, chia sẻ, truyền, chỉnh sửa, xóa hoặc hoạt động xử lý khác. Các bên cung cấp hạ tầng, phân tích hoặc AI có thể có tư cách pháp lý về dữ liệu khác nhau tùy thỏa thuận và cách hoạt động thực tế.",
+        "1.3. “Dữ liệu cá nhân” là thông tin có thể xác định trực tiếp hoặc gián tiếp một người theo pháp luật. “Xử lý” bao gồm thu thập, lưu trữ, sử dụng, truy cập, chia sẻ, truyền, chỉnh sửa, xóa hoặc hoạt động xử lý khác. Các bên cung cấp hạ tầng, phân tích hoặc xử lý dữ liệu có thể có tư cách pháp lý về dữ liệu khác nhau tùy thỏa thuận và cách hoạt động thực tế.",
         "1.4. Chính sách này được đọc cùng Điều khoản dịch vụ trong mục Cài đặt của ứng dụng. Điều khoản dịch vụ quy định giao dịch, vai trò và trách nhiệm cung cấp dịch vụ; Chính sách này tập trung vào dữ liệu cá nhân. Khi một hoạt động cần sự đồng ý cụ thể, việc chấp nhận Điều khoản dịch vụ không tự động thay thế sự đồng ý đó."
       ]
     },
@@ -30,11 +30,11 @@ export const privacyVi: LegalDocument = {
         "2.2. Thông tin yêu cầu dịch vụ của Khách hàng: địa chỉ hoặc khu vực cần phục vụ, mô tả vấn đề, ảnh/video/tệp do người dùng chủ động gửi (nếu tính năng hỗ trợ), lịch hẹn, thông tin về loại công việc, báo giá, thay đổi phát sinh, xác nhận, phản ánh và đánh giá.",
         "2.3. Thông tin của Thợ: thông tin nhận diện và liên hệ, khu vực và loại dịch vụ cung cấp, hồ sơ năng lực hoặc giấy phép/chứng chỉ khi cần; thông tin công việc đã nhận, trạng thái thực hiện, ảnh hóa đơn vật tư, sổ hoa hồng, điểm vi phạm, phản ánh và đánh giá. Giấy tờ định danh, dữ liệu thanh toán, tài khoản ngân hàng hoặc tài liệu nhạy cảm chỉ được thu thập khi chức năng thực tế và căn cứ pháp lý cho phép, với thông báo riêng khi cần.",
         "2.4. Dữ liệu trao đổi và tương tác: tin nhắn với Thợ, lịch sử tương tác với Kael, nội dung người dùng yêu cầu Kael xử lý, thông tin xác nhận hoặc từ chối một hành động, mã tham chiếu giao dịch và các bản ghi cần để đối soát trạng thái.",
-        "2.5. Dữ liệu thiết bị và vận hành: phiên đăng nhập, phiên bản ứng dụng, hệ điều hành, địa chỉ IP, thời điểm sử dụng, nhật ký hoạt động, thông báo lỗi, sự kiện bảo mật hoặc dữ liệu kỹ thuật khác nếu được hệ thống/SDK thực tế thu thập. Dữ liệu này không mặc nhiên được dùng cho theo dõi quảng cáo. Ứng dụng hiện không tích hợp SDK phân tích, quảng cáo hoặc báo lỗi bên thứ ba riêng.",
+        "2.5. Dữ liệu thiết bị và vận hành: phiên đăng nhập, phiên bản ứng dụng, hệ điều hành, địa chỉ IP, thời điểm sử dụng, nhật ký hoạt động, thông báo lỗi, sự kiện bảo mật hoặc dữ liệu kỹ thuật khác nếu ứng dụng thực tế thu thập. Dữ liệu này không mặc nhiên được dùng cho theo dõi quảng cáo. Ứng dụng hiện không gắn công cụ phân tích, quảng cáo hoặc báo lỗi riêng của bên thứ ba.",
         "2.6. Khu vực và vị trí: Khách hàng nhập địa chỉ và chọn quận, huyện; Thợ chọn các quận, huyện nhận việc. Vị trí thiết bị chỉ được đọc một lần khi Khách hàng bật “Tìm thợ gần chỗ tôi” hoặc khi Thợ lưu điểm xuất phát, và chỉ khi người dùng cho phép. Ứng dụng không theo dõi vị trí ở chế độ nền.",
         "2.7. Vị trí được làm tròn khoảng 100 m, chỉ dùng để lọc khoảng cách và không hiển thị cho bên kia. Người dùng từ chối vẫn dùng được ứng dụng theo quận, huyện và có thể xóa vị trí đã lưu trong Đăng nhập và bảo mật.",
         "2.8. Dữ liệu người khác trong nội dung do người dùng cung cấp: ảnh căn nhà, hình ảnh người thân, thông tin liên hệ của người khác hoặc dữ liệu bên thứ ba có thể vô tình xuất hiện trong nội dung gửi lên. Người dùng được đề nghị không chia sẻ dữ liệu không cần thiết và chỉ cung cấp thông tin của người khác khi có căn cứ hợp pháp.",
-        "2.9. Dữ liệu thực tế phải được đối chiếu với ứng dụng, cơ sở dữ liệu, SDK, logs và đối tác đang hoạt động. Không được công bố mục này như một danh sách hoàn chỉnh trước khi có kết quả kiểm kê dữ liệu."
+        "2.9. Dữ liệu thực tế phải được đối chiếu với ứng dụng, nơi lưu trữ, nhật ký hệ thống và đối tác đang hoạt động. Không được công bố mục này như một danh sách hoàn chỉnh trước khi có kết quả kiểm kê dữ liệu."
       ]
     },
     {
@@ -49,7 +49,7 @@ export const privacyVi: LegalDocument = {
         "• Phát hiện, ngăn chặn hành vi gian lận, truy cập trái phép hoặc sự cố; thực hiện nghĩa vụ hợp pháp với cơ quan có thẩm quyền.",
         "• Cải thiện chất lượng, độ ổn định hoặc an toàn hệ thống trong phạm vi được công bố và có căn cứ xử lý hợp pháp.",
         "3.2. Tùy hoạt động, căn cứ xử lý có thể là sự đồng ý hợp lệ của chủ thể dữ liệu hoặc trường hợp xử lý không cần sự đồng ý do pháp luật quy định. NestScout không tự động coi “thực hiện hợp đồng” hoặc “tiếp tục sử dụng ứng dụng” là sự cho phép vô hạn đối với mọi dữ liệu và mục đích.",
-        "3.3. Các hoạt động tùy chọn như quảng cáo, ưu đãi, phân tích ngoài phạm vi cần thiết hoặc sử dụng dữ liệu cá nhân để huấn luyện/cải thiện mô hình AI — nếu được đề xuất triển khai — phải được đánh giá căn cứ pháp lý, thông báo rõ và xin phép riêng khi cần trước khi triển khai. Việc người dùng từ chối mục đích không thiết yếu không được bị sử dụng làm lý do mặc nhiên ngăn họ truy cập chức năng cốt lõi không phụ thuộc vào mục đích đó."
+        "3.3. Các hoạt động tùy chọn như quảng cáo, ưu đãi, phân tích ngoài phạm vi cần thiết hoặc sử dụng dữ liệu cá nhân để huấn luyện hoặc cải thiện hệ thống tự động — nếu được đề xuất triển khai — phải được đánh giá căn cứ pháp lý, thông báo rõ và xin phép riêng khi cần trước khi triển khai. Việc người dùng từ chối mục đích không thiết yếu không được bị sử dụng làm lý do mặc nhiên ngăn họ truy cập chức năng cốt lõi không phụ thuộc vào mục đích đó."
       ]
     },
     {
@@ -71,14 +71,14 @@ export const privacyVi: LegalDocument = {
       ]
     },
     {
-      heading: "6. Kael, nhà cung cấp mô hình AI và bộ nhớ",
+      heading: "6. Kael, nội dung trò chuyện và bộ nhớ",
       paragraphs: [
-        "6.1. Kael là trợ lý AI. Khi sử dụng Kael, một phần nội dung người dùng nhập, thông tin ngữ cảnh phù hợp và dữ liệu liên quan đến yêu cầu có thể cần được xử lý để tạo phản hồi hoặc thực hiện tác vụ theo yêu cầu.",
-        "6.2. Khi Kael dùng dịch vụ AI của bên thứ ba, NestScout phải thông báo bên nhận, loại dữ liệu, mục đích, địa điểm xử lý nếu có liên quan và cơ chế đồng ý phù hợp trước khi gửi dữ liệu cá nhân. Cấu hình hiện hỗ trợ Anthropic và DeepSeek để tạo câu trả lời; khi tìm kiếm web được bật, Kael có thể gửi truy vấn tới Perplexity. Dịch vụ thực tế có thể khác theo từng bản triển khai. Danh sách đơn vị đang hoạt động, dữ liệu được gửi, mục đích, nơi xử lý và thời hạn lưu giữ cần được xác minh và công bố trước khi phát hành chính thức: [Chờ xác minh: DANH MỤC ĐƠN VỊ XỬ LÝ AI + THÔNG TIN TƯƠNG ỨNG].",
-        "6.3. NestScout chỉ nên chuyển lượng ngữ cảnh cần thiết cho từng tác vụ, hạn chế truyền thông tin định danh không liên quan và không mặc nhiên gửi toàn bộ lịch sử hội thoại hoặc tệp đính kèm cho mỗi lần gọi mô hình. Người dùng được khuyến nghị tránh gửi thông tin nhạy cảm không cần thiết qua Kael.",
-        "6.4. Hội thoại, bộ nhớ cá nhân hóa và nhật ký xác nhận giao dịch là ba loại dữ liệu khác nhau. Nếu ứng dụng có chức năng bộ nhớ, NestScout phải giải thích bộ nhớ ghi nhận gì, có thể bật/tắt hoặc xóa ra sao, và hệ quả với các chức năng của Kael. Không khẳng định nút bật/tắt bộ nhớ hoặc xóa lịch sử đã hoạt động khi chưa kiểm chứng trên thiết bị và backend.",
+        "6.1. Kael là trợ lý tự động, không phải người thật. Khi bạn trò chuyện với Kael, nội dung bạn nhập, phần trò chuyện liên quan và thông tin về yêu cầu của bạn có thể được xử lý để trả lời hoặc làm việc bạn nhờ.",
+        "6.2. Để trả lời, Kael dùng thêm dịch vụ bên ngoài. Dữ liệu được gửi gồm tin nhắn, phần trò chuyện liên quan và ảnh bạn chọn gửi. Khi cần tra cứu thông tin, Kael gửi câu tìm và nội dung tin nhắn sau khi che số điện thoại, địa chỉ mà hệ thống nhận ra. Mục đích là tạo câu trả lời, xem ảnh sự cố và tìm thông tin phù hợp. Địa điểm xử lý có thể ở ngoài Việt Nam. Kael chỉ gửi khi bạn đã bật “Chia sẻ dữ liệu với Kael” và bạn có thể tắt bất cứ lúc nào. Bạn có thể hỏi về bên nhận dữ liệu, nơi xử lý và thời hạn lưu giữ qua Mục 15: [Chờ xác minh: DANH MỤC ĐƠN VỊ XỬ LÝ DỮ LIỆU + THÔNG TIN TƯƠNG ỨNG].",
+        "6.3. NestScout chỉ gửi phần nội dung cần cho từng việc, hạn chế gửi thông tin nhận dạng không liên quan và không mặc nhiên gửi toàn bộ lịch sử trò chuyện hoặc mọi tệp đính kèm. Bạn nên tránh gửi thông tin nhạy cảm không cần thiết cho Kael.",
+        "6.4. Hội thoại, bộ nhớ cá nhân hóa và nhật ký xác nhận giao dịch là ba loại dữ liệu khác nhau. Nếu ứng dụng có chức năng bộ nhớ, NestScout phải giải thích bộ nhớ ghi nhận gì, có thể bật/tắt hoặc xóa ra sao, và hệ quả với các chức năng của Kael. Không khẳng định nút bật/tắt bộ nhớ hoặc xóa lịch sử đã hoạt động khi chưa kiểm chứng trên thiết bị và hệ thống.",
         "6.5. Việc xóa hội thoại hoặc tắt bộ nhớ không mặc nhiên xóa các chứng cứ về thao tác xác nhận, báo giá hay tranh chấp cần lưu giữ hợp pháp. NestScout phải giải thích rõ phạm vi xóa, dữ liệu còn lưu và lý do.",
-        "6.6. Không được mặc định sử dụng dữ liệu cá nhân để huấn luyện, tinh chỉnh hoặc chia sẻ cho mục đích huấn luyện mô hình ngoài mục đích đã được công bố và có căn cứ pháp lý tương ứng. NestScout phải kiểm tra thỏa thuận/cài đặt thực tế của từng nhà cung cấp trước khi tuyên bố rằng dữ liệu có hoặc không được nhà cung cấp lưu giữ hay dùng cho huấn luyện."
+        "6.6. Không được mặc định sử dụng dữ liệu cá nhân để huấn luyện hệ thống tự động, hoặc chia sẻ cho mục đích đó, ngoài mục đích đã được công bố và có căn cứ pháp lý tương ứng. NestScout phải kiểm tra thỏa thuận và cài đặt thực tế của từng bên nhận trước khi tuyên bố rằng dữ liệu có hoặc không được bên đó lưu giữ hay dùng để huấn luyện."
       ]
     },
     {
@@ -87,13 +87,13 @@ export const privacyVi: LegalDocument = {
         "7.1. Trong phạm vi cần thiết và hợp pháp, dữ liệu có thể được xử lý bởi đơn vị cung cấp hạ tầng đám mây, xác thực/OTP, lưu trữ, thông báo, hỗ trợ khách hàng, phân tích lỗi, bảo mật và những nhà cung cấp công nghệ khác đang thực sự phục vụ NestScout. Danh mục liên quan được công bố tại [Chờ cung cấp: DANH SÁCH ĐỐI TÁC/ĐƠN VỊ XỬ LÝ ĐÃ KIỂM CHỨNG + LINK].",
         "7.2. NestScout phải đánh giá quyền truy cập, giới hạn mục đích, biện pháp bảo vệ, yêu cầu xóa/trả dữ liệu và các trách nhiệm có liên quan của bên nhận. Việc dùng dịch vụ bên ngoài không làm NestScout mất đi nghĩa vụ pháp lý thuộc trách nhiệm của mình.",
         "7.3. Dữ liệu có thể được cung cấp cho cơ quan có thẩm quyền hoặc bên liên quan khi có căn cứ pháp luật hợp lệ, yêu cầu hợp pháp hoặc trong trường hợp cần thiết để bảo vệ quyền, lợi ích hợp pháp theo pháp luật. NestScout không công khai nội dung riêng tư của Người dùng chỉ vì có yêu cầu không được xác minh.",
-        "7.4. Chủ trương của NestScout là không kinh doanh dữ liệu cá nhân của người dùng. Trước khi công bố câu này như một cam kết chính thức, cần kiểm tra mọi luồng dữ liệu, SDK quảng cáo/đo lường và hợp đồng đối tác để bảo đảm không tồn tại hoạt động trái với tuyên bố."
+        "7.4. Chủ trương của NestScout là không kinh doanh dữ liệu cá nhân của người dùng. Trước khi công bố câu này như một cam kết chính thức, cần kiểm tra mọi luồng dữ liệu, công cụ quảng cáo/đo lường và hợp đồng đối tác để bảo đảm không tồn tại hoạt động trái với tuyên bố."
       ]
     },
     {
       heading: "8. Xử lý và chuyển dữ liệu ra ngoài Việt Nam",
       paragraphs: [
-        "8.1. Tùy cấu hình hạ tầng và nhà cung cấp công nghệ, dữ liệu cá nhân có thể được lưu trữ, truy cập hoặc xử lý từ ngoài Việt Nam. Địa điểm xử lý cụ thể không được suy đoán từ tên thương hiệu của nhà cung cấp hoặc khu vực database mà phải xác minh theo từng dịch vụ, logs, hỗ trợ, sao lưu và luồng API đang hoạt động.",
+        "8.1. Tùy cấu hình hạ tầng và nhà cung cấp công nghệ, dữ liệu cá nhân có thể được lưu trữ, truy cập hoặc xử lý từ ngoài Việt Nam. Địa điểm xử lý cụ thể không được suy đoán từ tên thương hiệu của nhà cung cấp hoặc nơi đặt máy chủ mà phải xác minh theo từng dịch vụ, nhật ký, hỗ trợ, sao lưu và luồng dữ liệu đang hoạt động.",
         "8.2. Khi có hoạt động chuyển dữ liệu cá nhân xuyên biên giới, NestScout sẽ thực hiện nghĩa vụ thông báo, bảo vệ, đánh giá tác động, hồ sơ và các thủ tục áp dụng theo pháp luật Việt Nam, có tính đến các trường hợp ngoại lệ hợp pháp khi có.",
         "8.3. Thông tin tóm tắt về bên nhận và quốc gia/vùng xử lý khi xác định được: [Chờ cung cấp: BẢNG LUỒNG DỮ LIỆU XUYÊN BIÊN GIỚI ĐÃ KIỂM CHỨNG + LINK]. Mục này phải được hoàn thiện trước khi công bố nếu thực tế có luồng dữ liệu xuyên biên giới cần công khai."
       ]
@@ -102,7 +102,7 @@ export const privacyVi: LegalDocument = {
       heading: "9. Bảo vệ dữ liệu và kiểm soát truy cập",
       paragraphs: [
         "9.1. NestScout áp dụng những biện pháp kỹ thuật, tổ chức và quản trị phù hợp với tính chất, quy mô và rủi ro xử lý dữ liệu cá nhân, bao gồm phân quyền truy cập, bảo vệ tài khoản, quản lý khóa/bí mật, ghi nhận sự kiện an ninh và kiểm tra quyền truy cập ở phạm vi cần thiết.",
-        "9.2. Những tuyên bố cụ thể như mã hóa dữ liệu ở trạng thái lưu trữ, mã hóa khi truyền tải, tách biệt dữ liệu giữa tài khoản, tự động xóa logs hay kiểm toán bảo mật chỉ được công bố khi đã có bằng chứng triển khai thực tế; không coi việc dùng một nhà cung cấp có tính năng bảo mật là bằng chứng cấu hình đúng của NestScout.",
+        "9.2. Những tuyên bố cụ thể như mã hóa dữ liệu ở trạng thái lưu trữ, mã hóa khi truyền tải, tách biệt dữ liệu giữa tài khoản, tự động xóa nhật ký hay kiểm toán bảo mật chỉ được công bố khi đã có bằng chứng triển khai thực tế; không coi việc dùng một nhà cung cấp có tính năng bảo mật là bằng chứng cấu hình đúng của NestScout.",
         "9.3. Người dùng cần giữ bí mật mã OTP và phương thức đăng nhập, cảnh giác với yêu cầu gửi giấy tờ hoặc mật khẩu trái quy trình; báo sự cố qua Mục 15. Không hệ thống nào có thể được bảo đảm an toàn tuyệt đối."
       ]
     },
@@ -113,7 +113,7 @@ export const privacyVi: LegalDocument = {
         "10.2. Nhóm dữ liệu cần có chính sách lưu giữ riêng gồm: dữ liệu tài khoản và xác thực; lịch sử giao dịch và bằng chứng xác nhận; tin nhắn/ảnh; bộ nhớ Kael; nhật ký lỗi, bảo mật và đồng ý; dữ liệu từ bên xử lý; bản sao lưu. Việc lưu trữ bằng chứng giao dịch phải tuân thủ nghĩa vụ pháp luật tương ứng và không có nghĩa toàn bộ lịch sử trò chuyện được lưu vô thời hạn.",
         "10.3. Khi nhận yêu cầu xóa hợp lệ, NestScout sẽ xác định loại dữ liệu, quyền chủ thể, nghĩa vụ giữ lại và phạm vi liên quan đến bên xử lý; tiến hành xóa/ẩn danh hoặc xử lý tương ứng trong thời hạn pháp luật quy định. Dữ liệu cần tiếp tục lưu giữ hợp pháp được tách biệt, giới hạn quyền truy cập và không dùng cho mục đích mới không phù hợp.",
         "10.4. Vị trí của một yêu cầu được xóa 30 ngày sau khi công việc hoàn tất hoặc yêu cầu bị hủy, và sau 90 ngày nếu yêu cầu không có Thợ nhận. Điểm xuất phát của Thợ được giữ đến khi Thợ xóa hoặc xóa tài khoản.",
-        "10.5. Việc xóa dữ liệu khỏi giao diện chưa chắc đồng nghĩa bản sao lưu, logs hoặc bản dữ liệu đã chuyển cho bên xử lý được xóa tức thời. NestScout phải công bố quy trình xử lý các bản sao này theo chính sách lưu giữ đã được xác minh, thay vì tuyên bố “xóa hoàn toàn ngay lập tức”."
+        "10.5. Việc xóa dữ liệu khỏi giao diện chưa chắc đồng nghĩa bản sao lưu, nhật ký hoặc bản dữ liệu đã chuyển cho bên xử lý được xóa tức thời. NestScout phải công bố quy trình xử lý các bản sao này theo chính sách lưu giữ đã được xác minh, thay vì tuyên bố “xóa hoàn toàn ngay lập tức”."
       ]
     },
     {

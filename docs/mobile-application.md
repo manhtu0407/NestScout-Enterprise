@@ -587,12 +587,15 @@ blocks for avatars and text lines with a soft mint highlight sweeping across
 them. It replaces a spinner only while something is genuinely loading and never
 stands in for an error or for invented data.
 
-Two places use it. The first-open screen of the Horizon home flow renders
-`KaelHomeLoading` while the access state is `bootstrapping` or `resolving`
-(`EntryRedirect` takes a `pending` render prop and keeps its original
-accessibility label, so the busy announcement is unchanged). Its blocks match the
-real header, the Kael avatar position, the chat area and the composer, so the
-screen does not jump when the home screen replaces it. The sidebar renders
+Two places use it. Opening the app never shows one: the home screen and its
+opening mount at once, stay non-interactive while the access state is
+`bootstrapping` or `resolving`, and carry on in place when the account settles.
+`KaelHomeLoading` stands in only when the account is checked again after that, or
+while a locked draft waits for its owner, so one account never sees another's
+content (`EntryRedirect` takes a `pending` render prop and keeps its original
+accessibility label). Its blocks match the real header, the Kael seat above the
+composer and the composer, so the screen does not jump. Every route other than
+the home screen still waits behind the access loading view. The sidebar renders
 `RecentSkeleton` in the "Gần đây" group while `recentLoading` is true. The other
 sidebar rows are static content and are never skeletonised.
 
@@ -765,8 +768,8 @@ without an `ai_sharing` record sees no card or dialog; sending a message sends n
 the composer explains that the Share data with Kael switch in Settings › Privacy must be turned
 on first. The same choice can be changed at any time with that switch. Before the switch, the screen explains that prompts, conversation
 history, related request and job details, and reply preferences may be sent to the
-configured model provider. When web search is enabled, the search query may also be sent
-to Perplexity. No Kael message is sent without an `ai_sharing` record; both the app and
+configured model provider. When web search is enabled, search phrases and the message
+text with phone numbers and addresses masked may also be sent to Perplexity. No Kael message is sent without an `ai_sharing` record; both the app and
 the backend enforce this. Users can withdraw the choice in Settings › Privacy. Turning
 on AI sharing does not accept the Terms or Privacy Policy.
 

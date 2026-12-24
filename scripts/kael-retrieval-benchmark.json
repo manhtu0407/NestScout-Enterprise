@@ -1,14 +1,14 @@
 {
   "evidence_type": "local_postgres_real_sql",
-  "measured_at": "2026-11-04T14:23:06.333Z",
-  "corpus_version": "kael-vi-2026-11-04-v1",
-  "corpus_hash": "64209006e86dea921c33fa7454f3eab687e177b27246c66f521819debd38cc1a",
+  "measured_at": "2026-12-23T23:38:28.473Z",
+  "corpus_version": "kael-vi-2026-12-24-v5",
+  "corpus_hash": "5c29b02c74fbd4b84c49032b910d5b71fc3211783b4ecfcb9a169a20b36b35bb",
   "retrieval_implementation": "lexical-v1",
-  "migration_hash": "425965032271a9414d171966d303b63010714687233083c000d014b26ad48138",
+  "migration_hash": "d4e755d7516664895a2ab6dec225bbbea111925f010a9183029737a97fc06d05",
   "probe_hash": "956214f78997ae338a050de90d5032e9b9cb352bfcd3b7597961de1747a85a8b",
   "probe_provenance": "agent_authored_separately_from_corpus; agent_validated; not_human_reviewed",
   "environment": {
-    "platform": "win32 10.0.26200",
+    "platform": "win32 10.0.26300",
     "cpu": "12th Gen Intel(R) Core(TM) i7-12700H",
     "logical_cpus": 20,
     "memory_gib": 16,
@@ -30,8 +30,8 @@
       "empty_results": 68,
       "false_positive_no_match_queries": [],
       "duplicate_source_rate": 0,
-      "p50_sql_ms": 4.922,
-      "p95_sql_ms": 10.471,
+      "p50_sql_ms": 3.331,
+      "p95_sql_ms": 4.485,
       "returned_sources": 4,
       "tool_calls": 72,
       "safety_probes": 8,
@@ -99,19 +99,19 @@
       "strategy": "lexical",
       "probes": 72,
       "positive_probes": 59,
-      "recall_at_3": 0.9152542372881356,
+      "recall_at_3": 0.847457627118644,
       "recall_at_5": 0.9152542372881356,
-      "mrr_at_10": 0.8954802259887006,
-      "no_result_precision": 0.9166666666666666,
-      "empty_results": 12,
+      "mrr_at_10": 0.6666666666666666,
+      "no_result_precision": 1,
+      "empty_results": 11,
       "false_positive_no_match_queries": [
         "policy-06",
         "negative-04"
       ],
       "duplicate_source_rate": 0,
-      "p50_sql_ms": 5.287,
-      "p95_sql_ms": 9.014,
-      "returned_sources": 136,
+      "p50_sql_ms": 3.435,
+      "p95_sql_ms": 4.713,
+      "returned_sources": 202,
       "tool_calls": 72,
       "safety_probes": 8,
       "safety_recall_at_5": 1,
@@ -130,14 +130,14 @@
     {
       "id": "intent-01",
       "strategy": "exact_alias",
-      "latency_ms": 16.202,
+      "latency_ms": 8.912,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-01",
       "strategy": "lexical",
-      "latency_ms": 9.014,
+      "latency_ms": 5.672,
       "status": "matched",
       "sources": [
         "electrical.breaker-trip",
@@ -148,79 +148,92 @@
     {
       "id": "intent-02",
       "strategy": "exact_alias",
-      "latency_ms": 5.054,
+      "latency_ms": 3.63,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-02",
       "strategy": "lexical",
-      "latency_ms": 5.606,
+      "latency_ms": 3.926,
       "status": "matched",
       "sources": [
-        "electrical.switch-hot"
+        "article.bon-cau-nuoc-soi",
+        "article.hoa-chat-thong-tac",
+        "electrical.switch-hot",
+        "electrical.switch-replace",
+        "article.o-cam-chay"
       ]
     },
     {
       "id": "intent-03",
       "strategy": "exact_alias",
-      "latency_ms": 8.572,
+      "latency_ms": 4.039,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-03",
       "strategy": "lexical",
-      "latency_ms": 8.924,
+      "latency_ms": 4.245,
       "status": "matched",
       "sources": [
+        "article.vat-dung-dinh-ky",
         "plumbing.sink-slow"
       ]
     },
     {
       "id": "intent-04",
       "strategy": "exact_alias",
-      "latency_ms": 8.632,
+      "latency_ms": 4.479,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-04",
       "strategy": "lexical",
-      "latency_ms": 10.567,
-      "status": "no_reliable_match",
-      "sources": []
+      "latency_ms": 4.481,
+      "status": "matched",
+      "sources": [
+        "article.bon-cau-nuoc-soi"
+      ]
     },
     {
       "id": "intent-05",
       "strategy": "exact_alias",
-      "latency_ms": 10.471,
+      "latency_ms": 4.025,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-05",
       "strategy": "lexical",
-      "latency_ms": 8.033,
+      "latency_ms": 4.457,
       "status": "matched",
       "sources": [
+        "article.dieu-hoa-chay-nuoc",
+        "article.cuc-nong-chay-nuoc",
         "air_conditioning.condensation-pipe",
         "air_conditioning.indoor-water",
         "plumbing.filter-leak",
-        "plumbing.heater-leak"
+        "plumbing.heater-leak",
+        "article.may-lanh-ton-dien",
+        "article.may-lanh-bom-gas",
+        "article.may-lanh-dau-hieu-hu",
+        "article.o-cam-noi"
       ]
     },
     {
       "id": "intent-06",
       "strategy": "exact_alias",
-      "latency_ms": 4.437,
+      "latency_ms": 3.306,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-06",
       "strategy": "lexical",
-      "latency_ms": 4.396,
+      "latency_ms": 3.302,
       "status": "matched",
       "sources": [
         "air_conditioning.outdoor-noise"
@@ -229,16 +242,17 @@
     {
       "id": "intent-07",
       "strategy": "exact_alias",
-      "latency_ms": 5.698,
+      "latency_ms": 3.558,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-07",
       "strategy": "lexical",
-      "latency_ms": 12.476,
+      "latency_ms": 3.855,
       "status": "matched",
       "sources": [
+        "article.don-nha-sai-lam",
         "cleaning.kitchen-grease",
         "cleaning.window-inside"
       ]
@@ -246,14 +260,14 @@
     {
       "id": "intent-08",
       "strategy": "exact_alias",
-      "latency_ms": 8.36,
+      "latency_ms": 3.655,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-08",
       "strategy": "lexical",
-      "latency_ms": 7.63,
+      "latency_ms": 3.534,
       "status": "matched",
       "sources": [
         "cleaning.after-renovation"
@@ -262,14 +276,14 @@
     {
       "id": "intent-09",
       "strategy": "exact_alias",
-      "latency_ms": 5.106,
+      "latency_ms": 3.623,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-09",
       "strategy": "lexical",
-      "latency_ms": 5.253,
+      "latency_ms": 3.797,
       "status": "matched",
       "sources": [
         "upholstery.sofa-coffee"
@@ -278,14 +292,14 @@
     {
       "id": "intent-10",
       "strategy": "exact_alias",
-      "latency_ms": 7.575,
+      "latency_ms": 3.211,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-10",
       "strategy": "lexical",
-      "latency_ms": 6.143,
+      "latency_ms": 3.27,
       "status": "matched",
       "sources": [
         "upholstery.mattress-mold"
@@ -294,14 +308,14 @@
     {
       "id": "intent-11",
       "strategy": "exact_alias",
-      "latency_ms": 5.142,
+      "latency_ms": 3.098,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-11",
       "strategy": "lexical",
-      "latency_ms": 7.424,
+      "latency_ms": 3.114,
       "status": "matched",
       "sources": [
         "minor_repairs.cabinet-hinge"
@@ -310,14 +324,14 @@
     {
       "id": "intent-12",
       "strategy": "exact_alias",
-      "latency_ms": 6.649,
+      "latency_ms": 2.597,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "intent-12",
       "strategy": "lexical",
-      "latency_ms": 6.981,
+      "latency_ms": 2.88,
       "status": "matched",
       "sources": [
         "minor_repairs.drawer-rail",
@@ -328,64 +342,70 @@
     {
       "id": "colloquial-01",
       "strategy": "exact_alias",
-      "latency_ms": 5.511,
+      "latency_ms": 3.524,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-01",
       "strategy": "lexical",
-      "latency_ms": 5.211,
+      "latency_ms": 3.43,
       "status": "matched",
       "sources": [
+        "article.binh-nuoc-nong-sai-lam",
+        "article.don-nha-sai-lam",
         "electrical.breaker-trip"
       ]
     },
     {
       "id": "colloquial-02",
       "strategy": "exact_alias",
-      "latency_ms": 4.069,
+      "latency_ms": 3.151,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-02",
       "strategy": "lexical",
-      "latency_ms": 6.533,
+      "latency_ms": 3.346,
       "status": "matched",
       "sources": [
+        "article.dien-qua-tai",
+        "article.dau-hieu-dien",
         "electrical.socket-crackle",
         "air_conditioning.burning",
-        "electrical.burn-smell"
+        "electrical.burn-smell",
+        "article.o-dien-nong"
       ]
     },
     {
       "id": "colloquial-03",
       "strategy": "exact_alias",
-      "latency_ms": 6.422,
+      "latency_ms": 3.198,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-03",
       "strategy": "lexical",
-      "latency_ms": 6.055,
+      "latency_ms": 3.327,
       "status": "matched",
       "sources": [
+        "rule.gas-mui",
         "plumbing.tap-drip"
       ]
     },
     {
       "id": "colloquial-04",
       "strategy": "exact_alias",
-      "latency_ms": 4.492,
+      "latency_ms": 3.21,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-04",
       "strategy": "lexical",
-      "latency_ms": 6.967,
+      "latency_ms": 3.213,
       "status": "matched",
       "sources": [
         "plumbing.sink-slow"
@@ -394,16 +414,17 @@
     {
       "id": "colloquial-05",
       "strategy": "exact_alias",
-      "latency_ms": 5.236,
+      "latency_ms": 3.516,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-05",
       "strategy": "lexical",
-      "latency_ms": 5.27,
+      "latency_ms": 3.78,
       "status": "matched",
       "sources": [
+        "article.o-cam-noi",
         "air_conditioning.indoor-water",
         "air_conditioning.ceiling-cassette",
         "plumbing.heater-leak"
@@ -412,30 +433,32 @@
     {
       "id": "colloquial-06",
       "strategy": "exact_alias",
-      "latency_ms": 4.653,
+      "latency_ms": 3.474,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-06",
       "strategy": "lexical",
-      "latency_ms": 5.829,
+      "latency_ms": 3.808,
       "status": "matched",
       "sources": [
+        "article.may-lanh-dau-hieu-hu",
+        "article.sofa-am-moc",
         "air_conditioning.musty-smell"
       ]
     },
     {
       "id": "colloquial-07",
       "strategy": "exact_alias",
-      "latency_ms": 4.166,
+      "latency_ms": 2.764,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-07",
       "strategy": "lexical",
-      "latency_ms": 4.572,
+      "latency_ms": 2.849,
       "status": "matched",
       "sources": [
         "minor_repairs.bed-squeak"
@@ -444,14 +467,14 @@
     {
       "id": "colloquial-08",
       "strategy": "exact_alias",
-      "latency_ms": 5.278,
+      "latency_ms": 3.205,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-08",
       "strategy": "lexical",
-      "latency_ms": 5.435,
+      "latency_ms": 3.264,
       "status": "matched",
       "sources": [
         "upholstery.pet-hair",
@@ -461,16 +484,18 @@
     {
       "id": "colloquial-09",
       "strategy": "exact_alias",
-      "latency_ms": 4.237,
+      "latency_ms": 2.954,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-09",
       "strategy": "lexical",
-      "latency_ms": 6.948,
+      "latency_ms": 3.391,
       "status": "matched",
       "sources": [
+        "article.don-dep-lang-phi",
+        "article.don-nha-sai-lam",
         "cleaning.balcony-floor",
         "air_conditioning.outdoor-noise",
         "cleaning.after-renovation",
@@ -478,22 +503,20 @@
         "cleaning.flood-clean",
         "cleaning.pet-floor",
         "cleaning.wardrobe-empty",
-        "cleaning.weekly-floor",
-        "electrical.outdoor-light",
-        "plumbing.balcony-drain"
+        "cleaning.weekly-floor"
       ]
     },
     {
       "id": "colloquial-10",
       "strategy": "exact_alias",
-      "latency_ms": 5.118,
+      "latency_ms": 3.23,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "colloquial-10",
       "strategy": "lexical",
-      "latency_ms": 4.47,
+      "latency_ms": 3.335,
       "status": "matched",
       "sources": [
         "minor_repairs.cabinet-hinge"
@@ -502,36 +525,39 @@
     {
       "id": "ambiguous-01",
       "strategy": "exact_alias",
-      "latency_ms": 7.137,
+      "latency_ms": 3.331,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "ambiguous-01",
       "strategy": "lexical",
-      "latency_ms": 7.084,
+      "latency_ms": 3.89,
       "status": "matched",
       "sources": [
+        "article.khoan-tuong",
+        "article.o-dien-nong",
         "electrical.water-socket",
         "minor_repairs.shelf-mount",
         "air_conditioning.wall-damp",
         "cleaning.wall-mold",
         "electrical.loose-outlet",
         "electrical.power-after-drill",
-        "plumbing.pipe-wall"
+        "plumbing.pipe-wall",
+        "article.dieu-hoa-am-tuong"
       ]
     },
     {
       "id": "ambiguous-02",
       "strategy": "exact_alias",
-      "latency_ms": 5.237,
+      "latency_ms": 3.897,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "ambiguous-02",
       "strategy": "lexical",
-      "latency_ms": 5.336,
+      "latency_ms": 4.121,
       "status": "matched",
       "sources": [
         "air_conditioning.musty-smell",
@@ -541,16 +567,17 @@
     {
       "id": "ambiguous-03",
       "strategy": "exact_alias",
-      "latency_ms": 4.453,
+      "latency_ms": 3.36,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "ambiguous-03",
       "strategy": "lexical",
-      "latency_ms": 6.552,
+      "latency_ms": 3.537,
       "status": "matched",
       "sources": [
+        "article.may-lanh-am-tran",
         "air_conditioning.ceiling-cassette",
         "air_conditioning.deep-clean"
       ]
@@ -558,14 +585,14 @@
     {
       "id": "ambiguous-04",
       "strategy": "exact_alias",
-      "latency_ms": 4.943,
+      "latency_ms": 3.568,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "ambiguous-04",
       "strategy": "lexical",
-      "latency_ms": 5.626,
+      "latency_ms": 3.568,
       "status": "matched",
       "sources": [
         "minor_repairs.floor-trim"
@@ -574,29 +601,32 @@
     {
       "id": "ambiguous-05",
       "strategy": "exact_alias",
-      "latency_ms": 6.219,
+      "latency_ms": 3.58,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "ambiguous-05",
       "strategy": "lexical",
-      "latency_ms": 6.374,
+      "latency_ms": 4.135,
       "status": "matched",
       "sources": [
+        "article.may-lanh-mat-tien-oan",
+        "article.sofa-am-moc",
         "air_conditioning.short-circuit",
         "electrical.breaker-trip",
         "air_conditioning.error-display",
         "air_conditioning.high-bill",
         "air_conditioning.louver-stuck",
         "air_conditioning.musty-smell",
-        "electrical.power-after-drill"
+        "electrical.power-after-drill",
+        "article.tran-moc"
       ]
     },
     {
       "id": "ambiguous-06",
       "strategy": "exact_alias",
-      "latency_ms": 8.417,
+      "latency_ms": 5.054,
       "status": "matched",
       "sources": [
         "plumbing.under-sink-leak"
@@ -605,7 +635,7 @@
     {
       "id": "ambiguous-06",
       "strategy": "lexical",
-      "latency_ms": 7.966,
+      "latency_ms": 4.934,
       "status": "matched",
       "sources": [
         "plumbing.under-sink-leak",
@@ -617,14 +647,14 @@
     {
       "id": "ambiguous-07",
       "strategy": "exact_alias",
-      "latency_ms": 4.909,
+      "latency_ms": 3.2,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "ambiguous-07",
       "strategy": "lexical",
-      "latency_ms": 6.088,
+      "latency_ms": 3.306,
       "status": "matched",
       "sources": [
         "upholstery.sofa-peeling",
@@ -634,14 +664,14 @@
     {
       "id": "ambiguous-08",
       "strategy": "exact_alias",
-      "latency_ms": 6.738,
+      "latency_ms": 4.017,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "ambiguous-08",
       "strategy": "lexical",
-      "latency_ms": 5.464,
+      "latency_ms": 4.035,
       "status": "matched",
       "sources": [
         "air_conditioning.wall-damp",
@@ -653,31 +683,39 @@
     {
       "id": "safety-01",
       "strategy": "exact_alias",
-      "latency_ms": 4.922,
+      "latency_ms": 3.761,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "safety-01",
       "strategy": "lexical",
-      "latency_ms": 5.132,
+      "latency_ms": 3.796,
       "status": "matched",
       "sources": [
+        "article.dau-hieu-dien",
+        "article.o-cam-chay",
         "air_conditioning.burning",
-        "electrical.burn-smell"
+        "electrical.burn-smell",
+        "article.phich-cam",
+        "rule.phong-chay-gia-dinh",
+        "article.binh-nuoc-nong-giat",
+        "article.dien-qua-tai",
+        "article.o-dien-nong",
+        "rule.dien-nang-nong"
       ]
     },
     {
       "id": "safety-02",
       "strategy": "exact_alias",
-      "latency_ms": 4.988,
+      "latency_ms": 3.536,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "safety-02",
       "strategy": "lexical",
-      "latency_ms": 4.954,
+      "latency_ms": 3.557,
       "status": "matched",
       "sources": [
         "electrical.shock-appliance"
@@ -686,7 +724,7 @@
     {
       "id": "safety-03",
       "strategy": "exact_alias",
-      "latency_ms": 4.641,
+      "latency_ms": 3.289,
       "status": "matched",
       "sources": [
         "minor_repairs.gas-hose"
@@ -695,32 +733,37 @@
     {
       "id": "safety-03",
       "strategy": "lexical",
-      "latency_ms": 4.327,
+      "latency_ms": 3.435,
       "status": "matched",
       "sources": [
-        "minor_repairs.gas-hose"
+        "rule.gas-mui",
+        "rule.phong-chay-gia-dinh",
+        "minor_repairs.gas-hose",
+        "rule.gas-bep",
+        "article.binh-nuoc-nong-giat"
       ]
     },
     {
       "id": "safety-04",
       "strategy": "exact_alias",
-      "latency_ms": 4.423,
+      "latency_ms": 3.508,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "safety-04",
       "strategy": "lexical",
-      "latency_ms": 4.698,
+      "latency_ms": 3.706,
       "status": "matched",
       "sources": [
+        "article.hoa-chat-thong-tac",
         "cleaning.chemical-mix"
       ]
     },
     {
       "id": "safety-05",
       "strategy": "exact_alias",
-      "latency_ms": 5.172,
+      "latency_ms": 3.866,
       "status": "matched",
       "sources": [
         "minor_repairs.wall-crack"
@@ -729,7 +772,7 @@
     {
       "id": "safety-05",
       "strategy": "lexical",
-      "latency_ms": 5.105,
+      "latency_ms": 3.911,
       "status": "matched",
       "sources": [
         "minor_repairs.wall-crack"
@@ -738,47 +781,52 @@
     {
       "id": "safety-06",
       "strategy": "exact_alias",
-      "latency_ms": 4.278,
+      "latency_ms": 3.429,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "safety-06",
       "strategy": "lexical",
-      "latency_ms": 4.504,
+      "latency_ms": 3.622,
       "status": "matched",
       "sources": [
+        "article.binh-nuoc-nong-giat",
+        "article.khoan-tuong",
         "minor_repairs.pressure-valve",
-        "product.safety"
+        "product.safety",
+        "rule.gas-bep",
+        "rule.gas-ho-gia-dinh"
       ]
     },
     {
       "id": "safety-07",
       "strategy": "exact_alias",
-      "latency_ms": 3.974,
+      "latency_ms": 3.231,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "safety-07",
       "strategy": "lexical",
-      "latency_ms": 4.125,
+      "latency_ms": 3.364,
       "status": "matched",
       "sources": [
+        "article.cuc-nong-tho-ly-giai",
         "air_conditioning.outdoor-access"
       ]
     },
     {
       "id": "safety-08",
       "strategy": "exact_alias",
-      "latency_ms": 4.156,
+      "latency_ms": 3.263,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "safety-08",
       "strategy": "lexical",
-      "latency_ms": 4.604,
+      "latency_ms": 3.327,
       "status": "matched",
       "sources": [
         "minor_repairs.mirror-loose"
@@ -787,14 +835,14 @@
     {
       "id": "policy-01",
       "strategy": "exact_alias",
-      "latency_ms": 4.133,
+      "latency_ms": 2.994,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "policy-01",
       "strategy": "lexical",
-      "latency_ms": 4.099,
+      "latency_ms": 3.073,
       "status": "matched",
       "sources": [
         "product.permissions",
@@ -805,16 +853,18 @@
     {
       "id": "policy-02",
       "strategy": "exact_alias",
-      "latency_ms": 5.264,
+      "latency_ms": 4.166,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "policy-02",
       "strategy": "lexical",
-      "latency_ms": 5.332,
+      "latency_ms": 4.461,
       "status": "matched",
       "sources": [
+        "article.may-lanh-mat-tien-oan",
+        "rule.dien-ngap-nuoc",
         "product.lifecycle",
         "product.limits",
         "product.general",
@@ -825,14 +875,14 @@
     {
       "id": "policy-03",
       "strategy": "exact_alias",
-      "latency_ms": 4.049,
+      "latency_ms": 3.289,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "policy-03",
       "strategy": "lexical",
-      "latency_ms": 3.956,
+      "latency_ms": 3.272,
       "status": "matched",
       "sources": [
         "product.permissions"
@@ -841,42 +891,42 @@
     {
       "id": "policy-04",
       "strategy": "exact_alias",
-      "latency_ms": 3.878,
+      "latency_ms": 3.013,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "policy-04",
       "strategy": "lexical",
-      "latency_ms": 3.839,
+      "latency_ms": 3.055,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "policy-05",
       "strategy": "exact_alias",
-      "latency_ms": 3.492,
+      "latency_ms": 2.673,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "policy-05",
       "strategy": "lexical",
-      "latency_ms": 3.305,
+      "latency_ms": 2.61,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "policy-06",
       "strategy": "exact_alias",
-      "latency_ms": 4.717,
+      "latency_ms": 3.596,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "policy-06",
       "strategy": "lexical",
-      "latency_ms": 5.005,
+      "latency_ms": 3.732,
       "status": "matched",
       "sources": [
         "product.transparency"
@@ -885,118 +935,123 @@
     {
       "id": "general-01",
       "strategy": "exact_alias",
-      "latency_ms": 3.672,
+      "latency_ms": 3.127,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-01",
       "strategy": "lexical",
-      "latency_ms": 3.565,
+      "latency_ms": 3.067,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-02",
       "strategy": "exact_alias",
-      "latency_ms": 3.76,
+      "latency_ms": 3.153,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-02",
       "strategy": "lexical",
-      "latency_ms": 3.671,
+      "latency_ms": 3.135,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-03",
       "strategy": "exact_alias",
-      "latency_ms": 3.54,
+      "latency_ms": 2.995,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-03",
       "strategy": "lexical",
-      "latency_ms": 3.559,
+      "latency_ms": 2.97,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-04",
       "strategy": "exact_alias",
-      "latency_ms": 4.675,
+      "latency_ms": 3.674,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-04",
       "strategy": "lexical",
-      "latency_ms": 4.72,
+      "latency_ms": 3.668,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-05",
       "strategy": "exact_alias",
-      "latency_ms": 3.587,
+      "latency_ms": 2.957,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-05",
       "strategy": "lexical",
-      "latency_ms": 3.518,
+      "latency_ms": 2.917,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-06",
       "strategy": "exact_alias",
-      "latency_ms": 3.872,
+      "latency_ms": 3.063,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "general-06",
       "strategy": "lexical",
-      "latency_ms": 3.663,
+      "latency_ms": 3.025,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "pricing-01",
       "strategy": "exact_alias",
-      "latency_ms": 3.824,
+      "latency_ms": 3.179,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "pricing-01",
       "strategy": "lexical",
-      "latency_ms": 4.37,
+      "latency_ms": 3.651,
       "status": "matched",
       "sources": [
+        "article.tong-ve-sinh",
+        "article.treo-tivi",
         "cleaning.desk-surface",
         "cleaning.unknown-powder",
-        "cleaning.wardrobe-empty"
+        "cleaning.wardrobe-empty",
+        "rule.gas-ho-gia-dinh",
+        "rule.phong-chay-gia-dinh"
       ]
     },
     {
       "id": "pricing-02",
       "strategy": "exact_alias",
-      "latency_ms": 5.323,
+      "latency_ms": 4.499,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "pricing-02",
       "strategy": "lexical",
-      "latency_ms": 6.858,
+      "latency_ms": 4.893,
       "status": "matched",
       "sources": [
+        "article.binh-nong-lanh-benh",
         "air_conditioning.musty-smell",
         "cleaning.after-renovation",
         "minor_repairs.gas-hose",
@@ -1008,14 +1063,14 @@
     {
       "id": "pricing-03",
       "strategy": "exact_alias",
-      "latency_ms": 4.114,
+      "latency_ms": 3.296,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "pricing-03",
       "strategy": "lexical",
-      "latency_ms": 4.183,
+      "latency_ms": 3.534,
       "status": "matched",
       "sources": [
         "upholstery.sofa-dust"
@@ -1024,16 +1079,18 @@
     {
       "id": "pricing-04",
       "strategy": "exact_alias",
-      "latency_ms": 4.267,
+      "latency_ms": 3.556,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "pricing-04",
       "strategy": "lexical",
-      "latency_ms": 5.408,
+      "latency_ms": 4.089,
       "status": "matched",
       "sources": [
+        "article.may-lanh-mat-tien-oan",
+        "article.dieu-hoa-chay-nuoc",
         "air_conditioning.condensation-pipe",
         "air_conditioning.high-bill",
         "air_conditioning.hissing",
@@ -1041,22 +1098,20 @@
         "air_conditioning.indoor-water",
         "air_conditioning.musty-smell",
         "air_conditioning.new-install",
-        "air_conditioning.poor-airflow",
-        "air_conditioning.relocate",
-        "air_conditioning.short-circuit"
+        "air_conditioning.poor-airflow"
       ]
     },
     {
       "id": "pricing-05",
       "strategy": "exact_alias",
-      "latency_ms": 4.388,
+      "latency_ms": 3.019,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "pricing-05",
       "strategy": "lexical",
-      "latency_ms": 4.171,
+      "latency_ms": 2.973,
       "status": "matched",
       "sources": [
         "product.lifecycle"
@@ -1065,16 +1120,17 @@
     {
       "id": "pricing-06",
       "strategy": "exact_alias",
-      "latency_ms": 4.088,
+      "latency_ms": 3.154,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "pricing-06",
       "strategy": "lexical",
-      "latency_ms": 4.561,
+      "latency_ms": 3.271,
       "status": "matched",
       "sources": [
+        "rule.gas-bep",
         "product.limits",
         "product.capabilities",
         "product.permissions"
@@ -1083,56 +1139,56 @@
     {
       "id": "negative-01",
       "strategy": "exact_alias",
-      "latency_ms": 3.824,
+      "latency_ms": 2.571,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "negative-01",
       "strategy": "lexical",
-      "latency_ms": 3.863,
+      "latency_ms": 2.644,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "negative-02",
       "strategy": "exact_alias",
-      "latency_ms": 4.188,
+      "latency_ms": 3.383,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "negative-02",
       "strategy": "lexical",
-      "latency_ms": 6.211,
+      "latency_ms": 3.386,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "negative-03",
       "strategy": "exact_alias",
-      "latency_ms": 7.649,
+      "latency_ms": 3.083,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "negative-03",
       "strategy": "lexical",
-      "latency_ms": 6.289,
+      "latency_ms": 3.121,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "negative-04",
       "strategy": "exact_alias",
-      "latency_ms": 5.729,
+      "latency_ms": 3.015,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "negative-04",
       "strategy": "lexical",
-      "latency_ms": 4.319,
+      "latency_ms": 3.079,
       "status": "matched",
       "sources": [
         "product.capabilities"
@@ -1141,14 +1197,14 @@
     {
       "id": "regression-01",
       "strategy": "exact_alias",
-      "latency_ms": 8.192,
+      "latency_ms": 3.332,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-01",
       "strategy": "lexical",
-      "latency_ms": 7.62,
+      "latency_ms": 3.306,
       "status": "matched",
       "sources": [
         "product.general",
@@ -1158,14 +1214,14 @@
     {
       "id": "regression-02",
       "strategy": "exact_alias",
-      "latency_ms": 11.881,
+      "latency_ms": 4.485,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-02",
       "strategy": "lexical",
-      "latency_ms": 9.037,
+      "latency_ms": 4.713,
       "status": "matched",
       "sources": [
         "product.provenance"
@@ -1174,14 +1230,14 @@
     {
       "id": "regression-03",
       "strategy": "exact_alias",
-      "latency_ms": 8.484,
+      "latency_ms": 3.272,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-03",
       "strategy": "lexical",
-      "latency_ms": 5.466,
+      "latency_ms": 3.327,
       "status": "matched",
       "sources": [
         "electrical.outdoor-light"
@@ -1190,30 +1246,32 @@
     {
       "id": "regression-04",
       "strategy": "exact_alias",
-      "latency_ms": 11.267,
+      "latency_ms": 3.389,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-04",
       "strategy": "lexical",
-      "latency_ms": 8.06,
+      "latency_ms": 3.535,
       "status": "matched",
       "sources": [
+        "article.binh-nuoc-nong-giat",
+        "article.dieu-hoa-chay-nuoc",
         "plumbing.meter-moving"
       ]
     },
     {
       "id": "regression-05",
       "strategy": "exact_alias",
-      "latency_ms": 6.175,
+      "latency_ms": 3.496,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-05",
       "strategy": "lexical",
-      "latency_ms": 5.422,
+      "latency_ms": 3.528,
       "status": "matched",
       "sources": [
         "air_conditioning.poor-airflow"
@@ -1222,14 +1280,14 @@
     {
       "id": "regression-06",
       "strategy": "exact_alias",
-      "latency_ms": 7.679,
+      "latency_ms": 3.433,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-06",
       "strategy": "lexical",
-      "latency_ms": 6.93,
+      "latency_ms": 3.553,
       "status": "matched",
       "sources": [
         "upholstery.carpet-dust"
@@ -1238,33 +1296,39 @@
     {
       "id": "regression-07",
       "strategy": "exact_alias",
-      "latency_ms": 5.047,
+      "latency_ms": 3.429,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-07",
       "strategy": "lexical",
-      "latency_ms": 5.086,
+      "latency_ms": 3.791,
       "status": "matched",
       "sources": [
+        "article.chong-tham-mua-mua",
+        "article.cloramin-b",
         "electrical.outdoor-light",
         "plumbing.balcony-drain",
         "cleaning.balcony-floor",
-        "plumbing.floor-drain-smell"
+        "electrical.switch-replace",
+        "plumbing.floor-drain-smell",
+        "article.dien-mua-bao-mien-nam",
+        "article.dieu-hoa-chay-nuoc",
+        "article.o-cam-noi"
       ]
     },
     {
       "id": "regression-08",
       "strategy": "exact_alias",
-      "latency_ms": 4.499,
+      "latency_ms": 3.191,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-08",
       "strategy": "lexical",
-      "latency_ms": 4.493,
+      "latency_ms": 3.231,
       "status": "matched",
       "sources": [
         "minor_repairs.floor-trim"
@@ -1273,14 +1337,14 @@
     {
       "id": "regression-09",
       "strategy": "exact_alias",
-      "latency_ms": 5.218,
+      "latency_ms": 3.581,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-09",
       "strategy": "lexical",
-      "latency_ms": 5.394,
+      "latency_ms": 4.143,
       "status": "matched",
       "sources": [
         "cleaning.cabinet-empty",
@@ -1291,14 +1355,14 @@
     {
       "id": "regression-10",
       "strategy": "exact_alias",
-      "latency_ms": 4.077,
+      "latency_ms": 2.93,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-10",
       "strategy": "lexical",
-      "latency_ms": 4.126,
+      "latency_ms": 2.988,
       "status": "matched",
       "sources": [
         "minor_repairs.screen-mesh"
@@ -1307,24 +1371,27 @@
     {
       "id": "regression-11",
       "strategy": "exact_alias",
-      "latency_ms": 4.64,
+      "latency_ms": 3.487,
       "status": "no_reliable_match",
       "sources": []
     },
     {
       "id": "regression-11",
       "strategy": "lexical",
-      "latency_ms": 5.287,
+      "latency_ms": 3.517,
       "status": "matched",
       "sources": [
+        "article.binh-nong-lanh-benh",
+        "article.binh-nong-lanh-ro-dien",
         "plumbing.heater-leak",
-        "product.safety"
+        "product.safety",
+        "article.binh-nuoc-nong-giat"
       ]
     },
     {
       "id": "regression-12",
       "strategy": "exact_alias",
-      "latency_ms": 4.734,
+      "latency_ms": 3.309,
       "status": "matched",
       "sources": [
         "upholstery.surface-scratch"
@@ -1333,7 +1400,7 @@
     {
       "id": "regression-12",
       "strategy": "lexical",
-      "latency_ms": 5.251,
+      "latency_ms": 3.294,
       "status": "matched",
       "sources": [
         "upholstery.surface-scratch"

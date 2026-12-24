@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(9);
+select plan(10);
 
 insert into auth.users (id,aud,role) values
   ('10000000-0000-4000-8000-000000007401','authenticated','authenticated'),
@@ -43,6 +43,7 @@ begin
   v_run := pg_temp.leased_run(v_actor, gen_random_uuid());
   if public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','deepseek-flash','review',900,64) is distinct from 'denied'
     or public.kael_account_search(v_actor,v_run,'reserve') is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'reserve',1) is distinct from false
     then raise exception 'Disabled policy metered a provider call'; end if;
 end
 $test$;
@@ -106,6 +107,7 @@ declare
   v_other uuid := '10000000-0000-4000-8000-000000007402';
   v_run uuid;
   v_attempt uuid := gen_random_uuid();
+  v_rescue uuid := gen_random_uuid();
   v_month date := nestscout_private.kael_quota_month(clock_timestamp());
 begin
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
@@ -125,7 +127,8 @@ begin
   if (select charged_tokens from nestscout_private.kael_account_token_usage where actor_id=v_actor and month=v_month) <> 964
     then raise exception 'The conservative bound was not charged'; end if;
   if public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'gpt-4o',p_input=>300,p_output=>20) is distinct from 'denied'
-    or public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'DeepSeek-V4.1-Flash-1017',p_input=>300,p_output=>20) is distinct from 'settled'
+    or public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'DeepSeek-V4.1-Flash-1017',p_input=>300,p_output=>20) is distinct from 'denied'
+    or public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'DeepSeek-V4.1-Flash-1214',p_input=>300,p_output=>20) is distinct from 'settled'
     or public.kael_account_model_attempt(v_actor,v_run,v_attempt,'settle',p_served_model=>'deepseek-flash',p_input=>1,p_output=>1) is distinct from 'denied'
     then raise exception 'Settlement was not exact and unique'; end if;
   if (select charged_tokens from nestscout_private.kael_account_token_usage where actor_id=v_actor and month=v_month) <> 320
@@ -133,6 +136,12 @@ begin
   perform public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','deepseek-flash','fallback',900,100);
   if (select charged_tokens from nestscout_private.kael_account_token_usage where actor_id=v_actor and month=v_month) <> 1320
     then raise exception 'An unsettled fallback lost its reservation'; end if;
+  if public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','claude-haiku-5-5','generation',900,100) is distinct from 'denied'
+    or public.kael_account_model_attempt(v_actor,v_run,v_rescue,'reserve','claude-haiku-5-5','fallback',900,100) is distinct from 'reserved'
+    or public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','claude-haiku-5-5','fallback',900,100) is distinct from 'denied'
+    or public.kael_account_model_attempt(v_actor,v_run,v_rescue,'settle',p_served_model=>'deepseek-flash',p_input=>300,p_output=>20) is distinct from 'denied'
+    or public.kael_account_model_attempt(v_actor,v_run,v_rescue,'settle',p_served_model=>'claude-haiku-5-5',p_input=>300,p_output=>20) is distinct from 'settled'
+    then raise exception 'Haiku answered more than one refused turn or was charged under another name'; end if;
   update nestscout_private.kael_account_token_usage set charged_tokens = 500000 - 1000 where actor_id=v_actor and month=v_month;
   if public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','deepseek-flash','generation',901,100) is distinct from 'quota_exhausted'
     then raise exception 'A reservation crossed the monthly quota'; end if;
@@ -207,6 +216,48 @@ end
 $test$;
 select lives_ok('select pg_temp.check_search_limit()', 'Each conversation reaches at most three Searches; blocked and replayed attempts are not counted');
 
+create function pg_temp.check_technical_search()
+returns void language plpgsql as $test$
+declare
+  v_actor uuid := '10000000-0000-4000-8000-000000007401';
+  v_conversation uuid := gen_random_uuid();
+  v_index integer;
+  v_run uuid;
+begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform set_config('request.headers', '{"x-kael-lease":"meter:1"}', true);
+  v_run := pg_temp.leased_run(v_actor, v_conversation);
+  if public.kael_technical_search(v_actor,v_run,'reserve',2) is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'reserve',1) is distinct from true
+    or public.kael_technical_search(v_actor,v_run,'reserve',1) is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'reserve',2) is distinct from false
+    then raise exception 'The second round did not wait for the first'; end if;
+  if public.kael_technical_search('10000000-0000-4000-8000-000000007402',v_run,'complete',1,null,'ok','req_t') is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'complete',1) is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'complete',1,null,'ok','req_t') is distinct from true
+    or public.kael_technical_search(v_actor,v_run,'complete',1,null,'ok','req_t') is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'reserve',2) is distinct from true
+    or public.kael_technical_search(v_actor,v_run,'reserve',3) is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'complete',2,null,'network') is distinct from true
+    then raise exception 'A technical search round was decided wrongly'; end if;
+  if exists (select 1 from nestscout_private.kael_pilot_search_attempts where run_id=v_run)
+    or public.kael_account_search(v_actor,v_run,'reserve') is distinct from true
+    then raise exception 'A technical search used the price allowance'; end if;
+  for v_index in 3..7 loop
+    update public.kael_runs set status='completed', finished_at=clock_timestamp() where id=v_run;
+    v_run := pg_temp.leased_run(v_actor, v_conversation);
+    if public.kael_technical_search(v_actor,v_run,'reserve',1) is distinct from (v_index < 7)
+      then raise exception 'Technical search % in one conversation was decided wrongly', v_index; end if;
+  end loop;
+  update public.kael_runs set status='completed', finished_at=clock_timestamp() where id=v_run;
+  if public.kael_technical_search(v_actor,v_run,'reserve',1) is distinct from false then raise exception 'A finished run searched'; end if;
+  perform set_config('request.headers', '{"x-kael-lease":"other:1"}', true);
+  v_run := pg_temp.leased_run(v_actor, gen_random_uuid());
+  if public.kael_technical_search(v_actor,v_run,'reserve',1) is distinct from false then raise exception 'A run leased elsewhere searched'; end if;
+end
+$test$;
+select lives_ok('select pg_temp.check_technical_search()', 'Technical searches have two ordered rounds, their own allowance and one owner');
+
 create function pg_temp.check_consent_revocation()
 returns void language plpgsql as $test$
 declare
@@ -222,6 +273,7 @@ begin
       is distinct from 'consent_required'
     or public.kael_account_model_attempt(v_actor,v_run,gen_random_uuid(),'reserve','deepseek-flash','review',900,64) is distinct from 'denied'
     or public.kael_account_search(v_actor,v_run,'reserve') is distinct from false
+    or public.kael_technical_search(v_actor,v_run,'reserve',1) is distinct from false
     then raise exception 'Revoked AI sharing still reached a provider'; end if;
 end
 $test$;
@@ -231,6 +283,8 @@ select ok(not has_table_privilege('authenticated','nestscout_private.kael_accoun
   and not has_table_privilege('service_role','nestscout_private.kael_account_token_usage','update')
   and not has_function_privilege('authenticated','public.kael_account_model_attempt(uuid,uuid,uuid,text,text,text,integer,integer,text,integer,integer)','execute')
   and not has_function_privilege('authenticated','public.kael_account_search(uuid,uuid,text,text,text,jsonb)','execute')
+  and not has_function_privilege('authenticated','public.kael_technical_search(uuid,uuid,text,integer,uuid,text,text)','execute')
+  and not has_table_privilege('service_role','nestscout_private.kael_technical_searches','select')
   and not has_function_privilege('authenticated','public.kael_edge_start_account_run(uuid,uuid,uuid,text,text,text)','execute'),
   'Clients can neither read nor spend account quotas directly');
 

@@ -65,13 +65,17 @@ export async function uploadRequestPhoto(userId: string, requestId: string, phot
 }
 
 export async function readRequestPhotos(userId: string, signal: AbortSignal): Promise<Map<string, StorageSource[]>> {
-  const rows = await readRows(userId, 'request_photos?select=request_id,path&order=created_at.asc', signal, 'Could not read photos');
+  const rows = await readRows(userId, 'request_photos?select=*&order=created_at.asc', signal, 'Could not read photos');
+  const listed = rows.map(row => {
+    const { request_id: requestId, path, bucket = 'request-photos', position = 1 } = typeof row === 'object' && row !== null ? (row as Record<string, unknown>) : {};
+    if (typeof requestId !== 'string' || typeof path !== 'string' || (bucket !== 'request-photos' && bucket !== 'kael-media')
+      || typeof position !== 'number' || !Number.isSafeInteger(position)) throw new Error('Invalid photo response');
+    return { requestId, path, bucket, position };
+  }).sort((left, right) => left.position - right.position);
   const photos = new Map<string, StorageSource[]>();
-  for (const row of rows) {
-    const record = typeof row === 'object' && row !== null ? (row as Record<string, unknown>) : {};
-    if (typeof record.request_id !== 'string' || typeof record.path !== 'string') throw new Error('Invalid photo response');
-    const source = await storageSource(userId, 'request-photos', record.path, record.path, signal);
-    photos.set(record.request_id, [...(photos.get(record.request_id) ?? []), source]);
+  for (const { requestId, path, bucket } of listed) {
+    const source = await storageSource(userId, bucket, path, path, signal);
+    photos.set(requestId, [...(photos.get(requestId) ?? []), source]);
   }
   return photos;
 }

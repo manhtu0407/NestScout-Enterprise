@@ -1,21 +1,22 @@
 {
-  "corpus_version": "kael-vi-2026-11-05-v3",
-  "source_count": 199,
-  "synthetic_cases": 180,
+  "corpus_version": "kael-vi-2026-12-24-v5",
+  "source_count": 261,
+  "synthetic_cases": 184,
   "family_counts": {
-    "electrical": 30,
+    "electrical": 32,
     "plumbing": 30,
     "air_conditioning": 35,
-    "cleaning": 30,
+    "cleaning": 31,
     "upholstery": 25,
-    "minor_repairs": 30
+    "minor_repairs": 31
   },
   "exemplars": 18,
   "product_facts": 10,
+  "approved_pages": 58,
   "unpublished_slots": 9,
   "numeric_priors": 18,
-  "review": "agent_authored_and_agent_validated_not_human_reviewed",
-  "content_hash": "781bb2e41439a4c8a21cfdc2bbc0c24a6c7441a8963bf687d5dfb6a80421f3cd",
+  "review": "cases_and_facts_agent_validated_public_pages_owner_approved",
+  "content_hash": "5c29b02c74fbd4b84c49032b910d5b71fc3211783b4ecfcb9a169a20b36b35bb",
   "sources": [
     {
       "source_id": "air_conditioning.burning",
@@ -263,6 +264,356 @@
       "provenance": "synthetic_seed"
     },
     {
+      "source_id": "article.binh-nong-lanh-benh",
+      "revision": 1,
+      "content_hash": "20b2bbf20ef7c39e637454c75bcbdd4012e704fbd4df10d541d6d95453a51f15",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.binh-nong-lanh-ro-dien",
+      "revision": 1,
+      "content_hash": "2b625b869240f8bee6fc6faa827c10eb28bf8d0a0a633ade400713541d6b42f0",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.binh-nuoc-nong-giat",
+      "revision": 1,
+      "content_hash": "a6dae1c3c3b1099767b830ebe5bf5c4e524d37aa05354c5bbf84bd72f84f98e0",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.binh-nuoc-nong-sai-lam",
+      "revision": 1,
+      "content_hash": "5b0c0c8f2fa17c78486c55e13db8619a68951aaa9c36fa0c6426c17091c9a765",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.bon-cau-nuoc-soi",
+      "revision": 1,
+      "content_hash": "c2af854eb1d73420db9f7607b507f722fe9311fd6e80a38a1f32d56297504cce",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.bot-thong-bon-cau",
+      "revision": 1,
+      "content_hash": "768d3625b3f72e7b63fd3a90a2e06ed95f74664bdab55175da385f7399a1fc33",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.chong-tham-mua-mua",
+      "revision": 1,
+      "content_hash": "a4983a5bef83e62d4656f7c9ce6c31e0200eaab97beab57e37333f6933e2b91f",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.cloramin-b",
+      "revision": 1,
+      "content_hash": "0053716920064ef4b721a6038515fdc96bf5326f912d7d00700074714fb10c39",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.cua-ket",
+      "revision": 1,
+      "content_hash": "195a932997424f3d72f21780b86724ef8ccf3114a45403e27a496f7bd08bf337",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.cua-ket-troi-lanh",
+      "revision": 1,
+      "content_hash": "c1776517a05d22b2404c7858f20dd8f14a572a3f08d32f73738293b4f86abb7b",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.cuc-nong-chay-nuoc",
+      "revision": 1,
+      "content_hash": "1e581107c7d7a3291c0b5cbf7e32c0d334b3ccaab7b870855fbca37269920d38",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.cuc-nong-no",
+      "revision": 1,
+      "content_hash": "46f7ebdd46288a30ce6da6d3441d5d1610fe0ea24b5247705b7743345c9b309a",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.cuc-nong-tho-ly-giai",
+      "revision": 1,
+      "content_hash": "ec05b8dec50aebbd7c98e61ab8b5094faeaac6f9fdda59295610c47055fa68d5",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.dau-hieu-dien",
+      "revision": 1,
+      "content_hash": "ed9085db5b6c62fd76c50394e2ccb735f33e155cb70b4fd8d8bf65a769f22811",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.dien-mua-bao-mien-nam",
+      "revision": 1,
+      "content_hash": "7a511486e379e43dfa4014900cbec24b86acae4bae3a69bcfabffd5c080fcba5",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.dien-qua-tai",
+      "revision": 1,
+      "content_hash": "087a6595cb77a8490c6e4ac15155ff4eee5214db10db214c201bd85b36f20c56",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.dieu-hoa-am-tuong",
+      "revision": 1,
+      "content_hash": "9a62d371dd61698abcc584d44ec1f289a37bde72491a96fc67c183aa480f06ff",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.dieu-hoa-chay-nuoc",
+      "revision": 1,
+      "content_hash": "b22464c160382fb29c1d7e624fadccbc136da95b92a603b4b93addbdd9aab8fe",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.don-dep-lang-phi",
+      "revision": 1,
+      "content_hash": "730d44811dc2d9cbafb0a337440ea9be1e75e46dc3460df455360ea35b354768",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.don-nha-sai-lam",
+      "revision": 1,
+      "content_hash": "9a7f56a0c2cf2a548877adb6ec849e5d054279792dd3e3c6706c153176eca96d",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.hoa-chat-thong-tac",
+      "revision": 1,
+      "content_hash": "bb227416ac3f0c9ed733db6818f9cc0a3019ddae85a4d381eb3699e251b94073",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.khoan-tuong",
+      "revision": 1,
+      "content_hash": "9ddea5c9b80eccf437186256e5762f20ae755ac9efea37bb79146809f3811a4f",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.may-lanh-am-tran",
+      "revision": 1,
+      "content_hash": "913242f20bc5d4367ac961c948e09cc09952b68ccb9043d94d3b538dc5d03a39",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.may-lanh-bom-gas",
+      "revision": 1,
+      "content_hash": "41600ef467c6aa1cc72fd38382180edab53dbff7276bf0393943f8771096421a",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.may-lanh-dau-hieu-hu",
+      "revision": 1,
+      "content_hash": "909e229d6bae209ce581cfa4151f88e9ffaf6374891a02948edffd4b31ee1f4e",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.may-lanh-mat-tien-oan",
+      "revision": 1,
+      "content_hash": "900cb74d5040f8e907df452e013cd7e1b38d53f585b1c3d75d7073383ce52b3c",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.may-lanh-ton-dien",
+      "revision": 1,
+      "content_hash": "b66d11082cd4d64b7afda6e9789e8f685c03b0d030b7ebcb976ece391b7bba0e",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.o-cam-chay",
+      "revision": 1,
+      "content_hash": "2729fac010628e7d8a1c557f097ad5b3617fc88aa5b185109e2bcf085a2d8584",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.o-cam-noi",
+      "revision": 1,
+      "content_hash": "8059ca1f043b370f8a6dfe8d9b6c268d290776bce523a38e1dedec0228743a93",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.o-dien-nong",
+      "revision": 1,
+      "content_hash": "9bce3a43973b029cddf6930a7bfbb82edccb92ba9edc58948ee55654bac98bf2",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.o-khoa-ket",
+      "revision": 1,
+      "content_hash": "7f27ad975775d8d19702678a1c105121722a1d5cf31fc2a689a2dbe9dd184f64",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.phich-cam",
+      "revision": 1,
+      "content_hash": "58d62adf00c1922f9f1c4f7270ae1ad68b855aa2ef0ce227c1313c9c11e7d4c2",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.sofa-am-moc",
+      "revision": 1,
+      "content_hash": "6d8395d590facdbaffdb5fe7b9fd72ce5d13d7fd78e67e72dbf57a887250278e",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.sofa-da",
+      "revision": 1,
+      "content_hash": "a0d87a746fe9dd7bb58a5f8c6155cedf21ca6589f2b3af768e5274a3c4986da0",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.sofa-dinh-ky",
+      "revision": 1,
+      "content_hash": "83dc154d56ff720568fa8ac647ef05dd6a9830a547cea79f9ecb309c4bced380",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.sofa-ky-hieu-vai",
+      "revision": 1,
+      "content_hash": "4e69075f20b5d3a39e603bbf3f3cf77cc7df424ddc66dfc78546acb1b7b9c6d4",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.son-chong-tham",
+      "revision": 1,
+      "content_hash": "e9743b06af76c9a830e0c2b9252907c84ca70ce28707103c69ac5b9e0a115f71",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.tac-ong-thoat",
+      "revision": 1,
+      "content_hash": "3bf090b8ffb3766e90e9f26345709b6dd1dd473d398e0dd94ae65e0d1533ac12",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.tay-bon-cau",
+      "revision": 1,
+      "content_hash": "249ffe3f2b36ef131d9b73e0470146f5cf43305c70be42e52b89120415a513b2",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.tay-rua-cam-ky",
+      "revision": 1,
+      "content_hash": "a3763e0634de5a54598f66056815c77c17560b80184b8a5c24861925976d93a9",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.tay-rua-khong-tron",
+      "revision": 1,
+      "content_hash": "b795139a2c4a658b0af267655c4b0959f207ac4ec59a98c8b3d1e8d210d7fba6",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.tong-ve-sinh",
+      "revision": 1,
+      "content_hash": "334f6edb96cdfb9736450627d35f8b7c6c437d5afedd7374970f7e1ce69b7909",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.tran-moc",
+      "revision": 1,
+      "content_hash": "d99bf607fcca645e5d2567adf6aca4c53a88109c0b472b340ce61f43fac15e09",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.treo-tivi",
+      "revision": 1,
+      "content_hash": "9c7b2f365466bffba3e3bfbef4635f1d46cd4af06c826f78956318c6ac23c3d2",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.tuong-nam-moc",
+      "revision": 1,
+      "content_hash": "9afe56953aa9cf0361a62b9db2b2fa88c47e3ed15727b6af236d6dcf13058594",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.vat-dung-dinh-ky",
+      "revision": 1,
+      "content_hash": "37c7461c4d772863aff47d5063727065fb3f134720a5030d320d01c9f8155b83",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.ve-sinh-nha-moi",
+      "revision": 1,
+      "content_hash": "257ac86f08776da0d4075a23039d11dd6971d2fde31741cafee2f06df98c6d03",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.ve-sinh-toilet",
+      "revision": 1,
+      "content_hash": "f201aecf7c5679f0e36e8cffdb89951d327e49e513d930b6dafd0d820c17dd19",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.voi-ro",
+      "revision": 1,
+      "content_hash": "05fade98b742daa8ea4819b5ff2ef5e34a2c3aee085ac4f8487242d56a7f4728",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "article.voi-van-chat",
+      "revision": 1,
+      "content_hash": "9258ab7f15a59e15179e48e80c28448619e774337673aee9df782adb2b175c53",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
       "source_id": "cleaning.after-renovation",
       "revision": 1,
       "content_hash": "e99519ff3b97ba7c5d78ffbaeb7ecdf3fd2f0c7921a3c44dcc9124480b8eff7f",
@@ -452,6 +803,13 @@
       "provenance": "synthetic_seed"
     },
     {
+      "source_id": "cleaning.whole-home",
+      "revision": 1,
+      "content_hash": "62362617f0aade95f238c78d0c7943156c522a304f54ffef26244ff37991bd60",
+      "publication": "published",
+      "provenance": "synthetic_seed"
+    },
+    {
       "source_id": "cleaning.window-inside",
       "revision": 1,
       "content_hash": "679af0a4362b80f022ac13d5e2a8097281cacbdaf35cae699b4671823597d292",
@@ -634,6 +992,13 @@
       "provenance": "synthetic_seed"
     },
     {
+      "source_id": "electrical.outlet-replace",
+      "revision": 1,
+      "content_hash": "66ba5ab1325dc32e86c2955ee9cc5c6df033834470a3e2aeb6a1a0ca21865138",
+      "publication": "published",
+      "provenance": "synthetic_seed"
+    },
+    {
       "source_id": "electrical.power-after-drill",
       "revision": 1,
       "content_hash": "bf4eb03a7b2f09235dd130797b90278b12b62379acc3002878d854a407ad9ac1",
@@ -665,6 +1030,13 @@
       "source_id": "electrical.switch-hot",
       "revision": 1,
       "content_hash": "8872668eb8e44f3638615be5f4179378ea437f53d6a625584e1d3ed144c4690a",
+      "publication": "published",
+      "provenance": "synthetic_seed"
+    },
+    {
+      "source_id": "electrical.switch-replace",
+      "revision": 1,
+      "content_hash": "fd8b2c6d2c7e2b2df0da63f1d1644eba03573073025940a31d5e2cc59db53424",
       "publication": "published",
       "provenance": "synthetic_seed"
     },
@@ -784,6 +1156,13 @@
       "source_id": "minor_repairs.glass-crack",
       "revision": 1,
       "content_hash": "f611ede65b07c3eb6b9d5fd7aee8a16f2ad50512b2f0a2287c16d56c29b6f4ea",
+      "publication": "published",
+      "provenance": "synthetic_seed"
+    },
+    {
+      "source_id": "minor_repairs.lock-replace",
+      "revision": 1,
+      "content_hash": "c4e36c054d7ab0cbe3ea70fb2af644ec5fa2b0a9eafd717a8dd79a4de1f8d95a",
       "publication": "published",
       "provenance": "synthetic_seed"
     },
@@ -1234,6 +1613,62 @@
       "content_hash": "866347296bb463b2927b460f9ea4986a00091bd6170427e93e1cec7ebb413e1b",
       "publication": "published",
       "provenance": "repository_contract"
+    },
+    {
+      "source_id": "rule.dien-nang-nong",
+      "revision": 1,
+      "content_hash": "066db4b19a38aab49d94a051ca30bd82983e02b9b8417bc8235a7758706449e2",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "rule.dien-ngap-nuoc",
+      "revision": 1,
+      "content_hash": "5e66ee020bc6f08252a6ec66445369a535c3bf75dcbb313891197ca57f7368c0",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "rule.dien-ngap-uot",
+      "revision": 1,
+      "content_hash": "b2194bf62df9a3d43ee94585d6eb88ead62ac8902a6de1278dab803e92a71362",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "rule.gas-bep",
+      "revision": 1,
+      "content_hash": "2d2841750e86fda7a58b798a86236ee3e9739a60a9925d269463d76890161b79",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "rule.gas-ho-gia-dinh",
+      "revision": 1,
+      "content_hash": "9687b500ca7c956309f6dcdc3de22eb2e7eb1c3d015ffab2cd70d22b955a8644",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "rule.gas-mui",
+      "revision": 1,
+      "content_hash": "08a2f390bc184fec861e1cf172d9311ebdf392404578b8e8608e0508c3b3a81a",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "rule.mua-bao",
+      "revision": 1,
+      "content_hash": "814d10a3e13b298c1721e4669e64ca913d7d78bf4cf52faaa7dcc8bd17f33d8c",
+      "publication": "published",
+      "provenance": "public_source"
+    },
+    {
+      "source_id": "rule.phong-chay-gia-dinh",
+      "revision": 1,
+      "content_hash": "dbbacabd57cb4ae36101ded984db1fbeafe2e2ac7ada9bb81de2979d22f412a3",
+      "publication": "published",
+      "provenance": "public_source"
     },
     {
       "source_id": "upholstery.carpet-dust",

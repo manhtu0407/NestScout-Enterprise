@@ -53,6 +53,7 @@ select is((select count(*)::integer from public.worker_job_cards()), 2, 'An elig
 select is((select ref_id from public.worker_job_cards() where kind = 'offer'), '40000000-0000-4000-8000-000000000001'::uuid, 'An offer is keyed by its invitation');
 select is((select title from public.worker_job_cards() where kind = 'offer'), 'Sửa vòi nước', 'The title is the first line of the request');
 select is((select photo_count from public.worker_job_cards() where kind = 'offer'), 2, 'An offer counts the request photos');
+select is((select photos from public.worker_job_cards() where kind = 'offer'), '{}'::text[], 'Photos the customer uploaded outside Kael stay private');
 select is((select location from public.worker_job_cards() where kind = 'offer'), '', 'An offer hides the address');
 select is((select customer_label from public.worker_job_cards() where kind = 'offer'), '', 'An offer hides the customer name');
 select is((select updated_at from public.worker_job_cards() where kind = 'offer'), null::timestamptz, 'An offer has no stage time');

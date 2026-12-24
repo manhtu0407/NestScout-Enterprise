@@ -8,7 +8,8 @@ import { knowledgeToolResult, localEstimateEvidence, observeLearning, previewEst
 import { readKaelConfig } from '../services/kael-core/src/config.ts';
 import { selectTools, evaluateCall, confirmableTools } from '../services/kael-core/src/policy.ts';
 import { call, harness, lastToolResults, scriptedProvider, terminal, users, baseEnv, effectsCount } from './kael-test-harness.mjs';
-import { scoreRetrieval } from './kael-knowledge.mjs';
+import { chooseWeights, learnMemory, passages, scoreRetrieval } from './kael-knowledge.mjs';
+import { examApproved, loadExam } from './kael-live-evaluation.mjs';
 
 const snapshot = await knowledgeSnapshot();
 const probes = JSON.parse(readFileSync(new URL('./kael-retrieval-probes.json', import.meta.url), 'utf8'));
@@ -43,7 +44,7 @@ test('corpus has exactly the six required distributions, eighteen exemplars and 
   assert.deepEqual(Object.fromEntries(Object.keys(familyCounts).map(family => [family, serviceCases.filter(item => item.family === family).length])), familyCounts);
   assert.equal(serviceCases.filter(item => item.exemplar).length, 18);
   assert.equal(serviceCases.filter(item => item.price_prior).length, 18);
-  assert.equal(serviceCases.filter(item => !item.price_prior).length, 162);
+  assert.equal(serviceCases.filter(item => !item.price_prior).length, 166);
   for (const item of serviceCases) {
     assert.equal(item.service_taxonomy_ref, null, 'knowledge tags assert no business availability');
     assert.ok(item.hypotheses.every(text => text.startsWith('Có thể')));
@@ -76,7 +77,7 @@ test('registry is deterministic, content-bound and committed separately from mut
     assert.ok(existsSync(new URL(`../${source.source_uri.slice(5)}`, import.meta.url)), source.source_uri);
     assert.equal(source.review_state, 'repository_verified');
   }
-  assert.equal(knowledgeSources.filter(item => item.publication === 'published').length, 190);
+  assert.equal(knowledgeSources.filter(item => item.publication === 'published').length, 252);
   assert.equal(knowledgeSources.filter(item => item.publication === 'draft_unapproved').length, 9);
 });
 
@@ -110,7 +111,9 @@ test('provenance alias revision retains the immutable original and bootstraps it
   assert.deepEqual(revisions.map(source => source.revision), [1, 2, 3]);
   assert.equal(revisions[1].content_hash, 'a6e99e42ac94736158350b78bd50a167d09954dd36425b0108d281e8bb756159');
   assert.equal(revisions[1].corpus_version, 'kael-vi-2026-11-05-v2');
-  assert.ok(snapshot.filter(source => source.source_id !== previous.source_id).every(source => source.revision === 1 && source.corpus_version === original.corpus_version));
+  const added = ['electrical.outlet-replace', 'electrical.switch-replace', 'cleaning.whole-home', 'minor_repairs.lock-replace'];
+  const version = source => source.provenance === 'public_source' ? 'kael-vi-2026-12-24-v5' : added.includes(source.source_id) ? 'kael-vi-2026-12-23-v4' : original.corpus_version;
+  assert.ok(snapshot.filter(source => source.source_id !== previous.source_id).every(source => source.revision === 1 && source.corpus_version === version(source)));
 });
 
 test('source validator rejects ambiguous scope and fabricated policy approval', () => {
@@ -131,6 +134,20 @@ test('source validator rejects ambiguous scope and fabricated policy approval', 
   policy.review_state = 'repository_verified';
   policy.effective_at = '2026-11-04T00:00:00Z';
   assert.throws(() => validateSources(sources));
+});
+
+test('public sources need an owner review, an expiry date and an official address for a rule', () => {
+  const approved = knowledgeSources.filter(item => item.provenance === 'public_source');
+  assert.deepEqual([approved.length, approved.filter(item => item.source_kind === 'government_rule').length, new Set(approved.map(item => item.source_uri)).size], [58, 8, 58]);
+  assert.ok(approved.every(item => item.review_state === 'owner_approved' && item.aliases.length === 0));
+  const rule = { ...clone(knowledgeSources.find(item => item.source_kind === 'product_fact')), source_id: 'rule.gas-safety', source_kind: 'government_rule', provenance: 'public_source',
+    review_state: 'owner_approved', visibility: 'public', publication: 'published', source_uri: 'https://pccc.gov.vn/an-toan-gas', effective_at: '2026-12-01T00:00:00Z', reviewed_at: '2026-12-24T00:00:00Z', expires_at: '2027-12-01T00:00:00Z' };
+  assert.doesNotThrow(() => validateSources([rule]));
+  assert.doesNotThrow(() => validateSources([{ ...rule, source_kind: 'vietnamese_article', source_uri: 'https://dienlanh.vn/an-toan', effective_at: '2014-01-26T00:00:00Z' }]));
+  for (const change of [{ source_uri: 'https://dienlanh.vn/an-toan' }, { source_uri: 'https://pccc.gov.vn.example.com/gas' }, { source_uri: 'http://pccc.gov.vn/gas' }, { source_uri: null }, { expires_at: null }, { expires_at: '2028-12-25T00:00:00Z' }, { effective_at: '2026-12-25T00:00:00Z' },
+    { reviewed_at: null }, { review_state: 'unapproved' }, { provenance: 'agent_draft' }, { visibility: 'internal' }, { source_kind: 'product_fact' }]) {
+    assert.throws(() => validateSources([{ ...rule, ...change }]), JSON.stringify(change));
+  }
 });
 
 test('supplied synthetic revisions receive full case validation before hashing and ingestion', async () => {
@@ -404,4 +421,65 @@ test('metric calculation distinguishes recall, rank, empty precision and duplica
   assert.equal(score.mrr_at_10, 0.25);
   assert.equal(score.no_result_precision, 0.5);
   assert.equal(score.duplicate_source_rate, 0);
+});
+
+test('teaching pays only for approved practice questions within the limit and never touches a sealed question', async () => {
+  const exam = loadExam();
+  const vector = Buffer.from(Int8Array.from({ length: 1024 }, (_, index) => index % 7)).toString('base64');
+  const statements = [];
+  const inputs = [];
+  const database = { query(sql) {
+    statements.push(sql);
+    if (sql.includes('public_source ||')) return JSON.stringify([{ source_id: 'wash.sofa', revision: 1, title: 'Giặt sofa', aliases: ['sofa bẩn'], content: 'Giặt sofa vải tại nhà.', case_data: null }]);
+    if (sql.includes('jsonb_object_agg')) return '{}';
+    if (sql.includes('kael_memory_find')) return JSON.stringify(exam.questions.filter(item => item.split === 'practice' && item.expect.docs.length).map(() => ({ items: [], examples: [] })));
+    return sql.includes('kael_lesson') ? '7' : '';
+  } };
+  const evaluate = fields => fields.operation === 'memory_query' ? fields.text.replace(/[0-9]+/gu, 'n') : { response: { items: [] } };
+  let complete = true;
+  const fetcher = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    inputs.push(...body.input);
+    return json({ model: body.model, data: body.input_type === 'query' ? [{ embedding: vector }] : body.input.slice(complete ? 0 : 1).map(parts => ({ data: parts.map(() => ({ embedding: vector })) })) });
+  };
+  const teach = (limitUsd, apiKey = 'fixture') => learnMemory(database, evaluate, exam, 'pplx-embed-v2-context-0.6b', { apiKey, limitUsd, fetcher });
+  assert.deepEqual([(await examApproved(exam, 'practice')).approved, (await examApproved(exam, 'sealed')).approved], [true, true]);
+  const [first] = exam.questions.filter(item => item.split === 'practice');
+  const words = first.text;
+  first.text = `${words} nhé`;
+  await assert.rejects(teach(1), /not approved/);
+  first.text = words;
+  const { practice } = exam.approved;
+  exam.approved.practice = null;
+  await assert.rejects(teach(1), /not approved/);
+  exam.approved.practice = practice;
+  await assert.rejects(teach(1, ''), /PERPLEXITY_API_KEY/);
+  await assert.rejects(teach(0.0000001), /approved limit/);
+  assert.equal(inputs.length, 0);
+  complete = false;
+  await assert.rejects(teach(1), /every vector/);
+  assert.ok(statements.every(sql => !/insert into|kael_memory_activate/.test(sql)));
+  complete = true;
+  assert.equal((await teach(1)).status, 'ACTIVE');
+  const lesson = statements.find(sql => sql.includes('kael_lesson'));
+  assert.equal(lesson.match(/kael_memory_add_example\(/g).length, 231);
+  assert.doesNotMatch(lesson, /'S-/);
+  const sealed = new Set(exam.questions.filter(item => item.split === 'sealed').map(item => evaluate({ operation: 'memory_query', text: item.text })));
+  assert.ok(inputs.flat().every(text => !sealed.has(text)));
+  assert.ok(statements.some(sql => sql.includes('kael_memory_activate')));
+});
+
+test('every published source is cut into passages that keep its facts', () => {
+  for (const source of knowledgeSources.filter(item => item.publication === 'published')) {
+    const parts = passages(source);
+    assert.ok(parts.every(part => part.length <= 1200), source.source_id);
+    if (source.case_data) assert.ok([...source.case_data.hypotheses, ...source.case_data.questions].every(fact => parts.some(part => part.includes(fact))), source.source_id);
+  }
+});
+
+test('ranking weights follow the practice questions and prefer the stricter gate when scores tie', () => {
+  const evaluate = ({ result }) => ({ response: { items: result.items.filter(item => item.meaning * result.weights.meaning >= result.weights.minimum) } });
+  const probe = (id, meaning) => ({ expected: [id], found: { items: [{ source_id: id, meaning }] } });
+  const chosen = chooseWeights(evaluate, [probe('a', 0.9), probe('b', 0.7)]);
+  assert.deepEqual([chosen.score, chosen.weights.meaning, chosen.weights.minimum], [1, 0.75, 0.5]);
 });

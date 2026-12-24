@@ -110,6 +110,14 @@ test('request photos are grouped per request with a source for each file and mal
   expect(grouped.get('r1')?.map(source => source.uri)).toEqual(['https://x/u1/r1/a.jpg', 'https://x/u1/r1/b.jpg']);
   expect(grouped.get('r2')).toHaveLength(1);
   expect(storageSource).toHaveBeenCalledWith('u1', 'request-photos', 'u1/r1/a.jpg', 'u1/r1/a.jpg', signal);
+  respondRpc([
+    { request_id: 'r3', path: 'scene/b.png', bucket: 'kael-media', position: 2 },
+    { request_id: 'r3', path: 'scene/a.png', bucket: 'kael-media', position: 1 },
+  ]);
+  expect((await readRequestPhotos('u1', signal)).get('r3')?.map(source => source.uri)).toEqual(['https://x/scene/a.png', 'https://x/scene/b.png']);
+  expect(storageSource).toHaveBeenCalledWith('u1', 'kael-media', 'scene/a.png', 'scene/a.png', signal);
+  respondRpc([{ request_id: 'r3', path: 'a.png', bucket: 'avatars' }]);
+  await expect(readRequestPhotos('u1', signal)).rejects.toThrow('Invalid photo response');
   respondRpc([{ request_id: 4, path: 'x' }]);
   await expect(readRequestPhotos('u1', signal)).rejects.toThrow('Invalid photo response');
   respondRpc([{ request_id: 'r1' }]);

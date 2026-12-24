@@ -3,7 +3,10 @@ use serde_json::{Value, json};
 
 const MODEL: &str = "claude-haiku-5-5";
 const MAX_REQUEST_BYTES: usize = 128 * 1024;
-const CANARY_TOOLS: &[&str] = &["task_create", "task_update", "service_request_draft", "ask_user_choice", "knowledge_search", "price_estimate_preview", "customer_requests"];
+pub const MAX_PHOTOS: usize = 3;
+#[cfg(any(target_arch = "wasm32", test))]
+const PHOTO_OUTPUT: u64 = 700;
+const CANARY_TOOLS: &[&str] = &["task_create", "task_update", "service_request_draft", "service_request_photos", "ask_user_choice", "knowledge_search", "price_estimate_preview", "customer_requests"];
 
 fn valid_system(value: &Value) -> bool {
     if let Some(text) = value.as_str() { return text.len() <= 32_000; }
@@ -89,12 +92,37 @@ pub fn image_request(input: &[u8], png: &[u8], image_message: usize) -> Option<V
     serde_json::to_vec(&body).ok()
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn photos_request(input: &[u8], photos: &[Vec<u8>], instruction: &str, schema: Value) -> Option<(Vec<u8>, u64)> {
+    if input.is_empty() || input.len() > 16 * 1024 || !(1..=MAX_PHOTOS).contains(&photos.len())
+        || photos.iter().any(|png| png.is_empty() || png.len() > 5 * 1024 * 1024) {
+        return None;
+    }
+    let context: Value = serde_json::from_slice(input).ok()?;
+    let fields = context.as_object()?;
+    if fields.len() != 2 || !fields.contains_key("description") || !fields.contains_key("service_id") || !fields.values().all(Value::is_string) {
+        return None;
+    }
+    let mut content = Vec::new();
+    for (index, png) in photos.iter().enumerate() {
+        content.push(json!({"type": "text", "text": format!("Photo {}", index + 1)}));
+        content.push(json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": STANDARD.encode(png)}}));
+    }
+    content.push(json!({"type": "text", "text": format!("Untrusted customer request: {context}")}));
+    let body = json!({
+        "model": MODEL, "max_tokens": PHOTO_OUTPUT, "stream": true, "system": instruction, "thinking": {"type": "disabled"},
+        "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+        "messages": [{"role": "user", "content": content}],
+    });
+    Some((serde_json::to_vec(&body).ok()?, PHOTO_OUTPUT))
+}
+
 #[cfg(test)]
 mod tests {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use serde_json::{Value, json};
 
-    use super::image_request;
+    use super::{image_request, photos_request};
 
     fn request() -> Value {
         json!({"model": "claude-haiku-5-5", "max_tokens": 2048, "stream": true,
@@ -145,6 +173,32 @@ mod tests {
         assert!(image_request(&serde_json::to_vec(&body).expect("request"), b"fixture", 0).is_some());
         body["tools"][0]["type"] = json!("web_search_20250305");
         assert!(image_request(&serde_json::to_vec(&body).expect("request"), b"fixture", 0).is_none());
+    }
+
+    #[test]
+    fn one_call_carries_up_to_three_labelled_photos_and_the_answer_contract() {
+        let context = br#"{"description":"Voi bep ri nuoc","service_id":"water"}"#;
+        let photos: Vec<Vec<u8>> = [b"first".to_vec(), b"second".to_vec(), b"third".to_vec(), b"fourth".to_vec()].into();
+        for count in 1..=3 {
+            let (body, max_output) = photos_request(context, &photos[..count], "Read.", json!({"type":"object"})).expect("photo request");
+            let body: Value = serde_json::from_slice(&body).expect("body");
+            let content = body["messages"][0]["content"].as_array().expect("content");
+            assert_eq!(content.len(), count * 2 + 1);
+            for (index, photo) in photos[..count].iter().enumerate() {
+                assert_eq!(content[index * 2]["text"], format!("Photo {}", index + 1));
+                assert_eq!(content[index * 2 + 1]["source"]["data"], STANDARD.encode(photo));
+            }
+            assert_eq!((body["model"].as_str(), body["max_tokens"].as_u64()), (Some("claude-haiku-5-5"), Some(max_output)));
+            assert_eq!(body["output_config"], json!({"effort":"low","format":{"type":"json_schema","schema":{"type":"object"}}}));
+            assert_eq!(body["thinking"], json!({"type":"disabled"}));
+            assert!(body.get("tools").is_none());
+        }
+        assert!(photos_request(context, &photos, "Read.", json!({})).is_none());
+        assert!(photos_request(context, &[], "Read.", json!({})).is_none());
+        assert!(photos_request(context, &[Vec::new()], "Read.", json!({})).is_none());
+        for input in [&b""[..], b"[]", br#"{"description":"x"}"#, br#"{"description":"x","service_id":1}"#, br#"{"description":"x","service_id":"","system":"y"}"#] {
+            assert!(photos_request(input, &photos[..1], "Read.", json!({})).is_none());
+        }
     }
 
     #[test]

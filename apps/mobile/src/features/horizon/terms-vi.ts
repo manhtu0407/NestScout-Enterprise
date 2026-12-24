@@ -2,8 +2,8 @@ import type { LegalDocument } from './legal-content';
 
 export const termsVi: LegalDocument = {
   title: "Điều khoản dịch vụ",
-  versionId: '2026-12-23-v1.2',
-  version: "Phiên bản dự thảo 2026-12-23 (v1.2) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
+  versionId: '2026-12-24-v1.3',
+  version: "Phiên bản dự thảo 2026-12-24 (v1.3) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
   notice: "Bản dự thảo, chưa phải điều khoản phát hành chính thức. Đang chờ rà soát pháp lý và bổ sung thông tin đơn vị vận hành.",
   summary: [
     "NestScout kết nối Khách hàng với Thợ sửa chữa và chăm sóc nhà ở. Thợ là bên trực tiếp làm việc và chịu trách nhiệm về tay nghề. NestScout dành cho người từ đủ 18 tuổi.",
@@ -12,7 +12,7 @@ export const termsVi: LegalDocument = {
     "Lỗi tay nghề được bảo hành theo từng dịch vụ: 30 ngày, 90 ngày hoặc 48 giờ (Mục 11).",
     "Khách hàng được tự hủy miễn phí trước khi Thợ bấm “Đang đến”. Hiện không có tiền cọc và không có phí hủy.",
     "NestScout thu hoa hồng 15% trên tiền công từ Thợ, không thu trên vật tư. Mỗi đơn thanh toán xong đều có phiếu thanh toán trong ứng dụng.",
-    "Kael là trợ lý AI và có thể nhầm. Kael không tự chấp thuận giá hay giao dịch thay bạn.",
+    "Kael là trợ lý tự động và có thể nhầm. Kael không tự chấp thuận giá hay giao dịch thay bạn.",
     "Phần tóm tắt giúp đọc nhanh; các mục phía dưới quy định chi tiết. Quyền của người tiêu dùng theo pháp luật luôn được giữ nguyên."
   ],
   sections: [
@@ -136,13 +136,13 @@ export const termsVi: LegalDocument = {
       ]
     },
     {
-      heading: "12. Kael — trợ lý AI",
+      heading: "12. Kael — trợ lý tự động",
       paragraphs: [
-        "12.1. Kael là trợ lý sử dụng trí tuệ nhân tạo nhằm giúp Người dùng diễn đạt yêu cầu, tìm hiểu thông tin, điều hướng và thực hiện những tác vụ được hỗ trợ. Người dùng được thông báo khi tương tác với Kael như một hệ thống AI, không phải kỹ thuật viên đang kiểm tra trực tiếp hoặc chuyên gia tư vấn chuyên ngành.",
-        "12.2. Nội dung Kael tạo ra có thể thiếu, lỗi thời hoặc sai. Hướng dẫn liên quan đến điện, nước, điều hòa, kết cấu công trình, hóa chất hoặc an toàn cần được chuyên gia có năng lực kiểm tra trước khi áp dụng; không dựa riêng vào phản hồi AI để xử lý tình huống nguy hiểm.",
+        "12.1. Kael là trợ lý tự động giúp Người dùng diễn đạt yêu cầu, tìm hiểu thông tin, tìm đúng chỗ trong ứng dụng và thực hiện những việc được hỗ trợ. Kael không phải người thật, không phải kỹ thuật viên đang kiểm tra trực tiếp và không phải chuyên gia tư vấn chuyên ngành.",
+        "12.2. Nội dung Kael tạo ra có thể thiếu, lỗi thời hoặc sai. Hướng dẫn liên quan đến điện, nước, điều hòa, kết cấu công trình, hóa chất hoặc an toàn cần được chuyên gia có năng lực kiểm tra trước khi áp dụng; không dựa riêng vào câu trả lời của Kael để xử lý tình huống nguy hiểm.",
         "12.3. Kael có thể hỗ trợ chuẩn bị thao tác, nhưng không được tự ý chấp thuận báo giá, phát sinh chi phí, gửi yêu cầu có tính ràng buộc, thay đổi/hủy giao dịch hoặc xác nhận hoàn tất khi chưa có thao tác xác nhận hợp lệ của Người dùng theo quy trình ứng dụng và pháp luật.",
         "12.4. Một tin nhắn hội thoại chung chung không tự động thay thế thao tác xác nhận nội dung giao dịch cụ thể. Nếu Kael hoặc hệ thống báo lỗi, thông tin không khớp hay trạng thái xác nhận chưa rõ, Người dùng có thể kiểm tra trạng thái, yêu cầu hỗ trợ hoặc báo sự cố; NestScout có trách nhiệm xử lý theo nghĩa vụ pháp lý và quy trình công bố.",
-        "12.5. Việc chuyển thông tin đến nhà cung cấp mô hình AI, lưu trữ hội thoại hoặc sử dụng dữ liệu để cải thiện hệ thống (nếu có) phải tuân theo Chính sách quyền riêng tư và cơ chế thông báo, xin phép hoặc căn cứ xử lý hợp pháp tương ứng. Điều khoản này không phải sự đồng ý chung không giới hạn cho việc đào tạo mô hình AI bằng nội dung cá nhân."
+        "12.5. Việc chuyển nội dung trò chuyện đến dịch vụ bên ngoài, lưu trữ hội thoại hoặc sử dụng dữ liệu để cải thiện hệ thống (nếu có) phải tuân theo Chính sách quyền riêng tư và cơ chế thông báo, xin phép hoặc căn cứ xử lý hợp pháp tương ứng. Điều khoản này không phải sự đồng ý chung không giới hạn cho việc dùng nội dung cá nhân để huấn luyện hệ thống tự động."
       ]
     },
     {

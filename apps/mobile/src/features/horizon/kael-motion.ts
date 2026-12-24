@@ -3,6 +3,9 @@ import { Animated, Easing } from 'react-native';
 
 import { useGlassAccessibility } from '@/features/shared';
 import { nativeDriver } from '@/lib/native-driver';
+import { horizonLayout } from '@/theme/layout';
+
+const intro = horizonLayout.kaelIntro;
 
 export const kaelTransition = { duration: 740, delay: 735, easing: Easing.bezier(0.22, 1, 0.36, 1) } as const;
 export const kaelLanding = { duration: 690 } as const;
@@ -40,7 +43,7 @@ export function useKaelMotion(chatActive: boolean, reduceMotion: boolean) {
   const reaction = useState(() => new Animated.Value(1))[0];
 
   useEffect(() => {
-    const transition = Animated.timing(progress, { toValue: chatActive ? 1 : 0, duration: reduceMotion ? 0 : kaelTransition.duration, easing: kaelTransition.easing, useNativeDriver: nativeDriver });
+    const transition = Animated.timing(progress, { toValue: chatActive ? 1 : 0, duration: reduceMotion ? intro.stillDuration : kaelTransition.duration, easing: reduceMotion ? Easing.linear : kaelTransition.easing, useNativeDriver: nativeDriver });
     transition.start();
     return () => transition.stop();
   }, [chatActive, progress, reduceMotion]);
@@ -69,6 +72,22 @@ export function useKaelMotion(chatActive: boolean, reduceMotion: boolean) {
   }, [reaction, reduceMotion]);
 
   return { progress, landing, reaction, react };
+}
+
+export function flightVisibility(progress: Animated.Value, reduceMotion: boolean) {
+  return progress.interpolate({ inputRange: [0, 0.45, 0.55, 1], outputRange: reduceMotion ? [1, 0, 0, 1] : [1, 1, 1, 1] });
+}
+
+export function flightTransform(progress: Animated.Value, from: { x: number; y: number; scale: number }, seatScale: number, reduceMotion: boolean) {
+  const inputRange = reduceMotion ? [0, 0.5, 0.501, 1] : Array.from({ length: intro.arcStops + 1 }, (_, index) => index / intro.arcStops);
+  const left = reduceMotion ? [1, 1, 0, 0] : inputRange.map(at => 1 - at);
+  const rise = Math.abs(from.y) * intro.arc;
+  const hop = reduceMotion ? [0, 0, 0, 0] : inputRange.map(at => 4 * rise * at * (1 - at));
+  return [
+    { translateX: progress.interpolate({ inputRange, outputRange: left.map(share => from.x * share) }) },
+    { translateY: progress.interpolate({ inputRange, outputRange: left.map((share, index) => from.y * share - hop[index]!) }) },
+    { scale: progress.interpolate({ inputRange, outputRange: left.map(share => seatScale + (from.scale - seatScale) * share) }) },
+  ];
 }
 
 export function landingTransform(value: Animated.Value, pivotDistance: number) {

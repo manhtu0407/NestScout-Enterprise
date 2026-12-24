@@ -25,7 +25,8 @@ export function MeRoute() {
   const [pickerAnchorTop, setPickerAnchorTop] = useState<number | undefined>(undefined);
   const userId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const mode: MeMode = access.phase === 'worker' ? 'worker' : access.phase === 'client' ? 'client' : 'guest';
-  const customer = useCustomerData(access.phase === 'client' && access.identity === 'verified' ? access.userId : null);
+  const customer = useCustomerData(userId, mode === 'worker' ? 'settings' : 'all');
+  const customerProfile = mode === 'client' ? customer.data : null;
   const worker = useWorkerData(access.phase === 'worker' && access.identity === 'verified' ? access.userId : null);
   const [found, setFound] = useState<{ userId: string; cases: number | null } | null>(null);
   useEffect(() => {
@@ -59,9 +60,9 @@ export function MeRoute() {
       <SwipeView testID="me-pages" style={styles.page} onSwipeRight={() => { handOffKaelTab('me', 'community'); router.replace('/community'); }}>
       <MeScreen
         mode={mode}
-        profileName={customer.data.profile?.display_name || undefined}
-        avatarUri={customer.data.avatar?.uri}
-        avatarHeaders={customer.data.avatar?.headers}
+        profileName={customerProfile?.profile?.display_name || undefined}
+        avatarUri={customerProfile?.avatar?.uri}
+        avatarHeaders={customerProfile?.avatar?.headers}
         modeLabel={modeLabel}
         unreadCount={unreadCount}
         operatorCases={operatorCases}

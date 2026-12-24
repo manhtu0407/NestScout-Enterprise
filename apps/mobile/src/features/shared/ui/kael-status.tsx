@@ -72,7 +72,7 @@ export function KaelStatus({ userId, resourceId, kind }: { userId: string; resou
 
   return (
     <>
-      <BodyText>Kael status is a fixed lookup. AI assistance is not configured.</BodyText>
+      <BodyText>Kael status is a fixed lookup. Chat with Kael is not available here.</BodyText>
       <ActionButton secondary label="Kael: check status" onPress={() => void check()} busy={busy} />
       {message ? <BodyText>{message}</BodyText> : null}
     </>

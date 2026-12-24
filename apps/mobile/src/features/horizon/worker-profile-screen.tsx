@@ -11,7 +11,7 @@ import { LiquidSwitch } from './liquid-switch';
 import { Presence, useRetained } from './motion-presence';
 import { areaRadiusImage, workerServiceImages } from './sidebar-icon-assets';
 import { SlidingChips } from './sliding-chips';
-import { ScreenHeader, SupportCard, SupportRow, SupportSection, supportStyles } from './support-shell';
+import { ScreenHeader, SupportCard, SupportEmpty, SupportRow, SupportSection, supportStyles } from './support-shell';
 import { ActionButton } from './worker-action-button';
 import {
   otherServiceId, radiusOptionsKm, takesService, toggledServices, workerProfileTabs, workerServiceOptions,
@@ -133,7 +133,7 @@ export function WorkerProfileScreen({ initialTab, userId, profile, qualification
         </Presence>
         {tab === 'profile' ? <ProfileTab userId={userId} profile={profile} qualification={qualification} busy={busy} onSubmit={() => { void run({ type: 'submitQualification' }); }} onEdit={openEditor} onAreas={() => select('areas')} /> : null}
         {tab === 'areas' ? <AreasTab userId={userId} profile={profile} busy={busy} error={error} run={run} onCreate={createProfile} /> : null}
-        {tab === 'reviews' ? profile === null ? <EmptyProfile onCreate={createProfile} body="Tạo hồ sơ trước để nhận đánh giá từ khách sau mỗi việc hoàn tất." /> : <WorkerReviewsTab profile={profile} /> : null}
+        {tab === 'reviews' ? profile === null ? <EmptyProfile onCreate={createProfile} body="Tạo hồ sơ để nhận đánh giá từ khách." /> : <WorkerReviewsTab profile={profile} /> : null}
       </ScrollView>
       {editor !== null ? (
         <WorkerProfileForm profile={profile} fallbackName={fallbackName} section={editor} busy={busy} notice={notice} error={error} onError={setError} run={run} onClose={closeEditor} />
@@ -158,7 +158,7 @@ function Problem({ message }: { message: string | null }) {
 type ProfileTabProps = { userId?: string; profile: WorkerProfileView | null; qualification: WorkerQualificationRecord | null; onSubmit: () => void; busy: boolean; onEdit: (section: WorkerFormSection) => void; onAreas: () => void };
 
 function ProfileTab({ userId, profile, qualification, onSubmit, busy, onEdit, onAreas }: ProfileTabProps) {
-  if (profile === null) return <EmptyProfile onCreate={() => onEdit('info')} body="Khách sẽ thấy nghề và khu vực của bạn sau khi hồ sơ được duyệt." />;
+  if (profile === null) return <EmptyProfile onCreate={() => onEdit('info')} body="Khách sẽ thấy hồ sơ sau khi duyệt." />;
 
   const openStep = (step: ReadinessStep) => {
     if (step.target === 'areas') onAreas();
@@ -207,12 +207,9 @@ function ProfileTab({ userId, profile, qualification, onSubmit, busy, onEdit, on
 
 function EmptyProfile({ onCreate, body }: { onCreate: () => void; body: string }) {
   return (
-    <View accessibilityLiveRegion="polite" style={styles.empty}>
-      <Icon name="user" size={card.emptyIconSize} color={horizonColors.requestsScreen.emptyIcon} />
-      <Text style={styles.emptyTitle}>Chưa có hồ sơ nghề</Text>
-      <Text style={styles.emptyBody}>{body}</Text>
+    <SupportEmpty art="profile" title="Chưa có hồ sơ nghề" body={body}>
       <ActionButton label="Tạo hồ sơ" accessibilityLabel="Tạo hồ sơ nghề" onPress={onCreate} wide />
-    </View>
+    </SupportEmpty>
   );
 }
 
@@ -230,7 +227,7 @@ function AreasTab({ userId, profile, busy, error, run, onCreate }: AreasTabProps
   const [pending, setPending] = useState<{ coverage: Coverage; base: string } | null>(null);
   const [askingOther, setAskingOther] = useState(false);
 
-  if (profile === null) return <EmptyProfile onCreate={onCreate} body="Tạo hồ sơ trước để chọn khu vực và dịch vụ nhận việc." />;
+  if (profile === null) return <EmptyProfile onCreate={onCreate} body="Tạo hồ sơ để chọn khu vực, dịch vụ." />;
 
   const saved: Coverage = { radiusKm: profile.radiusKm, serviceIds: profile.serviceIds };
   const base = coverageKey(saved.radiusKm, saved.serviceIds);
@@ -313,9 +310,6 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: support.skillChipGap },
   skillChip: { minHeight: support.skillChipHeight, paddingHorizontal: support.skillChipPaddingHorizontal, borderRadius: support.skillChipRadius, backgroundColor: supportColors.skillChipFill, justifyContent: 'center' },
   skillText: { color: supportColors.skillChipText, fontSize: support.skillChipSize, fontWeight: support.fieldLabelWeight },
-  empty: { alignItems: 'center', paddingTop: card.emptyPaddingTop, paddingHorizontal: card.emptyPaddingHorizontal, gap: card.emptyGap },
-  emptyTitle: { color: horizonColors.text, fontSize: card.emptyTitleSize, fontWeight: card.emptyTitleWeight, textAlign: 'center' },
-  emptyBody: { color: horizonColors.muted, fontSize: card.emptyBodySize, lineHeight: card.emptyBodyLineHeight, textAlign: 'center' },
   footnote: { color: horizonColors.muted, fontSize: jobs.footnoteSize, lineHeight: jobs.footnoteLineHeight, textAlign: 'center' },
   footnoteLeft: { textAlign: 'left', marginTop: jobs.noticeGap, marginLeft: support.sectionTitleInset },
 });
