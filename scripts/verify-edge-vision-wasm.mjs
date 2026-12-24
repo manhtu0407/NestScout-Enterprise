@@ -296,6 +296,7 @@ const countingReview = (understood = () => ({ scope: 'service' })) => {
     async complete(request) {
       const purpose = request.system.startsWith(domain.agent.admission.slice(0, 40)) ? 'admission' : 'audit';
       purposes.push(purpose);
+      assert.equal(request.steady, true);
       return { provider: 'deepseek', model: 'review', requestedModel: 'review', text: purpose === 'admission' ? JSON.stringify(understood(JSON.parse(request.transcript[0].text))) : 'allow',
         toolCalls: [], stopReason: 'end_turn', usage: { inputTokens: 200, outputTokens: 10, cachedInputTokens: 0 }, providerState: null };
     },

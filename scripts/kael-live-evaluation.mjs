@@ -49,7 +49,7 @@ export async function codeIdentity() {
   return { code_sha: git(root, ['rev-parse', 'HEAD']).trim(), working_tree_dirty: Boolean(git(root, ['status', '--porcelain']).trim()), code_content_hash: await fingerprint(files) };
 }
 
-const examSplits = { practice: 210, sealed: 190 };
+const examSplits = { practice: 231, sealed: 190 };
 const examValues = {
   scope: ['service', 'hazard', 'social', 'preference', 'mixed', 'clarify', 'vietnam', 'deny'],
   service: ['electric', 'water', 'aircon', 'house-cleaning', 'sofa', 'minor-repair', 'other', null],

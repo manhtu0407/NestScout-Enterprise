@@ -213,7 +213,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if (!reviewer) throw new Error('Kael review is unavailable.');
       const started = performance.now();
       const review = await reviewer.complete({
-        system, transcript: [{ role: 'user', text: JSON.stringify(payload) }], tools: [], maxOutputTokens, signal: clock,
+        system, transcript: [{ role: 'user', text: JSON.stringify(payload) }], tools: [], maxOutputTokens, signal: clock, steady: true,
       }, () => {});
       outcome.steps += 1;
       outcome.inputTokens += review.usage.inputTokens;

@@ -465,7 +465,7 @@ async function visionProvider(config: KaelConfig, fetcher: Fetcher, token: strin
         try {
           const verdict = await judge.complete({
             system: domain.audit, transcript: [{ role: 'user', text: JSON.stringify({ request: text, reply: turn.text }) }], tools: [],
-            maxOutputTokens: 24, signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
+            maxOutputTokens: 24, steady: true, signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
           }, () => undefined);
           const allowed = verdict.stopReason === 'end_turn' && !verdict.toolCalls.length && domain.allowsReply(verdict.text);
           if (allowed) accepted = turn.text;

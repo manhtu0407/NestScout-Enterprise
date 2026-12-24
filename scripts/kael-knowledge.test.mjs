@@ -462,7 +462,7 @@ test('teaching pays only for approved practice questions within the limit and ne
   complete = true;
   assert.equal((await teach(1)).status, 'ACTIVE');
   const lesson = statements.find(sql => sql.includes('kael_lesson'));
-  assert.equal(lesson.match(/kael_memory_add_example\(/g).length, 210);
+  assert.equal(lesson.match(/kael_memory_add_example\(/g).length, 231);
   assert.doesNotMatch(lesson, /'S-/);
   const sealed = new Set(exam.questions.filter(item => item.split === 'sealed').map(item => evaluate({ operation: 'memory_query', text: item.text })));
   assert.ok(inputs.flat().every(text => !sealed.has(text)));

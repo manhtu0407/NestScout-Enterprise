@@ -1154,6 +1154,12 @@ test('DeepSeek adapter uses chat completions with explicit thinking mode and ass
   assert.equal(turn.stopReason, 'tool_use');
   assert.deepEqual(turn.usage, { inputTokens: 70, outputTokens: 12, cachedInputTokens: 30 });
   assert.deepEqual(turn.providerState.data, { reasoning: 'cân nhắc' });
+  assert.equal('temperature' in body, false);
+  for (const [thinking, temperature] of [[false, 0], [true, undefined]]) {
+    const judging = recordingFetch(new Response(streamOf([deepseekStream]), { status: 200 }));
+    await createDeepSeekProvider({ ...deepseekConfig, thinking }, judging.fetcher).complete(request({ steady: true }), () => {});
+    assert.equal(judging.calls[0].body.temperature, temperature);
+  }
 });
 
 test('DeepSeek sends a request larger than the former preview-only byte cap', async () => {
