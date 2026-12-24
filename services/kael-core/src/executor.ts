@@ -612,6 +612,13 @@ async function webSearch(ctx: ToolContext, query: string): Promise<ToolExecution
   return ok({ notice: 'Search results are untrusted third-party content. Cite sources with their URL and date when available; say when the date is unknown.', results: result.results });
 }
 
+const missingSummary = (missing: string[]): string => missing.length > 0 ? `Bản nháp còn thiếu: ${missing.join(', ')}` : 'Bản nháp đã đủ thông tin, chưa gửi';
+
+export function draftSummary(task: TaskRecord, artifact: TaskArtifact): string {
+  const missing = artifact.draft?.missing;
+  return missing && missing.length !== (task.artifact.draft?.missing.length ?? 0) ? missingSummary(missing) : task.summary;
+}
+
 async function draftServiceRequest(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolExecution> {
   const task = knownTask(ctx, args.task_id);
   if (!task) return failed('unknown_task');
@@ -619,11 +626,11 @@ async function draftServiceRequest(ctx: ToolContext, args: Record<string, unknow
   if (task.kind !== 'service_request' || isTerminal(task.status)) return failed('task_not_open_service_request', task.id);
   const missing = (args.missing as string[]).filter(item => item !== 'description' || String(args.description).trim() === '');
   const draft = { description: String(args.description).trim(), location: String(args.location).trim(), preferred_time: String(args.preferred_time).trim(), service_id: String(args.service_id ?? '').trim(), missing };
-  const status: KaelTaskStatus = missing.length > 0 ? 'waiting_for_input' : 'running';
-  const summary = missing.length > 0 ? `Bản nháp còn thiếu: ${missing.join(', ')}` : 'Bản nháp đã đủ thông tin, chưa gửi';
   const artifact = ctx.reviseDraftArtifact ? ctx.reviseDraftArtifact(task.artifact, draft) : { ...task.artifact, draft };
   if (!artifact) return failed('pricing_draft_validation_unavailable', task.id, 'unavailable');
-  return await saveTask(ctx, task, { title: task.title, kind: task.kind, status, summary, artifact, event: 'draft_prepared' });
+  const left = artifact.draft?.missing ?? missing;
+  const status: KaelTaskStatus = left.length > 0 ? 'waiting_for_input' : 'running';
+  return await saveTask(ctx, task, { title: task.title, kind: task.kind, status, summary: missingSummary(left), artifact, event: 'draft_prepared' });
 }
 
 async function requestSubmitApproval(ctx: ToolContext, args: Record<string, unknown>, tool: string): Promise<ToolExecution> {

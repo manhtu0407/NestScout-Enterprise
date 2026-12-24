@@ -1,7 +1,7 @@
 import type { KaelConfig } from './config.ts';
 import { buildSystemPrompt, buildTranscript, openingLanguage, replyLanguage, webSourceBlock } from './context.ts';
 import type { KaelEmitter, KaelFailureCode, KaelPhotoRequestView } from './events.ts';
-import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing } from './executor.ts';
+import { draftSummary, executeApprovedEffect, executeDecision, hasVerifiedProductionPricing } from './executor.ts';
 import type { EffectOutcome, ToolContext, ToolExecution } from './executor.ts';
 import { completeWithFallback, ProviderError } from './model.ts';
 import type { Fetcher, ModelProvider, ModelTurn, ProviderId, ToolCall, ToolResult, TranscriptItem } from './model.ts';
@@ -42,7 +42,7 @@ export type PhotoAnswer = {
   read(draft: { description: string; service_id: string }): Promise<string | null>;
 };
 
-type PhotoOutcome = { outcome: string; artifact?: TaskArtifact; view?: KaelPhotoRequestView; reply?: string; lead?: string; latest?: string | null; context?: string; written?: string | null };
+type PhotoOutcome = { outcome: string; artifact?: TaskArtifact; view?: KaelPhotoRequestView; reply?: string; lead?: string; kept?: string; latest?: string | null; context?: string; written?: string | null };
 
 export type Recall = { response: { status: string; items: Record<string, unknown>[]; method: string }; enough: boolean; examples: { message: string; reading: Record<string, unknown> }[] };
 
@@ -181,7 +181,14 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
     outcome.text += text;
     if (text && !input.sovereign && !referenceGuard) emit({ type: 'message_delta', text });
   };
+  let kept = '';
   const fail = (code: KaelFailureCode): RunOutcome => {
+    if (kept && code !== 'cancelled') {
+      input.log?.({ event: 'kael_photo_advice_kept', run_id: input.runId, reason: code });
+      Object.assign(outcome, { status: 'completed', text: kept, complete: true, error: null });
+      emit({ type: 'message_delta', text: kept });
+      return outcome;
+    }
     outcome.status = code === 'cancelled' ? 'cancelled' : 'failed';
     outcome.error = code;
     if (input.sovereign || referenceGuard) outcome.text = '';
@@ -316,6 +323,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       }
       message = result.latest ?? message;
       lead = result.lead ?? '';
+      kept = result.kept ?? '';
       photoContext = result.context ?? '';
       return null;
     };
@@ -383,7 +391,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
         const task = noted ? tasks.get(noted.task_id) : undefined;
         if (noted && task) {
           const saved = await store.saveTask({ taskId: task.id, conversationId: input.conversationId, runId: input.runId, expectedVersion: task.version,
-            title: task.title, kind: task.kind, status: task.status, summary: task.summary, artifact: noted.artifact, event: 'understanding_noted' });
+            title: task.title, kind: task.kind, status: task.status, summary: draftSummary(task, noted.artifact), artifact: noted.artifact, event: 'understanding_noted' });
           if (saved.status !== 'ok') return fail('internal');
           tasks.set(saved.task.id, saved.task);
           context.tasks = context.tasks.map(entry => entry.id === saved.task.id ? saved.task : entry);
@@ -761,7 +769,7 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       if (!question || question.error) return refused(question?.error ?? 'question_unavailable');
       const task = question.task_id ? tasks.get(question.task_id) : undefined;
       const saved = await store.saveTask({ taskId: task?.id ?? null, conversationId: input.conversationId, runId: input.runId, expectedVersion: task?.version ?? 0,
-        title: task?.title ?? question.title, kind: 'service_request', status: task?.status ?? 'waiting_for_input', summary: task?.summary ?? 'Kael đang hỏi thêm để hiểu đúng việc',
+        title: task?.title ?? question.title, kind: 'service_request', status: task?.status ?? 'waiting_for_input', summary: task ? draftSummary(task, question.artifact) : 'Kael đang hỏi thêm để hiểu đúng việc',
         artifact: question.artifact, event: 'question_asked' });
       if (saved.status !== 'ok') return refused('task_changed_elsewhere');
       tasks.set(saved.task.id, saved.task);
@@ -769,7 +777,9 @@ export async function runAgentTurn(input: RunInput): Promise<RunOutcome> {
       emit({ type: 'question', question: { id: crypto.randomUUID(), prompt: question.prompt, options: question.options, date: false } });
       shown.question = true;
       asked = question.prompt;
-      return { outcome: 'succeeded', content: { status: 'shown_to_user', question: question.prompt, notice: 'The question is on screen. End this reply now with at most one short sentence and wait for the answer.' }, taskId: saved.task.id };
+      return { outcome: 'succeeded', content: { status: 'shown_to_user', question: question.prompt,
+        saved: { location: question.artifact.draft?.location ?? '', preferred_time: question.artifact.draft?.preferred_time ?? '' },
+        notice: 'The question is on screen. End this reply now with at most one short sentence and wait for the answer. Say an address or a time is recorded only when it is under saved.' }, taskId: saved.task.id };
     };
     const photosFirst = async (name: string, args: Record<string, unknown>): Promise<ToolExecution | null> => {
       if (name === 'ask_user_choice' && shown.question) return { outcome: 'denied', content: { error: 'one_question_at_a_time' }, taskId: null };
