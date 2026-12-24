@@ -55,6 +55,27 @@ test('a reference-style link resolves when its definition arrives after the bloc
   await streamAndCompare(['Xem [tài liệu][1] để rõ hơn.', '\n\nĐoạn giữa.', '\n\n[1]: https://nestscout.example/tai-lieu', '\n']);
 });
 
+test('a split opening, a label line and a folded price stream to the same tree as a fresh render', async () => {
+  await streamAndCompare([
+    'Máy lạnh chảy nước thường do ống thoát nước bị nghẹt. Bụi và rong rêu bám lâu ngày làm nước không thoát kịp',
+    ' rồi tràn ngược về máng.',
+    '\n\n**Bạn có thể',
+    ' thử:** Tắt máy, rút lưới lọc ra rửa sạch, để khô rồi lắp lại và chạy thử vài phút.',
+    '\n\n**Giá công bố từ một nguồn:** mot.vn (2026-05-01) niêm yết 150000–200000 VND/cái',
+    ' cho hạng mục Lắp ổ cắm nổi. Không gồm vật tư. Giá có thể thay đổi sau khi thợ kiểm tra.',
+    '\n\nBạn có thể xác nhận phạm vi với thợ.',
+  ]);
+});
+
+test('a paragraph that splits while later ones are already split keeps every piece in its place', async () => {
+  const long = 'Yêu cầu của bạn đã được gửi và đang chờ thợ xem xét phạm vi công việc cùng khung giờ mong muốn.';
+  const settled = `${long} Kael sẽ báo khi có báo giá để bạn xem và quyết định trong mục Báo giá của ứng dụng. ${long}`;
+  const view = await render(<KaelStreamingText text={`Đã xong việc bạn nhờ.\n\nNgắn thôi.\n\n${settled}`}/>);
+  const grown = `Đã xong việc bạn nhờ.\n\n${settled}\n\n${settled}`;
+  await view.rerender(<KaelStreamingText text={grown}/>);
+  expect(JSON.stringify(view.toJSON())).toBe(await snapshot(<KaelStreamingText text={grown}/>, 'grown'));
+});
+
 test('windows line endings do not shift block identity', async () => {
   await streamAndCompare(['# Tiêu đề\r\n\r\n', 'Đoạn một\r\n\r\n', 'Đoạn hai\r\n\r\n', '- a\r\n- b\r\n']);
 });

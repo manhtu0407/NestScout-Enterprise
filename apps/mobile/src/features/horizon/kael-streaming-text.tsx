@@ -9,13 +9,15 @@ import { horizonColors, useHorizonPalette } from '@/theme/palette';
 import { nativeDriver } from '@/lib/native-driver';
 import { paceTimeline, startedUnits } from './kael-reply-pace';
 import type { PaceBlock, PaceTimeline } from './kael-reply-pace';
+import { priceParts } from './kael-price-answer';
+import { contentOf, inlineOf, isBlank, isBreak, plainText, readableTree, withoutColon } from './reply-structure';
+import type { Node, Token } from './reply-structure';
 
 const metrics = horizonLayout.kaelRichReply;
 const pacing = horizonLayout.kaelReplyPace;
 const colors = horizonColors.kaelReply;
 const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
 const markdown = new MarkdownIt({ html: false, breaks: true, linkify: false });
-type Token = ReturnType<typeof markdown.parse>[number];
 
 function safeLink(href: string | number | null): string | null {
   if (typeof href !== 'string' || !/^https:\/\//i.test(href)) return null;
@@ -62,20 +64,6 @@ function topLevelIndex(tokens: readonly Token[], target: Token | null): number {
   return -1;
 }
 
-type Node = { token: Token; children: Node[]; content?: string };
-
-function toTree(tokens: readonly Token[]): Node[] {
-  const root: Node[] = [];
-  const stack = [root];
-  for (const token of tokens) {
-    if (token.nesting < 0) { if (stack.length > 1) stack.pop(); continue; }
-    const node = { token, children: token.children ? toTree(token.children) : [] };
-    stack.at(-1)?.push(node);
-    if (token.nesting > 0) stack.push(node.children);
-  }
-  return root;
-}
-
 export function openLink(url: string) {
   void Linking.openURL(url).catch(() => Alert.alert('Không thể mở liên kết'));
 }
@@ -84,23 +72,9 @@ type Role = 'lead' | 'label' | 'closing' | 'plain';
 type WordReveal = { shown: number; cursor: { index: number } };
 
 const splitWords = (content: string) => content.split(/(\s+)/).filter(piece => piece !== '');
-const contentOf = (node: Node) => node.content ?? node.token.content;
-const isBlank = (node: Node) => node.token.type === 'text' && contentOf(node).trim() === '';
-const inlineOf = (node: Node | undefined): Node[] => node?.children[0]?.token.type === 'inline' ? node.children[0].children : [];
-
-function plainText(nodes: readonly Node[]): string {
-  return nodes.map(node => node.token.type === 'text' || node.token.type === 'code_inline' ? contentOf(node) : node.token.type === 'softbreak' || node.token.type === 'hardbreak' ? '\n' : plainText(node.children)).join('');
-}
 
 function wordsIn(nodes: readonly Node[]): string[] {
   return nodes.flatMap(node => node.token.type === 'text' || node.token.type === 'code_inline' ? splitWords(contentOf(node)).filter(piece => piece.trim() !== '') : wordsIn(node.children));
-}
-
-function withoutColon(nodes: readonly Node[]): Node[] {
-  const last = nodes.at(-1);
-  if (!last) return [];
-  const trimmed = last.token.type === 'text' ? { ...last, content: contentOf(last).replace(/\s*:\s*$/, '') } : { ...last, children: withoutColon(last.children) };
-  return [...nodes.slice(0, -1), trimmed];
 }
 
 function FadingWord({ children, lit }: { children: string; lit: boolean }) {
@@ -190,7 +164,7 @@ function stepOf(item: Node): Step | null {
   const title = withoutColon(strong.children);
   const [next, ...others] = after;
   if (!next) return { title, body: [], rest };
-  if (next.token.type === 'softbreak' || next.token.type === 'hardbreak') return { title, body: others, rest };
+  if (isBreak(next)) return { title, body: others, rest };
   if (next.token.type !== 'text') return null;
   const separator = /^\s*(?::|–|—|-)\s+/.exec(contentOf(next));
   if (!separator && !/:\s*$/.test(plainText(strong.children))) return null;
@@ -205,7 +179,10 @@ function listItems({ token, children }: Node, style: StyleProp<TextStyle>, neste
       <Text style={[style, styles.marker]}>{ordered ? `${start + index}.` : '•'}</Text>
       <View style={styles.item}>{blocks(item.children, style)}</View>
     </>);
-    if (!ordered) return part(index, index, shown, styles.note, blocks(item.children, style));
+    if (!ordered) return part(index, index, shown, styles.step, <>
+      <Text style={[style, styles.bullet]}>•</Text>
+      <View style={styles.item}>{blocks(item.children, style)}</View>
+    </>);
     const step = stepOf(item);
     return part(index, index, shown, styles.step, <>
       <Text style={[style, styles.stepNumber]}>{`${start + index}.`}</Text>
@@ -262,6 +239,7 @@ function renderBlock(node: Node, key: number, style: StyleProp<TextStyle>, role:
     const waiting = shown === 0 && styles.hidden;
     const spaced = !nested && key > 0;
     const whole = (content: ReactNode) => shown === null ? content : part(key, 0, shown, undefined, content);
+    if (node.price) return <View key={key} style={[styles.price, spaced && styles.priceTop, waiting]}>{priceParts(node.price, style).map((content, index) => part(content.key ?? index, index, shown, undefined, content))}</View>;
     switch (token.type) {
       case 'heading_open':
         return whole(<Text key={key} accessibilityRole="header" selectable style={[style, nested ? styles.bold : styles.label, spaced && styles.section]}>{inline(children)}</Text>);
@@ -302,7 +280,7 @@ function labelNodes(node: Node): readonly Node[] {
 
 function roleOf(nodes: readonly Node[], index: number): Role {
   const node = nodes[index];
-  if (node?.token.type !== 'paragraph_open') return 'plain';
+  if (node?.token.type !== 'paragraph_open' || node.price) return 'plain';
   const content = inlineOf(node);
   const text = plainText(content).trim();
   if (nodes.length === 1) return 'closing';
@@ -314,6 +292,7 @@ function roleOf(nodes: readonly Node[], index: number): Role {
 }
 
 function unitsOf(node: Node, role: Role): PaceBlock {
+  if (node.price) return { parts: priceParts(node.price).length };
   switch (node.token.type) {
     case 'paragraph_open': return role === 'label' ? { parts: 1 } : { words: wordsIn(node.children) };
     case 'bullet_list_open':
@@ -330,7 +309,7 @@ type BlockProps = { node: Node; index: number; style: StyleProp<TextStyle>; sour
 
 const MarkdownBlock = memo(
   function MarkdownBlock({ node, index, style, role, shown }: BlockProps) { return renderBlock(node, index, style, role, false, shown); },
-  (before, after) => before.source !== null && before.source === after.source && before.index === after.index && before.style === after.style && before.trimmed === after.trimmed && before.references === after.references && before.role === after.role && before.shown === after.shown,
+  (before, after) => before.source !== null && before.source === after.source && before.node.piece === after.node.piece && before.index === after.index && before.style === after.style && before.trimmed === after.trimmed && before.references === after.references && before.role === after.role && before.shown === after.shown,
 );
 
 export type ReplyPace = Readonly<{ startsAt: number; onDone: () => void }>;
@@ -393,18 +372,18 @@ export const KaelStreamingText = memo(function KaelStreamingText({ text, style, 
   const unfinished = streaming || incomplete;
   const parsed = useMemo(() => {
     const result = parseMarkdown(shown, unfinished);
-    const nodes = toTree(result.tokens);
+    const nodes = readableTree(result.tokens);
     const roles = nodes.map((_, index) => roleOf(nodes, index));
-    return { nodes, roles, timeline: paceTimeline(nodes.map((node, index) => unitsOf(node, roles[index]!))), trimmedIndex: topLevelIndex(result.tokens, result.trimmed), references: result.references };
+    return { nodes, roles, timeline: paceTimeline(nodes.map((node, index) => unitsOf(node, roles[index]!))), trimmedAt: topLevelIndex(result.tokens, result.trimmed), references: result.references };
   }, [shown, unfinished]);
   const started = useStartedUnits(parsed.timeline, streaming, pace);
   const lines = useMemo(() => shown.split(/\r\n?|\n/), [shown]);
   return <View style={styles.blocks}>{parsed.nodes.map((node, index) => {
-    const span = node.token.map;
+    const span = node.span ?? node.token.map;
     const first = parsed.timeline.offsets[index]!;
     const units = (parsed.timeline.offsets[index + 1] ?? parsed.timeline.starts.length) - first;
     const shown = started === null ? null : Math.max(0, Math.min(units, started - first));
-    return <MarkdownBlock key={index} node={node} index={index} style={style} source={span ? lines.slice(span[0], span[1]).join('\n') : null} trimmed={index === parsed.trimmedIndex} references={parsed.references} role={parsed.roles[index]!} shown={shown}/>;
+    return <MarkdownBlock key={index} node={node} index={index} style={style} source={span ? lines.slice(span[0], span[1]).join('\n') : null} trimmed={node.at === parsed.trimmedAt} references={parsed.references} role={parsed.roles[index]!} shown={shown}/>;
   })}</View>;
 });
 
@@ -422,13 +401,15 @@ const styles = StyleSheet.create({
   lead: { fontSize: metrics.leadSize, lineHeight: metrics.leadLineHeight, letterSpacing: metrics.leadTracking, fontWeight: metrics.leadWeight },
   label: { color: colors.ink, fontWeight: metrics.labelWeight },
   section: { marginTop: metrics.labelTop, marginBottom: metrics.labelBottom },
+  price: { gap: horizonLayout.kaelPriceAnswer.gap },
+  priceTop: { marginTop: horizonLayout.kaelPriceAnswer.top },
   steps: { gap: metrics.stepGap },
   stepsTop: { marginTop: metrics.stepsTop },
   step: { flexDirection: 'row' },
   stepNumber: { minWidth: metrics.stepWidth, color: colors.muted, fontSize: metrics.stepSize, lineHeight: metrics.stepLineHeight, letterSpacing: metrics.stepTracking, fontVariant: ['tabular-nums'] },
   stepCopy: { gap: metrics.stepTitleGap },
   notes: { gap: metrics.listGap },
-  note: { gap: metrics.quoteGap },
+  bullet: { width: metrics.bulletWidth, color: colors.muted },
   caption: { color: colors.muted, fontSize: metrics.captionSize, lineHeight: metrics.captionLineHeight },
   facts: { gap: metrics.factGap },
   factsTop: { marginTop: metrics.factsTop },

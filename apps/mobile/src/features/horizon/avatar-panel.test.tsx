@@ -68,8 +68,24 @@ test('pressing outside and the back request close it without opening the account
   expect(back.onOpenAccount).not.toHaveBeenCalled();
 });
 
-test('the card lists the profile details under the greeting', async () => {
-  await render(<AvatarPanel {...props({ profileDetails: ['0912345678', 'Thích nhà gọn'] })}/>);
-  expect(screen.getByText('0912345678')).toBeTruthy();
-  expect(screen.getByText('Thích nhà gọn')).toBeTruthy();
+test('each profile detail has its own picture, is named for a screen reader, keeps its order and shows a readable phone number', async () => {
+  await render(<AvatarPanel {...props({ profileDetails: [
+    { kind: 'phone', value: '0912345678' },
+    { kind: 'email', value: 'minh@example.com' },
+    { kind: 'address', value: '12 Lê Lợi, Quận 1' },
+    { kind: 'bio', value: 'Thích nhà gọn' },
+  ] })}/>);
+  expect(screen.getByText('0912 345 678')).toBeTruthy();
+  const rows = screen.getAllByLabelText(/^(Số điện thoại|Email|Địa chỉ|Giới thiệu): /);
+  const pictures = rows.map(row => JSON.stringify(row.queryAll(node => node.props.source !== undefined).map(node => node.props.source)));
+  expect(new Set(pictures).size).toBe(4);
+  expect(pictures).not.toContain('[]');
+  expect(rows.map(row => row.props.accessibilityLabel)).toEqual([
+    'Số điện thoại: 0912 345 678', 'Email: minh@example.com', 'Địa chỉ: 12 Lê Lợi, Quận 1', 'Giới thiệu: Thích nhà gọn',
+  ]);
+});
+
+test('a phone number that is not a ten-digit local number is shown as it was saved', async () => {
+  await render(<AvatarPanel {...props({ profileDetails: [{ kind: 'phone', value: '+14155550123' }] })}/>);
+  expect(screen.getByText('+14155550123')).toBeTruthy();
 });

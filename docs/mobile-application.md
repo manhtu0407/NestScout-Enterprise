@@ -587,12 +587,15 @@ blocks for avatars and text lines with a soft mint highlight sweeping across
 them. It replaces a spinner only while something is genuinely loading and never
 stands in for an error or for invented data.
 
-Two places use it. The first-open screen of the Horizon home flow renders
-`KaelHomeLoading` while the access state is `bootstrapping` or `resolving`
-(`EntryRedirect` takes a `pending` render prop and keeps its original
-accessibility label, so the busy announcement is unchanged). Its blocks match the
-real header, the Kael avatar position, the chat area and the composer, so the
-screen does not jump when the home screen replaces it. The sidebar renders
+Two places use it. Opening the app never shows one: the home screen and its
+opening mount at once, stay non-interactive while the access state is
+`bootstrapping` or `resolving`, and carry on in place when the account settles.
+`KaelHomeLoading` stands in only when the account is checked again after that, or
+while a locked draft waits for its owner, so one account never sees another's
+content (`EntryRedirect` takes a `pending` render prop and keeps its original
+accessibility label). Its blocks match the real header, the Kael seat above the
+composer and the composer, so the screen does not jump. Every route other than
+the home screen still waits behind the access loading view. The sidebar renders
 `RecentSkeleton` in the "Gần đây" group while `recentLoading` is true. The other
 sidebar rows are static content and are never skeletonised.
 
@@ -786,16 +789,43 @@ When a completed turn ran a successful `web_search`, both Kael runtimes append a
 block to the reply: a heading and up to five HTTPS Markdown links taken from the search
 results, each with the link title `kael-web` and the page date when the search returned one.
 Pages whose address the reply quotes come first, then one page for each other site the reply
-names, then the remaining results in search order.
-The links are the pages that were searched, not proof that a sentence relies on them, so the
-app labels each card as unverified web content. The block is part of the stored message, so
-it needs no new event type or migration, and builds without chip support show ordinary links.
-The app turns a well-formed trailing block into domain chips that open the page, and leaves
-it out of read-aloud and passage selection. Both runtimes remove the `kael-web` title from
-history before it reaches the model. A reply that fills the 32,000-character limit gets no
-block. The durable runtime keeps the collected results in memory only, so a run resumed after
-a process restart can finish without the block. Chips appear only after the backend with this
+names, then the remaining results in search order. The links are the pages that were
+searched, not proof that a sentence relies on them, so the app labels the badges as
+unverified web content. The block is part of the stored message, so it needs no new event
+type or migration, and builds without chip support show ordinary links. The app turns a
+well-formed trailing block into site badges that open the page at once, and leaves it out of
+read-aloud and passage selection. Addresses that a reply lists as its sources, such as the
+pages behind a price estimate, become the same badges without that label. Any other bare
+address is shown as a link named after the site it opens. Copying a reply keeps the full
+addresses. Both runtimes remove the `kael-web` title from history before it reaches the
+model. A reply that fills the 32,000-character limit gets no block. The durable runtime
+keeps the collected results in memory only, so a run resumed after a process restart can
+finish without the block. Searched-page badges appear only after the backend with this
 behavior is deployed, which needs Founder approval.
+
+### Kael price answers
+
+The backend writes a price estimate, Kael's suggested price and a single published price as
+fixed sentences in `services/kael-core/durable/src/market_evidence.rs`. The app recognizes
+those sentences in `price-answer.ts` and lays them out as a price, a suggestion with its place
+in the estimated range, a scope list and the terms, so saved replies gain the layout without a
+backend release. Wording it does not recognize stays as ordinary text. `price-answer.test.tsx`
+reads the sentences from the Rust source, so changing them there fails the mobile suite until
+the app follows.
+
+### Kael reply layout
+
+`reply-structure.ts` arranges every reply before it is drawn and never rewrites it. The first
+sentence of a long opening is set large. A paragraph of 180 characters or more is divided
+between sentences. A written label such as "Lý do:" followed by a long text becomes a heading,
+and three or more details joined by semicolons after a label become a list. The rules read the
+stored text, so saved replies gain the layout without a backend release. Copying a reply keeps
+the original text.
+
+The two danger warnings in `services/kael-core/durable/src/domain_contract.rs` are shown at
+once, with the warning in red and one instruction per line, and put Kael in the warning state.
+`kael-hazard-reply.test.tsx` reads both from the Rust source, so changing them there fails the
+mobile suite until the app follows.
 
 ### Version history
 

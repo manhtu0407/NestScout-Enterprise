@@ -5,7 +5,7 @@ import { horizonLayout } from '@/theme/layout';
 
 import type { KaelStateName } from './kael-3d-acts';
 import type { KaelFailure } from './kael-failure-note';
-import { isKaelHazardReply } from './kael-hazard-reply';
+import { kaelHazardReply } from './kael-hazard-reply';
 import { expressionForPhase } from './kael-phase';
 import type { KaelExpression, KaelPhase, KaelPhaseIssue } from './kael-phase';
 import type { KaelProgress } from './kael-progress';
@@ -97,7 +97,7 @@ function stateWhileRunning({ messages, steps, processingTaskId }: KaelSituation)
 
 function stateWhileResting({ messages, tasks, approvals, question, photosRequested, failure, composerError, revealing }: KaelSituation): KaelStateName {
   const last = messages.at(-1);
-  if (last !== undefined && isKaelHazardReply(last.text)) return 'warning';
+  if (last !== undefined && kaelHazardReply(last.text) !== null) return 'warning';
   if (approvals.some(approval => approval.kind === 'reconcile')) return 'warning';
   if (failure !== null) return failure.recovery === null ? 'failed' : recoveryStates[failure.recovery];
   if (revealing) return 'answering';

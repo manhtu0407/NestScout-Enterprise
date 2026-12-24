@@ -11,6 +11,7 @@ import type { SidebarItem } from './content';
 import { horizonColors, horizonColors as colors, useHorizonPalette } from '@/theme/palette';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ModePicker, type HorizonMode, type ModeNotice } from './mode-picker';
+import type { ProfileDetail } from './account-identity';
 import { AccountSheet } from './account-sheet';
 import { AvatarPanel } from './avatar-panel';
 import { AvatarImage } from './avatar-image';
@@ -48,7 +49,7 @@ type Props = {
   onModeCancel: () => void;
   onDismissModeNotice: () => void;
   profileName?: string;
-  profileDetails?: readonly string[];
+  profileDetails?: readonly ProfileDetail[];
   profileAvatarUri?: string;
   profileAvatarHeaders?: Readonly<Record<string, string>>;
   recentLoading?: boolean;

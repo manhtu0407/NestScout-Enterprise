@@ -1,12 +1,15 @@
+import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
-import { Animated, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Animated, Pressable, StyleSheet, View, type ImageSourcePropType, type ViewProps } from 'react-native';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { GlassSurface, PressScale, useGlassAccessibility } from '@/features/shared';
-import { nativeDriver } from '@/lib/native-driver';
+import { GlassGlow, GlassSurface, nativeGlassAvailable, useGlassAccessibility, usePressFeedback } from '@/features/shared';
+import { fluidTrackStyle } from './fluid-tabs';
+import { useKaelTabLens, type LensStart } from './use-kael-tab-lens';
 
 const metrics = horizonLayout.kaelTabBar;
+const lens = horizonLayout.kaelTabLens;
 const colors = horizonColors.kaelTabBar;
 
 export type KaelNavTab = 'chat' | 'community' | 'me';
@@ -21,23 +24,43 @@ const tabImages: Record<KaelNavTab, ImageSourcePropType> = {
   me: require('../../../assets/tab-icons/me.png'),
 };
 
-type Handoff = { from: KaelNavTab; to: KaelNavTab; at: number };
+type Handoff = { start: LensStart; to: KaelNavTab; at: number };
 
+const tabOrder: readonly KaelNavTab[] = ['chat', 'community', 'me'];
 const handoffWindowMs = 1500;
 let pendingHandoff: Handoff | null = null;
 
-function handoffOrigin(to: KaelNavTab): KaelNavTab | null {
+function handedStart(to: KaelNavTab): LensStart | null {
   const handoff = pendingHandoff;
   if (!handoff || handoff.to !== to || Date.now() - handoff.at > handoffWindowMs) return null;
-  return handoff.from;
+  return handoff.start;
 }
 
-function litAt(lens: Animated.Value, position: number) {
-  return lens.interpolate({ inputRange: [position - 1, position, position + 1], outputRange: [metrics.idleOpacity, 1, metrics.idleOpacity], extrapolate: 'clamp' });
+export function handOffKaelTab(from: KaelNavTab, to: KaelNavTab, start: LensStart = { position: tabOrder.indexOf(from), velocity: 0 }) {
+  pendingHandoff = { start, to, at: Date.now() };
 }
 
-export function handOffKaelTab(from: KaelNavTab, to: KaelNavTab) {
-  pendingHandoff = { from, to, at: Date.now() };
+function near(lead: Animated.Value, position: number, resting: number, under: number) {
+  return lead.interpolate({ inputRange: [position - 1, position, position + 1], outputRange: [resting, under, resting], extrapolate: 'clamp' });
+}
+
+type ItemProps = { tab: Tab; selected: boolean; lead: Animated.Value; position: number; reduceMotion: boolean; slot: ViewProps; onPress: () => void; onTouch: () => void; onLetGo: () => void };
+
+function KaelTabItem({ tab, selected, lead, position, reduceMotion, slot, onPress, onTouch, onLetGo }: ItemProps) {
+  const feedback = usePressFeedback(reduceMotion);
+  const magnified = near(lead, position, 1, lens.magnify);
+  return <View {...slot}><Pressable
+    accessibilityRole="tab"
+    accessibilityLabel={tab.label}
+    accessibilityState={{ selected }}
+    hitSlop={{ top: metrics.hitSlopY, bottom: metrics.hitSlopY, left: metrics.hitSlopX, right: metrics.hitSlopX }}
+    onPress={onPress}
+    onPressIn={() => { feedback.pressIn(); onTouch(); }}
+    onPressOut={() => { feedback.pressOut(); onLetGo(); }}
+    style={styles.item}
+  >
+    <Animated.Image source={tab.image} style={[styles.icon, { opacity: near(lead, position, metrics.idleOpacity, 1), transform: [{ scale: magnified }, { scale: feedback.scale }] }]} resizeMode="contain"/>
+  </Pressable></View>;
 }
 
 export function KaelTabBar({ active, onChat, onCommunity, onMe }: Props) {
@@ -48,39 +71,23 @@ export function KaelTabBar({ active, onChat, onCommunity, onMe }: Props) {
     { id: 'community', image: tabImages.community, label: localize('Cộng đồng', 'Community'), onPress: onCommunity },
     { id: 'me', image: tabImages.me, label: localize('Cá nhân', 'Me'), onPress: onMe },
   ];
-  const index = tabs.findIndex(tab => tab.id === active);
-  const [lens] = useState(() => {
-    const origin = reduceMotion ? null : handoffOrigin(active);
-    return new Animated.Value(origin ? tabs.findIndex(tab => tab.id === origin) : index);
-  });
-  useEffect(() => {
-    pendingHandoff = null;
-    return () => lens.stopAnimation();
-  }, [lens]);
-  useEffect(() => {
-    if (reduceMotion) {
-      lens.setValue(index);
-      return;
-    }
-    Animated.spring(lens, { toValue: index, useNativeDriver: nativeDriver, stiffness: metrics.lensStiffness, damping: metrics.lensDamping, mass: metrics.lensMass }).start();
-  }, [index, lens, reduceMotion]);
-  const translateX = lens.interpolate({ inputRange: tabs.map((_, position) => position), outputRange: tabs.map((_, position) => position * metrics.itemWidth) });
-  const press = (tab: Tab) => {
-    if (tab.id !== active && tab.onPress) handOffKaelTab(active, tab.id);
+  const index = tabOrder.indexOf(active);
+  const [start] = useState<LensStart>(() => (reduceMotion ? null : handedStart(active)) ?? { position: index, velocity: 0 });
+  const [center] = useState(() => ({ x: new Animated.Value(metrics.itemWidth * lens.center), y: new Animated.Value(metrics.itemHeight * lens.center) }));
+  const open = (tab: Tab, from?: LensStart) => {
+    if (tab.id !== active && tab.onPress) handOffKaelTab(active, tab.id, from);
     tab.onPress?.();
   };
+  const { lead, press, transform, slotHandlers, raise, letGo } = useKaelTabLens({ index, count: tabs.length, reduceMotion, onLand: (next, from) => open(tabs[next]!, from) }, start);
+  useEffect(() => { pendingHandoff = null; }, []);
   return <View testID="kael-tab-bar" style={styles.wrap}>
-    <View style={styles.bar}>
-      <Animated.View pointerEvents="none" style={[styles.lens, { transform: [{ translateX }] }]}>
-        <GlassSurface variant="control" radius={metrics.itemRadius} style={styles.lensSurface}/>
+    <View testID="kael-tab-track" style={[styles.bar, fluidTrackStyle]}>
+      <Animated.View testID="kael-tab-lens" pointerEvents="none" style={[styles.lens, { transform }]}>
+        <GlassSurface variant="control" radius={metrics.itemRadius} style={styles.lensSurface}>
+          {!nativeGlassAvailable() && <GlassGlow press={press} x={center.x} y={center.y}/>}
+        </GlassSurface>
       </Animated.View>
-      {tabs.map((tab, position) => {
-        const selected = tab.id === active;
-        const opacity = litAt(lens, position);
-        return <PressScale key={tab.id} accessibilityRole="tab" accessibilityLabel={tab.label} accessibilityState={{ selected }} onPress={() => press(tab)} hitSlop={{ top: metrics.hitSlopY, bottom: metrics.hitSlopY, left: metrics.hitSlopX, right: metrics.hitSlopX }} style={styles.item}>
-          <Animated.Image source={tab.image} style={[styles.icon, { opacity }]} resizeMode="contain"/>
-        </PressScale>;
-      })}
+      {tabs.map((tab, position) => <KaelTabItem key={tab.id} tab={tab} selected={tab.id === active} lead={lead} position={position} reduceMotion={reduceMotion} onPress={() => { if (tab.id !== active) void Haptics.selectionAsync(); open(tab); }} slot={slotHandlers(position)} onTouch={raise} onLetGo={letGo}/>)}
     </View>
   </View>;
 }

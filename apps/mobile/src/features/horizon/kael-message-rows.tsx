@@ -6,11 +6,11 @@ import { useGlassAccessibility, type KaelQuestion } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { stripCitationMarkers } from './citation-markers';
-import { splitWebSources, withoutWebSourceMarkers } from './web-sources';
+import { withoutAddresses, withoutWebSourceMarkers } from './web-sources';
 import type { CitationResolver } from './citation-resolver';
 import { ChatMessage } from './chat-message';
 import { CitedReply } from './cited-reply';
-import { KaelHazardReply, isKaelHazardReply } from './kael-hazard-reply';
+import { KaelHazardReply, kaelHazardReply } from './kael-hazard-reply';
 import { kaelReplySession, replyStartsAt } from './kael-reply-pace';
 import { KaelIncompleteNote } from './kael-run-panels';
 import { MessageActions } from './message-actions';
@@ -115,8 +115,8 @@ function useReplyReveal({ message, latest, askedAt }: Pick<ReplyRowProps, 'messa
 
 export const ReplyRow = memo(function ReplyRow({ message, running, latest, askedAt, failureShown = false, canRegenerate, canRetry, canRate, speechAvailable, speaking, speechFailed, canSelect, selecting, question, resolveCitations, handlers }: ReplyRowProps) {
   const localize = useLocalizedCopy();
-  const hazard = isKaelHazardReply(message.text);
-  const { pace, revealing, finish } = useReplyReveal({ message, latest, askedAt }, hazard);
+  const hazard = useMemo(() => kaelHazardReply(message.text), [message.text]);
+  const { pace, revealing, finish } = useReplyReveal({ message, latest, askedAt }, hazard !== null);
   const { onReveal } = handlers;
   useEffect(() => {
     if (!revealing) return undefined;
@@ -125,10 +125,10 @@ export const ReplyRow = memo(function ReplyRow({ message, running, latest, asked
   }, [message.id, onReveal, revealing]);
   const incomplete = message.incomplete === true;
   const settled = !incomplete && !running && !revealing;
-  const spoken = splitWebSources(message.text).body;
+  const spoken = withoutAddresses(message.text);
   return <View style={styles.reply}>
     <View testID="kael-reply-text" onStartShouldSetResponder={() => revealing} onResponderRelease={finish}>
-      {hazard ? <KaelHazardReply style={styles.replyText}/> : <CitedReply text={message.text} style={styles.replyText} streaming={running && !incomplete} incomplete={message.incomplete} resolve={resolveCitations} pace={pace}/>}
+      {hazard ? <KaelHazardReply reply={hazard} style={styles.replyText}/> : <CitedReply text={message.text} style={styles.replyText} streaming={running && !incomplete} incomplete={message.incomplete} resolve={resolveCitations} pace={pace}/>}
     </View>
     {incomplete && !running && !failureShown && <View style={styles.failed}>
       <View style={styles.failedNote}><KaelIncompleteNote/></View>

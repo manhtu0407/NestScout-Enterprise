@@ -41,6 +41,20 @@ export const requestStateImages: Readonly<Record<'waiting' | 'inspect' | 'quote'
   cancelled: require('../../../assets/sidebar-icons/request-cancelled.png'),
 };
 
+export const kaelTaskImages = {
+  pending: progressClockImage,
+  working: require('../../../assets/sidebar-icons/me-settings.png'),
+  question: require('../../../assets/sidebar-icons/me-help.png'),
+  confirm: require('../../../assets/sidebar-icons/jobs-approval.png'),
+  reply: require('../../../assets/settings-art/messages.png'),
+  prepare: require('../../../assets/help-art/feedback-note.png'),
+  unclear: requestStateImages.inspect,
+  paused: require('../../../assets/sidebar-icons/request-paused.png'),
+  done: requestStateImages.done,
+  failed: require('../../../assets/sidebar-icons/request-failed.png'),
+  cancelled: requestStateImages.cancelled,
+} satisfies Readonly<Record<string, ImageSourcePropType>>;
+
 export const inviteEnterImage: ImageSourcePropType = require('../../../assets/sidebar-icons/invite-enter.png');
 
 export const inviteGiftImage: ImageSourcePropType = require('../../../assets/sidebar-icons/invite-gift.png');

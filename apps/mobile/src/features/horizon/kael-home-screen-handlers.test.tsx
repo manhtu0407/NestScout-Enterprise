@@ -110,7 +110,7 @@ test('what the customer does and what Kael does both reach the Kael seated on th
   const shown = () => stage.mock.lastCall![0];
   const callbacks = handlers();
   const view = await render(screenFor(conversation('k'), callbacks));
-  expect(shown()).toMatchObject({ state: 'idle', moment: null, docked: true });
+  expect(shown()).toMatchObject({ state: 'idle', moment: null, hidden: false });
   await fireEvent.changeText(screen.getByLabelText('Nhắn Kael'), 'Máy lạnh');
   expect(shown().state).toBe('listening');
   await view.rerender(screenFor([...conversation('k'), { id: 'k-u2', role: 'user', text: 'Tìm giúp mình', sentAt: 2 }], callbacks, { busy: true, conversationKey: 1 }));

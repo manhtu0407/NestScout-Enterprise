@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { horizonLayout } from '@/theme/layout';
 import { KaelShimmerText } from './kael-shimmer-text';
 import { KaelStreamingText } from './kael-streaming-text';
 import { KaelThinkingRow, isKaelThinking } from './kael-thinking-row';
@@ -28,6 +29,24 @@ test('Kael replies render Vietnamese Markdown with semantic headings, nesting, t
   expect(screen.getAllByRole('link')).toHaveLength(1);
   expect(screen.queryByRole('image')).toBeNull();
   expect(screen.getByText('Hướng dẫn')).toBeTruthy();
+});
+
+test('a labelled paragraph reads as a heading with its text below, and a short value stays on one line', async () => {
+  const long = 'Bụi và rong rêu bám trong ống làm nước không thoát kịp rồi tràn ngược về máng.';
+  await render(<KaelStreamingText text={`Mở đầu.\n\n**Nguyên nhân:** ${long}\n\n**Giá:** 200.000 VND\n\n- Tắt máy`}/>);
+  expect(screen.getAllByRole('header').map(header => header.props.children)).toEqual([['Nguyên nhân']]);
+  expect(screen.getByText(long)).toBeTruthy();
+  expect(screen.getByText('Giá: 200.000 VND')).toBeTruthy();
+  expect(screen.getByText('•')).toBeTruthy();
+});
+
+test('only the first sentence of a long opening is set large, and nothing is dropped', async () => {
+  const opening = 'Đã gửi yêu cầu dịch vụ ở TP. HCM (mã 4e449d36).';
+  const rest = 'Chưa có thợ hay lịch hẹn nào được xác nhận. Khi có báo giá, bạn xem trong mục **Báo giá**.';
+  await render(<KaelStreamingText text={`${opening} ${rest}\n\nChưa có thợ được giao việc.`}/>);
+  const size = (text: string | RegExp) => StyleSheet.flatten(screen.getByText(text).props.style).fontSize;
+  expect(size(opening)).toBe(horizonLayout.kaelRichReply.leadSize);
+  expect(size(rest.replaceAll('**', ''))).toBeUndefined();
 });
 
 test('Reduce Motion turns streaming and shimmer into plain text', async () => {

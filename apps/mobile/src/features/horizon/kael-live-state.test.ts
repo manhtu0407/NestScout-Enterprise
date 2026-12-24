@@ -5,7 +5,7 @@ import { horizonLayout } from '@/theme/layout';
 
 import { kaelActs } from './kael-3d-acts';
 import type { KaelStateName } from './kael-3d-acts';
-import { kaelHazardParts } from './kael-hazard-reply';
+import { kaelHazardReplies } from './kael-hazard-reply';
 import { expressionForKael, kaelCondition, kaelMomentBetween, useKaelLiveState } from './kael-live-state';
 import type { KaelSituation } from './kael-live-state';
 import type { KaelProgress } from './kael-progress';
@@ -46,7 +46,7 @@ const conditions: readonly [string, KaelStateName, Partial<KaelSituation>][] = [
   ['an approval waits', 'waiting', { messages: [asked, replied], tasks: [task('waiting_for_approval')], approvals: [approval('confirm')] }],
   ['an approval lapsed', 'warning', { messages: [asked, replied], tasks: [task('waiting_for_approval')] }],
   ['a sent request is unconfirmed', 'warning', { messages: [asked, replied], approvals: [approval('reconcile')] }],
-  ['Kael warned about danger', 'warning', { messages: [asked, { ...replied, text: [kaelHazardParts.warning, ...kaelHazardParts.actions, kaelHazardParts.afterwards].join(' ') }] }],
+  ...kaelHazardReplies.map(({ warning, actions, afterwards }): [string, KaelStateName, Partial<KaelSituation>] => [`Kael warned: ${warning}`, 'warning', { messages: [asked, { ...replied, text: [warning, ...actions, ...afterwards].join(' ') }] }]),
   ['the turn failed', 'failed', { messages: [asked], failure: { message: '', recovery: 'retry' } }],
   ['the turn failed for good', 'failed', { messages: [asked], failure: { message: '', recovery: null } }],
   ['the turn was cut short', 'paused', { messages: [asked], failure: { message: '', recovery: 'continue' } }],

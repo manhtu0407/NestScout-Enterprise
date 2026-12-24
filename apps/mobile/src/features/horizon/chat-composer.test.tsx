@@ -178,6 +178,14 @@ test('the field only scrolls once the draft outgrows it, so a short field shows 
   expect(field().props.scrollEnabled).toBe(false);
 });
 
+test('the field carries no line cap, because the phone measures its height within that cap', async () => {
+  await render(<ChatComposer value={'Vòi nước bị rỉ từ hôm qua. '.repeat(8)} onChange={jest.fn()} onSubmit={jest.fn()} />);
+  const field = screen.getByLabelText('Nhắn Kael');
+  expect(field.props.multiline).toBe(true);
+  expect(field.props.numberOfLines).toBeUndefined();
+  expect(field.props.rows).toBeUndefined();
+});
+
 test('the mode chip is a full-size touch target around its smaller pill', async () => {
   await render(<ChatComposer value="" onChange={jest.fn()} onSubmit={jest.fn()} autonomy={autonomy} holdOpen />);
   const target = screen.getByLabelText(/Chế độ Kael/).props.hitSlop;

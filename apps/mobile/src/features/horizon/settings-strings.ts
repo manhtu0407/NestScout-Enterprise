@@ -29,7 +29,6 @@ export type SettingsStrings = {
   saveError: string;
   appearanceNames: Record<Appearance, string>;
   languageNames: Record<Language, string>;
-  languageNote: string;
   themeToDark: string;
   themeToLight: string;
   selected: string;
@@ -114,7 +113,6 @@ const vi: SettingsStrings = {
   saveError: 'Chưa lưu được cài đặt. Kiểm tra kết nối rồi thử lại.',
   appearanceNames: { system: 'Theo hệ thống', light: 'Sáng', dark: 'Tối' },
   languageNames: { vi: 'Tiếng Việt', en: 'English' },
-  languageNote: 'Lựa chọn này áp dụng cho các màn hình đã có bản dịch.',
   themeToDark: 'Chuyển sang giao diện tối',
   themeToLight: 'Chuyển sang giao diện sáng',
   selected: 'Đang chọn',
@@ -201,7 +199,6 @@ const en: SettingsStrings = {
   saveError: 'Could not save settings. Check your connection and try again.',
   appearanceNames: { system: 'System', light: 'Light', dark: 'Dark' },
   languageNames: { vi: 'Tiếng Việt', en: 'English' },
-  languageNote: 'This choice applies to screens that have been translated.',
   themeToDark: 'Switch to dark appearance',
   themeToLight: 'Switch to light appearance',
   selected: 'Selected',

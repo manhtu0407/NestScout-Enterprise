@@ -59,7 +59,6 @@ export const horizonLight = {
     attention: { ink: '#B25E00', fill: '#FFDDB0' },
     critical: { ink: '#D1203F', fill: '#FFC9D2' },
     delight: { ink: '#A86B00', fill: '#FFE59A' },
-    badgeSurface: '#FFFFFF',
   },
   kaelHomeScreen: {
     userBubbleBackgroundColor: '#D9F2EE',
@@ -117,7 +116,7 @@ export const horizonLight = {
     avatars: ['#FDE2E4', '#DCE8FB', '#DDF3E4', '#FFEFC9', '#E8DFF8'],
   },
   kaelReply: {
-    ink: '#11161C', inkClear: '#11161C00', soft: '#56606B', softClear: '#56606B00', muted: '#6B7683', danger: '#B3261E', optionFill: '#F3F4F6', selected: '#11161C', selectedText: '#FFFFFF',
+    ink: '#11161C', inkClear: '#11161C00', soft: '#56606B', softClear: '#56606B00', muted: '#6B7683', danger: '#B3261E', optionFill: '#F3F4F6', track: '#D5DAE1', selected: '#11161C', selectedText: '#FFFFFF',
   },
   kaelMotion: {
     shimmerBase: '#7C7C7C', shimmerHighlight: '#0D0D0D',
@@ -175,6 +174,7 @@ export const horizonLight = {
     fill: '#FFFFFF', border: '#E3E7EC', text: '#11161C', icon: '#5B6672', trayFill: '#F4F5F7',
     reactedFill: 'rgba(14,158,142,0.12)', reactedBorder: 'rgba(14,158,142,0.4)', reactedText: '#0A6F64',
   },
+  languageScene: { sky: '#E3F0F4', groundFar: '#DCE9D5', groundNear: '#C9DDBE' },
   themeSwitch: { fill: '#F4F5F7', text: '#11161C', sun: '#E8A317', moon: '#5B6672' },
   workerEarnings: {
     heroFill: '#E9EBEE', heroLabel: '#5B6672', heroAmount: '#11161C', heroMeta: '#5B6672',
@@ -221,6 +221,7 @@ export const horizonLight = {
   },
   avatarPanel: {
     scrim: 'rgba(0,0,0,0.10)', surface: '#FFFFFF', border: 'rgba(60,60,67,0.12)', shadow: '0 18px 44px rgba(11,15,20,0.22)', title: '#11161C', muted: '#5B6470', divider: 'rgba(60,60,67,0.10)', rowActive: 'rgba(118,118,128,0.12)', valueFill: 'rgba(14,158,142,0.14)', valueText: '#0A6F64',
+    detailsFill: '#F5F6F8',
   },
   autonomyPicker: {
     triggerText: '#4A525C', accentText: '#0A6F64',
@@ -244,6 +245,7 @@ export const horizonLight = {
   },
   kaelNav: { title: '#11161C' },
   kaelTabBar: { active: '#0B0F14', inactive: '#5B6672', lensShadow: 'none' },
+  kaelIntro: { glow: '#DCE6F0' },
   conversationMenu: {
     scrim: 'rgba(0,0,0,0.12)', pressed: 'rgba(60,60,67,0.08)', icon: '#11161C', title: '#6B7683', danger: '#D4322C',
   },
@@ -413,7 +415,6 @@ export const horizonDark: Variant<typeof horizonLight> = {
     attention: { ink: '#FFA04D', fill: 'rgba(255,146,48,0.20)' },
     critical: { ink: redText, fill: 'rgba(255,66,69,0.20)' },
     delight: { ink: '#FFD600', fill: 'rgba(255,214,0,0.18)' },
-    badgeSurface: elevatedSecond,
   },
   kaelHomeScreen: {
     userBubbleBackgroundColor: '#1D3A36', userBubbleText: '#D9F2EE', disclaimerColor: secondaryLabel,
@@ -466,7 +467,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     avatars: ['#3D2428', '#1E2A3D', '#1E3326', '#3A321C', '#2B2440'],
   },
   kaelReply: {
-    ink: '#FFFFFF', inkClear: '#FFFFFF00', soft: '#B4B4BB', softClear: '#B4B4BB00', muted: '#8E8E96', danger: '#FF8F86', optionFill: '#1C1C1E', selected: '#FFFFFF', selectedText: '#000000',
+    ink: '#FFFFFF', inkClear: '#FFFFFF00', soft: '#B4B4BB', softClear: '#B4B4BB00', muted: '#8E8E96', danger: '#FF8F86', optionFill: '#1C1C1E', track: '#48484A', selected: '#FFFFFF', selectedText: '#000000',
   },
   kaelMotion: {
     shimmerBase: secondaryLabel, shimmerHighlight: '#FFFFFF',
@@ -519,6 +520,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     fill: elevated, border: opaqueSeparator, text: label, icon: secondaryLabel, trayFill: elevatedSecond,
     reactedFill: mintSoft, reactedBorder: 'rgba(47,212,191,0.45)', reactedText: mintText,
   },
+  languageScene: { sky: '#10202A', groundFar: '#1C2A1E', groundNear: '#152017' },
   themeSwitch: { fill: elevated, text: label, sun: amber, moon: secondaryLabel },
   workerEarnings: {
     heroFill: elevated, heroLabel: secondaryLabel, heroAmount: label, heroMeta: secondaryLabel,
@@ -563,7 +565,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
     chipFill: fill, chipText: label,
     cardFill: elevatedSecond, tileFill: elevatedThird, separator: hairline, rowActive: pressed,
   },
-  avatarPanel: { scrim, surface: elevatedSecond, border: 'rgba(255,255,255,0.10)', shadow: '0 18px 44px rgba(0,0,0,0.60)', title: label, muted: secondaryLabel, divider: 'rgba(84,84,88,0.65)', rowActive: 'rgba(118,118,128,0.28)', valueFill: mintSoft, valueText: mintText },
+  avatarPanel: { scrim, surface: elevatedSecond, border: 'rgba(255,255,255,0.10)', shadow: '0 18px 44px rgba(0,0,0,0.60)', title: label, muted: secondaryLabel, divider: 'rgba(84,84,88,0.65)', rowActive: 'rgba(118,118,128,0.28)', valueFill: mintSoft, valueText: mintText, detailsFill: 'rgba(118,118,128,0.18)' },
   autonomyPicker: {
     triggerText: secondaryLabel, accentText: mintText,
   },
@@ -586,6 +588,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
   },
   kaelNav: { title: label },
   kaelTabBar: { active: label, inactive: secondaryLabel, lensShadow: 'none' },
+  kaelIntro: { glow: '#26313D' },
   conversationMenu: { scrim, pressed, icon: label, title: secondaryLabel, danger: redText },
   previewDemo: { surface: 'rgba(44,44,46,0.82)', text: label },
   signIn: {

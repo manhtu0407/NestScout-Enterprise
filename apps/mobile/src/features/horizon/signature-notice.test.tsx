@@ -41,3 +41,10 @@ test('tapping the notice in the list asks for the sheet and still opens the requ
   expect(heard).toHaveBeenCalledWith({ type: 'open-requested', requestId: 'request-a' });
   expect(onOpenRequest).toHaveBeenCalledWith('request-a');
 });
+
+test('an unread notice says so out loud with its text and time, and stops once it has been opened', async () => {
+  await render(<NotificationsScreen items={[item({ unread: true })]} onBack={jest.fn()}/>);
+  await fireEvent.press(screen.getByLabelText('Chưa đọc, Kael mời bạn ký xác nhận hoàn tất, Mở ứng dụng để ký., Vừa xong'));
+  expect(screen.getByLabelText('Kael mời bạn ký xác nhận hoàn tất, Mở ứng dụng để ký., Vừa xong')).toBeTruthy();
+  expect(screen.queryByTestId('notification-unread')).toBeNull();
+});

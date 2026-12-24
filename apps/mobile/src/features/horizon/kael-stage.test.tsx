@@ -24,7 +24,7 @@ function Surface({ onContextCreate }: { onContextCreate: (gl: object) => void })
 }
 
 const still = () => new Animated.Value(0);
-const props: StageProps = { progress: still(), landing: still(), reaction: still(), expression: null, nod: false, state: 'thinking', moment: null, docked: true, seatHeight: 130, stageHeight: 700, navHeight: 60 };
+const props: StageProps = { progress: still(), landing: still(), reaction: still(), expression: null, nod: false, state: 'thinking', moment: null, seatHeight: 130, stageHeight: 700 };
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -55,27 +55,52 @@ const moveApp = (state: AppStateStatus) => act(async () => {
 });
 const opacityOf = (testID: string) => StyleSheet.flatten(screen.getByTestId(testID, { includeHiddenElements: true }).props.style).opacity;
 
-test('the flat picture stays until the live Kael has drawn its first frame', async () => {
-  await render(<KaelStage {...props}/>);
+test('Kael stays out of sight until the live figure has drawn its first frame, so the flat picture never flashes first', async () => {
+  const onAppear = jest.fn();
+  await render(<KaelStage {...props} onAppear={onAppear}/>);
   await settle();
-  expect(opacityOf('kael-companion')).toBe(1);
-  expect(opacityOf('kael-companion-live')).toBe(0);
+  expect(opacityOf('kael-companion')).toBe(0);
+  expect(opacityOf('kael-companion-flat')).toBe(0);
+  expect(onAppear).not.toHaveBeenCalled();
   await giveContext();
+  expect(onAppear).toHaveBeenCalled();
   expect(mockScene.hold).toHaveBeenCalledWith('thinking');
   expect(mockScene.play).not.toHaveBeenCalled();
   expect(mockScene.setActive).toHaveBeenLastCalledWith(true);
-  expect(opacityOf('kael-companion')).toBe(0);
+  expect(opacityOf('kael-companion')).toBeCloseTo(1);
+  expect(opacityOf('kael-companion-flat')).toBe(0);
   expect(opacityOf('kael-companion-live')).toBe(1);
 });
 
-test('the live Kael waits for the flight to the composer and greets when nothing is going on', async () => {
-  const { rerender } = await render(<KaelStage {...props} state="idle" docked={false}/>);
-  await settle();
-  expect(createContext).toBeNull();
-  await rerender(<KaelStage {...props} state="idle"/>);
+test('one live Kael greets in the opening and flies to the composer without being opened again', async () => {
+  const progress = still();
+  const { rerender } = await render(<KaelStage {...props} progress={progress} state="idle"/>);
   await settle();
   await giveContext();
+  const placeOf = () => StyleSheet.flatten(screen.getByTestId('kael-companion', { includeHiddenElements: true }).props.style).transform as unknown as Record<string, number>[];
+  const opening = placeOf();
+  await act(async () => { progress.setValue(1); });
+  await rerender(<KaelStage {...props} progress={progress} state="idle"/>);
+  await settle();
+  const seated = placeOf();
+  expect(seated[0]!.translateX).toBe(0);
+  expect(seated[1]!.translateY).toBe(0);
+  expect(opening[1]!.translateY).toBeLessThan(-100);
+  expect(opening[2]!.scale).toBeGreaterThan(seated[2]!.scale! * 2);
+  expect(mockOpen).toHaveBeenCalledTimes(1);
+  expect(mockScene.dispose).not.toHaveBeenCalled();
   expect(mockScene.play.mock.calls).toEqual([['hello']]);
+});
+
+test('a slow model gives way to the flat picture and takes over once it is drawn', async () => {
+  await render(<KaelStage {...props}/>);
+  await act(async () => { await jest.advanceTimersByTimeAsync(6000); });
+  await settle();
+  expect(opacityOf('kael-companion')).toBeCloseTo(1);
+  expect(opacityOf('kael-companion-flat')).toBe(1);
+  await giveContext();
+  expect(opacityOf('kael-companion-flat')).toBe(0);
+  expect(opacityOf('kael-companion-live')).toBe(1);
 });
 
 test('app events reach the running scene in order', async () => {
@@ -109,8 +134,8 @@ test('the scene rests while Kael is hidden, the app is covered or the app is in 
   expect(mockScene.dispose).toHaveBeenCalledTimes(1);
 });
 
-test('an app that leaves the screen while Kael is flying opens the graphics only after it returns', async () => {
-  const { rerender } = await render(<KaelStage {...props} docked={false}/>);
+test('an app that leaves the screen before Kael is placed opens the graphics only after it returns', async () => {
+  const { rerender } = await render(<KaelStage {...props} stageHeight={null}/>);
   await settle();
   await moveApp('background');
   await rerender(<KaelStage {...props}/>);
@@ -132,7 +157,8 @@ test.each([
   if (createContext !== null) await giveContext();
   await settle();
   expect(screen.queryByTestId('kael-companion-live', { includeHiddenElements: true })).toBeNull();
-  expect(opacityOf('kael-companion')).toBe(1);
+  expect(opacityOf('kael-companion')).toBeCloseTo(1);
+  expect(opacityOf('kael-companion-flat')).toBe(1);
 });
 
 test('a device without 3D graphics keeps the flat picture and loads nothing', async () => {
@@ -140,7 +166,8 @@ test('a device without 3D graphics keeps the flat picture and loads nothing', as
   await render(<KaelStage {...props}/>);
   await settle();
   expect(mockLoad).not.toHaveBeenCalled();
-  expect(opacityOf('kael-companion')).toBe(1);
+  expect(opacityOf('kael-companion')).toBeCloseTo(1);
+  expect(opacityOf('kael-companion-flat')).toBe(1);
 });
 
 test('with reduced motion Kael appears at once and the scene is told to stay calm', async () => {

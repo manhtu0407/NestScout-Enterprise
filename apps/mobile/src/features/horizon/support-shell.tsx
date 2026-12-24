@@ -21,7 +21,7 @@ export function createScrollMemory() {
 
 export type ScrollMemory = ReturnType<typeof createScrollMemory>;
 
-type ShellProps = { title: string; subtitle?: string; onBack: () => void; backLabel?: string; headerAction?: ReactNode; memory?: ScrollMemory; children: ReactNode };
+type ShellProps = { title: string; subtitle?: string; onBack: () => void; backLabel?: string; headerAction?: ReactNode; memory?: ScrollMemory; backdrop?: ReactNode; children: ReactNode };
 
 export function ScreenHeader({ title, onBack, action, backLabel }: { title: string; onBack: () => void; action?: ReactNode; backLabel?: string }) {
   const localize = useLocalizedCopy();
@@ -37,12 +37,13 @@ export function ScreenHeader({ title, onBack, action, backLabel }: { title: stri
   );
 }
 
-export function SupportShell({ title, subtitle, onBack, backLabel, headerAction, memory, children }: ShellProps) {
+export function SupportShell({ title, subtitle, onBack, backLabel, headerAction, memory, backdrop, children }: ShellProps) {
   const [headerHeight, setHeaderHeight] = useState(0);
   const remember = memory ? (event: NativeSyntheticEvent<NativeScrollEvent>) => memory.write(event.nativeEvent.contentOffset.y) : undefined;
   const initialOffset = memory?.read() ?? 0;
   return (
     <SwipeView style={styles.root} onSwipeRight={onBack}>
+      {backdrop}
       <ScrollView testID="support-scroll" style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: headerHeight + metrics.contentPaddingTop }]} contentOffset={initialOffset ? { x: 0, y: initialOffset } : undefined} onScroll={remember} scrollEventThrottle={64} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
@@ -64,13 +65,13 @@ export function SupportSection({ title, children }: { title?: string; children: 
   );
 }
 
-export function SupportCard({ children, flush = false }: { children: ReactNode; flush?: boolean }) {
+export function SupportCard({ children, flush = false, inset }: { children: ReactNode; flush?: boolean; inset?: number }) {
   const rows = Children.toArray(children);
   return (
     <View style={styles.card}>
       {rows.map((row, index) => (
         <Fragment key={index}>
-          {index > 0 ? <View style={[styles.separator, flush && styles.separatorFlush]} /> : null}
+          {index > 0 ? <View style={[styles.separator, flush && styles.separatorFlush, inset !== undefined && { marginLeft: inset }]} /> : null}
           {row}
         </Fragment>
       ))}

@@ -36,7 +36,7 @@ test('the identity carries only the profile details that were filled in', async 
   jest.mocked(shared.readCustomerProfile).mockResolvedValue({ ...profile('TShine'), address: '', email: '', bio: 'Thích nhà gọn', contact_phone: '0912345678' });
   jest.mocked(shared.readAccountPhone).mockResolvedValue('');
   const { result } = await renderHook(() => useAccountIdentity('user-1'));
-  await waitFor(() => expect(result.current.details).toEqual(['0912345678', 'Thích nhà gọn']));
+  await waitFor(() => expect(result.current.details).toEqual([{ kind: 'phone', value: '0912345678' }, { kind: 'bio', value: 'Thích nhà gọn' }]));
 });
 
 test('the identity loads the account name and avatar of a signed-in user', async () => {
