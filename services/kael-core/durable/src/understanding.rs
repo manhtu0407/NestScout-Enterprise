@@ -71,7 +71,7 @@ mod turn {
 
     use super::*;
     use crate::denials::{settles, sign_clauses, signs_denied, still_said, vague};
-    use crate::job_measure::{counted, electrical_doubt, has_phrase, subjects, warned, written};
+    use crate::job_measure::{counted, electrical_doubt, has_phrase, plugged, subjects, warned, written};
     use crate::market_evidence::{ELECTRICAL_DOUBT, Scope, Understood, normalize, price_question};
     use crate::reading::{self, TOPICS};
 
@@ -152,11 +152,6 @@ mod turn {
         if let Some(same) = about.and_then(|service| drafts.iter().copied().find(|task| filed(task) == service)) { return Some(same); }
         let fitting: Vec<&Value> = drafts.into_iter().filter(|task| about.is_none() || filed(task).is_empty() || reading["service"].is_null() && mentioned(&task["artifact"], latest)).collect();
         if let [task] = fitting.as_slice() { Some(task) } else { None }
-    }
-
-    fn plugged(text: &str) -> bool {
-        static PLUGGED: OnceLock<Regex> = OnceLock::new();
-        PLUGGED.get_or_init(|| Regex::new(r"\b(?:cắm|phích|phich|cam (?:\p{L}+ ){0,3}(?:vo|vao|dien))\b").expect("something plugged into an outlet")).is_match(&written(text))
     }
 
     pub(crate) fn remembered(reading: &Value, tasks: &Value, conversation: &str, previous: &Value, latest: &str) -> Value {
@@ -644,7 +639,7 @@ mod tests {
         for (previous, service, latest) in [("Điều hòa bốc khói", "aircon", "Vệ sinh 1 máy lạnh treo tường giá bao nhiêu?"), ("Dàn lạnh có mùi khét", "aircon", "Vệ sinh 1 máy lạnh treo tường giá bao nhiêu?"),
             ("Tivi bốc khói", "minor-repair", "Treo 1 tivi 55 inch giá bao nhiêu?"), ("Lavabo chạm vô bị giật tê", "water", "Thay 1 vòi lavabo giá bao nhiêu?"),
             ("Chỗ cắm sạc bị khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Phích cắm bị khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"),
-            ("cho cam dien bi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("dang cam sac thi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("phich cam bi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Cắm tủ lạnh vô thì nẹt lửa", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("cam quat vo la toe lua", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Phích cắm máy giặt bị cháy", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Cầu chì bị cháy, có mùi khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("o cam bi am", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("o cam no cai bup", "electric", "Thay 1 ổ cắm giá bao nhiêu?"),
+            ("cho cam dien bi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("dang cam sac thi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("phich cam bi khet", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Cắm tủ lạnh vô thì nẹt lửa", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("cam quat vo la toe lua", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Phích cắm máy giặt bị cháy", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Cầu chì bị cháy, có mùi khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("o cam bi am", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("o cam no cai bup", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Ghim quạt vô là xẹt lửa", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Rút sạc ra bị xẹt lửa", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Cắm ấm siêu tốc vô thì khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"),
             ("Dây điện trong tường bị khét", "electric", "Thay 1 ổ cắm giá bao nhiêu?"), ("Tủ điện có mùi khét", "electric", "Thay 1 công tắc giá bao nhiêu?"),
             ("Vòi sen chạm vô bị giật tê", "water", "Sửa 1 máy nước nóng giá bao nhiêu?"), ("Bình nóng lạnh rò điện", "water", "Thay 1 vòi sen giá bao nhiêu?")] {
             assert_eq!(asks(json!([previous]), json!([]), service, latest), "unclear", "{previous} {latest}");

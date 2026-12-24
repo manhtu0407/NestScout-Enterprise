@@ -245,7 +245,7 @@ pub(crate) fn subjects(text: &str) -> HashSet<(&'static str, &'static str)> {
 pub(crate) fn without_subjects(text: &str) -> String {
     static NAMES: OnceLock<[Regex; 2]> = OnceLock::new();
     let names = NAMES.get_or_init(|| [|entry: &(&'static str, &'static str, &str, &str)| entry.0, |entry: &(&'static str, &'static str, &str, &str)| entry.1].map(|pick| {
-        let mut names: Vec<&str> = SUBJECTS.iter().map(pick).filter(|name| !name.is_empty()).chain(["quạt", "quat", "cầu dao", "cau dao"]).collect();
+        let mut names: Vec<&str> = SUBJECTS.iter().map(pick).filter(|name| !name.is_empty() && !matches!(*name, "gas" | "ga")).chain(["quạt", "quat", "cầu dao", "cau dao", "cầu chì", "cau chi", "ổ cắm", "o cam", "ổ điện", "o dien", "ổ ghim", "o ghim", "công tắc", "cong tac", "bóng đèn", "bong den", "đèn"]).collect();
         names.sort_by_key(|name| std::cmp::Reverse(name.len()));
         Regex::new(&format!(r"(?i)\b(?:{})\b", names.join("|"))).expect("names of items")
     }));
@@ -286,7 +286,13 @@ pub(crate) fn grave_sign(text: &str) -> bool {
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn at_home(text: &str) -> bool {
     let plain = normalize(text);
-    outlet_named(&plain) || ["bep", "may", "nha", "phong", "dien", "gas", "ga", "binh", "tu", "day", "den", "quat", "cau dao", "cau chi", "aptomat", "tuong", "voi", "kitchen", "house", "home", "outlet", "heater", "stove"].iter().any(|word| has_phrase(&plain, word)) || !subjects(text).is_empty()
+    outlet_named(&plain) || ["bep", "may", "nha", "phong", "dien", "gas", "ga", "binh", "tu", "day", "den", "quat", "cau dao", "cau chi", "aptomat", "tuong", "voi", "kitchen", "house", "home", "outlet", "heater", "stove"].iter().any(|word| has_phrase(&plain, word)) || plugged(text) || !subjects(text).is_empty()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn plugged(text: &str) -> bool {
+    static PLUGGED: OnceLock<Regex> = OnceLock::new();
+    PLUGGED.get_or_init(|| Regex::new(r"\b(?:cắm|ghim|phích|phich|(?:rút|rut) (?:sạc|sac|điện|dien)|cam (?:\p{L}+ ){0,3}(?:vo|vao|dien))\b").expect("something plugged into an outlet")).is_match(&written(text))
 }
 
 fn outlet_named(plain: &str) -> bool { ["o cam", "o dien", "cong tac"].iter().any(|item| has_phrase(plain, item)) }
