@@ -1,14 +1,18 @@
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 
+import { formatNational } from '@/features/access';
 import { dayLabel, Icon, useGlassAccessibility, SwipeView } from '@/features/shared';
 import { appUsageClock } from '@/lib/app-usage';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { nativeDriver } from '@/lib/native-driver';
 
+import type { ProfileDetail, ProfileDetailKind } from './account-identity';
+
 const metrics = horizonLayout.avatarPanel;
+const details = metrics.details;
 const motion = horizonLayout.composerMenu;
 const glass = horizonLayout.glass;
 const list = horizonLayout.sidebarList;
@@ -19,7 +23,14 @@ const anchorTop = list.floatingBottom + glass.controlSize;
 const timeImage = require('../../../assets/panel-icons/time.png');
 const accountImage = require('../../../assets/panel-icons/account.png');
 const webControlStyle = Platform.select({ web: { outlineStyle: 'solid', outlineWidth: 0 } as const, default: undefined });
-const parts = ['shell', 'greeting', 'usage', 'account'] as const;
+const parts = ['shell', 'greeting', 'details', 'usage', 'account'] as const;
+const localPhone = /^0\d{9}$/;
+const detailLook: Record<ProfileDetailKind, { image: ImageSourcePropType; vi: string; en: string }> = {
+  phone: { image: require('../../../assets/panel-icons/phone.png'), vi: 'Số điện thoại', en: 'Phone number' },
+  email: { image: require('../../../assets/panel-icons/mail.png'), vi: 'Email', en: 'Email' },
+  address: { image: require('../../../assets/panel-icons/place.png'), vi: 'Địa chỉ', en: 'Address' },
+  bio: { image: require('../../../assets/panel-icons/bio.png'), vi: 'Giới thiệu', en: 'About' },
+};
 
 export const avatarPanelClockMs = metrics.clockTick;
 
@@ -43,6 +54,10 @@ export function avatarPanelUsage(ms: number): string {
   return minutes === 0 ? `${hours} giờ` : `${hours} giờ ${minutes} phút`;
 }
 
+function detailText({ kind, value }: ProfileDetail): string {
+  return kind === 'phone' && localPhone.test(value) ? formatNational(value) : value;
+}
+
 const readClockUsage = () => appUsageClock.read();
 const readDeviceTime = () => new Date();
 
@@ -56,7 +71,7 @@ function shift(value: Animated.Value, from: number, to: number) {
 
 type Props = {
   profileName?: string;
-  profileDetails?: readonly string[];
+  profileDetails?: readonly ProfileDetail[];
   closeRequest: number;
   onClose: () => void;
   onOpenAccount: () => void;
@@ -67,7 +82,7 @@ type Props = {
 export function AvatarPanel({ profileName, profileDetails = [], closeRequest, onClose, onOpenAccount, readUsage = readClockUsage, readNow = readDeviceTime }: Props) {
   const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
-  const [pops] = useState(() => ({ shell: new Animated.Value(0), greeting: new Animated.Value(0), usage: new Animated.Value(0), account: new Animated.Value(0) }));
+  const [pops] = useState(() => ({ shell: new Animated.Value(0), greeting: new Animated.Value(0), details: new Animated.Value(0), usage: new Animated.Value(0), account: new Animated.Value(0) }));
   const [moment, setMoment] = useState(() => ({ now: readNow(), usage: readUsage() }));
   const [focused, setFocused] = useState(false);
   const [exiting, setExiting] = useState(false);
@@ -128,6 +143,7 @@ export function AvatarPanel({ profileName, profileDetails = [], closeRequest, on
     : { opacity: ramp(pops.shell, motion.fadeInput, motion.fadeOutput), transform: [{ translateY: shift(pops.shell, metrics.rise, 0) }, { scale: shift(pops.shell, metrics.startScale, 1) }] };
   const rowMotion = (value: Animated.Value) => (reduceMotion ? { opacity: value } : { opacity: ramp(value, [0, 1], [0, 1]), transform: [{ translateY: shift(value, metrics.rowShift, 0) }] });
   const thin = ramp(pops.shell, motion.neckThinInput, motion.neckThin);
+  const hasDetails = profileDetails.length > 0;
   const usage = moment.usage === null ? null : avatarPanelUsage(moment.usage);
 
   return <View style={styles.overlay}>
@@ -141,15 +157,22 @@ export function AvatarPanel({ profileName, profileDetails = [], closeRequest, on
         <Text accessibilityRole="header" style={styles.greeting}>{avatarPanelGreeting(moment.now, profileName)}</Text>
         <Text style={styles.date}>{avatarPanelDate(moment.now)}</Text>
       </Animated.View>
-      {profileDetails.length > 0 && <Animated.View style={[styles.header, styles.divided, rowMotion(pops.greeting)]}>
-        {profileDetails.map(detail => <Text key={detail} numberOfLines={3} style={styles.date}>{detail}</Text>)}
+      {hasDetails && <Animated.View style={[styles.details, rowMotion(pops.details)]}>
+        {profileDetails.map(detail => {
+          const look = detailLook[detail.kind];
+          const text = detailText(detail);
+          return <View key={detail.kind} accessible accessibilityLabel={`${localize(look.vi, look.en)}: ${text}`} style={styles.detail}>
+            <Image source={look.image} style={styles.rowImage} resizeMode="contain"/>
+            <Text numberOfLines={details.lines} style={styles.detailText}>{text}</Text>
+          </View>;
+        })}
       </Animated.View>}
-      {usage !== null && <Animated.View accessible accessibilityLabel={`Thời gian dùng: ${usage}`} style={[styles.row, styles.divided, rowMotion(pops.usage)]}>
+      {usage !== null && <Animated.View accessible accessibilityLabel={`Thời gian dùng: ${usage}`} style={[styles.row, !hasDetails && styles.divided, rowMotion(pops.usage)]}>
         <Image source={timeImage} style={styles.rowImage} resizeMode="contain"/>
         <Text style={styles.rowLabel}>Thời gian dùng</Text>
         <View style={styles.value}><Text style={styles.valueText}>{usage}</Text></View>
       </Animated.View>}
-      <Animated.View style={[styles.divided, rowMotion(pops.account)]}>
+      <Animated.View style={[(!hasDetails || usage !== null) && styles.divided, rowMotion(pops.account)]}>
         <Pressable accessibilityRole="button" accessibilityLabel={localize("Tài khoản", "Account")} accessibilityHint="Mở thông tin tài khoản" onPress={() => dismiss(onOpenAccount)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={({ pressed }) => [styles.row, webControlStyle, (pressed || focused) && styles.rowActive]}>
           <Image source={accountImage} style={styles.rowImage} resizeMode="contain"/>
           <Text style={styles.rowLabel}>{localize("Tài khoản", "Account")}</Text>
@@ -170,9 +193,12 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: metrics.rowPaddingHorizontal, paddingVertical: metrics.headerPaddingVertical, gap: metrics.headerGap },
   greeting: { color: colors.title, fontSize: metrics.titleSize, fontWeight: metrics.titleWeight, letterSpacing: metrics.titleTracking },
   date: { color: colors.muted, fontSize: metrics.detailSize },
+  details: { marginHorizontal: details.marginHorizontal, marginBottom: details.marginBottom, paddingVertical: details.paddingVertical, borderRadius: details.radius, backgroundColor: colors.detailsFill },
+  detail: { minHeight: details.rowMinHeight, flexDirection: 'row', alignItems: 'center', gap: details.rowGap, paddingHorizontal: details.rowPaddingHorizontal, paddingVertical: details.rowPaddingVertical },
+  detailText: { flex: 1, color: colors.title, fontSize: details.textSize, fontWeight: details.textWeight, lineHeight: details.textLineHeight },
   divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
-  row: { minHeight: metrics.rowMinHeight, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: metrics.rowGap, paddingHorizontal: metrics.rowPaddingHorizontal, paddingVertical: metrics.rowPaddingVertical, borderRadius: metrics.rowRadius },
-  rowActive: { backgroundColor: colors.rowActive },
+  row: { minHeight: metrics.rowMinHeight, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: metrics.rowGap, paddingHorizontal: metrics.rowPaddingHorizontal, paddingVertical: metrics.rowPaddingVertical },
+  rowActive: { borderRadius: metrics.rowRadius, backgroundColor: colors.rowActive },
   rowImage: { width: metrics.imageSize, height: metrics.imageSize },
   rowLabel: { flex: 1, color: colors.title, fontSize: metrics.labelSize, fontWeight: metrics.labelWeight },
   value: { minHeight: metrics.valueHeight, paddingHorizontal: metrics.valuePaddingHorizontal, borderRadius: metrics.valueRadius, backgroundColor: colors.valueFill, justifyContent: 'center' },

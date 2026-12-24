@@ -548,6 +548,7 @@ export const horizonLayout = {
       headerPaddingVertical: 10, headerGap: 4, titleSize: 17, titleWeight: '700', titleTracking: -0.2, detailSize: 13,
       rowMinHeight: 48, rowGap: 10, rowPaddingHorizontal: 12, rowPaddingVertical: 8, rowRadius: 14, labelSize: 14, labelWeight: '500', iconSize: 18, iconStroke: 2, imageSize: 28,
       valueHeight: 26, valuePaddingHorizontal: 10, valueRadius: 13, valueSize: 13, valueWeight: '600',
+      details: { marginHorizontal: 6, marginBottom: 8, radius: 14, paddingVertical: 4, rowMinHeight: 40, rowPaddingHorizontal: 6, rowPaddingVertical: 4, rowGap: 10, textSize: 14, textWeight: '500', textLineHeight: 19, lines: 3 },
     },
     autonomyPicker: {
       triggerHeight: 32, touchInset: 6, triggerMinWidth: 68, triggerPaddingHorizontal: 14, triggerRadius: 16, triggerFontSize: 14, triggerFontWeight: '600', triggerTracking: 0.1,

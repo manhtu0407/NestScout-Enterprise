@@ -5,8 +5,11 @@ import { readAccountPhone, readAvatarSource, readCustomerProfile, type StorageSo
 
 import { subscribeProfileChanges } from './profile-changes';
 
-export type AccountIdentity = { name: string | undefined; avatar: StorageSource | null; details?: readonly string[] };
+export type ProfileDetailKind = 'phone' | 'email' | 'address' | 'bio';
+export type ProfileDetail = { kind: ProfileDetailKind; value: string };
+export type AccountIdentity = { name: string | undefined; avatar: StorageSource | null; details?: readonly ProfileDetail[] };
 
+const profileDetailOrder: readonly ProfileDetailKind[] = ['phone', 'email', 'address', 'bio'];
 const noIdentity: AccountIdentity = { name: undefined, avatar: null };
 
 export function sidebarIdentityName(workerPhase: boolean, identity: AccountIdentity, workerName: string | undefined): string | undefined {
@@ -20,7 +23,11 @@ async function loadIdentity(userId: string, signal: AbortSignal): Promise<Accoun
   const avatar = profile && profile.avatar_path ? await readAvatarSource(userId, profile.avatar_path, profile.updated_at, signal) : null;
   const name = profile?.display_name.trim();
   const phone = accountPhone ? `+84 ${formatNational(toNationalDigits(accountPhone))}` : profile?.contact_phone;
-  const details = [phone, profile?.email, profile?.address, profile?.bio].filter((value): value is string => Boolean(value));
+  const saved: Record<ProfileDetailKind, string | null | undefined> = { phone, email: profile?.email, address: profile?.address, bio: profile?.bio };
+  const details = profileDetailOrder.flatMap(kind => {
+    const value = saved[kind]?.trim();
+    return value ? [{ kind, value }] : [];
+  });
   return { name: name ? name : undefined, avatar, details };
 }
 
