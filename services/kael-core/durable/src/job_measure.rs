@@ -287,6 +287,11 @@ fn uneasy(text: &str) -> bool {
     static EXPLODED: OnceLock<Regex> = OnceLock::new();
     static AVOIDED: OnceLock<Regex> = OnceLock::new();
     static REASON: OnceLock<Regex> = OnceLock::new();
+    static STARTLED: OnceLock<Regex> = OnceLock::new();
+    let startled = STARTLED.get_or_init(|| Regex::new(concat!(
+        r"\b(?:bấm|bam|chạm|cham|đụng|dung|sờ|cầm|cam|nắm|nam|mở|mo|vặn|van|bật|bat|cắm|giẫm|dẫm|đạp|dap|bước|buoc|rờ|vịn|vin)(?: \p{L}+){0,5} ",
+        r"(?:la (?:oai|làng|toáng|toang|lên|hét|ầm)|hét (?:lên|toáng)|het (?:len|toang)|giật (?:nảy|bắn|nẩy)|giat (?:nay|ban) (?:minh|nguoi)|rụt (?:tay|chân)|rut (?:tay|chan)|(?:buông|buong) (?:tay|ra) liền)\b"
+    )).expect("a person who cries out on touching something"));
     let exploded = EXPLODED.get_or_init(|| Regex::new(concat!(
         r"\b(?:aptomat|at to mat|cb|cau (?:dao|chi)|o (?:cam|dien)|(?:bong )?den|bong|tu dien|day dien|may lanh|dieu hoa|cuc (?:nong|lanh)|binh (?:ga[sz]?|nong lanh|nuoc nong)|may nuoc nong|bep(?: (?:ga[sz]?|tu|dien))?|noi com(?: dien)?|may (?:giat|bom|say)|pin|sac|quat(?: (?:tran|may|dien))?|tivi|tu lanh|lo vi song)",
         r"(?: (?:nha|em|e|minh|m|toi|tui|anh|chi|co|chu|phong|bep|khach|ngu|tam|bi|vua|moi|tu nhien|tu dung|cu|cua|bac|hom|qua|kia)){0,5} no(?: (?:xong|tu|hoi|luc|hom|toi|sang|trua|chieu|dem|cai|mot|may|lien|banh|tung|to)\b|\s*[,.;:!?\n]|\s*$)",
@@ -301,7 +306,7 @@ fn uneasy(text: &str) -> bool {
         r"\b(?:(?:tốn|ton|hao|tiền điện|tien dien|ồn|hàng xóm|hang xom|phai (?:màu|mau)|hoá đơn|hóa đơn|hoa don|bừa|xấu hổ|xau ho|quê|bạc màu|bac mau|trộm|trom|ngại|ngai|muỗi|muoi|gián|côn trùng|con trung)",
         r"|(?:sợ|so|lo|kẻo|keo|lỡ|lo|vì|vi|do|tại|tai)(?: \p{L}+){0,4} (?:trầy|tray|xước|xuoc|ố|dơ|do|bẩn|ban|lem|co rút|co rut|rách|rach|gãy|gay|hư|hu|hỏng|hong|mắc|mac|đắt|dat|lạnh|lanh|xấu|xau|quê))\b"
     )).expect("a reason that is not about danger"));
-    exploded.is_match(text) || avoided.find_iter(text).any(|said| {
+    exploded.is_match(text) || startled.is_match(text) || avoided.find_iter(text).any(|said| {
         let near = |ch: char| matches!(ch, '.' | ';' | '!' | '?' | '\n');
         let from = text[..said.start()].rfind(near).map_or(0, |at| at + 1);
         let to = text[said.end()..].find(near).map_or(text.len(), |at| said.end() + at);

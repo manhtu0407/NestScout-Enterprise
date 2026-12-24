@@ -33,7 +33,7 @@ async function commercialRpc(commercial: Commercial, actor: Actor, runId: string
 const maxResearchAttempts = 3;
 const judgeTimeoutMs = 18_000;
 const unreachableKinds: readonly string[] = ['auth', 'billing', 'unavailable', 'timeout', 'cancelled'];
-const readingTokens = 400;
+const readingTokens = 600;
 const claimTokens = 1100;
 
 export type PhotoAnswer = {
