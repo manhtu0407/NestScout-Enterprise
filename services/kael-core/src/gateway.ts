@@ -314,6 +314,7 @@ export function createCommunityScreener({ env, domain, fetcher = fetch, log = ev
       }
     },
     async sweep(): Promise<void> {
+      if (env.KAEL_COMMUNITY_MODERATION_URL?.trim()) return;
       try {
         const rows = await call('rpc/community_pending_for_moderation', { p_limit: 10 }) as { kind: 'post' | 'comment'; id: string }[];
         const outcomes = await Promise.allSettled(rows.map(({ kind, id }) => screen(kind, id, null)));

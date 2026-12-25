@@ -2240,7 +2240,7 @@ test('community moderation settings are read for hosted Edge and never route cha
   assert.match(urls[0], /\/auth\/v1\/user$/);
 });
 
-function communityEdge({ item = {}, media = 0, verdict = 'published', actor = users.customer.id, rules = true, applied = true } = {}) {
+function communityEdge({ item = {}, media = 0, verdict = 'published', actor = users.customer.id, rules = true, applied = true, env = {} } = {}) {
   const row = { author_id: users.customer.id, body: 'Tường ẩm thì xử lý sao?', status: 'pending', ...item };
   const asked = [];
   const verdicts = [];
@@ -2257,7 +2257,7 @@ function communityEdge({ item = {}, media = 0, verdict = 'published', actor = us
     return Response.json(null);
   };
   const logs = [];
-  const screener = createCommunityScreener({ env: baseEnv, fetcher, log: event => logs.push(event),
+  const screener = createCommunityScreener({ env: { ...baseEnv, ...env }, fetcher, log: event => logs.push(event),
     domain: async () => rules ? { agent: { evaluate: fields => { asked.push(fields); return { p_kind: fields.kind, p_target: fields.id }; } } } : {} });
   const send = (body, authorization = 'Bearer ' + 'a'.repeat(40)) => screener.request(new Request('https://edge.example.test/kael', { method: 'POST', headers: { authorization }, body: JSON.stringify(body) }));
   return { asked, verdicts, logs, send, sweep: screener.sweep };
@@ -2294,6 +2294,12 @@ test('a post stays pending when the rules or the verdict store are unavailable, 
   await edge.sweep();
   assert.equal(edge.verdicts.length, 2);
   assert.deepEqual(edge.logs, [{ event: 'community_sweep', settled: 2, failed: 0 }]);
+});
+
+test('the sweep leaves pending items to the native service when that service is configured', async () => {
+  const edge = communityEdge({ env: { KAEL_COMMUNITY_MODERATION_URL: 'https://moderation.example.test' } });
+  await edge.sweep();
+  assert.deepEqual([edge.asked, edge.verdicts, edge.logs], [[], [], []]);
 });
 
 test('an unreachable durable service falls back to the legacy runtime before admission', async () => {
