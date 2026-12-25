@@ -52,6 +52,7 @@ const mascotClearance = Math.max(0, metrics.companionWidth * metrics.plushAspect
 
 type Props = {
   settling?: boolean;
+  covered?: boolean;
   sessionTitle?: string | null;
   input: string;
   onInput: (value: string) => void;
@@ -121,7 +122,7 @@ function chatDays(messages: readonly KaelChatMessage[]): ReadonlyMap<string, Cha
   return days;
 }
 
-export function KaelHomeScreen({ settling = false, input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, photoBox = null, onAnswer, onRate, onRegenerate, composerError, failure = null, onRecover, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, steps = noSteps, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, receipt = null, opening = false, onCommunity, onMe, navTab = 'chat' }: Props) {
+export function KaelHomeScreen({ settling = false, covered = false, input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, photoBox = null, onAnswer, onRate, onRegenerate, composerError, failure = null, onRecover, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, steps = noSteps, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, receipt = null, opening = false, onCommunity, onMe, navTab = 'chat' }: Props) {
   const localize = useLocalizedCopy();
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
@@ -383,7 +384,7 @@ export function KaelHomeScreen({ settling = false, input, onInput, onSubmit, onM
     {chatActive && <ScrollEdgeFade testID="kael-edge-top" edge="top" solid={topInset} fade={metrics.navHeight + metrics.edgeFade.top}/>}
     {chatActive && footerHeight > 0 && <ScrollEdgeFade testID="kael-edge-bottom" edge="bottom" solid={footerHeight} fade={metrics.edgeFade.bottom}/>}
     <SteadyIntro progress={progress} stageHeight={rootHeight} footerHeight={footerHeight} interactive={!chatActive} reduceMotion={reduceMotion} onEnter={enterChat}/>
-    <SteadyStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} state={slow ? 'connecting' : kaelState} moment={kaelMoment} seatHeight={footerHeight > 0 ? footerHeight : null} stageHeight={rootHeight > 0 ? rootHeight : null} hidden={chatActive && !mascotDocked} onAppear={noteAppeared}/>
+    <SteadyStage progress={progress} landing={landing} reaction={reaction} expression={expression} nod={kaelPhase === 'completed'} state={slow ? 'connecting' : kaelState} moment={kaelMoment} seatHeight={footerHeight > 0 ? footerHeight : null} stageHeight={rootHeight > 0 ? rootHeight : null} hidden={chatActive && !mascotDocked} covered={covered} onAppear={noteAppeared}/>
     {chatActive && mascotDocked && footerHeight > 0 && history.length > 0 && <View testID="kael-history-dock" style={[styles.historyDock, { bottom: footerHeight + metrics.historyDockGap }]}>
       <ChatHistory entries={history} onPick={changeInput} disabled={draftLocked}/>
     </View>}

@@ -1,5 +1,6 @@
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
+import { GLView } from 'expo-gl';
 import type { ExpoWebGLRenderingContext } from 'expo-gl';
 import { Platform } from 'react-native';
 import * as THREE from 'three';
@@ -7,6 +8,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import type { KaelStateName } from './kael-3d-acts';
 import { addKaelLights, createKaelFigure, kaelEnvironment } from './kael-3d-figure';
+
+export type KaelSceneOptions = Readonly<{ reduceMotion: boolean; onFail: () => void; isCurrent: () => boolean }>;
 
 export type KaelScene = Readonly<{
   hold: (state: KaelStateName) => void;
@@ -53,8 +56,27 @@ function skipUnknownPixelStores(gl: ExpoWebGLRenderingContext) {
   gl.pixelStorei = (name, value) => { if (name === gl.UNPACK_FLIP_Y_WEBGL || name === gl.UNPACK_ALIGNMENT) store(name, value); };
 }
 
-export async function openKaelScene(gl: ExpoWebGLRenderingContext, { reduceMotion, onFail }: { reduceMotion: boolean; onFail: () => void }): Promise<KaelScene> {
+const emptyShot = { rect: { x: 0, y: 0, width: 0, height: 0 } };
+
+async function graphicsCaughtUp(gl: ExpoWebGLRenderingContext): Promise<void> {
+  if (Platform.OS === 'ios') await GLView.takeSnapshotAsync(gl, emptyShot).then(() => undefined, () => undefined);
+}
+
+function renderEverything(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+  const changed: { node: THREE.Object3D; visible: boolean; frustumCulled: boolean }[] = [];
+  scene.traverse(node => {
+    changed.push({ node, visible: node.visible, frustumCulled: node.frustumCulled });
+    node.visible = true;
+    node.frustumCulled = false;
+  });
+  renderer.render(scene, camera);
+  for (const { node, visible, frustumCulled } of changed) Object.assign(node, { visible, frustumCulled });
+}
+
+export async function openKaelScene(gl: ExpoWebGLRenderingContext, { reduceMotion, onFail, isCurrent }: KaelSceneOptions): Promise<KaelScene> {
+  const stay = () => { if (!isCurrent()) throw new Error('Kael left before the scene was ready'); };
   const gltf = await new GLTFLoader().parseAsync(await loadKaelModel(), '');
+  stay();
   skipUnknownPixelStores(gl);
   const renderer = new THREE.WebGLRenderer({ canvas: canvasOf(gl), context: gl, antialias: true, alpha: true });
   let broken = false;
@@ -99,8 +121,19 @@ export async function openKaelScene(gl: ExpoWebGLRenderingContext, { reduceMotio
   };
   try {
     fit();
-    await renderer.compileAsync(scene, camera);
+    if (Platform.OS === 'ios') renderer.compile(scene, camera);
+    else await renderer.compileAsync(scene, camera);
+    stay();
+    for (const program of [...renderer.info.programs ?? []]) {
+      await graphicsCaughtUp(gl);
+      stay();
+      program.getUniforms();
+      program.getAttributes();
+    }
+    renderEverything(renderer, scene, camera);
     draw(0);
+    await graphicsCaughtUp(gl);
+    stay();
   } catch (error) {
     release();
     throw error;
@@ -113,12 +146,16 @@ export async function openKaelScene(gl: ExpoWebGLRenderingContext, { reduceMotio
   const gap = reduceMotion ? frameGaps.still : Platform.OS === 'web' ? frameGaps.web : frameGaps.native;
   let frame: number | null = null;
   let drawnAt = 0;
+  let behind = false;
   const loop = (now: number) => {
     frame = requestAnimationFrame(loop);
-    if (now - drawnAt < gap) return;
+    if (behind || now - drawnAt < gap) return;
     const seconds = (now - drawnAt) / 1000;
     drawnAt = now;
     draw(seconds);
+    if (Platform.OS !== 'ios') return;
+    behind = true;
+    void graphicsCaughtUp(gl).then(() => { behind = false; });
   };
   const stop = () => {
     if (frame !== null) cancelAnimationFrame(frame);
