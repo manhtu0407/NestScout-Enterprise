@@ -1105,7 +1105,7 @@ export function createKaelHandler(dependencies: GatewayDependencies) {
         if (edgeAgent && (!meter || typeof core?.evaluate({ operation: 'order_reference_instruction' }) !== 'string')) {
           throw new Error('Agent core is unavailable.');
         }
-        const commercial = core && holder && intelligence === 'canary' && edgePilot ? { evaluate: core.evaluate, rpc } : undefined;
+        const commercial = core && holder && (intelligence === 'production' || (intelligence === 'canary' && edgePilot)) ? { evaluate: core.evaluate, rpc } : undefined;
         const perplexity = runConfig.perplexity;
         let searches = 0;
         const research = meter && perplexity ? (() => {
