@@ -209,7 +209,12 @@ export function HorizonEntry() {
   useEffect(() => { openMenuRef.current = openMenu; });
   const openPrivacy = useCallback(() => router.push({ pathname: '/section', params: { id: 'security' } }), [router]);
   const [navTab, setNavTab] = useState<KaelNavTab>('chat');
-  useFocusEffect(useCallback(() => { setNavTab('chat'); }, []));
+  const [covered, setCovered] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setNavTab('chat');
+    setCovered(false);
+    return () => setCovered(true);
+  }, []));
   const openCommunity = useCallback(() => { setNavTab('community'); router.push('/community'); }, [router]);
   const openMe = useCallback(() => { setNavTab('me'); router.push('/me'); }, [router]);
   const [menuReturning, setMenuReturning] = useState(false);
@@ -505,7 +510,7 @@ export function HorizonEntry() {
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
         <SwipeView testID="chat-pages" style={styles.fill} onSwipeLeft={() => { handOffKaelTab('chat', 'community'); openCommunity(); }}>
-          <KaelHomeScreen settling={settling} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
+          <KaelHomeScreen settling={settling} covered={covered} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
         </SwipeView>
       </KeyboardAvoidingView>
     </SafeAreaView>

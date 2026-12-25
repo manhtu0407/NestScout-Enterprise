@@ -1,12 +1,15 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { Animated, PanResponder, StyleSheet } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Sidebar } from './sidebar';
+import type { DrawerDrag } from './sidebar-drag';
 import type { RecentSession } from './recent-session';
+
+jest.mock('@/lib/native-driver', () => ({ nativeDriver: false }));
 
 const initialMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } };
 
@@ -159,5 +162,42 @@ describe('the avatar quick panel', () => {
     await view.rerender(<SafeAreaProvider initialMetrics={initialMetrics}><SearchableSidebar/></SafeAreaProvider>);
     await settle();
     expect(screen.queryByLabelText('Bảng nhanh')).toBeNull();
+  });
+});
+
+describe('a closed menu always gives the screen back', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const menu = (visible: boolean, drag: DrawerDrag) => <SafeAreaProvider initialMetrics={initialMetrics}>
+    <Sidebar visible={visible} drag={drag} onClose={jest.fn()} onNavigate={jest.fn()} mode="client" modePending={false} modeNotice={null} onModeSelect={jest.fn()} onModeCancel={jest.fn()} onDismissModeNotice={jest.fn()}/>
+  </SafeAreaProvider>;
+  const { panHandlers } = PanResponder.create({});
+  const newDrag = (): DrawerDrag => ({ progress: new Animated.Value(1), state: { dragging: false }, edgeHandlers: panHandlers, closeHandlers: panHandlers });
+  const wait = (time: number) => act(async () => { await jest.advanceTimersByTimeAsync(time); });
+  const windows = () => screen.queryAllByTestId('sidebar-actions', { includeHiddenElements: true }).length;
+
+  test('when it closes under a finger that is still dragging it', async () => {
+    const drag = newDrag();
+    const view = await render(menu(true, drag));
+    await wait(1000);
+    drag.state.dragging = true;
+    await view.rerender(menu(false, drag));
+    await wait(2000);
+    expect(windows()).toBe(0);
+  });
+
+  test('when its closing movement is cut short', async () => {
+    const drag = newDrag();
+    const view = await render(menu(true, drag));
+    await wait(1000);
+    await view.rerender(menu(false, drag));
+    await wait(50);
+    await act(async () => { drag.progress.stopAnimation(); });
+    await wait(2000);
+    expect(windows()).toBe(0);
+    await view.rerender(menu(true, drag));
+    await wait(2000);
+    expect(windows()).toBe(1);
   });
 });

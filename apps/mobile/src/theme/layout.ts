@@ -295,6 +295,7 @@ export const horizonLayout = {
       returnDelay: 380,
       enterDuration: 320,
       exitDuration: 220,
+      exitGrace: 120,
       reducedDuration: 120,
       drawerMinimumBottom: 15,
       drawerPaddingHorizontal: 15, edgeFadeLength: 20,

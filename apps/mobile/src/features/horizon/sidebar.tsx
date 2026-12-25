@@ -134,16 +134,21 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
   const progress = drag.progress;
   if (visible && !mounted) setMounted(true);
   useEffect(() => {
-    if (drag.state.dragging) return undefined;
+    if (visible && drag.state.dragging) return undefined;
     const motion = horizonLayout.sidebar;
+    const duration = reduceMotion ? motion.reducedDuration : visible ? motion.enterDuration : motion.exitDuration;
+    const leave = visible ? null : setTimeout(() => setMounted(false), duration + motion.exitGrace);
     const animation = Animated.timing(progress, {
       toValue: visible ? 1 : 0,
-      duration: reduceMotion ? motion.reducedDuration : visible ? motion.enterDuration : motion.exitDuration,
+      duration,
       easing: drawerEasing,
       useNativeDriver: nativeDriver,
     });
     animation.start(({ finished }) => { if (finished && !visible) setMounted(false); });
-    return () => animation.stop();
+    return () => {
+      if (leave !== null) clearTimeout(leave);
+      animation.stop();
+    };
   }, [visible, reduceMotion, progress, drag]);
   const [requestedWorker, setRequestedWorker] = useState(false);
   const modeLabel = mode === 'worker' ? localize('Thợ', "Professional") : mode === 'guest' ? localize('Khách', "Guest") : localize('Khách hàng', "Customer");

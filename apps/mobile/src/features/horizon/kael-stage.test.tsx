@@ -115,11 +115,15 @@ test('app events reach the running scene in order', async () => {
   expect(mockOpen).toHaveBeenCalledTimes(1);
 });
 
-test('the scene rests while Kael is hidden, the app is covered or the app is in the background', async () => {
+test('the scene rests while Kael is hidden, another screen covers him, the app is covered or the app is in the background', async () => {
   const { rerender, unmount } = await render(<KaelStage {...props}/>);
   await settle();
   await giveContext();
   await rerender(<KaelStage {...props} hidden/>);
+  expect(mockScene.setActive).toHaveBeenLastCalledWith(false);
+  await rerender(<KaelStage {...props}/>);
+  expect(mockScene.setActive).toHaveBeenLastCalledWith(true);
+  await rerender(<KaelStage {...props} covered/>);
   expect(mockScene.setActive).toHaveBeenLastCalledWith(false);
   await rerender(<KaelStage {...props}/>);
   expect(mockScene.setActive).toHaveBeenLastCalledWith(true);
@@ -130,7 +134,10 @@ test('the scene rests while Kael is hidden, the app is covered or the app is in 
   await moveApp('background');
   expect(mockScene.setActive).toHaveBeenLastCalledWith(false);
   expect(mockScene.dispose).not.toHaveBeenCalled();
+  const { isCurrent } = mockOpen.mock.calls[0]![1] as { isCurrent: () => boolean };
+  expect(isCurrent()).toBe(true);
   await unmount();
+  expect(isCurrent()).toBe(false);
   expect(mockScene.dispose).toHaveBeenCalledTimes(1);
 });
 

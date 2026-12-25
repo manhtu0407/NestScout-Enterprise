@@ -30,10 +30,11 @@ type Props = {
   seatHeight: number | null;
   stageHeight: number | null;
   hidden?: boolean;
+  covered?: boolean;
   onAppear?: () => void;
 };
 
-export function KaelStage({ progress, landing, reaction, expression, nod, state, moment, seatHeight, stageHeight, hidden = false, onAppear }: Props) {
+export function KaelStage({ progress, landing, reaction, expression, nod, state, moment, seatHeight, stageHeight, hidden = false, covered = false, onAppear }: Props) {
   const { reduceMotion } = useGlassAccessibility();
   const { width } = useWindowDimensions();
   const [presence] = useState(() => new Animated.Value(hidden ? 0 : 1));
@@ -98,7 +99,7 @@ export function KaelStage({ progress, landing, reaction, expression, nod, state,
         {expressions.map(key => <Animated.Image key={key} source={kaelExpressionImages[key]} accessibilityIgnoresInvertColors style={[styles.fill, figure, { opacity: layerOpacity[key] }]} resizeMode="contain"/>)}
       </Animated.View>
       {!flat && <Animated.View testID="kael-companion-live" style={[styles.live, { opacity: depth }]}>
-        <Kael3dView open={placed} state={state} moment={moment} active={!hidden} reduceMotion={reduceMotion} onReady={drawn} onFail={stayFlat}/>
+        <Kael3dView open={placed} state={state} moment={moment} active={!hidden && !covered} reduceMotion={reduceMotion} onReady={drawn} onFail={stayFlat}/>
       </Animated.View>}
     </Animated.View>
   </Animated.View>;
