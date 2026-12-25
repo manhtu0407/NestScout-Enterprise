@@ -68,6 +68,7 @@ static_files = ["./functions/kael/edge_vision.wasm"]
 entrypoint = "./functions/kael/index.ts"
 import_map = "../scripts/kael-edge-imports.json"
 verify_jwt = true
+static_files = ["./functions/kael/edge_vision.wasm"]
 
 [functions.kael.env]
 KAEL_DEVELOPER_PILOT = "env(NESTSCOUT_LOCAL_KAEL_DEVELOPER_PILOT)"

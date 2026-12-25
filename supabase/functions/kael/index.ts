@@ -1,5 +1,5 @@
 import { readKaelConfig, readKaelEdgeEnvironment, readPerplexityConfig } from '../../../services/kael-core/src/config.ts';
-import { createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionPhotosBuilder, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
+import { createCommunityScreener, createEdgeVisionDomain, createEdgeVisionNormalizer, createEdgeVisionPhotosBuilder, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';
 import type { Sql } from 'postgres';
 import { searchWeb } from '../../../services/kael-core/src/perplexity.ts';
 import { createServerRpc } from '../../../services/kael-core/src/store.ts';
@@ -48,6 +48,7 @@ const officialVision = {
     },
   },
 };
+const community = createCommunityScreener({ env, domain: officialVision.inference.domain });
 const standard = createKaelHandler({ env: { ...env, KAEL_MODEL_ROUTE: 'deepseek', KAEL_DEEPSEEK_MODEL: 'deepseek-flash' }, edgeVision: officialVision });
 const dbUrl = Deno.env.get('SUPABASE_DB_URL');
 const canaryInference = edgeVision?.inference;
@@ -94,7 +95,7 @@ async function cleanupMedia(request: Request): Promise<Response> {
   }
   if (mode === 'background') {
     if (typeof EdgeRuntime === 'undefined') return new Response(null, { status: 503 });
-    EdgeRuntime.waitUntil(runMediaCleanup(cleanupConfig));
+    EdgeRuntime.waitUntil(Promise.all([runMediaCleanup(cleanupConfig), community.sweep()]));
     return new Response(null, { status: 202 });
   }
   return runMediaCleanup(cleanupConfig);
@@ -142,6 +143,7 @@ async function runMediaCleanup({ supabaseUrl, supabaseServiceKey }: NonNullable<
 async function communityModerate(request: Request): Promise<Response> {
   const fail = (status: number, reason: string) => Response.json({ reason }, { status, headers: { 'cache-control': 'no-store' } });
   const moderation = env.KAEL_COMMUNITY_MODERATION_URL?.trim().replace(/\/+$/, '') ?? '';
+  if (!moderation) return community.request(request);
   if (!moderation.startsWith('https://')) return fail(503, 'provider_unavailable');
   if (request.method !== 'POST') return fail(405, 'invalid_request');
   const authorization = request.headers.get('authorization') ?? '';

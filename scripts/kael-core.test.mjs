@@ -13,7 +13,7 @@ import { createRest, createServerRpc, createSupabaseStore, kaelServerOperations 
 import { readSse } from '../services/kael-core/src/sse.ts';
 import { checkModelTransition, taskTransitions } from '../services/kael-core/src/tasks.ts';
 import { findTool, toolRegistry, validateArguments } from '../services/kael-core/src/tools.ts';
-import { accountQuotaReply, configuredProviders, createKaelHandler, parseTurnRequest, probeProvider } from '../services/kael-core/src/gateway.ts';
+import { createCommunityScreener, accountQuotaReply, configuredProviders, createKaelHandler, parseTurnRequest, probeProvider } from '../services/kael-core/src/gateway.ts';
 import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing, parseZonedInstant, planScopeChangeDecision } from '../services/kael-core/src/executor.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { baseEnv, createDb, harness, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
@@ -2238,6 +2238,68 @@ test('community moderation settings are read for hosted Edge and never route cha
   assert.equal(response.status, 401);
   assert.equal(urls.length, 1);
   assert.match(urls[0], /\/auth\/v1\/user$/);
+});
+
+function communityEdge({ item = {}, media = 0, verdict = 'published', actor = users.customer.id, rules = true, applied = true, env = {} } = {}) {
+  const row = { author_id: users.customer.id, body: 'Tường ẩm thì xử lý sao?', status: 'pending', ...item };
+  const asked = [];
+  const verdicts = [];
+  const fetcher = async (url, options) => {
+    const address = String(url);
+    if (address.endsWith('/auth/v1/user')) return Response.json({ id: actor, is_anonymous: false });
+    if (address.includes('/community_post_media')) return Response.json(Array.from({ length: media }, () => ({ id: 'm' })));
+    if (address.includes('/community_posts') || address.includes('/community_comments')) return Response.json([row]);
+    if (address.endsWith('/community_pending_for_moderation')) return Response.json([{ kind: 'post', id: communityPost }, { kind: 'comment', id: communityPost }]);
+    if (!address.endsWith('/community_apply_verdict')) throw new Error('unexpected ' + address);
+    if (!applied) return new Response(null, { status: 500 });
+    verdicts.push(JSON.parse(options.body));
+    row.status = verdict;
+    return Response.json(null);
+  };
+  const logs = [];
+  const screener = createCommunityScreener({ env: { ...baseEnv, ...env }, fetcher, log: event => logs.push(event),
+    domain: async () => rules ? { agent: { evaluate: fields => { asked.push(fields); return { p_kind: fields.kind, p_target: fields.id }; } } } : {} });
+  const send = (body, authorization = 'Bearer ' + 'a'.repeat(40)) => screener.request(new Request('https://edge.example.test/kael', { method: 'POST', headers: { authorization }, body: JSON.stringify(body) }));
+  return { asked, verdicts, logs, send, sweep: screener.sweep };
+}
+const communityPost = '6a1f0c52-2b7e-4a45-9d0a-3f4b5c6d7e8f';
+
+test('Edge screens an author\'s own pending post through the Rust rules and returns the settled status', async () => {
+  const edge = communityEdge({ media: 2, verdict: 'held' });
+  const response = await edge.send({ kind: 'post', id: communityPost });
+  assert.deepEqual([response.status, await response.json()], [200, { status: 'held' }]);
+  assert.deepEqual(edge.asked, [{ operation: 'community_verdict', kind: 'post', id: communityPost, body: 'Tường ẩm thì xử lý sao?', media: 2 }]);
+  assert.deepEqual(edge.verdicts, [{ p_kind: 'post', p_target: communityPost }]);
+});
+
+test('Edge never screens another author\'s post, a settled post or an unauthenticated request', async () => {
+  const other = communityEdge({ actor: users.other.id });
+  assert.equal((await other.send({ kind: 'post', id: communityPost })).status, 404);
+  const settled = communityEdge({ item: { status: 'rejected' } });
+  assert.deepEqual(await (await settled.send({ kind: 'post', id: communityPost })).json(), { status: 'rejected' });
+  const open = communityEdge();
+  assert.equal((await open.send({ kind: 'post', id: communityPost }, '')).status, 401);
+  assert.equal((await open.send({ kind: 'post', id: 'x&select=*' })).status, 400);
+  assert.deepEqual([other, settled, open].map(edge => edge.verdicts.length), [0, 0, 0]);
+});
+
+test('a post stays pending when the rules or the verdict store are unavailable, and the sweep settles it later', async () => {
+  for (const broken of [{ rules: false }, { applied: false }]) {
+    const edge = communityEdge(broken);
+    assert.equal((await edge.send({ kind: 'post', id: communityPost })).status, 503);
+    assert.equal(edge.verdicts.length, 0);
+    assert.deepEqual(edge.logs, [{ event: 'community_moderation_failed', kind: 'post' }]);
+  }
+  const edge = communityEdge();
+  await edge.sweep();
+  assert.equal(edge.verdicts.length, 2);
+  assert.deepEqual(edge.logs, [{ event: 'community_sweep', settled: 2, failed: 0 }]);
+});
+
+test('the sweep leaves pending items to the native service when that service is configured', async () => {
+  const edge = communityEdge({ env: { KAEL_COMMUNITY_MODERATION_URL: 'https://moderation.example.test' } });
+  await edge.sweep();
+  assert.deepEqual([edge.asked, edge.verdicts, edge.logs], [[], [], []]);
 });
 
 test('an unreachable durable service falls back to the legacy runtime before admission', async () => {

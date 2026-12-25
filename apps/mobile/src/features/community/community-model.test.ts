@@ -292,7 +292,7 @@ describe('community stickers', () => {
   });
 
   it('offers exactly the stickers that moderation and the duplicate guard recognise', () => {
-    const rust = readFileSync(path.resolve(__dirname, '../../../../../services/kael-core/durable/src/community_moderation.rs'), 'utf8');
+    const rust = readFileSync(path.resolve(__dirname, '../../../../../services/kael-core/durable/src/community_screen.rs'), 'utf8');
     const list = /const STICKERS[^=]*= \[([^\]]*)\]/.exec(rust)?.[1] ?? '';
 
     expect([...list.matchAll(/"([a-z-]+)"/g)].map(match => match[1])).toEqual(communityStickers.map(entry => entry.id));

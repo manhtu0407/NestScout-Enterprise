@@ -1013,6 +1013,14 @@ assert.deepEqual(pricedOutlet.logs.filter(event => event.event === 'kael_questio
 assert.equal(pricedOutlet.named('search').length, 0);
 const crowded = Array.from({ length: 12 }, (_, index) => ({ id: crypto.randomUUID(), kind: 'service_request', status: 'waiting_for_input', conversation_id: 'other', artifact: { draft: { description: 'Việc '.repeat(2600), service_id: 'water' }, index } }));
 assert.equal(domain.agent.evaluate({ operation: 'admit', latest: 'Ổ cắm bếp có mùi khét', tools: [], mode: 'client', tasks: crowded, conversation: 'c1', previous: [], verdict: '' })?.scope, 'hazard');
+const screened = (kind, text, media = 0) => {
+  const verdict = domain.agent.evaluate({ operation: 'community_verdict', kind, id: 'c1', body: text, media });
+  return [verdict.p_verdict, verdict.p_reason_code, verdict.p_decided_by];
+};
+assert.deepEqual(screened('post', 'Ổ cắm 220V bị nóng, nên xử lý thế nào?'), ['publish', null, 'rule']);
+assert.deepEqual(screened('comment', '[kael:love]'), ['publish', null, 'rule']);
+assert.deepEqual(screened('comment', 'Gọi 0901 234 567 nhé'), ['reject', 'contact_or_offplatform', 'rule']);
+assert.deepEqual(screened('post', 'Tường nhà mình đây', 1), ['held', 'media_review', 'system']);
 console.log('Kael rescue: one shielded retry, one Haiku turn, then an honest reply with the draft kept');
 console.log('Kael memory', remembered.evidence.method, 'then words, then keyword search');
 
