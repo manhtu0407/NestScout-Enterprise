@@ -29,8 +29,8 @@ select isnt((select processed_at from public.account_deletion_requests where use
   'The due request is marked processed');
 select is((select count(*)::integer from public.customer_settings where user_id = '00000000-0000-4000-8000-0000000000d1'), 0,
   'Personal data of the due account is removed');
-select is((select banned_until from auth.users where id = '00000000-0000-4000-8000-0000000000d1'), 'infinity'::timestamptz,
-  'The due account can no longer sign in');
+select is((select banned_until from auth.users where id = '00000000-0000-4000-8000-0000000000d1'), '9999-12-31 23:59:59+00'::timestamptz,
+  'The due account can no longer sign in, with a finite ban that Auth can read');
 select is((select processed_at from public.account_deletion_requests where user_id = '00000000-0000-4000-8000-0000000000d2'), null,
   'A request still inside the grace period is left pending');
 select is((select count(*)::integer from public.customer_settings where user_id = '00000000-0000-4000-8000-0000000000d2'), 1,
