@@ -6,7 +6,6 @@ import { Icon, PressScale, isFixtureBasis } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { GuideTarget } from '@/features/onboarding';
 import { Rating } from './rating';
 import { Reactions } from './reactions';
 import { useReviewReactions, type ReviewReactionsApi, type ReviewReactionsState } from './use-review-reactions';
@@ -50,9 +49,9 @@ export function SavedWorkersScreen({ items = [], onBack, onAskKael, onRemove, re
         <SupportEmpty art="saved" title={localize("Chưa lưu thợ nào", "No saved professionals yet")} body={localize("Nhấn trái tim ở hồ sơ thợ để lưu.", "Tap the heart on a profile to save it.")} />
       ) : (
         <View style={styles.list}>
-          {visible.map((item, position) => (
-            <GuideTarget key={item.id} id="saved-first" active={position === 0}>
+          {visible.map(item => (
             <WorkerCard
+              key={item.id}
               worker={item}
               expanded={expandedIds.includes(item.id)}
               onToggle={() => toggle(item.id)}
@@ -63,7 +62,6 @@ export function SavedWorkersScreen({ items = [], onBack, onAskKael, onRemove, re
               onAskKael={onAskKael}
               reactionState={reactionState}
             />
-            </GuideTarget>
           ))}
           {showNote ? (
             <Text style={styles.footnote}>{localize("Dữ liệu mẫu để xem giao diện. Khi có thật, điểm mạnh chỉ lấy từ đánh giá của khách.", "This is sample data. In real profiles, strengths come from reviews by customers who used the service and are visible to everyone.")}</Text>

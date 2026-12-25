@@ -1,5 +1,5 @@
 import { randomUUID } from 'expo-crypto';
-import { GuideTarget } from '@/features/onboarding';
+import { useOnboardingTarget } from '@/features/onboarding';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -68,6 +68,7 @@ type CardProps = { financeEnabled?: boolean; job: WorkerJob; actions: Actions; f
 const maxText = 4000;
 
 export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId, jobChanges, financeEnabled, onBack, onAskKael, sample = false }: Props) {
+  const stagesTarget = useOnboardingTarget('job-stages');
   const [stage, setStage] = useState(initialStage);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -154,7 +155,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
       <View style={styles.header}>
         <ScreenHeader title="Công việc" onBack={onBack} />
       </View>
-      <View style={styles.chipsBlock}>
+      <View {...stagesTarget} style={styles.chipsBlock}>
         <SlidingChips
           items={workerJobStages.map(info => ({ key: info.stage, label: info.label, count: jobs.filter(job => job.stage === info.stage).length, note: info.note }))}
           selectedKey={stage}
@@ -181,9 +182,9 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
         ) : null}
         {stage === 'offer' && quoteReviewerId ? <QuoteScopeReviews userId={quoteReviewerId} /> : null}
         {visible.length > 0 ? (
-          visible.map((job, position) => (
-            <GuideTarget key={job.id} id="jobs-first" active={position === 0}>
+          visible.map(job => (
             <JobCard
+              key={job.id}
               job={job}
               actions={actionsFor(job)}
               form={form !== null && form.jobId === job.id ? form : null}
@@ -194,7 +195,6 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
               onInvalid={setError}
               jobChanges={jobChanges} financeEnabled={financeEnabled}
             />
-            </GuideTarget>
           ))
         ) : (
           <SupportEmpty art={current?.emptyArt ?? 'invite'} title={current?.emptyTitle ?? ''} body={current?.emptyBody ?? ''} />

@@ -14,7 +14,7 @@ import { DepositComingSoon } from './deposit-coming-soon';
 import type { BookingView, SettlementView } from './booking-views';
 import type { ServiceCategoryId } from './service-catalog';
 import { requestStateImages, serviceIconImage } from './sidebar-icon-assets';
-import { GuideTarget, useOnboardingTarget } from '@/features/onboarding';
+import { useOnboardingTarget } from '@/features/onboarding';
 import type { EmptyArtId } from './empty-art';
 import { ScreenHeader, SupportEmpty } from './support-shell';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
@@ -368,9 +368,9 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
         {settlementStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Chưa tải được trạng thái quyết toán. Kiểm tra kết nối rồi thử lại.", "Could not load the settlement status. Check your connection, then reopen this section.")}</Text> : null}
         {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Không xác minh được quyền tài chính. Mở lại mục này để thử lại.", "Could not verify finance access. Reopen this section to try again.")}</Text> : null}
         {visible.length > 0 ? (
-          visible.map((request, position) => (
-            <GuideTarget key={request.id} id="requests-first" active={position === 0}>
+          visible.map(request => (
             <RequestCard
+              key={request.id}
               request={request}
               expanded={expandedIds.includes(request.id)}
               onToggle={() => setExpandedIds(current => (current.includes(request.id) ? current.filter(id => id !== request.id) : [...current, request.id]))}
@@ -390,7 +390,6 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
               bookingStatusUnavailable={bookingStatusUnavailable}
               activity={activity}
             />
-            </GuideTarget>
           ))
         ) : (
           current ? <SupportEmpty art={current.emptyArt} title={localize(current.emptyTitle, englishTabs[current.stage].emptyTitle)} body={localize(current.emptyBody, englishTabs[current.stage].emptyBody)} /> : null

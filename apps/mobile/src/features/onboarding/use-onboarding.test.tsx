@@ -4,8 +4,8 @@ import type { GuideRef } from './onboarding-record';
 import type { OnboardingDecision, OnboardingService } from './onboarding-service';
 import { useOnboarding } from './use-onboarding';
 
-const clientWelcome: GuideRef = { role: 'client', id: 'welcome', version: 1, gated: true };
-const workerWelcome: GuideRef = { role: 'worker', id: 'welcome', version: 1, gated: true };
+const clientWelcome: GuideRef = { role: 'client', id: 'welcome', version: 1 };
+const workerWelcome: GuideRef = { role: 'worker', id: 'welcome', version: 1 };
 
 function fakeService(decide: (userId: string, guide: GuideRef) => Promise<OnboardingDecision> = async () => ({ show: true, step: 0 })) {
   return {
@@ -20,13 +20,11 @@ async function flush() {
 }
 
 describe('useOnboarding', () => {
-  test('is off without an account or a guide, never asks the service and ignores a replay', async () => {
+  test('is off without an account or a guide and never asks the service', async () => {
     const service = fakeService();
     const withoutAccount = await renderHook(() => useOnboarding(null, clientWelcome, service));
     const withoutGuide = await renderHook(() => useOnboarding('user-a', null, service));
     await flush();
-    await act(async () => { withoutAccount.result.current.requestReplay(); });
-    await act(async () => { withoutGuide.result.current.requestReplay(); });
     expect(withoutAccount.result.current.status).toBe('off');
     expect(withoutGuide.result.current.status).toBe('off');
     expect(service.evaluate).not.toHaveBeenCalled();
@@ -38,7 +36,7 @@ describe('useOnboarding', () => {
     const { result } = await renderHook(() => useOnboarding('user-a', clientWelcome, service));
     expect(result.current.status).toBe('checking');
     await act(async () => { release({ show: true, step: 2 }); });
-    expect(result.current).toMatchObject({ status: 'eligible', step: 2, replay: false });
+    expect(result.current).toMatchObject({ status: 'eligible', step: 2 });
     expect(service.evaluate).toHaveBeenCalledWith('user-a', clientWelcome, expect.any(AbortSignal));
   });
 
@@ -88,28 +86,6 @@ describe('useOnboarding', () => {
     expect(result.current.status).toBe('off');
   });
 
-  test('a replay starts from the first step and records nothing', async () => {
-    const service = fakeService(async () => ({ show: false }));
-    const { result } = await renderHook(() => useOnboarding('user-a', clientWelcome, service));
-    await flush();
-    await act(async () => { result.current.requestReplay(); });
-    expect(result.current).toMatchObject({ status: 'eligible', step: 0, replay: true });
-    await act(async () => { result.current.begin(); });
-    await act(async () => { result.current.go(3); });
-    await act(async () => { result.current.conclude('completed'); });
-    expect(result.current.status).toBe('off');
-    expect(service.progress).not.toHaveBeenCalled();
-    expect(service.conclude).not.toHaveBeenCalled();
-  });
-
-  test('a replay cannot interrupt a guide already running', async () => {
-    const { result } = await renderHook(() => useOnboarding('user-a', clientWelcome, fakeService()));
-    await flush();
-    await act(async () => { result.current.begin(); });
-    await act(async () => { result.current.requestReplay(); });
-    expect(result.current).toMatchObject({ status: 'running', replay: false });
-  });
-
   test('switching accounts starts a fresh check and ignores the earlier account answer', async () => {
     let releaseA: (decision: OnboardingDecision) => void = () => undefined;
     const service = fakeService(userId => userId === 'user-a' ? new Promise<OnboardingDecision>(resolve => { releaseA = resolve; }) : Promise.resolve({ show: false }));
@@ -140,7 +116,7 @@ describe('useOnboarding', () => {
     await act(async () => { result.current.begin(); });
     expect(result.current.status).toBe('running');
     await rerender({ guide: workerWelcome });
-    expect(result.current).toMatchObject({ status: 'eligible', step: 0, replay: false });
+    expect(result.current).toMatchObject({ status: 'eligible', step: 0 });
   });
 
   test('an answer for the earlier role is ignored once the role has changed', async () => {

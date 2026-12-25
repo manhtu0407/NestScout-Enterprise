@@ -84,7 +84,7 @@ export function createOnboardingService(local: OnboardingLocalStore, remote: Onb
 
       const marks = await remote.freshMarks(userId);
       if (signal.aborted) return hidden;
-      if (guide.gated && await roleStatus(userId, guide.role, marks, signal) !== 'new') return hidden;
+      if (await roleStatus(userId, guide.role, marks, signal) !== 'new') return hidden;
       if (signal.aborted) return hidden;
 
       const mark = marks.guides[key];
@@ -109,6 +109,24 @@ export function createOnboardingService(local: OnboardingLocalStore, remote: Onb
         remote.writeMark(userId, key, mark),
       ]);
       if (stored.every(result => result.status === 'rejected')) throw new OnboardingPersistError();
+    },
+  };
+}
+
+export type GuestOnboardingService = OnboardingService & { retire(userId: string, guide: GuideRef): Promise<void> };
+
+export function createGuestOnboardingService(local: OnboardingLocalStore, now: () => Date = () => new Date()): GuestOnboardingService {
+  return {
+    async evaluate(userId, guide) {
+      const entry = await local.read(userId, guideKey(guide));
+      if (entry === null) return { show: true, step: 0 };
+      return entry.state === 'progress' ? { show: true, step: entry.step } : hidden;
+    },
+    progress: (userId, guide, step) => local.write(userId, guideKey(guide), { state: 'progress', step }),
+    conclude: (userId, guide, outcome) => local.write(userId, guideKey(guide), { state: 'done', outcome, at: now().toISOString() }),
+    async retire(userId, guide) {
+      const entry = await local.read(userId, guideKey(guide));
+      if (entry?.state !== 'done' && entry?.state !== 'existing') await local.write(userId, guideKey(guide), { state: 'existing' });
     },
   };
 }

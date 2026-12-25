@@ -1,8 +1,7 @@
-import { act, render } from '@testing-library/react-native';
-import { View } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { ScrollView, View } from 'react-native';
 
-import { OnboardingTargetsProvider, useOnboardingTarget, useOnboardingTargets, type OnboardingTargets } from './onboarding-targets';
-import type { OnboardingTargetId } from './onboarding-steps';
+import { GuidedScrollView, OnboardingTargetsProvider, useOnboardingTarget, useOnboardingTargets, type OnboardingTargetId, type OnboardingTargets } from './onboarding-targets';
 
 const measure = jest.fn();
 
@@ -29,19 +28,31 @@ test('targets report what is on screen and where', async () => {
   await render(<OnboardingTargetsProvider><Probe onTargets={value => { targets = value; }}/><Target id="composer" testID="a"/><Target id="menu" testID="b"/></OnboardingTargetsProvider>);
   const current = targets as OnboardingTargets | null;
   expect(current?.has('composer')).toBe(true);
-  expect(current?.has('autonomy')).toBe(false);
-  expect([...(current?.available() ?? [])].sort()).toEqual(['composer', 'menu']);
+  expect(current?.has('attach')).toBe(false);
+  expect(current?.has('menu')).toBe(true);
   expect(await current?.measure('menu')).toEqual({ x: 10, y: 20, width: 100, height: 50 });
-  expect(await current?.measure('autonomy')).toBeNull();
+  expect(await current?.measure('attach')).toBeNull();
 });
 
-test('a control that leaves the screen stops being a target and the registry version moves', async () => {
+test('a control that leaves the screen stops being a target', async () => {
   let targets: OnboardingTargets | null = null;
   const tree = (withMenu: boolean) => <OnboardingTargetsProvider><Probe onTargets={value => { targets = value; }}/><Target id="composer" testID="a"/>{withMenu && <Target id="menu" testID="b"/>}</OnboardingTargetsProvider>;
   const view = await render(tree(true));
-  const before = (targets as OnboardingTargets | null)?.version ?? -1;
   expect((targets as OnboardingTargets | null)?.has('menu')).toBe(true);
   await act(async () => { view.rerender(tree(false)); });
   expect((targets as OnboardingTargets | null)?.has('menu')).toBe(false);
-  expect((targets as OnboardingTargets | null)?.version).toBeGreaterThan(before);
+});
+
+test('a guided list scrolls on from where the person left it, and a screen without one says it cannot', async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: (to: unknown) => void }, 'scrollTo').mockImplementation(() => undefined);
+  let targets: OnboardingTargets | null = null;
+  const onScroll = jest.fn();
+  const tree = (withList: boolean) => <OnboardingTargetsProvider><Probe onTargets={value => { targets = value; }}/>{withList && <GuidedScrollView testID="list" onScroll={onScroll}><View/></GuidedScrollView>}</OnboardingTargetsProvider>;
+  const view = await render(tree(true));
+  await fireEvent.scroll(screen.getByTestId('list'), { nativeEvent: { contentOffset: { x: 0, y: 120 } } });
+  expect(onScroll).toHaveBeenCalledTimes(1);
+  expect((targets as OnboardingTargets | null)?.scrollBy(200)).toBe(true);
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 320, animated: true });
+  await view.rerender(tree(false));
+  expect((targets as OnboardingTargets | null)?.scrollBy(200)).toBe(false);
 });

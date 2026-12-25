@@ -15,7 +15,6 @@ export type GuideRef = Readonly<{
   role: OnboardingRole;
   id: string;
   version: number;
-  gated: boolean;
 }>;
 
 export type OnboardingMarks = Readonly<{ legacy: OnboardingMark | null; guides: Readonly<Record<string, OnboardingMark>> }>;

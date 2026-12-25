@@ -76,7 +76,7 @@ function textPairs(dark: ReturnType<typeof horizonPalette>): readonly (readonly 
     [dark.requestsScreen.actionLabel, dark.requestsScreen.actionFill, 'request action'],
     [dark.workerJobs.noticeText, dark.workerJobs.noticeFill, 'notice'],
     [dark.confirmMorph.errorText, dark.confirmMorph.errorFill, 'error notice'],
-    [dark.onboarding.body, dark.onboarding.cardSurface, 'onboarding body'],
+    [dark.trail.body, dark.trail.surface, 'guide body'],
     [dark.kaelRuntime.detailLabel, dark.kaelRuntime.cardSurface, 'runtime detail'],
     [dark.kaelRuntime.active, dark.kaelRuntime.cardSurface, 'Kael task under way'],
     [dark.kaelRuntime.yours, dark.kaelRuntime.cardSurface, 'Kael task waiting for you'],
@@ -84,7 +84,7 @@ function textPairs(dark: ReturnType<typeof horizonPalette>): readonly (readonly 
     [dark.kaelRuntime.quiet, dark.kaelRuntime.cardSurface, 'Kael task at rest'],
     [dark.supportScreens.sectionTitle, dark.bg, 'section title'],
     [dark.chatHistory.time, dark.chatHistory.menuSurface, 'history time'],
-    [dark.onboarding.body, dark.onboarding.cardSurface, 'onboarding card body'],
+    [dark.trail.nextIcon, dark.trail.nextFill, 'guide main button'],
     [dark.requestsScreen.tabTextActive, dark.requestsScreen.indicator, 'selected segment'],
   ];
 }

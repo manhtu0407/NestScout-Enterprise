@@ -4,8 +4,7 @@ import ts from 'typescript';
 
 import { emailCopy, emailMessages, authMessages, phoneMessages, signInCopy } from '@/features/access/auth/auth-messages';
 import { WorkflowError, type KaelFailureCode, type WorkflowFailure } from '@/features/shared';
-import { contextualGuides, guideChrome, journeyGuides } from '@/features/onboarding/onboarding-guides';
-import { onboardingChrome, onboardingSteps } from '@/features/onboarding/onboarding-steps';
+import { trailChrome, trailExamples, trails } from '@/features/onboarding/trail-stops';
 import { kaelFailureMessage } from '@/features/horizon/kael-failure-copy';
 import { sampleNotifications, helpTopics, sidebarGroups, workerSidebarGroups } from '@/features/horizon/content';
 import { sessionFailureMessages } from '@/features/horizon/session-actions';
@@ -117,22 +116,13 @@ function notificationMigrationCopy(): string[] {
 }
 
 function ordinaryCopy(): string[] {
-  const onboarding = languages.flatMap(language => (['client', 'worker'] as const).flatMap(role => onboardingSteps(role, {
-    language,
-    consentNeeded: true,
-    profileIncomplete: true,
-    available: new Set(['composer', 'autonomy', 'menu']),
-  }).flatMap(step => [step.title, step.body, ...(step.note ? [step.note] : []), step.primary.label, ...step.links.map(link => link.label)])));
-  const guides = languages.flatMap(language => [
-    ...Object.values(guideChrome(language)).filter((value): value is string => typeof value === 'string'),
-    guideChrome(language).stepOf(1, 3),
-    guideChrome(language).dialog('x'),
-    ...[...Object.values(contextualGuides), ...Object.values(journeyGuides)].flatMap(guide => [
-      guide.title[language],
-      guide.summary[language],
-      ...guide.steps.flatMap(step => [step.copy[language].title, step.copy[language].body, ...(step.copy[language].note ? [step.copy[language].note] : []), ...(step.action ? [step.action.label[language]] : [])]),
-    ]),
-  ]);
+  const finales = [true, false].flatMap(unfinished => Object.values(trails).flatMap(({ finale }) => finale?.({ consentNeeded: unfinished, profileMissing: unfinished }) ?? []));
+  const onboarding = [
+    ...copyValues(Object.values(trails).map(({ start, stations, stops }) => ({ start, labels: stations.map(({ label }) => label), stops: stops.map(({ copy, settled }) => ({ copy, settled: settled?.copy ?? null })) }))),
+    ...copyValues(finales.map(({ copy, action }) => ({ copy, label: action.label }))),
+    ...copyValues(trailExamples),
+    ...languages.flatMap(language => copyValues(trailChrome(language))),
+  ];
   const workflowFailures: WorkflowFailure[] = ['forbidden', 'stale', 'expired', 'unavailable', 'capacity', 'early', 'invalid', 'rejected', 'unknown'];
   return [
     ...languages.flatMap(language => {
@@ -141,7 +131,7 @@ function ordinaryCopy(): string[] {
         ...copyValues(settings),
         settings.profileLabel('Lan'),
         settings.deleteRequestedOn('14/11/2026'),
-        onboardingChrome(language).stepOf(1, 3),
+        trailChrome(language).road(1, 3, trails.client.stations[0]!.label[language]),
       ];
     }),
     ...copyValues(authMessages),
@@ -150,7 +140,6 @@ function ordinaryCopy(): string[] {
     ...copyValues(phoneMessages),
     ...copyValues(signInCopy),
     ...onboarding,
-    ...guides,
     ...copyValues(sampleNotifications),
     ...copyValues(helpTopics),
     ...copyValues(sidebarGroups),

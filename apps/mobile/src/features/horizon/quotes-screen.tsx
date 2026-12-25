@@ -87,7 +87,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
   return (
     <SupportShell title={localize("Báo giá", "Quotes")} onBack={onBack}>
       {items.length === 0 ? (
-        <SupportEmpty art="quote" title={localize("Chưa có báo giá", "No quotes yet")} body={localize("Báo giá cho yêu cầu sẽ hiện ở đây.", "Quotes for your requests appear here.")} />
+        <GuideTarget id="quotes-empty"><SupportEmpty art="quote" title={localize("Chưa có báo giá", "No quotes yet")} body={localize("Báo giá cho yêu cầu sẽ hiện ở đây.", "Quotes for your requests appear here.")} /></GuideTarget>
       ) : (
         <>
           {waiting.length > 0 ? <SupportSection title={localize(`Chờ bạn quyết định · ${waiting.length}`, "Awaiting your decision · " + (waiting.length))}><View style={styles.list}>{waiting.map(render)}<Text style={styles.listNote}>{localize("Nếu phát sinh thêm việc hoặc đổi giá, bạn sẽ được hỏi và phải đồng ý trước.", "Any extra work or change in price requires your approval first.")}</Text></View></SupportSection> : null}

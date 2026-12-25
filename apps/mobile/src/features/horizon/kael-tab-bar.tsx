@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View, type ImageSourcePropType, type ViewProps } from 'react-native';
+import { GuideTarget } from '@/features/onboarding';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -49,7 +50,7 @@ type ItemProps = { tab: Tab; selected: boolean; lead: Animated.Value; position: 
 function KaelTabItem({ tab, selected, lead, position, reduceMotion, slot, onPress, onTouch, onLetGo }: ItemProps) {
   const feedback = usePressFeedback(reduceMotion);
   const magnified = near(lead, position, 1, lens.magnify);
-  return <View {...slot}><Pressable
+  const target = <Pressable
     accessibilityRole="tab"
     accessibilityLabel={tab.label}
     accessibilityState={{ selected }}
@@ -60,7 +61,8 @@ function KaelTabItem({ tab, selected, lead, position, reduceMotion, slot, onPres
     style={styles.item}
   >
     <Animated.Image source={tab.image} style={[styles.icon, { opacity: near(lead, position, metrics.idleOpacity, 1), transform: [{ scale: magnified }, { scale: feedback.scale }] }]} resizeMode="contain"/>
-  </Pressable></View>;
+  </Pressable>;
+  return <View {...slot}>{tab.id === 'me' ? <GuideTarget id="tab-me">{target}</GuideTarget> : target}</View>;
 }
 
 export function KaelTabBar({ active, onChat, onCommunity, onMe }: Props) {

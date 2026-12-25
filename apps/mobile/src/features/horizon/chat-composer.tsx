@@ -8,7 +8,7 @@ import * as Haptics from 'expo-haptics';
 import { Animated, Dimensions, Easing, Keyboard, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { composerImageLimit, useComposerMedia, type ComposerImage } from './composer-media';
 import { fieldText, GlassSurface, Icon, PressScale, useGlassAccessibility } from '@/features/shared';
-import { useOnboardingTarget } from '@/features/onboarding';
+import { GuideTarget, useOnboardingTarget, useTrailActions, useTrailExample, useTrailHold } from '@/features/onboarding';
 import { AttachmentStrip } from './attachment-strip';
 import { AutonomyPicker, useAutonomyFeedback } from './autonomy-picker';
 import { ComposerMenu } from './composer-menu';
@@ -50,7 +50,8 @@ export function ChatComposer({ value, onChange, onSubmit, error, besideHistory =
   const localize = useLocalizedCopy();
   const media = useComposerMedia(initialImages, onImagesChange, mediaExternallyManaged);
   const composerTarget = useOnboardingTarget('composer');
-  const autonomyTarget = useOnboardingTarget('autonomy');
+  const trail = useTrailActions();
+  const example = useTrailExample();
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const modeFeedback = useAutonomyFeedback(autonomy?.failed ?? false);
   const errorText = error || media.error || voiceNotice || modeFeedback.failure;
@@ -100,7 +101,7 @@ export function ChatComposer({ value, onChange, onSubmit, error, besideHistory =
     collapseTimer.current = null;
   };
   useEffect(() => () => { if (collapseTimer.current !== null) clearTimeout(collapseTimer.current); }, []);
-  const enterField = () => { cancelCollapse(); controlTouched.current = false; setFocused(true); onFocus?.(); };
+  const enterField = () => { cancelCollapse(); controlTouched.current = false; setFocused(true); trail?.touch('composer'); onFocus?.(); };
   const leaveField = () => {
     onBlur?.();
     cancelCollapse();
@@ -130,6 +131,8 @@ export function ChatComposer({ value, onChange, onSubmit, error, besideHistory =
     return () => clearTimeout(timer);
   }, [voiceNotice]);
   const { trigger, anchor: menuAnchor, open: openMenu, close: closeMenu } = usePopoverAnchor<ComposerMenuAnchor>(frame => frame === null ? { x: menu.fallbackX, bottom: menu.fallbackBottom } : { x: frame.x, bottom: Dimensions.get('window').height - frame.y + menu.anchorGap });
+  useTrailHold(focused || menuAnchor !== null || recording);
+  useEffect(() => trail?.offerWriter(() => inputRef.current?.focus()), [trail]);
   const expanded = holdOpen || focused || value !== '' || modeFeedback.holding || menuAnchor !== null;
   const photoUnavailable = locked || media.images.length >= composerImageLimit;
   const menuItems: readonly ComposerMenuItem[] = [
@@ -172,19 +175,17 @@ export function ChatComposer({ value, onChange, onSubmit, error, besideHistory =
         autoCorrect
         spellCheck={false}
       />
-      {!value && <Text testID="composer-placeholder" pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden numberOfLines={1} ellipsizeMode="tail" style={[styles.placeholder, expanded && styles.placeholderExpanded]}>{(!locked && suggestion) || localize('Bạn cần hỗ trợ việc gì?', "What do you need help with?")}</Text>}
+      {!value && <Text testID="composer-placeholder" pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden numberOfLines={1} ellipsizeMode="tail" style={[styles.placeholder, expanded && styles.placeholderExpanded]}>{example ?? ((!locked && suggestion) || null) ?? localize('Bạn cần hỗ trợ việc gì?', "What do you need help with?")}</Text>}
     </View>
     <View testID="composer-row" pointerEvents="box-none" onStartShouldSetResponderCapture={noteControlTouch} style={styles.row}>
-    <View ref={trigger} collapsable={false}>
-      <PressScale accessibilityRole="button" accessibilityLabel={localize("Đính kèm", "Attach")} accessibilityState={{ expanded: menuAnchor !== null }} onPress={openMenu} style={styles.action}>
+    <GuideTarget id="attach"><View ref={trigger} collapsable={false}>
+      <PressScale accessibilityRole="button" accessibilityLabel={localize("Đính kèm", "Attach")} accessibilityState={{ expanded: menuAnchor !== null }} onPress={() => { trail?.touch('attach'); openMenu(); }} style={styles.action}>
         <Icon name="plus" size={horizonLayout.glass.iconSize}/>
       </PressScale>
-    </View>
+    </View></GuideTarget>
     {menuAnchor && <ComposerMenu anchor={menuAnchor} items={menuItems} onClose={closeMenu}/>}
     <Presence visible={expanded && autonomy !== undefined} style={styles.autonomySlot}>
-      {autonomy && <View {...autonomyTarget}>
-        <AutonomyPicker value={autonomy.value} onChange={next => { modeFeedback.announce(); autonomy.onChange(next); }} disabled={locked || autonomy.busy}/>
-      </View>}
+      {autonomy && <GuideTarget id="kael-mode"><AutonomyPicker value={autonomy.value} onChange={next => { modeFeedback.announce(); autonomy.onChange(next); }} disabled={locked || autonomy.busy}/></GuideTarget>}
     </Presence>
     <View pointerEvents="none" style={styles.rowSpacer}/>
     <View style={styles.actions}>

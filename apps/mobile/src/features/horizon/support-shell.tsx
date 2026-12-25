@@ -1,8 +1,8 @@
 import { Children, Fragment, useState, type ReactNode } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
-import { useOnboardingTarget } from '@/features/onboarding';
+import { GuidedScrollView } from '@/features/onboarding';
 import { GlassIconButton, Icon, type IconName, PressScale, SwipeView } from '@/features/shared';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
@@ -25,9 +25,8 @@ type ShellProps = { title: string; subtitle?: string; onBack: () => void; backLa
 
 export function ScreenHeader({ title, onBack, action, backLabel }: { title: string; onBack: () => void; action?: ReactNode; backLabel?: string }) {
   const localize = useLocalizedCopy();
-  const headerTarget = useOnboardingTarget('screen-header');
   return (
-    <View {...headerTarget} style={styles.topBar}>
+    <View style={styles.topBar}>
       <GlassIconButton label={backLabel ?? localize('Quay về', 'Back')} onPress={onBack} style={styles.back}>
         <Icon name="back" size={horizonLayout.glass.iconSize} />
       </GlassIconButton>
@@ -44,9 +43,9 @@ export function SupportShell({ title, subtitle, onBack, backLabel, headerAction,
   return (
     <SwipeView style={styles.root} onSwipeRight={onBack}>
       {backdrop}
-      <ScrollView testID="support-scroll" style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: headerHeight + metrics.contentPaddingTop }]} contentOffset={initialOffset ? { x: 0, y: initialOffset } : undefined} onScroll={remember} scrollEventThrottle={64} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <GuidedScrollView testID="support-scroll" style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: headerHeight + metrics.contentPaddingTop }]} contentOffset={initialOffset ? { x: 0, y: initialOffset } : undefined} onScroll={remember} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {children}
-      </ScrollView>
+      </GuidedScrollView>
       <ScrollEdgeFade testID="support-edge-top" edge="top" solid={headerHeight + metrics.contentPaddingTop - metrics.edgeFadeLength} fade={metrics.edgeFadeLength} />
       <View testID="support-header" style={styles.header} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
         <ScreenHeader title={title} onBack={onBack} action={headerAction} backLabel={backLabel} />

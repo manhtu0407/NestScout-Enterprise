@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Image, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
+import { GuideTarget, useOnboardingTarget, useTrailHold, useTrailSettled } from '@/features/onboarding';
 import { PressScale, RuleArt, WorkflowError } from '@/features/shared';
 import { readSignInMethods, type SignInMethods } from '@/lib/authenticated-rest';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
@@ -97,6 +98,9 @@ export function SecurityScreen({ userId, phone, onBack, onClearHistory, accountD
   const [methods, setMethods] = useState<Methods | null>(null);
   const [locationError, setLocationError] = useState(false);
   const [aiError, setAiError] = useState(false);
+  const noteTarget = useOnboardingTarget('ai-note');
+  useTrailHold(view !== 'main');
+  useTrailSettled('ai-sharing', aiConsent?.granted ?? false);
   const [forgetting, setForgetting] = useState<'forgetLocationsDetail' | 'forgetLocationsBusy' | 'forgetLocationsDone' | 'forgetLocationsFailed'>('forgetLocationsDetail');
 
   useEffect(() => {
@@ -155,12 +159,12 @@ export function SecurityScreen({ userId, phone, onBack, onClearHistory, accountD
       <SupportSection title={strings.privacy}>
         {locationError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{strings.locationOpenFailed}</Text> : null}
         {aiError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{strings.aiShareFailed}</Text> : null}
-        {aiConsent ? <View style={styles.notice}>
+        {aiConsent ? <View {...noteTarget} style={styles.notice}>
           <Text style={styles.noticeText}>{strings.consentBody.join(' ')}</Text>
         </View> : null}
         <SupportCard>
           {Platform.OS === 'web' ? null : <SupportRow leading={rowArt('location')} title={strings.location} detail={strings.locationDetail} onPress={openLocationSettings} />}
-          {aiConsent ? <SupportRow leading={rowArt('ai-share')} title={strings.aiShare} detail={aiConsent.status === 'loading' ? strings.aiShareLoading : strings.aiShareDetail} trailing={<LiquidSwitch accessibilityLabel={strings.aiShare} value={aiConsent.granted} onValueChange={toggleAiSharing} />} /> : null}
+          {aiConsent ? <GuideTarget id="ai-sharing"><SupportRow leading={rowArt('ai-share')} title={strings.aiShare} detail={aiConsent.status === 'loading' ? strings.aiShareLoading : strings.aiShareDetail} trailing={<LiquidSwitch accessibilityLabel={strings.aiShare} value={aiConsent.granted} onValueChange={toggleAiSharing} />} /></GuideTarget> : null}
           {forgetLocations ? <SupportRow leading={<RuleArt id="forget-location" />} title={strings.forgetLocations} detail={strings[forgetting]} onPress={() => { void forget(); }} /> : null}
           <SupportRow leading={rowArt('export-data')} title={strings.exportData} onPress={() => setView('export')} />
           <SupportRow leading={rowArt('clear-history')} title={strings.clearHistory} danger onPress={() => setView('clear')} />
