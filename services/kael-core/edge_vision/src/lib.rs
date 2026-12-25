@@ -1,6 +1,9 @@
 #[path = "../../durable/src/media.rs"]
 mod media;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/community_screen.rs"]
+mod community_screen;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/domain_contract.rs"]
 mod domain_contract;
 #[cfg(target_arch = "wasm32")]

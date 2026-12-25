@@ -257,6 +257,75 @@ export function createEdgeVisionPhotosBuilder(load: () => Promise<Uint8Array<Arr
   };
 }
 
+type CommunityItem = { author_id: string; body: string; status: string };
+
+export function createCommunityScreener({ env, domain, fetcher = fetch, log = event => console.info(JSON.stringify(event)) }: {
+  env: Environment; domain: () => Promise<{ agent?: Pick<EdgeAgentCore, 'evaluate'> }>; fetcher?: Fetcher; log?: (event: Record<string, string | number | null>) => void;
+}) {
+  const config = readKaelConfig(env);
+  const fail = (status: number, reason: string) => Response.json({ reason }, { status, headers: { 'cache-control': 'no-store' } });
+  const call = async (path: string, body?: unknown): Promise<unknown> => {
+    if (!config) throw new Error('not configured');
+    const key = config.supabaseServiceKey;
+    const response = await fetcher(`${config.supabaseUrl}/rest/v1/${path}`, {
+      method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
+      headers: { apikey: key, 'content-type': 'application/json', ...(!key.startsWith('sb_secret_') ? { authorization: `Bearer ${key}` } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error(`community data returned ${response.status}`);
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  };
+  const load = async (kind: 'post' | 'comment', id: string) => {
+    const table = kind === 'post' ? 'community_posts' : 'community_comments';
+    const [item] = await call(`${table}?id=eq.${id}&select=author_id,body,status`) as CommunityItem[];
+    return item;
+  };
+  const screen = async (kind: 'post' | 'comment', id: string, author: string | null): Promise<string | null> => {
+    const item = await load(kind, id);
+    if (!item || (author !== null && item.author_id !== author)) return null;
+    if (item.status !== 'pending') return item.status === 'removed' ? 'held' : item.status;
+    const media = kind === 'post' ? (await call(`community_post_media?post_id=eq.${id}&select=id`) as unknown[]).length : 0;
+    const verdict = (await domain()).agent?.evaluate<Record<string, unknown>>({ operation: 'community_verdict', kind, id, body: item.body, media });
+    if (!verdict) throw new Error('community rules unavailable');
+    await call('rpc/community_apply_verdict', verdict);
+    const settled = await load(kind, id);
+    return settled ? settled.status : null;
+  };
+  return {
+    async request(request: Request): Promise<Response> {
+      if (request.method !== 'POST') return fail(405, 'invalid_request');
+      const token = /^Bearer ([A-Za-z0-9._-]{20,4096})$/.exec(request.headers.get('authorization') ?? '')?.[1];
+      if (!token) return fail(401, 'unauthenticated');
+      const raw = await request.text().catch(() => '');
+      let body: { kind?: unknown; id?: unknown } | null;
+      try { body = raw.length <= 512 ? JSON.parse(raw) as { kind?: unknown; id?: unknown } | null : null; } catch { return fail(400, 'invalid_request'); }
+      const kind = body?.kind;
+      if ((kind !== 'post' && kind !== 'comment') || typeof body?.id !== 'string' || !uuidPattern.test(body.id)) return fail(400, 'invalid_request');
+      if (!config) return fail(503, 'provider_unavailable');
+      const user = await verifyUser(config, token, fetcher, request.signal);
+      if (user.kind !== 'verified') return user.kind === 'rejected' ? fail(401, 'unauthenticated') : fail(503, 'internal');
+      try {
+        const status = await screen(kind, body.id.toLowerCase(), user.userId);
+        return status ? Response.json({ status }, { headers: { 'cache-control': 'no-store' } }) : fail(404, 'invalid_request');
+      } catch {
+        log({ event: 'community_moderation_failed', kind });
+        return fail(503, 'internal');
+      }
+    },
+    async sweep(): Promise<void> {
+      try {
+        const rows = await call('rpc/community_pending_for_moderation', { p_limit: 10 }) as { kind: 'post' | 'comment'; id: string }[];
+        const outcomes = await Promise.allSettled(rows.map(({ kind, id }) => screen(kind, id, null)));
+        const failed = outcomes.filter(outcome => outcome.status === 'rejected').length;
+        if (rows.length) log({ event: 'community_sweep', settled: rows.length - failed, failed });
+      } catch {
+        log({ event: 'community_sweep_failed' });
+      }
+    },
+  };
+}
+
 export function createEdgeVisionDomain(load: () => Promise<Uint8Array<ArrayBuffer>>): () => Promise<VisionDomain> {
   let compiled: Promise<WebAssembly.Module> | undefined;
   return async () => {

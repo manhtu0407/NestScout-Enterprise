@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use crate::community_screen::{rules_only_verdict, verdict_request};
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard, unanswered};
 use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
@@ -57,6 +58,11 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
                 "service": draft["service_id"], "description": draft["description"].as_str()?.chars().take(360).collect::<String>(),
                 "missing":draft["missing"], "open_question": understanding::waiting(&task["artifact"]).map(|asked| json!({"topic":asked["topic"],"answers":asked["options"]})),
             }))
+        }
+        "community_verdict" => {
+            let (kind, id) = (input["kind"].as_str()?, input["id"].as_str()?);
+            let (decision, decided_by) = rules_only_verdict(kind, input["body"].as_str()?, input["media"].as_u64()? as usize);
+            Some(verdict_request(kind, id, &decision, decided_by, None, 0))
         }
         "knowledge" => Some(match parse_retrieval(&input["response"]) {
             Retrieval::Found { status, items } => tool_result(status, &items),
