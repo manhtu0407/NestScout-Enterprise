@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.7.1",
+      "date": "2026-12-25",
+      "commit": "7ae6423628d5d8d9743e107c3cdafe3e42581b9b",
+      "notes": [
+        {
+          "kind": "fix",
+          "text": "Sửa lỗi ứng dụng bị đứng khi đang dùng"
+        }
+      ]
+    },
+    {
       "version": "0.7.0",
       "date": "2026-12-25",
       "commit": "2b27bdbda6693438d8a974ce76e7180652e09735",
