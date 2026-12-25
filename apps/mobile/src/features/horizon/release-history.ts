@@ -1,6 +1,21 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.7.0",
+      "date": "2026-12-25",
+      "commit": "2b27bdbda6693438d8a974ce76e7180652e09735",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm hướng dẫn từng bước ngay trên màn hình thật"
+        },
+        {
+          "kind": "fix",
+          "text": "Cải thiện trang Trợ giúp, khách cũng gửi được góp ý"
+        }
+      ]
+    },
+    {
       "version": "0.6.0",
       "date": "2026-12-24",
       "commit": "27c065ad704e78d27738ae0bd4bb7a5a663f1a1d",
