@@ -2,7 +2,6 @@ import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { GuideTarget } from '@/features/onboarding';
 import { PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -55,7 +54,6 @@ export function NotificationsScreen({ items = [], onBack, onMarkRead, onOpenRequ
   const unreadCount = items.filter(isUnread).length;
   const today = items.filter(item => item.today);
   const earlier = items.filter(item => !item.today);
-  const first = today[0] ?? earlier[0];
   const open = (item: NotificationItem) => {
     if (isUnread(item)) markRead([item.id]);
     openSignatureFrom(item);
@@ -63,9 +61,7 @@ export function NotificationsScreen({ items = [], onBack, onMarkRead, onOpenRequ
     else if (item.requestId && onOpenRequest) onOpenRequest(item.requestId);
   };
   const renderRow = (item: NotificationItem) => (
-    <GuideTarget key={item.id} id="notifications-list" active={item === first}>
-      <NotificationRow item={item} unread={isUnread(item)} onPress={() => open(item)} />
-    </GuideTarget>
+    <NotificationRow key={item.id} item={item} unread={isUnread(item)} onPress={() => open(item)} />
   );
   return (
     <SupportShell

@@ -8,7 +8,7 @@ import { EntryRedirect, useAccess } from '@/features/access';
 import { Sidebar } from './sidebar';
 import { createDraftSync } from './composer-draft-sync';
 import { loadPendingRequest, SwipeView } from '@/features/shared';
-import { OnboardingTargetsProvider, OnboardingTour, takeOnboardingReplay, useOnboarding, welcomeGuides } from '@/features/onboarding';
+import { OnboardingTargetsProvider, TrailLayer, useTrail, type TrailFacts } from '@/features/onboarding';
 import { createCitationResolver } from './citation-resolver';
 import { useKaelAutonomy } from './kael-autonomy';
 import { KaelHomeScreen } from './kael-home-screen';
@@ -53,6 +53,7 @@ import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { consumeSidebarReturn, markSidebarReturn } from './sidebar-return';
 import { takeKaelHandoff } from './kael-handoff';
 import { guestSendNotice, planServiceEntry } from './service-entry';
+import { useTrailHome } from './trail-host';
 
 const isSettling = (phase: ReturnType<typeof useAccess>['phase']) => phase === 'bootstrapping' || phase === 'resolving';
 const renderPending = (label: string) => <KaelHomeLoading label={label}/>;
@@ -115,7 +116,7 @@ export function HorizonEntry() {
   const aiConsent = useAiConsent(kaelUserId);
   const { language } = usePreferences();
   const consentStrings = settingsStrings(language);
-  const onboarding = useOnboarding(kaelUserId, welcomeGuides[kaelMode], undefined, 'manual');
+  const trail = useTrail();
   const scope = kaelUserId === null ? null : `${kaelUserId}:${kaelMode}`;
   const draftOwnerRef = useRef({ scope, conversationKey });
   useLayoutEffect(() => { draftOwnerRef.current = { scope, conversationKey }; }, [scope, conversationKey]);
@@ -206,17 +207,12 @@ export function HorizonEntry() {
 
   const openMenuRef = useRef(openMenu);
   useEffect(() => { openMenuRef.current = openMenu; });
-  const replayOnboardingRef = useRef(onboarding.requestReplay);
-  useEffect(() => { replayOnboardingRef.current = onboarding.requestReplay; });
   const openPrivacy = useCallback(() => router.push({ pathname: '/section', params: { id: 'security' } }), [router]);
-  const openWorkerProfile = useCallback(() => router.push({ pathname: '/section', params: { id: 'worker-profile' } }), [router]);
-  const openHelp = useCallback(() => router.push({ pathname: '/section', params: { id: 'help' } }), [router]);
   const [navTab, setNavTab] = useState<KaelNavTab>('chat');
   useFocusEffect(useCallback(() => { setNavTab('chat'); }, []));
   const openCommunity = useCallback(() => { setNavTab('community'); router.push('/community'); }, [router]);
   const openMe = useCallback(() => { setNavTab('me'); router.push('/me'); }, [router]);
-  const profileIncomplete = workerProfile === null || (workerProfile !== undefined && workerProfile !== 'loading' && workerProfile !== 'unavailable' && workerProfile.missing.length > 0);
-  const tourHidden = drawerOpen || memoryScope !== null || aiConsent.status === 'loading' || (workerProfile === 'loading' || workerProfile === 'unavailable');
+  const [menuReturning, setMenuReturning] = useState(false);
   const newConversationRef = useRef<() => void>(() => undefined);
   const adoptPromptRef = useRef<(prompt: string, fresh: boolean) => void>(() => undefined);
   useEffect(() => {
@@ -273,11 +269,6 @@ export function HorizonEntry() {
     };
   });
   useFocusEffect(useCallback(() => {
-    if (takeOnboardingReplay()) {
-      consumeSidebarReturn();
-      replayOnboardingRef.current();
-      return undefined;
-    }
     const handoff = takeKaelHandoff();
     if (handoff !== null) {
       consumeSidebarReturn();
@@ -286,8 +277,15 @@ export function HorizonEntry() {
       return undefined;
     }
     if (!consumeSidebarReturn()) return undefined;
-    const timer = setTimeout(() => openMenuRef.current(), horizonLayout.sidebar.returnDelay);
-    return () => clearTimeout(timer);
+    setMenuReturning(true);
+    const timer = setTimeout(() => {
+      setMenuReturning(false);
+      openMenuRef.current();
+    }, horizonLayout.sidebar.returnDelay);
+    return () => {
+      clearTimeout(timer);
+      setMenuReturning(false);
+    };
   }, []));
 
   const openKaelSession = kael.open;
@@ -471,6 +469,15 @@ export function HorizonEntry() {
     else router.push({ pathname: '/section', params: { id } });
   }, [newConversation, router]);
 
+  const consentReady = aiConsent.status === 'ready';
+  const trailFacts = useMemo<TrailFacts | null>(() => {
+    if (access.phase === 'guest') return { consentNeeded: false, profileMissing: false };
+    if (access.phase === 'worker') return workerProfile === 'loading' || workerProfile === 'unavailable' ? null : { consentNeeded: consentReady && !aiConsentGranted, profileMissing: workerProfile === null };
+    return access.phase === 'client' && consentReady ? { consentNeeded: !aiConsentGranted, profileMissing: false } : null;
+  }, [access.phase, aiConsentGranted, consentReady, workerProfile]);
+  const trailPaused = settling || memoryScope !== null || kaelRunning || menuReturning;
+  useTrailHome(trailPaused ? null : drawerOpen ? 'menu' : 'home', trailFacts, { openMenu, closeMenu: () => setDrawerOpen(false), openMe, navigate });
+
   const accessMessage = access.notice === null ? null
     : localize('Chưa xác minh được quyền Thợ.', "Professional access not verified.");
   const openFailed = kael.opening?.failed === true;
@@ -498,7 +505,7 @@ export function HorizonEntry() {
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
         <SwipeView testID="chat-pages" style={styles.fill} onSwipeLeft={() => { handOffKaelTab('chat', 'community'); openCommunity(); }}>
-          <KaelHomeScreen settling={settling} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={onboarding.status === 'eligible' || onboarding.status === 'running'} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
+          <KaelHomeScreen settling={settling} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
         </SwipeView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -514,7 +521,7 @@ export function HorizonEntry() {
       } else access.switchMode(mode);
     }} onModeCancel={access.cancelModeRequest} onDismissModeNotice={access.dismissNotice}/>
     <NotificationBanner notice={bannerNotice} onOpen={openBanner} onDismiss={dismissBanner} onHold={holdBanner}/>
-    <OnboardingTour controller={onboarding} role={kaelMode} language={language} consentNeeded={aiConsent.status === 'ready' && !aiConsent.granted} profileIncomplete={profileIncomplete} hidden={tourHidden} onOpenMenu={openMenu} onOpenPrivacy={openPrivacy} onOpenProfile={openWorkerProfile} onOpenHelp={openHelp}/>
+    <TrailLayer place="home"/>
   </OnboardingTargetsProvider>;
 }
 

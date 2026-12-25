@@ -1,12 +1,14 @@
 import { act, renderHook } from '@testing-library/react-native';
+import type { ReactNode } from 'react';
 
 import type { AsyncStringStorage } from '@/lib/chunked-storage';
 
 import { createOnboardingLocalStore, onboardingStorageKey } from './onboarding-local-store';
-import { contextualGuides, welcomeGuides } from './onboarding-guides';
+import { TrailProvider, useTrail, useTrailActions } from './trail-provider';
+import { welcomeGuides } from './trail-stops';
+import type { GuideRef } from './onboarding-record';
 import { createSupabaseOnboardingRemote } from './onboarding-remote';
 import { createOnboardingService } from './onboarding-service';
-import { useOnboarding } from './use-onboarding';
 
 type SupabaseClient = Parameters<typeof createSupabaseOnboardingRemote>[0];
 
@@ -66,12 +68,11 @@ function appOn(server: Server, storage: AsyncStringStorage) {
 
 const welcomeClient = welcomeGuides.client;
 const welcomeWorker = welcomeGuides.worker;
-const quotes = contextualGuides.quotes.ref;
-const offers = contextualGuides.offers.ref;
-const jobs = contextualGuides.jobs.ref;
+const quotes: GuideRef = { role: 'client', id: 'quotes', version: 1 };
+const offers: GuideRef = { role: 'worker', id: 'offers', version: 1 };
 
 describe('fresh accounts', () => {
-  test('see the customer welcome tour and each screen guide once, in order of use', async () => {
+  test('see the customer welcome tour and any other guide once, in order of use', async () => {
     const { storage } = memoryStorage();
     const service = appOn(newServer(), storage);
     expect(await service.evaluate('user-a', welcomeClient, live)).toEqual({ show: true, step: 0 });
@@ -99,15 +100,13 @@ describe('legacy accounts', () => {
     ['completed the old tour on this device', legacyLocal({ state: 'done', outcome: 'completed', at }), {}],
     ['were recognised as existing users on this device', legacyLocal({ state: 'existing' }), {}],
     ['skipped the old tour on another device', undefined, legacySkippedMetadata],
-  ])('who %s are not interrupted by the customer tour or any customer screen guide', async (_name, localRaw, metadata) => {
+  ])('who %s are not interrupted by the customer tour or any other customer guide', async (_name, localRaw, metadata) => {
     const server = newServer();
     server.metadata.set('user-a', metadata);
     const { storage } = memoryStorage(localRaw === undefined ? {} : { [onboardingStorageKey]: localRaw });
     const service = appOn(server, storage);
     expect(await service.evaluate('user-a', welcomeClient, live)).toEqual({ show: false });
     expect(await service.evaluate('user-a', quotes, live)).toEqual({ show: false });
-    expect(await service.evaluate('user-a', contextualGuides.requests.ref, live)).toEqual({ show: false });
-    expect(await service.evaluate('user-a', contextualGuides.saved.ref, live)).toEqual({ show: false });
   });
 
   test('stay uninterrupted after the app restarts and after a logout and login', async () => {
@@ -154,7 +153,6 @@ describe('legacy accounts', () => {
     const service = appOn(server, storage);
     expect(await service.evaluate('user-a', welcomeWorker, live)).toEqual({ show: false });
     expect(await service.evaluate('user-a', offers, live)).toEqual({ show: false });
-    expect(await service.evaluate('user-a', jobs, live)).toEqual({ show: false });
   });
 
   test('are not interrupted in the service pro role when only job or offer records prove earlier use', async () => {
@@ -250,11 +248,26 @@ describe('role switching, logout and login, and restart', () => {
     const reinstalled = appOn(server, memoryStorage().storage);
     expect(await reinstalled.evaluate('user-a', welcomeClient, live)).toEqual({ show: false });
     expect(await reinstalled.evaluate('user-a', quotes, live)).toEqual({ show: false });
-    expect(await reinstalled.evaluate('user-a', contextualGuides.requests.ref, live)).toEqual({ show: true, step: 0 });
+    expect(await reinstalled.evaluate('user-a', { ...quotes, id: 'requests' }, live)).toEqual({ show: true, step: 0 });
   });
 });
 
 describe('manual replay', () => {
+  const walkAgain = async (service: ReturnType<typeof appOn>) => {
+    const wrapper = ({ children }: { children: ReactNode }) => <TrailProvider role="client" userId="user-a" place="home" facts={{ consentNeeded: false, profileMissing: false }} onTravel={jest.fn()} onSwitch={jest.fn()} service={service}>{children}</TrailProvider>;
+    const { result } = await renderHook(() => ({ trail: useTrail(), actions: useTrailActions() }), { wrapper });
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.trail?.view).toBeNull();
+    await act(async () => { result.current.actions?.replay('client'); });
+    expect(result.current.trail?.view).toEqual({ kind: 'start', resume: false });
+    await act(async () => { result.current.trail?.begin(); });
+    await act(async () => { result.current.trail?.next(); });
+    expect(result.current.trail?.view).toMatchObject({ kind: 'stop', index: 1 });
+    await act(async () => { result.current.trail?.skip(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.trail?.view).toBeNull();
+  };
+
   test('never changes a stored completion record, locally or on the account', async () => {
     const server = newServer();
     const { storage, data } = memoryStorage();
@@ -264,14 +277,7 @@ describe('manual replay', () => {
     const localBefore = data.get(onboardingStorageKey);
     const remoteBefore = JSON.stringify(server.metadata.get('user-a'));
 
-    const { result } = await renderHook(() => useOnboarding('user-a', welcomeClient, service));
-    await act(async () => { await Promise.resolve(); });
-    await act(async () => { result.current.requestReplay(); });
-    expect(result.current).toMatchObject({ status: 'eligible', replay: true, step: 0 });
-    await act(async () => { result.current.begin(); });
-    await act(async () => { result.current.go(3); });
-    await act(async () => { result.current.conclude('skipped'); });
-    await act(async () => { await Promise.resolve(); });
+    await walkAgain(service);
 
     expect(data.get(onboardingStorageKey)).toBe(localBefore);
     expect(JSON.stringify(server.metadata.get('user-a'))).toBe(remoteBefore);
@@ -287,14 +293,7 @@ describe('manual replay', () => {
     const localBefore = data.get(onboardingStorageKey);
     const remoteBefore = JSON.stringify(server.metadata.get('user-a'));
 
-    const { result } = await renderHook(() => useOnboarding('user-a', welcomeClient, service));
-    await act(async () => { await Promise.resolve(); });
-    expect(result.current.status).toBe('off');
-    await act(async () => { result.current.requestReplay(); });
-    expect(result.current).toMatchObject({ status: 'eligible', replay: true });
-    await act(async () => { result.current.begin(); });
-    await act(async () => { result.current.conclude('completed'); });
-    await act(async () => { await Promise.resolve(); });
+    await walkAgain(service);
 
     expect(data.get(onboardingStorageKey)).toBe(localBefore);
     expect(JSON.stringify(server.metadata.get('user-a'))).toBe(remoteBefore);

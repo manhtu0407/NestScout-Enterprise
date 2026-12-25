@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useOnboardingTarget } from '@/features/onboarding';
+import { GuideTarget, useOnboardingTarget, useTrailActions, useTrailHold } from '@/features/onboarding';
 import { useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 
@@ -55,6 +55,7 @@ export function WorkerProfileScreen({ initialTab, userId, profile, qualification
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editor, setEditor] = useState<WorkerFormSection | null>(null);
+  useTrailHold(editor !== null);
   const running = useRef(false);
   const mounted = useRef(true);
   const retainedNotice = useRetained(notice);
@@ -206,9 +207,12 @@ function ProfileTab({ userId, profile, qualification, onSubmit, busy, onEdit, on
 }
 
 function EmptyProfile({ onCreate, body }: { onCreate: () => void; body: string }) {
+  const trail = useTrailActions();
   return (
     <SupportEmpty art="profile" title="Chưa có hồ sơ nghề" body={body}>
-      <ActionButton label="Tạo hồ sơ" accessibilityLabel="Tạo hồ sơ nghề" onPress={onCreate} wide />
+      <View style={styles.create}>
+        <GuideTarget id="profile-create"><ActionButton label="Tạo hồ sơ" accessibilityLabel="Tạo hồ sơ nghề" onPress={() => { trail?.touch('profile-create'); onCreate(); }} wide /></GuideTarget>
+      </View>
     </SupportEmpty>
   );
 }
@@ -280,6 +284,7 @@ function AreasTab({ userId, profile, busy, error, run, onCreate }: AreasTabProps
 }
 
 const styles = StyleSheet.create({
+  create: { marginTop: card.emptyActionTop },
   root: { flex: 1 },
   rowArt: { width: support.rowArtSize, height: support.rowArtSize },
   header: { paddingHorizontal: card.paddingHorizontal },

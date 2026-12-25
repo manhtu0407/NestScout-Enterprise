@@ -1,3 +1,4 @@
+import { useOnboardingTarget } from '@/features/onboarding';
 import { kaelTabBarHostPadding } from '@/features/shared';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -280,6 +281,7 @@ export function KaelHomeScreen({ settling = false, input, onInput, onSubmit, onM
   }, []);
   const footerBottom = keyboardShown ? metrics.footerBottomInset : kaelTabBarHostPadding(safeArea.bottom);
 
+  const seatTarget = useOnboardingTarget('kael-seat');
   const seatTop =rootHeight > 0 && footerHeight > 0 ? Math.max(0, rootHeight - footerHeight) : null;
   const mascotDocked = seatTop === null || seatTop - metrics.navHeight - topInset - mascotClearance >= metrics.conversationMinHeight;
   const recent = recentQuestions(messages);
@@ -385,6 +387,7 @@ export function KaelHomeScreen({ settling = false, input, onInput, onSubmit, onM
     {chatActive && mascotDocked && footerHeight > 0 && history.length > 0 && <View testID="kael-history-dock" style={[styles.historyDock, { bottom: footerHeight + metrics.historyDockGap }]}>
       <ChatHistory entries={history} onPick={changeInput} disabled={draftLocked}/>
     </View>}
+    {chatActive && mascotDocked && footerHeight > 0 && <View {...seatTarget} pointerEvents="none" style={[styles.seat, { bottom: footerHeight }]}/>}
     <View ref={footerRef} testID="kael-footer-layout" style={[styles.footer, { paddingBottom: footerBottom }]} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
       <SteadyComposer key={conversationKey} value={input} onChange={changeInput} onSubmit={submitInput} error={composerError ?? menuNotice} besideHistory={hasConversation} onMediaChange={mediaChanged} onListening={noteVoice} initialImages={draftImages} autonomy={autonomy} holdOpen={composerOpen} onImagesChange={onDraftImagesChange} mediaExternallyManaged={Boolean(onDraftImagesChange)} locked={draftLocked} suggestion={busy || question !== null || approvals.length > 0 ? null : suggestion}/>
       {!keyboardShown && onCommunity && onMe && <KaelTabBar active={navTab} onCommunity={onCommunity} onMe={onMe}/>}
@@ -403,5 +406,6 @@ const styles = StyleSheet.create({
   conversation: { position: 'absolute', top: 0, left: metrics.conversationSideInset, right: metrics.conversationSideInset, bottom: 0 },
   conversationContent: { gap: metrics.chatGap, paddingTop: metrics.conversationTop, paddingBottom: bubbles.chatContentPaddingBottom },
   footer: { paddingHorizontal: metrics.composerSideInset, paddingBottom: metrics.footerBottomInset },
+  seat: { position: 'absolute', left: metrics.companionLeft, width: metrics.companionWidth, height: mascotClearance },
   historyDock: { position: 'absolute', right: metrics.composerSideInset + horizonLayout.chatComposer.framePadding },
 });

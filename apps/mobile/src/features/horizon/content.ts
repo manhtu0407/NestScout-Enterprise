@@ -59,10 +59,12 @@ export const sampleNotifications: readonly NotificationItem[] = [
 
 export type HelpContactId = 'kael' | 'feedback' | 'email';
 
+export const supportEmail = 'nestscoutservices@gmail.com';
+
 export const helpContacts: readonly { id: HelpContactId; label: string; detail: string }[] = [
   { id: 'kael', label: 'Hỏi Kael', detail: 'Trò chuyện' },
   { id: 'feedback', label: 'Gửi phản hồi', detail: 'Góp ý cho NestScout' },
-  { id: 'email', label: 'Gửi email', detail: 'nestscoutservices@gmail.com' },
+  { id: 'email', label: 'Gửi email', detail: supportEmail },
 ];
 
 export const helpTopics: readonly { id: string; question: string; answer: string }[] = [
@@ -78,7 +80,7 @@ const englishHelp: typeof vietnameseHelp = {
   contacts: [
     { id: 'kael', label: 'Ask Kael', detail: 'Chat' },
     { id: 'feedback', label: 'Send feedback', detail: 'Tell us what to improve' },
-    { id: 'email', label: 'Email us', detail: 'Coming soon' },
+    { id: 'email', label: 'Email us', detail: supportEmail },
   ],
   topics: [
     { id: 'create', question: 'How do I request a repair?', answer: 'Open a conversation with Kael, describe the work, and attach a photo if you have one. Kael will help you complete the request and send it to a suitable professional.' },

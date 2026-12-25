@@ -1,5 +1,3 @@
-import { horizonLayout } from './layout';
-
 export const horizonLight = {
   lockup: { wordmark: '#141820' },
   sidebarList: {
@@ -226,18 +224,16 @@ export const horizonLight = {
   autonomyPicker: {
     triggerText: '#4A525C', accentText: '#0A6F64',
   },
-  onboarding: {
-    scrim: 'rgba(11,15,20,0.58)', ringBorder: 'rgba(255,255,255,0.94)', spotlightShadow: `0 0 0 ${horizonLayout.onboarding.spotlightSpread}px rgba(11,15,20,0.58)`,
-    cardSurface: '#FFFFFF', cardBorder: 'rgba(60,60,67,0.12)', cardShadow: '0 18px 48px rgba(11,15,20,0.30)',
-    label: '#6B7683', title: '#0B0F14', body: '#4A525C', skip: '#6B7683',
-    noteSurface: '#FDEEE6', noteText: '#8A3B12',
-    primaryFill: '#91E5D6', primaryText: '#0B0F14', ghostFill: 'rgba(118,118,128,0.12)', ghostText: '#0B0F14', link: '#0A6F64',
-    dot: 'rgba(60,60,67,0.18)', dotActive: '#0B0F14',
-  },
-  onboardingGuide: {
-    tileFill: 'rgba(14,158,142,0.14)', tileIcon: '#0A6F64', tileIconUpcoming: '#4A525C',
-    badgeFill: 'rgba(118,118,128,0.14)', badgeText: '#4A525C', scrim: 'rgba(11,15,20,0.42)',
-    ringBorder: '#0E9E8E', ringGlow: 'rgba(14,158,142,0.22)', ringShadow: `0 0 0 ${horizonLayout.onboardingGuide.ringGlowSpread}px rgba(14,158,142,0.22)`,
+  trail: {
+    veil: { client: '#023640', worker: '#33200C', guest: '#0A2256' }, veilTop: 0.8, veilBottom: 0.62,
+    accent: { client: '#0E9E8E', worker: '#D9730D', guest: '#2F6BFF' }, bright: { client: '#7BF0DC', worker: '#FFC27D', guest: '#A9C4FF' },
+    soft: { client: 'rgba(14,158,142,0.12)', worker: 'rgba(217,115,13,0.12)', guest: 'rgba(47,107,255,0.10)' },
+    glow: { client: '0 0 0 5px rgba(123,240,220,0.32), 0 0 34px rgba(123,240,220,0.50)', worker: '0 0 0 5px rgba(255,194,125,0.32), 0 0 34px rgba(255,194,125,0.50)', guest: '0 0 0 5px rgba(169,196,255,0.32), 0 0 34px rgba(169,196,255,0.50)' },
+    dotGlow: { client: '0 0 10px rgba(123,240,220,0.95)', worker: '0 0 10px rgba(255,194,125,0.95)', guest: '0 0 10px rgba(169,196,255,0.95)' },
+    onAccent: '#FFFFFF', dot: '#FFFFFF', surface: '#FFFFFF', border: 'rgba(255,255,255,0.70)', shadow: '0 24px 60px rgba(11,15,20,0.34), 0 4px 14px rgba(11,15,20,0.14)',
+    title: '#0B0F14', body: '#56606B', quiet: '#6B7683', idle: '#D5DAE0',
+    nextFill: '#0B0F14', nextIcon: '#FFFFFF', ghostFill: 'rgba(118,118,128,0.14)', ghostIcon: '#0B0F14',
+    hand: '#FFFFFF', handLine: '#0B0F14', handShade: 'rgba(11,15,20,0.30)', ripple: 'rgba(255,255,255,0.80)',
   },
   chatHistory: {
     scrim: 'rgba(0,0,0,0.06)', menuSurface: '#FFFFFF', menuBorder: 'rgba(60,60,67,0.12)', menuShadow: '0 10px 30px rgba(11,15,20,0.16)',
@@ -366,7 +362,6 @@ export const red = '#FF4245';
 export const redText = '#FF6165';
 const redSoft = 'rgba(255,66,69,0.16)';
 const orangeText = '#FFB27A';
-const orangeSoft = 'rgba(255,146,48,0.16)';
 const amber = '#FFB020';
 export const green = '#30D158';
 export const blue = '#5C8DFF';
@@ -569,18 +564,16 @@ export const horizonDark: Variant<typeof horizonLight> = {
   autonomyPicker: {
     triggerText: secondaryLabel, accentText: mintText,
   },
-  onboarding: {
-    scrim: 'rgba(0,0,0,0.68)', ringBorder: 'rgba(255,255,255,0.94)', spotlightShadow: `0 0 0 ${horizonLayout.onboarding.spotlightSpread}px rgba(0,0,0,0.68)`,
-    cardSurface: elevated, cardBorder: 'rgba(255,255,255,0.10)', cardShadow: '0 18px 48px rgba(0,0,0,0.60)',
-    label: secondaryLabel, title: label, body: secondaryLabel, skip: secondaryLabel,
-    noteSurface: orangeSoft, noteText: orangeText,
-    primaryFill: '#91E5D6', primaryText: ink, ghostFill: fill, ghostText: label, link: mintText,
-    dot: tertiaryLabel, dotActive: label,
-  },
-  onboardingGuide: {
-    tileFill: mintSoft, tileIcon: mintText, tileIconUpcoming: secondaryLabel,
-    badgeFill: fill, badgeText: label, scrim: 'rgba(0,0,0,0.60)',
-    ringBorder: mint, ringGlow: 'rgba(47,212,191,0.28)', ringShadow: `0 0 0 ${horizonLayout.onboardingGuide.ringGlowSpread}px rgba(47,212,191,0.28)`,
+  trail: {
+    veil: { client: '#000000', worker: '#000000', guest: '#000000' }, veilTop: 0.78, veilBottom: 0.66,
+    accent: { client: '#1FB8A6', worker: '#FF9F2E', guest: blue }, bright: { client: '#7BF0DC', worker: '#FFC27D', guest: '#A9C4FF' },
+    soft: { client: mintSoft, worker: 'rgba(255,159,46,0.18)', guest: 'rgba(92,141,255,0.20)' },
+    glow: { client: '0 0 0 5px rgba(123,240,220,0.28), 0 0 34px rgba(123,240,220,0.42)', worker: '0 0 0 5px rgba(255,194,125,0.28), 0 0 34px rgba(255,194,125,0.42)', guest: '0 0 0 5px rgba(169,196,255,0.28), 0 0 34px rgba(169,196,255,0.42)' },
+    dotGlow: { client: '0 0 10px rgba(123,240,220,0.95)', worker: '0 0 10px rgba(255,194,125,0.95)', guest: '0 0 10px rgba(169,196,255,0.95)' },
+    onAccent: ink, dot: '#FFFFFF', surface: elevatedSecond, border: 'rgba(255,255,255,0.12)', shadow: '0 24px 60px rgba(0,0,0,0.70), 0 4px 14px rgba(0,0,0,0.40)',
+    title: label, body: secondaryLabel, quiet: secondaryLabel, idle: '#55555A',
+    nextFill: label, nextIcon: ink, ghostFill: fillStrong, ghostIcon: label,
+    hand: '#FFFFFF', handLine: ink, handShade: 'rgba(0,0,0,0.45)', ripple: 'rgba(255,255,255,0.72)',
   },
   chatHistory: {
     scrim, menuSurface: elevatedSecond, menuBorder: 'rgba(255,255,255,0.10)', menuShadow,

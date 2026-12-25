@@ -6,7 +6,6 @@ import type { NotificationItem } from './content';
 import { NotificationsScreen } from './notifications-screen';
 import { openSignatureFrom } from './signature-notice';
 
-jest.mock('@/features/onboarding', () => ({ GuideTarget: ({ children }: { children: unknown }) => children, useOnboardingTarget: () => ({ ref: undefined, onLayout: undefined }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 
 const heard = jest.fn();

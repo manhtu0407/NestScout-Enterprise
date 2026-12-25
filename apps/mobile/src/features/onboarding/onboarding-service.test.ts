@@ -3,7 +3,7 @@ import type { AsyncStringStorage } from '@/lib/chunked-storage';
 import { createOnboardingLocalStore, onboardingStorageKey, type OnboardingLocalStore } from './onboarding-local-store';
 import { baselineKey, type GuideRef, type OnboardingMark, type OnboardingMarks } from './onboarding-record';
 import type { OnboardingRemote } from './onboarding-remote';
-import { createOnboardingService, OnboardingPersistError } from './onboarding-service';
+import { createGuestOnboardingService, createOnboardingService, OnboardingPersistError } from './onboarding-service';
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -19,11 +19,10 @@ function memoryStorage() {
   return storage;
 }
 
-const clientWelcome: GuideRef = { role: 'client', id: 'welcome', version: 1, gated: true };
-const workerWelcome: GuideRef = { role: 'worker', id: 'welcome', version: 1, gated: true };
-const clientQuotes: GuideRef = { role: 'client', id: 'quotes', version: 1, gated: true };
+const clientWelcome: GuideRef = { role: 'client', id: 'welcome', version: 1 };
+const workerWelcome: GuideRef = { role: 'worker', id: 'welcome', version: 1 };
+const clientQuotes: GuideRef = { role: 'client', id: 'quotes', version: 1 };
 const clientWelcomeV2: GuideRef = { ...clientWelcome, version: 2 };
-const clientJourney: GuideRef = { role: 'client', id: 'journey', version: 1, gated: false };
 
 const mark: OnboardingMark = { outcome: 'completed', at: '2026-11-01T00:00:00.000Z' };
 const clientWelcomeKey = 'client.welcome@1';
@@ -81,16 +80,10 @@ describe('onboarding service decisions for a genuinely new account', () => {
     expect(await service.evaluate('user-a', clientQuotes, live)).toEqual({ show: true, step: 0 });
     expect(remote.hasHistory).not.toHaveBeenCalled();
   });
-
-  test('a non-gated guide never consults the role baseline', async () => {
-    const { service, remote } = setup({ history: true });
-    expect(await service.evaluate('user-a', clientJourney, live)).toEqual({ show: true, step: 0 });
-    expect(remote.hasHistory).not.toHaveBeenCalled();
-  });
 });
 
 describe('onboarding service decisions for an account that already used the role', () => {
-  test('never shows a gated guide to an account with earlier history in that role, and remembers that', async () => {
+  test('never shows a guide to an account with earlier history in that role, and remembers that', async () => {
     const { service, local, remote } = setup({ history: true });
     expect(await service.evaluate('user-a', clientWelcome, live)).toEqual({ show: false });
     expect(await local.read('user-a', clientBaseline)).toEqual({ state: 'existing' });
@@ -294,6 +287,31 @@ describe('onboarding service writes', () => {
     expect(await service.evaluate('user-a', clientWelcome, live)).toEqual({ show: false });
     expect(await service.evaluate('user-a', clientQuotes, live)).toEqual({ show: true, step: 0 });
     expect(await service.evaluate('user-b', clientWelcome, live)).toEqual({ show: true, step: 0 });
+  });
+});
+
+describe('the guest road, kept on this device only', () => {
+  const guestRoad: GuideRef = { role: 'client', id: 'guest', version: 1 };
+  const guest = () => createGuestOnboardingService(createOnboardingLocalStore(memoryStorage()), () => stamp);
+
+  test('is offered from the start, resumes where it stopped and never returns once ended', async () => {
+    const service = guest();
+    expect(await service.evaluate('guest', guestRoad, live)).toEqual({ show: true, step: 0 });
+    await service.progress('guest', guestRoad, 2);
+    expect(await service.evaluate('guest', guestRoad, live)).toEqual({ show: true, step: 2 });
+    await service.conclude('guest', guestRoad, 'skipped');
+    expect(await service.evaluate('guest', guestRoad, live)).toEqual({ show: false });
+  });
+
+  test('is put away when someone signs in, and an ending already recorded is kept', async () => {
+    const local = createOnboardingLocalStore(memoryStorage());
+    const service = createGuestOnboardingService(local, () => stamp);
+    await service.progress('guest', guestRoad, 2);
+    await service.retire('guest', guestRoad);
+    expect(await service.evaluate('guest', guestRoad, live)).toEqual({ show: false });
+    await service.conclude('guest', guestRoad, 'completed');
+    await service.retire('guest', guestRoad);
+    expect(await local.read('guest', 'client.guest@1')).toEqual({ state: 'done', outcome: 'completed', at: stamp.toISOString() });
   });
 });
 

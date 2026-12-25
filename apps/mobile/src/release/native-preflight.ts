@@ -32,7 +32,7 @@ function finish(errors: readonly string[], success: string): void {
     return;
   }
   for (const error of errors) console.error(`FAIL: ${error}`);
-  process.exit(1);
+  process.exitCode = 1;
 }
 
 function runPreBuild(options: Options): void {

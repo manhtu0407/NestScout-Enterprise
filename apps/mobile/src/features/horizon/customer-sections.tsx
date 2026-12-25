@@ -4,11 +4,11 @@ import { Text } from 'react-native';
 import { useFinanceCapability } from './use-finance-capability';
 
 import { formatNational, toNationalDigits, useAccess } from '@/features/access';
+import { useTrailActions } from '@/features/onboarding';
 import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, forgetMyLocations, readDeletionRequest, readReviewReactions, toggleReviewReaction, recordConsent, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
 
 import { navigationTitle, type UserProfile } from './content';
 import { HelpScreen } from './help-screen';
-import { useGuideCapabilities } from './use-guide-capabilities';
 import { jobChangesApiFor } from './job-changes-api';
 import { legalDocument } from './legal-content';
 import { useAiConsent } from './use-ai-consent';
@@ -22,7 +22,8 @@ import { SecurityScreen } from './security-screen';
 import { SettingsScreen, defaultSettings } from './settings-screen';
 import { SupportCard, SupportEmpty, SupportRow, SupportShell, supportStyles } from './support-shell';
 import { useCustomerData } from './use-customer-data';
-import { quotePrompt, requestPrompt, savedWorkerPrompt } from './kael-handoff';
+import { helpPrompt, quotePrompt, requestPrompt, savedWorkerPrompt } from './kael-handoff';
+import { trailRoleOf } from './trail-host';
 import { retryMessage } from './dispatch-copy';
 
 export const customerSectionIds = ['requests', 'quotes', 'saved', 'notifications', 'help', 'settings', 'personal-info', 'security'] as const;
@@ -33,16 +34,17 @@ export function isCustomerSection(id: string | undefined): id is CustomerSection
   return customerSectionIds.some(section => section === id);
 }
 
-type Props = { id: CustomerSectionId; focusId?: string; onBack: () => void; onNavigate: (id: CustomerSectionId, focusId?: string) => void; onOpenTarget?: (target: string) => void; onAskKael?: (prompt: string) => void; onReplayTour?: () => void };
+type Props = { id: CustomerSectionId; focusId?: string; onBack: () => void; onNavigate: (id: CustomerSectionId, focusId?: string) => void; onOpenTarget?: (target: string) => void; onAskKael?: (prompt: string) => void };
 
 function StateShell({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
   return <SupportShell title={title} onBack={onBack}>{children}</SupportShell>;
 }
 
-export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget, onAskKael, onReplayTour }: Props) {
+export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget, onAskKael }: Props) {
   const localize = useLocalizedCopy();
   const { language } = usePreferences();
   const access = useAccess();
+  const trail = useTrailActions();
   const userId = access.identity === 'verified' ? access.userId : null;
   const finance = useFinanceCapability(id === 'requests' || id === 'settings' ? userId : null, 'customer');
   const customer = useCustomerData(userId, id === 'personal-info' || id === 'security' ? 'settings' : id);
@@ -84,16 +86,11 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     await customer.saveSettings(next);
   };
 
-  const openGuideTarget = (target: string) => {
-    if (onOpenTarget) onOpenTarget(target);
-    else if (isCustomerSection(target)) onNavigate(target);
-  };
-  const helpCapabilities = useGuideCapabilities(userId, id === 'help' && access.workerStatus === 'authorized');
-
   if (id === 'help') {
     const submitSupport = userId === null ? undefined : (key: string, subject: string, body: string) => submitSupportRequest(userId, key, subject, body, new AbortController().signal).then(() => undefined);
-    const guides = { role: access.phase === 'worker' ? 'worker' as const : 'client' as const, workerAccess: access.workerStatus === 'authorized', capabilities: helpCapabilities, onOpenSection: openGuideTarget };
-    return <HelpScreen onBack={onBack} onSubmitSupport={submitSupport} onReplayTour={userId === null ? undefined : onReplayTour} guides={guides} />;
+    const role = trailRoleOf(access);
+    const guides = role === null || trail === null ? undefined : { role, switching: access.pendingMode !== null, onStart: trail.replay };
+    return <HelpScreen onBack={onBack} onAskKael={onAskKael && (() => onAskKael(helpPrompt))} onSubmitSupport={submitSupport} guides={guides} />;
   }
 
   if (userId === null && (access.phase === 'bootstrapping' || (access.userId !== null && access.identityPending))) {

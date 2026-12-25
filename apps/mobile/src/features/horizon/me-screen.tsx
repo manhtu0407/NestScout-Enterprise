@@ -1,7 +1,8 @@
 import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useRef, type ElementRef } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
+import { Image, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 
+import { GuidedScrollView, GuideTarget, useOnboardingTarget } from '@/features/onboarding';
 import { PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -39,11 +40,12 @@ export type MeScreenProps = {
 
 export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabel, unreadCount, operatorCases, onNavigate, onNotifications, onEditProfile, onChooseMode, onSignIn, onSignOut, onOpenOperator }: MeScreenProps) {
   const roleRow = useRef<ElementRef<typeof View>>(null);
+  const signInTarget = useOnboardingTarget('me-sign-in');
   const localize = useLocalizedCopy();
   const guest = mode === 'guest';
   const identityName = profileName ?? (guest ? localize('Bạn đang dùng với tư cách khách', 'You are browsing as a guest') : localize('Tài khoản của bạn', 'Your account'));
   return (
-    <ScrollView testID="me-scroll" style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <GuidedScrollView testID="me-scroll" style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.identity}>
         <ProfileAvatar name={profileName} uri={avatarUri} headers={avatarHeaders} size={metrics.avatarSize} initialSize={metrics.avatarInitialSize} />
         <View style={styles.identityCopy}>
@@ -58,7 +60,7 @@ export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabe
       </View>
 
       {guest ? (
-        <View style={styles.signIn}>
+        <View {...signInTarget} style={styles.signIn}>
           <PressScale accessibilityRole="button" accessibilityLabel={localize('Đăng nhập với vai trò Khách hàng', 'Sign in as a customer')} onPress={() => onSignIn('client')} style={supportStyles.primary}>
             <Text style={supportStyles.primaryLabel}>{localize('Đăng nhập Khách hàng', 'Customer sign-in')}</Text>
           </PressScale>
@@ -87,7 +89,7 @@ export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabe
         <SupportSection title={localize('Tài khoản', 'Account')}>
           <SupportCard>
             <SupportRow leading={rowArt(meIconImages.profile)} title={localize('Thông tin cá nhân', 'Personal information')} detail={localize('Tên, email, địa chỉ', 'Name, email, and address')} onPress={() => onNavigate('personal-info')} />
-            <SupportRow leading={rowArt(meIconImages.security)} title={localize('Đăng nhập và bảo mật', 'Sign-in and security')} detail={localize('Cách đăng nhập, quyền riêng tư', 'Sign-in methods and privacy')} onPress={() => onNavigate('security')} />
+            <GuideTarget id="me-security"><SupportRow leading={rowArt(meIconImages.security)} title={localize('Đăng nhập và bảo mật', 'Sign-in and security')} detail={localize('Cách đăng nhập, quyền riêng tư', 'Sign-in methods and privacy')} onPress={() => onNavigate('security')} /></GuideTarget>
           </SupportCard>
         </SupportSection>
         </>
@@ -121,7 +123,7 @@ export function MeScreen({ mode, profileName, avatarUri, avatarHeaders, modeLabe
           </SupportCard>
         </SupportSection>
       ) : null}
-    </ScrollView>
+    </GuidedScrollView>
   );
 }
 

@@ -5,7 +5,7 @@ import { useAccess } from '@/features/access';
 import { acceptTerms, readTermsAcceptance } from '@/features/shared';
 
 import { termsVi } from './terms-vi';
-import { requiredTermsVersion, TermsGate } from './terms-gate';
+import { requiredTermsVersion, TermsGate, useTermsCleared } from './terms-gate';
 
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: jest.requireActual('react-native').View }));
 jest.mock('@/features/access', () => ({ useAccess: jest.fn() }));
@@ -132,4 +132,33 @@ test('someone who does not agree can sign out, and the next account gets its own
   await act(async () => undefined);
   expect(read).toHaveBeenLastCalledWith('user-2', requiredTermsVersion, expect.any(AbortSignal));
   expect(consent()).toBeNull();
+});
+
+describe('what waits behind the terms', () => {
+  function Waiting() {
+    return <Text>{useTermsCleared() ? 'đã thông' : 'còn chờ'}</Text>;
+  }
+  const behind = () => <TermsGate><Waiting/></TermsGate>;
+  const word = () => screen.getByText(/đã thông|còn chờ/, { includeHiddenElements: true });
+
+  test('stays back until this account has agreed', async () => {
+    const user = userEvent.setup();
+    await render(behind());
+    expect(word()).toHaveTextContent('còn chờ');
+    await act(async () => undefined);
+    expect(word()).toHaveTextContent('còn chờ');
+    await user.press(screen.getByRole('checkbox', { name: agreement }));
+    await user.press(confirm());
+    expect(word()).toHaveTextContent('đã thông');
+  });
+
+  test('stays back while the answer is unknown, and is open to a guest at once', async () => {
+    read.mockRejectedValue(new Error('offline'));
+    const view = await render(behind());
+    await act(async () => undefined);
+    expect(word()).toHaveTextContent('còn chờ');
+    session(null);
+    await view.rerender(behind());
+    expect(word()).toHaveTextContent('đã thông');
+  });
 });

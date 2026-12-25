@@ -4,7 +4,7 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { requestOnboardingReplay } from '@/features/onboarding';
+import { TrailSurface } from '@/features/onboarding';
 import { Icon, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -19,19 +19,12 @@ import { handOffToKael } from './kael-handoff';
 import { OperatorCaseDeskSection } from './operator-case-desk';
 import { OperatorEscalationsSection } from './operator-escalations-screen';
 import { OperatorFinanceDeskSection } from './operator-finance-desk';
+import { trailPlaceForSection } from './trail-host';
 
 export function useAskKael(): (prompt: string, options?: { fresh?: boolean }) => void {
   const router = useRouter();
   return (prompt, options) => {
     handOffToKael(prompt, options);
-    router.dismissTo('/');
-  };
-}
-
-function useReplayOnboarding(): () => void {
-  const router = useRouter();
-  return () => {
-    requestOnboardingReplay();
     router.dismissTo('/');
   };
 }
@@ -55,10 +48,12 @@ export function RequestsRoute() {
   const navigate = useCustomerNavigation();
   const askKael = useAskKael();
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <StatusBar style="auto" />
-      <CustomerSection id="requests" focusId={focus} onBack={() => router.back()} onNavigate={navigate} onAskKael={askKael} />
-    </SafeAreaView>
+    <TrailSurface place="requests">
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <StatusBar style="auto" />
+        <CustomerSection id="requests" focusId={focus} onBack={() => router.back()} onNavigate={navigate} onAskKael={askKael} />
+      </SafeAreaView>
+    </TrailSurface>
   );
 }
 
@@ -69,15 +64,16 @@ export function SectionRoute() {
   const navigate = useCustomerNavigation();
   const { id, sample } = useLocalSearchParams<{ id?: string; sample?: string }>();
   const askKael = useAskKael();
-  const replayTour = useReplayOnboarding();
   const title = id ? navigationTitle(id, language) : '';
   if (id === 'profile') return <Redirect href="/me" />;
   if (isCustomerSection(id)) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="auto" />
-        <CustomerSection id={id} onBack={() => router.back()} onNavigate={navigate} onOpenTarget={target => router.push({ pathname: '/section', params: { id: target } })} onAskKael={askKael} onReplayTour={replayTour} />
-      </SafeAreaView>
+      <TrailSurface place={trailPlaceForSection(id)}>
+        <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+          <StatusBar style="auto" />
+          <CustomerSection id={id} onBack={() => router.back()} onNavigate={navigate} onOpenTarget={target => router.push({ pathname: '/section', params: { id: target } })} onAskKael={askKael} />
+        </SafeAreaView>
+      </TrailSurface>
     );
   }
   if (id === operatorEscalationsSectionId) {
@@ -115,10 +111,12 @@ export function SectionRoute() {
   }
   if (isWorkerSection(id)) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="auto" />
-        <WorkerSection id={id} onBack={() => router.back()} onAskKael={askKael} onNavigate={target => router.push({ pathname: '/section', params: { id: target } })} />
-      </SafeAreaView>
+      <TrailSurface place={trailPlaceForSection(id)}>
+        <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+          <StatusBar style="auto" />
+          <WorkerSection id={id} onBack={() => router.back()} onAskKael={askKael} onNavigate={target => router.push({ pathname: '/section', params: { id: target } })} />
+        </SafeAreaView>
+      </TrailSurface>
     );
   }
   return (

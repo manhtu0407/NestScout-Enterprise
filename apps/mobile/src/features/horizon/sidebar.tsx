@@ -2,7 +2,8 @@ import { nativeDriver } from '@/lib/native-driver';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonEasing, horizonLayout } from '@/theme/layout';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Image, Modal, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { GuidedScrollView, GuideTarget, OnboardingTargetsProvider, TrailLayer, useTrailHold, type TrailTargetId } from '@/features/onboarding';
 import { fieldText, GlassCapsuleButton, GlassIconButton, GlassSurface, Icon, useGlassAccessibility, usePressFeedback } from '@/features/shared';
 import { ScrollEdgeFade } from './scroll-edge-fade';
 import { useDrawerDrag, type DrawerDrag } from './sidebar-drag';
@@ -72,6 +73,7 @@ type Props = {
 };
 
 const listColors = horizonColors.sidebarList;
+const trailRows: Readonly<Record<string, TrailTargetId>> = { requests: 'nav-requests', quotes: 'nav-quotes' };
 const drawerEasing = Easing.bezier(...horizonEasing.standard);
 
 function Group({ title, first, children }: { title?: string; first?: boolean; children: React.ReactNode }) {
@@ -162,6 +164,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
   const openPanel = () => { setPanelCloseRequest(0); setPanelOpen(true); };
   const openAccount = () => { setAccountCloseRequest(0); setAccountOpen(true); };
   const overlaid = panelOpen || accountOpen;
+  useTrailHold(visible && (overlaid || pickerVisible || searchOpen || sessionMenu !== null));
   const dismissTop = () => {
     if (pickerVisible) closePicker();
     else if (accountOpen) setAccountCloseRequest(value => value + 1);
@@ -209,7 +212,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
   const drawerMotion = reduceMotion
     ? { opacity: progress }
     : { opacity: drawerOpacity(progress), transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-drawerWidth, 0] }) }] };
-  return <Modal visible={mounted} transparent animationType="none" onRequestClose={dismissTop} statusBarTranslucent>
+  return <Modal visible={mounted} transparent animationType="none" onRequestClose={dismissTop} statusBarTranslucent><OnboardingTargetsProvider>
     <View pointerEvents={visible ? 'auto' : 'none'} style={styles.full}>
       <Animated.View {...drag.closeHandlers} pointerEvents={pickerVisible || overlaid ? 'none' : 'auto'} accessibilityElementsHidden={pickerVisible || overlaid} importantForAccessibility={pickerVisible || overlaid ? 'no-hide-descendants' : 'auto'} aria-hidden={pickerVisible || overlaid} style={[styles.drawer, drawerMotion, { width: drawerWidth, paddingTop: topInset, paddingBottom: Math.max(insets.bottom, horizonLayout.sidebar.drawerMinimumBottom) }]}>
         <GlassSurface variant="sheet" radius={0} style={styles.glass}/>
@@ -228,7 +231,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
           </View>
         </View>}
         <View style={styles.scrollFrame}>
-        <ScrollView testID="sidebar-scroll" style={styles.scroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" refreshControl={searchOpen ? undefined : <RefreshControl testID="sidebar-refresh" refreshing={refreshing} onRefresh={refresh} tintColor="transparent" colors={refreshTint} progressBackgroundColor="transparent"/>}>
+        <GuidedScrollView testID="sidebar-scroll" style={styles.scroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" refreshControl={searchOpen ? undefined : <RefreshControl testID="sidebar-refresh" refreshing={refreshing} onRefresh={refresh} tintColor="transparent" colors={refreshTint} progressBackgroundColor="transparent"/>}>
           {searchOpen ? <>
             <Group first title={localize("Cuộc trò chuyện", "Conversations")}>
               <SkeletonReveal loading={sessionsStatus === 'loading' && recentSessions.length === 0} skeleton={<RecentSkeleton label={localize("Đang tìm cuộc trò chuyện", "Searching conversations")}/>}>
@@ -245,16 +248,16 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
           </> : <>
           <CollapsibleGroup first title={localize(sidebarGroups[0]?.title ?? '', 'Activity')} expanded={activityOpen} onToggle={() => setActivityOpen(open => !open)} badge={(sidebarGroups[0]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
             {activityItems.map(item => <React.Fragment key={item.id}>
-              <ItemRow item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>
+              <GuideTarget id={trailRows[item.id] ?? 'nav-requests'} active={trailRows[item.id] !== undefined}><ItemRow item={item} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/></GuideTarget>
               {item.id === 'quotes' && mode === 'client' && inviteUserId ? <CustomerInviteRow userId={inviteUserId}/> : null}
             </React.Fragment>)}
           </CollapsibleGroup>
           {recentSection}
-          <CollapsibleGroup title={localize("Dịch vụ", "Services")} expanded={servicesOpen} onToggle={() => setServicesOpen(open => !open)}>
+          <GuideTarget id="nav-services"><CollapsibleGroup title={localize("Dịch vụ", "Services")} expanded={servicesOpen} onToggle={() => setServicesOpen(open => !open)}>
             {serviceItems.map(service => <ItemRow key={service.id} item={service} onPress={() => (onSelectService ?? onNavigate)(service.id)}/>)}
-          </CollapsibleGroup>
+          </CollapsibleGroup></GuideTarget>
           </>}
-        </ScrollView>
+        </GuidedScrollView>
         </View>
         {!searchOpen && <View pointerEvents="box-none" style={styles.floating}>
           <GlassIconButton label={accountLabel} hint={localize("Mở bảng nhanh và tài khoản", "Open quick actions and account")} onPress={openPanel}><View style={styles.avatarDisc}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={avatarPlaceholder}/> : avatarPlaceholder}</View></GlassIconButton>
@@ -277,8 +280,9 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
       {visible && accountOpen && <AccountSheet closeRequest={accountCloseRequest} reduceMotion={reduceMotion} profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} modeLabel={modeLabel} onClose={closeAccount}/>}
       {visible && menuSession && sessionHandlers && <SessionActions key={menuSession.id} trigger={sessionMenu?.trigger ?? null} title={menuSession.title} pinned={menuSession.pinned} archived={archivedView} onClose={() => setSessionMenu(null)} onRename={title => sessionHandlers.rename(menuSession.id, title)} onPin={() => sessionHandlers.setPinned(menuSession.id, !menuSession.pinned)} onArchive={() => sessionHandlers.setArchived(menuSession.id, !archivedView)} onDelete={() => sessionHandlers.remove(menuSession.id)}/>}
       {pickerVisible && <ModePicker mode={mode} pending={requestedWorker && !modeNotice} notice={modeNotice} onSelect={selectMode} onClose={closePicker}/>}
+      <TrailLayer place="menu"/>
     </View>
-  </Modal>;
+  </OnboardingTargetsProvider></Modal>;
 }
 
 function drawerOpacity(progress: Animated.Value): Animated.AnimatedInterpolation<number> {

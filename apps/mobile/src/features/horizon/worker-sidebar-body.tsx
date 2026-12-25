@@ -2,7 +2,7 @@ import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import * as Haptics from 'expo-haptics';
 import { NestScoutLockup } from './nestscout-lockup';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
@@ -15,6 +15,7 @@ import { sidebarIconImageFor } from './sidebar-icon-assets';
 import { WorkerInviteRow } from './invite-rows';
 import { PopBadge } from './motion-count';
 import type { SidebarItem } from './content';
+import { GuidedScrollView, GuideTarget, useTrailWants, type TrailTargetId } from '@/features/onboarding';
 import { GlassCapsuleButton, GlassIconButton, Icon, useGlassAccessibility, usePressFeedback, type WorkerMissingItem } from '@/features/shared';
 
 type Props = {
@@ -40,6 +41,7 @@ const metrics = horizonLayout.workerSidebar;
 const list = horizonLayout.sidebarList;
 const colors = horizonColors.workerSidebar;
 const listColors = horizonColors.sidebarList;
+const trailRows: Readonly<Record<string, TrailTargetId>> = { 'worker-offers': 'nav-offers', 'worker-earnings': 'nav-earnings' };
 const avatarColors = horizonColors.accountSheet;
 const englishGroupTitles: Readonly<Record<string, string>> = {
   'Công việc': 'Jobs', 'Thu nhập': 'Earnings', 'Hồ sơ nghề': 'Professional profile', 'Hỗ trợ': 'Support',
@@ -76,7 +78,7 @@ function Profile({ profileName, avatarUri, avatarHeaders, roleLine, online, unav
         <Text numberOfLines={1} style={styles.role}>{roleLine}</Text>
       </View>
     </View>
-    {loading ? <Text style={styles.role}>{localize("Đang tải trạng thái nhận việc.", "Loading availability.")}</Text> : unavailable ? <Text style={styles.role}>{localize("Chưa rõ trạng thái nhận việc. Mở hồ sơ để thử tải lại.", "Availability is unknown. Open your profile to try again.")}</Text> : <AvailabilitySwitch online={online} hint={goHint} missingCount={missingCount} onToggle={onToggle}/>}
+    {loading ? <Text style={styles.role}>{localize("Đang tải trạng thái nhận việc.", "Loading availability.")}</Text> : unavailable ? <Text style={styles.role}>{localize("Chưa rõ trạng thái nhận việc. Mở hồ sơ để thử tải lại.", "Availability is unknown. Open your profile to try again.")}</Text> : <GuideTarget id="availability"><AvailabilitySwitch online={online} hint={goHint} missingCount={missingCount} onToggle={onToggle}/></GuideTarget>}
   </View>;
 }
 
@@ -124,6 +126,8 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
   };
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set(workerSidebarGroups.slice(0, 1).map(group => group.title)));
   const toggleGroup = (title: string) => setOpenGroups(current => { const next = new Set(current); if (!next.delete(title)) next.add(title); return next; });
+  const earningsWanted = useTrailWants('nav-earnings');
+  const guided = (group: { items: readonly { id: string }[] }) => earningsWanted && group.items.some(item => item.id === 'worker-earnings');
   const initial = profileName?.trim().charAt(0).toLocaleUpperCase();
   const floatingPlaceholder = initial ? <Text style={styles.floatingInitial}>{initial}</Text> : <Icon name="user" size={list.avatarIconSize} color={avatarColors.avatarInitial}/>;
   return <>
@@ -132,18 +136,18 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
         <NestScoutLockup label={localize("NestScout Horizon cho Thợ", "NestScout Horizon for professionals")} replayKey={lockupReplay}/>
       </View>
     </View>
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <GuidedScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile, localize)} online={online} unavailable={workerProfile === 'unavailable'} loading={workerProfile === 'loading'} goHint={workerProfile === null ? localize('Chưa có hồ sơ nghề. Chạm để tạo hồ sơ', "No professional profile yet. Tap to create one.") : undefined} missingCount={missingCount} onToggle={toggle}/>
       <View style={styles.groups}>{workerSidebarGroups.map((group, index) => <Fragment key={group.title}>
-        <CollapsibleGroup first={index === 0} title={localize(group.title, englishGroupTitles[group.title] ?? group.title)} expanded={openGroups.has(group.title)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
+        <CollapsibleGroup first={index === 0} title={localize(group.title, englishGroupTitles[group.title] ?? group.title)} expanded={openGroups.has(group.title) || guided(group)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
           {group.items.map(item => <Fragment key={item.id}>
-            <WorkerRow item={{ ...item, title: navigationTitle(item.id, language) || item.title }} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/>
+            <GuideTarget id={trailRows[item.id] ?? 'nav-offers'} active={trailRows[item.id] !== undefined}><WorkerRow item={{ ...item, title: navigationTitle(item.id, language) || item.title }} badge={badges[item.id]} onPress={() => onNavigate(item.id)}/></GuideTarget>
             {item.id === 'worker-offers' && inviteUserId ? <WorkerInviteRow userId={inviteUserId}/> : null}
           </Fragment>)}
         </CollapsibleGroup>
         {index === 0 && recent}
       </Fragment>)}</View>
-    </ScrollView>
+    </GuidedScrollView>
     <View pointerEvents="box-none" style={styles.floating}>
       <GlassIconButton label={accountLabel} hint={localize("Mở bảng nhanh và tài khoản", "Open quick actions and account")} onPress={onOpenAccount}>
         <View style={styles.floatingAvatar}>{profileAvatarUri ? <AvatarImage uri={profileAvatarUri} headers={profileAvatarHeaders} fallback={floatingPlaceholder}/> : floatingPlaceholder}</View>

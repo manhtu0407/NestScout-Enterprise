@@ -1,38 +1,51 @@
 import { randomUUID } from 'expo-crypto';
 import { useRef, useState } from 'react';
-import { Image, StyleSheet, Text, TextInput, View, type TextStyle } from 'react-native';
+import { Image, Linking, StyleSheet, Text, TextInput, View, type TextStyle } from 'react-native';
 
-import { GuidePlayer, journeyGuideIds, journeyGuides, type GuideCapabilities, type JourneyGuideId, type OnboardingRole } from '@/features/onboarding';
+import { trailSummary, type TrailGuide, type TrailRole } from '@/features/onboarding';
 import { fieldText, Icon, PressScale } from '@/features/shared';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { helpContent } from './content';
-import { helpContactArt, helpFaqArt, helpGuideArt, helpIntroArt } from './help-art';
+import { helpContent, supportEmail, type HelpContactId } from './content';
+import { helpContactArt, helpFaqArt, helpGuideArt } from './help-art';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 
 const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
 const webInputStyle = { outlineStyle: 'solid', outlineWidth: 0 } as const;
 
+const mailBreaks = /(?=services@)|(?=@)/g;
+
 type SupportOutcome = 'idle' | 'sending' | 'sent' | 'failed';
 
-export type HelpGuides = { role: OnboardingRole; workerAccess: boolean; capabilities?: GuideCapabilities; onOpenSection: (sectionId: string) => void };
+export type HelpGuides = { role: TrailRole; switching: boolean; onStart: (guide: TrailGuide) => void };
 
-type Props = { onBack: () => void; onAskKael?: () => void; onReplayTour?: () => void; onSubmitSupport?: (key: string, subject: string, body: string) => Promise<void>; guides?: HelpGuides };
+type Props = { onBack: () => void; onAskKael?: () => void; onSubmitSupport?: (key: string, subject: string, body: string) => Promise<void>; guides?: HelpGuides };
+
+const memberGuides: readonly TrailGuide[] = ['client', 'worker', 'kael'];
 
 const guideStrings = {
-  vi: { section: 'Hướng dẫn chi tiết', needsAccess: 'Cần quyền Thợ để dùng' },
-  en: { section: 'Detailed guides', needsAccess: 'Needs service pro access to use' },
+  vi: {
+    section: 'Hướng dẫn sử dụng',
+    titles: { client: 'Hướng dẫn cho Khách hàng', worker: 'Hướng dẫn cho Thợ', guest: 'Hướng dẫn cho Khách', kael: 'Hướng dẫn dùng Kael' },
+    other: { client: 'Đổi sang vai trò Khách hàng rồi đi thử', worker: 'Đổi sang vai trò Thợ rồi đi thử' },
+    switching: 'Đang đổi vai trò…',
+  },
+  en: {
+    section: 'How to use NestScout',
+    titles: { client: 'Customer guide', worker: 'Professional guide', guest: 'Guest guide', kael: 'Using Kael' },
+    other: { client: 'Switch to Customer and try it', worker: 'Switch to Professional and try it' },
+    switching: 'Switching role…',
+  },
 } as const;
 
-export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, guides }: Props) {
+export function HelpScreen({ onBack, onAskKael, onSubmitSupport, guides }: Props) {
   const localize = useLocalizedCopy();
   const { language } = usePreferences();
-  const [playing, setPlaying] = useState<JourneyGuideId | null>(null);
-  const playingGuide = playing === null ? null : journeyGuides[playing];
-  const actionsEnabled = guides !== undefined && playing !== null && (playing === 'kael' || playing === guides.role);
+  const words = guideStrings[language];
+  const [mailFailed, setMailFailed] = useState(false);
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -41,8 +54,16 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
   const submissionKey = useRef<string | null>(null);
   const feedbackSubject = localize("Phản hồi từ ứng dụng", "App feedback");
   const canSend = feedback.trim().length > 0 && outcome !== 'sending';
+  const openMail = (letter = '') => {
+    setMailFailed(false);
+    Linking.openURL(`mailto:${supportEmail}${letter}`).catch(() => setMailFailed(true));
+  };
   const send = async () => {
-    if (!onSubmitSupport || !canSend) return;
+    if (!canSend) return;
+    if (!onSubmitSupport) {
+      openMail(`?subject=${encodeURIComponent(feedbackSubject)}&body=${encodeURIComponent(feedback.trim())}`);
+      return;
+    }
     submissionKey.current ??= randomUUID();
     setOutcome('sending');
     try {
@@ -59,11 +80,11 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
     if (outcome !== 'sending') setOutcome('idle');
     if (value !== '') submissionKey.current = null;
   };
+  const openContact: Readonly<Record<HelpContactId, (() => void) | undefined>> = { kael: onAskKael, feedback: () => setFeedbackOpen(open => !open), email: () => openMail() };
   const { contacts, topics: allTopics } = helpContent(language);
   const needle = query.trim().toLocaleLowerCase(language);
   const topics = needle ? allTopics.filter(topic => `${topic.question} ${topic.answer}`.toLocaleLowerCase(language).includes(needle)) : allTopics;
   return (
-    <>
     <SupportShell title={localize("Trợ giúp", "Help")} onBack={onBack}>
       <View style={styles.search}>
         <Icon name="search" size={metrics.searchIconSize} color={colors.searchIcon} />
@@ -81,54 +102,48 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
       <SupportSection>
         <View style={styles.contacts}>
           {contacts.map(contact => {
-            const available = contact.id === 'kael' || (contact.id === 'feedback' && onSubmitSupport !== undefined);
+            const open = openContact[contact.id];
             return (
               <PressScale
                 key={contact.id}
                 accessibilityRole="button"
                 accessibilityLabel={`${contact.label}, ${contact.detail}`}
-                accessibilityState={{ disabled: !available, expanded: contact.id === 'feedback' ? feedbackOpen : undefined }}
-                disabled={!available}
-                onPress={contact.id === 'feedback' ? () => setFeedbackOpen(open => !open) : onAskKael}
-                style={[styles.contact, !available && styles.contactIdle]}
+                accessibilityState={{ disabled: open === undefined, expanded: contact.id === 'feedback' ? feedbackOpen : undefined }}
+                disabled={open === undefined}
+                onPress={open}
+                style={[styles.contact, open === undefined && styles.contactIdle]}
                 wrapperStyle={styles.contactWrapper}
               >
                 <Image accessibilityIgnoresInvertColors source={helpContactArt[contact.id]} style={styles.contactArt} />
                 <View style={styles.contactCopy}>
                   <Text style={styles.contactLabel}>{contact.label}</Text>
-                  <Text style={styles.contactDetail}>{contact.detail}</Text>
+                  <Text style={styles.contactDetail}>{contact.id === 'email' ? contact.detail.replace(mailBreaks, '\u200b') : contact.detail}</Text>
                 </View>
               </PressScale>
             );
           })}
         </View>
-        {feedbackOpen && onSubmitSupport ? (
+        {mailFailed ? <Text accessibilityLiveRegion="polite" style={[styles.formStatus, styles.mailStatus]}>{localize(`Chưa mở được ứng dụng email. Bạn gửi tới ${supportEmail} nhé.`, `Could not open your mail app. Please write to ${supportEmail}.`)}</Text> : null}
+        {feedbackOpen ? (
           <View style={styles.form}>
             <TextInput accessibilityLabel={localize("Nội dung phản hồi", "Feedback message")} style={[fieldText.area, styles.feedbackInput, webInputStyle]} value={feedback} onChangeText={edit} placeholder={localize("Bạn muốn góp ý điều gì?", "What would you like to tell us?")} placeholderTextColor={colors.searchPlaceholder} multiline maxLength={4000} />
             {outcome === 'sent' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Đã gửi phản hồi. Cảm ơn bạn!", "Thanks, your feedback was sent.")}</Text> : null}
             {outcome === 'failed' ? <Text accessibilityLiveRegion="polite" style={styles.formStatus}>{localize("Chưa gửi được. Nội dung vẫn được giữ, hãy thử lại.", "Could not send. Your message is still here, try again.")}</Text> : null}
+            {onSubmitSupport ? null : <Text style={styles.formStatus}>{localize("Bạn chưa đăng nhập nên App sẽ mở email soạn sẵn để bạn gửi.", "You are not signed in, so the App opens an email with your message ready to send.")}</Text>}
             <PressScale accessibilityRole="button" accessibilityLabel={localize("Gửi phản hồi", "Send feedback")} accessibilityState={{ disabled: !canSend }} disabled={!canSend} onPress={() => void send()} style={[supportStyles.primary, !canSend && styles.contactIdle]}>
-              <Text style={supportStyles.primaryLabel}>{outcome === 'sending' ? localize('Đang gửi…', "Sending…") : localize('Gửi', "Send")}</Text>
+              <Text style={supportStyles.primaryLabel}>{outcome === 'sending' ? localize('Đang gửi…', "Sending…") : onSubmitSupport ? localize('Gửi', "Send") : localize('Gửi qua email', "Send by email")}</Text>
             </PressScale>
           </View>
         ) : null}
       </SupportSection>
       {guides ? (
-        <SupportSection title={guideStrings[language].section}>
+        <SupportSection title={words.section}>
           <SupportCard>
-            {journeyGuideIds.map(id => {
-              const guide = journeyGuides[id];
-              const locked = id === 'worker' && !guides.workerAccess;
-              const detail = locked ? guideStrings[language].needsAccess : guide.summary[language];
-              return <SupportRow key={id} leading={<Image accessibilityIgnoresInvertColors source={helpGuideArt[id]} style={styles.guideArt} />} title={guide.title[language]} detail={detail} onPress={() => setPlaying(id)} />;
+            {(guides.role === 'guest' ? [guides.role] : memberGuides).map(id => {
+              const other = (id === 'client' || id === 'worker') && id !== guides.role ? id : null;
+              const detail = other === null ? trailSummary(id, language) : guides.switching ? words.switching : words.other[other];
+              return <SupportRow key={id} leading={<Image accessibilityIgnoresInvertColors source={helpGuideArt[id]} style={styles.guideArt} />} title={words.titles[id]} detail={detail} onPress={guides.switching ? undefined : () => guides.onStart(id)} />;
             })}
-          </SupportCard>
-        </SupportSection>
-      ) : null}
-      {onReplayTour ? (
-        <SupportSection title={localize("Làm quen", "Getting started")}>
-          <SupportCard>
-            <SupportRow leading={<Image accessibilityIgnoresInvertColors source={helpIntroArt} style={styles.guideArt} />} title={localize("Xem lại hướng dẫn làm quen", "Replay the introduction")} detail={localize("Giới thiệu NestScout và Kael", "Quick tour of NestScout and Kael")} onPress={onReplayTour} />
           </SupportCard>
         </SupportSection>
       ) : null}
@@ -162,8 +177,6 @@ export function HelpScreen({ onBack, onAskKael, onReplayTour, onSubmitSupport, g
         )}
       </SupportSection>
     </SupportShell>
-    <GuidePlayer guide={playingGuide} language={language} actionsEnabled={actionsEnabled} capabilities={guides?.capabilities} onClose={() => setPlaying(null)} onOpenSection={target => guides?.onOpenSection(target)} />
-    </>
   );
 }
 
@@ -174,15 +187,16 @@ const styles = StyleSheet.create({
   form: { gap: metrics.supportFormGap, marginTop: metrics.feedbackGap },
   feedbackInput: { minHeight: metrics.feedbackMinHeight, borderRadius: metrics.contactRadius, paddingHorizontal: metrics.contactPadding, backgroundColor: colors.searchFill, color: horizonColors.text, fontSize: metrics.searchFontSize, lineHeight: metrics.feedbackLineHeight },
   formStatus: { color: horizonColors.muted, fontSize: metrics.contactDetailSize },
+  mailStatus: { marginTop: metrics.feedbackGap },
   contactWrapper: { flex: 1 },
-  contact: { flex: 1, minHeight: metrics.contactMinHeight, borderRadius: metrics.contactRadius, padding: metrics.contactPadding, backgroundColor: colors.cardFill, alignItems: 'center', justifyContent: 'center', gap: metrics.contactInnerGap },
+  contact: { flex: 1, minHeight: metrics.contactMinHeight, borderRadius: metrics.contactRadius, padding: metrics.contactPadding, backgroundColor: colors.cardFill, alignItems: 'center', gap: metrics.contactInnerGap },
   contactCopy: { alignItems: 'center' },
   contactIdle: { opacity: metrics.contactIdleOpacity },
   contactArt: { width: metrics.contactArtSize, height: metrics.contactArtSize },
   guideArt: { width: metrics.guideArtSize, height: metrics.guideArtSize },
   contactLabel: { textAlign: 'center', color: horizonColors.text, fontSize: metrics.contactLabelSize, fontWeight: metrics.contactLabelWeight },
   contactDetail: { textAlign: 'center', color: horizonColors.muted, fontSize: metrics.contactDetailSize, overflowWrap: 'anywhere' } as TextStyle,
-  faqHead: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap, marginBottom: metrics.faqHeadGap, marginLeft: metrics.sectionTitleInset },
+  faqHead: { flexDirection: 'row', alignItems: 'center', gap: metrics.rowGap - metrics.faqArtOverhang, marginBottom: metrics.faqHeadGap, marginLeft: metrics.rowPaddingHorizontal - metrics.faqArtOverhang },
   faqArt: { width: metrics.faqArtSize, height: metrics.faqArtSize },
   faqCopy: { flex: 1, minWidth: 0, gap: metrics.rowDetailGap },
   faqTitle: { color: horizonColors.text, fontSize: metrics.faqTitleSize, fontWeight: metrics.sectionTitleWeight },

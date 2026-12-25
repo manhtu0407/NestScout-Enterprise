@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -129,10 +129,16 @@ function TermsConsent({ onAccept, onSignOut }: { onAccept: () => Promise<void>; 
   );
 }
 
+const TermsClearedContext = createContext(true);
+
+export function useTermsCleared(): boolean {
+  return useContext(TermsClearedContext);
+}
+
 export function TermsGate({ children, hosts }: { children: ReactNode; hosts?: ReactNode }) {
   const { userId, identity, signOut } = useAccess();
   const owner = identity === 'verified' ? userId : null;
-  const [pendingFor, setPendingFor] = useState<string | null>(null);
+  const [terms, setTerms] = useState<{ owner: string; accepted: boolean } | null>(null);
   const session = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -148,7 +154,7 @@ export function TermsGate({ children, hosts }: { children: ReactNode; hosts?: Re
         const accepted = await readTermsAcceptance(owner, requiredTermsVersion, controller.signal);
         if (controller.signal.aborted) return;
         settled = true;
-        setPendingFor(accepted ? null : owner);
+        setTerms({ owner, accepted });
       } catch {
         settled = false;
       } finally {
@@ -167,12 +173,13 @@ export function TermsGate({ children, hosts }: { children: ReactNode; hosts?: Re
     const controller = session.current;
     if (owner === null || controller === null) throw new Error('No signed-in account');
     await acceptTerms(owner, requiredTermsVersion, controller.signal);
-    if (!controller.signal.aborted) setPendingFor(null);
+    if (!controller.signal.aborted) setTerms({ owner, accepted: true });
   }, [owner]);
 
-  const required = owner !== null && pendingFor === owner;
+  const answered = owner !== null && terms?.owner === owner ? terms : null;
+  const required = answered !== null && !answered.accepted;
   return (
-    <>
+    <TermsClearedContext.Provider value={owner === null || (answered !== null && answered.accepted)}>
       <View testID="terms-gate-app" style={styles.app} aria-hidden={required} accessibilityElementsHidden={required} importantForAccessibility={required ? 'no-hide-descendants' : 'auto'} pointerEvents={required ? 'none' : 'auto'}>
         {children}
       </View>
@@ -181,7 +188,7 @@ export function TermsGate({ children, hosts }: { children: ReactNode; hosts?: Re
           <TermsConsent key={owner} onAccept={accept} onSignOut={() => signOut().then(outcome => outcome.ok)} />
         </SafeAreaView>
       ) : hosts}
-    </>
+    </TermsClearedContext.Provider>
   );
 }
 

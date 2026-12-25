@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAccess } from '@/features/access';
+import { TrailSurface, useTrailActions, useTrailHold } from '@/features/onboarding';
 import { readOperatorAccess, kaelTabBarHostPadding, SwipeView } from '@/features/shared';
 import { horizonColors } from '@/theme/palette';
 
@@ -23,6 +24,8 @@ export function MeRoute() {
   const safeArea = useSafeAreaInsets();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerAnchorTop, setPickerAnchorTop] = useState<number | undefined>(undefined);
+  useTrailHold(pickerOpen);
+  const trail = useTrailActions();
   const userId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const mode: MeMode = access.phase === 'worker' ? 'worker' : access.phase === 'client' ? 'client' : 'guest';
   const customer = useCustomerData(userId, mode === 'worker' ? 'settings' : 'all');
@@ -56,7 +59,7 @@ export function MeRoute() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <TrailSurface place="me"><SafeAreaView style={styles.safe} edges={['top']}>
       <SwipeView testID="me-pages" style={styles.page} onSwipeRight={() => { handOffKaelTab('me', 'community'); router.replace('/community'); }}>
       <MeScreen
         mode={mode}
@@ -70,7 +73,7 @@ export function MeRoute() {
         onNotifications={() => router.push({ pathname: '/section', params: { id: mode === 'worker' ? 'worker-notifications' : 'notifications' } })}
         onEditProfile={userId === null ? undefined : () => router.push({ pathname: '/section', params: { id: 'personal-info' } })}
         onChooseMode={anchorTop => { setPickerAnchorTop(anchorTop); setPickerOpen(true); }}
-        onSignIn={role => { access.setIntent(role); router.push({ pathname: '/phone', params: { role } }); }}
+        onSignIn={role => { trail?.touch('me-sign-in'); access.setIntent(role); router.push({ pathname: '/phone', params: { role } }); }}
         onSignOut={() => { void access.signOut(); }}
         onOpenOperator={() => router.push({ pathname: '/section', params: { id: 'operator-escalations' } })}
       />
@@ -88,7 +91,7 @@ export function MeRoute() {
           onClose={() => { access.cancelModeRequest(); setPickerOpen(false); }}
         />
       )}
-    </SafeAreaView>
+    </SafeAreaView></TrailSurface>
   );
 }
 

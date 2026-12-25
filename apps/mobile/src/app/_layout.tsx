@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 
 import { AccessProvider, AccessStack, AppUsageTracker, getDefaultAccessServices } from '@/features/access';
-import { JobSignoffHost, SectionCacheGuard, TermsGate } from '@/features/horizon';
+import { JobSignoffHost, SectionCacheGuard, TermsGate, TrailHost } from '@/features/horizon';
 import { PreferencesProvider, usePreferences } from '@/lib/preferences-provider';
 import { useTypeface } from '@/theme/use-typeface';
 import { hideWebScrollbars } from '@/theme/web-scrollbars';
@@ -24,7 +24,9 @@ export default function RootLayout() {
         <AppUsageTracker />
         <SectionCacheGuard />
         <TermsGate hosts={<JobSignoffHost />}>
-          <AccessStack />
+          <TrailHost>
+            <AccessStack />
+          </TrailHost>
         </TermsGate>
       </AccessProvider>
     </PreferencesProvider>

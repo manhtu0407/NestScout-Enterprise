@@ -19,7 +19,7 @@ export function ActionButton({ label, accessibilityLabel, onPress, secondary = f
       disabled={disabled}
       onPress={onPress}
       style={[styles.action, secondary && styles.actionSecondary, wide && styles.wide, disabled && styles.disabled]}
-      wrapperStyle={styles.actionWrap}
+      wrapperStyle={wide ? undefined : styles.actionWrap}
     >
       <Text style={[styles.actionLabel, secondary && styles.actionSecondaryLabel]}>{label}</Text>
     </PressScale>
@@ -35,7 +35,7 @@ const styles = StyleSheet.create({
   actionWrap: { flex: 1 },
   action: { height: card.actionHeight, borderRadius: card.actionRadius, alignItems: 'center', justifyContent: 'center', backgroundColor: cardColors.actionFill },
   actionSecondary: { backgroundColor: cardColors.actionSecondaryFill },
-  wide: { minWidth: card.emptyActionMinWidth, paddingHorizontal: card.emptyActionPaddingHorizontal, marginTop: card.emptyActionTop },
+  wide: { minWidth: card.emptyActionMinWidth, paddingHorizontal: card.emptyActionPaddingHorizontal },
   actionLabel: { color: cardColors.actionLabel, fontSize: card.actionSize, fontWeight: card.actionWeight },
   actionSecondaryLabel: { color: cardColors.actionSecondaryLabel },
   disabled: { opacity: metrics.disabledOpacity },

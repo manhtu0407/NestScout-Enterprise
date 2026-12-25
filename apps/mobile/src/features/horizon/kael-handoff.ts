@@ -22,6 +22,8 @@ export function consumeKaelHandoff(): string | null {
   return handoff !== null && 'prompt' in handoff ? handoff.prompt : null;
 }
 
+export const helpPrompt = 'Kael ơi, mình cần giúp khi dùng NestScout.';
+
 export function requestPrompt(request: { title: string; status: string; nextAction: string }): string {
   return `Kael ơi, giúp mình với yêu cầu "${request.title}". Trạng thái hiện tại: ${request.status}. ${request.nextAction} Mình nên làm gì tiếp theo?`;
 }
