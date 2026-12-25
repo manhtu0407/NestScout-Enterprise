@@ -33,4 +33,11 @@ begin
 end;
 $function$;
 
-update auth.users set banned_until = '9999-12-31 23:59:59+00'::timestamptz where banned_until = 'infinity'::timestamptz;
+do $$
+begin
+  perform pg_catalog.set_config('lock_timeout', '5s', true);
+  lock table public.account_deletion_requests in exclusive mode;
+  perform pg_catalog.set_config('lock_timeout', '0', true);
+  update auth.users set banned_until = '9999-12-31 23:59:59+00'::timestamptz where banned_until = 'infinity'::timestamptz;
+end;
+$$;
