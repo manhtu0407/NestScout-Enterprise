@@ -67,9 +67,10 @@ begin
     destination:=case when new.kind='job_offered' then 'worker-offers'
       when new.kind in ('debt_notice','payout_update') then 'worker-earnings'
       when exists(select from public.service_requests where id=new.request_id and owner_id=recipient) then 'requests'
+      when new.request_id is not null then 'worker-notifications'
       else 'notifications' end;
   when 'service_quotes' then
-    if new.basis<>'kael_evidence' then return new; end if;
+    if new.basis not in ('kael_evidence','market_research') then return new; end if;
     select owner_id into recipient from public.service_requests where id=new.request_id;
     destination:='quotes';
   when 'service_quote_scope_reviews' then
@@ -90,11 +91,11 @@ begin
     if recipient=new.author_id then return new; end if;
     destination:='community';
   when 'service_cases' then
-    select case when j.worker_id=new.opened_by then r.owner_id else j.worker_id end into recipient
+    select case when j.worker_id=new.opened_by then r.owner_id else j.worker_id end,
+      case when j.worker_id=new.opened_by then 'requests' else 'worker-notifications' end into recipient,destination
     from public.service_jobs j join public.service_requests r on r.id=j.request_id where j.id=new.job_id;
-    destination:='notifications';
   when 'service_requests' then
-    perform nestscout_private.queue_device_push(j.worker_id,'notifications',event||':'||txid_current())
+    perform nestscout_private.queue_device_push(j.worker_id,'worker-notifications',event||':'||txid_current())
       from public.service_jobs j where j.request_id=new.id;
     return new;
   when 'finance_reward_awards' then

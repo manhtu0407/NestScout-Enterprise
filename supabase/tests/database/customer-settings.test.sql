@@ -69,6 +69,10 @@ select is((select ticket from nestscout_private.device_push where recipient=auth
 update nestscout_private.device_push set due=now() where recipient=auth.uid();
 select public.dispatch_devices(jsonb_build_array((public.dispatch_devices(null)->0)||'{"outcome":"resend"}'::jsonb));
 select ok((select ticket is null and due is not null and sends=1 from nestscout_private.device_push where recipient=auth.uid()),'Failed receipt queues a bounded fresh send');
+insert into public.service_quotes(request_id,version,scope,amount_minor,currency,expires_at,basis,price_provenance)
+select id,100,'Tap repair',120000,'VND',now()+interval '1 hour','market_research','{}'::jsonb
+from public.service_requests where owner_id=auth.uid() limit 1;
+select is((select count(*)::int from nestscout_private.device_push where recipient=auth.uid() and destination='quotes' and event_key<>'sample'),1,'A market quote creates just one push alongside its inbox notification');
 select public.set_consent('push_notifications',false,'2026-11-09');
 select is((select count(*)::int from nestscout_private.device_push where recipient=auth.uid()),0,'Withdrawal clears pending device deliveries');
 

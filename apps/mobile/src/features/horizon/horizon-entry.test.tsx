@@ -97,16 +97,16 @@ beforeEach(() => {
   mockLoad.mockResolvedValue({ conversationId: null, busy: false, messages: [], tasks: [], approvals: [] });
 });
 
-test('a worker push in client mode waits for role verification before opening the offer', async () => {
+test.each(['worker-offers', 'worker-notifications'])('a %s push waits for role verification before leaving client mode', async destination => {
   const view = await renderEntry();
   try {
     Object.assign(mockAccess, { pendingMode: 'worker' });
-    await act(async () => mockTap('worker-offers'));
+    await act(async () => mockTap(destination));
     expect(mockAccess.switchMode).toHaveBeenCalledWith('worker');
     expect(mockPush).not.toHaveBeenCalled();
     Object.assign(mockAccess, { pendingMode: null, phase: 'worker' });
     await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/section', params: { id: 'worker-offers' } });
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/section', params: { id: destination } });
   } finally {
     Object.assign(mockAccess, { pendingMode: null, phase: 'client' });
   }

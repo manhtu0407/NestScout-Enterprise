@@ -114,7 +114,7 @@ export function HorizonEntry() {
     if (!kaelUserId) return;
     pendingPush.current = null;
     if (destination === 'community') return router.push('/community');
-    const mode = destination === 'worker-offers' || destination === 'worker-earnings' ? 'worker'
+    const mode = destination === 'worker-offers' || destination === 'worker-earnings' || destination === 'worker-notifications' ? 'worker'
       : destination === 'quotes' || destination === 'requests' ? 'client' : kaelMode;
     if (mode === kaelMode) return navigatePush(destination);
     pendingPush.current = { userId: kaelUserId, destination, mode };
