@@ -8,7 +8,7 @@ type FinanceCapability = 'loading' | 'disabled' | 'enabled' | 'failed';
 export function useFinanceCapability(userId: string | null, audience: 'customer' | 'worker'): FinanceCapability {
   const [result, setResult] = useState<{ key: string; state: FinanceCapability }>();
   const target = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
-  const key = userId !== null && (target === 'hosted-canary' || target === 'local') ? audience + ':' + userId : null;
+  const key = userId !== null && target ? target + ':' + audience + ':' + userId : null;
   useEffect(() => {
     if (userId === null || key === null) return;
     const control = new AbortController();
@@ -17,8 +17,7 @@ export function useFinanceCapability(userId: string | null, audience: 'customer'
       if (!control.signal.aborted) setResult({ key, state });
     };
     void (async () => {
-      const { target } = loadConfig();
-      if (target !== 'hosted-canary' && target !== 'local') return publish('disabled');
+      if (loadConfig().target !== target) return publish('disabled');
       const response = await authenticatedRequest(userId, 'rpc/finance_participant_capability', {
         method: 'POST', signal: control.signal, body: JSON.stringify({ p_audience: audience }),
       });
@@ -40,7 +39,7 @@ export function useFinanceCapability(userId: string | null, audience: 'customer'
       clearTimeout(expiry);
       setResult(previous => previous?.key === key ? undefined : previous);
     };
-  }, [audience, key, userId]);
+  }, [audience, key, target, userId]);
   if (key === null) return 'disabled';
   return result?.key === key ? result.state : 'loading';
 }
