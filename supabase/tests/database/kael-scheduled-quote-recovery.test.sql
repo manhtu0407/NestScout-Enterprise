@@ -119,6 +119,8 @@ begin
     update auth.users set raw_app_meta_data='{}'::jsonb where id=customer;
     result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
     assert result->>'status'='evidence_unavailable', 'Pilot research must not price ordinary requests';
+    assert public.kael_edge_start_account_run(customer,gen_random_uuid(),null,'client','Check pricing','edge-'||gen_random_uuid())->'account_quotes_enabled' = 'true'::jsonb,
+      'Account admission exposes the enabled quote policy';
     update nestscout_private.kael_pilot_search_attempts set pilot_id=null where run_id=market_run;
     result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
     assert result->>'status'='no_eligible_reviewer', 'A test worker must not receive an ordinary proposal';
@@ -137,6 +139,11 @@ begin
     assert not exists(select 1 from public.service_invitations i where i.quote_id=recovered_quote), 'Customer approval is still required';
     perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
     assert public.accept_service_quote(recovered_quote,1)=recovered_quote, 'The customer accepts the reviewed version';
+    update nestscout_private.kael_intelligence_policy set account_quotes_enabled=false where id;
+    perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+    assert public.kael_edge_start_account_run(customer,gen_random_uuid(),null,'client','Check availability','edge-'||gen_random_uuid())->'account_quotes_enabled' = 'false'::jsonb,
+      'A new turn cannot offer a price while issuance is disabled';
+    assert nestscout_private.kael_quote_pair(customer,worker), 'Disabling issuance must preserve account handoff eligibility';
     select id into strict invitation from public.service_invitations i where i.quote_id=recovered_quote and i.worker_id=worker;
     perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
     job := public.accept_or_hold_service_invitation(invitation,recovered_quote,1,recovered_quote);

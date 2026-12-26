@@ -1,23 +1,62 @@
 alter table nestscout_private.kael_intelligence_policy
   add column account_quotes_enabled boolean not null default false;
 
-create function nestscout_private.kael_quote_account(p_actor uuid)
+create function nestscout_private.kael_ordinary_account(p_actor uuid)
 returns boolean language sql stable set search_path = ''
 as $$
   select exists (
     select 1 from auth.users u
-    join nestscout_private.kael_intelligence_policy i on i.id and i.enabled and i.account_quotes_enabled
     where u.id = p_actor and not coalesce(u.is_anonymous,false) and u.deleted_at is null
       and (u.banned_until is null or u.banned_until <= statement_timestamp())
       and not (coalesce(u.raw_app_meta_data,'{}'::jsonb) ?| array['test_run','test_role'])
   );
 $$;
+revoke all on function nestscout_private.kael_ordinary_account(uuid) from public, anon, authenticated, service_role;
+
+create function nestscout_private.kael_quote_account(p_actor uuid)
+returns boolean language sql stable set search_path = ''
+as $$
+  select nestscout_private.kael_ordinary_account(p_actor) and exists (
+    select 1 from nestscout_private.kael_intelligence_policy where id and enabled and account_quotes_enabled
+  );
+$$;
 revoke all on function nestscout_private.kael_quote_account(uuid) from public, anon, authenticated, service_role;
+
+create or replace function nestscout_private.kael_edge_start_account_run(p_actor uuid, p_request_id uuid,
+  p_conversation_id uuid, p_mode text, p_user_text text, p_holder text)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_actor uuid := nestscout_private.kael_server_actor(p_actor);
+  v_policy nestscout_private.kael_intelligence_policy;
+  v_started jsonb;
+  v_charged bigint;
+begin
+  if p_holder is null or p_holder !~ '^edge-[a-f0-9-]{36}$' then
+    return jsonb_build_object('status','invalid');
+  end if;
+  select * into v_policy from nestscout_private.kael_intelligence_policy where id;
+  if not found or not v_policy.enabled then
+    return jsonb_build_object('status','unavailable');
+  end if;
+  if not nestscout_private.has_consent(v_actor,'ai_sharing') then
+    return jsonb_build_object('status','consent_required');
+  end if;
+  v_started := nestscout_private.kael_edge_begin_run(v_actor,p_request_id,p_conversation_id,p_mode,p_user_text,p_holder);
+  if v_started->>'status'='started' then
+    select u.charged_tokens into v_charged from nestscout_private.kael_account_token_usage u
+      where u.actor_id=v_actor and u.month=nestscout_private.kael_quota_month(clock_timestamp());
+    return v_started || jsonb_build_object('account_quotes_enabled',nestscout_private.kael_quote_account(v_actor),
+      'quota_exhausted', coalesce(v_charged,0) >= v_policy.monthly_token_limit);
+  end if;
+  return v_started;
+end;
+$$;
 
 create function nestscout_private.kael_quote_pair(p_customer uuid, p_worker uuid)
 returns boolean language sql stable set search_path = ''
 as $$
-  select (nestscout_private.kael_quote_account(p_customer) and nestscout_private.kael_quote_account(p_worker))
+  select (nestscout_private.kael_ordinary_account(p_customer) and nestscout_private.kael_ordinary_account(p_worker))
     or exists (
       select 1 from auth.users c join auth.users w on w.id = p_worker
       where c.id = p_customer and c.raw_app_meta_data->>'test_role' = 'customer'
