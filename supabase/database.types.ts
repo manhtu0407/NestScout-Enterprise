@@ -495,14 +495,14 @@ isOneToOne: false
                   ]
                 },"push_tokens": {
                   Row: {
-                    "platform": string,"registered_at": string,"token": string,"user_id": string
+                    "auth_session": string | null,"platform": string,"registered_at": string,"token": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "platform": string,"registered_at"?: string,"token": string,"user_id"?: string
+                    "auth_session"?: string | null,"platform": string,"registered_at"?: string,"token": string,"user_id"?: string
                   }
                   Update: {
-                    "platform"?: string,"registered_at"?: string,"token"?: string,"user_id"?: string
+                    "auth_session"?: string | null,"platform"?: string,"registered_at"?: string,"token"?: string,"user_id"?: string
                   }
                   Relationships: [
 
@@ -1333,6 +1333,9 @@ isOneToOne: false
                            },
 "decline_service_invitation":
 { Args: { "p_invitation_id": string,"p_quote_id": string,"p_quote_version": number }; Returns: string
+                           },
+"dispatch_devices":
+{ Args: { "p_results": Json }; Returns: Json
                            },
 "escalate_service_job":
 { Args: { "p_key": string,"p_note"?: string,"p_request_id": string }; Returns: Json

@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { EntryRedirect, useAccess } from '@/features/access';
+import { useDevicePush } from './device-push';
 import { Sidebar } from './sidebar';
 import { createDraftSync } from './composer-draft-sync';
 import { loadPendingRequest, SwipeView } from '@/features/shared';
@@ -102,6 +103,35 @@ export function HorizonEntry() {
   const sidebarName = sidebarIdentityName(access.phase === 'worker', identity, worker.data.profile?.display_name);
   const kaelUserId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const kaelMode = access.phase === 'worker' ? 'worker' : 'client';
+  const pendingPush = useRef<{ userId: string; destination: string; mode: 'worker' | 'client' } | null>(null);
+  const navigatePush = useCallback((destination: string) => {
+    if (destination === 'requests') return router.push('/requests');
+    const id = destination === 'worker-offers' || destination === 'worker-earnings' || destination === 'quotes'
+      ? destination : kaelMode === 'worker' ? 'worker-notifications' : 'notifications';
+    router.push({ pathname: '/section', params: { id } });
+  }, [kaelMode, router]);
+  const openPush = useCallback((destination: string) => {
+    if (!kaelUserId) return;
+    pendingPush.current = null;
+    if (destination === 'community') return router.push('/community');
+    const mode = destination === 'worker-offers' || destination === 'worker-earnings' || destination === 'worker-notifications' ? 'worker'
+      : destination === 'quotes' || destination === 'requests' ? 'client' : kaelMode;
+    if (mode === kaelMode) return navigatePush(destination);
+    pendingPush.current = { userId: kaelUserId, destination, mode };
+    access.switchMode(mode);
+  }, [access, kaelMode, kaelUserId, navigatePush, router]);
+  useDevicePush(kaelUserId, openPush);
+  useEffect(() => {
+    const pushTarget = pendingPush.current;
+    if (!pushTarget) return;
+    if (access.userId !== pushTarget.userId) {
+      pendingPush.current = null;
+      return;
+    }
+    if (!kaelUserId || access.pendingMode) return;
+    pendingPush.current = null;
+    if (kaelMode === pushTarget.mode) navigatePush(pushTarget.destination);
+  }, [access.pendingMode, access.userId, kaelMode, kaelUserId, navigatePush]);
   const kael = useKaelConversation(kaelUserId, kaelMode);
   const refreshCards = kael.refreshCards;
   useEffect(() => { foregroundRef.current = refreshCards; }, [refreshCards]);

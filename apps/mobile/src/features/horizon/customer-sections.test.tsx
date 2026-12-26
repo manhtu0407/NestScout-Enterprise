@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Linking } from 'react-native';
+import { renderHook, act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { WorkflowError, recordConsent, setPreferredVisit, submitSupportRequest, type DispatchSummary } from '@/features/shared';
 import { authenticatedRequest } from '@/lib/authenticated-rest';
@@ -6,6 +7,7 @@ import { authenticatedRequest } from '@/lib/authenticated-rest';
 import type { CustomerData, CustomerDataController } from './use-customer-data';
 import { CustomerSection } from './customer-sections';
 import { useCustomerData } from './use-customer-data';
+import { setDevicePush, useDevicePush } from './device-push';
 import { QuotesScreen } from './quotes-screen';
 import { sampleQuotes } from './content';
 
@@ -22,6 +24,51 @@ jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: (...args: unkno
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), submitSupportRequest: jest.fn(), setPreferredVisit: jest.fn(), recordConsent: jest.fn() }));
 
 const mockSetAiConsent = jest.fn();
+const mockPermission = jest.fn();
+const mockRemove = jest.fn();
+const mockClearResponse = jest.fn();
+const mockResponse = { notification: { request: { content: { data: { delivery: 'unique', destination: 'worker-offers' } } } } };
+jest.mock('expo-notifications', () => ({
+  getPermissionsAsync: () => mockPermission(),
+  getLastNotificationResponse: () => mockResponse,
+  clearLastNotificationResponse: () => mockClearResponse(),
+  addPushTokenListener: () => ({ remove: mockRemove }),
+  addNotificationResponseReceivedListener: (handle: (response: typeof mockResponse) => void) => {
+    handle(mockResponse);
+    return { remove: mockRemove };
+  },
+  getExpoPushTokenAsync: async () => ({ data: 'ExpoPushToken[device]' }),
+}));
+jest.mock('expo-secure-store', () => ({ getItemAsync: async () => null, setItemAsync: jest.fn(), deleteItemAsync: jest.fn() }));
+jest.mock('expo-constants', () => ({ easConfig: { projectId: 'test' } }));
+
+test('a cold-start tap and its duplicate callback open one screen and release both listeners', async () => {
+  const open = jest.fn();
+  const view = await renderHook(() => useDevicePush('user-1', open));
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledWith('worker-offers');
+  expect(mockClearResponse).toHaveBeenCalledTimes(1);
+  await view.unmount();
+  expect(mockRemove).toHaveBeenCalledTimes(2);
+});
+
+test('device registration requires system permission and persists consent before binding the token', async () => {
+  const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  mockPermission.mockResolvedValueOnce({ granted: false, canAskAgain: false });
+  await expect(setDevicePush('user-1', true)).rejects.toThrow('Permission required');
+  expect(open).toHaveBeenCalled();
+  open.mockRestore();
+  mockPermission.mockResolvedValueOnce({ granted: true });
+  const request = jest.mocked(authenticatedRequest);
+  jest.mocked(recordConsent).mockImplementation(jest.requireActual('@/features/shared').recordConsent);
+  request.mockClear();
+  request.mockResolvedValue({ ok: true, json: async () => '2026-12-26T00:00:00Z' } as Response);
+  await setDevicePush('user-1', true);
+  await setDevicePush('user-1', false);
+  expect(request.mock.calls.map(call => call[1])).toEqual(['rpc/set_consent', 'rpc/register_push_token', 'rpc/set_consent']);
+  request.mockReset();
+  jest.mocked(recordConsent).mockReset();
+});
 
 const empty: CustomerData = {
   requests: [], quotes: [], pinnedIds: new Set(), notifications: [], profile: null, avatar: null, photos: new Map(), savedWorkers: [], settings: null, phone: '', jobWorkers: [], dispatch: new Map(),

@@ -46,5 +46,35 @@ select is((select location from public.service_requests where description = 'Kh�
 select throws_ok($$select public.submit_service_request('20000000-0000-4000-8000-000000000003', 'Quá dài', repeat('a', 201))$$, '22023', 'invalid request', 'A location over 200 characters is rejected');
 reset role;
 
+insert into auth.sessions(id,user_id) values ('10000000-0000-4000-8000-0000000000a1','00000000-0000-4000-8000-0000000000a1');
+select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated","session_id":"10000000-0000-4000-8000-0000000000a1"}',true);
+set local role authenticated;
+select throws_ok($$select public.dispatch_devices(null)$$,'42501',null,'Clients cannot claim or settle pushes');
+select throws_ok($$select public.register_push_token('ExpoPushToken[device1]','ios')$$,'22023','consent required','No push without consent');
+select public.set_consent('push_notifications',true,'2026-11-09');
+select public.register_push_token('ExpoPushToken[device1]','ios');
+select public.register_push_token('ExpoPushToken[device2]','ios');
+reset role;
+select nestscout_private.queue_device_push(auth.uid(),'quotes','sample');
+select nestscout_private.queue_device_push(auth.uid(),'quotes','sample');
+create temporary table claimed as select public.dispatch_devices(null) as items;
+select is((select jsonb_array_length(items) from claimed),2,'One delivery for each distinct device');
+select is(public.dispatch_devices(null),'[]'::jsonb,'A concurrent sender cannot reclaim active work');
+select public.dispatch_devices((select jsonb_build_array((items->0)||'{"outcome":"unregistered"}'::jsonb) from claimed));
+select is((select count(*)::int from public.push_tokens where user_id=auth.uid()),1,'Only the stale device is removed');
+select public.dispatch_devices((select jsonb_build_array((items->1)||'{"outcome":"accepted","ticket":"first"}'::jsonb) from claimed));
+update nestscout_private.device_push set due=now() where recipient=auth.uid();
+select public.dispatch_devices(jsonb_build_array((public.dispatch_devices(null)->0)||'{"outcome":"retry"}'::jsonb));
+select is((select ticket from nestscout_private.device_push where recipient=auth.uid()),'first','Missing receipt keeps its ticket');
+update nestscout_private.device_push set due=now() where recipient=auth.uid();
+select public.dispatch_devices(jsonb_build_array((public.dispatch_devices(null)->0)||'{"outcome":"resend"}'::jsonb));
+select ok((select ticket is null and due is not null and sends=1 from nestscout_private.device_push where recipient=auth.uid()),'Failed receipt queues a bounded fresh send');
+insert into public.service_quotes(request_id,version,scope,amount_minor,currency,expires_at,basis,price_provenance)
+select id,100,'Tap repair',120000,'VND',now()+interval '1 hour','market_research','{}'::jsonb
+from public.service_requests where owner_id=auth.uid() limit 1;
+select is((select count(*)::int from nestscout_private.device_push where recipient=auth.uid() and destination='quotes' and event_key<>'sample'),1,'A market quote creates just one push alongside its inbox notification');
+select public.set_consent('push_notifications',false,'2026-11-09');
+select is((select count(*)::int from nestscout_private.device_push where recipient=auth.uid()),0,'Withdrawal clears pending device deliveries');
+
 select * from finish();
 rollback;

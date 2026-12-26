@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { useCallback, useEffect, useState } from 'react';
-import { Image, StyleSheet, Text } from 'react-native';
+import { Image, Platform, StyleSheet, Text } from 'react-native';
 
 import { Icon, PressScale, type CustomerSettings } from '@/features/shared';
 import { appearances, languages, type Appearance, type Language } from '@/lib/preferences';
@@ -146,7 +146,7 @@ export function SettingsScreen({ onBack, guest = false, onOpenPrivacy, settings,
       {guest ? null : <SupportSection title={strings.notifications}>
         {saveError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{saveError}</Text> : null}
         <SupportCard>
-          <SupportRow leading={rowArt('push')} title={strings.push} detail={strings.pushDetail} trailing={switchFor('push', strings.push)} />
+          {Platform.OS !== 'web' && <SupportRow leading={rowArt('push')} title={strings.push} detail={strings.pushDetail} trailing={switchFor('push', strings.push)} />}
           <SupportRow leading={rowArt('quotes')} title={strings.quotes} trailing={switchFor('quotes', strings.quotes)} />
           <SupportRow leading={rowArt('messages')} title={strings.messages} trailing={switchFor('messages', strings.messages)} />
           <SupportRow leading={rowArt('promotions')} title={strings.promotions} trailing={switchFor('promotions', strings.promotions)} />

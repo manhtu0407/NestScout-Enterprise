@@ -6,20 +6,31 @@ export type DispatchDependencies = {
   log?: (event: Record<string, string | number>) => void;
 };
 
-type Delivery = { notification_id: string; title: string; body: string; tokens: string[] };
-type Ticket = { status?: unknown; message?: unknown };
+type Delivery = { id: string; lease: string; destination: string; token: string; ticket: string | null };
+type Ticket = { status?: string; id?: string; details?: { error?: string } };
 
-const expoEndpoint = 'https://exp.host/--/api/v2/push/send';
-const batchSize = 50;
+const endpoint = 'https://exp.host/--/api/v2/push/';
+const messages: Record<string, string> = {
+  quotes: 'Bạn có cập nhật về báo giá.',
+  'worker-offers': 'Có đề nghị mới cần bạn xem.',
+  'worker-earnings': 'Thu nhập của bạn có cập nhật.',
+  community: 'Bạn có cập nhật trong cộng đồng.',
+  requests: 'Yêu cầu dịch vụ của bạn có cập nhật.',
+};
+
+function outcome(row: Delivery, result?: Ticket) {
+  const ref = { id: row.id, lease: row.lease };
+  if (result?.status === 'error' && result.details?.error === 'DeviceNotRegistered') return { ...ref, outcome: 'unregistered' };
+  if (row.ticket && result?.status === 'error') return { ...ref, outcome: 'resend' };
+  if (result?.status === 'ok') {
+    if (row.ticket) return { ...ref, outcome: 'delivered' };
+    if (typeof result.id === 'string' && result.id.length > 0) return { ...ref, outcome: 'accepted', ticket: result.id };
+  }
+  return { ...ref, outcome: 'retry' };
+}
 
 function respond(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-}
-
-function isDelivery(value: unknown): value is Delivery {
-  const row = typeof value === 'object' && value !== null ? value as Record<string, unknown> : null;
-  return row !== null && typeof row.notification_id === 'string' && typeof row.title === 'string' && typeof row.body === 'string'
-    && Array.isArray(row.tokens) && row.tokens.every(token => typeof token === 'string');
 }
 
 function constantTimeEqual(left: string, right: string): boolean {
@@ -44,21 +55,20 @@ export function createPushDispatch({ env, fetcher = fetch, log = console.error }
     return response.json();
   };
 
-  const sendToExpo = async (delivery: Delivery): Promise<string | null> => {
-    if (delivery.tokens.length === 0) return 'no_tokens';
-    let failure: string | null = null;
-    for (let start = 0; start < delivery.tokens.length; start += batchSize) {
-      const batch = delivery.tokens.slice(start, start + batchSize).map(to => ({ to, title: delivery.title, body: delivery.body, sound: 'default' }));
-      const response = await fetcher(expoEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(batch) });
-      if (!response.ok) {
-        failure = `expo_http_${response.status}`;
-        continue;
-      }
-      const payload = await response.json() as { data?: Ticket[] };
-      const rejected = (payload.data ?? []).find(ticket => ticket.status !== 'ok');
-      if (rejected) failure = typeof rejected.message === 'string' ? rejected.message.slice(0, 160) : 'expo_ticket_error';
-    }
-    return failure;
+  const submit = async (rows: Delivery[], receipts: boolean) => {
+    const payload = receipts ? { ids: rows.map(row => row.ticket) } : rows.map(row => ({
+      to: row.token, title: 'NestScout', body: messages[row.destination] ?? 'Bạn có cập nhật mới.',
+      sound: 'default', data: { destination: row.destination, delivery: row.id }, ttl: 1800,
+    }));
+    const response = await fetcher(endpoint + (receipts ? 'getReceipts' : 'send'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error('Expo unavailable');
+    const { data } = await response.json() as { data: Ticket[] | Record<string, Ticket> };
+    if (receipts && !Array.isArray(data)) return rows.map(row => outcome(row, data[row.ticket ?? '']));
+    if (!receipts && Array.isArray(data) && data.length === rows.length) return rows.map((row, i) => outcome(row, data[i]));
+    throw new Error('Unexpected Expo response');
   };
 
   return async function handle(request: Request): Promise<Response> {
@@ -69,33 +79,21 @@ export function createPushDispatch({ env, fetcher = fetch, log = console.error }
     }
     if (!constantTimeEqual(request.headers.get('x-dispatch-secret') ?? '', secret)) return respond(401, { error: 'Unauthorized.' });
 
-    let claimed: unknown;
     try {
-      claimed = await rpc('claim_push_deliveries', { p_limit: 100 });
+      const batch = await rpc('dispatch_devices', { p_results: null }) as Delivery[];
+      if (!Array.isArray(batch)) throw new Error('Invalid batch');
+      let retry = 0;
+      for (const receipts of [true, false]) {
+        const rows = batch.filter(row => Boolean(row.ticket) === receipts);
+        if (!rows.length) continue;
+        const results = await submit(rows, receipts).catch(() => rows.map(row => outcome(row)));
+        retry += results.filter(row => row.outcome === 'retry' || row.outcome === 'resend').length;
+        await rpc('dispatch_devices', { p_results: results });
+      }
+      return respond(retry ? 502 : 200, { claimed: batch.length, retry });
     } catch {
-      log({ event: 'push_claim_failed' });
-      return respond(502, { error: 'Could not claim deliveries.' });
+      log({ event: 'push_dispatch_failed' });
+      return respond(502, { error: 'Push dispatch failed.' });
     }
-    const deliveries = Array.isArray(claimed) ? claimed.filter(isDelivery) : [];
-
-    let sent = 0;
-    let failed = 0;
-    for (const delivery of deliveries) {
-      let failure: string | null;
-      try {
-        failure = await sendToExpo(delivery);
-      } catch {
-        failure = 'expo_unreachable';
-      }
-      try {
-        await rpc('finish_push_delivery', { p_notification_id: delivery.notification_id, p_error: failure });
-      } catch {
-        log({ event: 'push_finish_failed', notification_id: delivery.notification_id });
-      }
-      if (failure === null) sent += 1;
-      else failed += 1;
-    }
-    log({ event: 'push_dispatch_done', claimed: deliveries.length, sent, failed });
-    return respond(200, { claimed: deliveries.length, sent, failed });
   };
 }
