@@ -80,8 +80,8 @@ begin
     'scope',scope,'units',1,'exclusions','No gas','min_vnd',price,'max_vnd',price,'perplexity_id','local-test','formula','hcm-labor-v2','knowledge_ref',source_ref,'case_id',source_id,
     'selected',jsonb_build_array(jsonb_build_object('url',urls->>0,'min_vnd',price,'max_vnd',price),
       jsonb_build_object('url',urls->>1,'min_vnd',price,'max_vnd',price))));
-  insert into public.service_requests(id,owner_id,submission_key,service_id,description,location)
-  values(request_id,customer,approval,'aircon',description || E'\nThời gian mong muốn: ' || scheduled,'District 7');
+  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+  request_id := public.submit_service_request(approval,description || E'\nThời gian mong muốn: ' || scheduled,'District 7','aircon');
   insert into public.kael_tasks(id,conversation_id,owner_id,title,kind,status,artifact)
   values(task,conversation,customer,'Scheduled AC cleaning','service_request','completed',jsonb_build_object(
     'draft',jsonb_build_object('description',description,'preferred_time',scheduled,'location','District 7'),
@@ -114,6 +114,45 @@ begin
   result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
   assert result->>'status'='stale_draft', 'No unrelated description differences are accepted';
   update public.service_requests r set description='Clean one standard air conditioner' || E'\nThời gian mong muốn: ' || scheduled where r.id=request_id;
+  begin
+    update nestscout_private.kael_intelligence_policy set enabled=true, account_quotes_enabled=true where id;
+    update auth.users set raw_app_meta_data='{}'::jsonb where id=customer;
+    result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
+    assert result->>'status'='evidence_unavailable', 'Pilot research must not price ordinary requests';
+    assert public.kael_edge_start_account_run(customer,gen_random_uuid(),null,'client','Check pricing','edge-'||gen_random_uuid())->'account_quotes_enabled' = 'true'::jsonb,
+      'Account admission exposes the enabled quote policy';
+    update nestscout_private.kael_pilot_search_attempts set pilot_id=null where run_id=market_run;
+    result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
+    assert result->>'status'='no_eligible_reviewer', 'A test worker must not receive an ordinary proposal';
+    update auth.users set raw_app_meta_data='{}'::jsonb where id=worker;
+    update nestscout_private.kael_intelligence_policy set account_quotes_enabled=false where id;
+    result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
+    assert result->>'status'='evidence_unavailable', 'The account pricing switch must fail closed';
+    update nestscout_private.kael_intelligence_policy set account_quotes_enabled=true where id;
+    result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
+    assert result->>'status'='proposed', result::text;
+    recovered_quote := (result->>'quote_id')::uuid;
+    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+    assert not public.kael_evidence_quote_ready(recovered_quote,1), 'A customer cannot skip worker review';
+    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
+    assert public.worker_decide_quote_scope(recovered_quote,1,true)->>'status'='agreed', 'The selected worker agrees';
+    assert not exists(select 1 from public.service_invitations i where i.quote_id=recovered_quote), 'Customer approval is still required';
+    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+    assert public.accept_service_quote(recovered_quote,1)=recovered_quote, 'The customer accepts the reviewed version';
+    update nestscout_private.kael_intelligence_policy set account_quotes_enabled=false where id;
+    perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+    assert public.kael_edge_start_account_run(customer,gen_random_uuid(),null,'client','Check availability','edge-'||gen_random_uuid())->'account_quotes_enabled' = 'false'::jsonb,
+      'A new turn cannot offer a price while issuance is disabled';
+    assert nestscout_private.kael_quote_pair(customer,worker), 'Disabling issuance must preserve account handoff eligibility';
+    select id into strict invitation from public.service_invitations i where i.quote_id=recovered_quote and i.worker_id=worker;
+    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
+    job := public.accept_or_hold_service_invitation(invitation,recovered_quote,1,recovered_quote);
+    assert job->>'kind'='job' and public.accept_or_hold_service_invitation(invitation,recovered_quote,1,recovered_quote)=job, job::text;
+    assert (select count(*) from public.service_jobs j where j.quote_id=recovered_quote)=1, 'One ordinary assignment survives replay';
+    raise exception using errcode='PRA04';
+  exception when sqlstate 'PRA04' then
+    null;
+  end;
   result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
   assert result->>'status'='proposed' and result->>'version'='1', result::text;
   assert public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope)=result, 'Exact retry must not create a duplicate quote';
