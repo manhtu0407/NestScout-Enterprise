@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.10.1",
+      "date": "2026-12-26",
+      "commit": "8e636fb0a20cf97d14ccd910d6eb3c7494bc9ce6",
+      "notes": [
+        {
+          "kind": "fix",
+          "text": "Sửa lỗi mã mời và đề xuất giá không hiển thị"
+        }
+      ]
+    },
+    {
       "version": "0.10.0",
       "date": "2026-12-26",
       "commit": "6b96f42da1768d70068d0db1f3c866a8f2a5452b",
