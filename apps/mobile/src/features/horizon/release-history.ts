@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-26",
+      "commit": "e5eee2256cdb5a7c8753ed50aa59287d88943169",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm báo giá Kael để thợ và khách cùng xác nhận"
+        }
+      ]
+    },
+    {
       "version": "0.8.0",
       "date": "2026-12-25",
       "commit": "493c11f5928fd31142e68d50344e5b2967ec537f",
