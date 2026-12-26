@@ -5,12 +5,12 @@ import { useFinanceCapability } from './use-finance-capability';
 
 import { formatNational, toNationalDigits, useAccess } from '@/features/access';
 import { useTrailActions } from '@/features/onboarding';
-import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, forgetMyLocations, readDeletionRequest, readReviewReactions, toggleReviewReaction, recordConsent, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
+import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, forgetMyLocations, readDeletionRequest, readReviewReactions, toggleReviewReaction, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
 
 import { navigationTitle, type UserProfile } from './content';
 import { HelpScreen } from './help-screen';
 import { jobChangesApiFor } from './job-changes-api';
-import { legalDocument } from './legal-content';
+import { setDevicePush, useDevicePreference } from './device-push';
 import { useAiConsent } from './use-ai-consent';
 import { NotificationsScreen } from './notifications-screen';
 import { ProfileEditScreen } from './profile-edit-screen';
@@ -78,12 +78,16 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     avatarHeaders: data.avatar?.headers,
   }), [data.profile, data.phone, data.avatar]);
 
-  const currentSettings = data.settings ?? defaultSettings;
+  const device = useDevicePreference(id === 'settings' ? userId : null);
+  const currentSettings = useMemo(() => ({ ...(data.settings ?? defaultSettings), push: device.enabled && (data.settings?.push ?? true) }), [data.settings, device.enabled]);
   const changeSettings = async (next: CustomerSettings) => {
     if (userId !== null && next.push !== currentSettings.push) {
-      await recordConsent(userId, 'push_notifications', next.push, legalDocument('vi', 'privacy').versionId, new AbortController().signal);
+      await setDevicePush(userId, next.push);
+      device.setEnabled(next.push);
+      await customer.saveSettings(next);
+      return;
     }
-    await customer.saveSettings(next);
+    await customer.saveSettings({ ...next, push: data.settings?.push ?? true });
   };
 
   if (id === 'help') {

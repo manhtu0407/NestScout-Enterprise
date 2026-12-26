@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { EntryRedirect, useAccess } from '@/features/access';
+import { useDevicePush } from './device-push';
 import { Sidebar } from './sidebar';
 import { createDraftSync } from './composer-draft-sync';
 import { loadPendingRequest, SwipeView } from '@/features/shared';
@@ -102,6 +103,15 @@ export function HorizonEntry() {
   const sidebarName = sidebarIdentityName(access.phase === 'worker', identity, worker.data.profile?.display_name);
   const kaelUserId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const kaelMode = access.phase === 'worker' ? 'worker' : 'client';
+  const openPush = useCallback((destination: string) => {
+    if (destination === 'community') return router.push('/community');
+    if (kaelMode === 'client' && destination === 'requests') return router.push('/requests');
+    const id = kaelMode === 'worker'
+      ? destination === 'worker-offers' || destination === 'worker-earnings' ? destination : 'worker-notifications'
+      : destination === 'quotes' ? destination : 'notifications';
+    router.push({ pathname: '/section', params: { id } });
+  }, [kaelMode, router]);
+  useDevicePush(kaelUserId, openPush);
   const kael = useKaelConversation(kaelUserId, kaelMode);
   const refreshCards = kael.refreshCards;
   useEffect(() => { foregroundRef.current = refreshCards; }, [refreshCards]);

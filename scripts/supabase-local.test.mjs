@@ -10,6 +10,38 @@ import { main as runLocalAction, validateLocalConfig, scopedLocalPilotEnvironmen
 import { localTools, safeToolResult } from './supabase-mcp.mjs';
 
 const config = parse(readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8'));
+test('push transport isolates failures, checks receipts and never forwards private content', async () => {
+  const { createPushDispatch } = await import('../supabase/functions/push-dispatch/handler.ts');
+  const env = { PUSH_DISPATCH_SECRET: 'test-only', SUPABASE_URL: 'https://db.invalid', SUPABASE_SERVICE_ROLE_KEY: 'internal' };
+  const calls = [];
+  const settled = [];
+  const handler = createPushDispatch({ env, fetcher: async (url, init) => {
+    calls.push(url);
+    const body = JSON.parse(init.body);
+    if (url.startsWith(env.SUPABASE_URL)) {
+      if (body.p_results) settled.push(...body.p_results);
+      return Response.json(body.p_results ? [] : [
+        { id: 'a', lease: 'lease', token: 'one', destination: 'quotes', body: 'private' },
+        { id: 'b', lease: 'lease', token: 'two', destination: 'community' },
+        { id: 'c', lease: 'lease', token: 'three', ticket: 'pending' },
+      ]);
+    }
+    if (url.endsWith('getReceipts')) {
+      assert.deepEqual(body, { ids: ['pending'] });
+      return Response.json({ data: { pending: { status: 'error', details: { error: 'DeviceNotRegistered' } } } });
+    }
+    assert.equal(init.body.includes('private'), false);
+    assert.deepEqual(body.map(row => row.to), ['one', 'two']);
+    return Response.json({ data: [{ status: 'ok', id: 'accepted' }, { status: 'error' }] });
+  } });
+  const invoke = secret => handler(new Request('https://push.invalid', { method: 'POST', headers: { 'x-dispatch-secret': secret } }));
+  assert.equal((await invoke('wrong')).status, 401);
+  assert.equal(calls.length, 0);
+  assert.equal((await invoke('test-only')).status, 502);
+  assert.deepEqual(settled.map(row => [row.id, row.outcome]), [['c', 'unregistered'], ['a', 'accepted'], ['b', 'retry']]);
+  assert.equal(settled[1].ticket, 'accepted');
+});
+
 const stackId = 'a'.repeat(64);
 const status = {
   identity: { id: stackId, project_root: 'fixture-root', branch_context: 'refs/heads/fixture' },
@@ -71,7 +103,8 @@ test('Kael can serve on the isolated local stack without changing phone authenti
   assert.equal(config.auth.enable_signup, false);
   assert.equal(config.auth.enable_anonymous_sign_ins, false);
   assert.equal(config.auth.sms, undefined);
-  assert.deepEqual(Object.keys(config.functions).sort(), ['finance', 'kael', 'kael-media-cleanup', 'kael-vision-canary', 'send-sms-hook']);
+  assert.deepEqual(Object.keys(config.functions).sort(), ['finance', 'kael', 'kael-media-cleanup', 'kael-vision-canary', 'push-dispatch', 'send-sms-hook']);
+  assert.deepEqual({ ...config.functions['push-dispatch'] }, { verify_jwt: false });
   assert.deepEqual({ ...config.functions.finance }, { verify_jwt: true, static_files: ['./functions/finance/finance.wasm'] });
   assert.deepEqual({ ...config.functions['send-sms-hook'] }, { verify_jwt: false });
   const importMap = '../scripts/kael-edge-imports.json';

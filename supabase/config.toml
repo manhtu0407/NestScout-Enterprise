@@ -89,3 +89,6 @@ stack = true
 
 [experimental.pgdelta]
 enabled = false
+
+[functions.push-dispatch]
+verify_jwt = false

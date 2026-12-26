@@ -6,6 +6,7 @@ import { authenticatedRequest } from '@/lib/authenticated-rest';
 import type { CustomerData, CustomerDataController } from './use-customer-data';
 import { CustomerSection } from './customer-sections';
 import { useCustomerData } from './use-customer-data';
+import { setDevicePush } from './device-push';
 import { QuotesScreen } from './quotes-screen';
 import { sampleQuotes } from './content';
 
@@ -22,6 +23,29 @@ jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: (...args: unkno
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), submitSupportRequest: jest.fn(), setPreferredVisit: jest.fn(), recordConsent: jest.fn() }));
 
 const mockSetAiConsent = jest.fn();
+const mockPermission = jest.fn();
+jest.mock('expo-notifications', () => ({
+  getPermissionsAsync: () => mockPermission(),
+  getExpoPushTokenAsync: async () => ({ data: 'ExpoPushToken[device]' }),
+}));
+jest.mock('expo-secure-store', () => ({ getItemAsync: async () => null, setItemAsync: jest.fn(), deleteItemAsync: jest.fn() }));
+jest.mock('expo-constants', () => ({ easConfig: { projectId: 'test' } }));
+
+test('device registration requires system permission and persists consent before binding the token', async () => {
+  const open = jest.spyOn(require('react-native').Linking, 'openSettings').mockResolvedValue(undefined);
+  mockPermission.mockResolvedValueOnce({ granted: false, canAskAgain: false });
+  await expect(setDevicePush('user-1', true)).rejects.toThrow('Permission required');
+  expect(open).toHaveBeenCalled();
+  open.mockRestore();
+  mockPermission.mockResolvedValueOnce({ granted: true });
+  const request = jest.mocked(authenticatedRequest);
+  request.mockClear();
+  request.mockResolvedValue({ ok: true, json: async () => '2026-12-26T00:00:00Z' } as Response);
+  await setDevicePush('user-1', true);
+  await setDevicePush('user-1', false);
+  expect(request.mock.calls.map(call => call[1])).toEqual(['rpc/set_consent', 'rpc/register_push_token', 'rpc/set_consent']);
+  request.mockReset();
+});
 
 const empty: CustomerData = {
   requests: [], quotes: [], pinnedIds: new Set(), notifications: [], profile: null, avatar: null, photos: new Map(), savedWorkers: [], settings: null, phone: '', jobWorkers: [], dispatch: new Map(),
