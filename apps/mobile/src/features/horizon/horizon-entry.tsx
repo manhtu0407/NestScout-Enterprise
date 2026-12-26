@@ -103,15 +103,32 @@ export function HorizonEntry() {
   const sidebarName = sidebarIdentityName(access.phase === 'worker', identity, worker.data.profile?.display_name);
   const kaelUserId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const kaelMode = access.phase === 'worker' ? 'worker' : 'client';
+  const [pushTarget, setPushTarget] = useState<{ userId: string; destination: string; mode: 'worker' | 'client' } | null>(null);
   const openPush = useCallback((destination: string) => {
+    if (!kaelUserId) return;
+    setPushTarget(null);
     if (destination === 'community') return router.push('/community');
-    if (kaelMode === 'client' && destination === 'requests') return router.push('/requests');
-    const id = kaelMode === 'worker'
-      ? destination === 'worker-offers' || destination === 'worker-earnings' ? destination : 'worker-notifications'
-      : destination === 'quotes' ? destination : 'notifications';
-    router.push({ pathname: '/section', params: { id } });
-  }, [kaelMode, router]);
+    const mode = destination === 'worker-offers' || destination === 'worker-earnings' ? 'worker'
+      : destination === 'quotes' || destination === 'requests' ? 'client' : kaelMode;
+    if (mode !== kaelMode) access.switchMode(mode);
+    setPushTarget({ userId: kaelUserId, destination, mode });
+  }, [access, kaelMode, kaelUserId, router]);
   useDevicePush(kaelUserId, openPush);
+  useEffect(() => {
+    if (!pushTarget) return;
+    if (access.userId !== pushTarget.userId) {
+      setPushTarget(null);
+      return;
+    }
+    if (!kaelUserId || access.pendingMode) return;
+    setPushTarget(null);
+    if (kaelMode !== pushTarget.mode) return;
+    const { destination } = pushTarget;
+    if (destination === 'requests') return router.push('/requests');
+    const id = destination === 'worker-offers' || destination === 'worker-earnings' || destination === 'quotes'
+      ? destination : kaelMode === 'worker' ? 'worker-notifications' : 'notifications';
+    router.push({ pathname: '/section', params: { id } });
+  }, [access.pendingMode, access.userId, kaelMode, kaelUserId, pushTarget, router]);
   const kael = useKaelConversation(kaelUserId, kaelMode);
   const refreshCards = kael.refreshCards;
   useEffect(() => { foregroundRef.current = refreshCards; }, [refreshCards]);

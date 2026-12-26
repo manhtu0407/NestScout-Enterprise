@@ -24,11 +24,13 @@ test('push transport isolates failures, checks receipts and never forwards priva
         { id: 'a', lease: 'lease', token: 'one', destination: 'quotes', body: 'private' },
         { id: 'b', lease: 'lease', token: 'two', destination: 'community' },
         { id: 'c', lease: 'lease', token: 'three', ticket: 'pending' },
+        { id: 'd', lease: 'lease', token: 'four', ticket: 'failed' },
+        { id: 'e', lease: 'lease', token: 'five', ticket: 'missing' },
       ]);
     }
     if (url.endsWith('getReceipts')) {
-      assert.deepEqual(body, { ids: ['pending'] });
-      return Response.json({ data: { pending: { status: 'error', details: { error: 'DeviceNotRegistered' } } } });
+      assert.deepEqual(body, { ids: ['pending', 'failed', 'missing'] });
+      return Response.json({ data: { pending: { status: 'error', details: { error: 'DeviceNotRegistered' } }, failed: { status: 'error' } } });
     }
     assert.equal(init.body.includes('private'), false);
     assert.deepEqual(body.map(row => row.to), ['one', 'two']);
@@ -38,8 +40,8 @@ test('push transport isolates failures, checks receipts and never forwards priva
   assert.equal((await invoke('wrong')).status, 401);
   assert.equal(calls.length, 0);
   assert.equal((await invoke('test-only')).status, 502);
-  assert.deepEqual(settled.map(row => [row.id, row.outcome]), [['c', 'unregistered'], ['a', 'accepted'], ['b', 'retry']]);
-  assert.equal(settled[1].ticket, 'accepted');
+  assert.deepEqual(settled.map(row => [row.id, row.outcome]), [['c', 'unregistered'], ['d', 'resend'], ['e', 'retry'], ['a', 'accepted'], ['b', 'retry']]);
+  assert.equal(settled[3].ticket, 'accepted');
 });
 
 const stackId = 'a'.repeat(64);

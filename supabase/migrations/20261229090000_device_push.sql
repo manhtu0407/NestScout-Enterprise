@@ -11,6 +11,7 @@ create table nestscout_private.device_push (
   due timestamptz default now(),
   lease uuid,
   ticket text,
+  sends integer not null default 0,
   tries integer not null default 0,
   outcome text,
   unique(token,event_key)
@@ -140,9 +141,10 @@ begin
           and t.user_id=d.recipient and t.registered_at<=d.created_at;
       end if;
       update nestscout_private.device_push set lease=null, outcome=item->>'outcome',
-        ticket=coalesce(item->>'ticket',ticket),
-        tries=case when item->>'outcome'='accepted' then 0 else tries end,
+        ticket=case when item->>'outcome'='resend' then null else coalesce(item->>'ticket',ticket) end,
+        tries=case when item->>'outcome' in ('accepted','resend') then 0 else tries end,
         due=case when item->>'outcome'='accepted' then now()+interval '15 minutes'
+          when item->>'outcome'='resend' and sends<5 then now()+interval '5 minutes'
           when item->>'outcome'='retry' and tries<5 then now()+interval '5 minutes' end
       where id=(item->>'id')::uuid and lease=(item->>'lease')::uuid;
     end loop;
@@ -151,12 +153,13 @@ begin
   delete from nestscout_private.device_push where created_at<now()-interval '1 day';
   with picked as (
     select d.id,nestscout_private.push_enabled(d.recipient,d.destination)
-      and (s.not_after is null or s.not_after>now()) and d.tries<5 as eligible
+      and (s.not_after is null or s.not_after>now()) and d.tries<5 and (d.ticket is not null or d.sends<5) as eligible
     from nestscout_private.device_push d join public.push_tokens t on t.token=d.token and t.user_id=d.recipient
     join auth.sessions s on s.id=t.auth_session and s.user_id=t.user_id
     where d.due<=now() order by d.due,d.id limit 100 for update of d skip locked
   ), leased as (
     update nestscout_private.device_push d set lease=gen_random_uuid(),tries=tries+1,
+      sends=sends+case when ticket is null then 1 else 0 end,
       due=case when p.eligible then now()+interval '5 minutes' end
     from picked p where p.id=d.id returning d.*
   ) select coalesce(jsonb_agg(jsonb_build_object('id',id,'lease',lease,'token',token,'ticket',ticket,'destination',destination)),'[]')

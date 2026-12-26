@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
@@ -66,6 +66,8 @@ export function useDevicePreference(userId: string | null) {
 }
 
 export function useDevicePush(userId: string | null, open: Open) {
+  const onOpen = useRef(open);
+  useEffect(() => { onOpen.current = open; }, [open]);
   useEffect(() => {
     if (!userId || !supportsPush()) return;
     const controller = new AbortController();
@@ -80,7 +82,7 @@ export function useDevicePush(userId: string | null, open: Open) {
         if (!data || typeof data.delivery !== 'string' || data.delivery === last || typeof data.destination !== 'string') return;
         last = data.delivery;
         api.clearLastNotificationResponse();
-        open(data.destination);
+        onOpen.current(data.destination);
       };
       subscriptions.push(api.addNotificationResponseReceivedListener(handle));
       handle(api.getLastNotificationResponse());
@@ -97,5 +99,5 @@ export function useDevicePush(userId: string | null, open: Open) {
     };
     void start().catch(() => undefined);
     return () => { controller.abort(); subscriptions.forEach(subscription => subscription.remove()); };
-  }, [userId, open]);
+  }, [userId]);
 }

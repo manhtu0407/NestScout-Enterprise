@@ -21,6 +21,7 @@ const messages: Record<string, string> = {
 function outcome(row: Delivery, result?: Ticket) {
   const ref = { id: row.id, lease: row.lease };
   if (result?.status === 'error' && result.details?.error === 'DeviceNotRegistered') return { ...ref, outcome: 'unregistered' };
+  if (row.ticket && result?.status === 'error') return { ...ref, outcome: 'resend' };
   if (result?.status === 'ok') {
     if (row.ticket) return { ...ref, outcome: 'delivered' };
     if (typeof result.id === 'string' && result.id.length > 0) return { ...ref, outcome: 'accepted', ticket: result.id };
@@ -86,7 +87,7 @@ export function createPushDispatch({ env, fetcher = fetch, log = console.error }
         const rows = batch.filter(row => Boolean(row.ticket) === receipts);
         if (!rows.length) continue;
         const results = await submit(rows, receipts).catch(() => rows.map(row => outcome(row)));
-        retry += results.filter(row => row.outcome === 'retry').length;
+        retry += results.filter(row => row.outcome === 'retry' || row.outcome === 'resend').length;
         await rpc('dispatch_devices', { p_results: results });
       }
       return respond(retry ? 502 : 200, { claimed: batch.length, retry });

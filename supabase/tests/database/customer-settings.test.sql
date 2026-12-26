@@ -62,6 +62,13 @@ select is((select jsonb_array_length(items) from claimed),2,'One delivery for ea
 select is(public.dispatch_devices(null),'[]'::jsonb,'A concurrent sender cannot reclaim active work');
 select public.dispatch_devices((select jsonb_build_array((items->0)||'{"outcome":"unregistered"}'::jsonb) from claimed));
 select is((select count(*)::int from public.push_tokens where user_id=auth.uid()),1,'Only the stale device is removed');
+select public.dispatch_devices((select jsonb_build_array((items->1)||'{"outcome":"accepted","ticket":"first"}'::jsonb) from claimed));
+update nestscout_private.device_push set due=now() where recipient=auth.uid();
+select public.dispatch_devices(jsonb_build_array((public.dispatch_devices(null)->0)||'{"outcome":"retry"}'::jsonb));
+select is((select ticket from nestscout_private.device_push where recipient=auth.uid()),'first','Missing receipt keeps its ticket');
+update nestscout_private.device_push set due=now() where recipient=auth.uid();
+select public.dispatch_devices(jsonb_build_array((public.dispatch_devices(null)->0)||'{"outcome":"resend"}'::jsonb));
+select ok((select ticket is null and due is not null and sends=1 from nestscout_private.device_push where recipient=auth.uid()),'Failed receipt queues a bounded fresh send');
 select public.set_consent('push_notifications',false,'2026-11-09');
 select is((select count(*)::int from nestscout_private.device_push where recipient=auth.uid()),0,'Withdrawal clears pending device deliveries');
 

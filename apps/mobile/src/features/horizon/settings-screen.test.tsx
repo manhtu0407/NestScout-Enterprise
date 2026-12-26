@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { defaultPreferences } from '@/lib/preferences';
 import { PreferencesProvider } from '@/lib/preferences-provider';
@@ -14,6 +14,18 @@ afterEach(() => {
 });
 
 const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
+
+test('web settings omit the device permission switch without hiding other preferences', async () => {
+  const os = Platform.OS;
+  try {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+    await renderSettings();
+    expect(screen.queryByRole('switch', { name: 'Thông báo đẩy' })).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Báo giá mới' })).toBeTruthy();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+  }
+});
 
 function renderSettings(onBack = jest.fn()) {
   return render(<SafeAreaProvider initialMetrics={metrics}><SettingsScreen onBack={onBack}/></SafeAreaProvider>);
