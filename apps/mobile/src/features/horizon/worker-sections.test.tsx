@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import { loadConfig } from '@/lib/config';
+import { Share } from 'react-native';
+import { CustomerInviteRow, WorkerInviteRow } from './invite-rows';
 import { formatMoney } from './content';
 import type { WorkerData, WorkerDataController } from './use-worker-data';
 import { useWorkerData } from './use-worker-data';
@@ -185,6 +187,8 @@ test('the payout entry shows an unknown balance even when work was accepted', as
 
 test.each([
   ['testflight', null, false, false],
+  ['testflight', '2099-01-01T00:00:00Z', true, false],
+  ['app-store', '2099-01-01T00:00:00Z', true, false],
   ['hosted-canary', { code: 'PGRST202' }, false, false],
   ['hosted-canary', null, false, false],
   ['hosted-canary', '2000-01-01T00:00:00Z', false, false],
@@ -210,12 +214,50 @@ test.each([
       expect(screen.queryByText('Tài khoản quyết toán')).toBeNull();
     } else {
       expect(screen.getByLabelText('Rút về ngân hàng, chưa mở')).toBeTruthy();
-      expect(calls()).toEqual(target === 'testflight' ? [] : ['rpc/finance_participant_capability']);
+      expect(calls()).toEqual(['rpc/finance_participant_capability']);
       expect(Boolean(screen.queryByText('Không xác minh được quyền tài chính'))).toBe(failed);
     }
   } finally {
     if (savedTarget === undefined) delete process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
     else process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = savedTarget;
+  }
+});
+
+test.each(['testflight', 'app-store', 'kael-hosted-preview'] as const)('%s lets eligible workers review proposals and share a code for a customer to claim', async target => {
+  const previous = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
+  process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = target;
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+  const code = 'ABCDEF0123456789AB';
+  const request = jest.mocked(authenticatedRequest);
+  try {
+    jest.mocked(loadConfig).mockReturnValue({ target, supabaseUrl: 'https://fixture.invalid', supabasePublishableKey: 'fixture' });
+    request.mockImplementation(async (user, path, options) => {
+      const body = JSON.parse(String(options?.body ?? '{}'));
+      const worker = user === 'worker-1';
+      const claimed = !worker && body.p_code === code.toLowerCase();
+      const value = path === 'rpc/finance_participant_capability'
+        ? body.p_audience === (worker ? 'worker' : 'customer') ? '2099-01-01T00:00:00Z' : null
+        : path === 'rpc/finance_referral' ? { state: 'ready', code: worker ? code : '1234567890ABCDEF12', claimed, can_claim: !worker && !claimed } : [];
+      return { ok: true, json: async () => value } as Response;
+    });
+    jest.mocked(useWorkerData).mockReturnValue(controller());
+    const view = await render(<WorkerInviteRow userId="worker-1" />);
+    await waitFor(() => expect(screen.getByLabelText('Mã mời của bạn').props.accessibilityState.disabled).toBe(false));
+    await fireEvent.press(screen.getByLabelText('Mã mời của bạn'));
+    await fireEvent.press(screen.getByLabelText('Chia sẻ mã'));
+    expect(share).toHaveBeenCalledWith({ message: 'Mã mời NestScout của tôi: ' + code });
+    await view.rerender(<CustomerInviteRow userId="customer-1" />);
+    await waitFor(() => expect(screen.getByLabelText('Nhập mã mời').props.accessibilityState.disabled).toBe(false));
+    await fireEvent.press(screen.getByLabelText('Nhập mã mời'));
+    await fireEvent.changeText(screen.getByLabelText('Mã mời từ thợ'), code);
+    await fireEvent.press(screen.getByText('Xác nhận mã mời'));
+    expect(await screen.findByText('Đã ghi nhận mã mời')).toBeTruthy();
+    await view.rerender(<WorkerSection id="worker-offers" onBack={jest.fn()} />);
+    await waitFor(() => expect(request).toHaveBeenCalledWith('worker-1', 'rpc/worker_scope_proposals', expect.anything()));
+  } finally {
+    share.mockRestore();
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
+    else process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = previous;
   }
 });
 
