@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
-import { readConsent, recordConsent, registerPushToken, unregisterPushToken } from '../shared/account-compliance-repository';
+import { readConsent, recordConsent, registerPushToken, unregisterPushToken } from '@/features/shared';
 import { legalDocument } from './legal-content';
 
 function notifications(): typeof import('expo-notifications') {
@@ -10,7 +10,10 @@ function notifications(): typeof import('expo-notifications') {
 }
 
 const storageKey = (userId: string) => 'horizon.push.' + userId;
-const native = Platform.OS === 'ios' || Platform.OS === 'android';
+function supportsPush() {
+  return (Platform.OS === 'ios' || Platform.OS === 'android') && Constants.executionEnvironment !== 'storeClient'
+    && Boolean(Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId);
+}
 type Open = (destination: string) => void;
 
 async function connect(userId: string, ask: boolean, signal: AbortSignal) {
@@ -37,16 +40,16 @@ async function connect(userId: string, ask: boolean, signal: AbortSignal) {
 
 export async function setDevicePush(userId: string, enabled: boolean) {
   const signal = new AbortController().signal;
-  if (enabled && native) return connect(userId, true, signal);
+  if (enabled && supportsPush()) return connect(userId, true, signal);
   if (enabled) throw new Error('Native app required');
   await recordConsent(userId, 'push_notifications', false, legalDocument('vi', 'privacy').versionId, signal);
-  if (native) await SecureStore.deleteItemAsync(storageKey(userId));
+  if (supportsPush()) await SecureStore.deleteItemAsync(storageKey(userId));
 }
 
 export function useDevicePreference(userId: string | null) {
   const [active, setActive] = useState<string | null>(null);
   useEffect(() => {
-    if (!userId || !native) return;
+    if (!userId || !supportsPush()) return;
     const controller = new AbortController();
     const refresh = async () => {
       const token = await SecureStore.getItemAsync(storageKey(userId));
@@ -64,7 +67,7 @@ export function useDevicePreference(userId: string | null) {
 
 export function useDevicePush(userId: string | null, open: Open) {
   useEffect(() => {
-    if (!userId || !native) return;
+    if (!userId || !supportsPush()) return;
     const controller = new AbortController();
     const { signal } = controller;
     const subscriptions: { remove(): void }[] = [];
