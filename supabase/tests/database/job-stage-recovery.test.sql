@@ -330,5 +330,13 @@ update nestscout_private.arrival_events a set id=e.id,at=e.created_at from publi
 select nestscout_private.archive_prior_arrivals();
 select is_empty($$select from nestscout_private.arrival_events where job_id=current_setting('test.j6')::uuid and kind='arrived'$$,
   'Paused travel never inherits a historical arrival during migration');
+set local role authenticated;
+select set_config('test.cancel_arrival',public.request_job_change(current_setting('test.j6')::uuid,'cancel',null,'Đổi kế hoạch')::text,true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
+select is(public.decide_job_change(current_setting('test.cancel_arrival')::uuid,'agreed'),'agreed','Worker support never blocks agreed cancellation');
+reset role;
+select is_empty($$select from public.service_jobs where id=current_setting('test.j6')::uuid$$,'Agreed cancellation released the job');
+select is((select count(*) from nestscout_private.admin_support_rows where job_id=current_setting('test.j6')::uuid
+  and reporter_kind='worker' and source='support'),1::bigint,'Worker support survives agreed cancellation without duplicate records');
 select * from finish();
 rollback;
