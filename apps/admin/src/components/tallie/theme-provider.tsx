@@ -4,7 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -24,10 +24,37 @@ type ThemeProviderState = {
 
 const ThemeProviderContext = createContext<ThemeProviderState | null>(null);
 
+const systemThemeQuery = "(prefers-color-scheme: dark)";
+const themeListeners = new Set<() => void>();
+
 function getSystemTheme(): "dark" | "light" {
-  return window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
+  return window.matchMedia(systemThemeQuery).matches ? "dark" : "light";
+}
+
+function getServerSystemTheme(): "dark" | "light" {
+  return "light";
+}
+
+function watchSystemTheme(onChange: () => void) {
+  const media = window.matchMedia(systemThemeQuery);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function watchStoredTheme(onChange: () => void) {
+  themeListeners.add(onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    themeListeners.delete(onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+function getStoredTheme(storageKey: string, defaultTheme: Theme): Theme {
+  const stored = localStorage.getItem(storageKey);
+  return stored === "light" || stored === "dark" || stored === "system"
+    ? stored
+    : defaultTheme;
 }
 
 export function ThemeProvider({
@@ -35,21 +62,16 @@ export function ThemeProvider({
   defaultTheme = "system",
   storageKey = "tallie-theme",
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    if (typeof window === "undefined") return defaultTheme;
-
-    const stored = localStorage.getItem(storageKey);
-    if (stored === "light" || stored === "dark" || stored === "system") {
-      return stored;
-    }
-
-    return defaultTheme;
-  });
-
-  const [systemTheme, setSystemTheme] = useState<"dark" | "light">(() => {
-    if (typeof window === "undefined") return "light";
-    return getSystemTheme();
-  });
+  const theme = useSyncExternalStore(
+    watchStoredTheme,
+    () => getStoredTheme(storageKey, defaultTheme),
+    () => defaultTheme,
+  );
+  const systemTheme = useSyncExternalStore(
+    watchSystemTheme,
+    getSystemTheme,
+    getServerSystemTheme,
+  );
 
   const resolvedTheme = theme === "system" ? systemTheme : theme;
 
@@ -59,17 +81,10 @@ export function ThemeProvider({
     root.classList.add(resolvedTheme);
   }, [resolvedTheme]);
 
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => setSystemTheme(getSystemTheme());
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-
   const setTheme = useCallback(
     (nextTheme: Theme) => {
       localStorage.setItem(storageKey, nextTheme);
-      setThemeState(nextTheme);
+      themeListeners.forEach((notify) => notify());
     },
     [storageKey],
   );
