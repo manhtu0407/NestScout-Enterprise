@@ -8,7 +8,7 @@ export function BasisNotice({ basis, noun, productionPriceVerified = false }: { 
       {isFixtureBasis(basis)
         ? `Test ${noun} — not a real price or commitment.`
         : basis === 'kael_evidence' && productionPriceVerified
-          ? 'Kael prepared these terms from market evidence. The Worker agreed to this exact scope and price.'
+          ? 'Kael prepared these terms from market evidence. A Worker is found after you accept this exact scope and price.'
           : hasCommercialQuoteTerms(basis, productionPriceVerified)
             ? `This ${noun} uses a verified official price.`
             : `This ${noun} has no verified official price and cannot be accepted here.`}

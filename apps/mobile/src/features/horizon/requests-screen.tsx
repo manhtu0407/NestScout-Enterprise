@@ -118,9 +118,9 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
   const visitLabel = localize('Mong muốn', 'Preferred time');
   const visitValue = request.preferredVisitAt
     ? localize(`${formatVisit(request.preferredVisitAt)} · chưa phải lịch hẹn đã xác nhận`, `${formatVisit(request.preferredVisitAt)} · appointment not yet confirmed`) : null;
-  const status = request.unverifiedProposal ? localize(request.status, 'Price proposal cannot be approved yet') : request.status;
+  const status = request.unverifiedProposal ? localize(request.status, 'Price proposal is locked') : request.status;
   const nextAction = request.unverifiedProposal
-    ? localize(request.nextAction, 'You can approve after the professional’s agreement to the scope and price is verified.') : request.nextAction;
+    ? localize(request.nextAction, 'Turn on “Share data with Kael” in Settings › Privacy to accept this price.') : request.nextAction;
   return (
     <View style={styles.card}>
       {photos.length > 0 ? <JobPhotoHeader photos={photos} title={request.title} /> : null}

@@ -60,12 +60,12 @@ test('a request without quotes waits for a quote', () => {
   expect(deriveRequestProgress([], undefined, now)).toMatchObject({ step: 0, stage: 'waiting', quoteCount: 0, status: 'Đang chờ báo giá', nextAction: expect.stringContaining('nhờ Kael đề xuất giá') });
 });
 
-test('an unsigned Kael proposal keeps the submitted milestone until the Worker agrees', () => {
+test('a Kael price waits for the Customer as soon as it is issued and stays locked only without consent', () => {
   const proposal = quote({ basis: 'kael_evidence' });
   const views = toRequestViews({ requests: [request], quotes: [proposal], activity: emptyActivity }, now);
-  expect(views[0]).toMatchObject({ id: request.id, step: 0, quoteCount: 1, unverifiedProposal: true, status: 'Chưa thể duyệt đề xuất giá' });
-  const signed = { ...proposal, productionPriceVerified: true };
-  expect(deriveRequestProgress([signed], undefined, now)).toMatchObject({ step: 1, quoteCount: 1, status: 'Có báo giá mới' });
+  expect(views[0]).toMatchObject({ id: request.id, step: 0, quoteCount: 1, unverifiedProposal: true, status: 'Đề xuất giá đang tạm khoá', nextAction: expect.stringContaining('Chia sẻ dữ liệu với Kael') });
+  const issued = { ...proposal, productionPriceVerified: true };
+  expect(deriveRequestProgress([issued], undefined, now)).toMatchObject({ step: 1, quoteCount: 1, status: 'Có báo giá mới', nextAction: expect.stringContaining('Bạn chấp nhận giá rồi hệ thống mới tìm thợ') });
 });
 
 test('an open quote needs the customer and counts once', () => {

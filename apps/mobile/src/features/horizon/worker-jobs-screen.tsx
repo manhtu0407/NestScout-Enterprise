@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { counterQuoteScope, decideQuoteScope, fieldText, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, PressScale, readQuoteScopeProposals, type QuoteScopeProposal, SwipeView } from '@/features/shared';
+import { fieldText, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, PressScale, SwipeView } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -39,7 +39,6 @@ type Props = {
   initialStage: WorkerJobStage;
   jobs: readonly WorkerJob[];
   perform: WorkerPerform;
-  quoteReviewerId?: string;
   jobChanges?: { userId: string; api: JobChangesApi };
   onBack: () => void;
   onAskKael?: (job: WorkerJob) => void;
@@ -68,7 +67,7 @@ type CardProps = { financeEnabled?: boolean; job: WorkerJob; actions: Actions; f
 
 const maxText = 4000;
 
-export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId, jobChanges, financeEnabled, onBack, onAskKael, sample = false }: Props) {
+export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, financeEnabled, onBack, onAskKael, sample = false }: Props) {
   const stagesTarget = useOnboardingTarget('job-stages');
   const [stage, setStage] = useState(initialStage);
   const [notice, setNotice] = useState<string | null>(null);
@@ -181,7 +180,6 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
             <Text style={styles.stripText}>Tiền đã về chưa? Xem ở Rút tiền.</Text>
           </View>
         ) : null}
-        {stage === 'offer' && quoteReviewerId ? <QuoteScopeReviews userId={quoteReviewerId} /> : null}
         {visible.length > 0 ? (
           visible.map(job => (
             <JobCard
@@ -205,79 +203,6 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, quoteReviewerId,
       </ScrollView>
     </SwipeView>
   );
-}
-
-function QuoteScopeReviews({ userId }: { userId: string }) {
-  const [proposals, setProposals] = useState<QuoteScopeProposal[]>([]);
-  const [counter, setCounter] = useState<{ quoteId: string; amount: string; reason: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const session = useRef<AbortController | null>(null);
-  const deciding = useRef(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    session.current = controller;
-    void readQuoteScopeProposals(userId, controller.signal).then(items => {
-      if (!controller.signal.aborted) setProposals(items);
-    }).catch(() => {
-      if (!controller.signal.aborted) setMessage('Không tải được phạm vi và giá đề xuất. Mở lại mục Công việc để thử lại.');
-    });
-    return () => controller.abort();
-  }, [userId]);
-
-  const decide = async (proposal: QuoteScopeProposal, agreed: boolean | 'counter') => {
-    const signal = session.current?.signal;
-    if (!signal || signal.aborted || deciding.current) return;
-    const amount = Number(counter?.amount);
-    const reason = counter?.reason.trim() ?? '';
-    if (agreed === 'counter' && (counter?.quoteId !== proposal.quote_id || !Number.isSafeInteger(amount)
-      || amount < 10000 || amount > 100000000 || amount === proposal.amount_minor || Array.from(reason).length < 12)) {
-      setMessage('Nhập tổng tiền khác và nêu rõ lý do đề xuất.');
-      return;
-    }
-    deciding.current = true;
-    setBusy(true);
-    setMessage(null);
-    try {
-      if (agreed === 'counter') await counterQuoteScope(userId, proposal, amount, reason, signal);
-      else await decideQuoteScope(userId, proposal, agreed, signal);
-      if (signal.aborted) return;
-      setProposals(current => current.filter(item => item.quote_id !== proposal.quote_id));
-      setCounter(null);
-      setMessage(agreed === 'counter' ? 'Đã gửi giá đề xuất lại để Kael xem xét.' : agreed ? 'Đã ghi nhận phạm vi và giá đề xuất.' : 'Đã từ chối phạm vi và giá.');
-    } catch (failure) {
-      if (!signal.aborted) setMessage(workflowMessage(failure));
-    } finally {
-      deciding.current = false;
-      if (!signal.aborted) setBusy(false);
-    }
-  };
-
-  return <>
-    {message ? <Text accessibilityLiveRegion="polite" style={styles.noticeText}>{message}</Text> : null}
-    {proposals.map(proposal => (
-      <View key={proposal.quote_id} style={[styles.card, styles.body]}>
-        <Text style={styles.cardTitle}>Xác nhận phạm vi và giá</Text>
-        <Text style={styles.description}>{proposal.scope}</Text>
-        <Text style={styles.cardMeta}>Số lượng {proposal.units}</Text>
-        <Text style={styles.cardMeta}>{proposal.exclusions}</Text>
-        <Text style={styles.amount}>{formatMoney(proposal.amount_minor, proposal.currency)}</Text>
-        <Text style={styles.footnoteInline}>Bước này chỉ xác nhận phạm vi và giá đề xuất.</Text>
-        <View style={styles.actions}>
-          <ActionButton disabled={busy} label="Đồng ý" accessibilityLabel={`Đồng ý phạm vi và giá: ${proposal.scope}`} onPress={() => void decide(proposal, true)} />
-          <ActionButton secondary disabled={busy} label="Từ chối" accessibilityLabel={`Từ chối phạm vi và giá: ${proposal.scope}`} onPress={() => void decide(proposal, false)} />
-        </View>
-        {proposal.basis === 'kael_evidence' && (counter?.quoteId === proposal.quote_id ? (
-          <View style={styles.form}>
-            <TextInput placeholderTextColor={colors.placeholder} style={[fieldText.line, styles.field]} editable={!busy} keyboardType="number-pad" accessibilityLabel="Tổng tiền đề xuất lại (VND)" placeholder="Tổng tiền đề xuất lại (VND)" value={counter.amount} onChangeText={amount => setCounter({ ...counter, amount })} />
-            <TextInput placeholderTextColor={colors.placeholder} style={[fieldText.area, styles.field, styles.fieldMultiline]} editable={!busy} multiline accessibilityLabel="Lý do đề xuất lại" placeholder="Lý do đề xuất lại" maxLength={500} value={counter.reason} onChangeText={reason => setCounter({ ...counter, reason })} />
-            <ActionButton disabled={busy} label="Gửi giá đề xuất lại" accessibilityLabel="Gửi giá đề xuất lại" onPress={() => void decide(proposal, 'counter')} />
-            <ActionButton secondary disabled={busy} label="Hủy" accessibilityLabel="Hủy đề xuất lại" onPress={() => setCounter(null)} />
-          </View>
-        ) : <ActionButton secondary disabled={busy} label="Đề xuất giá khác" accessibilityLabel="Đề xuất giá khác" onPress={() => setCounter({ quoteId: proposal.quote_id, amount: '', reason: '' })} />)}
-      </View>
-    ))}
-  </>;
 }
 
 function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormProps) {

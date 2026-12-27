@@ -223,7 +223,7 @@ test.each([
   }
 });
 
-test.each(['testflight', 'app-store', 'kael-hosted-preview'] as const)('%s lets eligible workers review proposals and share a code for a customer to claim', async target => {
+test.each(['testflight', 'app-store', 'kael-hosted-preview'] as const)('%s lets eligible workers share a code for a customer to claim', async target => {
   const previous = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
   process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = target;
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
@@ -252,8 +252,6 @@ test.each(['testflight', 'app-store', 'kael-hosted-preview'] as const)('%s lets 
     await fireEvent.changeText(screen.getByLabelText('Mã mời từ thợ'), code);
     await fireEvent.press(screen.getByText('Xác nhận mã mời'));
     expect(await screen.findByText('Đã ghi nhận mã mời')).toBeTruthy();
-    await view.rerender(<WorkerSection id="worker-offers" onBack={jest.fn()} />);
-    await waitFor(() => expect(request).toHaveBeenCalledWith('worker-1', 'rpc/worker_scope_proposals', expect.anything()));
   } finally {
     share.mockRestore();
     if (previous === undefined) delete process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;

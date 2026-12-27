@@ -1608,9 +1608,6 @@ isOneToOne: false
 "kael_read_context":
 { Args: { "p_kind": string,"p_resource_id": string }; Returns: Json
                            },
-"kael_read_quote_counter":
-{ Args: { "p_actor": string,"p_run_id": string,"p_task_id": string }; Returns: Json
-                           },
 "kael_record_tool":
 { Args: { "p_actor": string,"p_call_id": string,"p_error": string,"p_fingerprint": string,"p_outcome": string,"p_run_id": string,"p_side_effect": string,"p_task_id": string,"p_tool": string }; Returns: boolean
                            },
@@ -1941,9 +1938,6 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "job_id": string,"note": string,"submitted_from_version": number
             }[]
-                           },
-"worker_counter_quote_scope":
-{ Args: { "p_amount_minor": number,"p_quote_id": string,"p_reason": string,"p_version": number }; Returns: Json
                            },
 "worker_decide_quote_scope":
 { Args: { "p_agreed": boolean,"p_quote_id": string,"p_version": number }; Returns: Json

@@ -9,13 +9,13 @@ const awaiting: ServiceRequest = {
   description: 'Bình nóng lạnh rò điện', createdLabel: '7 phút trước', pendingSubmission: { id: 'submission-1', evidence: 'Đã thay gioăng và dây tiếp địa', jobVersion: 3 },
 };
 
-test('a pricing proposal waiting on the Worker is visible without asking the Customer to decide', async () => {
-  const pending: ServiceRequest = { ...awaiting, step: 0, status: 'Chưa thể duyệt đề xuất giá', nextAction: 'Cần xác minh thợ đã đồng ý.',
+test('a locked pricing proposal is visible with its unlock step and does not ask the Customer to decide', async () => {
+  const pending: ServiceRequest = { ...awaiting, step: 0, status: 'Đề xuất giá đang tạm khoá', nextAction: 'Bật chia sẻ dữ liệu với Kael.',
     quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined };
   await render(<RequestsScreen onBack={jest.fn()} requests={[pending]} onViewQuotes={jest.fn()} />);
   expect(screen.getByLabelText('Bước 1/6 · Đã gửi')).toBeTruthy();
   expect(screen.getByText('Đề xuất giá')).toBeTruthy();
-  expect(screen.getByText('Cần xác minh thợ đã đồng ý.')).toBeTruthy();
+  expect(screen.getByText('Bật chia sẻ dữ liệu với Kael.')).toBeTruthy();
   expect(screen.queryByText('Việc của bạn')).toBeNull();
 });
 
@@ -62,7 +62,7 @@ test.each<[keyof typeof requestStateImages, Partial<ServiceRequest>]>([
   ['inspect', {}],
   ['quote', { step: 1, status: 'Có báo giá mới', quoteCount: 1, pendingSubmission: undefined }],
   ['quote', { step: 4, stage: 'active', status: 'Thợ gửi báo giá mới', awaitingScope: true, pendingSubmission: undefined }],
-  ['waiting', { step: 0, status: 'Chưa thể duyệt đề xuất giá', quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined }],
+  ['waiting', { step: 0, status: 'Đề xuất giá đang tạm khoá', quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined }],
   ['done', { stage: 'done', step: 6, status: 'Đã hoàn tất', pendingSubmission: undefined }],
   ['cancelled', { stage: 'done', step: 0, status: 'Đã hủy yêu cầu', closed: 'cancelled', pendingSubmission: undefined }],
 ])('a request in the %s state shows only its own state art', async (state, patch) => {

@@ -527,6 +527,20 @@ test('a definitive rejection leaves a verified-price quote reviewable and preser
   expect(decideQuote).toHaveBeenCalledWith('q-prod', 'accepted');
 });
 
+test('a Kael price is accepted before the search for a Worker, and withdrawn consent says how to unlock it', async () => {
+  const onDecide = jest.fn().mockResolvedValue(undefined);
+  const quote = { ...sampleQuotes[1]!, id: 'q-kael', requestId: 'r-kael', version: 1, status: 'pending' as const, basis: 'kael_evidence', productionPriceVerified: true };
+  const view = await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={onDecide} />);
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
+  expect(screen.getByText(/Bạn chốt giá rồi hệ thống mới tìm thợ/)).toBeTruthy();
+  await view.rerender(<QuotesScreen items={[{ ...quote, productionPriceVerified: false }]} onBack={jest.fn()} onDecide={onDecide} />);
+  expect(screen.getByText(/Bật “Chia sẻ dữ liệu với Kael”/)).toBeTruthy();
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
+  await view.rerender(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={onDecide} />);
+  await fireEvent(screen.getByLabelText(/Xác nhận chấp nhận báo giá/), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+  await waitFor(() => expect(onDecide).toHaveBeenCalledWith(quote, 'accepted'));
+});
+
 test('cancelling needs a deliberate slide and then goes through the owner command', async () => {
   const cancelServiceRequest = jest.fn().mockResolvedValue(undefined);
   jest.mocked(useCustomerData).mockReturnValue(dispatchController({ cancelServiceRequest }));

@@ -142,14 +142,14 @@ export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: Cust
     return { step: 3, stage: 'waiting', quoteCount: 0, dispatch, ...dispatchProgress(summary) };
   }
   const latest = latestQuote(quotes);
-  if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Chưa có báo giá nào. Nếu chưa có thợ được mời, hãy nhờ Kael đề xuất giá để gửi yêu cầu cho thợ.' };
+  if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Chưa có báo giá nào. Hãy nhờ Kael đề xuất giá. Bạn chấp nhận giá rồi hệ thống mới tìm thợ.' };
   if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: 'Chờ báo giá mới.' };
   if (isExpired(latest, now)) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Báo giá đã hết hạn', nextAction: 'Chờ báo giá mới.' };
   if (latest.basis === 'kael_evidence' && latest.productionPriceVerified !== true) {
     return { step: 0, stage: 'waiting', quoteCount: 1, dispatch, unverifiedProposal: true,
-      status: 'Chưa thể duyệt đề xuất giá', nextAction: 'Bạn có thể duyệt khi xác minh được thợ đã đồng ý phạm vi và giá.' };
+      status: 'Đề xuất giá đang tạm khoá', nextAction: 'Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư để chấp nhận giá này.' };
   }
-  return { step: 1, stage: 'waiting', quoteCount: 1, dispatch, status: 'Có báo giá mới', nextAction: 'Xem báo giá và quyết định.' };
+  return { step: 1, stage: 'waiting', quoteCount: 1, dispatch, status: 'Có báo giá mới', nextAction: 'Xem báo giá và quyết định. Bạn chấp nhận giá rồi hệ thống mới tìm thợ.' };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {

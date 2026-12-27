@@ -128,12 +128,12 @@ function acceptanceFixture(overrides = {}) {
   const ids = Object.fromEntries(run.accounts.map(account => [account.role, randomUUID()]));
   const worker = role => ({ sessions: 1, grant_active: true, fixture_eligible: true, operationally_eligible: true, dispatchable: true,
     profile: { service_ids: ['aircon', 'water'], listed: true, accepting_jobs: true }, ...overrides[role] });
-  const snapshot = { admin: { grant: true, password_sessions: 1 }, case_families: ['air_conditioning', 'plumbing'], open_windows: 0, functions: { reviewer: true, preflights: true, recovery: true },
+  const snapshot = { admin: { grant: true, password_sessions: 1 }, case_families: ['air_conditioning', 'plumbing'], open_windows: 0, functions: { price_first: true, preflights: true, recovery: true },
     users: run.accounts.map(account => ({ id: ids[account.role], email: account.email, run: id, sessions: 1, anonymous: false, consent: true,
       role: account.role === 'worker_replacement' ? 'worker' : account.role, ...(account.role.startsWith('worker') ? worker(account.role) : {}),
       ...(account.role === 'operator' ? { operator_until: new Date(Date.now() + 86400000).toISOString() } : {}), ...overrides[account.role] })) };
-  const reviewers = Object.fromEntries(['aircon', 'water'].map(service => [service, { first: ids.worker, second: ids.worker_replacement }]));
-  return { run, snapshot, reviewers };
+  const matches = Object.fromEntries(['aircon', 'water'].map(service => [service, [ids.worker, ids.worker_replacement]]));
+  return { run, snapshot, matches };
 }
 
 const acceptancePlan = parseAcceptancePlan(['3', '80', '12', '200000']);
@@ -155,9 +155,9 @@ test('acceptance runs validate four accounts, scenario services and the provider
   assert.throws(() => parseAcceptancePlan(['1', '80', '12', '200000']));
 });
 
-test('acceptance preflight passes only when every role, Worker, reviewer path, Admin and candidate check holds', () => {
+test('acceptance preflight passes only when every role, Worker, matching rule, Admin and candidate check holds', () => {
   const ready = acceptanceFixture();
-  const outcome = evaluatePreflight(ready.snapshot, ready.reviewers, ready.run, acceptancePlan, acceptanceRepository);
+  const outcome = evaluatePreflight(ready.snapshot, ready.matches, ready.run, acceptancePlan, acceptanceRepository);
   assert.equal(outcome.status, 'PASS');
   assert.equal(outcome.head, acceptanceRepository.head);
   const cases = [
@@ -171,29 +171,29 @@ test('acceptance preflight passes only when every role, Worker, reviewer path, A
   ];
   for (const [name, overrides] of cases) {
     const broken = acceptanceFixture(overrides);
-    const result = evaluatePreflight(broken.snapshot, broken.reviewers, broken.run, acceptancePlan, acceptanceRepository);
+    const result = evaluatePreflight(broken.snapshot, broken.matches, broken.run, acceptancePlan, acceptanceRepository);
     assert.equal(result.status, 'FAIL', name);
     assert.ok(failedChecks(result).includes(name), name);
   }
 });
 
-test('acceptance preflight fails when reviewer selection, case knowledge, candidate state or window state is not ready', () => {
-  const { run, snapshot, reviewers } = acceptanceFixture();
-  const evaluate = (nextSnapshot, nextReviewers, repository = acceptanceRepository, nextRun = run) => evaluatePreflight(nextSnapshot, nextReviewers, nextRun, acceptancePlan, repository);
-  const swapped = Object.fromEntries(Object.entries(reviewers).map(([service, pair]) => [service, { first: pair.second, second: pair.first }]));
+test('acceptance preflight fails when Worker matching, case knowledge, candidate state or window state is not ready', () => {
+  const { run, snapshot, matches } = acceptanceFixture();
+  const evaluate = (nextSnapshot, nextMatches, repository = acceptanceRepository, nextRun = run) => evaluatePreflight(nextSnapshot, nextMatches, nextRun, acceptancePlan, repository);
+  const swapped = Object.fromEntries(Object.entries(matches).map(([service, pair]) => [service, [...pair].reverse()]));
   assert.deepEqual(failedChecks(evaluate(snapshot, swapped)), []);
-  assert.deepEqual(failedChecks(evaluate(snapshot, { ...reviewers, water: { first: reviewers.water.first, second: randomUUID() } })), ['reviewer_selection']);
+  assert.deepEqual(failedChecks(evaluate(snapshot, { ...matches, water: [matches.water[0], randomUUID()] })), ['worker_matching']);
   for (const admin of [{ grant: false, password_sessions: 1 }, { grant: true, password_sessions: 0 }, null]) {
-    assert.deepEqual(failedChecks(evaluate({ ...snapshot, admin }, reviewers)), ['admin_dashboard']);
+    assert.deepEqual(failedChecks(evaluate({ ...snapshot, admin }, matches)), ['admin_dashboard']);
   }
-  assert.deepEqual(failedChecks(evaluate(snapshot, { ...reviewers, water: { first: null, second: null } })), ['reviewer_selection']);
-  assert.deepEqual(failedChecks(evaluate(snapshot, { ...reviewers, water: { first: reviewers.water.first, second: reviewers.water.first } })), ['reviewer_selection']);
-  assert.ok(failedChecks(evaluate({ ...snapshot, case_families: ['air_conditioning'] }, reviewers)).includes('service_compatibility'));
-  assert.deepEqual(failedChecks(evaluate(snapshot, reviewers, { ...acceptanceRepository, clean: false })), ['candidate']);
-  assert.deepEqual(failedChecks(evaluate({ ...snapshot, functions: { ...snapshot.functions, reviewer: false } }, reviewers)), ['candidate']);
-  assert.deepEqual(failedChecks(evaluate({ ...snapshot, open_windows: 1 }, reviewers)), ['provider_window']);
-  assert.ok(failedChecks(evaluate(snapshot, reviewers, acceptanceRepository, { ...run, workers: undefined })).includes('run_scenario'));
-  assert.ok(failedChecks(evaluate(snapshot, reviewers, acceptanceRepository, { ...run, expires: new Date(Date.now() + 60000).toISOString() })).includes('run_scenario'));
+  assert.deepEqual(failedChecks(evaluate(snapshot, { ...matches, water: [] })), ['worker_matching']);
+  assert.deepEqual(failedChecks(evaluate(snapshot, { ...matches, water: [...matches.water, randomUUID()] })), ['worker_matching']);
+  assert.ok(failedChecks(evaluate({ ...snapshot, case_families: ['air_conditioning'] }, matches)).includes('service_compatibility'));
+  assert.deepEqual(failedChecks(evaluate(snapshot, matches, { ...acceptanceRepository, clean: false })), ['candidate']);
+  assert.deepEqual(failedChecks(evaluate({ ...snapshot, functions: { ...snapshot.functions, price_first: false } }, matches)), ['candidate']);
+  assert.deepEqual(failedChecks(evaluate({ ...snapshot, open_windows: 1 }, matches)), ['provider_window']);
+  assert.ok(failedChecks(evaluate(snapshot, matches, acceptanceRepository, { ...run, workers: undefined })).includes('run_scenario'));
+  assert.ok(failedChecks(evaluate(snapshot, matches, acceptanceRepository, { ...run, expires: new Date(Date.now() + 60000).toISOString() })).includes('run_scenario'));
 });
 
 test('the single-Customer chat preflight attests exactly that Customer within low limits and refuses anything else', () => {
@@ -416,17 +416,17 @@ function adoptedPreflight(overrides = {}) {
     tag_role: account.role === 'customer' ? 'customer' : 'worker', ...overrides[account.role] }));
   const worker = role => ({ sessions: 1, grant_active: true, fixture_eligible: false, operationally_eligible: true, dispatchable: true,
     profile: { service_ids: ['aircon', 'water'], listed: true, accepting_jobs: true }, ...overrides[`snapshot_${role}`] });
-  const snapshot = { admin: { grant: true, password_sessions: 1 }, case_families: ['air_conditioning', 'plumbing'], open_windows: 0, functions: { reviewer: true, preflights: true, recovery: true },
+  const snapshot = { admin: { grant: true, password_sessions: 1 }, case_families: ['air_conditioning', 'plumbing'], open_windows: 0, functions: { price_first: true, preflights: true, recovery: true },
     adoption: { users: evidence },
     users: run.accounts.map(account => ({ id: ids[account.role], email: account.email, run: id, sessions: 1, anonymous: false, consent: true,
       role: account.role === 'worker_replacement' ? 'worker' : account.role, ...(account.role.startsWith('worker') ? worker(account.role) : {}),
       ...(account.role === 'operator' ? { operator_until: new Date(Date.now() + 86400000).toISOString() } : {}) })) };
-  const reviewers = Object.fromEntries(['aircon', 'water'].map(service => [service, { first: ids.worker, second: ids.worker_replacement }]));
-  return { run, snapshot, reviewers };
+  const matches = Object.fromEntries(['aircon', 'water'].map(service => [service, [ids.worker, ids.worker_replacement]]));
+  return { run, snapshot, matches };
 }
 
 test('preflight accepts adopted genuine Workers only on the stricter evidence and never on a fixture row', () => {
-  const evaluate = ready => evaluatePreflight(ready.snapshot, ready.reviewers, ready.run, acceptancePlan, acceptanceRepository);
+  const evaluate = ready => evaluatePreflight(ready.snapshot, ready.matches, ready.run, acceptancePlan, acceptanceRepository);
   assert.equal(evaluate(adoptedPreflight()).status, 'PASS');
   const fixture = adoptedPreflight({ snapshot_worker: { fixture_eligible: true } });
   assert.ok(failedChecks(evaluate(fixture)).includes('worker:worker'));
@@ -440,7 +440,7 @@ test('preflight accepts adopted genuine Workers only on the stricter evidence an
   ];
   for (const [name, overrides] of cases) assert.ok(failedChecks(evaluate(adoptedPreflight(overrides))).includes(name), name);
   const fixtureRun = acceptanceFixture({ worker: { fixture_eligible: false } });
-  assert.ok(failedChecks(evaluatePreflight(fixtureRun.snapshot, fixtureRun.reviewers, fixtureRun.run, acceptancePlan, acceptanceRepository)).includes('worker:worker'));
+  assert.ok(failedChecks(evaluatePreflight(fixtureRun.snapshot, fixtureRun.matches, fixtureRun.run, acceptancePlan, acceptanceRepository)).includes('worker:worker'));
   const markerless = adoptedPreflight();
   assert.ok(failedChecks(evaluate({ ...markerless, run: { ...markerless.run, adopted: undefined } })).includes('worker:worker'));
 });
@@ -451,7 +451,7 @@ test('adopted preflight attestation writes only the single-use window attestatio
   const database = { query: sql => {
     if (sql.includes("'programmatic_sessions'")) return JSON.stringify(ready.snapshot.adoption);
     if (sql.includes("'open_windows'")) return JSON.stringify({ ...ready.snapshot, adoption: undefined });
-    if (sql.includes('kael_evidence_reviewer(')) return sql.includes('null,null,null)') ? ready.reviewers.aircon.first : ready.reviewers.aircon.second;
+    if (sql.includes('kael_quote_pair(')) return JSON.stringify(ready.matches.aircon);
     writes.push(sql);
     return '';
   } };
@@ -470,7 +470,7 @@ test('adopted preflight attestation writes only the single-use window attestatio
   const fixture = adoptedPreflight({ snapshot_worker: { fixture_eligible: true } });
   const refusing = { query: sql => (sql.includes("'programmatic_sessions'") ? JSON.stringify(fixture.snapshot.adoption)
     : sql.includes("'open_windows'") ? JSON.stringify({ ...fixture.snapshot, adoption: undefined })
-      : sql.includes('kael_evidence_reviewer(') ? (sql.includes('null,null,null)') ? fixture.reviewers.aircon.first : fixture.reviewers.aircon.second)
+      : sql.includes('kael_quote_pair(') ? JSON.stringify(fixture.matches.aircon)
         : assert.fail('A refused preflight must not write')) };
   assert.equal(runPreflight(refusing, fixture.run, acceptancePlan, true, acceptanceRepository).attested, false);
   assert.throws(() => parseAcceptancePlan(['3', '80', '12', '1000001']));
@@ -755,7 +755,7 @@ test('preflight for a reused-tag run tolerates fixture and finance rows but not 
     value.snapshot.adoption.foreign_tag_holders = foreign;
     return value;
   };
-  const evaluate = value => evaluatePreflight(value.snapshot, value.reviewers, value.run, acceptancePlan, acceptanceRepository);
+  const evaluate = value => evaluatePreflight(value.snapshot, value.matches, value.run, acceptancePlan, acceptanceRepository);
   assert.equal(evaluate(ready()).status, 'PASS');
   const tagged = ready();
   tagged.snapshot.users.find(user => user.role === 'operator').run = tagged.run.id;

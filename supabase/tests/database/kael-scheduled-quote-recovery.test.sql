@@ -123,22 +123,28 @@ begin
       'Account admission exposes the enabled quote policy';
     update nestscout_private.kael_pilot_search_attempts set pilot_id=null where run_id=market_run;
     result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
-    assert result->>'status'='no_eligible_reviewer', 'A test worker must not receive an ordinary proposal';
+    assert result->>'status'='proposed', 'An ordinary customer receives a price before any worker is found: ' || result::text;
+    recovered_quote := (result->>'quote_id')::uuid;
+    begin
+      perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+      assert public.accept_service_quote(recovered_quote,1)=recovered_quote, 'The customer accepts while no paired worker exists';
+      assert not exists(select 1 from public.service_invitations i where i.quote_id=recovered_quote), 'A test worker must not receive an ordinary job';
+      raise sqlstate 'PRA05';
+    exception when sqlstate 'PRA05' then
+      null;
+    end;
+    perform set_config('request.jwt.claims','{"role":"service_role"}',true);
     update auth.users set raw_app_meta_data='{}'::jsonb where id=worker;
     update nestscout_private.kael_intelligence_policy set account_quotes_enabled=false where id;
     result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
     assert result->>'status'='evidence_unavailable', 'The account pricing switch must fail closed';
     update nestscout_private.kael_intelligence_policy set account_quotes_enabled=true where id;
     result := public.kael_issue_evidence_quote(customer,active_run,task,1,request_id,market_run,price,scope);
-    assert result->>'status'='proposed', result::text;
-    recovered_quote := (result->>'quote_id')::uuid;
+    assert result->>'status'='proposed' and (result->>'quote_id')::uuid=recovered_quote, 'Reissuing returns the same price: ' || result::text;
     perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
-    assert not public.kael_evidence_quote_ready(recovered_quote,1), 'A customer cannot skip worker review';
-    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
-    assert public.worker_decide_quote_scope(recovered_quote,1,true)->>'status'='agreed', 'The selected worker agrees';
-    assert not exists(select 1 from public.service_invitations i where i.quote_id=recovered_quote), 'Customer approval is still required';
-    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
-    assert public.accept_service_quote(recovered_quote,1)=recovered_quote, 'The customer accepts the reviewed version';
+    assert public.kael_evidence_quote_ready(recovered_quote,1), 'The customer can decide without waiting for a worker';
+    assert not exists(select 1 from public.service_invitations i where i.quote_id=recovered_quote), 'No worker is asked before the customer accepts';
+    assert public.accept_service_quote(recovered_quote,1)=recovered_quote, 'The customer accepts the issued version';
     update nestscout_private.kael_intelligence_policy set account_quotes_enabled=false where id;
     perform set_config('request.jwt.claims','{"role":"service_role"}',true);
     assert public.kael_edge_start_account_run(customer,gen_random_uuid(),null,'client','Check availability','edge-'||gen_random_uuid())->'account_quotes_enabled' = 'false'::jsonb,
@@ -211,9 +217,6 @@ begin
         'scope',area_scope,'units',60,'min_vnd',720000,'max_vnd',900000,'price_rule','hcm-labor-v2','knowledge_ref',area_ref,'provider_request_id','area-test','case_id','cleaning.whole-home'));
     insert into public.kael_tasks(id,conversation_id,owner_id,title,kind,status,artifact)
     values(area_task,conversation,customer,'Whole home cleaning','service_request','completed',area_artifact);
-    assert public.kael_issue_evidence_quote(customer,active_run,area_task,1,area_request,area_run,900000,area_scope)->>'status'='no_eligible_reviewer',
-      'A Worker without the category cannot review the price';
-    update public.worker_public_profiles set service_ids=array['aircon','house-cleaning'] where worker_id=worker;
     for probe in select * from (values
       ('water',60,15000,'cleaning.whole-home',null,'stale_evidence','A cleaning price cannot attach to a plumbing request'),
       ('house-cleaning',60,15000,'cleaning.weekly-floor',null,'stale_evidence','A job outside the priced list cannot carry a price'),
@@ -346,27 +349,13 @@ begin
   assert result->>'status'='proposed' and result->>'version'='1', result::text;
   recovered_quote := (result->>'quote_id')::uuid;
   assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)=result, 'An interrupted response reconciles to the original proposal';
-  begin
-    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
-    assert public.worker_decide_quote_scope(recovered_quote,1,false)->>'status'='declined';
-    perform set_config('request.jwt.claims','{"role":"service_role"}',true);
-    assert public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)->>'status'='worker_declined',
-      'A declined quote is never replayed as awaiting Worker review';
-    raise sqlstate 'PRA03';
-  exception when sqlstate 'PRA03' then
-    null;
-  end;
   assert (select count(*) from public.service_quotes q where q.request_id=unpriced_request)=1
     and (select count(*) from public.service_requests where owner_id=customer)=2
     and exists(select 1 from public.kael_tasks where id=unpriced_task and artifact=source_artifact and version=1)
     and exists(select 1 from nestscout_private.kael_approvals where id=unpriced_approval and status='consumed' and outcome='succeeded'),
     'Only one quote is issued and the request and submission audit remain intact';
   perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
-  assert not public.kael_evidence_quote_ready(recovered_quote,1), 'Original submission approval cannot authorize a price';
-  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
-  assert public.worker_decide_quote_scope(recovered_quote,1,true)->>'status'='agreed', 'Fresh Worker agreement uses the new quote version';
-  assert not exists(select 1 from public.service_dispatch_rounds d where d.request_id=unpriced_request), 'Worker agreement cannot dispatch';
-  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+  assert not exists(select 1 from public.service_dispatch_rounds d where d.request_id=unpriced_request), 'An issued price does not start the search';
   assert public.kael_evidence_quote_ready(recovered_quote,1), 'The exact quote is ready for Customer approval';
   assert public.accept_service_quote(recovered_quote,1)=recovered_quote
     and public.accept_service_quote(recovered_quote,1)=recovered_quote, 'Customer approval is explicit and idempotent';
