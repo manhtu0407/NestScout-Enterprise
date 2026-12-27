@@ -65,11 +65,12 @@ export function ArrivalPanel({ userId, jobId, waiting, worker }: Props) {
   const visible = waiting || expanded;
   useEffect(() => {
     if (!visible || met) return;
-    void load(null);
+    const first = setTimeout(() => void load(null), 0);
     const refresh = () => { if (AppState.currentState === 'active') void load(null); };
     const timer = waiting ? setInterval(refresh, 10000) : undefined;
     const subscription = AppState.addEventListener('change', refresh);
     return () => {
+      clearTimeout(first);
       clearInterval(timer);
       subscription.remove();
       pending.current?.abort();
