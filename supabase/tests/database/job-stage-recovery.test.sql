@@ -196,6 +196,8 @@ select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'m
 reset role;
 select is((select jsonb_agg(jsonb_build_array(item->>'kind',item->>'focus')) from jsonb_array_elements(public.dispatch_devices(null)) item),
   jsonb_build_array(jsonb_build_array('job_arrived',current_setting('test.r6'))),'Only the current stage reaches the device and targets its request');
+select public.dispatch_devices(jsonb_build_array(jsonb_build_object('id',id,'lease',lease,'outcome','accepted','ticket','prior-visit')))
+  from nestscout_private.device_push where job=current_setting('test.j6')::uuid and message_kind='job_arrived';
 update nestscout_private.arrival_events set at=clock_timestamp()-interval '6 minutes' where job_id=current_setting('test.j6')::uuid;
 select is(nestscout_private.remind_arrivals(),1,'An unanswered arrival triggers one reminder');
 select is(nestscout_private.remind_arrivals(),0,'Cron retry cannot repeat a reminder');
@@ -204,6 +206,12 @@ set local role authenticated;
 select ok(public.job_arrival(current_setting('test.j6')::uuid,'remind1',current_setting('test.visit')::uuid)->'actions' @> '["unreachable","support"]','Long wait allows contact and support reports');
 select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'remind2',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Manual reminders are spaced apart');
 select is(jsonb_array_length(public.job_arrival(current_setting('test.j6')::uuid,'remind1',current_setting('test.visit')::uuid)->'events'),3,'Manual retries are idempotent');
+select lives_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'support',current_setting('test.visit')::uuid)$$,'Worker requests assistance');
+select lives_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'support',current_setting('test.visit')::uuid)$$,'Worker support retry is safe');
+reset role;
+select is((select count(*) from nestscout_private.admin_support_rows where job_id=current_setting('test.j6')::uuid and source='support'
+  and reporter_kind='worker'),1::bigint,'One support record reaches operators without consuming the customer escalation');
+set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated"}', true);
 select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'support',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Only the worker may use arrival support');
 select is(public.job_arrival(current_setting('test.j6')::uuid,'unseen',current_setting('test.visit')::uuid)->'actions','["met"]'::jsonb,'Customer can still confirm after not finding the worker');
@@ -305,5 +313,22 @@ select ok(public.job_arrival(current_setting('test.j6')::uuid,null)->'actions' @
   'The next visit starts unanswered while the prior confirmation remains visible');
 reset role;
 
+update nestscout_private.device_push set due=now() where ticket='prior-visit';
+select ok(public.dispatch_devices(null) @> '[{"ticket":"prior-visit"}]'::jsonb,'Old receipt still reconciles after a new visit');
+select public.dispatch_devices(jsonb_build_array(jsonb_build_object('id',id,'lease',lease,'outcome','resend')))
+  from nestscout_private.device_push where ticket='prior-visit';
+select is((select count(*) from nestscout_private.device_push where visit=current_setting('test.visit')::uuid
+  and due is not null),0::bigint,'Receipt error cannot requeue the previous visit');
+select is((select count(*) from nestscout_private.admin_support_rows where job_id=current_setting('test.j6')::uuid
+  and source='support'),1::bigint,'Rescheduling retains worker support history');
+
+update public.service_jobs set stage='paused',version=version+1 where id=current_setting('test.j6')::uuid;
+insert into public.service_job_pauses(job_id,category,prior_stage,paused_by,paused_from_version)
+  select id,'ordinary_interruption','en_route',worker_id,version-1 from public.service_jobs where id=current_setting('test.j6')::uuid;
+update nestscout_private.arrival_events a set id=e.id,at=e.created_at from public.service_job_events e
+  where a.job_id=current_setting('test.j6')::uuid and e.job_id=a.job_id and e.event='arrived' and a.kind='arrived';
+select nestscout_private.archive_prior_arrivals();
+select is_empty($$select from nestscout_private.arrival_events where job_id=current_setting('test.j6')::uuid and kind='arrived'$$,
+  'Paused travel never inherits a historical arrival during migration');
 select * from finish();
 rollback;
