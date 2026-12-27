@@ -1446,7 +1446,7 @@ isOneToOne: false
 { Args: { "p_amount_minor": number,"p_key": string,"p_request_id": string,"p_scope": string,"p_valid_minutes": number }; Returns: string
                            },
 "job_arrival":
-{ Args: { "p_action": string,"p_job": string }; Returns: Json
+{ Args: { "p_action": string,"p_job": string,"p_visit"?: string }; Returns: Json
                            },
 "job_change_outcome":
 { Args: { "p_change_id"?: string,"p_operation_key"?: string }; Returns: Json

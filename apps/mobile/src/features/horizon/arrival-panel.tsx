@@ -25,7 +25,8 @@ const history: Record<string, string> = {
   support: 'Thợ đã yêu cầu hỗ trợ',
 };
 
-type Visit = { events: { kind: string; at: string }[]; actions: string[] };
+type VisitEvent = { kind: string; at: string };
+type Visit = { visit: string | null; prior: VisitEvent[]; events: VisitEvent[]; actions: string[] };
 type Props = { userId: string; jobId: string; waiting: boolean; worker?: boolean };
 
 export function ArrivalPanel({ userId, jobId, waiting, worker }: Props) {
@@ -34,7 +35,7 @@ export function ArrivalPanel({ userId, jobId, waiting, worker }: Props) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  const load = useCallback(async (action: string | null) => {
+  const load = useCallback(async (action: string | null, visitId?: string | null) => {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -42,11 +43,11 @@ export function ArrivalPanel({ userId, jobId, waiting, worker }: Props) {
     setBusy(true);
     try {
       const response = await authenticatedRequest(userId, 'rpc/job_arrival', {
-        method: 'POST', signal: controller.signal, body: JSON.stringify({ p_job: jobId, p_action: action }),
+        method: 'POST', signal: controller.signal, body: JSON.stringify({ p_job: jobId, p_action: action, p_visit: visitId }),
       });
       if (!response.ok) throw new Error('Arrival unavailable');
       const data: Visit = await response.json();
-      if (!Array.isArray(data?.events) || !Array.isArray(data?.actions)) throw new Error('Invalid arrival');
+      if (!Array.isArray(data?.prior) || !Array.isArray(data.events) || !Array.isArray(data?.actions)) throw new Error('Invalid arrival');
       if (controller === pending.current) {
         setVisit(data);
         setFailed(false);
@@ -64,7 +65,7 @@ export function ArrivalPanel({ userId, jobId, waiting, worker }: Props) {
   const met = visit?.events.some(event => event.kind === 'met') === true;
   const visible = waiting || expanded;
   useEffect(() => {
-    if (!visible || met) return;
+    if (!visible) return;
     const first = setTimeout(() => void load(null), 0);
     const refresh = () => { if (AppState.currentState === 'active') void load(null); };
     const timer = waiting ? setInterval(refresh, 10000) : undefined;
@@ -76,21 +77,24 @@ export function ArrivalPanel({ userId, jobId, waiting, worker }: Props) {
       pending.current?.abort();
       pending.current = null;
     };
-  }, [load, visible, waiting, met]);
+  }, [load, visible, waiting]);
 
   if (!visible) return <ActionButton secondary accessibilityLabel="Xem lịch sử gặp mặt" label="Xem lịch sử gặp mặt" onPress={() => setExpanded(true)} />;
   const waitingReply = waiting && visit?.events.length && !met && !visit.events.some(event => event.kind === 'unseen');
   return (
     <View style={styles.card}>
       <Text style={styles.title}>{waiting && visit?.events.length ? worker ? 'Bạn đã đến nơi' : 'Thợ đã đến nơi' : 'Lịch sử gặp mặt'}</Text>
+      {visit?.prior.map(event => (
+        <Text style={styles.note} key={event.at + event.kind}>Lần trước · {new Date(event.at).toLocaleString('vi-VN')} · {history[event.kind]}</Text>
+      ))}
       {visit?.events.map(event => (
         <Text style={styles.note} key={event.kind}>{new Date(event.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · {history[event.kind]}</Text>
       ))}
-      {visit && !visit.events.length ? <Text style={styles.note}>Chưa có ghi nhận gặp mặt.</Text> : null}
+      {visit && !visit.events.length && !visit.prior.length ? <Text style={styles.note}>Chưa có ghi nhận gặp mặt.</Text> : null}
       {waitingReply ? <Text style={styles.note}>{worker ? 'Đang chờ khách phản hồi. Bạn vẫn có thể bắt đầu làm khi đã gặp khách.' : 'Bạn đã gặp thợ chưa?'}</Text> : null}
       {failed ? <ActionButton secondary disabled={busy} accessibilityLabel="Thử lại" label="Chưa cập nhật được. Thử lại" onPress={() => void load(null)} /> : null}
       {waiting && !failed ? visit?.actions.map(action => labels[action] ? (
-        <ActionButton key={action} secondary={action !== 'met'} disabled={busy} accessibilityLabel={labels[action]} label={labels[action]} onPress={() => void load(action)} />
+        <ActionButton key={action} secondary={action !== 'met'} disabled={busy} accessibilityLabel={labels[action]} label={labels[action]} onPress={() => void load(action, visit?.visit)} />
       ) : null) : null}
     </View>
   );

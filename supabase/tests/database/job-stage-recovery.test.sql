@@ -190,8 +190,9 @@ select public.register_push_token('ExpoPushToken[arrival]','ios');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
 select lives_ok($$select public.advance_service_job(current_setting('test.j6')::uuid, 1, 'en_route')$$, 'The worker heads out on job six');
 select lives_ok($$select public.advance_service_job(current_setting('test.j6')::uuid, 2, 'arrived')$$, 'The worker arrives on job six');
-select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'remind1')$$,'42501','arrival unavailable','Immediate reminder denied');
-select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'met')$$,'42501','arrival unavailable','Worker cannot confirm for the customer');
+select set_config('test.visit',public.job_arrival(current_setting('test.j6')::uuid,null)->>'visit',true);
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'remind1',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Immediate reminder denied');
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'met',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Worker cannot confirm for the customer');
 reset role;
 select is((select jsonb_agg(jsonb_build_array(item->>'kind',item->>'focus')) from jsonb_array_elements(public.dispatch_devices(null)) item),
   jsonb_build_array(jsonb_build_array('job_arrived',current_setting('test.r6'))),'Only the current stage reaches the device and targets its request');
@@ -200,18 +201,18 @@ select is(nestscout_private.remind_arrivals(),1,'An unanswered arrival triggers 
 select is(nestscout_private.remind_arrivals(),0,'Cron retry cannot repeat a reminder');
 update nestscout_private.arrival_events set at=at-interval '10 minutes' where job_id=current_setting('test.j6')::uuid;
 set local role authenticated;
-select ok(public.job_arrival(current_setting('test.j6')::uuid,'remind1')->'actions' @> '["unreachable","support"]','Long wait allows contact and support reports');
-select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'remind2')$$,'42501','arrival unavailable','Manual reminders are spaced apart');
-select is(jsonb_array_length(public.job_arrival(current_setting('test.j6')::uuid,'remind1')->'events'),3,'Manual retries are idempotent');
+select ok(public.job_arrival(current_setting('test.j6')::uuid,'remind1',current_setting('test.visit')::uuid)->'actions' @> '["unreachable","support"]','Long wait allows contact and support reports');
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'remind2',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Manual reminders are spaced apart');
+select is(jsonb_array_length(public.job_arrival(current_setting('test.j6')::uuid,'remind1',current_setting('test.visit')::uuid)->'events'),3,'Manual retries are idempotent');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated"}', true);
-select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'support')$$,'42501','arrival unavailable','Only the worker may use arrival support');
-select is(public.job_arrival(current_setting('test.j6')::uuid,'unseen')->'actions','["met"]'::jsonb,'Customer can still confirm after not finding the worker');
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'support',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Only the worker may use arrival support');
+select is(public.job_arrival(current_setting('test.j6')::uuid,'unseen',current_setting('test.visit')::uuid)->'actions','["met"]'::jsonb,'Customer can still confirm after not finding the worker');
 reset role;
 select is(public.dispatch_devices(null),'[]'::jsonb,'Unsent reminders become stale when customer replies');
 set local role authenticated;
-select is(public.job_arrival(current_setting('test.j6')::uuid,'met')->'actions','[]'::jsonb,'Meeting confirmation is final');
+select is(public.job_arrival(current_setting('test.j6')::uuid,'met',current_setting('test.visit')::uuid)->'actions','[]'::jsonb,'Meeting confirmation is final');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
-select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'unreachable')$$,'42501','arrival unavailable','A reply stops further worker reminders and reports');
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'unreachable',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','A reply stops further worker reminders and reports');
 select throws_ok($$select public.release_service_job(current_setting('test.j6')::uuid, 3, '48000000-0000-4000-8000-000000000006', 'other', null)$$,
   '22023', 'release not allowed at this stage', 'A worker on site cannot walk away through the release path');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated"}', true);
@@ -290,6 +291,18 @@ select is(jsonb_array_length(public.export_my_data() -> 'released_jobs')::text, 
 select is((select e -> 'change_requests' -> 0 ->> 'status' from jsonb_array_elements(public.export_my_data() -> 'released_jobs') e where e ->> 'request_id' = current_setting('test.r7')), 'declined', 'The export carries the archived change request');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated"}', true);
 select is((select count(*) from jsonb_array_elements(public.export_my_data() -> 'released_jobs') e where e ->> 'request_id' = current_setting('test.r7'))::integer, 1, 'The customer export lists the released job too');
+reset role;
+
+update public.service_jobs set stage='arrived',version=version+1 where id=current_setting('test.j6')::uuid;
+update public.service_jobs set stage='assigned',version=version+1 where id=current_setting('test.j6')::uuid;
+update public.service_jobs set stage='en_route',version=version+1 where id=current_setting('test.j6')::uuid;
+update public.service_jobs set stage='arrived',version=version+1 where id=current_setting('test.j6')::uuid;
+set local role authenticated;
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'met',current_setting('test.visit')::uuid)$$,
+  '42501','arrival unavailable','A delayed confirmation cannot bind to a second visit');
+select ok(public.job_arrival(current_setting('test.j6')::uuid,null)->'actions' @> '["met","unseen"]'
+  and public.job_arrival(current_setting('test.j6')::uuid,null)->'prior' @> '[{"kind":"met"}]',
+  'The next visit starts unanswered while the prior confirmation remains visible');
 reset role;
 
 select * from finish();
