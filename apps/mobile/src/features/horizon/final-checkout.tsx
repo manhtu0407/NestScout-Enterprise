@@ -151,7 +151,6 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
 
   useEffect(() => {
     const control = new AbortController();
-    setCheckout(undefined);
     readCheckout(userId, jobId, control.signal, audience === 'customer').then(
       value => {
         if (control.signal.aborted) return;
@@ -164,6 +163,7 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
   }, [audience, jobId, onOpened, revision, userId]);
 
   function refresh() {
+    setCheckout(undefined);
     setFailure('');
     setRevision(value => value + 1);
   }
