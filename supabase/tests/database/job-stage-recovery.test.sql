@@ -338,5 +338,10 @@ reset role;
 select is_empty($$select from public.service_jobs where id=current_setting('test.j6')::uuid$$,'Agreed cancellation released the job');
 select is((select count(*) from nestscout_private.admin_support_rows where job_id=current_setting('test.j6')::uuid
   and reporter_kind='worker' and source='support'),1::bigint,'Worker support survives agreed cancellation without duplicate records');
+select throws_ok($$insert into nestscout_private.released_arrivals(id,job_id,kind,at)
+  values(gen_random_uuid(),gen_random_uuid(),'arrived',now())$$,'23503','arrival requires a released job','Reject orphaned history');
+select throws_ok($$update nestscout_private.released_arrivals set at=now()$$,'42501','evidence is append-only','Arrival evidence cannot be rewritten');
+select throws_ok($$delete from nestscout_private.released_arrivals$$,'42501','evidence is append-only','Arrival evidence cannot be deleted');
+select throws_ok($$truncate nestscout_private.released_arrivals$$,'42501','evidence is append-only','Arrival evidence cannot be truncated');
 select * from finish();
 rollback;
