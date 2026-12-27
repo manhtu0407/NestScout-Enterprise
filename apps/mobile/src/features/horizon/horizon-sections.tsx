@@ -62,7 +62,7 @@ export function SectionRoute() {
   const { language } = usePreferences();
   const router = useRouter();
   const navigate = useCustomerNavigation();
-  const { id, sample } = useLocalSearchParams<{ id?: string; sample?: string }>();
+  const { id, sample, focus } = useLocalSearchParams<{ focus?: string; id?: string; sample?: string }>();
   const askKael = useAskKael();
   const title = id ? navigationTitle(id, language) : '';
   if (id === 'profile') return <Redirect href="/me" />;
@@ -114,7 +114,7 @@ export function SectionRoute() {
       <TrailSurface place={trailPlaceForSection(id)}>
         <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
           <StatusBar style="auto" />
-          <WorkerSection id={id} onBack={() => router.back()} onAskKael={askKael} onNavigate={target => router.push({ pathname: '/section', params: { id: target } })} />
+          <WorkerSection id={id} focus={focus} onBack={() => router.back()} onAskKael={askKael} onNavigate={target => router.push({ pathname: '/section', params: { id: target } })} />
         </SafeAreaView>
       </TrailSurface>
     );

@@ -5,6 +5,7 @@ import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type JobReview, PressScale, useGlassAccessibility, SwipeView } from '@/features/shared';
+import { ArrivalPanel } from './arrival-panel';
 import { ActiveCheckout, FinalCheckout } from './final-checkout';
 import { FadeIn } from './earnings-motion';
 import { JobPhotoHeader } from './job-photo-header';
@@ -262,6 +263,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
               </View>
             ) : null}
             {activity?.data.jobs.filter(job => job.request_id === request.id).map(job => <View key={job.id} style={styles.detail}>
+              {job.stage !== 'assigned' && job.stage !== 'en_route' ? <ArrivalPanel key={activity.userId + job.id} jobId={job.id} userId={activity.userId} waiting={job.stage === 'arrived'} /> : null}
               {activity.financeEnabled && (job.stage === 'completed' ? <FinalCheckout key={activity.userId} userId={activity.userId} jobId={job.id} audience="customer" />
                 : <ActiveCheckout key={activity.userId} userId={activity.userId} jobId={job.id} />)}
               <Text style={styles.detailTitle}>{localize("Phạm vi và hỗ trợ công việc", "Job scope and support")}</Text>
@@ -325,7 +327,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
   const fluid = useFluidTabs({ frames, index, onChange: setIndex, draggable: true, reduceMotion });
 
   const current = tabs[index] ?? tabs[0];
-  const visible = requests.filter(request => request.stage === current?.stage);
+  const visible = requests.filter(request => request.stage === current?.stage).sort((a, b) => Number(b === focused) - Number(a === focused));
   const tabsTarget = useOnboardingTarget('requests-tabs');
   const handleLayout = (event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width);
 

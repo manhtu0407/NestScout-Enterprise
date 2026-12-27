@@ -14,7 +14,7 @@ function supportsPush() {
   return (Platform.OS === 'ios' || Platform.OS === 'android') && Constants.executionEnvironment !== 'storeClient'
     && Boolean(Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId);
 }
-type Open = (destination: string) => void;
+type Open = (destination: string, focus?: string) => void;
 
 async function connect(userId: string, ask: boolean, signal: AbortSignal) {
   const api = notifications();
@@ -82,7 +82,9 @@ export function useDevicePush(userId: string | null, open: Open) {
         if (!data || typeof data.delivery !== 'string' || data.delivery === last || typeof data.destination !== 'string') return;
         last = data.delivery;
         api.clearLastNotificationResponse();
-        onOpen.current(data.destination);
+        if (typeof data.focus === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data.focus)) {
+          onOpen.current(data.destination, data.focus);
+        } else onOpen.current(data.destination);
       };
       subscriptions.push(api.addNotificationResponseReceivedListener(handle));
       handle(api.getLastNotificationResponse());

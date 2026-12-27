@@ -181,8 +181,46 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000
 select is((select can_reassign from public.get_dispatch_summary(array[current_setting('test.r5')::uuid])), false, 'A resume restarts the clock instead of making the worker instantly replaceable');
 
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
+reset role;
+insert into auth.sessions(id,user_id) values ('10000000-0000-4000-8000-00000000b5c1','00000000-0000-4000-8000-00000000b5c1');
+select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated","session_id":"10000000-0000-4000-8000-00000000b5c1"}',true);
+set local role authenticated;
+select public.set_consent('push_notifications',true,'2026-11-09');
+select public.register_push_token('ExpoPushToken[arrival]','ios');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
 select lives_ok($$select public.advance_service_job(current_setting('test.j6')::uuid, 1, 'en_route')$$, 'The worker heads out on job six');
 select lives_ok($$select public.advance_service_job(current_setting('test.j6')::uuid, 2, 'arrived')$$, 'The worker arrives on job six');
+select set_config('test.visit',public.job_arrival(current_setting('test.j6')::uuid,null)->>'visit',true);
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'remind1',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Immediate reminder denied');
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'met',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Worker cannot confirm for the customer');
+reset role;
+select is((select jsonb_agg(jsonb_build_array(item->>'kind',item->>'focus')) from jsonb_array_elements(public.dispatch_devices(null)) item),
+  jsonb_build_array(jsonb_build_array('job_arrived',current_setting('test.r6'))),'Only the current stage reaches the device and targets its request');
+select public.dispatch_devices(jsonb_build_array(jsonb_build_object('id',id,'lease',lease,'outcome','accepted','ticket','prior-visit')))
+  from nestscout_private.device_push where job=current_setting('test.j6')::uuid and message_kind='job_arrived';
+update nestscout_private.arrival_events set at=clock_timestamp()-interval '6 minutes' where job_id=current_setting('test.j6')::uuid;
+select is(nestscout_private.remind_arrivals(),1,'An unanswered arrival triggers one reminder');
+select is(nestscout_private.remind_arrivals(),0,'Cron retry cannot repeat a reminder');
+update nestscout_private.arrival_events set at=at-interval '10 minutes' where job_id=current_setting('test.j6')::uuid;
+set local role authenticated;
+select ok(public.job_arrival(current_setting('test.j6')::uuid,'remind1',current_setting('test.visit')::uuid)->'actions' @> '["unreachable","support"]','Long wait allows contact and support reports');
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'remind2',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Manual reminders are spaced apart');
+select is(jsonb_array_length(public.job_arrival(current_setting('test.j6')::uuid,'remind1',current_setting('test.visit')::uuid)->'events'),3,'Manual retries are idempotent');
+select lives_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'support',current_setting('test.visit')::uuid)$$,'Worker requests assistance');
+select lives_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'support',current_setting('test.visit')::uuid)$$,'Worker support retry is safe');
+reset role;
+select is((select count(*) from nestscout_private.admin_support_rows where job_id=current_setting('test.j6')::uuid and source='support'
+  and reporter_kind='worker'),1::bigint,'One support record reaches operators without consuming the customer escalation');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated"}', true);
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'support',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','Only the worker may use arrival support');
+select is(public.job_arrival(current_setting('test.j6')::uuid,'unseen',current_setting('test.visit')::uuid)->'actions','["met"]'::jsonb,'Customer can still confirm after not finding the worker');
+reset role;
+select is(public.dispatch_devices(null),'[]'::jsonb,'Unsent reminders become stale when customer replies');
+set local role authenticated;
+select is(public.job_arrival(current_setting('test.j6')::uuid,'met',current_setting('test.visit')::uuid)->'actions','[]'::jsonb,'Meeting confirmation is final');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'unreachable',current_setting('test.visit')::uuid)$$,'42501','arrival unavailable','A reply stops further worker reminders and reports');
 select throws_ok($$select public.release_service_job(current_setting('test.j6')::uuid, 3, '48000000-0000-4000-8000-000000000006', 'other', null)$$,
   '22023', 'release not allowed at this stage', 'A worker on site cannot walk away through the release path');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated"}', true);
@@ -263,5 +301,47 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000
 select is((select count(*) from jsonb_array_elements(public.export_my_data() -> 'released_jobs') e where e ->> 'request_id' = current_setting('test.r7'))::integer, 1, 'The customer export lists the released job too');
 reset role;
 
+update public.service_jobs set stage='arrived',version=version+1 where id=current_setting('test.j6')::uuid;
+update public.service_jobs set stage='assigned',version=version+1 where id=current_setting('test.j6')::uuid;
+update public.service_jobs set stage='en_route',version=version+1 where id=current_setting('test.j6')::uuid;
+update public.service_jobs set stage='arrived',version=version+1 where id=current_setting('test.j6')::uuid;
+set local role authenticated;
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'met',current_setting('test.visit')::uuid)$$,
+  '42501','arrival unavailable','A delayed confirmation cannot bind to a second visit');
+select ok(public.job_arrival(current_setting('test.j6')::uuid,null)->'actions' @> '["met","unseen"]'
+  and public.job_arrival(current_setting('test.j6')::uuid,null)->'prior' @> '[{"kind":"met"}]',
+  'The next visit starts unanswered while the prior confirmation remains visible');
+reset role;
+
+update nestscout_private.device_push set due=now() where ticket='prior-visit';
+select ok(public.dispatch_devices(null) @> '[{"ticket":"prior-visit"}]'::jsonb,'Old receipt still reconciles after a new visit');
+select public.dispatch_devices(jsonb_build_array(jsonb_build_object('id',id,'lease',lease,'outcome','resend')))
+  from nestscout_private.device_push where ticket='prior-visit';
+select is((select count(*) from nestscout_private.device_push where visit=current_setting('test.visit')::uuid
+  and due is not null),0::bigint,'Receipt error cannot requeue the previous visit');
+select is((select count(*) from nestscout_private.admin_support_rows where job_id=current_setting('test.j6')::uuid
+  and source='support'),1::bigint,'Rescheduling retains worker support history');
+
+update public.service_jobs set stage='paused',version=version+1 where id=current_setting('test.j6')::uuid;
+insert into public.service_job_pauses(job_id,category,prior_stage,paused_by,paused_from_version)
+  select id,'ordinary_interruption','en_route',worker_id,version-1 from public.service_jobs where id=current_setting('test.j6')::uuid;
+update nestscout_private.arrival_events a set id=e.id,at=e.created_at from public.service_job_events e
+  where a.job_id=current_setting('test.j6')::uuid and e.job_id=a.job_id and e.event='arrived' and a.kind='arrived';
+select nestscout_private.archive_prior_arrivals();
+select is_empty($$select from nestscout_private.arrival_events where job_id=current_setting('test.j6')::uuid and kind='arrived'$$,
+  'Paused travel never inherits a historical arrival during migration');
+set local role authenticated;
+select set_config('test.cancel_arrival',public.request_job_change(current_setting('test.j6')::uuid,'cancel',null,'Đổi kế hoạch')::text,true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
+select is(public.decide_job_change(current_setting('test.cancel_arrival')::uuid,'agreed'),'agreed','Worker support never blocks agreed cancellation');
+reset role;
+select is_empty($$select from public.service_jobs where id=current_setting('test.j6')::uuid$$,'Agreed cancellation released the job');
+select is((select count(*) from nestscout_private.admin_support_rows where job_id=current_setting('test.j6')::uuid
+  and reporter_kind='worker' and source='support'),1::bigint,'Worker support survives agreed cancellation without duplicate records');
+select throws_ok($$insert into nestscout_private.released_arrivals(id,job_id,kind,at)
+  values(gen_random_uuid(),gen_random_uuid(),'arrived',now())$$,'23503','arrival requires a released job','Reject orphaned history');
+select throws_ok($$update nestscout_private.released_arrivals set at=now()$$,'42501','evidence is append-only','Arrival evidence cannot be rewritten');
+select throws_ok($$delete from nestscout_private.released_arrivals$$,'42501','evidence is append-only','Arrival evidence cannot be deleted');
+select throws_ok($$truncate nestscout_private.released_arrivals$$,'42501','evidence is append-only','Arrival evidence cannot be truncated');
 select * from finish();
 rollback;

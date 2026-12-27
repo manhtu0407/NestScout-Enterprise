@@ -28,13 +28,13 @@ export function isWorkerSection(id: string | undefined): id is string {
   return id !== undefined && (workerJobStageForSidebarId(id) !== null || workerProfileTabForSidebarId(id) !== null || id === 'worker-earnings' || id === 'worker-payout' || id === 'worker-notifications' || id === workerKaelSectionId);
 }
 
-type Props = { id: string; onBack: () => void; onNavigate?: (id: string) => void; onAskKael?: (prompt: string) => void };
+type Props = { id: string; focus?: string; onBack: () => void; onNavigate?: (id: string) => void; onAskKael?: (prompt: string) => void };
 
 function StateShell({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
   return <SupportShell title={title} onBack={onBack}>{children}</SupportShell>;
 }
 
-export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
+export function WorkerSection({ id, focus, onBack, onNavigate, onAskKael }: Props) {
   const localize = useLocalizedCopy();
   const access = useAccess();
   const userId = access.phase === 'worker' && access.identity === 'verified' ? access.userId : null;
@@ -114,5 +114,7 @@ export function WorkerSection({ id, onBack, onNavigate, onAskKael }: Props) {
   if (earningsMode !== null) return <WorkerEarningsScreen key={earningsMode} initialMode={earningsMode} financeUserId={finance === 'enabled' ? userId : undefined} financeFailed={finance === 'failed'} earnings={earnings} payout={payout} payoutUnavailable={data.payoutUnavailable === true && data.payoutLoaded !== true} payoutDenied={data.payoutDenied} qualificationStatus={data.qualification?.status} onOpenProfile={onNavigate ? () => onNavigate('worker-profile') : undefined} payoutLoading={(pending.includes('payout') && data.payoutLoaded !== true) || (data.payoutDenied === true && data.qualification === null && pending.includes('qualification'))} settlements={earningsMode === 'payout' ? settlements : undefined} performPayout={worker.performPayout} loadQr={loadQr} onBack={onBack} />;
   if (profileTab !== null) return <WorkerProfileScreen key={profileTab} initialTab={profileTab} userId={userId ?? undefined} profile={profile} qualification={data.qualification} fallbackName="" perform={worker.performProfile} onBack={onBack} />;
   if (stage === null) return null;
-  return <WorkerJobsScreen key={`${userId}:${stage}`} initialStage={stage} jobs={jobs} perform={worker.perform} quoteReviewerId={userId} financeEnabled={finance === 'enabled'} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />;
+  const target = jobs.find(job => job.id === focus);
+  const selected = target?.stage ?? stage;
+  return <WorkerJobsScreen key={`${userId}:${selected}`} initialStage={selected} jobs={target ? [target, ...jobs.filter(job => job !== target)] : jobs} perform={worker.perform} quoteReviewerId={userId} financeEnabled={finance === 'enabled'} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />;
 }
