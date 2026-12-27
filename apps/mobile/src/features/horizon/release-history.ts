@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.11.0",
+      "date": "2026-12-27",
+      "commit": "8fb31f523dbce1b00b30c085b1fb3e805e2133e3",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm ưu đãi và số tiền cần trả trước khi chọn cách trả"
+        }
+      ]
+    },
+    {
       "version": "0.10.1",
       "date": "2026-12-26",
       "commit": "8e636fb0a20cf97d14ccd910d6eb3c7494bc9ce6",
