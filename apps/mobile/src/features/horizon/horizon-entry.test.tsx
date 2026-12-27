@@ -16,7 +16,7 @@ const mockAccess = {
 
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess, EntryRedirect: () => null }));
 jest.mock('@/lib/supabase-client', () => ({ getSupabaseClient: () => ({ auth: {} }) }));
-let mockTap: (destination: string) => void;
+let mockTap: (destination: string, focus?: string) => void;
 jest.mock('./device-push', () => ({
   useDevicePush: (_user: string, open: typeof mockTap) => { mockTap = open; },
 }));
@@ -95,6 +95,16 @@ beforeEach(() => {
   mockConsent.granted = true;
   mockSetConsent.mockResolvedValue(undefined);
   mockLoad.mockResolvedValue({ conversationId: null, busy: false, messages: [], tasks: [], approvals: [] });
+});
+
+test('the arrival alert opens its specific customer request', async () => {
+  const view = await renderEntry();
+  try {
+    await act(async () => mockTap('requests', 'focus-id'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/requests', params: { focus: 'focus-id' } });
+  } finally {
+    await view.unmount();
+  }
 });
 
 test.each(['worker-offers', 'worker-notifications'])('a %s push waits for role verification before leaving client mode', async destination => {

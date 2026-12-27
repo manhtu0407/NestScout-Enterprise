@@ -8,6 +8,7 @@ import type { CustomerData, CustomerDataController } from './use-customer-data';
 import { CustomerSection } from './customer-sections';
 import { useCustomerData } from './use-customer-data';
 import { setDevicePush, useDevicePush } from './device-push';
+import { ArrivalPanel } from './arrival-panel';
 import { QuotesScreen } from './quotes-screen';
 import { sampleQuotes } from './content';
 
@@ -27,6 +28,20 @@ const mockSetAiConsent = jest.fn();
 const mockPermission = jest.fn();
 const mockRemove = jest.fn();
 const mockClearResponse = jest.fn();
+test('arrival feedback reloads after a failed request and confirmation stops the prompts', async () => {
+  const events = [{ kind: 'arrived', at: '2026-12-25T00:00:00Z' }];
+  const request = jest.mocked(authenticatedRequest);
+  request.mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ events, actions: ['met', 'unseen'] }) } as Response)
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ events: [...events, { ...events[0], kind: 'met' }], actions: [] }) } as Response);
+  await render(<ArrivalPanel jobId="job" userId="client" waiting />);
+  await fireEvent.press(await screen.findByLabelText('Thử lại'));
+  await fireEvent.press(await screen.findByLabelText('Đã gặp thợ'));
+  expect(await screen.findByText(/Khách xác nhận đã gặp thợ/)).toBeTruthy();
+  expect(screen.queryByText('Tôi chưa thấy thợ')).toBeNull();
+  expect(request).toHaveBeenLastCalledWith('client', 'rpc/job_arrival', expect.objectContaining({ body: JSON.stringify({ p_job: 'job', p_action: 'met' }) }));
+});
+
 const mockResponse = { notification: { request: { content: { data: { delivery: 'unique', destination: 'worker-offers' } } } } };
 jest.mock('expo-notifications', () => ({
   getPermissionsAsync: () => mockPermission(),

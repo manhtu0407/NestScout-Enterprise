@@ -6,7 +6,24 @@ export type DispatchDependencies = {
   log?: (event: Record<string, string | number>) => void;
 };
 
-type Delivery = { id: string; lease: string; destination: string; token: string; ticket: string | null };
+const reminder = ['Thợ đang đợi bạn', 'Hãy cho thợ biết bạn đã gặp thợ chưa.'];
+const visits: Record<string, string[]> = {
+  job_assigned: ['Đã có thợ nhận việc', 'Mở đơn để xem thông tin lịch hẹn.'],
+  job_en_route: ['Thợ đang đến', 'Thợ đã lên đường tới điểm hẹn.'],
+  job_arrived: ['Thợ đã đến nơi', 'Mở đơn để báo bạn đã gặp thợ hay chưa.'],
+  remind1: reminder,
+  remind2: reminder,
+  automatic: reminder,
+  unseen: ['Khách chưa thấy bạn', 'Hãy liên hệ với khách để tìm nhau.'],
+  met: ['Đã gặp khách', 'Khách xác nhận đã gặp bạn.'],
+  job_working: ['Thợ đã bắt đầu làm', 'Bạn có thể theo dõi tiến độ trong đơn.'],
+  work_submitted: ['Thợ đã gửi kết quả', 'Mở đơn để kiểm tra và nghiệm thu.'],
+  work_approved: ['Đã nghiệm thu', 'Mở đơn để xem kết quả nghiệm thu.'],
+  job_completed: ['Đã hoàn tất công việc', 'Mở đơn để xem chi tiết.'],
+  job_auto_accepted: ['Đã tự động nghiệm thu', 'Mở đơn để xem chi tiết.'],
+};
+
+type Delivery = { kind?: string; focus?: string; id: string; lease: string; destination: string; token: string; ticket: string | null };
 type Ticket = { status?: string; id?: string; details?: { error?: string } };
 
 const endpoint = 'https://exp.host/--/api/v2/push/';
@@ -57,8 +74,8 @@ export function createPushDispatch({ env, fetcher = fetch, log = console.error }
 
   const submit = async (rows: Delivery[], receipts: boolean) => {
     const payload = receipts ? { ids: rows.map(row => row.ticket) } : rows.map(row => ({
-      to: row.token, title: 'NestScout', body: messages[row.destination] ?? 'Bạn có cập nhật mới.',
-      sound: 'default', data: { destination: row.destination, delivery: row.id }, ttl: 1800,
+      to: row.token, title: visits[row.kind ?? '']?.[0] ?? 'NestScout', body: visits[row.kind ?? '']?.[1] ?? messages[row.destination] ?? 'Bạn có cập nhật mới.',
+      sound: 'default', data: { destination: row.destination, delivery: row.id, ...(row.focus ? { focus: row.focus } : {}) }, ttl: 1800,
     }));
     const response = await fetcher(endpoint + (receipts ? 'getReceipts' : 'send'), {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

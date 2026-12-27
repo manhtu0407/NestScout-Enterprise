@@ -181,8 +181,37 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000
 select is((select can_reassign from public.get_dispatch_summary(array[current_setting('test.r5')::uuid])), false, 'A resume restarts the clock instead of making the worker instantly replaceable');
 
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
+reset role;
+insert into auth.sessions(id,user_id) values ('10000000-0000-4000-8000-00000000b5c1','00000000-0000-4000-8000-00000000b5c1');
+select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated","session_id":"10000000-0000-4000-8000-00000000b5c1"}',true);
+set local role authenticated;
+select public.set_consent('push_notifications',true,'2026-11-09');
+select public.register_push_token('ExpoPushToken[arrival]','ios');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
 select lives_ok($$select public.advance_service_job(current_setting('test.j6')::uuid, 1, 'en_route')$$, 'The worker heads out on job six');
 select lives_ok($$select public.advance_service_job(current_setting('test.j6')::uuid, 2, 'arrived')$$, 'The worker arrives on job six');
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'remind1')$$,'42501','arrival unavailable','Immediate reminder denied');
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'met')$$,'42501','arrival unavailable','Worker cannot confirm for the customer');
+reset role;
+select is((select jsonb_agg(jsonb_build_array(item->>'kind',item->>'focus')) from jsonb_array_elements(public.dispatch_devices(null)) item),
+  jsonb_build_array(jsonb_build_array('job_arrived',current_setting('test.r6'))),'Only the current stage reaches the device and targets its request');
+update nestscout_private.arrival_events set at=clock_timestamp()-interval '6 minutes' where job_id=current_setting('test.j6')::uuid;
+select is(nestscout_private.remind_arrivals(),1,'An unanswered arrival triggers one reminder');
+select is(nestscout_private.remind_arrivals(),0,'Cron retry cannot repeat a reminder');
+update nestscout_private.arrival_events set at=at-interval '10 minutes' where job_id=current_setting('test.j6')::uuid;
+set local role authenticated;
+select ok(public.job_arrival(current_setting('test.j6')::uuid,'remind1')->'actions' @> '["unreachable","support"]','Long wait allows contact and support reports');
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'remind2')$$,'42501','arrival unavailable','Manual reminders are spaced apart');
+select is(jsonb_array_length(public.job_arrival(current_setting('test.j6')::uuid,'remind1')->'events'),3,'Manual retries are idempotent');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated"}', true);
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'support')$$,'42501','arrival unavailable','Only the worker may use arrival support');
+select is(public.job_arrival(current_setting('test.j6')::uuid,'unseen')->'actions','["met"]'::jsonb,'Customer can still confirm after not finding the worker');
+reset role;
+select is(public.dispatch_devices(null),'[]'::jsonb,'Unsent reminders become stale when customer replies');
+set local role authenticated;
+select is(public.job_arrival(current_setting('test.j6')::uuid,'met')->'actions','[]'::jsonb,'Meeting confirmation is final');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5d1","role":"authenticated"}', true);
+select throws_ok($$select public.job_arrival(current_setting('test.j6')::uuid,'unreachable')$$,'42501','arrival unavailable','A reply stops further worker reminders and reports');
 select throws_ok($$select public.release_service_job(current_setting('test.j6')::uuid, 3, '48000000-0000-4000-8000-000000000006', 'other', null)$$,
   '22023', 'release not allowed at this stage', 'A worker on site cannot walk away through the release path');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000b5c1","role":"authenticated"}', true);

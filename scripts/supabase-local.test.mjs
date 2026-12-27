@@ -22,7 +22,7 @@ test('push transport isolates failures, checks receipts and never forwards priva
       if (body.p_results) settled.push(...body.p_results);
       return Response.json(body.p_results ? [] : [
         { id: 'a', lease: 'lease', token: 'one', destination: 'quotes', body: 'private' },
-        { id: 'b', lease: 'lease', token: 'two', destination: 'community' },
+        { id: 'b', lease: 'lease', token: 'two', destination: 'requests', focus: 'request-id', kind: 'job_arrived' },
         { id: 'c', lease: 'lease', token: 'three', ticket: 'pending' },
         { id: 'd', lease: 'lease', token: 'four', ticket: 'failed' },
         { id: 'e', lease: 'lease', token: 'five', ticket: 'missing' },
@@ -33,6 +33,8 @@ test('push transport isolates failures, checks receipts and never forwards priva
       return Response.json({ data: { pending: { status: 'error', details: { error: 'DeviceNotRegistered' } }, failed: { status: 'error' } } });
     }
     assert.equal(init.body.includes('private'), false);
+    assert.equal(body[1].title, 'Thợ đã đến nơi');
+    assert.deepEqual(body[1].data, { delivery: 'b', destination: 'requests', focus: 'request-id' });
     assert.deepEqual(body.map(row => row.to), ['one', 'two']);
     return Response.json({ data: [{ status: 'ok', id: 'accepted' }, { status: 'error' }] });
   } });

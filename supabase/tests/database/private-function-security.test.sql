@@ -25,7 +25,7 @@ select is_empty($$
     and p.proname not in ('accept_service_quote','reject_service_quote','current_worker_eligible','current_workspace_worker','request_session_live','admin_can_review_qualifications','worker_document_registered','my_worker_qualification','submit_worker_qualification','admin_worker_qualifications','admin_worker_qualification_detail','admin_decide_worker_qualification',
       'worker_offers','worker_jobs','accept_service_invitation','decline_service_invitation',
       'kael_evidence_quote_ready','worker_scope_proposals','worker_decide_quote_scope','worker_counter_quote_scope',
-      'advance_service_job','submit_service_work','decide_service_submission','open_service_aftercare',
+      'advance_service_job','job_arrival','submit_service_work','decide_service_submission','open_service_aftercare',
       'kael_read_context','propose_service_scope','decide_service_scope','report_service_job',
       'pause_service_job','request_service_resume','consent_service_resume','save_worker','saved_workers','account_phone','add_request_photo','job_worker_cards','review_job_worker','worker_job_cards','save_worker_profile','save_worker_coverage','set_worker_accepting','add_worker_certificate','remove_worker_certificate','my_worker_profile','worker_earnings',
       'kael_actor_capabilities','kael_context_tasks','kael_conversation_state','kael_conversation_snapshot','kael_list_conversations','kael_rename_conversation','kael_set_conversation_pinned','kael_set_conversation_archived','kael_delete_conversation','kael_pilot_status','knowledge_actor_valid',

@@ -20,6 +20,7 @@ import { ScreenHeader, SupportEmpty } from './support-shell';
 import { ActionButton } from './worker-action-button';
 import { workerJobStages, workerJobStepActions, workerJobSteps, type WorkerCommand, type WorkerJob, type WorkerJobStage, type WorkerPerform } from './worker-jobs';
 import { workflowMessage } from './workflow-messages';
+import { ArrivalPanel } from './arrival-panel';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
 import { DepositComingSoon } from './deposit-coming-soon';
 import { FinalCheckout } from './final-checkout';
@@ -395,7 +396,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
   const { title } = job;
   const { busy } = actions;
   const advanceLabel = workerJobStepActions[job.step ?? 0] ?? '';
-  const delayLabel = job.step === 2 ? 'Khách không trả lời' : 'Báo chậm';
+  const delayLabel = job.step === 2 ? 'Báo vắng mặt chính thức' : 'Báo chậm';
   const reportedLabel = job.step === 2 ? 'Đã ghi nhận' : 'Đã báo chậm';
   switch (job.stage) {
     case 'offer':
@@ -521,6 +522,9 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
               <Text style={styles.amountLabel}>Khách đã đồng ý</Text>
             </> : <Text style={styles.amountLabel}>Giá chưa xác minh</Text>}
           </View>
+        ) : null}
+        {jobChanges && ((stage === 'assigned' && step === 2) || stage === 'active' || stage === 'review' || stage === 'done') ? (
+          <ArrivalPanel key={jobChanges.userId + job.id} jobId={job.id} userId={jobChanges.userId} worker waiting={stage === 'assigned'} />
         ) : null}
         {onTheWay && jobChanges ? <JobChangePanel jobId={job.id} userId={jobChanges.userId} counterpart="customer" api={jobChanges.api} /> : null}
         {job.proposedMinor === undefined ? null : <Text accessibilityLiveRegion="polite" style={styles.footnoteInline}>{`Đã gửi báo giá ${formatMoney(job.proposedMinor, 'VND')}. Đang chờ khách đồng ý.`}</Text>}
