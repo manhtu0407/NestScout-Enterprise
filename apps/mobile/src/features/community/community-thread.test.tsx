@@ -101,6 +101,19 @@ describe('PostThread replies', () => {
     expect(createCommentMock.mock.calls[0]?.[1]).toMatchObject({ postId: 'post-1', parentId: null, body: 'Mình cũng gặp lỗi này' });
   });
 
+  it('tells the author when a sent comment still waits for review', async () => {
+    readCommentsMock.mockResolvedValue([]);
+    createCommentMock.mockResolvedValueOnce(undefined);
+    requestModerationMock.mockRejectedValueOnce(new CommunityError('unknown'));
+    await renderThread();
+
+    await fireEvent.changeText(await screen.findByLabelText('Viết bình luận'), 'Mình cũng gặp lỗi này');
+    await fireEvent.press(screen.getByLabelText('Gửi'));
+
+    expect(await screen.findByText('Bình luận đang được kiểm duyệt và sẽ hiện khi được duyệt.')).toBeTruthy();
+    expect(screen.getByLabelText('Viết bình luận').props.value).toBe('');
+  });
+
   it('opens the reply with the author mention in the field and no separate reply header', async () => {
     await renderThread();
 

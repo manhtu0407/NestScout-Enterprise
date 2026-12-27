@@ -309,6 +309,7 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
       setSticker(null);
       setReplyTo(null);
       setArrivedId(current.commentId);
+      if (outcome !== 'published') setReplyNotice({ text: localize('Bình luận đang được kiểm duyệt và sẽ hiện khi được duyệt.', 'Your comment is being reviewed and will appear once approved.'), tone: 'info' });
       await reload().catch(() => setNotice({ text: localize('Đã gửi bình luận. Mở lại bài viết để xem.', 'Comment sent. Reopen the post to see it.'), tone: 'info' }));
     } catch (caught) {
       if (errorCode(caught) !== 'network') draft.current = null;
