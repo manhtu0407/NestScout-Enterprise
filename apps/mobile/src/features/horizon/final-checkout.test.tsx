@@ -1,9 +1,11 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { authenticatedFunctionRequest } from '@/lib/authenticated-rest';
 import { financeRpc } from '@/features/shared';
 
 import { FinalCheckout } from './final-checkout';
 
+jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedFunctionRequest: jest.fn() }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), financeRpc: jest.fn() }));
 
 const order = { state: 'settled', reference: 'order-1', method: 'direct', gross: '1000000', payable: '940000', discount: '60000', worker_earnings: null,
@@ -49,7 +51,27 @@ test('a worker sees who still has to confirm, and the job learns that the checko
   expect(onOpened).toHaveBeenCalledWith(true);
 });
 
+const preview = (discount: string, payable: string, promotion_bps: number) => ({
+  ok: true, json: async () => ({ state: 'preview', gross: '1000000', discount, payable, promotion_bps }),
+}) as Response;
+
+test('the first-job saving is shown before choosing cash and a changed total requires a reload', async () => {
+  jest.mocked(financeRpc).mockResolvedValue({ state: 'ready', gross: '1000000', revision: 3, labour: '600000', materials: '400000' });
+  const edge = jest.mocked(authenticatedFunctionRequest);
+  edge.mockResolvedValueOnce(preview('89940', '910060', 1499));
+  await render(<FinalCheckout userId="customer" jobId="job" audience="customer" />);
+  expect(await screen.findByLabelText(/^Số tiền cần trả 910\.060/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Ưu đãi NestScout 14,99% −89\.940/)).toBeTruthy();
+  expect(edge.mock.calls.map(call => call[2])).toEqual([{ job_id: 'job', action: 'preview' }]);
+  edge.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ code: 'checkout_changed' }) } as Response);
+  await fireEvent.press(screen.getByText('Chọn thanh toán tiền mặt'));
+  expect(edge.mock.calls[1]?.[2]).toEqual({ job_id: 'job', method: 'direct', expected_payable: '910060' });
+  expect(await screen.findByText(/Hãy tải lại để kiểm tra/)).toBeTruthy();
+  expect(screen.queryByText('Chọn thanh toán tiền mặt')).toBeNull();
+});
+
 test('the customer sees labour and materials before choosing how to pay', async () => {
+  jest.mocked(authenticatedFunctionRequest).mockResolvedValueOnce(preview('0', '1000000', 0));
   jest.mocked(financeRpc).mockResolvedValue({ state: 'ready', gross: '1000000', synthetic_qr: false, revision: 3, labour: '600000', materials: '400000' });
   await render(<FinalCheckout userId="customer" jobId="job" audience="customer" />);
   expect(await screen.findByLabelText(/^Tiền công 600\.000/)).toBeTruthy();

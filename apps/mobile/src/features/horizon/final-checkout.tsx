@@ -13,7 +13,8 @@ import type { Strokes } from './signature-strokes';
 import { SyntheticFinanceCode } from './synthetic-finance-code';
 
 type Method = 'direct' | 'enterprise_qr';
-type Ready = { state: 'ready'; gross: string; syntheticQr: boolean; autoAccepted?: boolean; terms?: { labour: string; materials: string } };
+type Preview = { discount: string; payable: string; promotion_bps: number };
+type Ready = { preview?: Preview; state: 'ready'; gross: string; syntheticQr: boolean; autoAccepted?: boolean; terms?: { labour: string; materials: string } };
 type SignatureWindow = { deadline: number; summary: string; outcome: SignatureOutcome };
 type Order = {
   state: 'awaiting_payment' | 'review' | 'settled';
@@ -67,8 +68,17 @@ function parseCheckout(value: unknown): Checkout {
   throw new Error('Invalid checkout response');
 }
 
-function readCheckout(userId: string, jobId: string, signal: AbortSignal) {
-  return financeRpc(userId, 'finance_checkout_read', { p_job: jobId }, signal).then(parseCheckout);
+async function readCheckout(userId: string, jobId: string, signal: AbortSignal, customer: boolean): Promise<Checkout> {
+  const raw = await financeRpc(userId, 'finance_checkout_read', { p_job: jobId }, signal);
+  const value = parseCheckout(raw);
+  if (!customer || value.state !== 'ready' || (raw as { revision?: number }).revision !== 3) return value;
+  const response = await authenticatedFunctionRequest(userId, 'finance', { job_id: jobId, action: 'preview' }, signal, fetch);
+  if (!response.ok) throw new Error('Checkout preview unavailable');
+  const row = await response.json() as Record<string, unknown>;
+  if (row.state !== 'preview' || row.gross !== value.gross || !isMoney(row.discount) || !isMoney(row.payable)
+    || Number(row.discount) + Number(row.payable) !== Number(value.gross)
+    || (row.promotion_bps !== 0 && row.promotion_bps !== 1499 && row.promotion_bps !== 1000)) throw new Error('Invalid checkout preview');
+  return { ...value, preview: { discount: row.discount, payable: row.payable, promotion_bps: row.promotion_bps } };
 }
 
 const stateLabel = {
@@ -141,7 +151,7 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
 
   useEffect(() => {
     const control = new AbortController();
-    readCheckout(userId, jobId, control.signal).then(
+    readCheckout(userId, jobId, control.signal, audience === 'customer').then(
       value => {
         if (control.signal.aborted) return;
         setCheckout(value);
@@ -150,16 +160,18 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
       () => { if (!control.signal.aborted) setFailure('Chưa tải được thanh toán. Vui lòng thử lại.'); },
     );
     return () => control.abort();
-  }, [jobId, onOpened, revision, userId]);
+  }, [audience, jobId, onOpened, revision, userId]);
 
   function refresh() {
+    setCheckout(undefined);
     setFailure('');
     setRevision(value => value + 1);
   }
 
   async function open(method: Method | 'simulate', signal: AbortSignal) {
+    const expected = checkout?.state === 'ready' && checkout.preview ? { expected_payable: checkout.preview.payable } : {};
     const response = await authenticatedFunctionRequest(userId, 'finance',
-      method === 'simulate' ? { job_id: jobId, action: 'simulate_qr' } : { job_id: jobId, method }, signal, fetch);
+      method === 'simulate' ? { job_id: jobId, action: 'simulate_qr' } : { job_id: jobId, method, ...expected }, signal, fetch);
     if (response.ok) return parseCheckout(await response.json());
     const error: unknown = await response.json().catch(() => null);
     if (response.status === 409 && typeof error === 'object' && error !== null
@@ -194,6 +206,7 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
         setCheckout(parseCheckout(result));
       }
     } catch (error) {
+      if (checkout.state === 'ready' && checkout.preview) setCheckout(undefined);
       setFailure(checkout.state === 'ready' && error instanceof Error
         && error.message === 'Hiện chưa thể chọn thanh toán tiền mặt cho đơn này.'
         ? error.message : 'Chưa cập nhật được thanh toán. Hãy tải lại để kiểm tra.');
@@ -224,14 +237,15 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
   const needsSignature = checkout?.state === 'signature_required' && !worker;
   const canConfirm = order?.method === 'direct' && (order.state === 'awaiting_payment' || order.cash_review === true) && !order.confirmed;
   const canSimulate = !worker && order?.method === 'enterprise_qr' && order.state === 'awaiting_payment' && order.qr_payload;
-  const promotion = order?.promotion_bps === 1499 ? ' 14,99%' : order?.promotion_bps === 1000 ? ' 10%' : '';
-  const saving = !worker && order && order.discount !== '0' ? { label: `Ưu đãi NestScout${promotion}`, amount: order.discount } : null;
+  const pricing = order ?? (ready ? checkout.preview : undefined);
+  const promotion = pricing?.promotion_bps === 1499 ? ' 14,99%' : pricing?.promotion_bps === 1000 ? ' 10%' : '';
+  const saving = !worker && pricing && pricing.discount !== '0' ? { label: `Ưu đãi NestScout${promotion}`, amount: pricing.discount } : null;
   const status = order === null
     ? worker ? collecting ? 'Đã tự động nghiệm thu' : 'Chưa có giao dịch để xác nhận.' : needsSignature ? 'Ký xác nhận trước khi trả tiền.' : 'Chọn cách trả tiền cho thợ.'
     : order.method === 'enterprise_qr' && order.state === 'awaiting_payment' ? 'Chờ xác minh khoản thanh toán QR'
       : order.state === 'awaiting_payment' && order.confirmed ? `Bạn đã xác nhận. Đang chờ ${worker ? 'khách' : 'thợ'} xác nhận.`
         : order.state === 'awaiting_payment' && order.auto_accepted === true ? worker ? 'Chờ bạn xác nhận đã nhận tiền' : 'Chờ thợ xác nhận đã nhận tiền' : stateLabel[order.state];
-  const payable = order && (!worker || order.method === 'direct') ? order.payable : ready || collecting ? checkout.gross : null;
+  const payable = order && (!worker || order.method === 'direct') ? order.payable : ready || collecting ? checkout.preview?.payable ?? checkout.gross : null;
   const payableLabel = order?.state === 'settled' ? 'Đã thanh toán' : worker ? 'Số tiền cần nhận' : 'Số tiền cần trả';
   const method = order === null ? '' : order.method === 'enterprise_qr' ? ' · QR thử nghiệm' : ' · Tiền mặt';
   const amountLabel = worker ? 'Số tiền thực nhận' : 'Số tiền đã trả';
@@ -246,6 +260,10 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
       {order?.state !== 'settled' ? <SmallPill label="Tải lại" accessibilityLabel="Tải lại thanh toán" disabled={busy} onPress={refresh} /> : null}
     </View>
     {payable !== null ? <AmountHero label={payableLabel + method} value={vnd(Number(payable))} /> : null}
+    {ready && saving ? <RulePanel>
+      <MoneyRow label="Giá đã thỏa thuận" value={vnd(Number(checkout.gross))} />
+      <MoneyRow tone="good" label={saving.label} value={'−' + vnd(Number(saving.amount))} />
+    </RulePanel> : null}
     {ready && checkout.terms && checkout.terms.materials !== '0' ? <RulePanel>
       <MoneyRow label="Tiền công" value={vnd(Number(checkout.terms.labour))} />
       <MoneyRow label="Vật tư" value={vnd(Number(checkout.terms.materials))} />

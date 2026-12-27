@@ -12,7 +12,7 @@ type Withdrawal = { key: string; amount: string };
 type PaymentMethod = 'direct' | 'enterprise_qr';
 type Repayment = { repayment: 'open' } | { repayment: 'simulate'; reference: string };
 type CashRefund = { refund: string; amount: string; labour: string; note: string };
-type Command = { job: string; method?: PaymentMethod; simulate?: true } | Withdrawal | { reward: true } | Repayment | CashRefund;
+type Command = { job: string; method?: PaymentMethod; simulate?: true; preview?: true; expected?: string } | Withdrawal | { reward: true } | Repayment | CashRefund;
 
 type FinanceWasm = {
   reward_increment(target: bigint, released: bigint, cap: bigint, remaining: bigint): bigint;
@@ -104,6 +104,10 @@ async function readCommand(request: Request): Promise<Command | null> {
     if (typeof body.job_id === 'string' && uuid.test(body.job_id)) {
       const fields = Object.keys(body).length;
       if (fields === 1) return { job: body.job_id };
+      if (fields === 2 && body.action === 'preview') return { job: body.job_id, preview: true };
+      if (fields === 3 && validMoney(body.expected_payable) && (body.method === 'direct' || body.method === 'enterprise_qr')) {
+        return { job: body.job_id, method: body.method, expected: body.expected_payable };
+      }
       if (fields === 2 && (body.method === 'direct' || body.method === 'enterprise_qr')) {
         return { job: body.job_id, method: body.method };
       }
@@ -235,7 +239,7 @@ Deno.serve(async request => {
       return problem(posted.status >= 500 ? 503 : 409, 'refund_unavailable');
     }
 
-    const { job, method, simulate } = command;
+    const { job, method, simulate, preview, expected } = command;
     if (simulate) {
       const context = await rpc('finance_simulation_context', { p_job: job, p_actor: actor }, serviceKey, serviceAuthorization);
       if (!context.ok) return problem(503, 'simulation_unavailable');
@@ -251,11 +255,20 @@ Deno.serve(async request => {
     const checkout = await rpc('finance_checkout_read', { p_job: job }, publicKey, authorization);
     if (!checkout.ok) return problem(503, 'checkout_unavailable');
     const order = record(await checkout.json());
+    if (preview && order?.state !== 'ready') return problem(409, 'checkout_changed');
     if (order?.reference && order.worker_earnings == null) {
       return order.method === (method ?? 'direct') ? response(200, order) : problem(409, 'method_conflict');
     }
     if (order?.state !== 'ready') return problem(409, 'checkout_unavailable');
 
+    if ((preview || expected !== undefined) && order.revision !== 3) return problem(409, 'checkout_changed');
+    if (preview) {
+      const owner = await fetch(new URL('/rest/v1/service_jobs?select=id,service_requests!inner(owner_id)&id=eq.' + job
+        + '&service_requests.owner_id=eq.' + actor, base), { headers: { apikey: serviceKey, authorization: serviceAuthorization }, signal });
+      if (!owner.ok) return problem(503, 'checkout_unavailable');
+      const matches = await owner.json();
+      if (!Array.isArray(matches) || matches.length !== 1) return problem(403, 'checkout_unavailable');
+    }
     if (order.synthetic_qr === true || order.revision === 3) {
       const context = await rpc('finance_v2_checkout_basis', { p_job: job, p_actor: actor }, serviceKey, serviceAuthorization);
       if (!context.ok) return problem(503, 'checkout_unavailable');
@@ -264,6 +277,13 @@ Deno.serve(async request => {
         || typeof basis.promotion !== 'number') return problem(409, 'checkout_changed');
       const { commission, discount } = orderTerms(await wasm(), basis);
       if (commission < 0n || discount < 0n) return problem(409, 'checkout_unavailable');
+      if (preview || expected !== undefined) {
+        if (basis.revision !== 3 || basis.gross !== order.gross || basis.materials !== order.materials) return problem(409, 'checkout_changed');
+        const payable = (BigInt(basis.gross) - discount).toString();
+        if (preview) return response(200, { state: 'preview', gross: basis.gross, discount: discount.toString(), payable,
+          promotion_bps: basis.promotion === 1 ? 1499 : basis.promotion === 2 ? 1000 : 0 });
+        if (expected !== payable) return problem(409, 'checkout_changed');
+      }
       const opened = await rpc('finance_v2_open', {
         p_job: job, p_actor: actor, p_method: method ?? 'direct', p_basis: basis,
         p_commission: commission.toString(), p_discount: discount.toString(),
