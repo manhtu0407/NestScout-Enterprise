@@ -1,34 +1,76 @@
 import { getRandomBytes } from 'expo-crypto';
 
+import type { Language } from '@/lib/preferences';
+
 import { minPasswordLength } from './email-credentials';
 
 export type PasswordRuleId = 'length' | 'case' | 'number' | 'symbol';
 
-export type PasswordRule = { id: PasswordRuleId; label: string; test: (password: string) => boolean };
+type PasswordRule = { id: PasswordRuleId; test: (password: string) => boolean };
 
 export const passwordRules: readonly PasswordRule[] = [
-  { id: 'length', label: `Ít nhất ${minPasswordLength} ký tự`, test: password => password.length >= minPasswordLength },
-  { id: 'case', label: 'Có chữ hoa và chữ thường', test: password => /\p{Ll}/u.test(password) && /\p{Lu}/u.test(password) },
-  { id: 'number', label: 'Có ít nhất một chữ số', test: password => /\d/.test(password) },
-  { id: 'symbol', label: 'Có ít nhất một ký tự đặc biệt', test: password => /[^\p{L}\p{N}\s]/u.test(password) },
+  { id: 'length', test: password => password.length >= minPasswordLength },
+  { id: 'case', test: password => /\p{Ll}/u.test(password) && /\p{Lu}/u.test(password) },
+  { id: 'number', test: password => /\d/.test(password) },
+  { id: 'symbol', test: password => /[^\p{L}\p{N}\s]/u.test(password) },
 ];
 
 export type PasswordLevel = 0 | 1 | 2 | 3 | 4;
 
-export const passwordLevelLabels: readonly string[] = ['Chưa nhập', 'Yếu', 'Trung bình', 'Khá', 'Mạnh'];
+type PasswordCopy = Readonly<{
+  meter: string;
+  suggest: string;
+  suggestLabel: string;
+  met: string;
+  unmet: string;
+  tooShort: string;
+  levels: Readonly<Record<PasswordLevel, string>>;
+  rules: Readonly<Record<PasswordRuleId, string>>;
+}>;
 
-export const tooShortLabel = 'Quá ngắn';
+export const passwordCopy: Readonly<Record<Language, PasswordCopy>> = {
+  vi: {
+    meter: 'Độ mạnh mật khẩu',
+    suggest: 'Gợi ý mật khẩu',
+    suggestLabel: 'Gợi ý mật khẩu mạnh',
+    met: 'đã đạt',
+    unmet: 'chưa đạt',
+    tooShort: 'Quá ngắn',
+    levels: { 0: 'Chưa nhập', 1: 'Yếu', 2: 'Trung bình', 3: 'Khá', 4: 'Mạnh' },
+    rules: {
+      length: `Ít nhất ${minPasswordLength} ký tự`,
+      case: 'Có chữ hoa và chữ thường',
+      number: 'Có ít nhất một chữ số',
+      symbol: 'Có ít nhất một ký tự đặc biệt',
+    },
+  },
+  en: {
+    meter: 'Password strength',
+    suggest: 'Suggest a password',
+    suggestLabel: 'Suggest a strong password',
+    met: 'met',
+    unmet: 'not met',
+    tooShort: 'Too short',
+    levels: { 0: 'Empty', 1: 'Weak', 2: 'Fair', 3: 'Good', 4: 'Strong' },
+    rules: {
+      length: `At least ${minPasswordLength} characters`,
+      case: 'Upper and lower case letters',
+      number: 'At least one number',
+      symbol: 'At least one symbol',
+    },
+  },
+};
 
 export const minAcceptedLevel: PasswordLevel = 3;
 
-export type PasswordStrengthResult = { level: PasswordLevel; label: string; met: readonly PasswordRuleId[]; tooShort: boolean };
+export type PasswordStrengthResult = { level: PasswordLevel; met: readonly PasswordRuleId[]; tooShort: boolean };
 
 export function scorePassword(password: string): PasswordStrengthResult {
   const met = passwordRules.filter(rule => rule.test(password)).map(rule => rule.id);
-  if (password.length === 0) return { level: 0, label: passwordLevelLabels[0] ?? '', met, tooShort: false };
-  if (!met.includes('length')) return { level: 1, label: tooShortLabel, met, tooShort: true };
+  if (password.length === 0) return { level: 0, met, tooShort: false };
+  if (!met.includes('length')) return { level: 1, met, tooShort: true };
   const level = Math.min(4, Math.max(1, met.length)) as PasswordLevel;
-  return { level, label: passwordLevelLabels[level] ?? '', met, tooShort: false };
+  return { level, met, tooShort: false };
 }
 
 const lower = 'abcdefghijkmnopqrstuvwxyz';

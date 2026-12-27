@@ -1,5 +1,7 @@
 import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import Svg, { Circle, Path, Polygon } from 'react-native-svg';
+import type { Language } from '@/lib/preferences';
+import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -14,11 +16,19 @@ type Props = {
   disabled?: boolean;
 };
 
-export const socialLabels: Readonly<Record<SocialBrand, string>> = {
-  google: 'Tiếp tục với Google',
-  apple: 'Tiếp tục với Apple',
-  facebook: 'Tiếp tục với Facebook',
-  email: 'Tạo tài khoản bằng Email',
+export const socialLabels: Readonly<Record<Language, Readonly<Record<SocialBrand, string>>>> = {
+  vi: {
+    google: 'Tiếp tục với Google',
+    apple: 'Tiếp tục với Apple',
+    facebook: 'Tiếp tục với Facebook',
+    email: 'Tạo tài khoản bằng Email',
+  },
+  en: {
+    google: 'Continue with Google',
+    apple: 'Continue with Apple',
+    facebook: 'Continue with Facebook',
+    email: 'Create an account with email',
+  },
 };
 
 const googlePaths: readonly { d: string; fill: ColorValue }[] = [
@@ -65,7 +75,7 @@ const logos: Readonly<Record<SocialBrand, () => React.JSX.Element>> = { google: 
 
 export function SocialButton({ brand, onPress, disabled = false }: Props) {
   const Logo = logos[brand];
-  const label = socialLabels[brand];
+  const label = socialLabels[usePreferences().language][brand];
   return <Pressable
     accessibilityRole="button"
     accessibilityLabel={label}

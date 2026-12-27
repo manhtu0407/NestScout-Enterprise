@@ -1,3 +1,4 @@
+import type { Language } from '@/lib/preferences';
 import { usePreferences } from '@/lib/preferences-provider';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -48,17 +49,20 @@ function isReady(props: SignInGateProps): boolean {
   return props.step === 'phone' ? isCompleteNational(props.digits) : props.code.length === codeLength;
 }
 
-function footerFor(props: SignInGateProps, signInCopy: ReturnType<typeof authCopy>['signInCopy']) {
+function footerFor(props: SignInGateProps, language: Language) {
+  const { signInCopy } = authCopy(language);
   const tint = colors.accentText[props.role];
   if (props.step === 'code') {
     return <AuthFooterLink prompt={signInCopy.wrongNumber} action={signInCopy.changeNumber} accessibilityLabel={signInCopy.changeNumber} disabled={props.busy} tint={tint} onPress={props.onChangeNumber} />;
   }
   if (!props.onEmailSignUp) return null;
-  return <AuthFooterLink action={socialLabels.email} accessibilityLabel={socialLabels.email} disabled={props.busy} tint={tint} onPress={props.onEmailSignUp} />;
+  const { email } = socialLabels[language];
+  return <AuthFooterLink action={email} accessibilityLabel={email} disabled={props.busy} tint={tint} onPress={props.onEmailSignUp} />;
 }
 
 export function SignInGate(props: SignInGateProps) {
-  const { signInCopy } = authCopy(usePreferences().language);
+  const { language } = usePreferences();
+  const { signInCopy } = authCopy(language);
   const { role, step, busy, success } = props;
   const copy = signInCopy.roles[role];
   const ready = isReady(props);
@@ -69,7 +73,7 @@ export function SignInGate(props: SignInGateProps) {
   const ctaDisabled = !ready || busy || success;
 
   return (
-    <AuthScreen stateKey={step} onBack={props.onBack} footer={footerFor(props, signInCopy)}>
+    <AuthScreen stateKey={step} onBack={props.onBack} footer={footerFor(props, language)}>
       <View style={styles.copy}>
         <Text accessibilityRole="header" style={styles.title}>{title}</Text>
         {subtitle !== null && <Text style={styles.subtitle}>{subtitle}</Text>}

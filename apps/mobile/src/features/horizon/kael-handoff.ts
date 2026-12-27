@@ -1,3 +1,5 @@
+import type { Language } from '@/lib/preferences';
+
 export type KaelHandoff = { prompt: string; fresh: boolean } | { service: string };
 
 let pending: KaelHandoff | null = null;
@@ -22,7 +24,7 @@ export function consumeKaelHandoff(): string | null {
   return handoff !== null && 'prompt' in handoff ? handoff.prompt : null;
 }
 
-export const helpPrompt = 'Kael ơi, mình cần giúp khi dùng NestScout.';
+export const helpPrompt: Readonly<Record<Language, string>> = { vi: 'Kael ơi, mình cần giúp khi dùng NestScout.', en: 'Hi Kael, I need help using NestScout.' };
 
 export function requestPrompt(request: { title: string; status: string; nextAction: string }): string {
   return `Kael ơi, giúp mình với yêu cầu "${request.title}". Trạng thái hiện tại: ${request.status}. ${request.nextAction} Mình nên làm gì tiếp theo?`;

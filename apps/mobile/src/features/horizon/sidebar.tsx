@@ -247,7 +247,7 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
                     : recentSessions.map(renderSession)}
               </SkeletonReveal>
             </Group>
-            {foundItems.length > 0 && <Group title="Trong menu">
+            {foundItems.length > 0 && <Group title={localize("Trong menu", "In the menu")}>
               {foundItems.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => openItem(item)}/>)}
             </Group>}
           </> : <>

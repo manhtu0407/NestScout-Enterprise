@@ -94,7 +94,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     const submitSupport = userId === null ? undefined : (key: string, subject: string, body: string) => submitSupportRequest(userId, key, subject, body, new AbortController().signal).then(() => undefined);
     const role = trailRoleOf(access);
     const guides = role === null || trail === null ? undefined : { role, switching: access.pendingMode !== null, onStart: trail.replay };
-    return <HelpScreen onBack={onBack} onAskKael={onAskKael && (() => onAskKael(helpPrompt))} onSubmitSupport={submitSupport} guides={guides} />;
+    return <HelpScreen onBack={onBack} onAskKael={onAskKael && (() => onAskKael(localize(helpPrompt.vi, helpPrompt.en)))} onSubmitSupport={submitSupport} guides={guides} />;
   }
 
   if (userId === null && (access.phase === 'bootstrapping' || (access.userId !== null && access.identityPending))) {

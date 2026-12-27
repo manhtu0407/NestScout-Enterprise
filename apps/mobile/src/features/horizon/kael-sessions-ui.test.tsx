@@ -358,7 +358,7 @@ test('an unsent message typed before choosing a service is kept, not overwritten
   await fireEvent.changeText(composer(), 'Câu hỏi đang soạn dở');
   await chooseService('Sửa điện');
   expect(composer().props.value).toBe('Câu hỏi đang soạn dở');
-  expect(screen.getByText(serviceEntryKeptNotice)).toBeTruthy();
+  expect(screen.getByText(serviceEntryKeptNotice.vi)).toBeTruthy();
   expect(mockStream).not.toHaveBeenCalled();
 });
 

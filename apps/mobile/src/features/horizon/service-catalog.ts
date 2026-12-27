@@ -26,6 +26,7 @@ export type ServiceCategory = {
   fields: readonly IntakeField[];
   safety?: SafetyNotice;
   kaelOpening: string;
+  kaelOpeningEnglish: string;
 };
 
 export const unknownChoice = 'Chưa rõ';
@@ -60,6 +61,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
       text: 'Cháy, khói hoặc giật điện: ngắt nguồn nếu an toàn và gọi 114. NestScout không phải dịch vụ cấp cứu.',
     },
     kaelOpening: 'Kael ơi, mình đang gặp vấn đề về điện ở nhà. Bạn giúp mình nhé.',
+    kaelOpeningEnglish: 'Hi Kael, I have an electrical problem at home. Can you help me?',
   },
   {
     id: 'plumbing',
@@ -78,6 +80,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
       text: 'Nước chảy mạnh: khóa van tổng và tránh xa ổ điện nếu an toàn. Gửi yêu cầu không đảm bảo thợ đến ngay.',
     },
     kaelOpening: 'Kael ơi, mình đang gặp vấn đề về nước ở nhà. Bạn giúp mình nhé.',
+    kaelOpeningEnglish: 'Hi Kael, I have a plumbing problem at home. Can you help me?',
   },
   {
     id: 'aircon',
@@ -92,6 +95,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
       { id: 'count', label: 'Số máy (nếu biết)', kind: 'count', placeholder: 'Ví dụ: 2', maxLength: 2 },
     ],
     kaelOpening: 'Kael ơi, mình cần hỗ trợ về máy lạnh. Bạn tư vấn giúp mình nhé.',
+    kaelOpeningEnglish: 'Hi Kael, I need help with my air conditioner. Can you advise me?',
   },
   {
     id: 'house-cleaning',
@@ -106,6 +110,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
       { id: 'special', label: 'Yêu cầu đặc biệt', kind: 'multiline', placeholder: 'Ví dụ: có thú cưng, cần tránh hóa chất mạnh', maxLength: 300 },
     ],
     kaelOpening: 'Kael ơi, mình muốn tìm dịch vụ vệ sinh nhà. Bạn giúp mình nhé.',
+    kaelOpeningEnglish: 'Hi Kael, I am looking for home cleaning. Can you help me?',
   },
   {
     id: 'sofa-cleaning',
@@ -120,6 +125,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
       choice('stain', 'Loại vết bẩn', ['Bụi bẩn thường', 'Vết ố hoặc thức ăn', 'Dấu vết thú cưng', 'Mùi hôi', 'Khác']),
     ],
     kaelOpening: 'Kael ơi, mình muốn tìm dịch vụ vệ sinh sofa. Bạn tư vấn giúp mình nhé.',
+    kaelOpeningEnglish: 'Hi Kael, I am looking for sofa cleaning. Can you advise me?',
   },
   {
     id: 'minor-repair',
@@ -133,6 +139,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
       choice('materials', 'Vật tư (nếu biết)', ['Đã có sẵn vật tư', 'Cần thợ mang theo', unknownChoice]),
     ],
     kaelOpening: 'Kael ơi, mình cần lắp đặt hoặc sửa vài đồ trong nhà. Bạn giúp mình nhé.',
+    kaelOpeningEnglish: 'Hi Kael, I need a few things installed or repaired at home. Can you help me?',
   },
   {
     id: 'other',
@@ -143,6 +150,7 @@ export const serviceCategories: readonly ServiceCategory[] = [
     descriptionPlaceholder: 'Mô tả việc cần làm, kích thước hoặc số lượng nếu có',
     fields: [],
     kaelOpening: 'Kael ơi, mình cần hỗ trợ một việc tại nhà nhưng chưa biết chọn dịch vụ nào. Bạn giúp mình nhé.',
+    kaelOpeningEnglish: 'Hi Kael, I need help with something at home but I am not sure which service to pick. Can you help me?',
   },
 ];
 

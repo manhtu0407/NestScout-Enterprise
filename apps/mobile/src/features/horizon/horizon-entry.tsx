@@ -61,6 +61,7 @@ const renderPending = (label: string) => <KaelHomeLoading label={label}/>;
 
 export function HorizonEntry() {
   const localize = useLocalizedCopy();
+  const { language } = usePreferences();
   const router = useRouter();
   const access = useAccess();
   const settling = isSettling(access.phase);
@@ -145,7 +146,6 @@ export function HorizonEntry() {
   const resolveCitations = useMemo(() => kaelUserId === null ? undefined : createCitationResolver(kaelUserId), [kaelUserId]);
   const sessions = useKaelSessions(kaelUserId, kaelMode, drawerOpen);
   const aiConsent = useAiConsent(kaelUserId);
-  const { language } = usePreferences();
   const consentStrings = settingsStrings(language);
   const trail = useTrail();
   const scope = kaelUserId === null ? null : `${kaelUserId}:${kaelMode}`;
@@ -291,7 +291,7 @@ export function HorizonEntry() {
   useEffect(() => {
     applyServiceEntryRef.current = categoryId => {
       if (access.phase === 'worker') return;
-      const plan = planServiceEntry(categoryId, { text: inputRef.current, hasConversation: kael.conversationId !== null || kael.messages.length > 0, canParkDraft: kael.conversationId !== null });
+      const plan = planServiceEntry(categoryId, { text: inputRef.current, language, hasConversation: kael.conversationId !== null || kael.messages.length > 0, canParkDraft: kael.conversationId !== null });
       if (plan === null) return;
       if (plan.kind === 'keep') {
         setComposerError(plan.notice);
@@ -422,7 +422,7 @@ export function HorizonEntry() {
   const sendMessage = useCallback((images: readonly ComposerImage[]) => {
     if (settling) return;
     if (!kaelAvailable) {
-      setComposerError(guestSendNotice);
+      setComposerError(guestSendNotice[language]);
       return;
     }
     if (kaelOpening !== null) {
@@ -464,7 +464,7 @@ export function HorizonEntry() {
       return;
     }
     deliver();
-  }, [accessUserId, aiConsentGranted, clearHorizonDraft, conversationKey, deliver, draftSync, kaelAvailable, kaelMode, kaelOpening, kaelRunning, localize, refuseWithoutConsent, scope, sendImageToKael, settling]);
+  }, [accessUserId, aiConsentGranted, clearHorizonDraft, conversationKey, deliver, draftSync, kaelAvailable, kaelMode, kaelOpening, kaelRunning, language, localize, refuseWithoutConsent, scope, sendImageToKael, settling]);
 
   const { photoRequest, uploadPhoto, answerPhotos } = kael;
   const photoBox = useMemo<PhotoBox | null>(() => photoRequest === null ? null : {
