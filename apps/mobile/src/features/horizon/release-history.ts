@@ -1,6 +1,17 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.12.0",
+      "date": "2026-12-27",
+      "commit": "d2d684e3cfcd76c2b06b6012161ca99434c148e3",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm thông báo và xác nhận khi thợ đến nơi"
+        }
+      ]
+    },
+    {
       "version": "0.11.0",
       "date": "2026-12-27",
       "commit": "8fb31f523dbce1b00b30c085b1fb3e805e2133e3",
