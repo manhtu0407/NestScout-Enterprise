@@ -13,7 +13,6 @@ export const activityRanges: readonly { range: ActivityRange; label: string; wee
 ];
 
 const weekdayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
-const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 export function weekdayLabelOf(key: string): string {
   const index = (weekdayOf(dayNumber(key)) + 6) % 7;
@@ -36,7 +35,7 @@ export function activityGrid(activity: Readonly<Record<string, number>>, todayKe
       return { key, count: activity[key] ?? 0, future: number > today };
     });
     const month = cells[0]?.key.slice(0, 7) ?? '';
-    const monthLabel = month !== previousMonth ? (monthNames[Number(month.slice(5, 7)) - 1] ?? null) : null;
+    const monthLabel = month !== previousMonth ? `Thg ${Number(month.slice(5, 7))}` : null;
     previousMonth = month;
     return { cells, monthLabel };
   });

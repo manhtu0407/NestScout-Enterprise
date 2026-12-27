@@ -1,5 +1,6 @@
 import type { WorkerEarningRecord } from '@/features/shared';
 
+import { activityGrid } from './earnings-activity';
 import { earningsTodayMinor, sampleEarningRecords, toEarningsView, vietnamDayKey } from './worker-earnings';
 
 const now = new Date('2026-11-03T03:00:00Z');
@@ -60,4 +61,9 @@ test('the preview sample adds up across periods, chart and list', () => {
   const view = toEarningsView(sampleEarningRecords(now), now);
   expect(view.periods[0]?.totalMinor).toBe(1250000);
   expect(view.days.reduce((sum, day) => sum + day.amountMinor, 0)).toBe(view.periods[1]?.totalMinor);
+});
+
+test('the activity chart names its months in Vietnamese', () => {
+  const labels = activityGrid({}, '2027-01-10', 13).map(column => column.monthLabel).filter(label => label !== null);
+  expect(labels).toEqual(['Thg 10', 'Thg 11', 'Thg 12', 'Thg 1']);
 });
