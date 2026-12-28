@@ -362,6 +362,10 @@ impl Scope {
         self.counted.contains(&unit) || (self.unit.matches(unit) && (unit != "bo" || self.unit == Unit::Set))
     }
 
+    fn unit_price(&self, column: &str) -> bool {
+        self.sizing == Sizing::Free && matches!(self.unit, Unit::Faucet | Unit::Piece) && column.starts_with("don gia")
+    }
+
     fn labor_only(&self, text: &str) -> bool { labor_only(text) || supplied(text, self.supplied, false) }
 
     fn incompatible_price(&self, text: &str) -> bool { incompatible_price(text) || supplied(text, self.supplied, true) }
@@ -580,6 +584,10 @@ fn table_cells(line: &str) -> impl Iterator<Item = &str> {
     cells.split('|').map(|cell| cell.trim().trim_matches(['*', '_']).trim())
 }
 
+fn priced_heading(heading: &str) -> String {
+    table_cells(heading).filter(|cell| !cell.starts_with("ghi chu")).collect::<Vec<_>>().join(" | ")
+}
+
 fn unit_heading(cell: &str) -> bool {
     matches!(cell, "dvt" | "don vi" | "don vi tinh")
 }
@@ -664,22 +672,24 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
             let has_currency = |column: &str| ["vnd", "dong", "₫"].iter().any(|currency| column.contains(currency));
             let mut price_columns = cells.iter().enumerate().filter(|(_, column)| matches!(**column, "gia" | "don gia")
                 || (has_currency(column) && (labor_only(column) || column.contains("gia")))
-                || ((column.starts_with("gia ") || column.starts_with("don gia")) && per_unit(column)));
+                || ((column.starts_with("gia ") || column.starts_with("don gia")) && per_unit(column))
+                || (scope.unit_price(column) && labor_only(column)));
             let price_column = price_columns.next().filter(|_| price_columns.next().is_none()).map(|(position, _)| position);
             if unit_column.is_some() || price_column.is_some() { header = None; }
             let capacity_keyed = cells.iter().any(|column| scope.sizing.headings().iter().any(|heading| column.contains(heading)));
             if let Some(price_column) = price_column.filter(|_| unique_unit)
-                && (unit_column.is_some() || per_unit(cells[price_column]) || capacity_keyed) {
+                && (unit_column.is_some() || per_unit(cells[price_column]) || capacity_keyed || scope.unit_price(cells[price_column])) {
                 let preface = lines[..index].iter().rev().find(|line| !line.trim().is_empty())
                     .copied().filter(|line| table_labor_preface(line));
-                let needs_capacity = unit_column.is_none() && !per_unit(cells[price_column]);
+                let needs_capacity = unit_column.is_none() && !per_unit(cells[price_column]) && !scope.unit_price(cells[price_column]);
                 header = Some((price_column, unit_column, cells.len(), original, preface, index, has_currency(cells[price_column]), needs_capacity));
                 continue;
             }
             if let Some((price_column, unit_column, columns, heading, preface, heading_index, header_currency, needs_capacity)) = header
                 && columns == cells.len() && matched && !scope.incompatible_price(&line)
                 && (!needs_capacity || !scope.size_ranges(&line).is_empty())
-                && !scope.incompatible_price(&scope.read(heading))
+                && !scope.incompatible_price(&priced_heading(&scope.read(heading)))
+                && (unit_column.is_some() || scope.sizing != Sizing::Free || counted(label).iter().all(|(units, _)| *units == 1))
                 && unit_column.is_none_or(|index| cells.get(index).is_some_and(|cell| scope.unit.matches(cell)))
                 && let Some((low, high)) = cells.get(price_column).and_then(|cell| amounts(cell, scope.unit, true, header_currency)) {
                 let excerpt = if scope.service_labor || scope.labor_only(&line) || scope.labor_only(&scope.read(heading)) {
@@ -2034,6 +2044,21 @@ mod tests {
         assert!(compare_source(&scope, &row, now, None).is_err());
         row["snippet"] = json!("Tiền công thay vòi từ 150k/vòi");
         assert!(compare_source(&scope, &row, now, None).is_err());
+    }
+
+    #[test]
+    fn a_labour_only_unit_price_list_counts_each_fixture_without_a_unit_column() {
+        let scope = scope_for("plumbing.tap-replace").unwrap();
+        let now = parse_iso_ms("2026-11-30T03:00:00Z").unwrap();
+        let read = |snippet: &str| compare_source(scope, &json!({"url":"https://first.vn/gia","title":"Bảng giá TP.HCM","date":"2026-11-20","snippet":snippet}), now, Some("vòi lavabo"))
+            .map(|(_, source)| (source["min_vnd"].as_u64().unwrap(), source["max_vnd"].as_u64().unwrap()));
+        let notes = "GHI CHÚ (Báo giá miễn phí tận nhà, giảm giá theo số lượng)";
+        assert_eq!(read(&format!("HẠNG MỤC | ĐƠN GIÁ (VNĐ) - Giá không bao gồm vật tư | {notes}\nThay vòi nước | 162.000đ - 216.000đ | Phụ thuộc vào loại vòi, vị trí thay")), Ok((162_000, 216_000)));
+        assert_eq!(read(&format!("NHÂN CÔNG SỬA NƯỚC | ĐƠN GIÁ (Không bao gồm vật tư) | {notes}\nThay vòi nước | 100.000đ – 200.000đ | Phụ thuộc vào loại vòi, vị trí thay")), Ok((100_000, 200_000)));
+        assert!(read("HẠNG MỤC | GIÁ (VNĐ) - Giá không bao gồm vật tư\nThay vòi nước | 162.000đ - 216.000đ").is_err());
+        assert!(read("HẠNG MỤC | ĐƠN GIÁ (VNĐ)\nThay vòi nước | 162.000đ - 216.000đ").is_err());
+        assert!(read("HẠNG MỤC | ĐƠN GIÁ (VNĐ) - Giá không bao gồm vật tư\nThay 3 vòi nước | 162.000đ - 216.000đ").is_err());
+        assert!(read("HẠNG MỤC | ĐƠN GIÁ (VNĐ) giảm giá 20% - Giá không bao gồm vật tư\nThay vòi nước | 162.000đ - 216.000đ").is_err());
     }
 
     #[test]
