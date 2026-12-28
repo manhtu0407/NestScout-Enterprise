@@ -33,7 +33,7 @@ export function deriveKaelAttention({ approvals, tasks, running, notice, receipt
     const countdown = confirm.expires_at === null ? null : formatCountdown(confirm.expires_at, now);
     return { kind: 'confirm', tone: 'wait', title: 'Chờ bạn xác nhận', body: 'Yêu cầu chưa gửi. Trượt để xác nhận.', countdown, actionLabel: null, receiptId: null };
   }
-  if (notice === null && tasks.some(task => task.status === 'waiting_for_approval')) {
+  if (notice === null && tasks.at(-1)?.status === 'waiting_for_approval') {
     return { kind: 'expired', tone: 'warn', title: 'Xác nhận không còn hiệu lực', body: 'Yêu cầu chưa gửi. Nhờ Kael chuẩn bị lại.', countdown: null, actionLabel: null, receiptId: null };
   }
   return null;

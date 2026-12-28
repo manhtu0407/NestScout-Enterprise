@@ -1,6 +1,6 @@
 import { router, Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { useTrail, useTrailActions, type TrailFacts, type TrailRole } from '@/features/onboarding';
@@ -17,6 +17,7 @@ const mockService = { evaluate: jest.fn(), progress: jest.fn(), conclude: jest.f
 const mockGuest = { ...mockService, retire: jest.fn() };
 const mockTerms = { cleared: true };
 const doors = { openMenu: jest.fn(), closeMenu: jest.fn(), openMe: jest.fn(), navigate: jest.fn() };
+const drawn = { home: 0 };
 const home: { facts: TrailFacts } = { facts: { consentNeeded: false, profileMissing: false } };
 
 jest.mock('@/features/onboarding/default-onboarding-service', () => ({ getDefaultOnboardingService: () => mockService, getGuestOnboardingService: () => mockGuest }));
@@ -42,13 +43,16 @@ jest.setTimeout(20000);
 function Home() {
   const trail = useTrail();
   const actions = useTrailActions();
-  const facts = useMemo(() => home.facts, []);
+  const [reported, setReported] = useState(home.facts);
+  const facts = useMemo(() => reported, [reported]);
+  useEffect(() => { drawn.home += 1; });
   const [menu, setMenu] = useState(false);
   useTrailHome(menu ? 'menu' : 'home', facts, doors);
   return <View>
     <Pressable accessibilityLabel="Đi" onPress={trail?.begin}/>
     <Pressable accessibilityLabel="Tiếp ở nhà" onPress={trail?.next}/>
     <Pressable accessibilityLabel="Đi đường về Kael" onPress={() => actions?.replay('kael')}/>
+    <Pressable accessibilityLabel="Báo lại y như cũ" onPress={() => setReported(now => ({ ...now }))}/>
     <Pressable accessibilityLabel="Mở menu ở nhà" onPress={() => setMenu(true)}/>
     <View testID={`view-${trail?.view?.kind ?? 'none'}`}/>
   </View>;
@@ -175,6 +179,15 @@ test('at home the guide opens the menu and the Me tab through the home screen it
   await fireEvent.press(screen.getByLabelText('Tiếp ở nhà'));
   expect(doors.openMenu).toHaveBeenCalledTimes(1);
   expect(screen).toHavePathname('/');
+});
+
+test('reporting the same place and facts again does not redraw the app around the home screen', async () => {
+  await startAt('client', 'open-menu');
+  await elapse(1500);
+  const before = drawn.home;
+  await fireEvent.press(screen.getByLabelText('Báo lại y như cũ'));
+  await elapse(200);
+  expect(drawn.home - before).toBe(1);
 });
 
 test('inside the menu the guide opens a page the way the menu does', async () => {

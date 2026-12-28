@@ -35,6 +35,11 @@ test('an uncertain submission asks for the check of the same request and outrank
   expect(attention?.body).toContain('Đừng tạo yêu cầu mới');
 });
 
+test('a lapsed card is not reported as unsent once a newer task replaced it', () => {
+  const sent: KaelTask = { ...waiting, id: '77777777-7777-4777-8777-777777777777', status: 'completed' };
+  expect(deriveKaelAttention(input({ tasks: [waiting, sent] }))).toBeNull();
+});
+
 test('a task still waiting for approval without a live approval is reported without claiming why it lapsed', () => {
   const attention = deriveKaelAttention(input({ tasks: [waiting] }));
   expect(attention).toMatchObject({ kind: 'expired', tone: 'warn' });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { DateCalendar, fieldText, PressScale, type JobChange, type JobChangeKind } from '@/features/shared';
+import { DateCalendar, fieldText, PressScale, WorkflowError, type JobChange, type JobChangeKind } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -23,11 +23,20 @@ export type JobChangesApi = {
 };
 
 type Counterpart = 'worker' | 'customer';
-type Props = { jobId: string; userId: string; counterpart: Counterpart; api: JobChangesApi; now?: () => Date };
+type Props = { jobId: string; userId: string; counterpart: Counterpart; api: JobChangesApi; started?: boolean; now?: () => Date };
 
 const kindLabels: Record<JobChangeKind, string> = { cancel: 'hủy việc', reschedule: 'đổi lịch' };
 const counterpartLabels: Record<Counterpart, string> = { worker: 'Thợ', customer: 'Khách' };
 const weekdays = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'] as const;
+const startedNotes: Record<Counterpart, string> = {
+  worker: 'Thợ đã bắt đầu làm nên không đổi lịch hay hủy bằng đề nghị được nữa. Cần dừng thì nói với thợ để thợ tạm dừng. Khi thợ nộp kết quả, bạn duyệt, yêu cầu sửa hoặc khiếu nại.',
+  customer: 'Việc đã bắt đầu nên không đổi lịch hay hủy bằng đề nghị được nữa. Cần dừng thì bấm Tạm dừng. Làm xong thì nộp kết quả để khách duyệt.',
+};
+const refused: Record<JobChangeKind, string> = {
+  reschedule: 'Chưa đổi được: việc vừa thay đổi hoặc thợ đã đến nơi. Trạng thái mới nhất đã được tải lại; nếu hôm nay không làm được thì đề nghị hủy việc.',
+  cancel: 'Chưa hủy được: việc vừa thay đổi hoặc đã bắt đầu. Trạng thái mới nhất đã được tải lại.',
+};
+const clash = 'Giờ này trùng với việc khác của thợ. Chọn giờ khác nhé.';
 const maxReason = 500;
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -56,7 +65,7 @@ function When({ iso }: { iso: string }) {
   return <Text style={styles.when}>{`${pad(date.getHours())}:${pad(date.getMinutes())} · ${weekdays[date.getDay()]}, ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`}</Text>;
 }
 
-export function JobChangePanel({ jobId, userId, counterpart, api, now = () => new Date() }: Props) {
+export function JobChangePanel({ jobId, userId, counterpart, api, started = false, now = () => new Date() }: Props) {
   const [changes, setChanges] = useState<JobChange[] | null>(null);
   const [composing, setComposing] = useState<JobChangeKind | null>(null);
   const [reason, setReason] = useState('');
@@ -71,7 +80,7 @@ export function JobChangePanel({ jobId, userId, counterpart, api, now = () => ne
 
   useEffect(() => { load(); }, [load]);
 
-  const run = async (action: () => Promise<void>, failure: string) => {
+  const run = async (kind: JobChangeKind, action: () => Promise<void>, failure: string) => {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -82,8 +91,11 @@ export function JobChangePanel({ jobId, userId, counterpart, api, now = () => ne
       setDay(null);
       setTime(null);
       load();
-    } catch {
-      setError(failure);
+    } catch (thrown) {
+      const why = thrown instanceof WorkflowError ? thrown.failure : 'unknown';
+      const moved = why === 'rejected' || why === 'stale';
+      if (moved) await api.read(jobId).then(setChanges, () => undefined);
+      setError(moved ? refused[kind] : why === 'capacity' ? clash : failure);
     } finally {
       setBusy(false);
     }
@@ -98,7 +110,7 @@ export function JobChangePanel({ jobId, userId, counterpart, api, now = () => ne
       return;
     }
     const kind = composing;
-    void run(async () => { await api.request(jobId, kind, proposedFor, reason.trim() || null); }, 'Chưa gửi được. Có thể đã có đề nghị khác.');
+    void run(kind, async () => { await api.request(jobId, kind, proposedFor, reason.trim() || null); }, 'Chưa gửi được. Kiểm tra kết nối rồi thử lại.');
   };
 
   if (changes === null && error === null) return null;
@@ -113,7 +125,7 @@ export function JobChangePanel({ jobId, userId, counterpart, api, now = () => ne
   const mine = latest?.requestedBy === userId;
   const other = counterpartLabels[counterpart];
   const compose = (kind: JobChangeKind) => { setComposing(kind); setError(null); };
-  const answer = (change: JobChange, decision: 'agreed' | 'declined') => void run(() => api.decide(change.id, decision), 'Chưa trả lời được đề nghị. Kiểm tra kết nối rồi thử lại.');
+  const answer = (change: JobChange, decision: 'agreed' | 'declined') => void run(change.kind, () => api.decide(change.id, decision), 'Chưa trả lời được đề nghị. Kiểm tra kết nối rồi thử lại.');
 
   return (
     <View style={styles.panel}>
@@ -156,10 +168,11 @@ export function JobChangePanel({ jobId, userId, counterpart, api, now = () => ne
               <Text style={styles.reasonLabel}>Lý do</Text>
               <Text style={styles.reasonText}>{latest.reason}</Text>
             </View> : null}
-            {latest.status === 'agreed' ? <Text style={styles.note}>NestScout chưa tự đổi lịch, đóng việc hay hoàn tiền; hai bên hãy xác nhận lại với nhau.</Text> : null}
+            {latest.status === 'agreed' && latest.kind === 'reschedule' ? <Text style={styles.note}>Lịch hẹn đã đổi sang giờ này.</Text> : null}
           </FadeIn>
-        ) : <Text accessibilityRole="header" style={styles.title}>Cần đổi lịch hoặc hủy việc?</Text>}
-        {pending === null ? (
+        ) : started ? null : <Text accessibilityRole="header" style={styles.title}>Cần đổi lịch hoặc hủy việc?</Text>}
+        {started ? <Text style={styles.note}>{startedNotes[counterpart]}</Text> : null}
+        {pending === null ? started ? null : (
           <View style={styles.row}>
             <PressScale accessibilityRole="button" accessibilityLabel="Đề nghị đổi lịch" onPress={() => compose('reschedule')} wrapperStyle={styles.half} style={styles.action}>
               <Text style={styles.actionLabel}>Đổi lịch</Text>
@@ -169,7 +182,7 @@ export function JobChangePanel({ jobId, userId, counterpart, api, now = () => ne
             </PressScale>
           </View>
         ) : mine ? (
-          <PressScale accessibilityRole="button" accessibilityLabel="Rút lại đề nghị" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => void run(() => api.decide(pending.id, 'withdrawn'), 'Chưa rút lại được đề nghị. Kiểm tra kết nối rồi thử lại.')} style={[styles.action, busy && styles.busy]}>
+          <PressScale accessibilityRole="button" accessibilityLabel="Rút lại đề nghị" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => void run(pending.kind, () => api.decide(pending.id, 'withdrawn'), 'Chưa rút lại được đề nghị. Kiểm tra kết nối rồi thử lại.')} style={[styles.action, busy && styles.busy]}>
             <Text style={styles.actionLabel}>Rút lại đề nghị</Text>
           </PressScale>
         ) : <>
@@ -177,11 +190,11 @@ export function JobChangePanel({ jobId, userId, counterpart, api, now = () => ne
             <PressScale accessibilityRole="button" accessibilityLabel="Từ chối đề nghị" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => answer(pending, 'declined')} wrapperStyle={styles.half} style={[styles.action, busy && styles.busy]}>
               <Text style={styles.actionLabel}>Từ chối</Text>
             </PressScale>
-            <PressScale accessibilityRole="button" accessibilityLabel="Đồng ý đề nghị" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => answer(pending, 'agreed')} wrapperStyle={styles.half} style={[supportStyles.primary, styles.primaryAction, busy && styles.busy]}>
+            {started ? null : <PressScale accessibilityRole="button" accessibilityLabel="Đồng ý đề nghị" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => answer(pending, 'agreed')} wrapperStyle={styles.half} style={[supportStyles.primary, styles.primaryAction, busy && styles.busy]}>
               <Text style={supportStyles.primaryLabel}>{pending.kind === 'cancel' ? 'Đồng ý hủy' : 'Đồng ý'}</Text>
-            </PressScale>
+            </PressScale>}
           </View>
-          <Text style={styles.note}>{pending.kind === 'cancel' ? 'Đồng ý chỉ ghi nhận thỏa thuận. Việc chưa tự đóng và chưa tự hoàn tiền.' : 'Đồng ý chỉ ghi nhận thỏa thuận. Lịch chưa tự đổi.'}</Text>
+          {started ? null : <Text style={styles.note}>{pending.kind === 'cancel' ? 'Đồng ý thì việc được hủy ngay và không mở lại được.' : 'Đồng ý thì lịch hẹn đổi ngay sang giờ này.'}</Text>}
         </>}
       </>}
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}

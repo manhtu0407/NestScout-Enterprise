@@ -433,7 +433,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
         ) : null}
         {onTheWay || stage === 'offer' || job.preferredVisitLabel ? (
           <View style={styles.facts}>
-            {job.preferredVisitLabel ? <Fact art="visit" text={`${job.preferredVisitLabel} (chưa chốt)`} /> : null}
+            {job.preferredVisitLabel ? <Fact art="visit" text={stage === 'offer' || stage === 'holding' ? `${job.preferredVisitLabel} (chưa chốt)` : job.preferredVisitLabel} /> : null}
             {stage === 'offer' ? <Fact art="locked" text="Địa chỉ hiện sau khi nhận việc" /> : null}
             {onTheWay ? <Fact art="address" text={job.address} /> : null}
             {onTheWay ? <Fact art="customer" text={job.clientName} /> : null}
@@ -451,7 +451,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
         {jobChanges && ((stage === 'assigned' && step === 2) || stage === 'active' || stage === 'review' || stage === 'done') ? (
           <ArrivalPanel key={jobChanges.userId + job.id} jobId={job.id} userId={jobChanges.userId} worker waiting={stage === 'assigned'} />
         ) : null}
-        {onTheWay && jobChanges ? <JobChangePanel jobId={job.id} userId={jobChanges.userId} counterpart="customer" api={jobChanges.api} /> : null}
+        {onTheWay && jobChanges ? <JobChangePanel jobId={job.id} userId={jobChanges.userId} counterpart="customer" api={jobChanges.api} started={job.started} /> : null}
         {job.proposedMinor === undefined ? null : <Text accessibilityLiveRegion="polite" style={styles.footnoteInline}>{`Đã gửi báo giá ${formatMoney(job.proposedMinor, 'VND')}. Đang chờ khách đồng ý.`}</Text>}
         {job.materials ? <MaterialReceipts key={job.materials.changeId} title={job.title} changeId={job.materials.changeId} materials={job.materials.lines} closed={checkoutOpened} busy={busy} onRun={onRun} onInvalid={onInvalid} /> : null}
         {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" onOpened={setCheckoutOpened} /> : null}

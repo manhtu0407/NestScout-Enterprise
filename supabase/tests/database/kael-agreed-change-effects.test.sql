@@ -30,7 +30,7 @@ from generate_series(1, 8) n;
 insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage, version)
 select ('50000000-0000-4000-8000-00000000000' || n)::uuid, ('10000000-0000-4000-8000-00000000000' || n)::uuid,
   ('30000000-0000-4000-8000-00000000000' || n)::uuid, ('40000000-0000-4000-8000-00000000000' || n)::uuid,
-  '00000000-0000-4000-8000-0000000000b2', case when n in (1, 6, 7, 8) then 'assigned' else 'working' end, 1
+  '00000000-0000-4000-8000-0000000000b2', case when n in (1, 2, 6, 7, 8) then 'assigned' else 'working' end, 1
 from generate_series(1, 8) n;
 
 create function public.tst_ctx(p_actor uuid, p_mode text, p_n integer) returns jsonb language plpgsql as $$

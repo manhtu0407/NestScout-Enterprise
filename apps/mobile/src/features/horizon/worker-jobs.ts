@@ -35,6 +35,7 @@ export type WorkerJob = {
   canPropose?: boolean;
   proposedMinor?: number;
   preferredVisitLabel?: string;
+  started?: boolean;
   materials?: { changeId: string; lines: readonly ScopeMaterial[] };
 };
 

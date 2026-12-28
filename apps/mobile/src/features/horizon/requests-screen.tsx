@@ -115,9 +115,9 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
   const needsYou = submission !== undefined || request.awaitingScope === true || (Boolean(request.quoteCount) && !request.unverifiedProposal);
   const stateArt = cancelled ? 'cancelled' : finished ? 'done' : submission ? 'inspect' : needsYou ? 'quote' : 'waiting';
   const canPickVisit = !bookingStatusUnavailable && request.stage === 'waiting' && !request.worker && !request.bookingHold && !request.booking && onSetPreferredVisit !== undefined;
-  const visitLabel = localize('Mong muốn', 'Preferred time');
+  const visitLabel = request.worker ? localize('Lịch hẹn', 'Appointment') : localize('Mong muốn', 'Preferred time');
   const visitValue = request.preferredVisitAt
-    ? localize(`${formatVisit(request.preferredVisitAt)} · chưa phải lịch hẹn đã xác nhận`, `${formatVisit(request.preferredVisitAt)} · appointment not yet confirmed`) : null;
+    ? request.worker ? formatVisit(request.preferredVisitAt) : localize(`${formatVisit(request.preferredVisitAt)} · chưa phải lịch hẹn đã xác nhận`, `${formatVisit(request.preferredVisitAt)} · appointment not yet confirmed`) : null;
   const status = request.unverifiedProposal ? localize(request.status, 'Price proposal is locked') : request.status;
   const nextAction = request.unverifiedProposal
     ? localize(request.nextAction, 'Turn on “Share data with Kael” in Settings › Privacy to accept this price.') : request.nextAction;
@@ -277,7 +277,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
             {request.worker && onToggleSaveWorker && onReviewWorker ? (
               <WorkerReviewPanel worker={request.worker} finished={request.stage === 'done'} onToggleSave={onToggleSaveWorker} onReview={onReviewWorker} />
             ) : null}
-            {request.worker && jobChanges && request.stage !== 'done' ? <JobChangePanel jobId={request.worker.jobId} userId={jobChanges.userId} counterpart="worker" api={jobChanges.api} /> : null}
+            {request.worker && jobChanges && request.stage !== 'done' ? <JobChangePanel jobId={request.worker.jobId} userId={jobChanges.userId} counterpart="worker" api={jobChanges.api} started={request.worker.started} /> : null}
             {cancelled ? null : <Text style={styles.note}>{localize("Chấp nhận báo giá chưa thu tiền. Chỉ khoản đã xác minh mới được ghi nhận.", "Accepting the quote does not charge you. Only verified payments are recorded.")}</Text>}
           </View>
         ) : null}

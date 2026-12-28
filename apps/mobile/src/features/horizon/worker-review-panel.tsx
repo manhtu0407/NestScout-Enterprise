@@ -14,7 +14,7 @@ const colors = horizonColors.supportScreens;
 const requestColors = horizonColors.requestsScreen;
 const webInputStyle = { outlineStyle: 'solid', outlineWidth: 0 } as const;
 
-export type RequestWorker = { jobId: string; profileId: string; name: string; saved: boolean; rating: number | null; listed: boolean };
+export type RequestWorker = { jobId: string; profileId: string; name: string; saved: boolean; rating: number | null; listed: boolean; started?: boolean };
 
 export const reviewTags: readonly string[] = ['Đúng giờ', 'Gọn gàng', 'Giá hợp lý', 'Nhiệt tình', 'Làm kỹ'];
 export const maxReviewLength = 1000;

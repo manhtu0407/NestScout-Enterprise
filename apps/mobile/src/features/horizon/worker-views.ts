@@ -2,7 +2,7 @@ import { formatVisit } from './preferred-visit-picker';
 import type { CustomerNotification, Correction, Job, JobReport, NotificationKind, Offer, Pause, ScopeChange, WorkerJobCard, WorkerProfileRecord } from '@/features/shared';
 import type { NotificationItem } from './content';
 
-import { relativeTimeLabel, requestServiceCategory, toNotificationItems } from './request-views';
+import { relativeTimeLabel, requestServiceCategory, toNotificationItems, workStarted } from './request-views';
 import type { WorkerJob, WorkerJobStage } from './worker-jobs';
 import { categoryOfService } from './service-catalog';
 import { certificateStatusLabels, type WorkerProfileView } from './worker-profile';
@@ -82,6 +82,7 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
     photoCount: card?.photo_count ?? 0,
     address: card?.location ?? '',
     amountMinor: job.amount_minor,
+    ...(workStarted(job.stage) ? { started: true } : {}),
     ...visitLabel(card),
     ...sceneOf(card),
     ...(approved?.materials?.length ? { materials: { changeId: approved.id, lines: approved.materials } } : {}),

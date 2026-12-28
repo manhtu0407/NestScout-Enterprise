@@ -13,6 +13,10 @@ const hourMs = 60 * minuteMs;
 const dayMs = 24 * hourMs;
 const maxTitleLength = 48;
 
+export function workStarted(stage: string): boolean {
+  return stage === 'working' || stage === 'submitted';
+}
+
 export type RequestProgress = {
   step: number;
   stage: RequestStage;
@@ -241,7 +245,7 @@ export function toRequestViews(records: Records, now: Date, language: Language =
       ...(request.photo_note ? { photoNote: request.photo_note } : {}),
       createdLabel: sent,
       preferredVisitAt: request.preferred_visit_at ?? null,
-      worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed } : undefined,
+      worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed, ...(job && workStarted(job.stage) ? { started: true } : {}) } : undefined,
       ...pendingScopeFor(records.activity, request.id),
       pendingSubmission: pendingSubmissionFor(records.activity, request.id),
       ...(booking ? { booking: toBookingView(booking, now) } : hold && !job
