@@ -402,6 +402,34 @@ const halted = await stepJob('working', job => job.version > 1);
 assert.deepEqual([halted.job.stage, halted.travel.last.type, halted.travel.approval], ['en_route', 'run_completed', undefined]);
 assert.match(halted.travel.text, /Tới nơi, bạn nhắn "đã tới"/);
 console.log('A worker who is several steps ahead gets the next card right after each confirmation');
+const handBack = async (stage, version, { visit = '2099-01-01T02:00:00Z', pending = [] } = {}) => {
+  const released = [];
+  const chat = await openChat({ user: users.worker, mode: 'worker', draft: null, opening: null, features: null, effects: 'worker_job_advance,worker_job_release', rest: (path, body) => {
+    if (path.startsWith('rpc/worker_jobs')) return Response.json([{ job_id: activeJob, stage, version: 3, scope: 'Vệ sinh 1 máy lạnh' }]);
+    if (path === 'rpc/worker_job_cards') return Response.json([{ kind: 'job', ref_id: activeJob, description: 'Vệ sinh 1 máy lạnh Daikin', preferred_visit_at: visit }]);
+    if (path.startsWith('job_change_requests')) return Response.json(pending);
+    if (path === 'rpc/release_service_job') { released.push(body); return Response.json({ outcome: 'released', dispatch: { outcome: 'invited' } }); }
+    return Response.json([]);
+  } });
+  const first = await chat.send({ type: 'message', text: 'Bận rồi, trả việc này cho người khác làm giùm' }, [
+    ['task_create', { title: 'Rút khỏi việc', kind: 'workflow_action', status: 'running', note: '' }],
+    () => ['worker_job_release', { task_id: [...chat.db.tasks.keys()].at(-1), job_id: activeJob, version, reason: 'unavailable' }], 'Bạn xem thẻ nhé.']);
+  return { ...chat, first, released, points: first.approval?.details['Điểm vi phạm'] };
+};
+const early = await handBack('assigned', 3);
+assert.deepEqual([early.first.approval.summary, early.first.approval.details['Lý do'], early.points], ['Rút khỏi việc', 'Không rảnh nữa', 'Không bị ghi điểm.']);
+assert.equal(early.released.length, 0);
+const left = await early.send({ type: 'approve', approval_id: early.first.approval.id, fingerprint: early.first.approval.fingerprint }, []);
+assert.deepEqual(early.released, [{ p_job_id: activeJob, p_version: 3, p_key: early.first.approval.id, p_reason: 'unavailable' }]);
+assert.match(left.text, /^Đã rút khỏi việc\. Khách được báo ngay và NestScout tìm thợ khác thay bạn/);
+assert.match((await handBack('en_route', 3)).points, /^Bạn đã báo đang đến nên bị ghi 1 điểm\./);
+assert.match((await handBack('assigned', 3, { visit: '2026-01-01T02:00:00Z' })).points, /^Đã quá giờ hẹn nên bạn bị ghi 2 điểm\./);
+assert.match((await handBack('assigned', 3, { visit: new Date(Date.now() + 3_600_000).toISOString() })).points, /^Rút sát giờ hẹn nên bạn bị ghi 1 điểm\./);
+const refusals = async (...input) => { const chat = await handBack(...input); assert.equal(chat.first.approval, undefined); return JSON.stringify(chat.seen.at(-1)); };
+assert.match(await refusals('assigned', 2), /job_changed/);
+assert.match(await refusals('arrived', 3), /worker_already_arrived/);
+assert.match(await refusals('assigned', 3, { pending: [{ id: crypto.randomUUID() }] }), /open_change_proposal_must_be_settled_first/);
+console.log('A worker can hand a job back, sees the conduct points first, and is refused once at the door');
 const finishJob = async (tool, args, stage, checkout, warranty = '2099-01-01T00:00:00Z') => {
   const submission = { id: crypto.randomUUID(), job_id: activeJob, evidence: 'Đã thay vòi', decision: 'pending' };
   const job = { id: activeJob, request_id: crypto.randomUUID(), stage, version: 4 };

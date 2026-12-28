@@ -231,7 +231,7 @@ function JobForm({ job, form, busy, error, onCancel, onRun, onInvalid }: FormPro
         <Choice art="visit" disabled={busy} label="Trùng lịch" accessibilityLabel={`Rút khỏi việc vì trùng lịch ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'schedule_conflict', key: form.key })} />
         <Choice art="barrier" disabled={busy} label="Không thể đến nơi" accessibilityLabel={`Rút khỏi việc vì không thể đến ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'cannot_reach', key: form.key })} />
         <Choice art="other" disabled={busy} label="Lý do khác" accessibilityLabel={`Rút khỏi việc vì lý do khác ${job.title}`} onPress={() => onRun({ type: 'release', reason: 'other', key: form.key })} />
-        <Text style={styles.footnoteInline}>Khách được báo ngay. Bạn sẽ không được mời lại việc này.</Text>
+        <Text style={styles.footnoteInline}>Khách được báo ngay. Bạn sẽ không được mời lại việc này. Nếu đã báo đang đến, hoặc còn dưới 2 giờ tới giờ hẹn, bạn bị ghi điểm vi phạm.</Text>
         {error ? <Text accessibilityRole="alert" style={styles.problemText}>{error}</Text> : null}
         <ActionButton secondary disabled={busy} label="Đóng" accessibilityLabel="Đóng lựa chọn rút khỏi việc" onPress={onCancel} />
       </FadeIn>

@@ -219,6 +219,17 @@ pub fn registry() -> Vec<Tool> {
             effect: Some("worker_job_advance"), needs_web: false, label: "Đang chuẩn bị bước cập nhật tiến độ",
         }),
         tool(Spec {
+            id: "worker_job_release",
+            description: "Ask the worker to confirm handing back one job they accepted and can no longer do, returned by worker_jobs with stage assigned or en_route, using the version returned there, inside an open workflow_action task. The customer keeps the request at the agreed price and NestScout looks for another Worker. reason is the closest match to what the Worker said: unavailable when they are busy or cannot make it, schedule_conflict when it clashes with another job, cannot_reach when they cannot get to the address, other for anything else. Not possible once the Worker has arrived.",
+            schema: schema(vec![
+                ("task_id", uuid()), ("job_id", uuid()),
+                ("version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),
+                ("reason", json!({"type": "string", "enum": ["unavailable", "schedule_conflict", "cannot_reach", "other"]})),
+            ]),
+            side_effect: "consequential", class: Class::Confirm, requires: Some("worker"), modes: WORKER,
+            effect: Some("worker_job_release"), needs_web: false, label: "Đang chuẩn bị bước rút khỏi việc",
+        }),
+        tool(Spec {
             id: "job_change_request",
             description: "Ask the signed-in customer or worker to confirm sending a reschedule or cancellation proposal for one job returned by customer_requests or worker_jobs, inside an open workflow_action task. Use the job version returned. A reschedule needs proposed_for as an ISO 8601 time with its UTC offset; a cancellation takes an empty proposed_for. The other person reads reason exactly as written: one short sentence in the user's own language and voice, without the words Worker or Customer in English. Nothing changes until the user confirms in the app, and even then the proposal only takes effect after the other party agrees. No fee, penalty or refund is decided.",
             schema: schema(vec![

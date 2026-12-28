@@ -19,7 +19,7 @@ fn plan_of(summary: &str, details: Value, args: Value) -> Planned {
 }
 
 pub fn owns(tool: &str) -> bool {
-    matches!(tool, "service_quote_decision" | "work_submission_decision" | "worker_offer_decision" | "worker_job_advance" | "service_request_redispatch" | "service_request_cancel"
+    matches!(tool, "service_quote_decision" | "work_submission_decision" | "worker_offer_decision" | "worker_job_advance" | "worker_job_release" | "service_request_redispatch" | "service_request_cancel"
         | "job_change_request" | "job_change_decision" | "scope_change_decision" | "service_dispute_open" | "service_aftercare_open")
 }
 
@@ -252,6 +252,21 @@ impl Desk {
             json!({"task_id": task["id"], "job_id": job["job_id"], "version": job["version"], "next": args["next"], "reached": args["reached"]}))
     }
 
+    async fn plan_release(&self, task: &Value, args: &Value) -> Planned {
+        let job = self.called("worker_jobs").await?.into_iter().find(|row| row["job_id"] == args["job_id"]);
+        let Some(job) = job.filter(|job| same(&job["version"], &args["version"])) else { return Ok(Err("job_changed")) };
+        if !matches!(job["stage"].as_str(), Some("assigned" | "en_route" | "paused")) { return Ok(Err("worker_already_arrived")); }
+        if self.row(&format!("job_change_requests?select=id&job_id=eq.{}&status=eq.pending", encode(&words(&args["job_id"])))).await?.is_some() { return Ok(Err("open_change_proposal_must_be_settled_first")); }
+        let card = self.agreed_work(&json!({"id": job["job_id"]})).await?;
+        let visit = card.as_ref().and_then(|card| card["preferred_visit_at"].as_str()).and_then(parse_iso_ms);
+        let mut details = json!({"Công việc": card.as_ref().map_or_else(|| cut(&job["scope"], 300), |card| cut(&card["description"], 300))});
+        if let Some(visit) = visit { details["Giờ hẹn"] = json!(vietnam_time(&iso_from_ms(visit))); }
+        details["Lý do"] = json!(match args["reason"].as_str() { Some("unavailable") => "Không rảnh nữa", Some("schedule_conflict") => "Trùng lịch", Some("cannot_reach") => "Không thể đến nơi", _ => "Lý do khác" });
+        details["Điểm vi phạm"] = json!(release_points(&job["stage"], visit, wall_ms()));
+        details["Sau khi xác nhận"] = json!("Khách được báo ngay và giữ nguyên đơn với giá đã chấp nhận; NestScout tìm thợ khác. Bạn không được mời lại việc này.");
+        plan_of("Rút khỏi việc", details, json!({"task_id": task["id"], "job_id": job["job_id"], "version": job["version"], "reason": args["reason"]}))
+    }
+
     pub async fn follow(&self, done: &Value) -> Option<String> {
         if !done["submission_id"].is_string() { return Some(self.follow_worker(done).await.to_owned()); }
         let submission = self.row(&row_read("service_submissions", "job_id", "id", &done["submission_id"])).await.ok()??;
@@ -281,6 +296,17 @@ impl Desk {
     }
 }
 
+fn release_points(stage: &Value, visit: Option<i64>, now: i64) -> &'static str {
+    let within = |ahead: i64| visit.is_some_and(|visit| visit < now + ahead);
+    match stage.as_str() {
+        Some("paused") => "Nếu trước khi tạm dừng bạn đã báo đang đến, hoặc đang sát giờ hẹn, bạn bị ghi 1 điểm; quá giờ hẹn mà chưa đi thì 2 điểm.",
+        Some("assigned") if within(0) => "Đã quá giờ hẹn nên bạn bị ghi 2 điểm. Đủ 3 điểm trong 30 ngày thì tạm dừng nhận việc 7 ngày.",
+        Some("en_route") => "Bạn đã báo đang đến nên bị ghi 1 điểm. Đủ 3 điểm trong 30 ngày thì tạm dừng nhận việc 7 ngày.",
+        _ if within(2 * 3_600_000) => "Rút sát giờ hẹn nên bạn bị ghi 1 điểm. Đủ 3 điểm trong 30 ngày thì tạm dừng nhận việc 7 ngày.",
+        _ => "Không bị ghi điểm.",
+    }
+}
+
 fn stage_after(stage: &Value) -> Option<&'static str> {
     match stage.as_str()? { "assigned" => Some("en_route"), "en_route" => Some("arrived"), "arrived" => Some("working"), _ => None }
 }
@@ -304,6 +330,7 @@ pub async fn plan(desk: &Desk, tool: &str, task: &Value, args: &Value) -> Planne
         "service_dispute_open" => desk.plan_dispute(task, args).await,
         "service_aftercare_open" => desk.plan_aftercare(task, args).await,
         "worker_offer_decision" => desk.plan_offer(task, args).await,
+        "worker_job_release" => desk.plan_release(task, args).await,
         _ => desk.plan_advance(task, args).await,
     }
 }
@@ -371,6 +398,9 @@ fn effect_call<'a>(approval: &'a str, tool: &str, args: &'a Value) -> Option<Cal
         "worker_job_advance" => Call { resource: Box::new(|value| safe_integer(value).map(|_| words(&args["job_id"]))), ..call("rpc/advance_service_job",
             json!({"p_job_id": args["job_id"], "p_version": args["version"], "p_next": args["next"]}),
             seen(row_read("service_jobs", "id,stage,version", "id", &args["job_id"]), |row| row["stage"] == args["next"] && row["version"].as_i64() > args["version"].as_i64())) },
+        "worker_job_release" => Call { resource: Box::new(|row| matches!(row["outcome"].as_str(), Some("released" | "already_released")).then(|| words(&args["job_id"]))), ..call("rpc/release_service_job",
+            json!({"p_job_id": args["job_id"], "p_version": args["version"], "p_key": approval, "p_reason": args["reason"]}),
+            Some(Evidence { path: format!("service_job_releases?select=job_id&operation_key=eq.{}", encode(approval)), body: None, observed: Box::new(|row| id(&row["job_id"]).filter(|_| row["job_id"] == args["job_id"])) })) },
         "service_request_redispatch" => {
             let round = args["rounds"].as_i64().unwrap_or(0) + 1;
             let path = format!("service_dispatch_rounds?select=request_id,round,outcome&request_id=eq.{}&round=eq.{round}&outcome=eq.invited", encode(&words(&args["request_id"])));

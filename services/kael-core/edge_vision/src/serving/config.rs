@@ -9,7 +9,7 @@ use super::{anthropic, deepseek, host, search};
 
 pub type Environment = BTreeMap<String, String>;
 
-pub const EFFECTS: [&str; 12] = ["service_request_submit", "service_quote_decision", "work_submission_decision", "worker_offer_decision", "worker_job_advance",
+pub const EFFECTS: [&str; 13] = ["service_request_submit", "service_quote_decision", "work_submission_decision", "worker_offer_decision", "worker_job_advance", "worker_job_release",
     "service_request_redispatch", "service_request_cancel", "job_change_request", "job_change_decision", "scope_change_decision", "service_dispute_open", "service_aftercare_open"];
 pub const SOVEREIGN_MODEL_CALLS: u32 = 13;
 const MODEL_TIMEOUT_MS: f64 = 45_000.0;

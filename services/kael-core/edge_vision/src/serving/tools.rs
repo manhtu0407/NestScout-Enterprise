@@ -39,8 +39,8 @@ impl Decision {
     }
 }
 
-const SERVED: [&str; 23] = ["task_create", "task_update", "service_request_draft", "service_request_submit", "ask_user_choice", "service_quote_decision",
-    "service_request_redispatch", "service_request_cancel", "work_submission_decision", "worker_offer_decision", "worker_job_advance", "job_change_request",
+const SERVED: [&str; 24] = ["task_create", "task_update", "service_request_draft", "service_request_submit", "ask_user_choice", "service_quote_decision",
+    "service_request_redispatch", "service_request_cancel", "work_submission_decision", "worker_offer_decision", "worker_job_advance", "worker_job_release", "job_change_request",
     "job_change_decision", "scope_change_decision", "service_dispute_open", "service_aftercare_open", "customer_requests", "worker_jobs", "worker_earnings",
     "worker_job_status", "web_search", "knowledge_search", "price_estimate_preview"];
 const COMMERCIAL: [&str; 3] = ["price_proposal_prepare", "pricing_recovery_start", "pricing_recovery_issue"];
@@ -110,7 +110,7 @@ fn resource(id: &str) -> &'static str {
         "service_quote_decision" => "service_quote",
         "work_submission_decision" | "service_dispute_open" => "service_submission",
         "worker_offer_decision" => "worker_offer",
-        "worker_job_advance" | "worker_jobs" | "worker_job_status" => "worker_job",
+        "worker_job_advance" | "worker_job_release" | "worker_jobs" | "worker_job_status" => "worker_job",
         "worker_earnings" => "worker_earnings",
         "job_change_request" | "job_change_decision" => "job_change",
         "scope_change_decision" => "scope_change",
