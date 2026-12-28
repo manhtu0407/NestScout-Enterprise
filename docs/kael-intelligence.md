@@ -599,7 +599,7 @@ redacted DTO as the real RPC and still produce the original bounded preview.
 
 | Decision | Evidence or scoped assumption |
 | --- | --- |
-| One Runtime and guarded business effects | Current `runtime.ts`, `tools.ts`, `policy.ts`, `store.ts`; existing workflow contracts |
+| One Runtime and guarded business effects | Current `runtime.rs`, `tools.rs`, `store.rs` in `edge_vision/src/serving/` and `policy.rs` in `durable/src/`; existing workflow contracts |
 | Source filters before model context | Task R03/R09; [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security); actual RLS/REST tests |
 | Simple lexical baseline with source context | Task R01/R07 and no paid-call authorization; [PostgreSQL full-text in Supabase](https://supabase.com/docs/guides/database/full-text-search); actual SQL benchmark |
 | Versioned ingestion, withdrawal and new-revision rollback | Task R04/R11; transaction and concurrent replay tests |
