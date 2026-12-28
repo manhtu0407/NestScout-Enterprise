@@ -9,14 +9,14 @@ use serde_json::{Value, json};
 use super::aids::Sovereign;
 use super::config::Config;
 use super::context::{self, Prompt, opening_language, reply_language, web_source_block};
-use super::executor::{Desk, Execution, Tasks, draft_progress, merge};
+use super::executor::{Desk, Execution, Tasks, draft_progress, merge, missing_summary};
 use super::host::{Halt, Signal, Task, elapsed, join, log, mono, wall_ms};
 use super::media::PhotoReader;
 use super::model::{ModelRequest, ModelTurn, ProviderError, complete_with_fallback};
 use super::pilot::INPUT_BOUND;
 use super::provider::Provider;
 use super::store::{Conversation, Fault, Message, Personal, Store};
-use super::text::{canonical_json, clip, fingerprint, parse, text_or, units};
+use super::text::{canonical_json, clip, fingerprint, parse, text_or, units, words};
 use super::tools::{self, Actor, Decision};
 use crate::agent::evaluate;
 use crate::domain_contract::{CLARIFY, OUTPUT_POLICY, REVIEW_WITHHELD, SERVING_POLICY, allows_reply};
@@ -634,6 +634,20 @@ impl Session {
             if !reading.is_null() && customer && !answered {
                 let mut fields = here.clone();
                 merge(&mut fields, &json!({"reading": reading, "run_id": desk.run}));
+                let aside = self.rule("understanding_aside", fields.clone()).unwrap_or_default();
+                if let Some(task) = desk.tasks.get(&aside["task_id"]) {
+                    if desk.revise(&task, "paused", &words(&task["summary"]), task["artifact"].clone(), "set_aside").await?.is_err() { return Ok(self.fail("internal")); }
+                    *self.message.borrow_mut() = words(&aside["latest"]);
+                    merge(&mut fields, &json!({"latest": aside["latest"], "tasks": desk.tasks.all()}));
+                }
+                let back = self.rule("understanding_back", fields.clone()).unwrap_or_default();
+                if let Some(task) = desk.tasks.get(&back["task_id"]) {
+                    let missing = back["artifact"]["draft"]["missing"].as_array().cloned().unwrap_or_default();
+                    let status = if missing.is_empty() { "running" } else { "waiting_for_input" };
+                    if desk.revise(&task, status, &missing_summary(&missing), back["artifact"].clone(), "resumed").await?.is_err() { return Ok(self.fail("internal")); }
+                    follows |= back["missed"].is_string();
+                    fields["tasks"] = json!(desk.tasks.all());
+                }
                 let noted = self.rule("understanding_note", fields).unwrap_or_default();
                 if let Some(task) = desk.tasks.get(&noted["task_id"]) {
                     let mut artifact = noted["artifact"].clone();

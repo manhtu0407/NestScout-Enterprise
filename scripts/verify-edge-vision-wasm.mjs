@@ -1193,6 +1193,22 @@ assert.deepEqual([outletTask?.artifact.draft.service_id, outletTask?.artifact.un
 await besideWater.send({ type: 'message', text: 'Có dấu hiệu đó' }, ['Mình gửi thợ xem giúp bạn nhé.']);
 assert.equal(besideWater.db.tasks.get(outletTask.id).artifact.understanding.danger, 'confirmed');
 assert.deepEqual(besideWater.task().artifact, waterBefore);
+const [leavesTap, returnsToTap] = ['khoan để vụ vòi bếp đó đã, quạt trần kêu to có sao không', 'quay lại cái vòi bếp đi'];
+const sideBranch = await openChat({ judge: readAs({ 'Hẹn thợ sang coi giúp mình': { scope: 'service', service: 'water', danger: 'none', price: 'none', ask: ['symptom'] },
+  [leavesTap]: { scope: 'service', service: 'electric', danger: 'none', price: 'none', ask: ['symptom'], aside: 'khoan để vụ vòi bếp đó đã' },
+  [returnsToTap]: { scope: 'service', service: 'water', danger: 'none', price: 'none', ask: [], back: returnsToTap } }) });
+const tapQuestion = ['ask_user_choice', { question: 'Vòi rỉ ở chỗ nào vậy bạn?', options: ['Chân vòi', 'Đầu vòi'], topic: 'symptom' }];
+await sideBranch.send({ type: 'message', text: 'Hẹn thợ sang coi giúp mình' }, [tapQuestion, 'Bạn trả lời giúp Kael nhé.']);
+const tapAsked = structuredClone(sideBranch.task().artifact);
+assert.equal(tapAsked.understanding.asked.at(-1).state, 'waiting');
+await sideBranch.send({ type: 'message', text: leavesTap }, [['task_create', { title: 'Quạt trần kêu to', kind: 'general', status: 'running', note: '' }],
+  ['ask_user_choice', { question: 'Quạt kêu kiểu nào vậy bạn?', options: ['Kêu cọt kẹt', 'Kêu ù ù'], topic: 'symptom' }], 'Bạn trả lời giúp Kael nhé.']);
+const [fanTask, ...extraTasks] = [...sideBranch.db.tasks.values()].filter(task => task.id !== sideBranch.taskId);
+assert.deepEqual([extraTasks.length, fanTask.kind, fanTask.artifact.draft.service_id, fanTask.artifact.draft.description], [0, 'service_request', 'electric', 'quạt trần kêu to có sao không']);
+assert.deepEqual([sideBranch.task().status, sideBranch.task().artifact], ['paused', tapAsked]);
+const backToTap = await sideBranch.send({ type: 'message', text: returnsToTap }, [tapQuestion, 'Bạn trả lời giúp Kael nhé.']);
+assert.deepEqual([backToTap.last.type, sideBranch.task().status, sideBranch.task().artifact.draft.description], ['run_completed', 'running', tapAsked.draft.description]);
+assert.deepEqual(sideBranch.task().artifact.understanding.asked.map(asked => [asked.topic, asked.state]), [['symptom', 'waiting']]);
 const pricedOutlet = await openChat({ judge: readAs({ [looseOutlet]: { ...calmOutlet, job: 'thay ổ cắm', quantity_quote: '1 cái' } }), web: { search: twoSites, extract: () => ({ claims: [], foreign_queries: [] }), translate: () => ({ faithful: [] }) } });
 await pricedOutlet.send({ type: 'message', text: looseOutlet }, [['ask_user_choice', { question: 'Ổ cắm giờ sao rồi bạn?', options: [], topic: 'danger', job: 'Thay 1 ổ cắm' }], 'Bạn trả lời giúp Kael nhé.']);
 await pricedOutlet.send({ type: 'message', text: 'Không, vẫn bình thường' }, [['knowledge_search', { query: 'thay ổ cắm' }], 'Mình xem giá cho bạn nhé.']);

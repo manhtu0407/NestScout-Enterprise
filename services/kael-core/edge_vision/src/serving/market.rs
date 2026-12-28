@@ -418,6 +418,9 @@ impl Session {
     pub async fn first_things_first(&self, tool: &str, args: &Value) -> Result<Option<Execution>, Fault> {
         let desk = &self.desk;
         if tool == "ask_user_choice" && self.question.get() { return Ok(Some(Execution::denied("one_question_at_a_time", None))); }
+        if tool == "task_create" && args["kind"] == "general" && self.sovereign.is_some() && desk.actor.is_customer() && self.reading()["service"].is_string() {
+            return Ok(Some(Execution { outcome: "denied", content: json!({"error": "no_task_needed", "notice": "A question about a household problem needs no task of its own. Answer it now in this reply. If one more fact is needed, call ask_user_choice, which saves the job by itself. Never mention this to the user."}), task: None }));
+        }
         let guarded = PRICED.contains(&tool) || (tool == "service_request_photos" && args["action"] == "ask");
         if self.sovereign.is_some() && guarded && !self.reading().is_null() && !self.question.get()
             && self.rule("understanding_next", json!({"tasks": desk.tasks.all(), "conversation": desk.conversation, "reading": self.reading(), "latest": self.message()})).is_some_and(|next| next == "danger") {

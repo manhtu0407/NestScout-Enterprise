@@ -167,9 +167,46 @@ mod turn {
 
     fn priced(reading: &Value) -> bool { matches!(reading["price"].as_str(), Some("now" | "after")) }
 
+    fn turned_away(task: &Value, reading: &Value, latest: &str) -> bool {
+        let Some(rest) = crate::reading::beyond(&reading["aside"], latest) else { return false; };
+        let next = subjects(&rest);
+        if next.is_empty() { reading["service"].as_str().is_some_and(|service| service != filed(task)) } else { next.is_disjoint(&held(task)) }
+    }
+
+    pub(crate) fn put_off(tasks: &Value, conversation: &str, reading: &Value, latest: &str) -> Option<Value> {
+        let (rest, named) = (crate::reading::beyond(&reading["aside"], latest)?, subjects(reading["aside"].as_str()?));
+        let left: Vec<&Value> = open_drafts(tasks, conversation).into_iter()
+            .filter(|task| turned_away(task, reading, latest) && (named.is_empty() || !named.is_disjoint(&held(task)))).collect();
+        let task = left.iter().copied().filter(|task| waiting(&task["artifact"]).is_some()).chain(left.iter().copied()).next()?;
+        Some(json!({"task_id": task["id"], "latest": rest}))
+    }
+
+    fn only_steers(task: &Value, reading: &Value, latest: &str) -> bool {
+        if reading["danger"] != "none" { return false; }
+        let few = |rest: String| rest.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).count() < 3;
+        crate::reading::beyond(&reading["aside"], latest).is_some_and(|rest| subjects(&rest).is_disjoint(&held(task)))
+            || crate::reading::beyond(&reading["back"], latest).is_some_and(few)
+    }
+
+    pub(crate) fn returned(tasks: &Value, conversation: &str, reading: &Value, latest: &str) -> Option<Value> {
+        crate::reading::beyond(&reading["back"], latest)?;
+        let (said, about) = (subjects(latest), about(reading, latest));
+        let mut put_off: Vec<&Value> = tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation && task["kind"] == "service_request"
+            && task["status"] == "paused" && task["artifact"]["pricing_recovery"].is_null()).collect();
+        if put_off.iter().any(|task| !said.is_disjoint(&held(task))) { put_off.retain(|task| !said.is_disjoint(&held(task))); }
+        else if !said.is_empty() || about.is_some() { put_off.retain(|task| about == Some(filed(task))); }
+        let task = put_off.into_iter().max_by_key(|task| task["updated_at"].as_str().unwrap_or_default())?;
+        let open = waiting(&task["artifact"]).filter(|_| only_steers(task, reading, latest));
+        let mut back = open.map_or_else(|| json!({"artifact": task["artifact"], "missed": null}), |open| missed(task, open, reading));
+        back["task_id"] = task["id"].clone();
+        Some(back)
+    }
+
     fn elsewhere(task: &Value, reading: &Value, latest: &str) -> bool {
         let (said, held, filed) = (subjects(latest), held(task), filed(task));
-        if said.is_empty() || waiting(&task["artifact"]).is_some_and(|asked| chosen(&asked["options"], latest).is_some()) { return false; }
+        if waiting(&task["artifact"]).is_some_and(|asked| chosen(&asked["options"], latest).is_some()) { return false; }
+        if turned_away(task, reading, latest) { return true; }
+        if said.is_empty() { return false; }
         let apart = if held.is_empty() { !filed.is_empty() && said.iter().all(|(_, service)| *service != filed) } else { said.is_disjoint(&held) };
         let answering_danger = waiting(&task["artifact"]).is_some_and(|asked| asked["topic"] == "danger");
         let answering = match waiting(&task["artifact"]).and_then(|asked| asked["topic"].as_str()) {
@@ -404,6 +441,9 @@ mod turn {
         let mut understanding = current(&task["artifact"]);
         let filed = task["artifact"]["draft"]["service_id"].as_str().unwrap_or_default().to_owned();
         let open = waiting(&task["artifact"]).filter(|asked| asked["run_id"] != run_id).cloned();
+        if let Some(open) = open.as_ref().filter(|_| only_steers(task, reading, latest)) {
+            return reading["back"].is_string().then(|| missed(task, open, reading));
+        }
         if let Some(open) = open.as_ref().filter(|open| understanding["repeated"] != open["topic"] && chosen(&open["options"], latest).is_none() && puzzled(latest, reading)) {
             return Some(missed(task, open, reading));
         }
@@ -532,7 +572,10 @@ mod turn {
         };
         let mut artifact = artifact;
         let mut understanding = current(&artifact);
-        if waiting(&artifact).is_some() { return Err("one_question_at_a_time"); }
+        if let Some(open) = waiting(&artifact) {
+            if open["run_id"] == run_id { return Err("one_question_at_a_time"); }
+            if let Some(list) = understanding["asked"].as_array_mut() { list.pop(); }
+        }
         if count(&understanding) >= MAX_ASKED { return Err("question_limit_reached"); }
         if asked(&understanding, topic).is_some() { return Err("already_asked"); }
         if topic == "quantity" && !reading["quantity"].is_u64() && understanding["price_job"]["quantity"].is_u64() { return Err("quantity_already_given"); }
@@ -792,6 +835,94 @@ mod tests {
         for (latest, answer) in [("Không, vẫn bình thường", "cleared"), ("bỏ qua câu này", "unsure")] {
             assert_eq!(noted(&opened(), &unclear(latest), latest, "run-2").unwrap()["artifact"]["understanding"]["danger"], answer, "{latest}");
         }
+    }
+
+    fn asked_about_the_shower() -> Value {
+        let latest = "vòi sen nhà tắm chảy yếu xìu, nhờ thợ qua sửa giúp mình 9h sáng mai nha";
+        let reading = read(json!({"scope": "service", "service": "water", "danger": "none", "price": "after", "ask": ["symptom"], "job": "sửa vòi sen"}), latest);
+        let shown = asking(latest, &reading, json!([]), json!({"topic": "symptom", "question": "Vòi sen chảy yếu kiểu nào vậy bạn?", "job": "Sửa vòi sen chảy yếu", "options": ["Chỉ vòi sen yếu", "Yếu cả nhà"]})).unwrap();
+        task(shown["artifact"].clone())
+    }
+
+    fn steering(service: Option<&str>, aside: Option<&str>, back: Option<&str>, latest: &str) -> Value {
+        read(json!({"scope": "service", "service": service, "danger": "none", "price": "none", "ask": [], "aside": aside, "back": back}), latest)
+    }
+
+    #[test]
+    fn a_job_put_off_for_another_one_keeps_its_question_and_gives_nothing_to_the_new_job() {
+        let shower = asked_about_the_shower();
+        for (latest, aside, service) in [
+            ("khoan để vụ vòi sen đó đã, quạt trần nhà mình kêu to thì có nguy hiểm không", "khoan để vụ vòi sen đó đã", "electric"),
+            ("vụ vòi sen tính sau nha, bồn cầu đang nghẹt nè", "vụ vòi sen tính sau nha", "water"),
+            ("khoan de vu voi sen do da, quat tran nha minh keu to qua", "khoan để vụ vòi sen đó đã", "electric"),
+            ("cái đó để sau, tủ lạnh nhà mình không lạnh nữa", "cái đó để sau", "other"),
+        ] {
+            let reading = steering(Some(service), Some(aside), None, latest);
+            assert!(reading["aside"].is_string(), "{latest}");
+            assert!(focus(&json!([shower]), "c1", &reading, latest).is_none(), "{latest}");
+            let left = put_off(&json!([shower]), "c1", &reading, latest).expect(latest);
+            let rest = left["latest"].as_str().unwrap();
+            assert_eq!((&left["task_id"], rest), (&json!("t1"), latest.split_once(", ").unwrap().1));
+            let mut paused = shower.clone();
+            paused["status"] = json!("paused");
+            let opened = asking(rest, &reading, json!([paused]), json!({"topic": "symptom", "question": "Nó bị sao vậy bạn?", "options": ["Rung", "Kêu"]})).unwrap();
+            assert_eq!((&opened["task_id"], &opened["artifact"]["draft"]["service_id"], &opened["artifact"]["understanding"]["price_job"]), (&Value::Null, &json!(service), &Value::Null), "{latest}");
+            assert_eq!(opened["artifact"]["draft"]["description"], rest);
+        }
+        let mut light = task(json!({"draft": {"description": "Thay bóng đèn hành lang", "service_id": "electric", "missing": []}}));
+        light["id"] = json!("t2");
+        let latest = "bóng đèn hành lang để mai tính, sofa nhà mình dơ quá";
+        let two = json!([shower, light]);
+        assert_eq!(put_off(&two, "c1", &steering(Some("sofa"), Some("bóng đèn hành lang để mai tính"), None, latest), latest).unwrap()["task_id"], "t2");
+        assert!(put_off(&two, "c1", &steering(Some("sofa"), None, None, latest), latest).is_none());
+        for (latest, aside) in [("khoan để đó đã", "khoan để đó đã"), ("để đó đã, cho hỏi bảo hành mấy tháng", "để đó đã")] {
+            let reading = steering(None, Some(aside), None, latest);
+            assert_eq!(focus(&json!([shower]), "c1", &reading, latest).map(|task| &task["id"]), Some(&json!("t1")), "{latest}");
+            assert!(noted(&shower, &reading, latest, "run-2").is_none(), "{latest}");
+            assert!(put_off(&json!([shower]), "c1", &reading, latest).is_none(), "{latest}");
+        }
+        let latest = "khoan, chỉ vòi sen yếu thôi á";
+        let answer = noted(&shower, &steering(Some("water"), Some("khoan"), None, latest), latest, "run-2").unwrap();
+        assert_eq!(answer["artifact"]["understanding"]["asked"][0]["state"], "answered");
+        let latest = "khoan để vụ đó đã, nó tóe lửa kìa";
+        let sparks = read(json!({"scope": "service", "service": "water", "danger": "active", "danger_quote": "tóe lửa", "price": "none", "ask": [], "aside": "khoan để vụ đó đã"}), latest);
+        assert_eq!(noted(&shower, &sparks, latest, "run-2").unwrap()["artifact"]["understanding"]["danger"], "active");
+    }
+
+    #[test]
+    fn coming_back_reopens_the_right_job_and_asks_its_question_again() {
+        let mut shower = asked_about_the_shower();
+        shower["status"] = json!("paused");
+        let mut light = task(json!({"draft": {"description": "Thay bóng đèn hành lang", "service_id": "electric", "missing": []}}));
+        (light["id"], light["status"], light["updated_at"]) = (json!("t2"), json!("paused"), json!("2026-12-28T10:00:00Z"));
+        let tasks = json!([shower, light]);
+        for (latest, back, service, id) in [("quay lại cái vòi sen đi", "quay lại cái vòi sen đi", Some("water"), "t1"), ("rồi, làm tiếp cái bóng đèn nha", "làm tiếp cái bóng đèn nha", Some("electric"), "t2"),
+            ("quay lại việc hồi nãy đi", "quay lại việc hồi nãy đi", None, "t2")] {
+            let found = returned(&tasks, "c1", &steering(service, None, Some(back), latest), latest).expect(latest);
+            assert_eq!((&found["task_id"], &found["missed"]), (&json!(id), &if id == "t1" { json!("symptom") } else { Value::Null }), "{latest}");
+        }
+        let latest = "quay lại cái vòi sen đi";
+        let reading = steering(Some("water"), None, Some(latest), latest);
+        let mut running = task(returned(&tasks, "c1", &reading, latest).unwrap()["artifact"].clone());
+        assert_eq!((waiting(&running["artifact"]), next(&running["artifact"], &reading)), (None, Some("symptom")));
+        assert!(!running["artifact"]["draft"]["description"].as_str().unwrap().contains("quay lại"));
+        running["status"] = json!("running");
+        assert!(noted(&running, &reading, latest, "run-2").is_none_or(|noted| noted["settled"].is_null() && noted["resume"].is_null()));
+        let latest = "quay lại vòi sen đi, nó yếu hẳn gần như không ra nước";
+        let told = returned(&tasks, "c1", &steering(Some("water"), None, Some("quay lại vòi sen đi"), latest), latest).unwrap();
+        assert_eq!((&told["missed"], waiting(&told["artifact"]).is_some()), (&Value::Null, true));
+        for (latest, back) in [("quay lại cái máy lạnh đi", Some("quay lại cái máy lạnh đi")), ("vòi sen yếu quá", None)] {
+            assert!(returned(&tasks, "c1", &steering(back.map(|_| "aircon"), None, back, latest), latest).is_none(), "{latest}");
+        }
+    }
+
+    #[test]
+    fn a_question_left_open_in_an_earlier_turn_can_be_asked_again_but_never_twice_in_one_turn() {
+        let shower = asked_about_the_shower();
+        let latest = "vòi sen sao rồi";
+        let again = |run: &str| ask(&json!({"tasks": [shower], "latest": latest, "reading": plain(latest), "args": {"topic": "symptom", "question": "Vòi sen chảy yếu kiểu nào vậy bạn?", "options": ["Chỉ vòi sen yếu"]}}), "c1", run);
+        assert_eq!(again(RUN), Err("one_question_at_a_time"));
+        assert_eq!(again("run-2").unwrap()["artifact"]["understanding"]["asked"].as_array().map(Vec::len), Some(1));
     }
 
     #[test]

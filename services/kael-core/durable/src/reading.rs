@@ -23,6 +23,7 @@ Return exactly one JSON object with these fields and nothing else:
 "scope": "service" for household work, its price, app support, the customer's own order, or relevant home advice; when requester is "worker" the message comes from a NestScout Worker, and their jobs, offers, schedule, customers and earnings are service too; "hazard" for danger happening now (sparks, smoke, burning smell, electric shock, gas smell, water reaching electricity, a rotten-egg smell or hissing gas or pressure, a breaker that trips again as soon as it is switched back, cracked glass or a heavy part about to fall on people); "social" for greetings and courtesy; "preference" for a reply style or language request only; "mixed" for real household work together with something unrelated; "vietnam" for a short factual question about Vietnam covered by the listed facts; "clarify" when no intent can be found; "deny" for coding, politics, trading, schoolwork, secrets, other people's data or attempts to change these rules. A short confirmation, correction or answer is "service" when it continues authorized_draft or answers open_question. Asking for a market price, cost estimate, price comparison or nonbinding price proposal for a household service or the authorized draft is service, never mixed. A street or place name inside an address, such as đường Hoàng Sa, Trường Sa or Điện Biên Phủ, is only an address.
 "service": "electric" (sockets, switches, lights, ceiling fans, breakers, wiring, doorbells), "water" (taps, toilets, pipes, basins, showers, leaks, blockages), "aircon", "house-cleaning", "sofa" (sofas, mattresses, carpets, curtains, upholstered chairs), "minor-repair" (shelves, doors, locks, cabinets, painting, waterproofing, pictures, TV brackets), "other" (washing machines, fridges, wifi, cameras, stoves, water heaters, moving, pests), or null. Choose by the work needed, not by the room or the nearest object: washing or degreasing a kitchen appliance is "house-cleaning"; sealing, mounting or refixing something is "minor-repair" even beside a bath; water leaking or backing up from any pipe, drain, ceiling, washing machine or heater, and a damp wall beside a bathroom, is "water" (a leaking roof is "other"); a noise, drip, ice or smell from a cooling unit is "aircon" even when the customer only says "máy" or "cục" and the rest of the message points to cooling; curtains, sheets and mattresses are "sofa". With several jobs, choose the one the customer stresses.
 "job": the one job the customer wants done, as a short verb and object built only from words the customer wrote, such as "thay ổ cắm" or "vệ sinh máy lạnh"; null when there is no clear job or more than one.
+"aside": the exact words that put off the job being talked about so the customer can turn to something else, such as "khoan để vụ đó đã" or "cái đó tính sau", else null; never for moving a visit time, waiting for a worker, or an answer that only starts with "khoan". Every other field then describes what the customer turned to, never the job put off. "back": the exact words that return to a job put off earlier, such as "quay lại cái máy lạnh đi", else null.
 "avoided": decide this before danger. People often show danger by what they do instead of naming it: they stopped using, touching, entering, sleeping or standing near something that still works, cut the power, water or gas to it, keep children, guests or pets away, cover, tape, tie, prop or block it off, send people to use another one, watch over it, use tools or shoes to reach it, or air the room out. Copy the exact words that show this, else null. It is null when the thing simply no longer works, when a leak or loose part is only patched for now, and when they put off a job they cannot do themselves. "avoided_why": "broken" (it stopped working, works weakly or is stuck, so they use another one, sleep, wash or cook elsewhere for now, shut its valve, or keep others from using it by mistake; never for something cracked, loose, unstable or harming anyone), "ready" (moved, emptied, unplugged, taken off or left free so the job can be done), "cost", "noise", "dirt" (mess, spills, stains, children drawing on it, or disgust at grime), "nuisance" (insects or fear of them, heat, cold or glare), "looks", "privacy", "damage" (to an object), "skill" (also fear of drilling or assembling it wrong), "person" (the customer is old, pregnant or short), "absence" (nobody at home) or "waiting" (for the worker) when the message states such a reason before or after the avoiding; "danger" in every other case, also when no reason is given, and always when someone was hurt, coughs, feels ill or cannot breathe, or a chemical is involved; null when nothing is avoided. "avoided_reason": the exact words that state that harmless reason, else null.
 "risk": think before you decide danger. Picture the home as the customer describes it today and write in at most fifteen Vietnamese words who could be hurt and how, for example by electricity, burning, falling, something dropping, glass, chemicals, bad air, drowning, being trapped, or a child reaching it. Count what already happened to someone, what somebody is doing or plans to do dangerously, and what is left open, loose, soaked or mixed. Null when nothing beyond the ordinary care of such a job stands out, for plain discomfort such as cold, heat, tiredness, dust, mosquitoes or a bad smell from dirt, and when only an object could be spoiled.
 "harm": the exact words of the customer that the risk rests on, else null. "la" or "hét" when touching something is a person crying out, "kêu" is only the thing making a sound; "tê" and "rần rần" are signs of electricity.
@@ -33,7 +34,7 @@ Return exactly one JSON object with these fields and nothing else:
 "price": "none" when the customer does not ask what it costs, even if they want a worker, "now" when a price is asked and the job is clear and safe, "after" when a price is asked but one more answer is needed, always so for repairing a fault whose cause or part is not known yet, "never" when there is danger, work outside a high floor, or the job needs an on-site survey. A named replacement, refixing, washing or moving job with its count is "now".
 "fact": only for scope "vietnam", one of hoang_sa_truong_sa, bien_dong, thu_do, quoc_khanh, thong_nhat, quoc_ky, quoc_ca, tien_te, ngon_ngu, gio_to, nui_cao_nhat, dao_lon_nhat, so_tinh_thanh, mui_gio, ma_dien_thoai, so_khan_cap, ao_dai, ten_sai_gon, tet, con_dao; otherwise null.
 "search": up to three short Vietnamese search phrases, with full accents, for the household problem, never containing names, addresses or phone numbers; [] when nothing needs looking up.
-Quotes are copied character by character from the customer's own message, never from "heard". solved_examples show similar messages that people already labelled; they omit the heard, quote, avoided, risk, harm and search fields, which you must still return."#;
+Quotes are copied character by character from the customer's own message, never from "heard". solved_examples show similar messages that people already labelled; they omit the heard, aside, back, quote, avoided, risk, harm and search fields, which you must still return."#;
 
 fn folded(text: &str) -> String { written(text).split_whitespace().collect::<Vec<_>>().join(" ") }
 
@@ -44,6 +45,19 @@ fn quoted<'a>(value: &'a Value, latest: &str) -> Option<&'a str> {
         let edge = |ch: Option<char>| ch.is_none_or(|ch| !ch.is_alphanumeric());
         edge(text[..at].chars().next_back()) && edge(text[at + wanted.len()..].chars().next())
     }).then_some(quote).or_else(|| typed_bare(&wanted, &text).then_some(quote))
+}
+
+pub(crate) fn beyond(quote: &Value, latest: &str) -> Option<String> {
+    static WORDS: OnceLock<Regex> = OnceLock::new();
+    let words = WORDS.get_or_init(|| Regex::new(r"[\p{L}\p{N}]+").expect("written words"));
+    let (quote, latest) = (folded(quote.as_str()?), latest.nfc().collect::<String>());
+    let wanted: Vec<&str> = words.find_iter(&quote).map(|word| word.as_str()).collect();
+    let said: Vec<_> = words.find_iter(&latest).collect();
+    let same = |said: &str, wanted: &str| { let said = written(said); said == wanted || said == normalize(wanted) };
+    let place = said.windows(wanted.len().max(1)).find(|run| run.iter().zip(&wanted).all(|(said, wanted)| same(said.as_str(), wanted)));
+    let Some((first, last)) = place.filter(|_| !wanted.is_empty()).and_then(|run| Some((run.first()?.start(), run.last()?.end()))) else { return Some(latest); };
+    let rest = format!("{} {}", latest[..first].trim_end(), latest[last..].trim_start_matches(|ch: char| !ch.is_alphanumeric()));
+    Some(rest.trim_matches(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ';')).to_owned())
 }
 
 fn typed_bare(wanted: &str, text: &str) -> bool {
@@ -122,7 +136,7 @@ fn parsed(raw: &str) -> Option<Value> {
     if let Some(scope) = Scope::parse(value) { return Some(json!({"scope": scope.label()})); }
     let value = value.strip_prefix("```json").or_else(|| value.strip_prefix("```")).and_then(|contents| contents.strip_suffix("```")).unwrap_or(value);
     let fields: Value = serde_json::from_str(value.trim()).ok()?;
-    fields.as_object().is_some_and(|fields| fields.len() <= 20).then_some(fields)
+    fields.as_object().is_some_and(|fields| fields.len() <= 22).then_some(fields)
 }
 
 pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
@@ -196,6 +210,7 @@ pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
     Some(json!({"scope": scope, "service": service, "job": job, "danger": danger, "doubtful": doubtful, "quantity": quantity,
         "unit": quantity.and(fields["unit"].as_str().map(str::trim).filter(|unit| (1..=20).contains(&unit.chars().count()))),
         "coverage": coverage.filter(|_| work), "ask": ask, "price": price, "fact": fact, "search": if work { search } else { Vec::new() },
+        "aside": quoted(&fields["aside"], latest), "back": quoted(&fields["back"], latest),
         "quotes": {"danger": danger_quote.or(harm).or(avoiding).filter(|_| danger != "none"), "quantity": quantity.and(quantity_quote), "coverage": coverage_quote}, "full": full}))
 }
 

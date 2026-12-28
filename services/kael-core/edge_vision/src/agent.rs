@@ -161,6 +161,8 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             noted["task_id"] = task["id"].clone();
             Some(noted)
         }
+        "understanding_aside" => understanding::put_off(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str()?),
+        "understanding_back" => understanding::returned(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str()?),
         "understanding_guidance" => {
             let artifact = understanding::meant(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())
                 .map_or(Value::Null, |task| task["artifact"].clone());
